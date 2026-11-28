@@ -131,7 +131,7 @@ public enum UEFIECRuntimeDetail {
     static func brief(_ comment: String?) -> String? {
         guard let comment, !comment.isEmpty else { return nil }
         var end = comment.endIndex
-        for stop in [". ", ": ", "; "] {
+        for stop in [". ", "; "] {
             if let range = comment.range(of: stop), range.lowerBound < end { end = range.lowerBound }
         }
         var text = String(comment[..<end])

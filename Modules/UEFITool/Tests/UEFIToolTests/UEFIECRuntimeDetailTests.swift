@@ -91,6 +91,25 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         XCTAssertEqual(log.rows.map { $0[3].text }, ["TempCpu 65 °C", ""], "no reading, no entry")
     }
 
+    /// The panel's tables over a real chip read and the published review,
+    /// when the environment names them (`EC_STORE_ROOT`, `EC_CHIP`).
+    func testARealChipRead() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let root = env["EC_STORE_ROOT"], let chip = env["EC_CHIP"] else { throw XCTSkip("no store or chip read") }
+        let store = try ContentStore(root: URL(fileURLWithPath: root), create: false)
+        let module = try XCTUnwrap(SHA256Digest(hex: "889159a794a3015e5547312b224db1f43c76daeddb90069ee856e32b6eac2b39"))
+        let manifest = try XCTUnwrap(try store.analysis(module: module))
+        let areas = ECFlashDataDecoder.decode(records: try store.moduleRecords(for: manifest),
+                                              types: try store.reviewTypes(for: manifest) ?? [:],
+                                              displays: try store.reviewDisplays(for: manifest) ?? [:],
+                                              bytes: try Data(contentsOf: URL(fileURLWithPath: chip)))
+        print("REV", manifest.reading?.rev ?? -1)
+        for table in UEFIECRuntimeDetail.tables(.decoded(areas), in: .english) {
+            print("TABLE", table.title)
+            for row in table.rows.prefix(6) { print("ROW", row.map(\.text).joined(separator: " | ")) }
+        }
+    }
+
     func testNoReviewIsSaid() {
         let tables = UEFIECRuntimeDetail.tables(.noReview, in: .english)
         XCTAssertEqual(tables.count, 1)
