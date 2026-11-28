@@ -14,10 +14,10 @@ final class CodeCommentReflowTests: XCTestCase {
         }
         """
 
-    func testAMultiLineCommentIsJoinedAndAOneLineCommentIsNot() {
+    func testAMultiLineCommentIsJoinedAndAOneLineCommentReadsAlike() {
         let text = c as NSString
         let plan = CodeCommentReflow.plan(text, comments: CodePaneView.commentRanges(in: text))
-        XCTAssertEqual(plan.comments.count, 1, "the one-line comment stays as it is")
+        XCTAssertEqual(plan.comments.count, 2, "the one-line comment reads alike")
         XCTAssertEqual(plan.comments.first?.textStart, text.range(of: "Step 2").location, "its lines start where its text does")
         XCTAssertEqual(plan.joined.count, 2, "both breaks inside it")
         let firstBreak = plan.joined.first!

@@ -1,6 +1,6 @@
 import AppKit
 
-/// A comment of the C that runs over several lines, read as one paragraph:
+/// A `/* … */` comment of the C, read as one paragraph:
 /// the decompiler breaks a long `/* … */` at its own width, and the C shows
 /// it as running text in the reader's font, as wide as the code and no wider
 /// than the view, its lines starting where `/*` starts.
@@ -40,8 +40,8 @@ enum CodeCommentReflow {
         return String(utf16CodeUnits: units, count: units.count)
     }
 
-    /// The comments of `text` that span more than one line, from `ranges` —
-    /// the C's comments in order. A blank line inside a comment stays a
+    /// The `/* … */` comments of `text`, from `ranges` — the C's comments in
+    /// order; one on a single line too, so every comment reads alike. A blank line inside a comment stays a
     /// paragraph break, and a continuation's leading `*` goes with its
     /// indent.
     static func plan(_ text: NSString, comments ranges: [NSRange]) -> Plan {
@@ -51,8 +51,7 @@ enum CodeCommentReflow {
         var plan = Plan()
         for range in ranges where text.length >= NSMaxRange(range) {
             guard text.character(at: range.location) == slash, range.length > 2,
-                  text.character(at: range.location + 1) == star,
-                  text.range(of: "\n", range: range).location != NSNotFound else { continue }
+                  text.character(at: range.location + 1) == star else { continue }
             let end = NSMaxRange(range)
             // A continuation line: its indent, and where its words start.
             func words(after index: Int) -> Int {

@@ -3768,7 +3768,7 @@ import ToolModuleKit
         onSelectRange?(range)
     }
 
-    /// A comment of the C that runs over several lines, as one paragraph of
+    /// A `/* … */` comment of the C — one on a single line too — as one paragraph of
     /// the reader's font a point smaller than the code, as wide as the code
     /// at most and no wider than the view, its lines starting where its `/*`
     /// starts. The text is not changed (`CodeCommentReflow`).
