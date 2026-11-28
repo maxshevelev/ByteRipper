@@ -1,3 +1,4 @@
+import AgentKit
 import CodeAnalysis
 import Foundation
 import XCTest
@@ -121,6 +122,19 @@ final class ECStubAndEnumEquateTests: XCTestCase {
                                       "base": 10, "none": [0]]
         let answer = try await post(["name": "PROBE_RECORD", "display": ["TempCpu": display]])
         XCTAssertEqual((answer["display"] as? [String: Any])?.keys.sorted(), ["TempCpu"])
+        let read = try json(try await host.read(module, "/v1/type?name=PROBE_RECORD"))
+        XCTAssertNotNil(((read["program"] as? [String: Any])?["display"] as? [String: Any])?["TempCpu"],
+                        "the definition reads it back")
+        // Through the tool too: the argument reaches the owner, which refuses a bad one.
+        let tool = try XCTUnwrap(GhidraTools.tools(backend: host).first { $0.name == "ghidra_type" })
+        do {
+            _ = try await tool.run(AgentCall(tool: tool.name, arguments: AgentArguments([
+                "module": .string(module.hex), "name": "PROBE_RECORD",
+                "display": .object(["TempCpu": .object(["kind": "number", "base": 7])])])))
+            XCTFail("the tool passes display on, and the owner refuses base 7")
+        } catch {
+            XCTAssertTrue("\(error)".contains("10 or 16"), "\(error)")
+        }
         // Defined again, it keeps its display.
         _ = try await post(["c": c])
         _ = try await host.publish(module, by: "agent")

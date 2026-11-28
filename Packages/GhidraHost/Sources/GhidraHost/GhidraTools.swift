@@ -1810,6 +1810,13 @@ public enum GhidraTools {
                     }
                     body["comments"] = .object(members)
                 }
+                // Passed as given: the owner checks it strictly.
+                if let display = arguments["display"] {
+                    guard display.objectValue != nil else {
+                        throw AgentToolError("Argument `display`: expected an object of field displays.")
+                    }
+                    body["display"] = display
+                }
                 return body
             }
         ]

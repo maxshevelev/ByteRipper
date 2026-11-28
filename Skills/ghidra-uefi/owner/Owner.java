@@ -11305,6 +11305,11 @@ public class Owner {
         String alternate = name.startsWith("_") ? name.substring(1) : "_" + name;
         DataType here = findAny(program.getDataTypeManager(), name, alternate);
         answer.add("program", TypeText.describe(here));
+        // The review's displays of its fields, read back as they were set.
+        if (here != null && answer.get("program").isJsonObject()) {
+            JsonObject displays = Harvest.displays(program).get(here.getName());
+            if (displays != null && displays.size() > 0) answer.getAsJsonObject("program").add("display", displays);
+        }
         DataType inShared = null;
         if (reviewTypes != null && reviewTypes.isFile()) {
             File copy = File.createTempFile("review-types-", ".gdt");
