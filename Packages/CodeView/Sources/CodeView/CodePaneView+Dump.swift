@@ -246,6 +246,8 @@ extension CodePaneView {
         cTextView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         cTextView.drawsBackground = false
         PlateLayoutManager.install(in: cTextView)
+        cTextView.layoutManager?.delegate = cCommentReflow
+        cTextView.commentReflow = cCommentReflow
         PlateLayoutManager.install(in: descriptionView.textView)
         cTextView.font = Self.codeFont()
         cTextView.textContainerInset = NSSize(width: 8, height: 8)

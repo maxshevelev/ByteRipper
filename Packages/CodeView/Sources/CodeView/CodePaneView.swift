@@ -222,6 +222,8 @@ import ToolModuleKit
     public private(set) var navigatorTabs: [CodeNavigatorTab]
     /// A record section's tab: the records of one kind the profile declares.
     let recordPanel = CodeRecordSectionView()
+    /// The C's layout of its long comments (`CodeCommentReflow`).
+    let cCommentReflow = CodeCommentReflowLayout()
     /// The record section in front of the lists, nil when none is.
     public internal(set) var shownRecordSection: String?
     /// The search of every function in flight.
@@ -3766,6 +3768,30 @@ import ToolModuleKit
         onSelectRange?(range)
     }
 
+    /// A comment of the C that runs over several lines, as one paragraph of
+    /// the reader's font a point smaller than the code, as wide as the code
+    /// at most and no wider than the view, its lines starting where its `/*`
+    /// starts. The text is not changed (`CodeCommentReflow`).
+    private func reflowComments(_ text: NSMutableAttributedString, line paragraph: NSParagraphStyle) {
+        let string = text.string as NSString
+        let plan = CodeCommentReflow.plan(string, comments: Self.commentRanges(in: string))
+        cCommentReflow.plan = plan
+        guard !plan.comments.isEmpty else { return }
+        let code = Self.codeFont()
+        let column = ("M" as NSString).size(withAttributes: [.font: code]).width
+        let font = NSFont.systemFont(ofSize: max(code.pointSize - 1, 8))
+        cCommentReflow.spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
+        for comment in plan.comments {
+            text.addAttribute(.font, value: font, range: comment.range)
+            let style = (paragraph.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            style.headIndent = CGFloat(comment.column) * column
+            style.tailIndent = CGFloat(Self.longestCodeLine) * column
+            let line = string.lineRange(for: NSRange(location: comment.range.location, length: 0))
+            text.addAttribute(.paragraphStyle, value: style,
+                              range: NSRange(location: line.location, length: NSMaxRange(comment.range) - line.location))
+        }
+    }
+
     /// The selected function's C. Set only when it is another text: a new
     /// instruction in the same function does not lay the text out again.
     func updateC(keepingPlace: Bool = false) {
@@ -3828,6 +3854,8 @@ import ToolModuleKit
         let whole = NSRange(location: 0, length: spaced.length)
         spaced.addAttribute(.paragraphStyle, value: paragraph, range: whole)
         spaced.addAttribute(.baselineOffset, value: Self.codeLinePadding, range: whole)
+        // Only a function's C: a message is not code.
+        if tokensShown.isEmpty { cCommentReflow.plan = .init() } else { reflowComments(spaced, line: paragraph) }
         cTextView.highlightInset = Self.codeLinePadding
         cTextView.hover(at: nil)
         if cTextView.string != spaced.string { cTextView.textWasReplaced() }

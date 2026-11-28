@@ -222,11 +222,16 @@ final class CodeTextView: NSTextView, FindBoxHost {
         copySelectedText(to: .general)
     }
 
-    /// The selection as plain text, for `copy` and for a test's pasteboard.
+    /// How the long comments are laid out, so a copy reads as they are shown.
+    weak var commentReflow: CodeCommentReflowLayout?
+
+    /// The selection as plain text, for `copy` and for a test's pasteboard:
+    /// a reflowed comment as one line, as it is shown.
     func copySelectedText(to board: NSPasteboard) {
         let range = selectedRange()
         guard range.length > 0 else { return }
-        let text = (string as NSString).substring(with: range)
+        let text = commentReflow.map { CodeCommentReflow.shown(string as NSString, range: range, plan: $0.plan) }
+            ?? (string as NSString).substring(with: range)
         board.clearContents()
         board.setString(text, forType: .string)
     }
