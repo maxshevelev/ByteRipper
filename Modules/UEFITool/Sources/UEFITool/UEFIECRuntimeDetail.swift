@@ -135,17 +135,19 @@ public enum UEFIECRuntimeDetail {
             if let range = comment.range(of: stop), range.lowerBound < end { end = range.lowerBound }
         }
         var text = String(comment[..<end])
+        if text.hasSuffix(".") { text.removeLast() }
         if text.count > 80 { text = String(text.prefix(78)) + "…" }
         return text
     }
 
-    /// A value as the review's display says, or in hex without one; nil
-    /// when the display says it means no value.
+    /// A value as the review's display says; nil when the display says it
+    /// means no value. Without a display, one rule for every field: hex —
+    /// a bit field as `0x1`, a whole field at its width (`0x03`).
     static func shown(_ field: ECFlashDataDecoder.Field) -> String? {
         if let display = field.display, display.kind != .enum_, display.kind != .text {
             return display.text(field.value, width: 1)
         }
-        return field.bits != nil ? String(field.value) : hex(field.value, width: 1)
+        return field.bits != nil ? "0x" + String(field.value, radix: 16, uppercase: true) : hex(field.value, width: 1)
     }
 
     static func valueText(_ field: ECFlashDataDecoder.Field, in language: AppLanguage) -> String {
@@ -158,6 +160,10 @@ public enum UEFIECRuntimeDetail {
             if let brief = brief(field.memberComment) { text += " — " + brief }
         } else if field.isEnum {
             text += " — " + L("not in the review", in: language)
+        } else if let brief = brief(field.comment) {
+            // A number's explanation is its field's comment, as an enum
+            // value's is its member's.
+            text += " — " + brief
         }
         return text
     }

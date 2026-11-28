@@ -72,7 +72,7 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
                                            note: nil, confidence: nil, writers: [], readers: [], elements: [element],
                                            problem: nil, erased: false)
         let values = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
-        XCTAssertEqual(values.rows.map { $0[1].text + "|" + $0[2].text }, ["0|unknown", "1|"])
+        XCTAssertEqual(values.rows.map { $0[1].text + "|" + $0[2].text }, ["0x0|unknown", "0x1|Set once"])
     }
 
     func testATemperatureIsShownAsTheReviewsDisplaySays() {
