@@ -14,6 +14,18 @@ public struct UEFIDetailField: Equatable, Sendable {
     public var tone: ToolValueTone
     /// What the row's (i) opens, where it has one.
     public var help: FieldHelp?
+    /// Places the (i)'s popover links to, under its words: the code that
+    /// writes and reads a value.
+    public var links: [Link] = []
+
+    public struct Link: Equatable, Sendable {
+        public var text: String
+        public var target: UEFIDetailTable.Target
+        public init(_ text: String, target: UEFIDetailTable.Target) {
+            self.text = text
+            self.target = target
+        }
+    }
 
     /// A value that reads as a problem — a checksum that does not check out.
     /// A `.bad` tone is what that is, so this asks the tone rather than keeping

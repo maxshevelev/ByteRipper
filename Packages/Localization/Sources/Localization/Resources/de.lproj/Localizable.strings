@@ -2223,8 +2223,9 @@
 "Writes" = "Schreibt";
 "Reads" = "Liest";
 "Open this address in the code" = "Diese Adresse im Code öffnen";
-"Code of %1$@" = "Code des Bereichs %1$@";
 "What the review says" = "Was die Analyse sagt";
 "%1$@ of %2$@ records written" = "%1$@ von %2$@ Einträgen geschrieben";
 "Record %1$@" = "Eintrag %1$@";
 "The value %1$@ is not a member of %2$@ in the review." = "Der Wert %1$@ ist in der Analyse kein Element von %2$@.";
+"unknown" = "unbekannt";
+"The review does not say what this field holds." = "Die Analyse sagt nicht, was dieses Feld enthält.";

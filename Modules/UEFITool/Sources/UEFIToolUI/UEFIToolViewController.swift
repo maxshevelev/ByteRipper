@@ -1361,9 +1361,13 @@ import UEFITool
         let rows = detail.showRows(subject: subject, title: node.title, fields: node.fields.map {
             .init(label: $0.label, value: $0.tone.attributedValue($0.value), help: $0.help)
         })
+        let fields = node.fields
         rows.onHelp = { [weak self] help, anchor in
             self?.fieldHelpPopover?.close()
-            self?.fieldHelpPopover = UEFIFieldHelpPopover.show(help, from: anchor)
+            let links = fields.first { $0.help == help }?.links ?? []
+            self?.fieldHelpPopover = UEFIFieldHelpPopover.show(help, links: links, from: anchor) { target in
+                self?.follow(target)
+            }
         }
 
         // What is this panel's own, under the rows.

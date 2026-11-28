@@ -42,9 +42,8 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         XCTAssertTrue(info.contains("Bytes: 00 FC 2D 00"), info)
         XCTAssertTrue(rows[0].help?.text.contains("EventCode: what happened") == true)
 
-        let code = UEFIECRuntimeDetail.tables(.decoded([area]), image: NodeID([0, 1]), in: .english)[0]
-        XCTAssertEqual(code.rows.first?.map(\.text), ["Writes", "0x144B0"])
-        XCTAssertEqual(code.rowTargets.first, .code(image: NodeID([0, 1]), address: 0x144B0))
+        let linked = UEFIECRuntimeDetail.fields(.decoded([area]), image: NodeID([0, 1]), in: .english)
+        XCTAssertEqual(linked[1].links, [.init("Writes 0x144B0", target: .code(image: NodeID([0, 1]), address: 0x144B0))])
     }
 
     func testAValueIsARowWithItsMeaningAndTheReviewBehindItsInfo() {
@@ -60,9 +59,21 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         XCTAssertTrue(rows[0].help?.text.contains("Self-reset count") == true)
     }
 
+    func testAnUnnamedFieldIsShownAsUnknown() {
+        let element = ECFlashDataDecoder.Element(index: nil, offset: 0x2A800, raw: [0], free: false, fields: [
+            .init(name: "Unused0", type: "uchar", value: 0, bits: 1, comment: nil, member: nil,
+                  memberComment: nil, isEnum: false),
+            .init(name: "OneShot", type: "uchar", value: 1, bits: 1, comment: "Set once.", member: nil,
+                  memberComment: nil, isEnum: false)])
+        let area = ECFlashDataDecoder.Area(address: 0x2A800, size: 1, label: nil, format: "F", meaning: nil,
+                                           note: nil, confidence: nil, writers: [], readers: [], elements: [element],
+                                           problem: nil, erased: false)
+        let rows = UEFIECRuntimeDetail.fields(.decoded([area]), in: .english)
+        XCTAssertEqual(rows.map(\.value), ["0 — unknown", "1"])
+    }
+
     func testNoReviewIsSaid() {
         let rows = UEFIECRuntimeDetail.fields(.noReview, in: .english)
         XCTAssertEqual(rows.count, 1)
-        XCTAssertTrue(UEFIECRuntimeDetail.tables(.noReview, in: .english).isEmpty)
     }
 }

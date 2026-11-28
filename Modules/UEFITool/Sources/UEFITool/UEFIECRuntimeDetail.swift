@@ -8,9 +8,9 @@ import UEFIImage
 /// An EC chip read's run-time data as the detail's rows, one per value the
 /// module's published review lists: the name, the value and the value's
 /// meaning in a few words, and an (i) whose popover holds what the review
-/// says in full. A log is a row per written slot, its (i) the event's full
-/// explanation. The code that writes and reads each area is a table of
-/// links under the rows. Every word about a value is the review's
+/// says in full, with links to the code that writes and reads it. A log is
+/// a row per written slot, its (i) the event's full explanation. A field the
+/// review has not named is shown and called unknown. Every word about a value is the review's
 /// (`ECFlashDataDecoder`); this only lays them out.
 public enum UEFIECRuntimeDetail {
     /// What the run-time data node shows: the decoded areas, or why there
@@ -21,8 +21,9 @@ public enum UEFIECRuntimeDetail {
         case noReview
     }
 
-    /// The rows to add under the node's own.
-    public static func fields(_ state: State, in language: AppLanguage) -> [UEFIDetailField] {
+    /// The rows to add under the node's own; `image` is the EC image whose
+    /// code the links open.
+    public static func fields(_ state: State, image: NodeID? = nil, in language: AppLanguage) -> [UEFIDetailField] {
         guard case .decoded(let areas) = state else {
             return [UEFIDetailField(L("Run-time data", in: language),
                                     L("The module's published review is not available: the values are not decoded.",
@@ -32,13 +33,19 @@ public enum UEFIECRuntimeDetail {
             return [UEFIDetailField(L("Run-time data", in: language),
                                     L("The module's review lists no flash data areas.", in: language))]
         }
-        return areas.flatMap { fields(of: $0, in: language) }
+        return areas.flatMap { area in
+            let links = code(area, image: image, in: language)
+            return fields(of: area, in: language).map { row in
+                var row = row
+                if row.help != nil { row.links = links }
+                return row
+            }
+        }
     }
 
-    /// The tables of code links, one per area that names its code.
-    public static func tables(_ state: State, image: NodeID? = nil, in language: AppLanguage) -> [UEFIDetailTable] {
-        guard case .decoded(let areas) = state else { return [] }
-        return areas.flatMap { code($0, image: image, in: language) }
+    /// A field the review has not named: Ghidra's padding and placeholders.
+    static func isUnnamed(_ name: String) -> Bool {
+        name.hasPrefix("Unused") || name.hasPrefix("Unknown") || name.hasPrefix("field_") || name.hasPrefix("padding")
     }
 
     static func hex(_ value: UInt64, width: Int) -> String {
@@ -60,6 +67,9 @@ public enum UEFIECRuntimeDetail {
 
     static func valueText(_ field: ECFlashDataDecoder.Field, in language: AppLanguage) -> String {
         var text = field.bits != nil ? String(field.value) : hex(field.value, width: 1)
+        if isUnnamed(field.name), field.comment == nil {
+            return text + " — " + L("unknown", in: language)
+        }
         if let member = field.member {
             text += " " + member
             if let brief = brief(field.memberComment) { text += " — " + brief }
@@ -107,12 +117,15 @@ public enum UEFIECRuntimeDetail {
             return logFields(area, place: place, notes: notes, in: language)
         }
         guard let element = area.elements.first else { return [] }
-        // A value of its own: a row per field, padding left out.
-        return element.fields.filter { !$0.name.hasPrefix("Unused") }.map { field in
+        // A value of its own: a row per field, the unnamed ones too.
+        return element.fields.map { field in
             let name = element.fields.count == 1 ? area.format : field.name
             var row = UEFIDetailField("\(place) \(name)", valueText(field, in: language))
             var paragraphs: [String] = []
             if let comment = field.comment { paragraphs.append(comment) }
+            if isUnnamed(field.name), field.comment == nil {
+                paragraphs.append(L("The review does not say what this field holds.", in: language))
+            }
             if let member = field.member, let comment = field.memberComment {
                 paragraphs.append("\(member) (\(hex(field.value, width: 1))): \(comment)")
             }
@@ -162,18 +175,14 @@ public enum UEFIECRuntimeDetail {
     }
 
     /// The code that writes and reads the area, the review's evidence: a
-    /// row per address, which opens the code there.
-    static func code(_ area: ECFlashDataDecoder.Area, image: NodeID?, in language: AppLanguage) -> [UEFIDetailTable] {
+    /// link per address, which opens the code there.
+    static func code(_ area: ECFlashDataDecoder.Area, image: NodeID?, in language: AppLanguage) -> [UEFIDetailField.Link] {
         let places = area.writers.map { (L("Writes", in: language), $0) } + area.readers.map { (L("Reads", in: language), $0) }
         guard !places.isEmpty else { return [] }
-        let rows = places.map { [UEFIDetailTable.Cell($0.0), UEFIDetailTable.Cell($0.1)] }
-        let targets: [UEFIDetailTable.Target?] = places.map { place in
-            guard let image, let address = CodeAddress(hex: place.1) else { return nil }
-            return .code(image: image, address: address.value)
+        guard let image else { return [] }
+        return places.compactMap { place in
+            guard let address = CodeAddress(hex: place.1) else { return nil }
+            return UEFIDetailField.Link("\(place.0) \(place.1)", target: .code(image: image, address: address.value))
         }
-        return [UEFIDetailTable(title: String(format: L("Code of %1$@", in: language), hex(UInt64(area.address), width: 0)),
-                                symbol: "chevron.left.forwardslash.chevron.right",
-                                columns: [L("Access", in: language), L("Address", in: language)],
-                                rows: rows, rowTargets: targets, linkColumn: 1)]
     }
 }

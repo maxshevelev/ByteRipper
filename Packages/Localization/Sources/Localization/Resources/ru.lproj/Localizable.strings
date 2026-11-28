@@ -2223,8 +2223,9 @@
 "Writes" = "Запись";
 "Reads" = "Чтение";
 "Open this address in the code" = "Открыть этот адрес в коде";
-"Code of %1$@" = "Код области %1$@";
 "What the review says" = "Что сказано в разборе";
 "%1$@ of %2$@ records written" = "Записано %1$@ из %2$@";
 "Record %1$@" = "Запись %1$@";
 "The value %1$@ is not a member of %2$@ in the review." = "Значения %1$@ нет среди значений %2$@ в разборе.";
+"unknown" = "неизвестно";
+"The review does not say what this field holds." = "В разборе не сказано, что хранит это поле.";
