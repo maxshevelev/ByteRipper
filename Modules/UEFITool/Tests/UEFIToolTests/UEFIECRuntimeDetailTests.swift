@@ -31,19 +31,21 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         let area = ECFlashDataDecoder.Area(address: 0x2B800, size: 12, label: nil, format: "R[3]", meaning: nil,
                                            note: nil, confidence: "established", writers: ["0x144B0"], readers: [],
                                            elements: [used, unknown, free], problem: nil, erased: false)
-        let rows = UEFIECRuntimeDetail.fields(.decoded([area]), in: .english)
-        XCTAssertEqual(rows.map(\.label), ["0x2B800 R[3]", "Record 0", "Record 1"], "free slots are not listed")
-        XCTAssertEqual(rows[0].value, "2 of 3 records written")
-        XCTAssertEqual(rows[1].value, "0xFC EvtPowerOn — Logged at power-on · TempCpu 0x2D")
-        XCTAssertEqual(rows[2].value, "0x77 — not in the review · TempCpu 0x2D")
-        let info = rows[1].help?.text ?? ""
-        XCTAssertTrue(info.contains("EvtPowerOn (0xFC): Logged at power-on. The EC lost its supply."), info)
+        let log = UEFIECRuntimeDetail.tables(.decoded([area]), image: NodeID([0, 1]), in: .english)[0]
+        XCTAssertEqual(log.columns, ["#", "Event", "Meaning", "Data"])
+        XCTAssertEqual(log.rows.map { $0.map(\.text) }, [
+            ["1.", "EvtPowerOn (0xFC)", "Logged at power-on", "TempCpu 0x2D"],
+            ["2.", "0x77", "not in the review", "TempCpu 0x2D"]], "free slots are not listed")
+        XCTAssertTrue(log.rows[0][1].isStrong)
+        XCTAssertEqual(log.rows[0][2].tone, .quiet)
+        XCTAssertEqual(log.infoColumn, 1)
+        let info = log.rowInfo[0]?.help.text ?? ""
+        XCTAssertTrue(info.contains("Logged at power-on. The EC lost its supply."), info)
         XCTAssertTrue(info.contains("TempCpu 0x2D: CPU temperature"), info)
         XCTAssertTrue(info.contains("Bytes: 00 FC 2D 00"), info)
-        XCTAssertTrue(rows[0].help?.text.contains("EventCode: what happened") == true)
-
-        let linked = UEFIECRuntimeDetail.fields(.decoded([area]), image: NodeID([0, 1]), in: .english)
-        XCTAssertEqual(linked[1].links, [.init("Writes 0x144B0", target: .code(image: NodeID([0, 1]), address: 0x144B0))])
+        XCTAssertEqual(log.rowInfo[0]?.links,
+                       [.init("Writes 0x144B0", target: .code(image: NodeID([0, 1]), address: 0x144B0))])
+        XCTAssertTrue(log.note?.hasPrefix("2 of 3 records written") == true)
     }
 
     func testAValueIsARowWithItsMeaningAndTheReviewBehindItsInfo() {
@@ -53,10 +55,11 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         let area = ECFlashDataDecoder.Area(address: 0x2A600, size: 1, label: nil, format: "EC_BOOT_RETRY_COUNT",
                                            meaning: "Self-reset count", note: nil, confidence: nil, writers: [],
                                            readers: [], elements: [element], problem: nil, erased: false)
-        let rows = UEFIECRuntimeDetail.fields(.decoded([area]), in: .english)
-        XCTAssertEqual(rows.map(\.label), ["0x2A600 EC_BOOT_RETRY_COUNT"])
-        XCTAssertEqual(rows[0].value, "0x03 BootRetry3 — Reset three times in a row")
-        XCTAssertTrue(rows[0].help?.text.contains("Self-reset count") == true)
+        let values = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
+        XCTAssertEqual(values.rows.map { $0.map(\.text) },
+                       [["0x2A600 EC_BOOT_RETRY_COUNT", "0x03 BootRetry3", "Reset three times in a row"]])
+        XCTAssertEqual(values.infoColumn, 0)
+        XCTAssertTrue(values.rowInfo[0]?.help.text.contains("Self-reset count") == true)
     }
 
     func testAnUnnamedFieldIsShownAsUnknown() {
@@ -68,12 +71,13 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         let area = ECFlashDataDecoder.Area(address: 0x2A800, size: 1, label: nil, format: "F", meaning: nil,
                                            note: nil, confidence: nil, writers: [], readers: [], elements: [element],
                                            problem: nil, erased: false)
-        let rows = UEFIECRuntimeDetail.fields(.decoded([area]), in: .english)
-        XCTAssertEqual(rows.map(\.value), ["0 — unknown", "1"])
+        let values = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
+        XCTAssertEqual(values.rows.map { $0[1].text + "|" + $0[2].text }, ["0|unknown", "1|"])
     }
 
     func testNoReviewIsSaid() {
-        let rows = UEFIECRuntimeDetail.fields(.noReview, in: .english)
-        XCTAssertEqual(rows.count, 1)
+        let tables = UEFIECRuntimeDetail.tables(.noReview, in: .english)
+        XCTAssertEqual(tables.count, 1)
+        XCTAssertNotNil(tables[0].note)
     }
 }

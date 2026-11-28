@@ -60,7 +60,9 @@ public struct UEFIDetailTable: Equatable, Sendable {
     /// A cell, and whether it is an answer worth colouring. A permission is the
     /// one thing here a bench reads by colour rather than by word.
     public struct Cell: Equatable, Sendable {
-        public enum Tone: Equatable, Sendable { case plain, yes, no }
+        /// `quiet` is words that explain the row rather than state its value,
+        /// in the secondary colour.
+        public enum Tone: Equatable, Sendable { case plain, yes, no, quiet }
         public var text: String
         public var tone: Tone
         /// Drawn in bold: a value that stands out from the ones around it —
@@ -140,6 +142,20 @@ public struct UEFIDetailTable: Equatable, Sendable {
     /// The sections the rows fall into, in order, covering every row. Empty
     /// for a table of plain rows.
     public var sections: [Section]
+
+    /// What a row's (i) opens: the words, and the places they link to.
+    public struct RowInfo: Equatable, Sendable {
+        public var help: FieldHelp
+        public var links: [UEFIDetailField.Link]
+        public init(help: FieldHelp, links: [UEFIDetailField.Link] = []) {
+            self.help = help
+            self.links = links
+        }
+    }
+    /// Per row, its (i), drawn after the text of `infoColumn`; empty, or
+    /// nil for a row, where there is none.
+    public var rowInfo: [RowInfo?] = []
+    public var infoColumn = 0
 
     /// One line under the table, for what its rows add up to — the verdict the
     /// BIOS master's access masks make. Nil for a table that is only a list of

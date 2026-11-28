@@ -2229,3 +2229,5 @@
 "The value %1$@ is not a member of %2$@ in the review." = "Значения %1$@ нет среди значений %2$@ в разборе.";
 "unknown" = "неизвестно";
 "The review does not say what this field holds." = "В разборе не сказано, что хранит это поле.";
+"Event" = "Событие";
+"Slot %1$@ at %2$@" = "Слот %1$@ по адресу %2$@";

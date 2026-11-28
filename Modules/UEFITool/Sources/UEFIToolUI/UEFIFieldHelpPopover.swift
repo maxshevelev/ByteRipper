@@ -23,9 +23,9 @@ import UEFITool
 
     @discardableResult
     static func show(_ help: FieldHelp, links: [UEFIDetailField.Link] = [], from anchor: NSView,
-                     onFollow: @escaping (UEFIDetailTable.Target) -> Void = { _ in }) -> UEFIFieldHelpPopover {
+                     rect: NSRect? = nil, onFollow: @escaping (UEFIDetailTable.Target) -> Void = { _ in }) -> UEFIFieldHelpPopover {
         let controller = UEFIFieldHelpPopover(help: help, links: links, onFollow: onFollow)
-        controller.present(from: anchor)
+        controller.present(from: anchor, rect: rect)
         return controller
     }
 

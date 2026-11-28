@@ -2229,3 +2229,5 @@
 "The value %1$@ is not a member of %2$@ in the review." = "Der Wert %1$@ ist in der Analyse kein Element von %2$@.";
 "unknown" = "unbekannt";
 "The review does not say what this field holds." = "Die Analyse sagt nicht, was dieses Feld enthält.";
+"Event" = "Ereignis";
+"Slot %1$@ at %2$@" = "Slot %1$@ an %2$@";

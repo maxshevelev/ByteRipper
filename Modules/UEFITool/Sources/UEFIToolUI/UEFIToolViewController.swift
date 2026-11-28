@@ -1546,6 +1546,13 @@ import UEFITool
                 } else {
                     self?.openTableSections[table.title]?.remove(section)
                 }
+            },
+            onInfo: { [weak self] info, anchor, zone in
+                self?.fieldHelpPopover?.close()
+                self?.fieldHelpPopover = UEFIFieldHelpPopover.show(info.help, links: info.links, from: anchor,
+                                                                   rect: zone) { target in
+                    self?.follow(target)
+                }
             })
     }
 
