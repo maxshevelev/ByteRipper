@@ -83,6 +83,27 @@ enum AppearanceSettings {
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 
+    /// The C's comment font: a family (empty for the system font) and its
+    /// size against the code's.
+    static var commentFontFamily: String {
+        AppDefaults.store.string(forKey: ToolPanelFont.commentFamilyKey) ?? systemFontSentinel
+    }
+    static var commentSizeOffset: Int { ToolPanelFont.commentSizeOffset }
+    static let commentSizeOffsetRange = ToolPanelFont.commentSizeOffsetRange
+
+    /// Stores the comment font and tells the code panels, which lay their C
+    /// out again on the same notification as a zoom.
+    static func set(commentFontFamily: String, sizeOffset: Int = commentSizeOffset) {
+        AppDefaults.store.set(commentFontFamily, forKey: ToolPanelFont.commentFamilyKey)
+        AppDefaults.store.set(sizeOffset, forKey: ToolPanelFont.commentSizeOffsetKey)
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
+    /// Every installed family, for the comment font: running text reads in any.
+    static func allFontFamilies() -> [String] {
+        NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }.sorted()
+    }
+
     /// Moves the hex font size by `step` points, clamped to `fontSizeRange` —
     /// Zoom In and Zoom Out (§3.2). Everything else about the appearance is
     /// left as it stands.
@@ -113,6 +134,8 @@ enum AppearanceSettings {
         AppDefaults.store.removeObject(forKey: rowHeightScaleKey)
         AppDefaults.store.removeObject(forKey: fontSizeKey)
         AppDefaults.store.removeObject(forKey: ToolPanelFont.codeLineSpacingKey)
+        AppDefaults.store.removeObject(forKey: ToolPanelFont.commentFamilyKey)
+        AppDefaults.store.removeObject(forKey: ToolPanelFont.commentSizeOffsetKey)
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 

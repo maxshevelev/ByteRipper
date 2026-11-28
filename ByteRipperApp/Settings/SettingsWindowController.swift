@@ -18,6 +18,9 @@ final class AppearanceSettingsViewController: NSViewController {
     private let scaleSlider = NSSlider()
     private let scaleValueLabel = NSTextField(labelWithString: "")
     private let codeSpacingSlider = NSSlider()
+    private let commentFontPopup = NSPopUpButton()
+    private let commentSizeStepper = NSStepper()
+    private let commentSizeValueLabel = NSTextField(labelWithString: "")
     private let codeSpacingValueLabel = NSTextField(labelWithString: "")
     private let themePopup = NSPopUpButton()
 
@@ -81,6 +84,26 @@ final class AppearanceSettingsViewController: NSViewController {
         codeSpacingRow.addArrangedSubview(codeSpacingSlider)
         codeSpacingRow.addArrangedSubview(codeSpacingValueLabel)
 
+        // The C's comment font: any family, and its size against the code's,
+        // so it follows the zoom.
+        let commentFontLabel = NSTextField(labelWithString: L("Comment Font:"))
+        commentFontPopup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        commentFontPopup.target = self
+        commentFontPopup.action = #selector(commentFontChanged(_:))
+        commentFontPopup.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        commentSizeStepper.minValue = Double(AppearanceSettings.commentSizeOffsetRange.lowerBound)
+        commentSizeStepper.maxValue = Double(AppearanceSettings.commentSizeOffsetRange.upperBound)
+        commentSizeStepper.increment = 1
+        commentSizeStepper.valueWraps = false
+        commentSizeStepper.target = self
+        commentSizeStepper.action = #selector(commentSizeChanged(_:))
+        let commentFontRow = NSStackView()
+        commentFontRow.orientation = .horizontal
+        commentFontRow.spacing = 8
+        commentFontRow.addArrangedSubview(commentFontPopup)
+        commentFontRow.addArrangedSubview(commentSizeStepper)
+        commentFontRow.addArrangedSubview(commentSizeValueLabel)
+
         // Theme row: follow the system, or force light / dark.
         let themeLabel = NSTextField(labelWithString: L("Theme:"))
         themePopup.target = self
@@ -91,6 +114,7 @@ final class AppearanceSettingsViewController: NSViewController {
             [fontLabel, fontRow],
             [scaleLabel, scaleRow],
             [codeSpacingLabel, codeSpacingRow],
+            [commentFontLabel, commentFontRow],
             [themeLabel, themePopup],
         ])
         grid.rowSpacing = 12
@@ -99,10 +123,10 @@ final class AppearanceSettingsViewController: NSViewController {
         grid.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         let caption = NSTextField(wrappingLabelWithString:
-            L("The font and its size are the dump's and the code panel's. A smaller Dump Row Height packs more rows of the dump onto the screen; Code Line Spacing sets how far apart the lines of the C and the ASM listing are. Theme applies to the whole app."))
+            L("The font and its size are the dump's and the code panel's. A smaller Dump Row Height packs more rows of the dump onto the screen; Code Line Spacing sets how far apart the lines of the C and the ASM listing are, and Comment Font is the type of the C's comments, its size counted from the code's. Theme applies to the whole app."))
         caption.font = .systemFont(ofSize: 11)
         caption.textColor = .secondaryLabelColor
-        caption.maximumNumberOfLines = 3
+        caption.maximumNumberOfLines = 4
 
         for subview in [grid, caption] {
             subview.translatesAutoresizingMaskIntoConstraints = false
@@ -183,6 +207,19 @@ final class AppearanceSettingsViewController: NSViewController {
         codeSpacingSlider.doubleValue = Double(AppearanceSettings.codeLineSpacing)
         codeSpacingValueLabel.stringValue = Self.formatSpacing(AppearanceSettings.codeLineSpacing)
 
+        commentFontPopup.removeAllItems()
+        let commentMenu = commentFontPopup.menu!
+        let commentSystem = commentMenu.addItem(withTitle: L("System"), action: nil, keyEquivalent: "")
+        commentSystem.representedObject = AppearanceSettings.systemFontSentinel
+        for family in AppearanceSettings.allFontFamilies() {
+            commentMenu.addItem(withTitle: family, action: nil, keyEquivalent: "").representedObject = family
+        }
+        let commentFamily = AppearanceSettings.commentFontFamily
+        let commentIndex = commentFamily.isEmpty ? 0 : commentFontPopup.indexOfItem(withRepresentedObject: commentFamily)
+        commentFontPopup.selectItem(at: commentIndex >= 0 ? commentIndex : 0)
+        commentSizeStepper.integerValue = AppearanceSettings.commentSizeOffset
+        commentSizeValueLabel.stringValue = Self.formatSizeOffset(AppearanceSettings.commentSizeOffset)
+
         themePopup.removeAllItems()
         for theme in AppTheme.allCases {
             themePopup.addItem(withTitle: theme.title)
@@ -219,6 +256,24 @@ final class AppearanceSettingsViewController: NSViewController {
                           max(AppearanceSettings.codeLineSpacingRange.lowerBound, snapped))
         codeSpacingValueLabel.stringValue = Self.formatSpacing(spacing)
         AppearanceSettings.set(codeLineSpacing: spacing)
+    }
+
+    @objc private func commentFontChanged(_ sender: NSPopUpButton) {
+        let family = sender.selectedItem?.representedObject as? String ?? AppearanceSettings.systemFontSentinel
+        AppearanceSettings.set(commentFontFamily: family)
+    }
+
+    @objc private func commentSizeChanged(_ sender: NSStepper) {
+        let offset = sender.integerValue
+        commentSizeValueLabel.stringValue = Self.formatSizeOffset(offset)
+        AppearanceSettings.set(commentFontFamily: AppearanceSettings.commentFontFamily, sizeOffset: offset)
+    }
+
+    /// "−1 pt" against the code's size; "same size as the code" at 0.
+    static func formatSizeOffset(_ offset: Int) -> String {
+        guard offset != 0 else { return L("same size as the code") }
+        let number = offset < 0 ? "−\(-offset)" : "+\(offset)"
+        return String(format: L("%1$@ pt from the code"), number)
     }
 
     @objc private func themeChanged(_ sender: NSPopUpButton) {

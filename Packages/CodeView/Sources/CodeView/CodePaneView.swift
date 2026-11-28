@@ -3769,7 +3769,7 @@ import ToolModuleKit
     }
 
     /// A `/* … */` comment of the C — one on a single line too — as one paragraph of
-    /// the reader's font a point smaller than the code, as wide as the code
+    /// the comment font Settings names (`ToolPanelFont.comment`), as wide as the code
     /// at most and no wider than the view, its lines starting where its `/*`
     /// starts. The text is not changed (`CodeCommentReflow`).
     private func reflowComments(_ text: NSMutableAttributedString, line paragraph: NSParagraphStyle) {
@@ -3779,7 +3779,7 @@ import ToolModuleKit
         guard !plan.comments.isEmpty else { return }
         let code = Self.codeFont()
         let column = ("M" as NSString).size(withAttributes: [.font: code]).width
-        let font = NSFont.systemFont(ofSize: max(code.pointSize - 1, 8))
+        let font = ToolPanelFont.comment(codeSize: code.pointSize)
         cCommentReflow.spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
         for comment in plan.comments {
             text.addAttribute(.font, value: font, range: comment.range)

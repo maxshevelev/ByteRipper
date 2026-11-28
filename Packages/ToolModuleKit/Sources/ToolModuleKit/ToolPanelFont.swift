@@ -68,6 +68,34 @@ public enum ToolPanelFont {
         return min(max(CGFloat(stored), codeLineSpacingRange.lowerBound), codeLineSpacingRange.upperBound)
     }
 
+    /// The family of the C's `/* … */` comments, as Settings names it; empty
+    /// for the system font.
+    public static let commentFamilyKey = "CodeCommentFontFamily"
+    /// The comments' size against the code's, in points.
+    public static let commentSizeOffsetKey = "CodeCommentFontSizeOffset"
+    /// The span the Settings stepper offers, and the step with nothing stored:
+    /// a point under the code, so a comment reads as an aside.
+    public static let commentSizeOffsetRange: ClosedRange<Int> = -4...2
+    public static let defaultCommentSizeOffset = -1
+
+    /// The comments' size against the code's, as Settings has it.
+    public static var commentSizeOffset: Int {
+        guard defaults.object(forKey: commentSizeOffsetKey) != nil else { return defaultCommentSizeOffset }
+        return min(max(defaults.integer(forKey: commentSizeOffsetKey), commentSizeOffsetRange.lowerBound),
+                   commentSizeOffsetRange.upperBound)
+    }
+
+    /// The C's comment font for a code font of `codeSize`: the family Settings
+    /// names, or the system font when none is named or it is not installed.
+    public static func comment(codeSize: CGFloat) -> NSFont {
+        let size = max(codeSize + CGFloat(commentSizeOffset), 6)
+        let family = defaults.string(forKey: commentFamilyKey) ?? ""
+        if !family.isEmpty, let named = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) {
+            return named
+        }
+        return .systemFont(ofSize: size)
+    }
+
     /// The monospaced font at `size`: the family Settings names, in its
     /// regular or bold member; the system monospaced font when none is named,
     /// or the one named is not installed. What the dump's bytes and the code

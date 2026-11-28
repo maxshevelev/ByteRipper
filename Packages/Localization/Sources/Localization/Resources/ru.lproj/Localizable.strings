@@ -1878,7 +1878,7 @@
 "Strings" = "Строки";
 "Dump Row Height:" = "Высота строки дампа:";
 "Code Line Spacing:" = "Интервал строк кода:";
-"The font and its size are the dump's and the code panel's. A smaller Dump Row Height packs more rows of the dump onto the screen; Code Line Spacing sets how far apart the lines of the C and the ASM listing are. Theme applies to the whole app." = "Шрифт и его размер общие для дампа и панели кода. Чем меньше высота строки дампа, тем больше строк дампа помещается на экране; интервал строк кода задаёт расстояние между строками C и листинга ASM. Оформление действует на всё приложение.";
+"The font and its size are the dump's and the code panel's. A smaller Dump Row Height packs more rows of the dump onto the screen; Code Line Spacing sets how far apart the lines of the C and the ASM listing are, and Comment Font is the type of the C's comments, its size counted from the code's. Theme applies to the whole app." = "Шрифт и его размер общие для дампа и панели кода. Чем меньше высота строки дампа, тем больше строк дампа помещается на экране; интервал строк кода задаёт расстояние между строками C и листинга ASM, а шрифт комментариев — начертание комментариев в C, его размер отсчитывается от размера кода. Оформление действует на всё приложение.";
 "Previous Use" = "Предыдущее место";
 "Next Use" = "Следующее место";
 "Go to the previous use of the highlighted name (⇧⌘G)" = "Перейти к предыдущему месту, где встречается подсвеченное имя (⇧⌘G)";
@@ -2231,3 +2231,7 @@
 "The review does not say what this field holds." = "В разборе не сказано, что хранит это поле.";
 "Event" = "Событие";
 "Slot %1$@ at %2$@" = "Слот %1$@ по адресу %2$@";
+
+"Comment Font:" = "Шрифт комментариев:";
+"same size as the code" = "как у кода";
+"%1$@ pt from the code" = "%1$@ пт от кода";

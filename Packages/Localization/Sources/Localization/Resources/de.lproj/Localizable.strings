@@ -1878,7 +1878,7 @@
 "Strings" = "Zeichenketten";
 "Dump Row Height:" = "Zeilenhöhe des Dumps:";
 "Code Line Spacing:" = "Zeilenabstand des Codes:";
-"The font and its size are the dump's and the code panel's. A smaller Dump Row Height packs more rows of the dump onto the screen; Code Line Spacing sets how far apart the lines of the C and the ASM listing are. Theme applies to the whole app." = "Schrift und Schriftgröße gelten für den Dump und den Code-Bereich. Eine kleinere Zeilenhöhe des Dumps bringt mehr Zeilen des Dumps auf den Bildschirm; der Zeilenabstand des Codes bestimmt, wie weit die Zeilen des C und des ASM-Listings auseinanderliegen. Das Erscheinungsbild gilt für die ganze App.";
+"The font and its size are the dump's and the code panel's. A smaller Dump Row Height packs more rows of the dump onto the screen; Code Line Spacing sets how far apart the lines of the C and the ASM listing are, and Comment Font is the type of the C's comments, its size counted from the code's. Theme applies to the whole app." = "Schrift und Schriftgröße gelten für den Dump und den Code-Bereich. Eine kleinere Zeilenhöhe des Dumps bringt mehr Zeilen des Dumps auf den Bildschirm; der Zeilenabstand des Codes bestimmt, wie weit die Zeilen des C und des ASM-Listings auseinanderliegen, und die Kommentarschrift ist die Schrift der Kommentare im C, deren Größe von der des Codes aus gezählt wird. Das Erscheinungsbild gilt für die ganze App.";
 "Previous Use" = "Vorherige Stelle";
 "Next Use" = "Nächste Stelle";
 "Go to the previous use of the highlighted name (⇧⌘G)" = "Zur vorherigen Stelle des hervorgehobenen Namens (⇧⌘G)";
@@ -2231,3 +2231,7 @@
 "The review does not say what this field holds." = "Die Analyse sagt nicht, was dieses Feld enthält.";
 "Event" = "Ereignis";
 "Slot %1$@ at %2$@" = "Slot %1$@ an %2$@";
+
+"Comment Font:" = "Kommentarschrift:";
+"same size as the code" = "wie der Code";
+"%1$@ pt from the code" = "%1$@ pt gegenüber dem Code";
