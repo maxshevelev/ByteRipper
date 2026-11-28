@@ -57,6 +57,9 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     /// Puts another record's tab in front; the section then selects the row
     /// a ref named. Nil shows the record here.
     var onShowRecord: ((String) -> Void)?
+    /// How an address of code reads: the function's name and the address;
+    /// the address alone without it.
+    var placeText: ((CodeAddress) -> String)?
 
     private var profile: AnalysisProfile?
     private var records = ModuleRecords()
@@ -748,7 +751,10 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         switch kind {
         case .code, .data:
             let addresses = values.compactMap { CodeRecordSection.number($0).map { CodeAddress(UInt64($0)) } }
-            return addresses.map { address in (address.description, { [weak self] in self?.onOpenAddress?(address) }) }
+            return addresses.map { address in
+                let words = kind == .code ? (placeText?(address) ?? address.description) : address.description
+                return (words, { [weak self] in self?.onOpenAddress?(address) })
+            }
         case .ref:
             guard let target = column.ref,
                   let referenced = profile?.records.first(where: { $0.id == target }) else { return [] }

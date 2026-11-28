@@ -48,6 +48,21 @@ extension CodeArtifact {
         return functions.first { $0.name == wanted }
     }
 
+    /// An address of code as a reader names it: `Name (0xE77A)` at a
+    /// function's entry, `Name + 0x12 (0xE78C)` inside one, the address alone
+    /// where no function holds it. The names are the review's, `FUN_…` for
+    /// one it has not named.
+    public func placeText(_ address: CodeAddress) -> String {
+        if let function = functions.first(where: { $0.entry == address }) {
+            return "\(function.name) (\(address))"
+        }
+        if let function = function(containing: address), function.entry < address {
+            let offset = String(format: "0x%llX", address.value - function.entry.value)
+            return "\(function.name) + \(offset) (\(address))"
+        }
+        return address.description
+    }
+
     /// The function an instruction belongs to.
     public func function(containing address: CodeAddress) -> Function? {
         functions.first { $0.instructions.contains { $0.address == address } }

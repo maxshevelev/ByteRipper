@@ -3108,6 +3108,7 @@ import ToolModuleKit
         recordPanel.isHidden = true
         recordPanel.onOpenAddress = { [weak self] address in self?.openInterfaceAddress(address) }
         recordPanel.onShowRecord = { [weak self] id in self?.showRecordSection(id) }
+        recordPanel.placeText = { [weak self] address in self?.artifact.placeText(address) ?? address.description }
         recordPanel.setRecords(nil, statuses: manifest.reading?.records,
                                profile: AnalysisProfile.derive(for: manifest.module))
         functionPane.addSubview(recordPanel)

@@ -272,6 +272,18 @@ final class CodeRecordSectionViewTests: XCTestCase {
         XCTAssertEqual(panel.shownDetailTitle, "0x10 · Power state")
     }
 
+    /// An address of code in the details reads as its function: the name,
+    /// then the address; the link opens it.
+    func testACodeAddressReadsAsItsFunction() throws {
+        let panel = try self.panel(["ec_ram": ram], show: "ec_ram")
+        panel.placeText = { address in address.value == 0x1200 ? "PwrRead (\(address))" : "PwrPoll + 0x4 (\(address))" }
+        var opened: [CodeAddress] = []
+        panel.onOpenAddress = { opened.append($0) }
+        try select(panel, "0x10  Power state")
+        let accessed = try XCTUnwrap(panel.shownDetails.first { $0.name == CodeRecordSection.columnTitle("Accessed by") })
+        XCTAssertEqual(accessed.value, "PwrRead (0x1200), PwrPoll + 0x4 (0x1300)")
+    }
+
     /// Each record keeps its selected row when another is shown and it comes
     /// back, and a new revision keeps it while the key is still there.
     func testEachRecordKeepsItsSelectedRow() throws {

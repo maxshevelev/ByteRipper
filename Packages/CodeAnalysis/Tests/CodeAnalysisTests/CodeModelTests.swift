@@ -146,5 +146,7 @@ final class CodeLocationTests: XCTestCase {
         XCTAssertEqual(artifact.function(named: "b")?.entry, CodeAddress(0x20))
         XCTAssertEqual(artifact.function(named: "0x10")?.name, "a")
         XCTAssertEqual(artifact.function(containing: CodeAddress(0x11))?.name, "a")
+        XCTAssertEqual(artifact.placeText(CodeAddress(0x20)), "b (0x20)", "an entry: the name and the address")
+        XCTAssertEqual(artifact.placeText(CodeAddress(0x11)), "a + 0x1 (0x11)", "inside: the offset from the entry")
     }
 }
