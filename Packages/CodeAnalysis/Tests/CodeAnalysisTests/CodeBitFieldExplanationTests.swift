@@ -18,6 +18,8 @@ final class CodeBitFieldExplanationTests: XCTestCase {
         } /* size 0x1 */;
         """
 
+    private var symbols: [[String: Any]] = [["address": "0xF01602", "name": "GPIO_GPDRB", "type": "GPDRB_NM_D562"]]
+
     private func model() throws -> CodeModel {
         func at(_ word: String, _ nth: Int = 0) -> Int {
             var range = NSRange(location: 0, length: (c as NSString).length)
@@ -39,6 +41,7 @@ final class CodeBitFieldExplanationTests: XCTestCase {
                              [at("Bits5_7"), 7, "GPDRB_NM_D562", 0, 0, 5, 3]],
                 "instructions": [["address": "0x100", "bytes": "90", "mnemonic": "NOP", "text": "NOP"]]
             ]],
+            "symbols": symbols,
             "types": [["name": "GPDRB_NM_D562", "path": "/ByteRipper/GPDRB_NM_D562", "kind": "struct", "size": 1, "c": typeC]]
         ]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
@@ -68,14 +71,23 @@ final class CodeBitFieldExplanationTests: XCTestCase {
         XCTAssertEqual(explained.pin, "GPB1")
     }
 
-    /// A field of a local copy has no register, so no pin; a wide field is
-    /// no pin either, and a value its comment does not name has no meaning.
-    func testAFieldOfALocalHasNoRegister() throws {
+    /// A field read through a local is a copy of the one global of its
+    /// type; a wide field is no pin, and a value its comment does not name
+    /// has no meaning.
+    func testAFieldOfALocalIsACopyOfTheRegister() throws {
         let explained = try explained("Bits5_7")
         XCTAssertEqual(explained.bits, .init(storage: 0, first: 5, count: 3))
-        XCTAssertNil(explained.register)
+        XCTAssertEqual(explained.register?.name, "GPIO_GPDRB")
+        XCTAssertTrue(explained.registerIsCopy)
         XCTAssertNil(explained.pin)
         XCTAssertEqual(explained.access, .init(kind: .write, value: 2, meaning: nil))
+        XCTAssertFalse(try self.explained("EC_ON_3VALW").registerIsCopy)
+    }
+
+    /// Two globals of the type: the copy is of neither.
+    func testATypeTwoGlobalsHaveNamesNoCopy() throws {
+        symbols.append(["address": "0xF01603", "name": "GPIO_GPDRC", "type": "GPDRB_NM_D562"])
+        XCTAssertNil(try explained("Bits5_7").register)
     }
 
     /// An older exporter's entry has no bits: the field reads as before.

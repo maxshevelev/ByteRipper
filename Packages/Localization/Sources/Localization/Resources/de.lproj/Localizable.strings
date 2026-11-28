@@ -2243,3 +2243,4 @@
 "Writes %1$@" = "Schreibt %1$@";
 "Compares with %1$@" = "Vergleicht mit %1$@";
 "Pin %1$@ in GPIO" = "Pin %1$@ in GPIO";
+"Copy of register %1$@ at %2$@" = "Kopie des Registers %1$@ an Adresse %2$@";

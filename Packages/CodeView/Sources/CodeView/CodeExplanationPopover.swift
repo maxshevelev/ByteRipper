@@ -209,7 +209,9 @@ import ToolModuleKit
             var lines = [explanation.declaration.map { "\($0) · \(place)" } ?? place]
             if let bits = explanation.bits { lines.append(Self.bitsText(bits)) }
             if let register = explanation.register {
-                lines.append(String(format: L("Register %1$@ at %2$@"), register.name, model.displayAddress(register.address)))
+                lines.append(String(format: explanation.registerIsCopy ? L("Copy of register %1$@ at %2$@")
+                                                                       : L("Register %1$@ at %2$@"),
+                                    register.name, model.displayAddress(register.address)))
             }
             if let access = explanation.access, let text = Self.accessText(access) { lines.append(text) }
             return lines.joined(separator: "\n")

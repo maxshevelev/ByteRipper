@@ -72,6 +72,9 @@ public struct CodeExplanation: Equatable, Sendable {
     }
     private var registerName: String?
     private var registerAddress: CodeAddress?
+    /// The field is read from a local that holds a copy of the register:
+    /// the only global of the module with the field's type.
+    public var registerIsCopy = false
     /// What the C does with the field in this place: a write or a
     /// comparison, of the number it names, and what that number means where
     /// the field's comment says (`1 = +3VALW rail on`).
@@ -337,6 +340,10 @@ extension CodeModel {
         explained.bits = bits
         let c = functions[index].c ?? ""
         explained.register = register(before: field, in: functions[index], c: c)
+        if explained.register == nil, let copied = copiedRegister(of: field, in: functions[index], c: c) {
+            explained.register = copied
+            explained.registerIsCopy = true
+        }
         explained.access = Self.access(after: field, in: c, comment: comment)
         if let register = explained.register, bits.count == 1 {
             explained.pin = Self.pin(register: register.name, bit: bits.storage * 8 + bits.first)
@@ -367,6 +374,21 @@ extension CodeModel {
         guard !function.cSpans.contains(where: { $0.start == begin && ($0.kind == .local || $0.kind == .parameter) }),
               let symbol = artifact.symbols.first(where: { $0.name == name }) else { return nil }
         return (name, symbol.address)
+    }
+
+    /// The register a local is a copy of, for a field read through it
+    /// (`GVar1.LID_SW_N`): the module's only global whose type is the
+    /// field's structure. A type two globals have names no one register.
+    private func copiedRegister(of field: CodeArtifact.CField, in function: CodeArtifact.Function,
+                                c: String) -> (name: String, address: CodeAddress)? {
+        let units = Array(c.utf16)
+        guard field.start > 0, field.start <= units.count, units[field.start - 1] == UInt16(UInt8(ascii: ".")),
+              function.cSpans.contains(where: { $0.kind == .local && $0.start + $0.length == field.start - 1 })
+        else { return nil }
+        func bare(_ name: String) -> Substring { name.drop { $0 == "_" } }
+        let holders = artifact.symbols.filter { symbol in symbol.type.map { bare($0) == bare(field.type) } ?? false }
+        guard holders.count == 1, let only = holders.first else { return nil }
+        return (only.name, only.address)
     }
 
     /// What the C does with the field right after its name: `= 0x0;` writes,
