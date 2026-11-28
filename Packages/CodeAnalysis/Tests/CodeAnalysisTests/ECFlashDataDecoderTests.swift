@@ -72,12 +72,13 @@ final class ECFlashDataDecoderTests: XCTestCase {
         let manifest = try XCTUnwrap(try store.analysis(module: module))
         let records = try store.moduleRecords(for: manifest)
         let areas = ECFlashDataDecoder.decode(records: records, types: try store.reviewTypes(for: manifest) ?? [:],
+                                              displays: try store.reviewDisplays(for: manifest) ?? [:],
                                               bytes: try Data(contentsOf: URL(fileURLWithPath: chip)))
         for area in areas {
             print("AREA", String(area.address, radix: 16), area.format, area.problem.map { "\($0)" } ?? "", area.erased)
             for element in area.elements.prefix(40) where !element.free {
                 print("  ", element.index ?? -1, element.raw.map { String(format: "%02X", $0) }.joined(separator: " "),
-                      element.fields.map { "\($0.name)=\(String($0.value, radix: 16)) \($0.member ?? ($0.isEnum ? "NOT-IN-REVIEW" : "-"))" }.joined(separator: " | "))
+                      element.fields.map { f in "\(f.name)=\(f.display.map { d in d.text(f.value, width: 1) ?? "—" } ?? String(f.value, radix: 16)) \(f.member ?? (f.isEnum ? "NOT-IN-REVIEW" : "-"))" }.joined(separator: " | "))
             }
         }
         XCTAssertFalse(areas.isEmpty)
