@@ -772,6 +772,23 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         }
     }
 
+    /// Whether record `id` of the revision on screen has a row whose key
+    /// is `key`: a GPIO pin, `GPB4`.
+    func hasRow(_ id: String, key: String) -> Bool {
+        guard let rows = records[id]?.rows else { return false }
+        return rows.contains { keyMatches($0, key, in: id) }
+    }
+
+    private func keyMatches(_ row: [String: RecordValue], _ key: String, in id: String) -> Bool {
+        guard let profile, let record = profile.records.first(where: { $0.id == id }) else {
+            return row.values.contains { $0.text == key }
+        }
+        return record.key.contains { row[$0]?.text == key }
+    }
+
+    /// Opens record `id` at the row whose key is `key`.
+    func open(_ id: String, key: String) { showRef(id, key: key) }
+
     private func showRef(_ target: String, key: String) {
         pendingSelection = key
         if let onShowRecord {

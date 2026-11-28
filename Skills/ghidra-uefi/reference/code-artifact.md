@@ -113,6 +113,7 @@ Ghidra's has neither (`language-patch/README.md`).
 | 7 | Adds a function's `review_level` and `review_gaps`: how far the review has got with it, and what keeps it from `full`. |
 | 8 | Added a library function's `library_kind`. No longer stored: see "A stored function". |
 | 9 | Added a function's `library_entry`. No longer stored: see "A stored function". |
+| 12 | A bit field in `c_fields` carries where its bits are: `storage`, `first`, `count`. |
 
 ### v7: review level
 
@@ -258,7 +259,11 @@ know):
 - `types` are the types the C names — through pointers and arrays — and the
   enums of the equates, as C with every field's offset and comment.
 - a function's `c_fields` are `[start, length, type, offset]`: a structure
-  field named in `c`, the type it belongs to and its offset in it.
+  field named in `c`, the type it belongs to and its offset in it. From v12 a
+  bit field is `[start, length, type, offset, storage, first, count]`: the
+  byte its storage unit starts at, its lowest bit counted from that unit's
+  least significant bit, and how many bits it has — Ghidra's layout of the
+  type, which follows the compiler's rules for bit fields.
 - a function's `c_unreachable`, present only when the decompiler removed two
   or more blocks as unreachable, is `[start, length, [address, …]]`: the one
   line `/* WARNING: Removing 74 unreachable blocks */` that `c` holds in place

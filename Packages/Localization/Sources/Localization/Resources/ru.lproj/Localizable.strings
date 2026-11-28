@@ -2235,3 +2235,11 @@
 "Comment Font:" = "Шрифт комментариев:";
 "same size as the code" = "как у кода";
 "%1$@ pt from the code" = "%1$@ пт от кода";
+
+/* Code panel: a bit field in the explanation popover */
+"Bit %1$@, 1 bit" = "Бит %1$@, 1 бит";
+"Bits %1$@–%2$@, %3$@ bits" = "Биты %1$@–%2$@, бит: %3$@";
+"Register %1$@ at %2$@" = "Регистр %1$@ по адресу %2$@";
+"Writes %1$@" = "Записывается %1$@";
+"Compares with %1$@" = "Сравнивается с %1$@";
+"Pin %1$@ in GPIO" = "Вывод %1$@ в разделе GPIO";

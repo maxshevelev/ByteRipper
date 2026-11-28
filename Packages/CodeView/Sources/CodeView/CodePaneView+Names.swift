@@ -485,6 +485,11 @@ extension CodePaneView {
         explainedInC = nil
         let popover = CodeExplanationPopover(explanation: explained, model: read ?? model)
         popover.onUse = onUse ?? { [weak self] line in self?.goToUse(line) }
+        // A bit of a GPIO port: the GPIO record's row of that pin, when the
+        // review has one.
+        if read == nil, let pin = explained.pin, recordPanel.hasRow("gpio", key: pin) {
+            popover.onPin = { [weak self] pin in self?.recordPanel.open("gpio", key: pin) }
+        }
         popover.show(relativeTo: rect, of: view)
         explanationPopover = popover
     }

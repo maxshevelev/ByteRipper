@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import ghidra.app.decompiler.ClangBitFieldToken;
 import ghidra.app.decompiler.ClangFieldToken;
 import ghidra.app.decompiler.ClangFuncNameToken;
 import ghidra.app.decompiler.ClangLine;
@@ -91,7 +92,7 @@ public class ExportCode extends GhidraScript {
         Listing listing = currentProgram.getListing();
         StringBuilder json = new StringBuilder(1 << 22);
         json.append("{\n");
-        json.append("  \"script_version\": 11,\n");
+        json.append("  \"script_version\": 12,\n");
         json.append("  \"ghidra\": ").append(quote(Application.getApplicationVersion())).append(",\n");
         String languagePatch = languagePatch();
         if (languagePatch != null) json.append("  \"language_patch\": ").append(quote(languagePatch)).append(",\n");
@@ -745,6 +746,21 @@ public class ExportCode extends GhidraScript {
                     if (parent != null) {
                         fields.add("[" + start + ", " + piece.length() + ", " + quote(parent.getName())
                             + ", " + field.getOffset() + "]");
+                    }
+                }
+                // A bit field is a token of its own: the decompiler names the
+                // component, and the component says where its bits are, as Ghidra
+                // laid them out by the compiler's rules — the byte its storage
+                // starts at, the first bit counted from that storage's least
+                // significant bit, and how many bits it has.
+                if (token instanceof ClangBitFieldToken bitField) {
+                    DataType parent = note(bitField.getDataType());
+                    DataTypeComponent component = bitField.getComponent();
+                    if (parent != null && component != null && component.isBitFieldComponent()) {
+                        BitFieldDataType bits = (BitFieldDataType) component.getDataType();
+                        fields.add("[" + start + ", " + piece.length() + ", " + quote(parent.getName())
+                            + ", " + component.getOffset() + ", " + component.getOffset() + ", "
+                            + bits.getBitOffset() + ", " + bits.getBitSize() + "]");
                     }
                 }
                 String kind = null;

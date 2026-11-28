@@ -62,6 +62,30 @@ public struct CodeExplanation: Equatable, Sendable {
     /// What a global holds in the image, `0xF8000000 = 4160749568` or a
     /// GUID; nil for anything else, or when the bytes are not at hand.
     public var value: String?
+    /// A bit field's bits, as Ghidra laid them out; nil for any other field.
+    public var bits: CodeArtifact.CField.BitPlace?
+    /// The named global the field is read from or written to in this place
+    /// of the C — a register of the chip — and its address.
+    public var register: (name: String, address: CodeAddress)? {
+        get { registerName.flatMap { name in registerAddress.map { (name, $0) } } }
+        set { registerName = newValue?.name; registerAddress = newValue?.address }
+    }
+    private var registerName: String?
+    private var registerAddress: CodeAddress?
+    /// What the C does with the field in this place: a write or a
+    /// comparison, of the number it names, and what that number means where
+    /// the field's comment says (`1 = +3VALW rail on`).
+    public var access: Access?
+    /// The GPIO pin the bit is, as the chip names it (`GPB4`): a one-bit
+    /// field of a port's data register. Nil when the register is no port's.
+    public var pin: String?
+
+    public struct Access: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable { case write, compare }
+        public let kind: Kind
+        public let value: UInt64?
+        public let meaning: String?
+    }
 
     /// The review's words split where they name their source —
     /// `… Source: PCI 3.0, 3.2.2.3.2`, `Source of the name: Linux …` — so the
@@ -130,7 +154,7 @@ extension CodeModel {
             return unreachableExplanation(removed, text: text)
         default:
             if let field = functions[index].cFields.first(where: { $0.start == token.start && $0.length == token.length }) {
-                return fieldExplanation(field, name: text)
+                return fieldExplanation(field, name: text, inFunction: index)
             }
             return nil
         }
@@ -146,7 +170,7 @@ extension CodeModel {
     /// The explanation for the field named at a place in function `index`'s C.
     public func explanation(ofField field: CodeArtifact.CField, inFunction index: Int) -> CodeExplanation? {
         guard functions.indices.contains(index), let c = functions[index].c else { return nil }
-        return fieldExplanation(field, name: Self.slice(c, field.start, field.length))
+        return fieldExplanation(field, name: Self.slice(c, field.start, field.length), inFunction: index)
     }
 
     /// The explanation for a constant of the listing: the equate the
@@ -301,12 +325,85 @@ extension CodeModel {
                         size: 0, declaration: nil, text: nil, c: nil, uses: [])
     }
 
-    private func fieldExplanation(_ field: CodeArtifact.CField, name: String) -> CodeExplanation? {
+    private func fieldExplanation(_ field: CodeArtifact.CField, name: String, inFunction index: Int) -> CodeExplanation? {
         guard let type = typeDefinition(named: field.type) else { return nil }
-        let declared = Self.fieldLine(in: type.c, offset: field.offset, name: name)
-        return CodeExplanation(subject: .field(type: type.name, offset: field.offset),
-                               name: "\(type.name).\(name)", enumName: nil, kind: type.kind, size: type.size,
-                               declaration: declared?.declaration, text: declared?.comment.flatMap(Self.nonEmpty), c: type.c, uses: [])
+        let declared = Self.fieldLine(in: type.c, offset: field.bits?.storage ?? field.offset, name: name)
+            ?? Self.fieldLine(in: type.c, offset: field.offset, name: name)
+        let comment = declared?.comment.flatMap(Self.nonEmpty)
+        var explained = CodeExplanation(subject: .field(type: type.name, offset: field.offset),
+                                        name: "\(type.name).\(name)", enumName: nil, kind: type.kind, size: type.size,
+                                        declaration: declared?.declaration, text: comment, c: type.c, uses: [])
+        guard let bits = field.bits else { return explained }
+        explained.bits = bits
+        let c = functions[index].c ?? ""
+        explained.register = register(before: field, in: functions[index], c: c)
+        explained.access = Self.access(after: field, in: c, comment: comment)
+        if let register = explained.register, bits.count == 1 {
+            explained.pin = Self.pin(register: register.name, bit: bits.storage * 8 + bits.first)
+        }
+        return explained
+    }
+
+    /// The named global a field is selected from — `GPIO_GPDRB` in
+    /// `GPIO_GPDRB.EC_ON_3VALW` — with its address; nil for a field of a
+    /// local or a pointer's target.
+    private func register(before field: CodeArtifact.CField, in function: CodeArtifact.Function,
+                          c: String) -> (name: String, address: CodeAddress)? {
+        let units = Array(c.utf16)
+        guard field.start > 0, field.start <= units.count, units[field.start - 1] == UInt16(UInt8(ascii: ".")) else { return nil }
+        if let span = function.cSpans.first(where: { $0.kind == .global && $0.start + $0.length == field.start - 1 }),
+           let address = span.target {
+            return (Self.slice(c, span.start, span.length), address)
+        }
+        // A volatile register's name is written without a span: it is found
+        // by its name among the module's symbols.
+        var begin = field.start - 1
+        func isName(_ unit: UInt16) -> Bool {
+            unit == 0x5F || (0x30...0x39).contains(unit) || (0x41...0x5A).contains(unit) || (0x61...0x7A).contains(unit)
+        }
+        while begin > 0, isName(units[begin - 1]) { begin -= 1 }
+        guard begin < field.start - 1 else { return nil }
+        let name = Self.slice(c, begin, field.start - 1 - begin)
+        guard !function.cSpans.contains(where: { $0.start == begin && ($0.kind == .local || $0.kind == .parameter) }),
+              let symbol = artifact.symbols.first(where: { $0.name == name }) else { return nil }
+        return (name, symbol.address)
+    }
+
+    /// What the C does with the field right after its name: `= 0x0;` writes,
+    /// `== 0` and `!= 1` compare. The number is read when it is one; its
+    /// meaning comes from the field's comment, `1 = +3VALW rail on`, and from
+    /// nowhere else.
+    static func access(after field: CodeArtifact.CField, in c: String, comment: String?) -> CodeExplanation.Access? {
+        let units = Array(c.utf16)
+        let end = field.start + field.length
+        guard end <= units.count else { return nil }
+        let rest = String(decoding: units[end..<min(units.count, end + 64)], as: UTF16.self)
+        let pattern = #"^\s*(==|!=|=)\s*(0[xX][0-9A-Fa-f]+|[0-9]+)?"#
+        guard let match = rest.range(of: pattern, options: .regularExpression) else { return nil }
+        let found = String(rest[match]).trimmingCharacters(in: .whitespaces)
+        let kind: CodeExplanation.Access.Kind = found.hasPrefix("==") || found.hasPrefix("!=") ? .compare : .write
+        let digits = found.drop { "=! ".contains($0) }
+        let value = digits.hasPrefix("0x") || digits.hasPrefix("0X") ? UInt64(digits.dropFirst(2), radix: 16) : UInt64(digits)
+        return .init(kind: kind, value: value, meaning: value.flatMap { meaning(of: $0, in: comment) })
+    }
+
+    /// The words a field's comment gives a value: `1 = +3VALW rail on` for 1.
+    static func meaning(of value: UInt64, in comment: String?) -> String? {
+        guard let comment else { return nil }
+        let pattern = #"(?:^|[\s:;,(])"# + String(value) + #"\s*=\s*([^.;,)]+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: comment, range: NSRange(comment.startIndex..., in: comment)),
+              let range = Range(match.range(at: 1), in: comment) else { return nil }
+        let words = comment[range].trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? nil : words
+    }
+
+    /// The pin a bit of a GPIO port's data register is: bit 4 of
+    /// `GPIO_GPDRB` is `GPB4`. The port is the register name's last letter
+    /// after `GPDR`, as the chip's register names write it.
+    static func pin(register name: String, bit: Int) -> String? {
+        guard bit < 8, let range = name.range(of: #"GPDR([A-M])$"#, options: .regularExpression) else { return nil }
+        return "GP" + String(name[range].last!) + String(bit)
     }
 
     /// A field's line in a type's C as the exporter writes it —

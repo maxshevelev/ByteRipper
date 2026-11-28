@@ -130,7 +130,12 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
     /// 10 adds a function's `body`, the key the library registry knows it by,
     /// so a reader finds the one description of a library function from the
     /// artifact alone. Optional: an older artifact finds it by `library_entry`.
-    public static let supportedScriptVersions: Set<Int> = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    ///
+    /// 12 adds, to a `c_fields` entry that names a bit field, where its bits
+    /// are as Ghidra laid them out: the byte its storage starts at, the
+    /// first bit and the count. Optional: an older entry is a field whose
+    /// bits are not recorded.
+    public static let supportedScriptVersions: Set<Int> = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
     public let scriptVersion: Int
     public let ghidra: String
@@ -521,6 +526,33 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         public let length: Int
         public let type: String
         public let offset: Int
+        /// A bit field's bits, as Ghidra laid them out by the compiler's
+        /// rules; nil for a field that is not one, or one an older exporter
+        /// wrote.
+        public let bits: BitPlace?
+
+        /// Where a bit field's bits are: `storage` is the byte its storage
+        /// unit starts at in the type, `first` the lowest bit counted from
+        /// that unit's least significant bit, `count` how many.
+        public struct BitPlace: Equatable, Sendable {
+            public let storage: Int
+            public let first: Int
+            public let count: Int
+
+            public init(storage: Int, first: Int, count: Int) {
+                self.storage = storage
+                self.first = first
+                self.count = count
+            }
+        }
+
+        public init(start: Int, length: Int, type: String, offset: Int, bits: BitPlace? = nil) {
+            self.start = start
+            self.length = length
+            self.type = type
+            self.offset = offset
+            self.bits = bits
+        }
 
         public init(from decoder: Decoder) throws {
             var container = try decoder.unkeyedContainer()
@@ -531,6 +563,17 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
             guard start >= 0, length > 0, offset >= 0 else {
                 throw DecodingError.dataCorruptedError(
                     in: container, debugDescription: "a field must have a place, a length and an offset")
+            }
+            if !container.isAtEnd {
+                let storage = try container.decode(Int.self), first = try container.decode(Int.self)
+                let count = try container.decode(Int.self)
+                guard storage >= 0, first >= 0, count > 0 else {
+                    throw DecodingError.dataCorruptedError(
+                        in: container, debugDescription: "a bit field must have a storage, a first bit and a count")
+                }
+                bits = BitPlace(storage: storage, first: first, count: count)
+            } else {
+                bits = nil
             }
         }
     }

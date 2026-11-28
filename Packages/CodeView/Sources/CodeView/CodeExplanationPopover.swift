@@ -18,6 +18,9 @@ import ToolModuleKit
     private let popover = NSPopover()
     /// Goes to a use: the instruction's line in the listing.
     var onUse: ((Int) -> Void)?
+    /// Opens the GPIO record's row of the pin a bit field is; nil when the
+    /// record has no row for it.
+    var onPin: ((String) -> Void)?
 
     /// More uses than this scroll inside the popover.
     private static let mostUses = 12
@@ -83,6 +86,14 @@ import ToolModuleKit
             let code = codeBox(c, width: inner)
             stack.addArrangedSubview(code)
             stack.setCustomSpacing(size, after: code)
+        }
+
+        if let pin = explanation.pin, onPin != nil {
+            let button = NSButton(title: String(format: L("Pin %1$@ in GPIO"), pin), target: self, action: #selector(goToPin))
+            button.isBordered = false
+            button.font = .systemFont(ofSize: size)
+            button.contentTintColor = .linkColor
+            stack.addArrangedSubview(button)
         }
 
         if !explanation.uses.isEmpty {
@@ -195,9 +206,33 @@ import ToolModuleKit
             return String(format: L("%1$@ · %2$@ bytes"), kind, String(format: "0x%X", explanation.size))
         case .field(let type, let offset):
             let place = String(format: L("at +0x%1$@ in %2$@"), String(offset, radix: 16, uppercase: true), type)
-            guard let declaration = explanation.declaration else { return place }
-            return "\(declaration) · \(place)"
+            var lines = [explanation.declaration.map { "\($0) · \(place)" } ?? place]
+            if let bits = explanation.bits { lines.append(Self.bitsText(bits)) }
+            if let register = explanation.register {
+                lines.append(String(format: L("Register %1$@ at %2$@"), register.name, model.displayAddress(register.address)))
+            }
+            if let access = explanation.access, let text = Self.accessText(access) { lines.append(text) }
+            return lines.joined(separator: "\n")
         }
+    }
+
+    /// Where a bit field's bits are, counted from the least significant bit
+    /// of the byte the type starts at: `bit 4, 1 bit`, `bits 2–4, 3 bits`.
+    static func bitsText(_ bits: CodeArtifact.CField.BitPlace) -> String {
+        let first = bits.storage * 8 + bits.first
+        guard bits.count > 1 else { return String(format: L("Bit %1$@, 1 bit"), String(first)) }
+        return String(format: L("Bits %1$@–%2$@, %3$@ bits"), String(first), String(first + bits.count - 1), String(bits.count))
+    }
+
+    /// What this place of the C does with the field: `Writes 0x0 — +3VALW
+    /// rail off`, `Compares with 0`; nil when the value is not a number.
+    static func accessText(_ access: CodeExplanation.Access) -> String? {
+        guard let value = access.value else { return nil }
+        let number = CodeModel.number(value)
+        let text = access.kind == .write ? String(format: L("Writes %1$@"), number)
+            : String(format: L("Compares with %1$@"), number)
+        guard let meaning = access.meaning else { return text }
+        return "\(text) — \(meaning)"
     }
 
     /// The type's C on the page's own light ground in a rounded box, as
@@ -310,6 +345,12 @@ import ToolModuleKit
     @objc private func goToUse(_ sender: NSButton) {
         close()
         onUse?(sender.tag)
+    }
+
+    @objc private func goToPin() {
+        guard let pin = explanation.pin else { return }
+        close()
+        onPin?(pin)
     }
 }
 

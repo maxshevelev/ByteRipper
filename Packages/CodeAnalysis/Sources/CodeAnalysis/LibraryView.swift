@@ -294,14 +294,6 @@ extension CodeArtifact.CSite {
     }
 }
 
-extension CodeArtifact.CField {
-    init(start: Int, length: Int, type: String, offset: Int) {
-        self.start = start
-        self.length = length
-        self.type = type
-        self.offset = offset
-    }
-}
 
 extension CodeArtifact.CUnreachable {
     init(start: Int, length: Int, blocks: [CodeAddress]) {

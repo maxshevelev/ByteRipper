@@ -2235,3 +2235,11 @@
 "Comment Font:" = "Kommentarschrift:";
 "same size as the code" = "wie der Code";
 "%1$@ pt from the code" = "%1$@ pt gegenüber dem Code";
+
+/* Code panel: a bit field in the explanation popover */
+"Bit %1$@, 1 bit" = "Bit %1$@, 1 Bit";
+"Bits %1$@–%2$@, %3$@ bits" = "Bits %1$@–%2$@, %3$@ Bits";
+"Register %1$@ at %2$@" = "Register %1$@ an Adresse %2$@";
+"Writes %1$@" = "Schreibt %1$@";
+"Compares with %1$@" = "Vergleicht mit %1$@";
+"Pin %1$@ in GPIO" = "Pin %1$@ in GPIO";
