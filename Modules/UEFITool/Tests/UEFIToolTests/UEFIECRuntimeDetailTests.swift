@@ -106,7 +106,7 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         print("REV", manifest.reading?.rev ?? -1)
         for table in UEFIECRuntimeDetail.tables(.decoded(areas), in: .english) {
             print("TABLE", table.title)
-            for row in table.rows.prefix(6) { print("ROW", row.map(\.text).joined(separator: " | ")) }
+            for row in table.rows { print("ROW", row.map(\.text).joined(separator: " | ")) }
         }
     }
 
