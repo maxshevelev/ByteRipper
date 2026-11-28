@@ -2216,7 +2216,6 @@
 "The module's published review is not available: the values are not decoded." = "Keine veröffentlichte Analyse des Moduls: Die Werte sind nicht entschlüsselt.";
 "The module's review lists no flash data areas." = "Die Analyse des Moduls führt keine Flash-Datenbereiche auf.";
 "not in the review" = "nicht in der Analyse";
-"Free slots: %1$@." = "Freie Slots: %1$@.";
 "Every byte is erased (FF)." = "Alle Bytes sind gelöscht (FF).";
 "The area lies past the end of the read." = "Der Bereich liegt hinter dem Ende der Auslesung.";
 "The review defines no type %1$@." = "Die Analyse definiert keinen Typ %1$@.";
@@ -2225,3 +2224,7 @@
 "Reads" = "Liest";
 "Open this address in the code" = "Diese Adresse im Code öffnen";
 "Code of %1$@" = "Code des Bereichs %1$@";
+"What the review says" = "Was die Analyse sagt";
+"%1$@ of %2$@ records written" = "%1$@ von %2$@ Einträgen geschrieben";
+"Record %1$@" = "Eintrag %1$@";
+"The value %1$@ is not a member of %2$@ in the review." = "Der Wert %1$@ ist in der Analyse kein Element von %2$@.";

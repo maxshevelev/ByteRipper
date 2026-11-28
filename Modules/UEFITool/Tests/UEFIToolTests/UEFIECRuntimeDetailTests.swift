@@ -4,14 +4,22 @@ import Localization
 import UEFIImage
 import XCTest
 
-/// The run-time data tables say only what the review says.
+/// The run-time data rows say only what the review says: a short meaning on
+/// the row, the review's full words behind its (i).
 final class UEFIECRuntimeDetailTests: XCTestCase {
-    func testALogShowsWrittenSlotsWithTheReviewsWords() {
+    private func field(_ name: String, _ type: String, _ value: UInt64, comment: String? = nil,
+                       member: String? = nil, memberComment: String? = nil, isEnum: Bool = false)
+        -> ECFlashDataDecoder.Field {
+        .init(name: name, type: type, value: value, bits: nil, comment: comment, member: member,
+              memberComment: memberComment, isEnum: isEnum)
+    }
+
+    func testALogIsARowPerWrittenRecordWithTheEventBehindItsInfo() {
         let used = ECFlashDataDecoder.Element(index: 0, offset: 0x2B800, raw: [0, 0xFC, 0x2D, 0], free: false, fields: [
-            .init(name: "SlotOffset", type: "UINT8", value: 0, bits: nil, comment: nil, member: nil,
-                  memberComment: nil, isEnum: false),
-            .init(name: "EventCode", type: "EC_EVENT_CODE", value: 0xFC, bits: nil, comment: "what happened",
-                  member: "EvtPowerOn", memberComment: "logged at power-on", isEnum: true)])
+            field("SlotOffset", "UINT8", 0),
+            field("EventCode", "EC_EVENT_CODE", 0xFC, comment: "what happened", member: "EvtPowerOn",
+                  memberComment: "Logged at power-on. The EC lost its supply.", isEnum: true),
+            field("TempCpu", "UINT8", 0x2D, comment: "CPU temperature")])
         var unknown = used
         unknown.index = 1
         unknown.fields[1].value = 0x77
@@ -23,23 +31,38 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
         let area = ECFlashDataDecoder.Area(address: 0x2B800, size: 12, label: nil, format: "R[3]", meaning: nil,
                                            note: nil, confidence: "established", writers: ["0x144B0"], readers: [],
                                            elements: [used, unknown, free], problem: nil, erased: false)
-        let table = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
-        XCTAssertEqual(table.columns, ["Slot", "SlotOffset", "EventCode", "Bytes"])
-        XCTAssertEqual(table.rows.count, 2, "the free slot is counted, not listed")
-        XCTAssertEqual(table.rows[0][2].text, "0xFC EvtPowerOn")
-        XCTAssertEqual(table.rows[1][2].text, "0x77 — not in the review")
-        let note = table.note ?? ""
-        XCTAssertTrue(note.contains("EvtPowerOn (0xFC): logged at power-on"), note)
-        XCTAssertTrue(note.contains("EventCode: what happened"), note)
-        XCTAssertTrue(note.contains("Free slots: 1."), note)
-        let code = UEFIECRuntimeDetail.tables(.decoded([area]), image: NodeID([0, 1]), in: .english)[1]
+        let rows = UEFIECRuntimeDetail.fields(.decoded([area]), in: .english)
+        XCTAssertEqual(rows.map(\.label), ["0x2B800 R[3]", "Record 0", "Record 1"], "free slots are not listed")
+        XCTAssertEqual(rows[0].value, "2 of 3 records written")
+        XCTAssertEqual(rows[1].value, "0xFC EvtPowerOn — Logged at power-on · TempCpu 0x2D")
+        XCTAssertEqual(rows[2].value, "0x77 — not in the review · TempCpu 0x2D")
+        let info = rows[1].help?.text ?? ""
+        XCTAssertTrue(info.contains("EvtPowerOn (0xFC): Logged at power-on. The EC lost its supply."), info)
+        XCTAssertTrue(info.contains("TempCpu 0x2D: CPU temperature"), info)
+        XCTAssertTrue(info.contains("Bytes: 00 FC 2D 00"), info)
+        XCTAssertTrue(rows[0].help?.text.contains("EventCode: what happened") == true)
+
+        let code = UEFIECRuntimeDetail.tables(.decoded([area]), image: NodeID([0, 1]), in: .english)[0]
         XCTAssertEqual(code.rows.first?.map(\.text), ["Writes", "0x144B0"])
         XCTAssertEqual(code.rowTargets.first, .code(image: NodeID([0, 1]), address: 0x144B0))
     }
 
+    func testAValueIsARowWithItsMeaningAndTheReviewBehindItsInfo() {
+        let element = ECFlashDataDecoder.Element(index: nil, offset: 0x2A600, raw: [3], free: false, fields: [
+            field("EC_BOOT_RETRY_COUNT", "EC_BOOT_RETRY_COUNT", 3, member: "BootRetry3",
+                  memberComment: "Reset three times in a row; the limit.", isEnum: true)])
+        let area = ECFlashDataDecoder.Area(address: 0x2A600, size: 1, label: nil, format: "EC_BOOT_RETRY_COUNT",
+                                           meaning: "Self-reset count", note: nil, confidence: nil, writers: [],
+                                           readers: [], elements: [element], problem: nil, erased: false)
+        let rows = UEFIECRuntimeDetail.fields(.decoded([area]), in: .english)
+        XCTAssertEqual(rows.map(\.label), ["0x2A600 EC_BOOT_RETRY_COUNT"])
+        XCTAssertEqual(rows[0].value, "0x03 BootRetry3 — Reset three times in a row")
+        XCTAssertTrue(rows[0].help?.text.contains("Self-reset count") == true)
+    }
+
     func testNoReviewIsSaid() {
-        let table = UEFIECRuntimeDetail.tables(.noReview, in: .english)[0]
-        XCTAssertTrue(table.rows.isEmpty)
-        XCTAssertNotNil(table.note)
+        let rows = UEFIECRuntimeDetail.fields(.noReview, in: .english)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(UEFIECRuntimeDetail.tables(.noReview, in: .english).isEmpty)
     }
 }

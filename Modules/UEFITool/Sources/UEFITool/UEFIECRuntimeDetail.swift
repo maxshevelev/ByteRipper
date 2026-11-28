@@ -1,14 +1,17 @@
 import CodeAnalysis
 import Foundation
 import Localization
+import ToolModuleKit
 import UEFIImage
 
 // help: panel.uefi.ec-runtime-data
-/// An EC chip read's run-time data as tables, one per area the module's
-/// published review lists: a row per slot of a log, a column per field, and
-/// under each table what the review says of the values the read holds. Every
-/// word about a value is the review's (`ECFlashDataDecoder`); this only lays
-/// them out.
+/// An EC chip read's run-time data as the detail's rows, one per value the
+/// module's published review lists: the name, the value and the value's
+/// meaning in a few words, and an (i) whose popover holds what the review
+/// says in full. A log is a row per written slot, its (i) the event's full
+/// explanation. The code that writes and reads each area is a table of
+/// links under the rows. Every word about a value is the review's
+/// (`ECFlashDataDecoder`); this only lays them out.
 public enum UEFIECRuntimeDetail {
     /// What the run-time data node shows: the decoded areas, or why there
     /// are none.
@@ -18,63 +21,56 @@ public enum UEFIECRuntimeDetail {
         case noReview
     }
 
-    public static func tables(_ state: State, image: NodeID? = nil, in language: AppLanguage) -> [UEFIDetailTable] {
+    /// The rows to add under the node's own.
+    public static func fields(_ state: State, in language: AppLanguage) -> [UEFIDetailField] {
         guard case .decoded(let areas) = state else {
-            return [UEFIDetailTable(title: L("Run-time data", in: language), symbol: "list.bullet.rectangle",
-                                    columns: [], rows: [],
-                                    note: L("The module's published review is not available: the values are not decoded.",
-                                            in: language))]
+            return [UEFIDetailField(L("Run-time data", in: language),
+                                    L("The module's published review is not available: the values are not decoded.",
+                                      in: language))]
         }
         if areas.isEmpty {
-            return [UEFIDetailTable(title: L("Run-time data", in: language), symbol: "list.bullet.rectangle",
-                                    columns: [], rows: [],
-                                    note: L("The module's review lists no flash data areas.", in: language))]
+            return [UEFIDetailField(L("Run-time data", in: language),
+                                    L("The module's review lists no flash data areas.", in: language))]
         }
-        return areas.flatMap { [table($0, in: language)] + code($0, image: image, in: language) }
+        return areas.flatMap { fields(of: $0, in: language) }
+    }
+
+    /// The tables of code links, one per area that names its code.
+    public static func tables(_ state: State, image: NodeID? = nil, in language: AppLanguage) -> [UEFIDetailTable] {
+        guard case .decoded(let areas) = state else { return [] }
+        return areas.flatMap { code($0, image: image, in: language) }
     }
 
     static func hex(_ value: UInt64, width: Int) -> String {
         String(format: "0x%0\(max(width, 1) * 2)llX", value)
     }
 
-    static func table(_ area: ECFlashDataDecoder.Area, in language: AppLanguage) -> UEFIDetailTable {
-        let title = "\(hex(UInt64(area.address), width: 0)) · \(area.format)"
-        let fields = area.elements.first?.fields ?? []
-        let isLog = area.elements.first?.index != nil
-        var columns: [String] = []
-        if isLog { columns.append(L("Slot", in: language)) }
-        columns += fields.map(\.name)
-        columns.append(L("Bytes", in: language))
-        var rows: [[UEFIDetailTable.Cell]] = []
-        var free = 0
-        // The values the read holds, each explained once under the table.
-        var explained: [String] = []
-        var seen: Set<String> = []
-        for element in area.elements {
-            if element.free {
-                free += 1
-                continue
-            }
-            var row: [UEFIDetailTable.Cell] = []
-            if let index = element.index { row.append(.init(String(index))) }
-            for field in element.fields {
-                let width = field.bits != nil ? 0 : 1
-                var text = field.bits != nil ? String(field.value) : hex(field.value, width: width)
-                if let member = field.member {
-                    text += " " + member
-                    let key = "\(field.type).\(member)"
-                    if !seen.contains(key), let comment = field.memberComment {
-                        seen.insert(key)
-                        explained.append("\(member) (\(hex(field.value, width: 1))): \(comment)")
-                    }
-                } else if field.isEnum {
-                    text += " — " + L("not in the review", in: language)
-                }
-                row.append(.init(text, isStrong: field.isEnum && field.member == nil))
-            }
-            row.append(.init(element.raw.map { String(format: "%02X", $0) }.joined(separator: " ")))
-            rows.append(row)
+    /// A comment's first sentence, for the row: what the value means in a
+    /// few words. The whole comment is in the (i).
+    static func brief(_ comment: String?) -> String? {
+        guard let comment, !comment.isEmpty else { return nil }
+        var end = comment.endIndex
+        for stop in [". ", ": ", "; "] {
+            if let range = comment.range(of: stop), range.lowerBound < end { end = range.lowerBound }
         }
+        var text = String(comment[..<end])
+        if text.count > 80 { text = String(text.prefix(78)) + "…" }
+        return text
+    }
+
+    static func valueText(_ field: ECFlashDataDecoder.Field, in language: AppLanguage) -> String {
+        var text = field.bits != nil ? String(field.value) : hex(field.value, width: 1)
+        if let member = field.member {
+            text += " " + member
+            if let brief = brief(field.memberComment) { text += " — " + brief }
+        } else if field.isEnum {
+            text += " — " + L("not in the review", in: language)
+        }
+        return text
+    }
+
+    /// What the review says of the area itself, for its rows' (i).
+    static func areaNotes(_ area: ECFlashDataDecoder.Area, in language: AppLanguage) -> [String] {
         var notes: [String] = []
         switch area.problem {
         case .pastTheEnd: notes.append(L("The area lies past the end of the read.", in: language))
@@ -83,16 +79,86 @@ public enum UEFIECRuntimeDetail {
         case nil: break
         }
         if let meaning = area.meaning { notes.append(meaning) }
-        if isLog, free > 0 { notes.append(String(format: L("Free slots: %1$@.", in: language), String(free))) }
+        if let note = area.note { notes.append(note) }
         if area.erased { notes.append(L("Every byte is erased (FF).", in: language)) }
-        for field in fields where field.comment != nil {
-            notes.append("\(field.name): \(field.comment!)")
-        }
-        notes += explained
         if let confidence = area.confidence { notes.append(L("Confidence", in: language) + ": " + confidence) }
-        return UEFIDetailTable(title: title, symbol: isLog ? "list.number" : "square.grid.3x1.below.line.grid.1x2",
-                               columns: columns, rows: rows, linkColumn: -1,
-                               note: notes.isEmpty ? nil : notes.joined(separator: "\n"))
+        return notes
+    }
+
+    static func help(_ identifier: String, _ paragraphs: [String], in language: AppLanguage) -> FieldHelp? {
+        let text = paragraphs.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        guard !text.isEmpty else { return nil }
+        return FieldHelp(identifier: identifier, text: text, buttonName: L("What the review says", in: language))
+    }
+
+    static func bytes(_ raw: [UInt8], in language: AppLanguage) -> String {
+        L("Bytes", in: language) + ": " + raw.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+
+    static func fields(of area: ECFlashDataDecoder.Area, in language: AppLanguage) -> [UEFIDetailField] {
+        let place = hex(UInt64(area.address), width: 0)
+        let notes = areaNotes(area, in: language)
+        guard area.problem == nil else {
+            var field = UEFIDetailField(place, area.format)
+            field.help = help(area.format, notes, in: language)
+            return [field]
+        }
+        if area.elements.first?.index != nil {
+            return logFields(area, place: place, notes: notes, in: language)
+        }
+        guard let element = area.elements.first else { return [] }
+        // A value of its own: a row per field, padding left out.
+        return element.fields.filter { !$0.name.hasPrefix("Unused") }.map { field in
+            let name = element.fields.count == 1 ? area.format : field.name
+            var row = UEFIDetailField("\(place) \(name)", valueText(field, in: language))
+            var paragraphs: [String] = []
+            if let comment = field.comment { paragraphs.append(comment) }
+            if let member = field.member, let comment = field.memberComment {
+                paragraphs.append("\(member) (\(hex(field.value, width: 1))): \(comment)")
+            }
+            paragraphs += notes
+            paragraphs.append(bytes(element.raw, in: language))
+            row.help = help(name, paragraphs, in: language)
+            return row
+        }
+    }
+
+    /// A log: one row for the log itself, its (i) the record's fields, then
+    /// a row per written slot, its (i) the event's full explanation.
+    static func logFields(_ area: ECFlashDataDecoder.Area, place: String, notes: [String],
+                          in language: AppLanguage) -> [UEFIDetailField] {
+        let written = area.elements.filter { !$0.free }
+        var head = UEFIDetailField("\(place) \(area.format)",
+                                   String(format: L("%1$@ of %2$@ records written", in: language),
+                                          String(written.count), String(area.elements.count)))
+        let fieldNotes = (area.elements.first?.fields ?? []).compactMap { field in
+            field.comment.map { "\(field.name): \($0)" }
+        }
+        head.help = help(area.format, fieldNotes + notes, in: language)
+        var rows = [head]
+        for element in written {
+            // The event is the enum field; the others are its circumstances.
+            let event = element.fields.first { $0.isEnum }
+            let others = element.fields.filter { $0 != event && !$0.name.hasPrefix("Slot") }
+            var value = event.map { valueText($0, in: language) } ?? ""
+            let extra = others.map { "\($0.name) \(hex($0.value, width: 1))" }.joined(separator: ", ")
+            if !extra.isEmpty { value += value.isEmpty ? extra : " · " + extra }
+            var row = UEFIDetailField(String(format: L("Record %1$@", in: language), String(element.index ?? 0)), value)
+            var paragraphs: [String] = []
+            if let event, let member = event.member, let comment = event.memberComment {
+                paragraphs.append("\(member) (\(hex(event.value, width: 1))): \(comment)")
+            } else if let event {
+                paragraphs.append(String(format: L("The value %1$@ is not a member of %2$@ in the review.", in: language),
+                                         hex(event.value, width: 1), event.type))
+            }
+            for field in others where field.comment != nil {
+                paragraphs.append("\(field.name) \(hex(field.value, width: 1)): \(field.comment!)")
+            }
+            paragraphs.append(bytes(element.raw, in: language))
+            row.help = help(event?.member ?? row.label, paragraphs, in: language)
+            rows.append(row)
+        }
+        return rows
     }
 
     /// The code that writes and reads the area, the review's evidence: a

@@ -1332,6 +1332,9 @@ import UEFITool
     }
 
     /// Rebuilds the detail list from the fields the pure target decided.
+    /// The popover a row's (i) opened, so the next one closes it.
+    private weak var fieldHelpPopover: UEFIFieldHelpPopover?
+
     private func renderDetail(_ node: UEFINodeDetail, subject: String) {
         detailShown = node
         detailSubject = subject
@@ -1355,9 +1358,13 @@ import UEFITool
         // value that carries a status is drawn by its tone, as the ME panel
         // draws its own, so a checksum that does not check out reads here the
         // way a "Configured" reads there.
-        detail.showRows(subject: subject, title: node.title, fields: node.fields.map {
-            .init(label: $0.label, value: $0.tone.attributedValue($0.value))
+        let rows = detail.showRows(subject: subject, title: node.title, fields: node.fields.map {
+            .init(label: $0.label, value: $0.tone.attributedValue($0.value), help: $0.help)
         })
+        rows.onHelp = { [weak self] help, anchor in
+            self?.fieldHelpPopover?.close()
+            self?.fieldHelpPopover = UEFIFieldHelpPopover.show(help, from: anchor)
+        }
 
         // What is this panel's own, under the rows.
         for table in node.tables { addTable(table) }

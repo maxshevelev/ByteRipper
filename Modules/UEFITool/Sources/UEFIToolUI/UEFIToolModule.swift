@@ -1260,6 +1260,7 @@ private struct ChecksumPass: Sendable {
         }
         if meNode == nil, let node, node.kind == .ecImagePart, node.subtype == ECPart.Kind.runtimeData.rawValue {
             if let state = ecRuntimeStates[node.id] {
+                detail.fields += UEFIECRuntimeDetail.fields(state, in: Localization.appLanguage)
                 detail.tables += UEFIECRuntimeDetail.tables(state, image: NodeID(Array(node.id.path.dropLast())),
                                                             in: Localization.appLanguage)
             } else {

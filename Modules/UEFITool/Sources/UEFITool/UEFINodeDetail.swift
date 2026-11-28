@@ -12,6 +12,8 @@ public struct UEFIDetailField: Equatable, Sendable {
     /// the colour the tone names (`ToolValueTone`). `.standard` is ordinary
     /// text, which is what most fields are.
     public var tone: ToolValueTone
+    /// What the row's (i) opens, where it has one.
+    public var help: FieldHelp?
 
     /// A value that reads as a problem — a checksum that does not check out.
     /// A `.bad` tone is what that is, so this asks the tone rather than keeping

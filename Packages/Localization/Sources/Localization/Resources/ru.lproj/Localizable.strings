@@ -2216,7 +2216,6 @@
 "The module's published review is not available: the values are not decoded." = "Опубликованного разбора модуля нет: значения не расшифрованы.";
 "The module's review lists no flash data areas." = "В разборе модуля не перечислено ни одной области данных флеш-памяти.";
 "not in the review" = "нет в разборе";
-"Free slots: %1$@." = "Свободных слотов: %1$@.";
 "Every byte is erased (FF)." = "Все байты стёрты (FF).";
 "The area lies past the end of the read." = "Область лежит за концом считанных данных.";
 "The review defines no type %1$@." = "В разборе нет типа %1$@.";
@@ -2225,3 +2224,7 @@
 "Reads" = "Чтение";
 "Open this address in the code" = "Открыть этот адрес в коде";
 "Code of %1$@" = "Код области %1$@";
+"What the review says" = "Что сказано в разборе";
+"%1$@ of %2$@ records written" = "Записано %1$@ из %2$@";
+"Record %1$@" = "Запись %1$@";
+"The value %1$@ is not a member of %2$@ in the review." = "Значения %1$@ нет среди значений %2$@ в разборе.";
