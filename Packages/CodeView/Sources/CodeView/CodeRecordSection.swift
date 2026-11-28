@@ -395,7 +395,7 @@ struct CodeRecordSection {
     static func valueSummary(_ english: String) -> String {
         switch english {
         case AnalysisProfile.kbcPortsSummary:
-            L("Ports 0x60 (data) and 0x64 (command): the keyboard controller interface (KBC, i8042) — keyboard, touchpad and the legacy commands. In the EC the KBC block takes them.")
+            L("Ports 0x60 (data) and 0x64 (command): the PC's legacy 8042 interface. In the EC the 8042-compatible block (KBC) takes them. It carries the standard 8042 commands (settings byte, self-test, mouse port, the host reset line) and many of the manufacturer's commands; on a given board little of it may be about a keyboard.")
         case AnalysisProfile.acpiPortsSummary:
             L("Ports 0x62 (data) and 0x66 (command): the standard ACPI embedded controller interface — EC RAM read and write (0x80/0x81), query 0x84 and the SCI. In the EC the first PMC channel (PMC1) takes them.")
         case AnalysisProfile.oemPortsSummary:
@@ -407,7 +407,7 @@ struct CodeRecordSection {
     /// A value's short name, in the reader's language.
     static func valueTitle(_ english: String) -> String {
         switch english {
-        case "Keyboard controller": L("Keyboard controller")
+        case "Legacy 8042 port": L("Legacy 8042 port")
         case "ACPI EC": L("ACPI EC")
         case "OEM channel": L("OEM channel")
         case "flash": L("flash")

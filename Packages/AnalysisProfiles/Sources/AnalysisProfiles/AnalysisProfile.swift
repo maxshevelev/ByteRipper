@@ -570,8 +570,10 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
     /// `required` here; `->code` is `code`, `->data` is `data`.
     /// What host commands are, above the Host commands table.
     /// What each port pair of host commands is, behind its branch's (i).
-    public static let kbcPortsSummary = "Ports 0x60 (data) and 0x64 (command): the keyboard controller interface "
-        + "(KBC, i8042) — keyboard, touchpad and the legacy commands. In the EC the KBC block takes them."
+    public static let kbcPortsSummary = "Ports 0x60 (data) and 0x64 (command): the PC's legacy 8042 interface. "
+        + "In the EC the 8042-compatible block (KBC) takes them. It carries the standard 8042 commands (settings "
+        + "byte, self-test, mouse port, the host reset line) and many of the manufacturer's commands; on a given "
+        + "board little of it may be about a keyboard."
     public static let acpiPortsSummary = "Ports 0x62 (data) and 0x66 (command): the standard ACPI embedded "
         + "controller interface — EC RAM read and write (0x80/0x81), query 0x84 and the SCI. In the EC the first "
         + "PMC channel (PMC1) takes them."
@@ -614,7 +616,7 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
                         "62/66": AnalysisProfile.acpiPortsSummary,
                         "68/6C": AnalysisProfile.oemPortsSummary
                        ],
-                       valueTitles: ["60/64": "Keyboard controller", "62/66": "ACPI EC", "68/6C": "OEM channel"],
+                       valueTitles: ["60/64": "Legacy 8042 port", "62/66": "ACPI EC", "68/6C": "OEM channel"],
                        summary: "The port pair the command is written to."),
                 Column("mode", "Mode", .enum, required: true, values: ["normal", "flash"],
                        summary: "normal, or the flash (update) mode the command is taken in."),

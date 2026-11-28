@@ -415,7 +415,7 @@ final class CodeRecordSectionViewTests: XCTestCase {
         XCTAssertEqual(panel.shownGroups.map(\.value), ["60/64", "62/66", "68/6C"])
         XCTAssertEqual(panel.shownGroups.map(\.rows), [0, 2, 4])
         XCTAssertEqual(panel.shownGroups.map(\.title), [
-            "60/64  " + CodeRecordSection.valueTitle("Keyboard controller"),
+            "60/64  " + CodeRecordSection.valueTitle("Legacy 8042 port"),
             "62/66  " + CodeRecordSection.valueTitle("ACPI EC"),
             "68/6C  " + CodeRecordSection.valueTitle("OEM channel")])
         let group = try XCTUnwrap(panel.table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? RecordGroupCell)

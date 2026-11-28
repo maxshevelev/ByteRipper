@@ -180,7 +180,7 @@ final class AnalysisProfileTests: XCTestCase {
         XCTAssertNil(try record("ec_ram").groupBy)
         XCTAssertNil(try record("eflash_area").groupBy)
         let host = try record("host_commands")
-        XCTAssertEqual(host.column("ports")?.valueTitles, ["60/64": "Keyboard controller", "62/66": "ACPI EC",
+        XCTAssertEqual(host.column("ports")?.valueTitles, ["60/64": "Legacy 8042 port", "62/66": "ACPI EC",
                                                           "68/6C": "OEM channel"])
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(host)) as? [String: Any])
         let ports = try XCTUnwrap((object["columns"] as? [[String: Any]])?.first { $0["id"] as? String == "ports" })
