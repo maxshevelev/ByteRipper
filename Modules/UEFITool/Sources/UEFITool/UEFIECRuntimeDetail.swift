@@ -87,7 +87,7 @@ public enum UEFIECRuntimeDetail {
                 meaning = ""
             }
             rows.append([.init("\(number + 1)."), .init(name, isStrong: true), .init(meaning, tone: .quiet),
-                         .init(others.map { "\($0.name) \(shown($0) ?? "—")" }.joined(separator: ", "))])
+                         .init(others.compactMap { field in shown(field).map { "\(field.name) \($0)" } }.joined(separator: ", "))])
             var paragraphs: [String] = []
             if let event, let comment = event.memberComment {
                 paragraphs.append(comment)
@@ -95,8 +95,10 @@ public enum UEFIECRuntimeDetail {
                 paragraphs.append(String(format: L("The value %1$@ is not a member of %2$@ in the review.", in: language),
                                          hex(event.value, width: 1), event.type))
             }
+            // A value that means no value is left out, words and all.
             for field in others where field.comment != nil {
-                paragraphs.append("\(field.name) \(shown(field) ?? "—"): \(field.comment!)")
+                guard let value = shown(field) else { continue }
+                paragraphs.append("\(field.name) \(value): \(field.comment!)")
             }
             paragraphs.append(String(format: L("Slot %1$@ at %2$@", in: language), String(element.index ?? 0),
                                      hex(UInt64(element.offset), width: 0)) + ". " + bytes(element.raw, in: language))

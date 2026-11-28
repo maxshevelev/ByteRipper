@@ -88,7 +88,7 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
                                            confidence: nil, writers: [], readers: [], elements: [record, empty],
                                            problem: nil, erased: false)
         let log = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
-        XCTAssertEqual(log.rows.map { $0[3].text }, ["TempCpu 65 °C", "TempCpu —"])
+        XCTAssertEqual(log.rows.map { $0[3].text }, ["TempCpu 65 °C", ""], "no reading, no entry")
     }
 
     func testNoReviewIsSaid() {
