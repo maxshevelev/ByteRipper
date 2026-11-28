@@ -16,12 +16,15 @@ enum CodeCommentReflow {
         var joined = IndexSet()
         /// The indent after a joined break: no room at all.
         var hidden = IndexSet()
-        /// Each reflowed comment, and the columns before its `/*`.
-        var comments: [(range: NSRange, column: Int)] = []
+        /// Each reflowed comment: its range, where its text starts after
+        /// `/*`, and where each later paragraph — after a blank line — starts.
+        /// Every line of it starts where the text of the first one does.
+        var comments: [Comment] = []
 
-        static func == (a: Plan, b: Plan) -> Bool {
-            a.joined == b.joined && a.hidden == b.hidden
-                && a.comments.map(\.range) == b.comments.map(\.range) && a.comments.map(\.column) == b.comments.map(\.column)
+        struct Comment: Equatable {
+            var range: NSRange
+            var textStart: Int
+            var paragraphs: [Int]
         }
     }
 
@@ -44,6 +47,7 @@ enum CodeCommentReflow {
     static func plan(_ text: NSString, comments ranges: [NSRange]) -> Plan {
         let newline = UInt16(UInt8(ascii: "\n")), space = UInt16(UInt8(ascii: " "))
         let star = UInt16(UInt8(ascii: "*")), slash = UInt16(UInt8(ascii: "/"))
+        let tab = UInt16(UInt8(ascii: "\t"))
         var plan = Plan()
         for range in ranges where text.length >= NSMaxRange(range) {
             guard text.character(at: range.location) == slash, range.length > 2,
@@ -60,22 +64,29 @@ enum CodeCommentReflow {
                 }
                 return at
             }
+            var textStart = range.location + 2
+            while textStart < end, [space, tab].contains(text.character(at: textStart)) { textStart += 1 }
+            var paragraphs: [Int] = []
             var index = range.location
             var previousBlank = false
             while index < end {
                 if text.character(at: index) == newline {
                     let next = words(after: index)
                     let blank = next < end && text.character(at: next) == newline
+                    // The indent goes either way: a continuation joins its
+                    // line, and a paragraph after a blank line starts where
+                    // the first line's text does, without a first-line indent.
+                    if next > index + 1 { plan.hidden.insert(integersIn: (index + 1)..<next) }
                     if !blank && !previousBlank {
                         plan.joined.insert(index)
-                        if next > index + 1 { plan.hidden.insert(integersIn: (index + 1)..<next) }
+                    } else if !blank {
+                        paragraphs.append(index + 1)
                     }
                     previousBlank = blank
                 }
                 index += 1
             }
-            let line = text.lineRange(for: NSRange(location: range.location, length: 0))
-            plan.comments.append((range, range.location - line.location))
+            plan.comments.append(.init(range: range, textStart: textStart, paragraphs: paragraphs))
         }
         return plan
     }

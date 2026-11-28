@@ -18,7 +18,7 @@ final class CodeCommentReflowTests: XCTestCase {
         let text = c as NSString
         let plan = CodeCommentReflow.plan(text, comments: CodePaneView.commentRanges(in: text))
         XCTAssertEqual(plan.comments.count, 1, "the one-line comment stays as it is")
-        XCTAssertEqual(plan.comments.first?.column, 2, "its lines start where /* starts")
+        XCTAssertEqual(plan.comments.first?.textStart, text.range(of: "Step 2").location, "its lines start where its text does")
         XCTAssertEqual(plan.joined.count, 2, "both breaks inside it")
         let firstBreak = plan.joined.first!
         XCTAssertEqual(text.character(at: firstBreak), UInt16(UInt8(ascii: "\n")))
@@ -29,7 +29,8 @@ final class CodeCommentReflowTests: XCTestCase {
         let text = "/* first\n * second\n\n   third */" as NSString
         let plan = CodeCommentReflow.plan(text, comments: CodePaneView.commentRanges(in: text))
         XCTAssertEqual(Array(plan.joined), [8], "first and second join; the blank line breaks")
-        XCTAssertEqual(Array(plan.hidden), [9, 10, 11], "\" * \" before second")
+        XCTAssertEqual(Array(plan.hidden), [9, 10, 11, 20, 21, 22], "\" * \" before second, the indent before third")
+        XCTAssertEqual(plan.comments.first?.paragraphs, [20], "third starts a paragraph")
     }
 
     /// Laid out, the comment is one paragraph that wraps to the view, and
@@ -71,6 +72,6 @@ final class CodeCommentReflowShownTests: XCTestCase {
         let text = "\n/* First line of a plate\n   goes on here.\n   \n   Second paragraph\n   ends. */\n\nvoid F(void)" as NSString
         let plan = CodeCommentReflow.plan(text, comments: CodePaneView.commentRanges(in: text))
         let shown = CodeCommentReflow.shown(text, range: NSRange(location: 0, length: text.length), plan: plan)
-        XCTAssertEqual(shown, "\n/* First line of a plate goes on here.\n   \n   Second paragraph ends. */\n\nvoid F(void)")
+        XCTAssertEqual(shown, "\n/* First line of a plate goes on here.\n\nSecond paragraph ends. */\n\nvoid F(void)")
     }
 }

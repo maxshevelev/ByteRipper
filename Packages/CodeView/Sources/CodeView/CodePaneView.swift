@@ -3783,12 +3783,23 @@ import ToolModuleKit
         cCommentReflow.spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
         for comment in plan.comments {
             text.addAttribute(.font, value: font, range: comment.range)
-            let style = (paragraph.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-            style.headIndent = CGFloat(comment.column) * column
-            style.tailIndent = CGFloat(Self.longestCodeLine) * column
+            // Every line starts where the first line's text does: the code's
+            // indent, then `/* ` in the comments' font.
             let line = string.lineRange(for: NSRange(location: comment.range.location, length: 0))
+            let indent = CGFloat(comment.range.location - line.location) * column
+                + (string.substring(with: NSRange(location: comment.range.location,
+                                                  length: comment.textStart - comment.range.location)) as NSString)
+                    .size(withAttributes: [.font: font]).width
+            let style = (paragraph.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            style.headIndent = indent
+            style.tailIndent = CGFloat(Self.longestCodeLine) * column
             text.addAttribute(.paragraphStyle, value: style,
                               range: NSRange(location: line.location, length: NSMaxRange(comment.range) - line.location))
+            guard let first = comment.paragraphs.first else { continue }
+            let later = (style.mutableCopy() as? NSMutableParagraphStyle) ?? style
+            later.firstLineHeadIndent = indent
+            text.addAttribute(.paragraphStyle, value: later,
+                              range: NSRange(location: first, length: NSMaxRange(comment.range) - first))
         }
     }
 
