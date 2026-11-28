@@ -11,7 +11,7 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
                        member: String? = nil, memberComment: String? = nil, isEnum: Bool = false)
         -> ECFlashDataDecoder.Field {
         .init(name: name, type: type, value: value, bits: nil, comment: comment, member: member,
-              memberComment: memberComment, isEnum: isEnum)
+              memberComment: memberComment, isEnum: isEnum, display: nil)
     }
 
     func testALogIsARowPerWrittenRecordWithTheEventBehindItsInfo() {
@@ -65,14 +65,30 @@ final class UEFIECRuntimeDetailTests: XCTestCase {
     func testAnUnnamedFieldIsShownAsUnknown() {
         let element = ECFlashDataDecoder.Element(index: nil, offset: 0x2A800, raw: [0], free: false, fields: [
             .init(name: "Unused0", type: "uchar", value: 0, bits: 1, comment: nil, member: nil,
-                  memberComment: nil, isEnum: false),
+                  memberComment: nil, isEnum: false, display: nil),
             .init(name: "OneShot", type: "uchar", value: 1, bits: 1, comment: "Set once.", member: nil,
-                  memberComment: nil, isEnum: false)])
+                  memberComment: nil, isEnum: false, display: nil)])
         let area = ECFlashDataDecoder.Area(address: 0x2A800, size: 1, label: nil, format: "F", meaning: nil,
                                            note: nil, confidence: nil, writers: [], readers: [], elements: [element],
                                            problem: nil, erased: false)
         let values = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
         XCTAssertEqual(values.rows.map { $0[1].text + "|" + $0[2].text }, ["0|unknown", "1|"])
+    }
+
+    func testATemperatureIsShownAsTheReviewsDisplaySays() {
+        var hot = field("TempCpu", "UINT8", 0x41)
+        hot.display = FieldDisplay(kind: .number, unit: "°C", none: [0])
+        var none = hot
+        none.value = 0
+        let record = ECFlashDataDecoder.Element(index: 0, offset: 0, raw: [0, 1, 0x41, 0], free: false, fields: [
+            field("EventCode", "E", 1, member: "Evt", isEnum: true), hot])
+        var empty = record
+        empty.fields[1] = none
+        let area = ECFlashDataDecoder.Area(address: 0, size: 8, label: nil, format: "R[2]", meaning: nil, note: nil,
+                                           confidence: nil, writers: [], readers: [], elements: [record, empty],
+                                           problem: nil, erased: false)
+        let log = UEFIECRuntimeDetail.tables(.decoded([area]), in: .english)[0]
+        XCTAssertEqual(log.rows.map { $0[3].text }, ["TempCpu 65 °C", "TempCpu —"])
     }
 
     func testNoReviewIsSaid() {

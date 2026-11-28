@@ -49,6 +49,8 @@ final class Harvest {
     static final String BY = "ByteRipper.nameBy";
     static final String OPTIONS = "ByteRipper";
     static final String TYPES = "reviewTypes";
+    /** How a review says a field's value is shown: `{type: {field: display}}`. */
+    static final String DISPLAYS = "reviewDisplays";
     static final String DESCRIPTION = "description";
     /** Whose code the module is: `{category, confidence, vendor?}` as JSON. */
     static final String ORIGIN = "origin";
@@ -504,6 +506,8 @@ final class Harvest {
         for (Map.Entry<String, String> type : reviewTypes(program).entrySet()) {
             JsonObject item = new JsonObject();
             item.addProperty("c", type.getValue());
+            JsonObject display = displays(program).get(type.getKey());
+            if (display != null && display.size() > 0) item.add("display", display);
             item.addProperty("name", type.getKey());
             types.add(item);
         }
@@ -526,6 +530,27 @@ final class Harvest {
         JsonObject stored = JsonParser.parseString(text).getAsJsonObject();
         for (String name : stored.keySet()) types.put(name, stored.get(name).getAsString());
         return types;
+    }
+
+    /** Every type's field displays, as the review set them. */
+    static java.util.TreeMap<String, JsonObject> displays(Program program) {
+        java.util.TreeMap<String, JsonObject> all = new java.util.TreeMap<>();
+        String text = program.getOptions(OPTIONS).getString(DISPLAYS, null);
+        if (text == null || text.isEmpty()) return all;
+        JsonObject stored = JsonParser.parseString(text).getAsJsonObject();
+        for (String name : stored.keySet()) all.put(name, stored.getAsJsonObject(name));
+        return all;
+    }
+
+    /** A field's display set, or removed with null. */
+    static void recordDisplay(Program program, String type, String field, JsonObject display) {
+        java.util.TreeMap<String, JsonObject> all = displays(program);
+        JsonObject fields = all.computeIfAbsent(type, key -> new JsonObject());
+        if (display == null) fields.remove(field); else fields.add(field, display);
+        if (fields.size() == 0) all.remove(type);
+        JsonObject stored = new JsonObject();
+        all.forEach(stored::add);
+        program.getOptions(OPTIONS).setString(DISPLAYS, stored.toString());
     }
 
     /** A type the review no longer defines: it leaves the review's list with it. */

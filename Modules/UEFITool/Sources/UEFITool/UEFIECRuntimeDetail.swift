@@ -87,7 +87,7 @@ public enum UEFIECRuntimeDetail {
                 meaning = ""
             }
             rows.append([.init("\(number + 1)."), .init(name, isStrong: true), .init(meaning, tone: .quiet),
-                         .init(others.map { "\($0.name) \(hex($0.value, width: 1))" }.joined(separator: ", "))])
+                         .init(others.map { "\($0.name) \(shown($0) ?? "—")" }.joined(separator: ", "))])
             var paragraphs: [String] = []
             if let event, let comment = event.memberComment {
                 paragraphs.append(comment)
@@ -96,7 +96,7 @@ public enum UEFIECRuntimeDetail {
                                          hex(event.value, width: 1), event.type))
             }
             for field in others where field.comment != nil {
-                paragraphs.append("\(field.name) \(hex(field.value, width: 1)): \(field.comment!)")
+                paragraphs.append("\(field.name) \(shown(field) ?? "—"): \(field.comment!)")
             }
             paragraphs.append(String(format: L("Slot %1$@ at %2$@", in: language), String(element.index ?? 0),
                                      hex(UInt64(element.offset), width: 0)) + ". " + bytes(element.raw, in: language))
@@ -137,8 +137,17 @@ public enum UEFIECRuntimeDetail {
         return text
     }
 
+    /// A value as the review's display says, or in hex without one; nil
+    /// when the display says it means no value.
+    static func shown(_ field: ECFlashDataDecoder.Field) -> String? {
+        if let display = field.display, display.kind != .enum_, display.kind != .text {
+            return display.text(field.value, width: 1)
+        }
+        return field.bits != nil ? String(field.value) : hex(field.value, width: 1)
+    }
+
     static func valueText(_ field: ECFlashDataDecoder.Field, in language: AppLanguage) -> String {
-        var text = field.bits != nil ? String(field.value) : hex(field.value, width: 1)
+        var text = shown(field) ?? "—"
         if isUnnamed(field.name), field.comment == nil {
             return text + " — " + L("unknown", in: language)
         }

@@ -1764,7 +1764,8 @@ public enum GhidraTools {
                    "take_shared": AgentSchema.boolean("With `name` alone: the shared review types' copy replaces the program's own wherever it is used."),
                    "reason": AgentSchema.string("With `shared`: why the name is withdrawn. Required, and recorded."),
                    "comments": ["type": "object", "additionalProperties": ["type": "string"],
-                                "description": "A comment per field or enum member, by its name."]],
+                                "description": "A comment per field or enum member, by its name."],
+                   "display": ["type": "object", "description": .string(GhidraTools.displayWords)]],
                   required: []) { arguments in
                 var body = try optional(arguments, ["c", "name", "description"])
                 if try arguments.bool("take_shared", default: false) {
@@ -2038,4 +2039,16 @@ public enum GhidraTools {
             throw AgentToolError(error.message)
         }
     }
+}
+
+extension GhidraTools {
+    /// `ghidra_type`'s `display`, apart: in the schema's literal it is more
+    /// than the type checker will take in one expression.
+    static let displayWords = "How the app shows a structure field's value read from bytes (an EC "
+        + "flash log's record, for one), by field name; null removes one. Each is "
+        + "{kind: number|enum|hex|text, unit: text shown after the value, scale and "
+        + "offset: shown = raw * scale + offset, signed: two's complement, base: 10 or "
+        + "16, none: raw values that mean no value, shown as nothing}. Only these keys, "
+        + "each of its type; kind is required. The answer gives the type's `display`. "
+        + "Without one a value shows in hex."
 }

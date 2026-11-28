@@ -94,4 +94,43 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         let equates = ((held["instructions"] as? [[String: Any]])?.first { $0["address"] as? String == places[0].0 }?["equates"] as? [[String: Any]]) ?? []
         XCTAssertEqual(equates.first?["name"] as? String, "KeptMember", "\(held)")
     }
+
+    /// A field's display is checked strictly, kept with the type and carried
+    /// in the review document beside its C.
+    func testAFieldDisplayIsCheckedKeptAndPublished() async throws {
+        let (host, module, store) = try await open()
+        defer { Task { await host.stop(module) } }
+        func post(_ body: [String: Any]) async throws -> [String: Any] {
+            try json(try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+        }
+        let c = "typedef struct _PROBE_RECORD { unsigned char Code; unsigned char TempCpu; } PROBE_RECORD;"
+        _ = try await post(["c": c])
+        do {
+            _ = try await post(["name": "PROBE_RECORD", "display": ["TempCpu": ["kind": "number", "colour": "red"]]])
+            XCTFail("an unknown key is refused")
+        } catch {}
+        do {
+            _ = try await post(["name": "PROBE_RECORD", "display": ["TempCpu": ["kind": "number", "base": 8]]])
+            XCTFail("a base other than 10 or 16 is refused")
+        } catch {}
+        do {
+            _ = try await post(["name": "PROBE_RECORD", "display": ["Nope": ["kind": "number"]]])
+            XCTFail("a field the type lacks is refused")
+        } catch {}
+        let display: [String: Any] = ["kind": "number", "unit": "°C", "scale": 1, "offset": 0, "signed": false,
+                                      "base": 10, "none": [0]]
+        let answer = try await post(["name": "PROBE_RECORD", "display": ["TempCpu": display]])
+        XCTAssertEqual((answer["display"] as? [String: Any])?.keys.sorted(), ["TempCpu"])
+        // Defined again, it keeps its display.
+        _ = try await post(["c": c])
+        _ = try await host.publish(module, by: "agent")
+        let manifest = try XCTUnwrap(try store.analysis(module: module))
+        let digest = try XCTUnwrap(manifest.reading?.review)
+        let document = try json(try store.object(digest))
+        let type = (document["types"] as? [[String: Any]] ?? []).first { $0["name"] as? String == "PROBE_RECORD" }
+        let shown = ((type?["display"] as? [String: Any])?["TempCpu"] as? [String: Any])
+        XCTAssertEqual(shown?["unit"] as? String, "°C")
+        XCTAssertEqual(shown?["none"] as? [Int], [0])
+        XCTAssertEqual(try store.reviewDisplays(for: manifest)?["PROBE_RECORD"]?["TempCpu"]?.unit, "°C")
+    }
 }

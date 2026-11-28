@@ -63,6 +63,8 @@ public enum ECFlashDataDecoder {
         public var member: String?
         public var memberComment: String?
         public var isEnum: Bool
+        /// How the review says the value is shown; nil for hex.
+        public var display: FieldDisplay?
     }
 
     // MARK: - Types as the exporter writes them
@@ -152,7 +154,8 @@ public enum ECFlashDataDecoder {
 
     /// The areas the review lists, read from `bytes`: the chip read, from its
     /// first byte, so an area's address is its offset in it.
-    public static func decode(records: ModuleRecords?, types: [String: String], bytes: Data) -> [Area] {
+    public static func decode(records: ModuleRecords?, types: [String: String],
+                              displays: [String: [String: FieldDisplay]] = [:], bytes: Data) -> [Area] {
         guard let rows = records?["eflash_area"]?.rows else { return [] }
         let data = [UInt8](bytes)
         return rows.compactMap { row in
@@ -170,7 +173,7 @@ public enum ECFlashDataDecoder {
             }
             let slice = Array(data[address..<(address + size)])
             area.erased = slice.allSatisfy { $0 == 0xFF }
-            read(&area, slice: slice, types: types)
+            read(&area, slice: slice, types: types, displays: displays)
             return area
         }.sorted { $0.address < $1.address }
     }
@@ -186,7 +189,8 @@ public enum ECFlashDataDecoder {
         return nil
     }
 
-    private static func read(_ area: inout Area, slice: [UInt8], types: [String: String]) {
+    private static func read(_ area: inout Area, slice: [UInt8], types: [String: String],
+                             displays: [String: [String: FieldDisplay]]) {
         // `TYPE[N]` or `TYPE`.
         var name = area.format
         var count: Int?
@@ -210,7 +214,8 @@ public enum ECFlashDataDecoder {
             let offset = index * width
             guard offset + width <= slice.count else { break }
             let raw = Array(slice[offset..<(offset + width)])
-            let fields = Self.fields(of: name, raw: raw, types: types)
+            var fields = Self.fields(of: name, raw: raw, types: types)
+            for index in fields.indices { fields[index].display = displays[name]?[fields[index].name] }
             // A log's slot is free while its first byte is erased.
             let free = count != nil && raw.first == 0xFF
             area.elements.append(Element(index: count == nil ? nil : index, offset: area.address + offset,
@@ -248,7 +253,7 @@ public enum ECFlashDataDecoder {
                     number = (number >> UInt64(shift)) & ((1 << UInt64(bits)) - 1)
                 }
                 var item = Field(name: field.name, type: field.type, value: number, bits: field.bits,
-                                 comment: field.comment, member: nil, memberComment: nil, isEnum: false)
+                                 comment: field.comment, member: nil, memberComment: nil, isEnum: false, display: nil)
                 if let type = types[field.type], let values = parseEnum(type, size: span) {
                     item.isEnum = true
                     if let found = member(values, number, width: field.bits.map { _ in 8 } ?? span) {
@@ -262,7 +267,7 @@ public enum ECFlashDataDecoder {
         }
         let number = value(raw[...])
         var item = Field(name: name, type: name, value: number, bits: nil, comment: nil,
-                         member: nil, memberComment: nil, isEnum: false)
+                         member: nil, memberComment: nil, isEnum: false, display: nil)
         if let defined, let values = parseEnum(defined, size: raw.count) {
             item.isEnum = true
             if let found = member(values, number, width: raw.count) {

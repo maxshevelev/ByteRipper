@@ -2450,7 +2450,8 @@ private struct ChecksumPass: Sendable {
                 guard let manifest, let root, let store = try? ContentStore(root: root, create: false),
                       let records = try? store.moduleRecords(for: manifest),
                       let types = try? store.reviewTypes(for: manifest) else { return .noReview }
-                return .decoded(ECFlashDataDecoder.decode(records: records, types: types,
+                let displays = (try? store.reviewDisplays(for: manifest)) ?? nil
+                return .decoded(ECFlashDataDecoder.decode(records: records, types: types, displays: displays ?? [:],
                                                           bytes: Data(reader.bytes(range) ?? [])))
             }.value
             guard let self else { return }

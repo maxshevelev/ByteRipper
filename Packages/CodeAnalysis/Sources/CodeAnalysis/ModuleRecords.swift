@@ -137,6 +137,23 @@ public extension ContentStore {
         return ModuleRecords.of(reviewDocument: try object(digest))
     }
 
+    /// How the review says each field's value is shown, by type and field —
+    /// the review document's `types[].display` — or nil when the manifest
+    /// names no review.
+    public func reviewDisplays(for manifest: AnalysisManifest) throws -> [String: [String: FieldDisplay]]? {
+        guard let digest = manifest.reading?.review,
+              let document = try JSONSerialization.jsonObject(with: object(digest)) as? [String: Any]
+        else { return nil }
+        var all: [String: [String: FieldDisplay]] = [:]
+        for item in document["types"] as? [[String: Any]] ?? [] {
+            guard let name = item["name"] as? String, let display = item["display"] as? [String: Any] else { continue }
+            for (field, value) in display {
+                if let value = value as? [String: Any], let parsed = FieldDisplay(value) { all[name, default: [:]][field] = parsed }
+            }
+        }
+        return all
+    }
+
     /// The C of every type the review defined, by name — the review
     /// document's `types` — or nil when the manifest names no review.
     public func reviewTypes(for manifest: AnalysisManifest) throws -> [String: String]? {

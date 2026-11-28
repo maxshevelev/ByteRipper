@@ -10476,6 +10476,21 @@ public class Owner {
                 ? def.getBaseDataType() : resolved;
             described.setDescription(description.isBlank() ? null : description);
         }
+        // How each field's value is shown, checked before anything is written.
+        java.util.Map<String, JsonObject> displays = new java.util.LinkedHashMap<>();
+        if (body.has("display") && !body.get("display").isJsonNull()) {
+            if (!body.get("display").isJsonObject()) throw new Failure(400, "display is an object: field -> display");
+            DataType base = resolved instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : resolved;
+            JsonObject given = body.getAsJsonObject("display");
+            for (String field : given.keySet()) {
+                if (!(base instanceof ghidra.program.model.data.Composite composite)
+                        || java.util.Arrays.stream(composite.getDefinedComponents())
+                            .noneMatch(component -> field.equals(component.getFieldName()))) {
+                    throw new Failure(404, resolved.getName() + " has no field " + field);
+                }
+                displays.put(field, given.get(field).isJsonNull() ? null : checkedDisplay(field, given.get(field)));
+            }
+        }
         if (body.has("comments") && body.get("comments").isJsonObject()) {
             JsonObject comments = body.getAsJsonObject("comments");
             DataType base = resolved instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : resolved;
@@ -10540,6 +10555,12 @@ public class Owner {
             recordOtherName(type);
             others.add(type.getName());
         }
+        for (java.util.Map.Entry<String, JsonObject> display : displays.entrySet()) {
+            Harvest.recordDisplay(program, resolved.getName(), display.getKey(), display.getValue());
+        }
+        if (!displays.isEmpty()) answer.addProperty("display_set", displays.size());
+        JsonObject heldDisplays = Harvest.displays(program).get(resolved.getName());
+        if (heldDisplays != null) answer.add("display", heldDisplays);
         answer.addProperty("name", resolved.getName());
         if (others.size() > 0) answer.add("also_defined", others);
         answer.addProperty("path", resolved.getPathName());
@@ -11106,6 +11127,65 @@ public class Owner {
     }
 
     /** The comments a structure's fields, or an enum's members, hold, by name. */
+    /**
+     * A field's display, strictly: only the known keys, each of its type.
+     * kind number|enum|hex|text; unit text; scale and offset numbers;
+     * signed boolean; base 10 or 16; none a list of integers.
+     */
+    static JsonObject checkedDisplay(String field, com.google.gson.JsonElement element) throws Failure {
+        if (!element.isJsonObject()) throw new Failure(400, "display of " + field + " is an object");
+        JsonObject display = element.getAsJsonObject();
+        JsonObject out = new JsonObject();
+        for (String key : display.keySet()) {
+            com.google.gson.JsonElement value = display.get(key);
+            String where = "display of " + field + ": " + key;
+            switch (key) {
+                case "kind" -> {
+                    String kind = value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : "";
+                    if (!java.util.Set.of("number", "enum", "hex", "text").contains(kind)) {
+                        throw new Failure(400, where + " is number, enum, hex or text");
+                    }
+                    out.addProperty(key, kind);
+                }
+                case "unit" -> {
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) throw new Failure(400, where + " is text");
+                    out.addProperty(key, value.getAsString());
+                }
+                case "scale", "offset" -> {
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw new Failure(400, where + " is a number");
+                    out.add(key, value);
+                }
+                case "signed" -> {
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) throw new Failure(400, where + " is true or false");
+                    out.add(key, value);
+                }
+                case "base" -> {
+                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
+                            || (value.getAsInt() != 10 && value.getAsInt() != 16) || value.getAsDouble() != value.getAsInt()) {
+                        throw new Failure(400, where + " is 10 or 16");
+                    }
+                    out.addProperty(key, value.getAsInt());
+                }
+                case "none" -> {
+                    if (!value.isJsonArray()) throw new Failure(400, where + " is a list of integers");
+                    JsonArray list = new JsonArray();
+                    for (com.google.gson.JsonElement item : value.getAsJsonArray()) {
+                        if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isNumber()
+                                || item.getAsDouble() != Math.rint(item.getAsDouble())) {
+                            throw new Failure(400, where + " is a list of integers");
+                        }
+                        list.add(item.getAsLong());
+                    }
+                    out.add(key, list);
+                }
+                default -> throw new Failure(400, "display of " + field + " has no key " + key
+                    + " (kind, unit, scale, offset, signed, base, none)");
+            }
+        }
+        if (!out.has("kind")) throw new Failure(400, "display of " + field + " needs kind");
+        return out;
+    }
+
     private static java.util.Map<String, String> fieldComments(DataType type) {
         DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
         java.util.Map<String, String> comments = new java.util.LinkedHashMap<>();

@@ -52,6 +52,16 @@ final class ECFlashDataDecoderTests: XCTestCase {
         XCTAssertEqual(areas[1].elements[0].fields[1].comment, "1: start on AC")
     }
 
+    func testADisplayShowsTheValueAsTheReviewSays() {
+        let temperature = FieldDisplay(kind: .number, unit: "°C", none: [0])
+        XCTAssertEqual(temperature.text(0x41, width: 1), "65 °C")
+        XCTAssertNil(temperature.text(0, width: 1), "0 is no reading")
+        XCTAssertEqual(FieldDisplay(kind: .number, signed: true).text(0xFE, width: 1), "-2")
+        XCTAssertEqual(FieldDisplay(kind: .number, unit: "mV", scale: 2, offset: 100).text(10, width: 2), "120 mV")
+        XCTAssertEqual(FieldDisplay(kind: .hex).text(0x0A, width: 1), "0x0A")
+        XCTAssertNil(FieldDisplay(["kind": "colour"]))
+    }
+
     /// The published review of NM-D562 over a real chip read, when the
     /// environment names them (`EC_STORE_ROOT`, `EC_CHIP`).
     func testARealChipRead() throws {
