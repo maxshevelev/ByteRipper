@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Four patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Seven patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 `descriptor-tables-1.patch` changes Ghidra 12.2's
@@ -121,10 +121,10 @@ globals, and pointers in modules based at their link address, do not change.
 ## What depends on it
 
 - The marker `byteripper-decompiler-patch` names the decompiler patches on
-  its first line, `stack-params-1+equates-1+enum-values-2`.
+  its first line, `stack-params-1+equates-1+enum-values-2+volatile-bitfields-1`.
   `decompiler_patch` in the owner's `hello` and in the artifact carries the
   same text, and the recipe id reads
-  `-decomp-stack-params-1-equates-1-enum-values-2`.
+  `-decomp-stack-params-1-equates-1-enum-values-2-volatile-bitfields-1`.
 - Like `stack-params-1`, it changes the C printed, not the program kept.
 - At a new Ghidra version the script stops, because `coreaction.cc` is another
   file: read the patch against it, then make a new patch and a new id.
@@ -165,6 +165,49 @@ the type's display format.
 - It changes the C printed, not the program kept.
 - At a new Ghidra version the script stops, because `type.cc` is another
   file: read the patch against it, then make a new patch and a new id.
+
+# The decompiler patch: a bitfield written to volatile memory (volatile-bitfields-1)
+
+`volatile-bitfields-1.patch` adds a rule, `RuleBitFieldVolatile`, to
+`Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc`, its printing to
+`printc.cc` and `expression.cc`, and two exceptions to the implied-variable
+test in `coreaction.cc`. It is built into the same `decompile` as the other
+decompiler patches, for every processor, and adds the test
+`datatests/volatilebitfield.xml`.
+
+## What it corrects
+
+A register of a chip is memory marked volatile. When such a register is typed
+with a structure of bit fields, stock Ghidra prints a read of one field by its
+name, but a write of one field only as the whole value: the decompiler turns a
+volatile write into a `CALLOTHER`, and its bitfield rules look only at `STORE`
+and at plain variables. An EC firmware that switches one GPIO pin prints the
+mask instead of the pin.
+
+With the patch a volatile write prints as an assignment to the field when all
+of this holds: the written value is the value read from the same location,
+with exactly one field changed; the read and the write are in one basic block;
+nothing between them is another volatile access or a call. Anything else
+prints as before, so the number and the order of hardware accesses stay
+visible: two fields changed by one write, or a write of a value read
+elsewhere, stay a whole-value write.
+
+| code | stock | patched |
+|---|---|---|
+| `GPDRF &= ~2`, `pin1` is bit 1 | `gVar1 = GPDRF; GPDRF = (gpdr)((uint1)gVar1 & 0xfd);` | `GPDRF.pin1 = 0;` |
+| `GPDRF &= ~6`, two fields | the whole value | the whole value |
+| another volatile write between the read and the write | the whole value | the whole value |
+
+A UEFI module's memory is not marked volatile, so its C does not change.
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` and the recipe id name it last, as
+  above. The recipe of every module changes at its next publish; the program
+  kept does not, so nothing is decoded again.
+- At a new Ghidra version the script stops, because `bitfield.cc` or
+  `printc.cc` is another file: read the patch against it, then make a new patch
+  and a new id.
 
 # The NDS32 language patch: standby
 

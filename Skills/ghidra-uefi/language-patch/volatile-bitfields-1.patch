@@ -1,0 +1,406 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc	2026-11-28 20:52:45
+@@ -135,6 +135,8 @@
+     return false;		// Field is not partial
+   if (state.bitsField.byteSize > sizeof(uintb))
+     return false;
++  if (finalWriteOp->code() == CPUI_CALLOTHER)
++    return false;		// A volatile location is not overwritten in the usual sense
+   if (finalWriteOp->code() != CPUI_STORE) {
+     // Reconstruct the original bit range
+     BitRange curRange(initialOffset,mappedVn->getSize(),state.origLeastSigBit,state.bitsField.numBits,isBigEndian);
+@@ -164,6 +166,18 @@
+ bool BitFieldInsertTransform::checkOriginalBase(Varnode *vn)
+ 
+ {
++  if (finalWriteOp->code() == CPUI_CALLOTHER) {
++    if (!vn->isWritten()) return false;
++    PcodeOp *readOp = vn->getDef();
++    if (!isVolatileAccess(readOp, UserPcodeOp::volatile_read)) return false;
++    Varnode *readAddr = readOp->getIn(1);
++    Varnode *writeAddr = finalWriteOp->getIn(1);
++    if (readAddr->getAddr() != writeAddr->getAddr()) return false;
++    if (vn->getSize() != finalWriteOp->getIn(2)->getSize()) return false;
++    if (readOp->getParent() != finalWriteOp->getParent()) return false;
++    originalValue = vn;
++    return true;
++  }
+   if (finalWriteOp->code() == CPUI_STORE) {
+     if (!vn->isWritten()) return false;
+     PcodeOp *loadOp = vn->getDef();
+@@ -447,6 +461,7 @@
+ {
+   if (!op->isCall()) return false;
+   if (finalWriteOp->code() == CPUI_STORE) return false;		// If value is being STOREd, original value is not a call
++  if (finalWriteOp->code() == CPUI_CALLOTHER) return false;	// Volatile write: original value is the volatile read
+   if (state.bitsField.leastSigBit != state.origLeastSigBit) return false;
+   if (mappedVn->isAddrTied()) return false;		// If value is address tied, cannot have different storage
+   if (originalValue != (Varnode *)0) return false;	// Already found an original value
+@@ -798,6 +813,10 @@
+   if (finalWriteOp->code() == CPUI_STORE) {
+     outvn = finalWriteOp->getIn(2);
+   }
++  else if (finalWriteOp->code() == CPUI_CALLOTHER) {	// Volatile write: value is the third input
++    outvn = finalWriteOp->getIn(2);
++    mappedVn = (Varnode *)0;
++  }
+   else if (finalWriteOp->code() == CPUI_INDIRECT) {
+     mappedVn = finalWriteOp->getOut();		// Keep the storage location of the INDIRECT output
+     outvn = op->getIn(0);
+@@ -882,6 +901,40 @@
+   return true;
+ }
+ 
++/// ByteRipper volatile-bitfields-1: a volatile write is collapsed only when it changes exactly one bitfield of the value its
++/// own location held: one read, one write, and no other volatile access or call between them.
++/// Anything else would change how many times the hardware is accessed, so it is left as it is.
++/// \return \b true if the read and the write can be printed as one bitfield assignment
++bool BitFieldInsertTransform::verifyVolatileOriginalValue(void) const
++
++{
++  if (insertList.size() != 1) return false;		// One field per write, never a split write
++  if (originalValue == (Varnode *)0) return false;	// Whole value stored, not one field changed
++  PcodeOp *readOp = originalValue->getDef();
++  list<PcodeOp *>::const_iterator iter = finalWriteOp->getBasicIter();
++  list<PcodeOp *>::const_iterator biter = finalWriteOp->getParent()->beginOp();
++  while(iter != biter) {
++    --iter;
++    PcodeOp *op = *iter;
++    if (op == readOp) return true;
++    if (op->isCall()) return false;	// Another volatile access, or a call: the order of accesses would be lost
++  }
++  return false;
++}
++
++/// \param op is the given PcodeOp
++/// \param type is UserPcodeOp::volatile_read or UserPcodeOp::volatile_write
++/// \return \b true if the op is a CALLOTHER of the given volatile kind
++bool BitFieldInsertTransform::isVolatileAccess(const PcodeOp *op,uint4 type)
++
++{
++  if (op->code() != CPUI_CALLOTHER) return false;
++  if (op->numInput() < 2) return false;
++  UserPcodeOp *userop = op->getParent()->getFuncdata()->getArch()->userops.getOp(op->getIn(0)->getOffset());
++  if (userop == (UserPcodeOp *)0) return false;
++  return (userop->getType() == type);
++}
++
+ /// Collect all bits which are \b not being INSERTed to by \b this transform.
+ /// These must be from the \e original \e value of the storage location.
+ /// \return a mask representing any bits coming from the original value
+@@ -908,6 +961,8 @@
+ bool BitFieldInsertTransform::verifyOriginalValueBits(void) const
+ 
+ {
++  if (finalWriteOp->code() == CPUI_CALLOTHER)
++    return verifyVolatileOriginalValue();
+   if (originalValue == (Varnode *)0) return true;	// Not using original value bits
+   uintb mask = constructOriginalValueMask();
+   if (mask == 0) return true;
+@@ -985,6 +1040,18 @@
+       }
+     }
+   }
++  else if (finalWriteOp->code() == CPUI_CALLOTHER) {	// Volatile write of one changed field
++    Varnode *deadPoint = finalWriteOp->getIn(2);
++    PcodeOp *insertOp = setInsertInputs((PcodeOp *)0,insertList.front());
++    Varnode *newOut = func->newUniqueOut(containerSize, insertOp);
++    newOut->updateType(partialType);
++    func->opSetInput(finalWriteOp,newOut,2);
++    func->opInsertBefore(insertOp,finalWriteOp);
++    func->opMarkSpecialPrint(finalWriteOp);		// Print as an assignment to the field
++    addFieldShift(insertOp, insertList.front());
++    func->destroyVarnodeRecursive(deadPoint);
++    return;
++  }
+   else {		// Mapped variable
+     vector<Varnode *> deadPoints;
+     for(int4 i=0;i<finalWriteOp->numInput();++i)
+@@ -1685,6 +1752,29 @@
+   Varnode *vn = op->getIn(2);
+   if (vn->isWritten() && vn->getDef()->code() == CPUI_INSERT) return 0;
+   BitFieldInsertTransform transform(&data,op,dt,off);
++  if (!transform.doTrace())
++    return 0;
++  transform.apply();
++  return 1;
++}
++
++void RuleBitFieldVolatile::getOpList(vector<uint4> &oplist) const
++
++{
++  oplist.push_back(CPUI_CALLOTHER);
++}
++
++int4 RuleBitFieldVolatile::applyOp(PcodeOp *op,Funcdata &data)
++
++{
++  if (!BitFieldInsertTransform::isVolatileAccess(op, UserPcodeOp::volatile_write)) return 0;
++  if (op->numInput() != 3) return 0;
++  if (op->doesSpecialPrinting()) return 0;		// Visited before
++  Varnode *vn = op->getIn(2);
++  if (vn->isWritten() && vn->getDef()->code() == CPUI_INSERT) return 0;
++  Datatype *dt = vn->getTypeReadFacing(op);
++  if (!dt->hasBitfields()) return 0;
++  BitFieldInsertTransform transform(&data,op,dt,0);
+   if (!transform.doTrace())
+     return 0;
+   transform.apply();
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh	2026-11-28 20:52:45
+@@ -84,6 +84,7 @@
+   list<InsertRecord> insertList;	///< Insertion actions
+   bool verifyLoadStoreOriginalValue(uintb mask) const;		///< Test for other STORE ops interfering with the \e original \e value
+   bool verifyMappedOriginalValue(uintb mask) const;		///< Test for other ops interfering with the mapped \e original \e value
++  bool verifyVolatileOriginalValue(void) const;		///< Test for other accesses to the volatile location between its read and its write
+   uintb constructOriginalValueMask(void) const;			///< Calculate mask where 1 bits represent all the bits being preserved
+   bool verifyOriginalValueBits(void) const;			///< Do final check that unINSERTed bits come from the \e original \e value
+   bool isOverwrittenPartial(const BitFieldNodeState &state);	///< Is given state a partial field that is overwritten later
+@@ -109,6 +110,7 @@
+   void foldPtrsub(PcodeOp *loadOp) const;		///< Try to mark PTRSUB as part of INSERT
+   void checkRedundancy(const InsertRecord &rec);	///< Check if value is getting INSERTed twice and remove second
+ public:
++  static bool isVolatileAccess(const PcodeOp *op,uint4 type);	///< Is the op a CALLOTHER volatile read or write
+   BitFieldInsertTransform(Funcdata *f,PcodeOp *op,Datatype *dt,int4 off);	///< Construct from a terminating op
+   bool doTrace(void);		 			///< Trace bitfields backward from the terminating op
+   void apply(void);					///< Transform recovered expressions into INSERT operations
+@@ -184,6 +186,21 @@
+   virtual Rule *clone(const ActionGroupList &grouplist) const {
+     if (!grouplist.contains(getGroup())) return (Rule *)0;
+     return new RuleBitFieldStore(getGroup());
++  }
++  virtual void getOpList(vector<uint4> &oplist) const;
++  virtual int4 applyOp(PcodeOp *op,Funcdata &data);
++};
++
++/// \brief Collapse a bitfield insertion ending in a write to volatile memory (ByteRipper volatile-bitfields-1)
++///
++/// The write is a CALLOTHER VolatileWriteOp whose value changes one bitfield of a value
++/// read from the same location by a VolatileReadOp. The read and the write stay one each.
++class RuleBitFieldVolatile : public Rule {
++public:
++  RuleBitFieldVolatile(const string &g) : Rule( g, 0, "bitfield_volatile") {}	///< Constructor
++  virtual Rule *clone(const ActionGroupList &grouplist) const {
++    if (!grouplist.contains(getGroup())) return (Rule *)0;
++    return new RuleBitFieldVolatile(getGroup());
+   }
+   virtual void getOpList(vector<uint4> &oplist) const;
+   virtual int4 applyOp(PcodeOp *op,Funcdata &data);
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-11-28 20:52:45
+@@ -3161,6 +3161,16 @@
+   PcodeOp *def = vn->getDef();
+   if (def == (PcodeOp *)0) return -1;
+   if (def->isMarker()) return -1;
++  if (def->code() == CPUI_CALLOTHER && BitFieldInsertTransform::isVolatileAccess(def, UserPcodeOp::volatile_read)) {
++    // ByteRipper volatile-bitfields-1: a volatile read folded into a bitfield write: its value goes only to the INSERT, which goes
++    // only to the volatile write of the same location, printed as one field assignment
++    PcodeOp *useOp = vn->loneDescend();
++    if (useOp != (PcodeOp *)0 && useOp->code() == CPUI_INSERT && useOp->doesSpecialPrinting() && useOp->getSlot(vn) == 0) {
++      PcodeOp *writeOp = useOp->getOut()->loneDescend();
++      if (writeOp != (PcodeOp *)0 && writeOp->code() == CPUI_CALLOTHER && writeOp->doesSpecialPrinting())
++	return 1;
++    }
++  }
+   if (def->isCall()) {
+     if ((def->code() == CPUI_NEW)&&(def->numInput() == 1))
+       return -2;		// Explicit, but may need special printing
+@@ -3213,8 +3223,11 @@
+   if (vn->hasNoDescend()) return -1;	// Must have at least one descendant
+   if (def->code() == CPUI_INSERT) {
+     PcodeOp *storeOp = def->getOut()->loneDescend();
+-    if (storeOp == (PcodeOp *)0 || storeOp->code() != CPUI_STORE)
+-      return -1;		// INSERT output is explicit unless it is immediately used by STORE
++    if (storeOp == (PcodeOp *)0)
++      return -1;
++    if (storeOp->code() != CPUI_STORE &&
++	!(storeOp->code() == CPUI_CALLOTHER && storeOp->doesSpecialPrinting() && storeOp->getSlot(def->getOut()) == 2))
++      return -1;		// INSERT output is explicit unless it is immediately used by STORE or (ByteRipper volatile-bitfields-1:) a volatile field write
+   }
+ 
+   if (def->code() == CPUI_PTRSUB) { // A dereference
+@@ -3561,6 +3574,7 @@
+   for(i=0;i<op->numInput();++i) {
+     defvn = op->getIn(i);
+     if (defvn->isConstant()) continue;
++    if (defvn->isAnnotation()) continue;	// ByteRipper volatile-bitfields-1: the location of a volatile read is not a variable
+     if (data.getMerge().inflateTest(defvn,vn->getHigh()))	// Test for intersection
+       return false;
+   }
+@@ -6083,6 +6097,7 @@
+     actcleanup->addRule( new RuleStringCopy("constsequence"));
+     actcleanup->addRule( new RuleStringStore("constsequence"));
+     actcleanup->addRule( new RuleBitFieldStore("bitfields"));
++    actcleanup->addRule( new RuleBitFieldVolatile("bitfields"));	// ByteRipper volatile-bitfields-1
+     actcleanup->addRule( new RuleBitFieldOut("bitfields"));
+     actcleanup->addRule( new RuleBitFieldLoad("bitfields"));
+     actcleanup->addRule( new RuleBitFieldIn("bitfields"));
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc	2026-11-28 20:52:45
+@@ -548,6 +548,26 @@
+   bitfield = theStruct->findMatchingBitField(range);
+ }
+ 
++InsertVolatileExpression::InsertVolatileExpression(const PcodeOp *write)
++
++{
++  bitfield = (const TypeBitField *)0;
++  theStruct = (TypeStruct *)0;
++  insertOp = (const PcodeOp *)0;
++  if (write->numInput() != 3) return;
++  const Varnode *value = write->getIn(2);
++  if (!value->isWritten()) return;
++  insertOp = value->getDef();
++  if (insertOp->code() != CPUI_INSERT) return;
++  AddrSpace *spc = write->getIn(1)->getSpace();
++  int4 leastBitOff = (int4)insertOp->getIn(2)->getOffset();
++  int4 bitSize = (int4)insertOp->getIn(3)->getOffset();
++  getStructures(value->getTypeDefFacing(),0,leastBitOff,spc->isBigEndian());
++  if (theStruct == (TypeStruct *)0) return;
++  BitRange range(byteRangeOffset - offsetToBitStruct,value->getSize(),leastBitOff,bitSize,spc->isBigEndian());
++  bitfield = theStruct->findMatchingBitField(range);
++}
++
+ PullExpression::PullExpression(const PcodeOp *pull)
+ 
+ {
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh	2026-11-28 20:52:45
+@@ -216,6 +216,15 @@
+   InsertStoreExpression(const PcodeOp *store);	///< Construct from a STORE
+ };
+ 
++/// \brief A write to a bitfield of volatile memory through a VolatileWriteOp (ByteRipper volatile-bitfields-1)
++///
++/// The written value is an INSERT into the value a VolatileReadOp read from the same location.
++class InsertVolatileExpression : public BitFieldExpression {
++public:
++  const PcodeOp *insertOp;		///< INSERT op
++  InsertVolatileExpression(const PcodeOp *write);	///< Construct from the CALLOTHER volatile write
++};
++
+ /// \brief A read of a bitfield via a ZPULL or SPULL operator
+ ///
+ /// The first input to the operator must either be a (partial) symbol or be written by a LOAD.
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc	2026-11-28 20:52:45
+@@ -15,6 +15,7 @@
+  */
+ #include "printc.hh"
+ #include "funcdata.hh"
++#include "bitfield.hh"
+ 
+ namespace ghidra {
+ 
+@@ -2533,6 +2534,10 @@
+    
+ {
+   if (op->doesSpecialPrinting()) {
++    if (op->code() == CPUI_CALLOTHER && BitFieldInsertTransform::isVolatileAccess(op, UserPcodeOp::volatile_write)) {
++      emitBitFieldVolatile(op);
++      return;
++    }
+     if (op->isCall()) {
+       emitConstructor(op);
+       return;
+@@ -2603,6 +2608,25 @@
+   pushAtom(Atom(expr.bitfield->name,bitfieldtoken,EmitMarkup::no_color,expr.theStruct,expr.bitfield->ident,op));
+   // implied vn's pushed on in reverse order for efficiency
+   // see PrintLanguage::pushVnImplied
++  pushVn(expr.insertOp->getIn(1),op,mods);
++  recurse();
++}
++
++/// ByteRipper volatile-bitfields-1: print a volatile write of one changed bitfield as an assignment to the field: \e reg.field \e = \e value
++/// \param op is the CALLOTHER volatile write
++void PrintC::emitBitFieldVolatile(const PcodeOp *op)
++
++{
++  InsertVolatileExpression expr(op);
++  if (!expr.isValid()) {
++    op->getOpcode()->push(this,op,(PcodeOp *)0);
++    recurse();
++    return;
++  }
++  pushOp(&assignment,op);
++  pushOp(&object_member,expr.insertOp);
++  pushVn(op->getIn(1),op,mods);
++  pushAtom(Atom(expr.bitfield->name,bitfieldtoken,EmitMarkup::no_color,expr.theStruct,expr.bitfield->ident,op));
+   pushVn(expr.insertOp->getIn(1),op,mods);
+   recurse();
+ }
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.hh	2026-11-28 20:51:49
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.hh	2026-11-28 20:52:45
+@@ -229,6 +229,7 @@
+   virtual void emitConstructor(const PcodeOp *op);
+   virtual void emitBitFieldStore(const PcodeOp *op);
+   virtual void emitBitFieldExpression(const PcodeOp *op);
++  void emitBitFieldVolatile(const PcodeOp *op);		///< Emit a volatile write of one bitfield as a field assignment
+   virtual void emitVarDecl(const Symbol *sym);
+   virtual void emitVarDeclStatement(const Symbol *sym);
+   virtual bool emitScopeVarDecls(const Scope *symScope,int4 cat);
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfield.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfield.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfield.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfield.xml	2026-11-28 20:51:49
+@@ -0,0 +1,54 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   A read-modify-write of one byte of a volatile register typed as a structure
++   of bit fields: clear one field, set one field, clear two fields at once, and
++   a store of a value not read from the register, and a write with another volatile access
++   between it and its read, whose order must stay visible.
++-->
++<bytechunk space="ram" offset="0x1000">
++a000002100 24fd a200002100 c3
++a000002100 0c02 a200002100 c3
++a000002100 24f9 a200002100 c3
++a001002100 24fd a200002100 c3
++a000002100 880d01002100 24fd a200002100 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="clearpin"/>
++<symbol space="ram" offset="0x100d" name="setpin"/>
++<symbol space="ram" offset="0x101a" name="cleartwo"/>
++<symbol space="ram" offset="0x1027" name="fromother"/>
++<symbol space="ram" offset="0x1034" name="between"/>
++</binaryimage>
++<script>
++  <com>parse line struct gpdr { uint1 b0:1; uint1 pin1:1; uint1 b2:1; uint1 rest:5; };</com>
++  <com>parse line extern void clearpin(void);</com>
++  <com>parse line extern void setpin(void);</com>
++  <com>parse line extern void cleartwo(void);</com>
++  <com>parse line extern void fromother(void);</com>
++  <com>parse line extern void between(void);</com>
++  <com>volatile [ram,0x210000,2]</com>
++  <com>map addr r0x210000 gpdr GPDRF</com>
++  <com>map addr r0x210001 uint1 OTHER</com>
++  <com>lo fu clearpin</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu setpin</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu cleartwo</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu fromother</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu between</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Volatile bitfield #1" min="1" max="1">GPDRF\.pin1 = 0;</stringmatch>
++<stringmatch name="Volatile bitfield #2" min="1" max="1">GPDRF\.pin1 = 1;</stringmatch>
++<stringmatch name="Volatile bitfield #3" min="0" max="0">GPDRF\.b2 = </stringmatch>
++<stringmatch name="Volatile bitfield #5" min="1" max="1">GPDRF = \(gpdr\)\(\(uint1\)gVar1 &amp; 0xfd\);</stringmatch>
++<stringmatch name="Volatile bitfield #4" min="2" max="2">GPDRF\.pin1 = </stringmatch>
++</decompilertest>
