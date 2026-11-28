@@ -2403,7 +2403,9 @@ final class CodePaneViewTests: XCTestCase {
 
         XCTAssertTrue(view.newMarks.isEmpty)
         XCTAssertFalse(view.clearNewMarksButton.isEnabled)
-        XCTAssertEqual(view.comparisonRevision, 53, "the function was opened: its comparison stays")
+        XCTAssertNil(view.comparisonRevision, "every comparison goes with the marks")
+        XCTAssertTrue(view.keptComparisons.isEmpty)
+        XCTAssertFalse(view.showsRevisionDiff)
         XCTAssertFalse(view.newBannerIsShown)
         XCTAssertEqual(kept["0x220"]?.revision, 54)
 

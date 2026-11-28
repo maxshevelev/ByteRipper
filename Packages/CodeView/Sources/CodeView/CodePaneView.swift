@@ -1825,6 +1825,7 @@ import ToolModuleKit
     /// them for the next launch.
     func marksChanged() {
         clearNewMarksButton.isEnabled = !unopenedChanges.isEmpty || descriptionMark != nil
+            || !functionComparisons.isEmpty || descriptionChoice != nil || comparisonRevision != nil
         drawDescriptionBadge()
         onNewMarksChanged?(newMarks)
     }
@@ -1833,19 +1834,17 @@ import ToolModuleKit
 
     /// Takes the New mark off every function, as leaving each of them would:
     /// what they changed counts as read, so the next launch does not put it up
-    /// again. The open function has been opened, so it keeps its comparison as
-    /// any function left does. Whatever the revision picker holds stays
-    /// comparable.
+    /// again. Every comparison goes with the marks — the functions' and the
+    /// description's: what was new has been read, and the code reads as it is.
+    /// Whatever the revision picker holds stays comparable.
     public func clearNewMarks() {
-        guard !unopenedChanges.isEmpty || descriptionMark != nil else { return }
-        if let index = state.function, let mark = unopenedChanges[index] {
-            keepComparison(of: index, from: mark)
-        }
+        guard !unopenedChanges.isEmpty || descriptionMark != nil || !functionComparisons.isEmpty
+                || descriptionChoice != nil || comparisonRevision != nil else { return }
         unopenedChanges.removeAll()
-        if let mark = descriptionMark {
-            if showsDescription, descriptionChoice == nil { descriptionChoice = .against(mark) }
-            descriptionMark = nil
-        }
+        functionComparisons.removeAll()
+        descriptionMark = nil
+        descriptionChoice = nil
+        applyDescriptionComparison()
         if let revision = manifest.reading?.rev {
             seen = allSeenRecords(revision: revision)
             // The last launch's records may still be on their way: they must
