@@ -77,6 +77,11 @@ def write_registers(out, head, published):
             continue
         gone = [r for r in rows if r[1] == address]
         listed = set(x for x in replaces.split(",") if x and x != "-")
+        if not listed and [r[0] for r in gone] == [name]:
+            # The firmware confirms the published name: the entry stays,
+            # with the firmware's note, source and status.
+            gone[0][2:7] = [width, block, note, source, status]
+            continue
         if listed != set(r[0] for r in gone):
             sys.exit("override %s at 0x%X: replaces %s, the map has %s"
                      % (name, address, sorted(listed), sorted(r[0] for r in gone)))

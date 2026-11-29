@@ -182,6 +182,15 @@ extension GhidraHost {
         try firmware.image.write(to: imageURL)
         let layoutURL = work.appendingPathComponent("ec-layout.json")
         var passInput = try Self.ecPassInput(firmware, reference: configuration.ecReference)
+        // The chip's register bits, from the register registry: ApplyItEc
+        // types each register that has them with the chip's own structure.
+        if !ecCreatesAsBefore866, let chip = ECRegisterChip.all.first(where: { $0.family == family }),
+           let file = try? await writer.readRegisterFile(chip.id),
+           var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
+            object["register_bits"] = Self.ecRegisterBits(file, chip: chip)
+            object["chip"] = chip.id
+            passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
+        }
         if ecCreatesAsBefore866, var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
             object["refs_past_extent"] = nil
             // Nor the eflash_data block, which ApplyItEc makes only up to
@@ -236,6 +245,29 @@ extension GhidraHost {
         ["extent": firmware.extent,
          "host_update_size": firmware.family.hostUpdateSize,
          "refs_past_extent": firmware.referencesPastExtent.map { ["address": $0.address, "from": $0.from] }]
+    }
+
+    /// The registers whose bits the registry names, as ApplyItEc reads them:
+    /// each register's address and name, and its bits — a bit with a pin only
+    /// when the pin is in the chip's package. Sorted by address.
+    static func ecRegisterBits(_ file: ECRegisterFile, chip: ECRegisterChip) -> [[String: Any]] {
+        file.standing(.register).compactMap { key, entry -> (UInt64, [String: Any])? in
+            guard let address = UInt64(key.dropFirst(2), radix: 16), let bits = entry.current.bits, !bits.isEmpty else {
+                return nil
+            }
+            let rows: [[String: Any]] = bits.map { bit in
+                var row: [String: Any] = ["lsb": bit.lsb, "width": bit.width, "name": bit.name]
+                if let meaning = bit.meaning { row["meaning"] = meaning }
+                if let pin = bit.pin, bit.package == nil || bit.package == chip.package {
+                    row["pin"] = pin
+                    if let package = bit.package ?? chip.package { row["package"] = package }
+                }
+                if let source = bit.source { row["source"] = source }
+                return row
+            }
+            return (address, ["address": address, "name": entry.current.name,
+                              "width": entry.current.width ?? 1, "bits": rows])
+        }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
     /// What the EC pass reads: the family's memory map, the layout read from

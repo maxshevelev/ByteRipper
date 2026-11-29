@@ -215,6 +215,8 @@ public class ApplyItEc extends GhidraScript {
         // only learns as a reference once the data laid above no longer
         // covers it (0xA0, called from ResetEntry on IT8227E).
         seedCallTargets(memory);
+        JsonObject chipTyped = chipTypes(currentProgram, input);
+        println("ApplyItEc chip types: " + chipTyped);
         int based = baseTypes(currentProgram);
         println("ApplyItEc: " + based + " base types in " + BASE_CATEGORY);
         println("ApplyItEc done: " + functions + " functions, " + labels + " labels, " + registers + " registers");
@@ -458,6 +460,104 @@ public class ApplyItEc extends GhidraScript {
      * choose between.
      */
     public static final String BASE_CATEGORY = "/";
+
+    /** Where the chip's register types live: `/EC/IT8227E`. */
+    public static final String CHIP_CATEGORY = "/EC";
+
+    /**
+     * The chip's register types (`register_bits`, from the register
+     * registry): for each register whose bits the registry names, a structure
+     * of the register's width, `GPDRB_IT8227E` for `GPIO_GPDRB`, with a bit
+     * field per named bit — its comment the pin and where the pin is known
+     * from. A bit the registry does not name stays a gap.
+     *
+     * A register is typed only where its data is the pass's: none, an
+     * undefined, or the plain byte, word or dword the pass lays. A type a
+     * board review gave it (`GPDRB_NM_D562`) stays, listed in `kept`.
+     * In the caller's transaction; a second run changes nothing.
+     */
+    public static JsonObject chipTypes(ghidra.program.model.listing.Program program, JsonObject input) {
+        JsonObject answer = new JsonObject();
+        JsonArray typed = new JsonArray();
+        JsonArray kept = new JsonArray();
+        answer.add("chip_typed", typed);
+        answer.add("chip_kept", kept);
+        if (!has(input, "register_bits") || !has(input, "chip")) return answer;
+        String chip = input.get("chip").getAsString().toUpperCase();
+        ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
+        ghidra.program.model.data.CategoryPath category = new ghidra.program.model.data.CategoryPath(CHIP_CATEGORY + "/" + chip);
+        AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+        MemoryBlock regs = program.getMemory().getBlock("regs");
+        for (JsonElement each : input.getAsJsonArray("register_bits")) {
+            JsonObject register = each.getAsJsonObject();
+            long address = register.get("address").getAsLong();
+            Address at = space.getAddress(address);
+            if (regs == null || !regs.contains(at)) continue;
+            String name = register.get("name").getAsString();
+            int width = register.get("width").getAsInt();
+            String typeName = (name.contains("_") ? name.substring(name.indexOf('_') + 1) : name) + "_" + chip;
+            JsonObject row = new JsonObject();
+            row.addProperty("address", "0x" + Long.toHexString(address).toUpperCase());
+            row.addProperty("register", name);
+            ghidra.program.model.listing.Data data = program.getListing().getDataAt(at);
+            DataType held = data == null ? null : data.getDataType();
+            if (held != null && held.getName().equals(typeName)) continue;
+            if (held != null && !(held instanceof ghidra.program.model.data.Undefined)
+                && !(held instanceof ByteDataType) && !(held instanceof WordDataType) && !(held instanceof DWordDataType)) {
+                row.addProperty("type", held.getName());
+                row.addProperty("why", "a review's type");
+                kept.add(row);
+                continue;
+            }
+            DataType type = chipType(manager, category, typeName, width, register);
+            try {
+                // The pass's plain value goes; an undefined is cleared by the mode.
+                if (held != null && !(held instanceof ghidra.program.model.data.Undefined)) {
+                    program.getListing().clearCodeUnits(at, at.add(held.getLength() - 1), false);
+                }
+                DataUtilities.createData(program, at, type, -1,
+                    DataUtilities.ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
+            } catch (Exception e) {
+                row.addProperty("why", "Ghidra refused: " + e.getMessage());
+                kept.add(row);
+                continue;
+            }
+            row.addProperty("type", typeName);
+            typed.add(row);
+        }
+        return answer;
+    }
+
+    /** The chip's structure for one register, made once and resolved by name. */
+    static DataType chipType(ghidra.program.model.data.DataTypeManager manager,
+                             ghidra.program.model.data.CategoryPath category, String name, int width,
+                             JsonObject register) {
+        ghidra.program.model.data.StructureDataType struct =
+            new ghidra.program.model.data.StructureDataType(category, name, width, manager);
+        DataType base = ghidra.program.model.data.AbstractIntegerDataType.getUnsignedDataType(width, manager);
+        for (JsonElement each : register.getAsJsonArray("bits")) {
+            JsonObject bit = each.getAsJsonObject();
+            StringBuilder comment = new StringBuilder();
+            if (has(bit, "meaning")) comment.append(bit.get("meaning").getAsString());
+            if (has(bit, "pin")) {
+                if (comment.length() > 0) comment.append("; ");
+                comment.append("pin ").append(bit.get("pin").getAsString());
+                if (has(bit, "package")) comment.append(" (").append(bit.get("package").getAsString()).append(")");
+            }
+            if (has(bit, "source")) {
+                if (comment.length() > 0) comment.append("; ");
+                comment.append(bit.get("source").getAsString());
+            }
+            try {
+                struct.insertBitFieldAt(0, width, bit.get("lsb").getAsInt(), base, bit.get("width").getAsInt(),
+                                        bit.get("name").getAsString(), comment.length() == 0 ? null : comment.toString());
+            } catch (Exception e) {
+                throw new IllegalStateException(name + "." + bit.get("name").getAsString() + ": " + e.getMessage(), e);
+            }
+        }
+        struct.setDescription(register.get("name").getAsString() + ": the chip's bits, from the register registry");
+        return manager.resolve(struct, ghidra.program.model.data.DataTypeConflictHandler.REPLACE_HANDLER);
+    }
 
     /**
      * EDK2's base type names, in the widths NDS32 has (32-bit, so INTN and

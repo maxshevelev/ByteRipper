@@ -48,7 +48,7 @@ public enum CASCommand {
           register-replace (--address <hex> | --irq <n>) --chip <chip> --name <name> --reason <text>
                            [--width <1|2|4>] [--block <b>] [--description <text>]
                            [--status <status>] [--evidence <text>] [--module <sha256> --code <addr,…>]
-                           [--by <who>]
+                           [--bits <bits.json>] [--by <who>]
           register-remove (--address <hex> | --irq <n>) --chip <chip> --reason <text>
                           [--expect-name <name>] [--apply]
           library-source-rev --module <sha256> --from <rev> --to <rev> [--apply]
@@ -351,8 +351,18 @@ public enum CASCommand {
             let evidence = parser.option("--evidence")
             let moduleText = parser.option("--module")
             let code = parser.option("--code")
+            let bitsFile = parser.option("--bits")
             let by = parser.option("--by") ?? "administrator"
             try parser.end()
+            // The register's bits, all of them: a JSON array of
+            // `{lsb, width, name, meaning?, pin?, package?, source?}`.
+            let bits = try bitsFile.map { path -> [ECRegisterBit] in
+                do {
+                    return try JSONDecoder().decode([ECRegisterBit].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+                } catch {
+                    throw Usage(description: "--bits \(path): \(error)")
+                }
+            }
             guard let local = store as? LocalOperations else {
                 throw CodeAnalysisError.analysisMismatch("register-replace runs on a store directory, not on a server")
             }
@@ -374,7 +384,7 @@ public enum CASCommand {
             let offer = ECRegisterOffer(kind: kind, number: key, name: name, aliases: nil,
                                         width: kind == .register ? (width ?? held?.width) : nil,
                                         block: block ?? held?.block, description: description ?? held?.description,
-                                        bits: held?.bits, status: status, evidence: proof)
+                                        bits: bits ?? held?.bits, status: status, evidence: proof)
             output.stdout = try encode(try content.offerRegister(chip: chip, offer, by: by, replace: true, reason: reason))
         case "register-remove":
             let apply = parser.flag("--apply")

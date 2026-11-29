@@ -54,18 +54,32 @@ public enum ECRegisterStatus: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// A field of a register: bits `lsb ..< lsb + width`.
+/// A field of a register: bits `lsb ..< lsb + width`. A GPIO bit also
+/// names the package pin it drives or reads (`pin` in `package`), and where
+/// that is known from: a board's boardview, its net and the code that agrees
+/// with it (`source`). The pin is the chip's, not the board's: it carries over
+/// to every board with the chip in the same package.
 public struct ECRegisterBit: Codable, Equatable, Sendable {
     public var lsb: Int
     public var width: Int
     public var name: String
     public var meaning: String?
+    /// The package pin, as the package numbers it (`109`).
+    public var pin: String?
+    /// The package `pin` belongs to (`TQFP128`).
+    public var package: String?
+    /// What shows the pin: `boardview NM-D562: pin 109, net LID_SW_N; code 0xE77A agrees`.
+    public var source: String?
 
-    public init(lsb: Int, width: Int = 1, name: String, meaning: String? = nil) {
+    public init(lsb: Int, width: Int = 1, name: String, meaning: String? = nil,
+                pin: String? = nil, package: String? = nil, source: String? = nil) {
         self.lsb = lsb
         self.width = width
         self.name = name
         self.meaning = meaning
+        self.pin = pin
+        self.package = package
+        self.source = source
     }
 }
 
@@ -175,7 +189,17 @@ public struct ECRegisterChip: Equatable, Sendable {
     /// Where the chip's registers lie.
     public var window: Range<UInt64> { family.registers }
 
-    public static let it8227e = ECRegisterChip(id: "it8227e", family: .iteNDS32)
+    /// The package every IT8227E seen so far comes in, whatever its flash
+    /// size (-128, -192, -256): a pin carries over between boards only in it.
+    public let package: String?
+
+    public init(id: String, family: ECChipFamily, package: String? = nil) {
+        self.id = id
+        self.family = family
+        self.package = package
+    }
+
+    public static let it8227e = ECRegisterChip(id: "it8227e", family: .iteNDS32, package: "TQFP128")
     public static let all: [ECRegisterChip] = [.it8227e]
 
     public static func named(_ id: String) -> ECRegisterChip? {

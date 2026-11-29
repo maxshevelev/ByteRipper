@@ -53,6 +53,12 @@ extension GhidraHost {
             input.merge(try Self.ecMapInput(reference: reference)) { _, new in new }
             input["irq_handlers"] = firmware.layout.irqHandlers.map { ["number": $0.number, "target": $0.target] }
         }
+        // The chip's register types from the registry, where the data is still the pass's.
+        if let chip = ECRegisterChip.all.first(where: { $0.family == firmware.family }),
+           let file = try? await writer.readRegisterFile(chip.id) {
+            input["register_bits"] = Self.ecRegisterBits(file, chip: chip)
+            input["chip"] = chip.id
+        }
         let body = try JSONSerialization.data(withJSONObject: input, options: [.sortedKeys])
         let answered = try await write(module, Self.ecReapplyPath, body: body, holder: holder, byHost: true)
         noteActivity(module, holder: holder, call: Self.callName(Self.ecReapplyPath), kind: .write)

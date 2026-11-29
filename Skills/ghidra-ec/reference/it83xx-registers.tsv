@@ -252,14 +252,14 @@ PMC_MBXEC_13	0x00F015FD	1	PMC	-	registers.h:1290	unverified
 PMC_MBXEC_14	0x00F015FE	1	PMC	-	registers.h:1291	unverified
 PMC_MBXEC_15	0x00F015FF	1	PMC	-	registers.h:1292	unverified
 GPIO_GCR	0x00F01600	1	GPIO	-	registers.h:742	unverified
-GPIO_GPDRA	0x00F01601	1	GPIO	-	registers.h:748	unverified
-GPIO_GPDRB	0x00F01602	1	GPIO	-	registers.h:749	unverified
-GPIO_GPDRC	0x00F01603	1	GPIO	-	registers.h:750	unverified
+GPIO_GPDRA	0x00F01601	1	GPIO	port A data; its bits match the board nets on the IT8227E pins (NM-D562 boardview)	registers.h:748; IT8227E code 0x12BBC, 0x13420	firmware
+GPIO_GPDRB	0x00F01602	1	GPIO	port B data; its bits match the board nets on the IT8227E pins (NM-D562 boardview)	registers.h:749; IT8227E code 0xE77A, 0x127E0	firmware
+GPIO_GPDRC	0x00F01603	1	GPIO	port C data; its bits match the board nets on the IT8227E pins (NM-D562 boardview)	registers.h:750; IT8227E code 0x142D4, 0x14D46	firmware
 GPIO_GPDRD	0x00F01604	1	GPIO	port D data (GPDRA+3); not in registers.h's list	IT8227E code 0xEA8C, 0x17A60, 0xADE6 (44 refs)	firmware
-GPIO_GPDRE	0x00F01605	1	GPIO	-	registers.h:751	unverified
-GPIO_GPDRF	0x00F01606	1	GPIO	-	registers.h:752	unverified
+GPIO_GPDRE	0x00F01605	1	GPIO	port E data; its bits match the board nets on the IT8227E pins (NM-D562 boardview)	registers.h:751; IT8227E code 0x142D4, 0x163E0	firmware
+GPIO_GPDRF	0x00F01606	1	GPIO	port F data; its bits match the board nets on the IT8227E pins (NM-D562 boardview)	registers.h:752; IT8227E code 0x1616E, 0x162B8	firmware
 GPIO_GPDRG	0x00F01607	1	GPIO	port G data (GPDRA+6); not in registers.h's list	IT8227E code 0xAB42, 0xAB66 (13 refs)	firmware
-GPIO_GPDRH	0x00F01608	1	GPIO	-	registers.h:753	unverified
+GPIO_GPDRH	0x00F01608	1	GPIO	port H data; its bits match the board nets on the IT8227E pins (NM-D562 boardview)	registers.h:753; IT8227E code 0x12C50, 0x15F54	firmware
 GPIO_GPDRI	0x00F01609	1	GPIO	port I data (GPDRA+8); not in registers.h's list	IT8227E code 0x16828, 0xA866, 0xE1CE (31 refs)	firmware
 GPIO_GPDRJ	0x00F0160A	1	GPIO	port J data (GPDRA+9); not in registers.h's list	IT8227E code 0x16100, 0x6192 (67 refs)	firmware
 GPIO_GPCRA0	0x00F01610	1	GPIO	-	registers.h:755	unverified

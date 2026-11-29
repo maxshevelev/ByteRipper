@@ -5459,6 +5459,11 @@ public class Owner {
             JsonObject names = ApplyItEc.refreshNames(program, body);
             for (String key : names.keySet()) answer.add(key, names.get(key));
         }
+        // The chip's register types, where the data is still the pass's.
+        if (body.has("register_bits")) {
+            JsonObject typed = ApplyItEc.chipTypes(program, body);
+            for (String key : typed.keySet()) answer.add(key, typed.get(key));
+        }
         // The standby sites: only a Ghidra whose NDS32 language goes on after
         // standby (nds32-standby-1) reads code past them.
         String patch = languagePatch();

@@ -168,6 +168,8 @@ public protocol AnalysisWriter: Sendable {
     func offerGuid(_ offer: GuidOffer, by: String?, dryRun: Bool) async throws -> GuidOfferResult
     /// The GUID registry; empty where the store was never seeded.
     func readGuidRegistry() async throws -> GuidRegistry
+    /// A chip's register registry: an empty file where the store was never seeded.
+    func readRegisterFile(_ chip: String) async throws -> ECRegisterFile
     func readLibraryHistory(id: String) async throws -> LibraryHistory?
     func readObject(_ digest: SHA256Digest) async throws -> Data
     /// Each module's newest analysis, for a question about all of them.
@@ -316,6 +318,7 @@ extension ContentStore: AnalysisWriter {
 
     public func readLibraryIndex() async throws -> LibraryIndex { try libraryIndex() }
     public func readGuidRegistry() async throws -> GuidRegistry { try guidRegistry() }
+    public func readRegisterFile(_ chip: String) async throws -> ECRegisterFile { try registerFile(chip) }
     public func readLibraryHistory(id: String) async throws -> LibraryHistory? { try libraryHistory(id: id) }
     public func readObject(_ digest: SHA256Digest) async throws -> Data { try object(digest) }
     public func newestAnalyses() async throws -> [AnalysisManifest] {
@@ -417,6 +420,7 @@ extension RemoteStore: AnalysisWriter {
 
     public func readLibraryIndex() async throws -> LibraryIndex { try await libraryIndex() }
     public func readGuidRegistry() async throws -> GuidRegistry { try await guidRegistry() }
+    public func readRegisterFile(_ chip: String) async throws -> ECRegisterFile { try await registerFile(chip) }
     public func readLibraryHistory(id: String) async throws -> LibraryHistory? { try await libraryHistory(id: id) }
     public func readObject(_ digest: SHA256Digest) async throws -> Data { try await object(digest) }
 
