@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Seven patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Eight patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 `descriptor-tables-1.patch` changes Ghidra 12.2's
@@ -208,6 +208,44 @@ A UEFI module's memory is not marked volatile, so its C does not change.
 - At a new Ghidra version the script stops, because `bitfield.cc` or
   `printc.cc` is another file: read the patch against it, then make a new patch
   and a new id.
+
+# The decompiler patch: one field read from volatile memory (volatile-reads-1)
+
+`volatile-reads-1.patch` is applied after `volatile-bitfields-1`. It changes
+`expression.cc` (the test, and the reading of a bit field from a volatile
+read), `printc.cc` (its printing) and `coreaction.cc` (the implied-variable
+test), and adds the test `datatests/volatilebitfieldread.xml`.
+
+## What it corrects
+
+A volatile read is a `CALLOTHER`, and stock Ghidra always gives a call's
+value a variable of its own. A register typed with a structure of bit fields
+and read for one field prints as a copy, then the field of the copy.
+
+With the patch the read prints in place, as the field of the register, when
+all of this holds: the value read has exactly one use, a read of one bit field
+(`ZPULL` or `SPULL`); the read and that use are in one basic block; nothing
+between them is a call or another volatile access; the value's type is a
+structure with bit fields. Anything else keeps the copy, so a value read once
+and used twice still shows one read.
+
+| code | stock | patched |
+|---|---|---|
+| one field of `GPDRF` tested once | `gVar1 = GPDRF; return gVar1.pin1 != 0;` | `return GPDRF.pin1 != 0;` |
+| a branch on one field | `gVar1 = GPDRF; if (gVar1.pin1 == 0)` | `if (GPDRF.pin1 == 0)` |
+| two fields of one read | the copy | the copy |
+| a volatile write between the read and its use | the copy | the copy |
+| a local the review typed `UINT8` | the copy | the copy |
+
+ItEcNmD562's `PwrButtonPressEvent` (0xE77A) shows it:
+`(GVar1 = GPIO_GPDRB, GVar1.ACIN_R == 0)` becomes `(GPIO_GPDRB.ACIN_R == 0)`.
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` and the recipe id name it last.
+  The program kept does not change, so nothing is decoded again.
+- At a new Ghidra version, read it against the new `expression.cc`,
+  `printc.cc` and `coreaction.cc` with `volatile-bitfields-1`.
 
 # The NDS32 language patch: standby
 

@@ -1,0 +1,189 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-11-29 20:43:58
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-11-29 20:43:58
+@@ -3170,6 +3170,8 @@
+       if (writeOp != (PcodeOp *)0 && writeOp->code() == CPUI_CALLOTHER && writeOp->doesSpecialPrinting())
+ 	return 1;
+     }
++    if (isInlinedVolatileRead(vn))
++      return 1;		// ByteRipper volatile-reads-1: one field read once, printed as reg.field
+   }
+   if (def->isCall()) {
+     if ((def->code() == CPUI_NEW)&&(def->numInput() == 1))
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc	2026-11-29 20:43:58
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.cc	2026-11-29 20:43:58
+@@ -15,6 +15,7 @@
+  */
+ #include "expression.hh"
+ #include "database.hh"
++#include "funcdata.hh"
+ 
+ namespace ghidra {
+ 
+@@ -576,11 +577,18 @@
+   theStruct = (TypeStruct *)0;
+   loadOp = (const PcodeOp *)0;
+   structPtr = (const Varnode *)0;
++  volatileOp = (const PcodeOp *)0;
+   const Varnode *inVn = pullOp->getIn(0);
+   AddrSpace *spc;
+   Datatype *dt;
+   int4 offset;
+-  if (inVn->isWritten() && inVn->getDef()->code() == CPUI_LOAD) {
++  if (inVn->isImplied() && isInlinedVolatileRead(inVn)) {
++    volatileOp = inVn->getDef();	// ByteRipper volatile-reads-1: the field of the register itself
++    spc = volatileOp->getIn(1)->getSpace();
++    dt = inVn->getTypeReadFacing(pullOp);
++    offset = 0;
++  }
++  else if (inVn->isWritten() && inVn->getDef()->code() == CPUI_LOAD) {
+     loadOp = inVn->getDef();
+     spc = loadOp->getIn(0)->getSpaceFromConst();
+     dt = inVn->getTypeReadFacing(pullOp);
+@@ -603,6 +611,47 @@
+   }
+   BitRange range(byteRangeOffset-offsetToBitStruct,inVn->getSize(),leastBitOff,bitSize,spc->isBigEndian());
+   bitfield = theStruct->findMatchingBitField(range);
++}
++
++/// \param op is the given PcodeOp
++/// \return \b true if the op is a CALLOTHER volatile read of a location
++bool isVolatileReadOp(const PcodeOp *op)
++
++{
++  if (op->code() != CPUI_CALLOTHER) return false;
++  if (op->numInput() < 2) return false;
++  UserPcodeOp *userop = op->getParent()->getFuncdata()->getArch()->userops.getOp(op->getIn(0)->getOffset());
++  if (userop == (UserPcodeOp *)0) return false;
++  return (userop->getType() == UserPcodeOp::volatile_read);
++}
++
++/// ByteRipper volatile-reads-1: can a volatile read be printed where its value is used, as \e reg.field,
++/// instead of as a copy into a variable?  Only when the value has exactly one use, a ZPULL or SPULL of one
++/// bitfield of a structure, in the same basic block, with no call and no other volatile access between the
++/// read and the use: the number and the order of hardware accesses stay what the code does.
++/// \param vn is the value of the read
++/// \return \b true if the read can be printed in place
++bool isInlinedVolatileRead(const Varnode *vn)
++
++{
++  if (!vn->isWritten()) return false;
++  const PcodeOp *readOp = vn->getDef();
++  if (!isVolatileReadOp(readOp)) return false;
++  const PcodeOp *useOp = vn->loneDescend();
++  if (useOp == (const PcodeOp *)0) return false;
++  if (useOp->code() != CPUI_ZPULL && useOp->code() != CPUI_SPULL) return false;
++  if (useOp->getSlot(vn) != 0) return false;
++  if (useOp->getParent() != readOp->getParent()) return false;
++  if (!vn->getTypeReadFacing(useOp)->hasBitfields()) return false;
++  list<PcodeOp *>::const_iterator iter = useOp->getBasicIter();
++  list<PcodeOp *>::const_iterator biter = useOp->getParent()->beginOp();
++  while(iter != biter) {
++    --iter;
++    const PcodeOp *op = *iter;
++    if (op == readOp) return true;
++    if (op->isCall()) return false;	// Another volatile access, or a call
++  }
++  return false;
+ }
+ 
+ /// \brief Perform basic comparison of two given Varnodes
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh	2026-11-29 20:43:58
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/expression.hh	2026-11-29 20:43:58
+@@ -234,8 +234,12 @@
+   const Symbol *symbol;			///< Symbol holding the structure and bitfield (may be null)
+   const PcodeOp *loadOp;		///< LOAD reading bytes containing the bitfield (may be null)
+   const Varnode *structPtr;		///< Varnode holding pointer to the parent structure
++  const PcodeOp *volatileOp;		///< Volatile read printed in place of its value (ByteRipper volatile-reads-1, may be null)
+   PullExpression(const PcodeOp *pull);	///< Construct from a ZPULL or SPULL
+ };
++
++extern bool isVolatileReadOp(const PcodeOp *op);
++extern bool isInlinedVolatileRead(const Varnode *vn);
+ 
+ extern int4 functionalEqualityLevel(Varnode *vn1,Varnode *vn2,Varnode **res1,Varnode **res2);
+ extern bool functionalEquality(Varnode *vn1,Varnode *vn2);
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc	2026-11-29 20:43:58
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc	2026-11-29 20:43:58
+@@ -1295,6 +1295,12 @@
+     opFunc(op);	// If no other way to print it, print as functional operator
+     return;
+   }
++  if (expr.volatileOp != (const PcodeOp *)0) {	// ByteRipper volatile-reads-1: reg.field
++    pushOp(&object_member,op);
++    pushVn(op->getIn(0),op,mods);
++    pushAtom(Atom(expr.bitfield->name,bitfieldtoken,EmitMarkup::no_color,expr.theStruct,expr.bitfield->ident,op));
++    return;
++  }
+   if (expr.loadOp != (const PcodeOp *)0) {
+     uint4 m = mods;
+     if (checkBitFieldMember(expr.loadOp->getIn(1),expr.bitfield)) {
+@@ -1319,6 +1325,12 @@
+   PullExpression expr(op);
+   if (!expr.isValid()) {
+     opFunc(op);	// If no other way to print it, print as functional operator
++    return;
++  }
++  if (expr.volatileOp != (const PcodeOp *)0) {	// ByteRipper volatile-reads-1: reg.field
++    pushOp(&object_member,op);
++    pushVn(op->getIn(0),op,mods);
++    pushAtom(Atom(expr.bitfield->name,bitfieldtoken,EmitMarkup::no_color,expr.theStruct,expr.bitfield->ident,op));
+     return;
+   }
+   if (expr.loadOp != (const PcodeOp *)0) {
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfieldread.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfieldread.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfieldread.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/volatilebitfieldread.xml	2026-11-29 20:43:58
+@@ -0,0 +1,49 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   Reads of a volatile register typed as a structure of bit fields: one field
++   tested once, which reads as the field of the register itself; one read
++   whose two fields are both used, and a read with a volatile write between it
++   and its use, which keep the copy so the number and order of accesses stay
++   visible; and one field tested by a branch.
++-->
++<bytechunk space="ram" offset="0x1000">
++a000002100 a802 0f95c0 c3
++a000002100 88c1 d0e8 2401 c0e902 80e101 00c8 c3
++a000002100 c6050100210000 a802 0f95c0 c3
++a000002100 a802 7406 b801000000 c3 31c0 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="onepin"/>
++<symbol space="ram" offset="0x100b" name="twopins"/>
++<symbol space="ram" offset="0x101f" name="between"/>
++<symbol space="ram" offset="0x1031" name="branch"/>
++</binaryimage>
++<script>
++  <com>parse line struct gpdr { uint1 b0:1; uint1 pin1:1; uint1 b2:1; uint1 rest:5; };</com>
++  <com>parse line extern bool onepin(void);</com>
++  <com>parse line extern uint1 twopins(void);</com>
++  <com>parse line extern bool between(void);</com>
++  <com>parse line extern int4 branch(void);</com>
++  <com>volatile [ram,0x210000,2]</com>
++  <com>map addr r0x210000 gpdr GPDRF</com>
++  <com>map addr r0x210001 uint1 OTHER</com>
++  <com>lo fu onepin</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu twopins</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu between</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu branch</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Volatile bitfield read #1" min="1" max="1">return GPDRF\.pin1 != 0;</stringmatch>
++<stringmatch name="Volatile bitfield read #2" min="2" max="2">gVar1 = GPDRF;</stringmatch>
++<stringmatch name="Volatile bitfield read #3" min="1" max="1">OTHER = 0;</stringmatch>
++<stringmatch name="Volatile bitfield read #4" min="1" max="1">if \(GPDRF\.pin1 == 0\)</stringmatch>
++<stringmatch name="Volatile bitfield read #5" min="1" max="1">return gVar1\.pin1 != 0;</stringmatch>
++</decompilertest>
