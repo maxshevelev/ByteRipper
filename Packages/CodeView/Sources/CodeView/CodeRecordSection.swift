@@ -13,6 +13,9 @@ import Localization
 struct CodeRecordSection {
     let profile: AnalysisProfile?
     let record: AnalysisProfile.Record?
+    /// The chip's package pins by bit name (`GPF0`), from the register
+    /// registry: a GPIO row's key carries its pin, `GPF0(85)`.
+    var pins: [String: ECRegisterPin] = [:]
 
     /// A branch of a grouped record: a value of its `groupBy` column, its
     /// words, and its rows.
@@ -90,11 +93,13 @@ struct CodeRecordSection {
             let first = String(format: "0x%02X", offset)
             return width > 1 ? "\(first)–" + String(format: "0x%02X", offset + width - 1) : first
         default:
-            return (record?.key ?? []).filter { $0 != record?.groupBy }.compactMap { id -> String? in
+            let key = (record?.key ?? []).filter { $0 != record?.groupBy }.compactMap { id -> String? in
                 guard let column = record?.column(id) else { return nil }
                 let part = text(of: row, column)
                 return part.isEmpty ? nil : part
             }.joined(separator: " ")
+            if record?.id == "gpio", let pin = pins[key] { return "\(key)(\(pin.pin))" }
+            return key
         }
     }
 
@@ -426,7 +431,18 @@ struct CodeRecordSection {
     /// The same words for another record of the profile: a back-reference
     /// writes a row of it as its own list does.
     func of(_ other: AnalysisProfile.Record) -> CodeRecordSection {
-        CodeRecordSection(profile: profile, record: other)
+        CodeRecordSection(profile: profile, record: other, pins: pins)
+    }
+
+    /// The pointer words of a GPIO row whose pin the registry reasons out
+    /// rather than reads off a board; nil for any other row.
+    func pinNote(_ row: [String: RecordValue]) -> String? {
+        guard record?.id == "gpio" else { return nil }
+        let key = (record?.key ?? []).filter { $0 != record?.groupBy }.compactMap { id -> String? in
+            record?.column(id).map { text(of: row, $0) }
+        }.joined(separator: " ")
+        guard let pin = pins[key], pin.isInference else { return nil }
+        return L("Pin %1$@ is inferred, not shown on the board's schematic.", pin.pin)
     }
 
     /// A row's line in the list: its key and its label.

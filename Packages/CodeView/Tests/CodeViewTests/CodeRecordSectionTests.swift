@@ -20,6 +20,20 @@ final class CodeRecordSectionTests: XCTestCase {
         XCTAssertEqual(irq.line(ordered[0]), "IRQ 3  Keyboard")
     }
 
+    func testAGpioRowCarriesItsPinFromTheRegistry() {
+        var gpio = section("gpio")
+        gpio.pins = ["GPF0": ECRegisterPin(pin: "85", source: "boardview NM-D562: pin 85, net X"),
+                     "GPF4": ECRegisterPin(pin: "89", source: "NM-D562: pin 89 (inference: from pin order)")]
+        XCTAssertEqual(gpio.keyDisplay(["pin": .string("GPF0")]), "GPF0(85)")
+        XCTAssertEqual(gpio.keyDisplay(["pin": .string("GPF1")]), "GPF1", "no pin in the registry, no brackets")
+        XCTAssertNil(gpio.pinNote(["pin": .string("GPF0")]))
+        XCTAssertNotNil(gpio.pinNote(["pin": .string("GPF4")]))
+        // Only a GPIO row: another record's key stays as it was.
+        var irq = section("irq_map")
+        irq.pins = gpio.pins
+        XCTAssertEqual(irq.keyDisplay(["irq": .int(3)]), "IRQ 3")
+    }
+
     func testAFilterMatchesTheKeyOrTheLabel() {
         let irq = section("irq_map")
         let rows: [[String: RecordValue]] = [["irq": .int(24), "label": .string("Timer")],

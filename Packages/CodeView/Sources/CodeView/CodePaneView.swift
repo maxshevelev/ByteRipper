@@ -2429,6 +2429,12 @@ import ToolModuleKit
                                profile: AnalysisProfile.derive(for: manifest.module))
     }
 
+    /// The chip's package pins by bit name, from the register registry: the
+    /// GPIO list writes each bit's pin after its name.
+    public func setRegisterPins(_ pins: [String: ECRegisterPin]) {
+        recordPanel.setPins(pins)
+    }
+
     /// Puts a record section's tab in front of the lists — nil puts the lists
     /// back.
     public func showRecordSection(_ id: String?) {

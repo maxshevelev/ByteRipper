@@ -2140,6 +2140,7 @@
 
 /* Code panel: the tables of an EC image's records */
 "Not answered yet." = "Ещё не заполнено.";
+"Pin %1$@ is inferred, not shown on the board's schematic." = "Ножка %1$@ выведена, на схеме платы её нет.";
 "Review continues." = "Разбор продолжается.";
 "Complete." = "Заполнено.";
 "None: %1$@" = "Нет: %1$@";

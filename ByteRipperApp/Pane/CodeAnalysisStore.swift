@@ -201,6 +201,19 @@ enum CodeAnalysisStore {
         }.value
     }
 
+    /// The package pins of an ITE EC chip's bits, by bit name, from the
+    /// register registry the store holds (a server's mirrored to it); empty
+    /// when it has none. An EC module is told by its gpio record, so the
+    /// chip is the registry's ITE one.
+    static func registerPins(root: URL? = nil) async -> [String: ECRegisterPin] {
+        let root = root ?? self.root
+        return await Task.detached(priority: .userInitiated) { () -> [String: ECRegisterPin] in
+            guard let chip = ECRegisterChip.all.first(where: { $0.family == .iteNDS32 }),
+                  let file = try? ContentStore(root: root, create: false).registerFile(chip.id) else { return [:] }
+            return file.pins(package: chip.package)
+        }.value
+    }
+
     /// The analyses a project carries, beside its `Project.json`.
     static func bundleURL(in project: URL) -> URL {
         project.appendingPathComponent("Analyses.bundle")
@@ -275,6 +288,9 @@ extension CodePaneView {
             let records = await CodeAnalysisStore.moduleRecords(for: manifest)
             guard let self, self.readingGeneration == generation else { return }
             self.setModuleRecords(records)
+            if records?.records["gpio"] != nil {
+                self.setRegisterPins(await CodeAnalysisStore.registerPins())
+            }
         }
     }
 }

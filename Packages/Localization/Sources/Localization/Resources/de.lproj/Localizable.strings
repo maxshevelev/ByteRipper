@@ -2140,6 +2140,7 @@
 
 /* Code panel: the tables of an EC image's records */
 "Not answered yet." = "Noch nicht bearbeitet.";
+"Pin %1$@ is inferred, not shown on the board's schematic." = "Pin %1$@ ist abgeleitet, im Schaltplan der Platine nicht eingezeichnet.";
 "Review continues." = "Analyse läuft.";
 "Complete." = "Vollständig.";
 "None: %1$@" = "Keine: %1$@";

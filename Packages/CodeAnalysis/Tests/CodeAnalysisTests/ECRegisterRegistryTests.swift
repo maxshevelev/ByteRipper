@@ -193,4 +193,14 @@ final class ECRegisterRegistryTests: XCTestCase {
                        "the same file is not written again")
         XCTAssertEqual(try mirror.registerFile(chip), try store.registerFile(chip))
     }
+
+    func testPinsAreTheBitsOfTheChipsPackage() {
+        let bits = [ECRegisterBit(lsb: 0, name: "GPF0", pin: "85", package: "TQFP128", source: "boardview"),
+                    ECRegisterBit(lsb: 1, name: "GPF1", pin: "A7", package: "BGA", source: "other board"),
+                    ECRegisterBit(lsb: 2, name: "GPF2")]
+        let state = ECRegisterState(name: "GPIO_GPDRF", bits: bits, status: .firmware, at: "2026-11-29T00:00:00Z", changedIn: 1)
+        let file = ECRegisterFile(chip: "it8227e", version: 1, registers: ["0x00F01606": ECRegisterEntry(current: state)])
+        XCTAssertEqual(file.pins(package: "TQFP128"), ["GPF0": ECRegisterPin(pin: "85", source: "boardview")])
+        XCTAssertEqual(file.pins(package: nil), [:])
+    }
 }

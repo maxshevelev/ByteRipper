@@ -207,6 +207,21 @@ public struct ECRegisterChip: Equatable, Sendable {
     }
 }
 
+/// A bit's pin on the chip's package, and what shows it.
+public struct ECRegisterPin: Equatable, Sendable {
+    public let pin: String
+    public let source: String?
+
+    public init(pin: String, source: String? = nil) {
+        self.pin = pin
+        self.source = source
+    }
+
+    /// Whether the pin is reasoned out rather than read off a board: its
+    /// source says `inference`.
+    public var isInference: Bool { source?.contains("inference") ?? false }
+}
+
 /// One chip's file.
 public struct ECRegisterFile: Codable, Equatable, Sendable {
     public var schema: Int
@@ -227,6 +242,21 @@ public struct ECRegisterFile: Codable, Equatable, Sendable {
         self.version = version
         self.registers = registers
         self.irqs = irqs
+    }
+
+    /// A bit's package pin, by the bit's name (`GPF0`), for the bits of the
+    /// standing registers whose pin is numbered in `package`; a pin of
+    /// another package is no pin of this chip's.
+    public func pins(package: String?) -> [String: ECRegisterPin] {
+        guard let package else { return [:] }
+        var pins: [String: ECRegisterPin] = [:]
+        for entry in standing(.register).values {
+            for bit in entry.current.bits ?? [] where bit.package == package {
+                guard let pin = bit.pin, !pin.isEmpty else { continue }
+                pins[bit.name] = ECRegisterPin(pin: pin, source: bit.source)
+            }
+        }
+        return pins
     }
 
     /// `it8227e@12`: what a review cites for the map it read.

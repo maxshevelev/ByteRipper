@@ -63,6 +63,8 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
 
     private var profile: AnalysisProfile?
     private var records = ModuleRecords()
+    /// The chip's package pins by bit name, from the register registry.
+    private var pins: [String: ECRegisterPin] = [:]
     /// The manifest's statuses, while the document is not read.
     private var statuses: [String: String] = [:]
     private var record: AnalysisProfile.Record?
@@ -188,6 +190,13 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         self.records = records ?? ModuleRecords()
         self.statuses = statuses ?? [:]
         self.profile = profile
+        if let recordID { show(id: recordID, fallbackTitle: fallbackTitle, font: emptyLabel.font ?? .systemFont(ofSize: 11)) }
+    }
+
+    /// The chip's package pins, by bit name: a GPIO row's key shows its pin.
+    func setPins(_ pins: [String: ECRegisterPin]) {
+        guard pins != self.pins else { return }
+        self.pins = pins
         if let recordID { show(id: recordID, fallbackTitle: fallbackTitle, font: emptyLabel.font ?? .systemFont(ofSize: 11)) }
     }
 
@@ -331,7 +340,7 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     // MARK: - Words of a row
 
     /// The record's words and order, apart from the drawing.
-    private var section: CodeRecordSection { CodeRecordSection(profile: profile, record: record) }
+    private var section: CodeRecordSection { CodeRecordSection(profile: profile, record: record, pins: pins) }
 
     // MARK: - The list
 
@@ -438,7 +447,8 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         // line does not show, and on a marked row what the mark says.
         // A pin's line is net and label: its function is the pointer's.
         cell.toolTip = record?.id == "gpio"
-            ? (values["function"]?.string ?? mark?.tip) : (mark?.tip ?? values["note"]?.string)
+            ? ([values["function"]?.string ?? mark?.tip, section.pinNote(values)].compactMap { $0 }.joined(separator: "\n"))
+            : (mark?.tip ?? values["note"]?.string)
         return cell
     }
 
