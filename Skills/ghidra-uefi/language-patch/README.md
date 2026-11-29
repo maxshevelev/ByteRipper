@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Eight patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Nine patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 `descriptor-tables-1.patch` changes Ghidra 12.2's
@@ -246,6 +246,25 @@ ItEcNmD562's `PwrButtonPressEvent` (0xE77A) shows it:
   The program kept does not change, so nothing is decoded again.
 - At a new Ghidra version, read it against the new `expression.cc`,
   `printc.cc` and `coreaction.cc` with `volatile-bitfields-1`.
+
+# The decompiler patch: `} else` on one line (brace-else-1)
+
+`brace-else-1.patch` is applied after `volatile-reads-1`. It changes one place
+in `printc.cc` and adds the test `datatests/braceelse.xml`.
+
+## What it corrects
+
+The decompiler's if/else brace option places the opening brace, but `else`
+always starts a new line, so the same-line style still prints `}` and `else {`
+on two lines. With the patch, when the if/else braces open on the same line,
+`else` follows the closing brace: `} else {`, `} else if (…) {`. With any other
+brace option nothing changes. The exporter sets every brace option to the same
+line (`ExportCode.decompileOptions`).
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` and the recipe id name it last.
+- At a new Ghidra version, read it against the new `printc.cc`.
 
 # The NDS32 language patch: standby
 

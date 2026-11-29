@@ -1,0 +1,49 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc	2026-11-29 21:48:16
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc	2026-11-29 21:48:16
+@@ -3086,7 +3086,10 @@
+     emit->endBlock(id1);
+     emit->closeBraceIndent(CLOSE_CURLY, id);
+     if (mainType == FlowBlock::t_ifelse) {
+-      emit->tagLine();
++      if (option_brace_ifelse == Emit::same_line)
++	emit->spaces(1);		// ByteRipper brace-else-1: "} else" when braces open on the same line
++      else
++	emit->tagLine();
+       emit->print(KEYWORD_ELSE,EmitMarkup::keyword_color);
+       FlowBlock *elseBlock = bl->getBlock(2);
+       FlowBlock::block_type type = elseBlock->getType();
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/braceelse.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/braceelse.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/braceelse.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/braceelse.xml	2026-11-29 21:48:16
+@@ -0,0 +1,30 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   An if/else and an else-if chain, printed with every brace on the same line:
++   the else follows the closing brace on its line.
++-->
++<bytechunk space="ram" offset="0x1000">
++8b442404 85c0 7407 b801000000 eb05 b802000000 c3
++8b442404 83f801 7507 b80a000000 c3 83f802 7506 b814000000 c3 31c0 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="ifelse"/>
++<symbol space="ram" offset="0x1017" name="chain"/>
++</binaryimage>
++<script>
++  <com>parse line extern int4 ifelse(int4 a);</com>
++  <com>parse line extern int4 chain(int4 a);</com>
++  <com>option braceformat function same</com>
++  <com>option braceformat ifelse same</com>
++  <com>lo fu ifelse</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu chain</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Brace else #1" min="1" max="1">ifelse\(int4 a\) \{</stringmatch>
++<stringmatch name="Brace else #2" min="1" max="10">\} else </stringmatch>
++<stringmatch name="Brace else #3" min="0" max="0">^\s*else</stringmatch>
++</decompilertest>

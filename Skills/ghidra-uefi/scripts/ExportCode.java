@@ -627,6 +627,12 @@ public class ExportCode extends GhidraScript {
         options.grabFromProgram(program);
         options.setNullToken(true);
         options.setRespectReadOnly(false);
+        // Every opening brace on the line of what opens it: `void F(void) {`,
+        // `} else {` (the decompiler's brace-else-1), loops and switch alike.
+        options.setFunctionBraceFormat(ghidra.app.decompiler.DecompileOptions.BraceStyle.Same);
+        options.setIfElseBraceFormat(ghidra.app.decompiler.DecompileOptions.BraceStyle.Same);
+        options.setLoopBraceFormat(ghidra.app.decompiler.DecompileOptions.BraceStyle.Same);
+        options.setSwitchBraceFormat(ghidra.app.decompiler.DecompileOptions.BraceStyle.Same);
         return options;
     }
 
