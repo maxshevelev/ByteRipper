@@ -135,7 +135,11 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
     /// are as Ghidra laid them out: the byte its storage starts at, the
     /// first bit and the count. Optional: an older entry is a field whose
     /// bits are not recorded.
-    public static let supportedScriptVersions: Set<Int> = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    ///
+    /// 13 writes a one-byte type's fields without the `/* 0x00 */` offset
+    /// column: they all lie at 0. A reader takes a field line without it as
+    /// one at offset 0.
+    public static let supportedScriptVersions: Set<Int> = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 
     public let scriptVersion: Int
     public let ghidra: String

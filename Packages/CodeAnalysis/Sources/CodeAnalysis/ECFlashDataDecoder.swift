@@ -113,7 +113,8 @@ public enum ECFlashDataDecoder {
     static func parseStruct(_ c: String, size: Int) -> ParsedStruct? {
         guard c.contains("struct ") else { return nil }
         var fields: [ParsedField] = []
-        let pattern = #"^\s*/\* 0x([0-9A-Fa-f]+) \*/ (.+?) ([A-Za-z_][A-Za-z0-9_]*)(\[(\d+)\])?( : (\d+))?;( // (.*))?$"#
+        // The offset mark is missing on a one-byte type's lines (exporter 13): offset 0.
+        let pattern = #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?((?:struct |union |enum )?[A-Za-z_][A-Za-z0-9_ ]*?\**) ([A-Za-z_][A-Za-z0-9_]*)(\[(\d+)\])?( : (\d+))?;( // (.*))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         for line in c.split(separator: "\n") {
             let text = String(line)
@@ -124,7 +125,7 @@ public enum ECFlashDataDecoder {
                 guard found.location != NSNotFound, let swift = Range(found, in: text) else { return nil }
                 return String(text[swift])
             }
-            guard let offset = group(1).flatMap({ Int($0, radix: 16) }), let type = group(2), let name = group(3)
+            guard let offset = group(1).map({ Int($0, radix: 16) }) ?? 0, let type = group(2), let name = group(3)
             else { continue }
             fields.append(ParsedField(offset: offset, type: type, name: name, count: group(5).flatMap { Int($0) },
                                       bits: group(7).flatMap { Int($0) }, comment: group(9)))

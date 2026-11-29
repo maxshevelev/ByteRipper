@@ -430,13 +430,20 @@ extension CodeModel {
 
     /// A field's line in a type's C as the exporter writes it —
     /// `    /* 0x04 */ UINT32 BaudRate; // comment` — split into the
-    /// declaration and the comment.
+    /// declaration and the comment. A one-byte type's lines have no offset
+    /// mark (exporter 13): there the field is at 0.
     static func fieldLine(in c: String, offset: Int, name: String) -> (declaration: String, comment: String?)? {
         let mark = String(format: "/* 0x%02X */", offset)
         for raw in c.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            guard line.hasPrefix(mark) else { continue }
-            var rest = line.dropFirst(mark.count).trimmingCharacters(in: .whitespaces)
+            var rest: String
+            if line.hasPrefix(mark) {
+                rest = line.dropFirst(mark.count).trimmingCharacters(in: .whitespaces)
+            } else if offset == 0, !line.hasPrefix("/*"), line.hasSuffix(";") || line.contains("; // ") {
+                rest = line
+            } else {
+                continue
+            }
             var comment: String?
             if let slashes = rest.range(of: " // ") {
                 comment = String(rest[slashes.upperBound...])

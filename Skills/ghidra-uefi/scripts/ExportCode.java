@@ -92,7 +92,7 @@ public class ExportCode extends GhidraScript {
         Listing listing = currentProgram.getListing();
         StringBuilder json = new StringBuilder(1 << 22);
         json.append("{\n");
-        json.append("  \"script_version\": 12,\n");
+        json.append("  \"script_version\": 13,\n");
         json.append("  \"ghidra\": ").append(quote(Application.getApplicationVersion())).append(",\n");
         String languagePatch = languagePatch();
         if (languagePatch != null) json.append("  \"language_patch\": ").append(quote(languagePatch)).append(",\n");
@@ -1565,8 +1565,11 @@ public class ExportCode extends GhidraScript {
         }
         Composite composite = (Composite) type;
         out.append(composite instanceof Union ? "union " : "struct ").append(type.getName()).append(" {\n");
+        // A one-byte type's fields all lie at 0: no offset column, only the fields.
+        boolean offsets = type.getLength() > 1;
         for (DataTypeComponent component : composite.getDefinedComponents()) {
-            out.append("    /* 0x").append(String.format("%02X", component.getOffset())).append(" */ ");
+            out.append("    ");
+            if (offsets) out.append("/* 0x").append(String.format("%02X", component.getOffset())).append(" */ ");
             if (component.isBitFieldComponent()) {
                 BitFieldDataType bits = (BitFieldDataType) component.getDataType();
                 out.append(bits.getBaseDataType().getDisplayName()).append(' ').append(fieldName(component))

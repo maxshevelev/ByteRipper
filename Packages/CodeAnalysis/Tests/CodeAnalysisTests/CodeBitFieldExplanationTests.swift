@@ -7,7 +7,7 @@ import XCTest
 /// with it, and the GPIO pin it is.
 final class CodeBitFieldExplanationTests: XCTestCase {
     private let c = "void PowerOn(void)\n{\n  GPIO_GPDRB.EC_ON_3VALW = 0x0;\n  if (GPIO_GPDRB.LID_SW_N == 1) {\n    GVar1.Bits5_7 = 2;\n  }\n}\n"
-    private let typeC = """
+    private var typeC = """
         struct GPDRB_NM_D562 {
             /* 0x00 */ UINT8 ACIN_R : 1; // ACIN_R (GPB0), input.
             /* 0x00 */ UINT8 LID_SW_N : 1; // LID_SW_N (GPB1), input: 0 = lid closed, 1 = lid open.
@@ -62,6 +62,14 @@ final class CodeBitFieldExplanationTests: XCTestCase {
         XCTAssertEqual(explained.register?.address, CodeAddress(0xF01602))
         XCTAssertEqual(explained.access, .init(kind: .write, value: 0, meaning: "+3VALW rail off"))
         XCTAssertEqual(explained.pin, "GPB4")
+        XCTAssertEqual(explained.text, "EC_ON_3VALW (GPB4), output: 0 = +3VALW rail off, 1 = +3VALW rail on.")
+    }
+
+    func testAOneByteTypeWithoutOffsetMarksReadsTheSame() throws {
+        // Exporter 13 writes a one-byte type's fields without `/* 0x00 */`.
+        typeC = typeC.replacingOccurrences(of: "/* 0x00 */ ", with: "")
+        let explained = try explained("EC_ON_3VALW")
+        XCTAssertEqual(explained.access, .init(kind: .write, value: 0, meaning: "+3VALW rail off"))
         XCTAssertEqual(explained.text, "EC_ON_3VALW (GPB4), output: 0 = +3VALW rail off, 1 = +3VALW rail on.")
     }
 

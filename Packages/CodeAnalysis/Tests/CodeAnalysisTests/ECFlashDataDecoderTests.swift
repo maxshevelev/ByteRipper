@@ -83,4 +83,19 @@ final class ECFlashDataDecoderTests: XCTestCase {
         }
         XCTAssertFalse(areas.isEmpty)
     }
+
+    func testAOneByteTypeWithoutOffsetMarksIsParsed() throws {
+        // Exporter 13: a one-byte type's fields carry no offset mark.
+        let c = """
+            struct EC_PERSIST_FLAGS {
+                UINT8 Startup : 1; // Start on AC.
+                UINT8 Unused1 : 7;
+            } /* size 0x1 */
+            """
+        let parsed = try XCTUnwrap(ECFlashDataDecoder.parseStruct(c, size: 1))
+        XCTAssertEqual(parsed.fields.map(\.name), ["Startup", "Unused1"])
+        XCTAssertEqual(parsed.fields.map(\.offset), [0, 0])
+        XCTAssertEqual(parsed.fields.map(\.bits), [1, 7])
+        XCTAssertEqual(parsed.fields.first?.comment, "Start on AC.")
+    }
 }

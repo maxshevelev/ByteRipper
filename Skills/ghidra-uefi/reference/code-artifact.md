@@ -114,6 +114,7 @@ Ghidra's has neither (`language-patch/README.md`).
 | 8 | Added a library function's `library_kind`. No longer stored: see "A stored function". |
 | 9 | Added a function's `library_entry`. No longer stored: see "A stored function". |
 | 12 | A bit field in `c_fields` carries where its bits are: `storage`, `first`, `count`. |
+| 13 | A one-byte type's C has no `/* 0x00 */` offset column before its fields. |
 
 ### v7: review level
 

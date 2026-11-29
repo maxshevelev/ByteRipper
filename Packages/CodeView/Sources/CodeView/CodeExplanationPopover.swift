@@ -335,7 +335,8 @@ import ToolModuleKit
         let text = c as NSString
         var found: NSRange?
         text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byLines) { line, range, _, stop in
-            guard let line, line.contains(mark),
+            // A one-byte type's lines carry no offset mark: its fields are at 0.
+            guard let line, line.contains(mark) || offset == 0 && !line.contains("/* 0x") && line.contains(";"),
                   line.range(of: "\\b\(NSRegularExpression.escapedPattern(for: name))\\b",
                              options: .regularExpression) != nil else { return }
             found = range
