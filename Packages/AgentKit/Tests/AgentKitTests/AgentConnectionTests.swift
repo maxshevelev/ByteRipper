@@ -107,7 +107,7 @@ final class AgentConnectionTests: XCTestCase {
         XCTAssertEqual(messages.count, 3, "the notification is not answered")
         XCTAssertEqual(messages[0], ["jsonrpc": "2.0", "id": 0, "result": [
             "protocolVersion": "2025-06-18",
-            "capabilities": ["tools": ["listChanged": false]],
+            "capabilities": ["tools": ["listChanged": true]],
             "serverInfo": ["name": "ByteRipper", "version": "1.0"],
             "instructions": "Ask about the dump."
         ]])
@@ -147,7 +147,7 @@ final class AgentConnectionTests: XCTestCase {
         XCTAssertEqual(discover["resultType"], "complete")
         XCTAssertEqual(discover["supportedVersions"],
                        ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"])
-        XCTAssertEqual(discover["capabilities"], ["tools": .object([:])])
+        XCTAssertEqual(discover["capabilities"], ["tools": ["listChanged": true]])
         XCTAssertEqual(discover["instructions"], "Ask about the dump.")
         XCTAssertEqual(discover["_meta"]?["io.modelcontextprotocol/serverInfo"]?["name"], "ByteRipper")
 
@@ -372,8 +372,8 @@ final class AgentConnectionTests: XCTestCase {
             #"{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{}}"#)
         let byID = Dictionary(uniqueKeysWithValues: wire.messages.compactMap { m in m["id"]?.int64Value.map { ($0, m) } })
         XCTAssertEqual(byID[0]?["result"]?["capabilities"], [
-            "tools": ["listChanged": false], "prompts": ["listChanged": false],
-            "resources": ["subscribe": false, "listChanged": false]])
+            "tools": ["listChanged": true], "prompts": ["listChanged": true],
+            "resources": ["subscribe": false, "listChanged": true]])
         XCTAssertEqual(byID[1]?["result"]?["prompts"], [[
             "name": "reviewer", "description": "Review a module.",
             "arguments": [["name": "mac", "description": "This Mac's name.", "required": false]]]])
@@ -396,7 +396,7 @@ final class AgentConnectionTests: XCTestCase {
             #"{"jsonrpc":"2.0","id":"p","method":"prompts/list","params":{\#(modernMeta)}}"#,
             #"{"jsonrpc":"2.0","id":"g","method":"prompts/get","params":{"name":"reviewer",\#(modernMeta)}}"#)
         let byID = Dictionary(uniqueKeysWithValues: wire.messages.compactMap { m in m["id"]?.stringValue.map { ($0, m) } })
-        XCTAssertEqual(byID["d"]?["result"]?["capabilities"], ["tools": .object([:]), "prompts": .object([:]), "resources": .object([:])])
+        XCTAssertEqual(byID["d"]?["result"]?["capabilities"], ["tools": ["listChanged": true], "prompts": ["listChanged": true], "resources": ["listChanged": true]])
         XCTAssertEqual(byID["p"]?["result"]?["ttlMs"], 300_000)
         XCTAssertEqual(byID["p"]?["result"]?["resultType"], "complete")
         XCTAssertNil(byID["g"]?["result"]?["ttlMs"], "a prompt's text is not a list")

@@ -9,7 +9,9 @@ import Foundation
 /// two and outlives the server: when the socket goes it keeps stdio open,
 /// answers what it cannot deliver, and connects again, so a restart costs a
 /// session its running calls and not its tools. It ends when the client closes
-/// stdin. It imports `AgentKit` and no role of the server, which is what keeps
+/// stdin. While the server is away it answers the handshake and the lists
+/// itself, with no tools, and tells the client the lists changed when the
+/// server comes (`RelayStandIn`). It imports `AgentKit` and no role of the server, which is what keeps
 /// the mode from starting a listener, a store or a Ghidra host.
 public enum ServerRelay {
     /// What the client is told when there has been no socket to talk to: the
@@ -72,6 +74,14 @@ private final class Relay: @unchecked Sendable {
     private var opening: JSONValue?
     private var opened: Data?
     private var replays = 0
+    /// Whether the client has said anything yet: a connection made after
+    /// that finds a client holding the stand-in's empty lists, or the lists
+    /// of a server that has since restarted, and tells it to ask again.
+    private var spoke = false
+
+    /// Who answers for the server while it is away (`RelayStandIn`).
+    private static let standInInfo = AgentServerInfo(name: "byteripper-server", version: "relay",
+                                                     title: "ByteRipper analysis server")
 
     init(output: Int32) {
         self.output = output
@@ -100,13 +110,20 @@ private final class Relay: @unchecked Sendable {
         state.lock()
         if message?["method"]?.stringValue == "initialize" { opening = message?["params"] }
         if message?["method"]?.stringValue == "notifications/initialized" { opened = line }
+        spoke = true
         let target = socket
         if target != nil, let id { running[id.encoded()] = id }
         let wasConnected = everConnected
         state.unlock()
 
         guard let target else {
-            if let id { answerError(id, wasConnected ? ServerRelay.restarting : ServerRelay.unavailable) }
+            let reason = wasConnected ? ServerRelay.restarting : ServerRelay.unavailable
+            if let answer = RelayStandIn.answer(to: line, info: Self.standInInfo,
+                                                instructions: reason + " Its tools appear in this session by themselves once it answers.") {
+                _ = writeToClient(answer)
+            } else if let id {
+                answerError(id, reason)
+            }
             return
         }
         writingSocket.lock()
@@ -148,7 +165,11 @@ private final class Relay: @unchecked Sendable {
         self.socket = socket
         everConnected = true
         if clientClosed { shutdown(socket, SHUT_WR) }
+        let tell = spoke
         state.unlock()
+        // The client's lists are the stand-in's, or the last server's: it
+        // asks again, and this server answers.
+        if tell, !writeToClient(RelayStandIn.listsChanged) { return false }
 
         var reading = true
         var framer = LineFramer(maxLineBytes: Self.longestLine)

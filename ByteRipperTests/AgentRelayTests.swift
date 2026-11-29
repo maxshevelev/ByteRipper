@@ -60,17 +60,20 @@ final class AgentRelayTests: XCTestCase {
     // MARK: - The client's side
 
     private func send(_ id: Int) {
-        toRelay.write(Data(#"{"jsonrpc":"2.0","id":\#(id),"method":"tools/list"}"#.utf8 + [0x0A]))
+        toRelay.write(Data(#"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"documents"}}"#.utf8 + [0x0A]))
     }
 
-    /// The next line the relay writes, or nil when it writes none in time.
-    private func answerFromRelay(timeout: TimeInterval = 10) -> JSONValue? {
+    /// The next answer the relay writes — or, with `notifications`, the next
+    /// line of any kind — or nil when it writes none in time. The relay's
+    /// `list_changed` when an app comes is passed over otherwise.
+    private func answerFromRelay(timeout: TimeInterval = 10, notifications: Bool = false) -> JSONValue? {
         var framer = LineFramer()
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let chunk = UnixSocket.readSome(fromRelay.fileDescriptor) {
                 for case .message(let line) in framer.append(chunk) {
-                    return try? JSONValue.parse(line)
+                    guard let message = try? JSONValue.parse(line) else { return nil }
+                    if notifications || message["method"] == nil { return message }
                 }
             } else {
                 Thread.sleep(forTimeInterval: 0.02)
@@ -216,5 +219,21 @@ final class AgentRelayTests: XCTestCase {
         let answer = answerFromRelay()
         XCTAssertEqual(answer?["id"], .int(7), "the request the app took is the one answered")
         XCTAssertEqual(reason(answer), AgentEndpoint.notStartedMessage)
+    }
+
+    /// No app: the relay opens the session itself, with no tools, rather than
+    /// answer the handshake with an error a client would never come back from;
+    /// when the app comes, the client is told its lists changed.
+    func testWithNoAppTheRelayOpensTheSessionAndSaysWhenTheAppComes() throws {
+        toRelay.write(Data(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#.utf8 + [0x0A]))
+        let opened = answerFromRelay()
+        XCTAssertEqual(opened?["result"]?["capabilities"]?["tools"]?["listChanged"], true, "\(String(describing: opened))")
+        toRelay.write(Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8 + [0x0A]))
+        XCTAssertEqual(answerFromRelay()?["result"]?["tools"], .array([]))
+
+        let app = try FakeApp(path: socketPath)
+        waitUntil("the relay attaches to the app that appeared") { app.isConnected }
+        XCTAssertEqual(answerFromRelay(notifications: true)?["method"]?.stringValue, "notifications/tools/list_changed",
+                       "the client is told to ask for its lists again")
     }
 }

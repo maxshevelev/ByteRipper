@@ -5,7 +5,9 @@
 //  bytes between the two and does nothing else. It reads a message only for
 //  its `id`: to answer for the app when there is no app to pass it to, and to
 //  know which requests the app had not answered yet when it went
-//  (`Design/AGENT_PLAN.md`, "The relay").
+//  (`Design/AGENT_PLAN.md`, "The relay"). While the app is away it answers the
+//  handshake and the lists itself, with no tools, and tells the client its
+//  lists changed when the app comes (`RelayStandIn`).
 //
 //  **It outlives the app.** A client starts this process once and keeps it for
 //  the whole conversation, and the app may be quit and opened again in the
@@ -171,6 +173,26 @@ func writeToClient(_ data: Data) -> Bool {
     return UnixSocket.writeAll(STDOUT_FILENO, data)
 }
 
+/// Whether the client has said anything yet. When it has, and the app then
+/// comes, the client's lists are the stand-in's empty ones: it is told to ask
+/// again. Under `stateLock`.
+var clientSpoke = false
+
+/// Who answers for the app while it is away, and what the model is told.
+let standInInfo = AgentServerInfo(name: "byteripper", version: "relay", title: "ByteRipper")
+let standInInstructions = unavailableMessage
+    + " ByteRipper's tools appear in this session by themselves once it is running."
+
+/// Answers `line` for the app while it is away: the handshake and the lists
+/// the relay gives itself (`RelayStandIn`), anything else with the reason.
+func answerWhileAway(_ line: Data) {
+    if let answer = RelayStandIn.answer(to: line, info: standInInfo, instructions: standInInstructions) {
+        _ = writeToClient(answer)
+    } else {
+        answerUnavailable(line)
+    }
+}
+
 /// The answer to one request when there is no app to pass it to: the reason,
 /// so the client shows the person something they can act on instead of a
 /// timeout.
@@ -196,7 +218,17 @@ func follow() -> Never {
     while true {
         guard let socket = currentUpstream() else {
             setUpstream(attach())
-            if currentUpstream() == nil { Thread.sleep(forTimeInterval: lookEvery) }
+            if currentUpstream() == nil {
+                Thread.sleep(forTimeInterval: lookEvery)
+            } else {
+                // The app came under a client that has been talking to the
+                // stand-in, or to the app before it went: its lists are to be
+                // asked for again.
+                stateLock.lock()
+                let spoke = clientSpoke
+                stateLock.unlock()
+                if spoke { _ = writeToClient(RelayStandIn.listsChanged) }
+            }
             continue
         }
         // The answers go on as the bytes they came in; the framer only reads
@@ -217,9 +249,9 @@ func follow() -> Never {
     }
 }
 
-// The first look happens before the client's first request is read: an
-// `initialize` answered with an error is a server a client may not come back
-// to, and an app that is merely starting is worth the wait.
+// The first look happens before the client's first request is read: an app
+// that is merely starting is worth the wait, and a session opened on it has
+// its tools from the start rather than after a `list_changed`.
 setUpstream(attach())
 if currentUpstream() == nil {
     FileHandle.standardError.write(Data((unavailableMessage + "\n").utf8))
@@ -231,8 +263,11 @@ Thread { follow() }.start()
 var framer = LineFramer()
 while let chunk = UnixSocket.readSome(STDIN_FILENO) {
     for case .message(let line) in framer.append(chunk) {
+        stateLock.lock()
+        clientSpoke = true
+        stateLock.unlock()
         guard let socket = currentUpstream() else {
-            answerUnavailable(line)
+            answerWhileAway(line)
             continue
         }
         let id = requestID(line)

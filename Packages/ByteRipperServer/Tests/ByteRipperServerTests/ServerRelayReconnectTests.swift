@@ -116,8 +116,10 @@ final class ServerRelayReconnectTests: XCTestCase {
     private func callUntilAnswered(_ client: Client, from first: Int64) throws -> JSONValue {
         var id = first
         for _ in 0..<200 {
-            client.request(id, "tools/list")
-            let answer = try client.next()
+            client.request(id, "tools/call")
+            var answer = try client.next()
+            // The relay's own word that the lists changed comes between.
+            while answer["method"] != nil { answer = try client.next() }
             if answer["result"] != nil { return answer }
             XCTAssertEqual(answer["error"]?["message"]?.stringValue, ServerRelay.restarting)
             id += 1
@@ -149,7 +151,7 @@ final class ServerRelayReconnectTests: XCTestCase {
         XCTAssertEqual(cut["id"], 3)
         XCTAssertEqual(cut["error"]?["message"]?.stringValue, ServerRelay.restarting)
 
-        client.request(4, "tools/list")
+        client.request(4, "tools/call")
         let down = try client.next()
         XCTAssertEqual(down["id"], 4)
         XCTAssertEqual(down["error"]?["message"]?.stringValue, ServerRelay.restarting)
@@ -158,6 +160,10 @@ final class ServerRelayReconnectTests: XCTestCase {
         defer { second.stop() }
         let answer = try callUntilAnswered(client, from: 5)
         XCTAssertEqual(answer["result"]?["connection"], 2)
+        // The client is told to ask for its lists again: they may differ in
+        // the server that came.
+        XCTAssertTrue(client.seen.contains { $0["method"]?.stringValue == "notifications/tools/list_changed" },
+                      "\(client.seen)")
 
         let heard = second.messages
         XCTAssertEqual(heard.first?["method"]?.stringValue, "initialize", "\(heard)")
@@ -176,19 +182,52 @@ final class ServerRelayReconnectTests: XCTestCase {
     /// the stateless protocol said no opening, so none is said for it.
     func testAServerThatStartsLaterIsReachedWithNoOpeningOfItsOwn() throws {
         let (client, ended, code) = start()
-        client.request(1, "tools/list")
+        client.request(1, "tools/call")
         XCTAssertEqual(try client.next()["error"]?["message"]?.stringValue, ServerRelay.unavailable)
         let server = try Server(path: path, connection: 1)
         defer { server.stop() }
         var answer = JSONValue.null
         for id in Int64(2)..<400 {
-            client.request(id, "tools/list")
+            client.request(id, "tools/call")
             answer = try client.next()
             if answer["result"] != nil { break }
             Thread.sleep(forTimeInterval: 0.02)
         }
         XCTAssertEqual(answer["result"]?["connection"], 1)
         XCTAssertFalse(server.messages.contains { $0["method"]?.stringValue == "initialize" })
+        Darwin.close(client.input)
+        server.stop()
+        wait(for: [ended], timeout: 15)
+        XCTAssertEqual(code(), 0)
+    }
+
+    /// With no server yet the relay opens the session itself, with no tools,
+    /// so the client does not give the server up; when the server comes the
+    /// client is told its lists changed, and its next list is the server's.
+    func testTheRelayOpensTheSessionAndSaysWhenTheServerComes() throws {
+        let (client, ended, code) = start()
+        let params: JSONValue = ["protocolVersion": "2025-06-18", "clientInfo": ["name": "tester"]]
+        client.request(1, "initialize", params)
+        let opened = try client.next()
+        XCTAssertEqual(opened["result"]?["protocolVersion"], "2025-06-18")
+        XCTAssertEqual(opened["result"]?["capabilities"]?["tools"]?["listChanged"], true)
+        client.send(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        client.request(2, "tools/list")
+        XCTAssertEqual(try client.next()["result"]?["tools"], .array([]))
+
+        let server = try Server(path: path, connection: 1)
+        defer { server.stop() }
+        var told = false
+        for _ in 0..<200 where !told {
+            told = (try? client.next())?["method"]?.stringValue == "notifications/tools/list_changed"
+        }
+        XCTAssertTrue(told, "the client is told its lists changed")
+        client.request(3, "tools/list")
+        var answer = try client.next()
+        while answer["id"] != 3 { answer = try client.next() }
+        XCTAssertEqual(answer["result"]?["connection"], 1, "the list is the server's now")
+        XCTAssertEqual(server.messages.first?["method"]?.stringValue, "initialize",
+                       "the server hears the opening the relay answered")
         Darwin.close(client.input)
         server.stop()
         wait(for: [ended], timeout: 15)

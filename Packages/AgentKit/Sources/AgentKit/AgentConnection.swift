@@ -250,14 +250,15 @@ public actor AgentConnection {
         return .object(result)
     }
 
-    /// What this server serves. A legacy client is told the tool list never
-    /// changes; the prompts and resources can — they arrive with the analysis
-    /// server's kit — but the server does not notify, so a client asks again.
+    /// What this server serves. The lists can change: the server's own do
+    /// not while it runs, but the relay in front of it (`RelayStandIn`)
+    /// answers for it while it is away, with empty lists, and says
+    /// `list_changed` when it comes — the client then asks this server.
     private func capabilities(legacy: Bool) -> JSONValue {
-        var members: [String: JSONValue] = ["tools": legacy ? ["listChanged": false] : .object([:])]
-        if server.content != nil {
-            members["prompts"] = legacy ? ["listChanged": false] : .object([:])
-            members["resources"] = legacy ? ["subscribe": false, "listChanged": false] : .object([:])
+        guard case .object(var members) = RelayStandIn.capabilities(legacy: legacy) else { return .object([:]) }
+        if server.content == nil {
+            members["prompts"] = nil
+            members["resources"] = nil
         }
         return .object(members)
     }

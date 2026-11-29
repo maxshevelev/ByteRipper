@@ -6,8 +6,10 @@ import Foundation
 /// A value, shared by every connection. The list of tools does not change
 /// while the app runs — a panel that is closed does not take its tools away,
 /// it makes them answer that the panel is closed (`Design/AGENT_PLAN.md`) —
-/// so the server never has to tell a client that its list went stale, and
-/// says so: `listChanged` is false.
+/// so the server itself never tells a client that its list went stale. It
+/// declares `listChanged` all the same: the relay in front of it answers with
+/// empty lists while the server is away and sends `list_changed` when it comes
+/// (`RelayStandIn`).
 public struct AgentServer: Sendable {
     public let info: AgentServerInfo
     /// Guidance for the model on how to use the tools together; sent in
