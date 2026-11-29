@@ -178,15 +178,22 @@ func writeToClient(_ data: Data) -> Bool {
 /// again. Under `stateLock`.
 var clientSpoke = false
 
-/// Who answers for the app while it is away, and what the model is told.
+/// Who answers for the app while it is away. The app offers tools, prompts
+/// and resources.
 let standInInfo = AgentServerInfo(name: "byteripper", version: "relay", title: "ByteRipper")
-let standInInstructions = unavailableMessage
-    + " ByteRipper's tools appear in this session by themselves once it is running."
+
+/// The app's instructions from the last handshake this relay passed on, kept
+/// beside the socket: the session a stand-in opens keeps them.
+let instructionsCache = RelayStandIn.InstructionsCache(
+    url: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("byteripper-mcp.instructions"))
 
 /// Answers `line` for the app while it is away: the handshake and the lists
 /// the relay gives itself (`RelayStandIn`), anything else with the reason.
+/// Called under `stateLock`, so that the app cannot come between the look
+/// that found it away and this answer: its `list_changed` follows the answer.
 func answerWhileAway(_ line: Data) {
-    if let answer = RelayStandIn.answer(to: line, info: standInInfo, instructions: standInInstructions) {
+    let instructions = RelayStandIn.instructions(kept: instructionsCache.load(), away: unavailableMessage)
+    if let answer = RelayStandIn.answer(to: line, info: standInInfo, instructions: instructions, lists: .all) {
         _ = writeToClient(answer)
     } else {
         answerUnavailable(line)
@@ -217,18 +224,18 @@ func answerUnavailable(id: JSONValue) {
 func follow() -> Never {
     while true {
         guard let socket = currentUpstream() else {
-            setUpstream(attach())
-            if currentUpstream() == nil {
+            guard let attached = attach() else {
                 Thread.sleep(forTimeInterval: lookEvery)
-            } else {
-                // The app came under a client that has been talking to the
-                // stand-in, or to the app before it went: its lists are to be
-                // asked for again.
-                stateLock.lock()
-                let spoke = clientSpoke
-                stateLock.unlock()
-                if spoke { _ = writeToClient(RelayStandIn.listsChanged) }
+                continue
             }
+            // The app came under a client that has been talking to the
+            // stand-in, or to the app before it went: its lists are to be
+            // asked for again. Under the lock the client's reader answers in,
+            // so no stand-in answer comes after this word.
+            stateLock.lock()
+            upstream = attached
+            if clientSpoke { _ = writeToClient(RelayStandIn.listsChanged(.all)) }
+            stateLock.unlock()
             continue
         }
         // The answers go on as the bytes they came in; the framer only reads
@@ -237,7 +244,10 @@ func follow() -> Never {
         var answers = LineFramer(maxLineBytes: 64 << 20)
         while let chunk = UnixSocket.readSome(socket) {
             for case .message(let line) in answers.append(chunk) {
-                if let id = answeredID(line) { _ = takePending(id) }
+                if let id = answeredID(line) {
+                    _ = takePending(id)
+                    instructionsCache.remember(answer: line)
+                }
             }
             guard writeToClient(chunk) else { exit(0) }
         }
@@ -265,11 +275,12 @@ while let chunk = UnixSocket.readSome(STDIN_FILENO) {
     for case .message(let line) in framer.append(chunk) {
         stateLock.lock()
         clientSpoke = true
-        stateLock.unlock()
-        guard let socket = currentUpstream() else {
+        guard let socket = upstream else {
             answerWhileAway(line)
+            stateLock.unlock()
             continue
         }
+        stateLock.unlock()
         let id = requestID(line)
         if let id { addPending(id) }
         var request = line

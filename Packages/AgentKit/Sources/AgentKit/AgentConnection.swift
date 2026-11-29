@@ -255,12 +255,7 @@ public actor AgentConnection {
     /// answers for it while it is away, with empty lists, and says
     /// `list_changed` when it comes — the client then asks this server.
     private func capabilities(legacy: Bool) -> JSONValue {
-        guard case .object(var members) = RelayStandIn.capabilities(legacy: legacy) else { return .object([:]) }
-        if server.content == nil {
-            members["prompts"] = nil
-            members["resources"] = nil
-        }
-        return .object(members)
+        RelayStandIn.capabilities(legacy: legacy, lists: server.content == nil ? .tools : .all)
     }
 
     /// A result as its era writes it: a modern one says what kind of result

@@ -210,7 +210,8 @@ final class ServerRelayReconnectTests: XCTestCase {
         client.request(1, "initialize", params)
         let opened = try client.next()
         XCTAssertEqual(opened["result"]?["protocolVersion"], "2025-06-18")
-        XCTAssertEqual(opened["result"]?["capabilities"]?["tools"]?["listChanged"], true)
+        XCTAssertEqual(opened["result"]?["capabilities"], ["tools": ["listChanged": true]],
+                       "the server has tools only, and so has its stand-in")
         client.send(["jsonrpc": "2.0", "method": "notifications/initialized"])
         client.request(2, "tools/list")
         XCTAssertEqual(try client.next()["result"]?["tools"], .array([]))
