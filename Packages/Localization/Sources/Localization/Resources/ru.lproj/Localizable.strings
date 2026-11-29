@@ -432,7 +432,6 @@
 "Downloading revision r%1$@…" = "Загрузка ревизии r%1$@ с сервера…";
 "Reading revision r%1$@…" = "Чтение ревизии r%1$@…";
 "Reading the module's revisions…" = "Чтение ревизий модуля…";
-"Reading the analysis…" = "Чтение анализа…";
 "This revision (r%1$@)" = "Эта ревизия (r%1$@)";
 "This revision" = "Эта ревизия";
 "No decompiled C for this function in either revision." = "Ни в этой, ни в предыдущей ревизии у функции нет декомпилированного C.";
@@ -1888,8 +1887,6 @@
 "The analysis found none in this module." = "Анализ не нашёл в этом модуле ни одной записи.";
 "Code" = "Код";
 "This panel reads the module's stored code analysis. Its bytes are a read-only snapshot." = "Панель показывает сохранённый анализ кода модуля. Её байты — снимок только для чтения.";
-"Analysis" = "Анализ";
-"Choose the stored analysis shown here" = "Выбрать сохранённый анализ для показа";
 "Hide hex dump" = "Скрыть дамп";
 "Show hex dump" = "Показать дамп";
 "Not every code analysis of the project is shown as it was saved" = "Не все разборы кода проекта показаны в том виде, в каком были сохранены";
@@ -2199,7 +2196,7 @@
 "Writers" = "Записывают";
 
 /* Record tabs of the code navigator: the trade's short terms, the same in every language. */
-"Int" = "Int";
+"IRQ" = "IRQ";
 "Host" = "Host";
 "RAM" = "RAM";
 "SMBus" = "SMBus";

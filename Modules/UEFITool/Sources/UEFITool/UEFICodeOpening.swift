@@ -23,8 +23,6 @@ public struct UEFICodeOpening: Sendable {
     public let bytes: [UInt8]
     public let manifest: AnalysisManifest
     public let artifact: CodeArtifact
-    /// Every readable analysis of the module, for the panel's dropdown.
-    public let recipes: [AnalysisManifest]
     /// The dependency expression of the FFS file holding the image, for the
     /// panel's Interfaces tab: every route to a Code panel shows it, not only
     /// the tree's. Nil where the image sits in no file.
@@ -81,7 +79,7 @@ public struct UEFICodeOpening: Sendable {
         let digest = module.digest
         let moduleBytes = [UInt8](module.bytes)
         let loaded = await Task.detached(priority: .userInitiated)
-        { () -> (manifest: AnalysisManifest, artifact: CodeArtifact?, recipes: [AnalysisManifest])? in
+        { () -> (manifest: AnalysisManifest, artifact: CodeArtifact?)? in
             let index = known ?? CodeAnalysisIndex.load(from: root)
             let manifest = preferred.flatMap { preferred in
                 // The preferred analysis as the store has it now: the tree
@@ -90,7 +88,7 @@ public struct UEFICodeOpening: Sendable {
             } ?? index.newest(for: digest)
             guard let manifest else { return nil }
             let artifact = try? ContentStore(root: root, create: false).artifactToShow(for: manifest)
-            return (manifest, artifact, index.manifests(for: digest))
+            return (manifest, artifact)
         }.value
         guard let loaded else {
             throw preferred == nil ? Failure.noAnalysis : Failure.changed
@@ -104,12 +102,11 @@ public struct UEFICodeOpening: Sendable {
             return UEFICodeOpening(partName: (ec.version ?? node.displayName(in: .english)) + " ▸ EC",
                                    source: source, bytes: moduleBytes,
                                    manifest: loaded.manifest, artifact: artifact,
-                                   recipes: loaded.recipes, dependencies: nil)
+                                   dependencies: nil)
         }
         return UEFICodeOpening(partName: UEFIPresenter.codePartName(of: id, in: image, bytes: bytes) ?? open.partName,
                                source: open.source, bytes: bytes,
                                manifest: loaded.manifest, artifact: artifact,
-                               recipes: loaded.recipes,
                                dependencies: dependencyOutline(ofModule: id, in: tree, names: names))
     }
 

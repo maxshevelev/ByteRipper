@@ -2494,7 +2494,7 @@ private struct ChecksumPass: Sendable {
         }
         opener.openCode(named: opening.partName, linkedTo: opening.source,
                         manifest: opening.manifest, artifact: opening.artifact,
-                        recipes: opening.recipes, codec: opening.codec,
+                        codec: opening.codec,
                         dependencies: dependencies, at: location)
     }
 

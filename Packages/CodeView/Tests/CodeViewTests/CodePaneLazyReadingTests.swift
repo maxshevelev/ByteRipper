@@ -81,7 +81,7 @@ final class CodePaneLazyReadingTests: XCTestCase {
         let later = try JSONDecoder().decode(CodeArtifact.self, from: Data("""
         {"script_version":9,"program":{"image_base":"0x0"},"functions":[\(json("0x220", "Gamma", code: true)),\(json("0x330", "Beta", code: true))]}
         """.utf8))
-        view.adoptReading(manifest: manifest(), model: CodeModel(artifact: later, moduleBytes: nil), recipes: [])
+        view.adoptReading(manifest: manifest(), model: CodeModel(artifact: later, moduleBytes: nil))
         await settle()
         XCTAssertEqual(loader.asked, [[CodeAddress(0x220)]], "the read was asked for before")
         XCTAssertEqual(view.currentModelForTest.functions.map(\.name), ["Gamma", "Beta"])

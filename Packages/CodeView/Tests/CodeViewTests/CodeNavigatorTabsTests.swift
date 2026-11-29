@@ -109,7 +109,7 @@ final class CodeNavigatorTabsTests: XCTestCase {
         pane.layoutSubtreeIfNeeded()
         let control = pane.navigatorSwitch
         let words = (0..<control.segmentCount).map { control.label(forSegment: $0) ?? "" }
-        XCTAssertEqual(Array(words.dropFirst().dropLast()), ["Int", "Host", "RAM", "SMBus", "GPIO", "Data"])
+        XCTAssertEqual(Array(words.dropFirst().dropLast()), ["IRQ", "Host", "RAM", "SMBus", "GPIO", "Data"])
         for segment in 1..<(control.segmentCount - 1) { XCTAssertNil(control.image(forSegment: segment)) }
         XCTAssertLessThanOrEqual(control.intrinsicContentSize.width, CodePaneView.defaultNavigatorWidth - 16,
                                  "the switch fits the navigator")
@@ -136,7 +136,7 @@ final class CodeNavigatorTabsTests: XCTestCase {
         var manifest = pane.manifest
         manifest.reading = AnalysisReading(project: "p", rev: 2, records: ["irq_map": "complete"])
         pane.adoptReading(manifest: manifest,
-                          model: CodeModel(artifact: pane.artifact, moduleBytes: moduleBytes), recipes: [])
+                          model: CodeModel(artifact: pane.artifact, moduleBytes: moduleBytes))
         pane.restore(function: 0, instruction: 0, showsC: false)
         pane.focusSelectedFunction()
         pane.setModuleRecords(ModuleRecords(["irq_map": .init(status: .complete,

@@ -65,19 +65,10 @@ extension MainViewController {
         codeScreen = (pane, pane.document, screen)
     }
 
-    /// Another analysis of the module, chosen in the header. The store supplies
-    /// its artifact; the tab then rebuilds the same screen with it, keeping the
-    /// function, instruction and ASM/C side.
-    func chooseCodeRecipe(_ manifest: AnalysisManifest, for pane: PaneViewModel) {
-        redrawCodeScreen(with: manifest, recipes: nil, for: pane)
-    }
-
-    /// The tab's code screen drawn again from `manifest`'s artifact — another
-    /// recipe chosen in the header, or the same one published again — at the
+    /// The tab's code screen drawn again from `manifest`'s artifact — a later
+    /// revision, or another recipe the store now holds — at the
     /// same place, with the same back and forward, the same ASM/C side.
-    /// `recipes` replaces the list the header offers when it is given.
-    func redrawCodeScreen(with manifest: AnalysisManifest, recipes: [AnalysisManifest]?,
-                          for pane: PaneViewModel) {
+    func redrawCodeScreen(with manifest: AnalysisManifest, for pane: PaneViewModel) {
         guard let current = codeScreen, current.pane === pane else { return }
         captureCodeScreenState()
         guard let current = codeScreen else { return }
@@ -101,8 +92,7 @@ extension MainViewController {
                                   selectedInstruction: screen.selectedInstruction,
                                   place: screen.place,
                                   showsC: screen.showsC,
-                                  topLines: screen.topLines,
-                                  recipes: recipes ?? screen.recipes)
+                                  topLines: screen.topLines)
             // A later revision of the same reading: the pane drawn next marks
             // the functions it changed. Another recipe is a different
             // reading, not a revision, and marks nothing.
@@ -131,8 +121,7 @@ extension MainViewController {
                     self.pendingCodeRevisionChange.map { (revision, $0) }
                 }
                 view.adoptReading(manifest: next.manifest,
-                                  model: CodeModel(artifact: next.artifact, moduleBytes: next.bytes),
-                                  recipes: next.recipes)
+                                  model: CodeModel(artifact: next.artifact, moduleBytes: next.bytes))
                 view.loadModuleDescription()
                 self.applyCodeNotes()
                 if let previous { view.markRevisionChange(from: previous.1, revision: previous.0) }
@@ -196,10 +185,10 @@ extension MainViewController {
         let manifests = shown.map(\.manifest)
         Task { @MainActor [weak self] in
             let stored = await Task.detached(priority: .utility) {
-                () -> [AnalysisKey: (manifest: AnalysisManifest, recipes: [AnalysisManifest])] in
+                () -> [AnalysisKey: AnalysisManifest] in
                 guard let store = try? ContentStore(root: root, create: false) else { return [:] }
                 let index = CodeAnalysisIndex(manifests: store.usableAnalyses())
-                var found: [AnalysisKey: (AnalysisManifest, [AnalysisManifest])] = [:]
+                var found: [AnalysisKey: AnalysisManifest] = [:]
                 for shown in manifests {
                     guard let key = shown.key else { continue }
                     // The reading is followed, not the recipe: a publish
@@ -209,7 +198,7 @@ extension MainViewController {
                         .flatMap { store.canRead($0.artifact.sha256) ? $0 : nil } ?? shown
                     let manifest = index.latestReading(of: current)
                     guard manifest != shown else { continue }
-                    found[key] = (manifest, index.manifests(for: key.module))
+                    found[key] = manifest
                 }
                 return found
             }.value
@@ -218,12 +207,12 @@ extension MainViewController {
                 // A new reading over the same artifact — a description, a
                 // comment — is a new revision to show too.
                 guard let key = item.manifest.key, let now = stored[key],
-                      now.manifest.artifact.sha256 != item.manifest.artifact.sha256
-                        || now.manifest.reading != item.manifest.reading else { continue }
+                      now.artifact.sha256 != item.manifest.artifact.sha256
+                        || now.reading != item.manifest.reading else { continue }
                 if let pane = item.pane {
-                    self.redrawCodeScreen(with: now.manifest, recipes: now.recipes, for: pane)
+                    self.redrawCodeScreen(with: now, for: pane)
                 } else if let id = item.panel {
-                    self.fragments.redrawCode(id, with: now.manifest, recipes: now.recipes)
+                    self.fragments.redrawCode(id, with: now)
                 }
             }
         }
@@ -239,7 +228,7 @@ extension MainViewController {
     @discardableResult
     func openCode(named name: String, from pane: PaneViewModel, source: Range<UInt64>,
                   manifest: AnalysisManifest, artifact: CodeArtifact,
-                  recipes: [AnalysisManifest] = [], codec: any PartCodec,
+                  codec: any PartCodec,
                   dependencies: DependencyOutline? = nil,
                   at location: CodeLocation? = nil) -> FragmentDock.PanelID? {
         if let open = fragments.codePanel(module: manifest.module.sha256, over: pane) {
@@ -261,7 +250,7 @@ extension MainViewController {
             else { return nil }
             return fragments.openCode(bytes, named: name, origin: origin,
                                       manifest: manifest, artifact: artifact,
-                                      recipes: recipes, dependencies: dependencies, at: location)
+                                      dependencies: dependencies, at: location)
         } catch {
             let refusal = error as? PartRefusal
             presentAlert(title: refusal?.title.text ?? L("Those bytes could not be read."),
@@ -327,15 +316,10 @@ extension MainViewController {
         let codePane = CodePaneView(manifest: screen.manifest,
                                     artifact: screen.artifact,
                                     moduleBytes: screen.bytes,
-                                    hexView: pane,
-                                    recipes: screen.recipes)
+                                    hexView: pane)
         codeScreenView = codePane
         codePane.loadModuleDescription(for: screen)
         followCodeStore()
-        codePane.onChooseRecipe = { [weak self, weak paneModel] manifest in
-            guard let self, let paneModel else { return }
-            self.chooseCodeRecipe(manifest, for: paneModel)
-        }
         // Before the place is restored: a function on screen is open, and
         // its New mark goes with the selection the restore makes.
         var previousRevision: (revision: Int, artifact: CodeArtifact)?

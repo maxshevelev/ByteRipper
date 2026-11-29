@@ -214,7 +214,7 @@ public extension ToolReadHost {
     /// named: "" when the file has none, nil when no file holds the module.
     func openCode(named name: String, linkedTo source: Range<UInt64>,
                   manifest: AnalysisManifest, artifact: CodeArtifact,
-                  recipes: [AnalysisManifest], codec: any PartCodec,
+                  codec: any PartCodec,
                   dependencies: DependencyOutline?, at location: CodeLocation?)
 }
 

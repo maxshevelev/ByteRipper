@@ -204,8 +204,6 @@ final class LinkedPartTests: XCTestCase {
     }
 
 
-    /// A module with two stored analyses: the header offers the other one, and
-    /// choosing it redraws the same panel with that artifact.
     /// Back from a place opened under a popover's "Used at" in another
     /// function returns to where the popover was opened — through the
     /// window's View ▸ Back, with the panel's dump answering every selection.
@@ -256,6 +254,8 @@ final class LinkedPartTests: XCTestCase {
         XCTAssertEqual(code.selectedFunction?.name, "A", "back where the popover was opened")
     }
 
+    /// The store holds another analysis of the module for the panel: it is
+    /// drawn in the panel already open, which neither moves nor grows.
     func testAnotherRecipeRedrawsTheSamePanel() async throws {
         let bytes = [UInt8](repeating: 0x90, count: 0x100)
         let one = Data("""
@@ -295,15 +295,12 @@ final class LinkedPartTests: XCTestCase {
             named: "CpuPei body", from: controller.windowModel.pane1,
             source: 0x100..<0x200, manifest: first,
             artifact: try JSONDecoder().decode(CodeArtifact.self, from: one),
-            recipes: [first, second],
             codec: ReadOnlyPartCodec(bytes, title: L("This cannot be put back"),
                                      reason: L("A code analysis is a snapshot; edit the dump and analyze the module again.")))
         let id = try XCTUnwrap(controller.fragments.expanded)
-        let before = try XCTUnwrap(controller.fragments.codePane(id))
-        XCTAssertEqual(before.offeredRecipes.map(\.recipe.id),
-                       [first.recipe.id, second.recipe.id])
+        XCTAssertEqual(controller.fragments.codePane(id)?.manifest.recipe.id, first.recipe.id)
 
-        before.chooseRecipe(at: 1)
+        controller.fragments.redrawCode(id, with: second)
         try await until {
             controller.fragments.codePane(id)?.manifest.recipe.id == second.recipe.id
         }

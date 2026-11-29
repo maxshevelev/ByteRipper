@@ -321,7 +321,7 @@ struct CodeRecordSection {
     /// nil for a record the app has none for, which keeps its glyph.
     static func tabWord(of id: String) -> String? {
         switch id {
-        case "irq_map": L("Int")
+        case "irq_map": L("IRQ")
         case "host_commands": L("Host")
         case "ec_ram": L("RAM")
         case "smbus_peers": L("SMBus")

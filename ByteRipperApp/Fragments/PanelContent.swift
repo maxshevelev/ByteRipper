@@ -53,10 +53,6 @@ struct CodeScreen {
     /// entry as text — what `CodePaneView.topLinePositions` hands over, so a
     /// long function is read from where it was left after any move.
     var topLines: [String: Int] = [:]
-    /// Every readable analysis of this module, the chosen one included. Nil
-    /// or one entry means there is nothing to choose; the panel still has the
-    /// chosen manifest.
-    var recipes: [AnalysisManifest] = []
     /// The module's dependency expression, read from its firmware file when
     /// the panel was opened from the UEFI tree; nil when it was not. Not
     /// written to a workspace: a panel restored without it shows no DEPEX.

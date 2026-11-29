@@ -146,7 +146,7 @@ final class CodePaneViewTests: XCTestCase {
 
         let renamed = try artifact(naming: "ReadCpuId")
         view.adoptReading(manifest: manifest(revision: 2),
-                          model: CodeModel(artifact: renamed, moduleBytes: moduleBytes), recipes: [])
+                          model: CodeModel(artifact: renamed, moduleBytes: moduleBytes))
 
         XCTAssertEqual(view.readingGeneration, generation + 1)
         XCTAssertTrue(view.showsInterfacesTab, "the tab in front stays")
@@ -821,52 +821,36 @@ final class CodePaneViewTests: XCTestCase {
         })
     }
 
-
-    /// Where the store holds more than one analysis, the versions line under
-    /// the module's name is the menu that chooses among them: each named as
-    /// the line names the one shown. The dump bar keeps only the fold button.
-    func testTheVersionsLineIsTheAnalysisMenu() throws {
-        var second = manifest()
-        second.recipe = AnalysisRecipe(id: "code-v3-ghidra-12.2", exporter: 3,
-                                       ghidra: "12.2", script: "ExportCode.java")
+    /// The versions line under the module's name names the analysis shown,
+    /// as a plain line: there is nothing to choose.
+    func testTheVersionsLineIsPlain() throws {
         let view = CodePaneView(manifest: manifest(), artifact: try artifact(),
-                                moduleBytes: moduleBytes, hexView: NSView(),
-                                recipes: [manifest(), second])
-        // A window wide enough for the header's two rows: in a narrow one the
-        // line gives way, truncated, as the plain line did.
+                                moduleBytes: moduleBytes, hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 1200, height: 400)
         view.layoutSubtreeIfNeeded()
 
-        let analysis = try XCTUnwrap(all(CodeMenuLine.self, in: view).first {
-            $0.accessibilityLabel() == "Analysis"
+        let line = try XCTUnwrap(all(CodeMenuLine.self, in: view).first {
+            $0.title == "code-v2 · Ghidra 12.1.2"
         })
-        let fold = try XCTUnwrap(first(NSButton.self, in: view) {
-            $0.accessibilityLabel() == "Hide hex dump"
-        })
+        XCTAssertFalse(line.opensMenu, "no menu of analyses")
         let name = try XCTUnwrap(first(NSTextField.self, in: view) {
             $0.stringValue == "CpuPei" && !$0.isHidden
         })
-        let analysisRect = view.convert(analysis.bounds, from: analysis)
-        let nameRect = view.convert(name.bounds, from: name)
-        let foldRect = view.convert(fold.bounds, from: fold)
-        XCTAssertLessThan(analysisRect.midY, nameRect.midY, "the menu is under the name")
-        // The line stands by what it draws: its ground reaches left with the
-        // title's first mark, the readiness circle before the name.
+        let lineRect = view.convert(line.bounds, from: line)
+        XCTAssertLessThan(lineRect.midY, view.convert(name.bounds, from: name).midY, "under the name")
+        // It stands by what it draws: left with the title's first mark, the
+        // readiness circle before the name.
         let circle = try XCTUnwrap(first(NSImageView.self, in: view) {
             $0.image?.accessibilityDescription == view.moduleMarks.readiness
         })
-        XCTAssertEqual(view.convert(analysis.alignmentRect(forFrame: analysis.bounds), from: analysis).minX,
+        XCTAssertEqual(view.convert(line.alignmentRect(forFrame: line.bounds), from: line).minX,
                        view.convert(circle.alignmentRect(forFrame: circle.bounds), from: circle).minX,
                        accuracy: 1, "left with the title")
-        XCTAssertGreaterThan(analysisRect.minY, view.bounds.midY,
-                             "in the header, not in the bar at the bottom")
-        XCTAssertLessThan(foldRect.maxY, analysisRect.minY,
-                          "the dump bar is below the menu, with only its fold button")
-
-        XCTAssertEqual(analysis.title, "code-v2 · Ghidra 12.1.2",
-                       "the line reads as the plain versions line does")
-        XCTAssertGreaterThan(analysis.frame.width, 100,
-                             "the line keeps its text beside the chevron")
+        let fold = try XCTUnwrap(first(NSButton.self, in: view) {
+            $0.accessibilityLabel() == "Hide hex dump"
+        })
+        XCTAssertLessThan(view.convert(fold.bounds, from: fold).maxY, lineRect.minY,
+                          "in the header, above the dump bar")
     }
 
     func testTheModuleHeadingSitsAtTheLeftOfItsList() throws {
@@ -5508,39 +5492,6 @@ final class CodePaneViewTests: XCTestCase {
     }
 
 
-    /// The header lists the module's other readable analyses, and choosing
-    /// one asks the app for its artifact.
-    func testTheHeaderOffersAnotherAnalysis() throws {
-        let first = manifest()
-        var second = first
-        second.recipe = AnalysisRecipe(id: "code-v3-ghidra-12.2", exporter: 3,
-                                       ghidra: "12.2", script: "ExportCode.java")
-        let view = CodePaneView(manifest: first, artifact: try artifact(),
-                                moduleBytes: teModule(), hexView: NSView(),
-                                recipes: [first, second])
-        view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
-        view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(view.offeredRecipes.map(\.recipe.id),
-                       ["code-v2-ghidra-12.1.2", "code-v3-ghidra-12.2"])
-
-        var chosen: AnalysisManifest?
-        view.onChooseRecipe = { chosen = $0 }
-        view.chooseRecipe(at: 1)
-        XCTAssertEqual(chosen?.recipe.id, "code-v3-ghidra-12.2")
-        XCTAssertTrue(view.isLoadingRecipe, "the dropdown waits while the app reads it")
-        chosen = nil
-        view.chooseRecipe(at: 1)
-        XCTAssertNil(chosen, "a second choice waits for the first")
-        view.recipeLoadFailed()
-        XCTAssertFalse(view.isLoadingRecipe)
-        view.chooseRecipe(at: 1)
-        XCTAssertEqual(chosen?.recipe.id, "code-v3-ghidra-12.2")
-        view.chooseRecipe(at: 0)
-        XCTAssertEqual(chosen?.recipe.id, "code-v3-ghidra-12.2",
-                       "the one already open is not chosen again")
-    }
-
-
     /// The bar above the hex view folds it away and brings it back, leaving
     /// the bar and its button in place.
     func testTheBarFoldsTheHexDumpAway() throws {
@@ -5843,7 +5794,7 @@ final class CodePaneViewTests: XCTestCase {
         await pick.value
         XCTAssertNil(view.shownProblem, "nothing was said this time: a connection that failed")
 
-        // An analysis chosen in the header is about no function, and stays.
+        // Another analysis the panel could not draw is about no function, and stays.
         view.recipeLoadFailed(problem: "analysis damaged")
         XCTAssertEqual(view.shownProblem, "analysis damaged")
         view.selectFunction(at: 1)
@@ -5952,7 +5903,7 @@ final class CodePaneViewTests: XCTestCase {
 
         var next = view.manifest
         next.reading = AnalysisReading(project: "p", rev: 6, description: SHA256Digest(data: Data("# New\n\nText.".utf8)))
-        view.adoptReading(manifest: next, model: CodeModel(artifact: view.artifact, moduleBytes: nil), recipes: [])
+        view.adoptReading(manifest: next, model: CodeModel(artifact: view.artifact, moduleBytes: nil))
         view.setModuleDescription("# New\n\nText.")
         await view.descriptionRead?.value
         XCTAssertEqual(view.descriptionComparisonRevision, 3, "the reader's comparison stays")
@@ -6111,32 +6062,6 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(marked.seenRecords[CodePaneView.descriptionSeenKey]?.fingerprint, same)
     }
 
-    /// The menu lists every analysis newest first — the order the agent's
-    /// `code_modules` gives them. The one shown keeps its place, so a line
-    /// where it is not on top says a newer analysis exists.
-    func testTheMenuListsEveryAnalysisNewestFirst() throws {
-        var older = manifest()
-        older.recipe = AnalysisRecipe(id: "code-v0-ghidra-12.0", exporter: 0,
-                                      ghidra: "12.0", script: "ExportCode.java")
-        older.analyzedAt = "2026-10-01T00:00:00+00:00"
-        var newer = manifest()
-        newer.recipe = AnalysisRecipe(id: "code-v3-ghidra-12.2", exporter: 3,
-                                      ghidra: "12.2", script: "ExportCode.java")
-        newer.analyzedAt = "2026-10-20T00:00:00+00:00"
-        var newest = manifest()
-        newest.recipe = AnalysisRecipe(id: "code-v4-ghidra-12.3", exporter: 4,
-                                       ghidra: "12.3", script: "ExportCode.java")
-        newest.analyzedAt = "2026-10-27T00:00:00+00:00"
-        // The analysis shown is of 2026-10-25 — newer than one of the others,
-        // older than another, and it is not moved to the top.
-        let view = CodePaneView(manifest: manifest(), artifact: try artifact(),
-                                moduleBytes: moduleBytes, hexView: NSView(),
-                                recipes: [older, newer, newest])
-        XCTAssertEqual(view.offeredRecipes.map(\.recipe.id),
-                       ["code-v4-ghidra-12.3", "code-v2-ghidra-12.1.2",
-                        "code-v3-ghidra-12.2", "code-v0-ghidra-12.0"])
-    }
-
     /// The recipe, the revision and the section are one control: it shows what
     /// is chosen, ticks it in its menu, greys what cannot be chosen, and with
     /// nothing to choose from is only text.
@@ -6183,11 +6108,8 @@ final class CodePaneViewTests: XCTestCase {
     /// What the line draws starts where the module's name does, in pixels: the
     /// cell's own inset must not push the recipe right of the heading.
     func testTheRecipeStartsWhereTheHeadingDoes() throws {
-        var second = manifest()
-        second.recipe = AnalysisRecipe(id: "code-v3-ghidra-12.2", exporter: 3,
-                                       ghidra: "12.2", script: "ExportCode.java")
         let view = CodePaneView(manifest: manifest(revision: 14), artifact: try artifact(), moduleBytes: moduleBytes,
-                                hexView: NSView(), recipes: [manifest(revision: 14), second])
+                                hexView: NSView())
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 420), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.contentView = view
@@ -6213,7 +6135,7 @@ final class CodePaneViewTests: XCTestCase {
             throw XCTSkip("no ink found")
         }
         let name = try XCTUnwrap(first(NSTextField.self, in: view) { $0.stringValue == "CpuPei" })
-        let line = try XCTUnwrap(all(CodeMenuLine.self, in: view).first { $0.accessibilityLabel() == "Analysis" })
+        let line = try XCTUnwrap(all(CodeMenuLine.self, in: view).first { $0.title.contains("Ghidra") })
         XCTAssertEqual(try firstInk(of: line), try firstInk(of: name), accuracy: 1.5)
     }
 

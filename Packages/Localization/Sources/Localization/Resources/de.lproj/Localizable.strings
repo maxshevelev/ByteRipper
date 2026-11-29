@@ -432,7 +432,6 @@
 "Downloading revision r%1$@…" = "Revision r%1$@ wird vom Server geladen…";
 "Reading revision r%1$@…" = "Revision r%1$@ wird gelesen…";
 "Reading the module's revisions…" = "Revisionen des Moduls werden gelesen…";
-"Reading the analysis…" = "Analyse wird gelesen…";
 "This revision (r%1$@)" = "Diese Revision (r%1$@)";
 "This revision" = "Diese Revision";
 "No decompiled C for this function in either revision." = "In keiner der beiden Revisionen hat die Funktion dekompilierten C.";
@@ -1888,8 +1887,6 @@
 "The analysis found none in this module." = "Die Analyse hat in diesem Modul keinen Eintrag gefunden.";
 "Code" = "Code";
 "This panel reads the module's stored code analysis. Its bytes are a read-only snapshot." = "Diese Palette zeigt die gespeicherte Codeanalyse des Moduls. Ihre Bytes sind eine schreibgeschützte Momentaufnahme.";
-"Analysis" = "Analyse";
-"Choose the stored analysis shown here" = "Die hier gezeigte gespeicherte Analyse wählen";
 "Hide hex dump" = "Hex-Dump ausblenden";
 "Show hex dump" = "Hex-Dump einblenden";
 "Not every code analysis of the project is shown as it was saved" = "Nicht jede Codeanalyse des Projekts wird so gezeigt, wie sie gesichert wurde";
@@ -2199,7 +2196,7 @@
 "Writers" = "Schreiber";
 
 /* Record tabs of the code navigator: the trade's short terms, the same in every language. */
-"Int" = "Int";
+"IRQ" = "IRQ";
 "Host" = "Host";
 "RAM" = "RAM";
 "SMBus" = "SMBus";

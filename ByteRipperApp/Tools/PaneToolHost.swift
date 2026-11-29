@@ -209,12 +209,12 @@ extension PaneToolHost: CodePartOpening {
     /// additional view.
     func openCode(named name: String, linkedTo source: Range<UInt64>,
                   manifest: AnalysisManifest, artifact: CodeArtifact,
-                  recipes: [AnalysisManifest], codec: any PartCodec,
+                  codec: any PartCodec,
                   dependencies: DependencyOutline?, at location: CodeLocation?) {
         guard let pane, let owner else { return }
         owner.openCode(named: name, from: pane, source: source,
                        manifest: manifest, artifact: artifact,
-                       recipes: recipes, codec: codec, dependencies: dependencies, at: location)
+                       codec: codec, dependencies: dependencies, at: location)
     }
 }
 

@@ -142,39 +142,12 @@ extension CodePaneView {
         mode = codeShowsC ? 1 : 0
         applyMode()
     }
-    /// The analyses the header can offer, the chosen one first.
-    public var offeredRecipes: [AnalysisManifest] { recipes }
-
-    /// Chooses one of `offeredRecipes`; the app loads its artifact and rebuilds
-    /// the screen.
-    public func chooseRecipe(at index: Int) {
-        guard recipes.indices.contains(index),
-              recipes[index].recipe.id != manifest.recipe.id, !isLoadingRecipe else { return }
-        // A large module's artifact takes a moment to read: the dropdown
-        // waits, with a spinner beside it, until the app replaces this pane
-        // with the chosen analysis — or calls `recipeLoadFailed`.
-        recipeLine.isEnabled = false
-        recipeSpinner.isHidden = false
-        recipeSpinner.startAnimation(nil)
-        analysisProblem = nil
-        recipeWork = beginWork(L("Reading the analysis…"))
-        onChooseRecipe?(recipes[index])
-    }
-
-    /// Whether an analysis the reader chose is being read.
-    public var isLoadingRecipe: Bool { !recipeSpinner.isHidden }
-
-    /// The chosen analysis could not be read: the pane keeps the one it has,
-    /// the dropdown says so again, and `problem` — nil for a connection that
-    /// failed, which the app shows elsewhere — stays in the dump bar until
-    /// another is chosen.
+    /// The analysis the app went to draw instead could not be read: the pane
+    /// keeps the one it has, and `problem` — nil for a connection that failed,
+    /// which the app shows elsewhere — stays in the dump bar until another
+    /// analysis is drawn.
     public func recipeLoadFailed(problem: String? = nil) {
         analysisProblem = problem
-        recipeSpinner.stopAnimation(nil)
-        recipeSpinner.isHidden = true
-        recipeLine.isEnabled = true
-        if let recipeWork { endWork(recipeWork) }
-        recipeWork = nil
         updateProblemLine()
     }
 

@@ -59,9 +59,6 @@ import ToolModuleKit
     private var lastFunctionAsked: Int?
     private var waitingForFunctions: [(wanted: Set<Int>, then: @MainActor () -> Void,
                                        otherwise: (@MainActor () -> Void)?)] = []
-    /// The readable analyses of the same module, the chosen one first. One
-    /// entry is the ordinary case; more makes the header offer the others.
-    var recipes: [AnalysisManifest]
 
     private(set) var functionTable = NSTableView()
     /// Set while a click moves the function list's selection: the click's
@@ -187,8 +184,6 @@ import ToolModuleKit
     /// The link in the description the reader just followed.
     var leavingDescriptionMark: NSRange?
     let recipeLine = CodeMenuLine(frame: .zero)
-    /// Turns while the app reads another analysis the reader chose.
-    let recipeSpinner = NSProgressIndicator()
     private let codeContent = NSView()
     private var codeStack: NSView?
     /// Where the surface's Find bar stands over the code or the description
@@ -297,7 +292,6 @@ import ToolModuleKit
     private var revisionDownloads: [Int: Int] = [:]
     private var worksBegun = 0
     private var workReveal: DispatchWorkItem?
-    var recipeWork: Int?
     /// A read that ends sooner shows nothing: a bar that flashes explains no
     /// delay.
     var workShownAfter: TimeInterval = 0.3
@@ -425,22 +419,17 @@ import ToolModuleKit
     public var onWrapOccurrences: ((Bool) -> Void)?
     /// Open Annotation “title” on an annotated row: the annotation's id.
     public var onOpenNote: ((String) -> Void)?
-    /// Another stored analysis of the same module was chosen. The app loads
-    /// its artifact and rebuilds the screen; the pane does not read the store.
-    public var onChooseRecipe: ((AnalysisManifest) -> Void)?
 
     public convenience init(manifest: AnalysisManifest, artifact: CodeArtifact,
-                            moduleBytes: Data? = nil, hexView: NSView,
-                            recipes: [AnalysisManifest] = []) {
+                            moduleBytes: Data? = nil, hexView: NSView) {
         self.init(manifest: manifest,
                   model: CodeModel(artifact: artifact, moduleBytes: moduleBytes),
-                  hexView: hexView, recipes: recipes)
+                  hexView: hexView)
     }
 
     /// A pane over a model already built — off the main actor, for a module
     /// whose indices take a moment.
-    public init(manifest: AnalysisManifest, model: CodeModel, hexView: NSView,
-                recipes: [AnalysisManifest] = []) {
+    public init(manifest: AnalysisManifest, model: CodeModel, hexView: NSView) {
         self.manifest = manifest
         self.artifact = model.artifact
         self.state = CodeReaderState(model: model)
@@ -451,7 +440,6 @@ import ToolModuleKit
         }
         self.state.showOnlyOpenWay(Self.defaults.bool(forKey: Self.onlyOpenWayKey))
         self.moduleHexView = hexView
-        self.recipes = Self.ordered(manifest, recipes)
         // ASM and C are names of formats, not words to translate.
         modeControl = NSSegmentedControl(labels: ["ASM", "C"], trackingMode: .selectOne,
                                          target: nil, action: nil)
@@ -481,21 +469,6 @@ import ToolModuleKit
         if let readinessObserver { NotificationCenter.default.removeObserver(readinessObserver) }
     }
 
-    /// Every analysis newest first, as the agent lists them — the recipe id
-    /// breaking a tie. The one shown keeps its place: a line where it is not
-    /// on top says at once that a newer analysis exists.
-    private static func ordered(_ manifest: AnalysisManifest,
-                                _ recipes: [AnalysisManifest]) -> [AnalysisManifest] {
-        var seen: Set<String> = []
-        return ([manifest] + recipes)
-            .filter { seen.insert($0.recipe.id).inserted }
-            .sorted {
-                $0.analyzedAt == $1.analyzedAt
-                    ? $0.recipe.id < $1.recipe.id
-                    : $0.analyzedAt > $1.analyzedAt
-            }
-    }
-
     /// Another reading of the same module — a later revision, another
     /// analysis — drawn in this pane. Only the data changes: the tab in
     /// front, the list's order and filter, ASM or C, the description open or
@@ -504,7 +477,7 @@ import ToolModuleKit
     /// reads in flight, the place by its numbering — is let go; the caller
     /// puts the place, the marks and the history back by address, as it does
     /// for a pane it has just made.
-    public func adoptReading(manifest: AnalysisManifest, model: CodeModel, recipes: [AnalysisManifest]) {
+    public func adoptReading(manifest: AnalysisManifest, model: CodeModel) {
         // What is open over the old code is about the old code.
         explanationPopover?.close()
         explanationPopover = nil
@@ -522,7 +495,6 @@ import ToolModuleKit
 
         readingGeneration += 1
         self.manifest = manifest
-        self.recipes = Self.ordered(manifest, recipes)
         let tabs = CodeNavigatorTab.tabs(for: AnalysisProfile.derive(for: manifest.module))
         if tabs != navigatorTabs {
             navigatorTabs = tabs
@@ -591,10 +563,6 @@ import ToolModuleKit
         // Whatever was under way was for the reading before.
         worksUnderWay = []
         revisionDownloads = [:]
-        recipeWork = nil
-        recipeSpinner.stopAnimation(nil)
-        recipeSpinner.isHidden = true
-        recipeLine.isEnabled = true
         updateWorkLine()
 
         drawReadingHeader()
@@ -620,9 +588,7 @@ import ToolModuleKit
         guard let moduleBlock, moduleBlock.arrangedSubviews.count > 1 else { return }
         moduleBlock.arrangedSubviews[1].removeFromSuperview()
         recipeLine.removeFromSuperview()
-        recipeSpinner.removeFromSuperview()
-        if recipes.count <= 1 { recipeLine.setChoices([], chosen: nil) }
-        moduleBlock.insertArrangedSubview(recipes.count > 1 ? recipeMenu() : recipeVersions(), at: 1)
+        moduleBlock.insertArrangedSubview(recipeVersions(), at: 1)
     }
 
     @available(*, unavailable)
@@ -2952,10 +2918,7 @@ import ToolModuleKit
         moduleLine.alignment = .centerY
         moduleLine.spacing = 6
         self.moduleLine = moduleLine
-        // Where the store holds more than one analysis of the module, the
-        // versions line is the menu that chooses among them, each named the
-        // same way.
-        let versionsLine: NSView = recipes.count > 1 ? recipeMenu() : recipeVersions()
+        let versionsLine = recipeVersions()
         let moduleBlock = NSStackView(views: [moduleLine, versionsLine])
         self.moduleBlock = moduleBlock
         moduleBlock.orientation = .vertical

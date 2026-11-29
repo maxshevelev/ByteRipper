@@ -165,7 +165,7 @@ extension MainViewController {
         else { return .failure(CodeRestoreFailure(reason: L("The saved description of the analysis could not be read."))) }
         let root = CodeAnalysisStore.root
         let loaded = await Task.detached(priority: .userInitiated)
-        { () -> Result<(manifest: AnalysisManifest, artifact: CodeArtifact, recipes: [AnalysisManifest]), CodeRestoreFailure> in
+        { () -> Result<(manifest: AnalysisManifest, artifact: CodeArtifact), CodeRestoreFailure> in
             let store: ContentStore
             do {
                 store = try ContentStore(root: root, create: false)
@@ -197,7 +197,7 @@ extension MainViewController {
             if latest != manifest, let later = try? store.artifactToShow(for: latest) {
                 (manifest, artifact) = (latest, later)
             }
-            return .success((manifest, artifact, index.manifests(for: manifest.module.sha256)))
+            return .success((manifest, artifact))
         }.value
         return loaded.map { loaded in
             CodeScreen(manifest: loaded.manifest, artifact: loaded.artifact, bytes: Data(bytes),
@@ -209,7 +209,6 @@ extension MainViewController {
                        },
                        showsC: state.showsC,
                        topLines: state.topLines ?? [:],
-                       recipes: loaded.recipes,
                        search: state.search.map {
                            CodePaneView.SearchTabState(
                                query: $0.pattern.map {

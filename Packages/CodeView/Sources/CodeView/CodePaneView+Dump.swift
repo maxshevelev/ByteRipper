@@ -273,37 +273,7 @@ extension CodePaneView {
         return parts.joined(separator: " · ")
     }
 
-    /// The versions line as a menu: the analysis shown, named as the plain
-    /// line names it. The spinner turns beside it while the app reads the
-    /// chosen analysis.
-    func recipeMenu() -> NSView {
-        drawRecipeIcon()
-        drawRecipeTitle()
-        recipeLine.setChoices(recipes.enumerated().map { .init(title: Self.recipeSummary(of: $1), tag: $0) },
-                              chosen: recipes.firstIndex { $0.recipe.id == manifest.recipe.id })
-        recipeLine.onChoose = { [weak self] index in self?.chooseRecipe(at: index) }
-        recipeLine.translatesAutoresizingMaskIntoConstraints = false
-        // Above the stacks' own hugging as the plain line was, so the text is
-        // shown whole while the row has room and gives way, truncated, first.
-        recipeLine.setContentCompressionResistancePriority(.init(498), for: .horizontal)
-        // help: panel.code.analysis
-        ControlHelp.describe(recipeLine, name: L("Analysis"),
-                             tooltip: L("Choose the stored analysis shown here"))
-
-        recipeSpinner.style = .spinning
-        recipeSpinner.controlSize = .small
-        recipeSpinner.isDisplayedWhenStopped = false
-        recipeSpinner.isHidden = true
-        recipeSpinner.translatesAutoresizingMaskIntoConstraints = false
-
-        let line = NSStackView(views: [recipeLine, recipeSpinner])
-        line.orientation = .horizontal
-        line.alignment = .centerY
-        line.spacing = 6
-        return line
-    }
-
-    /// The line with one analysis: the icon and the summary, no menu.
+    /// The versions line: the icon and the summary of the analysis shown.
     func recipeVersions() -> NSView {
         drawRecipeIcon()
         drawRecipeTitle()

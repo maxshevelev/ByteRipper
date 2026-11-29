@@ -178,7 +178,6 @@ import ToolModuleKit
                                               place: code.place,
                                               showsC: code.showsC,
                                               topLines: code.topLines,
-                                              recipes: code.recipes,
                                               dependencies: code.dependencies,
                                               newMarks: code.newMarks,
                                               comparisons: code.comparisons,
@@ -194,7 +193,7 @@ import ToolModuleKit
     @discardableResult
     func openCode(_ bytes: [UInt8], named name: String, origin: DocumentOrigin,
                   manifest: AnalysisManifest, artifact: CodeArtifact,
-                  recipes: [AnalysisManifest] = [], dependencies: DependencyOutline? = nil,
+                  dependencies: DependencyOutline? = nil,
                   at location: CodeLocation? = nil,
                   animated: Bool = true) -> FragmentDock.PanelID? {
         // A place to open at is the screen's first function and instruction,
@@ -205,7 +204,6 @@ import ToolModuleKit
                                      selectedFunction: place?.function,
                                      selectedInstruction: place?.line,
                                      place: location,
-                                     recipes: recipes,
                                      dependencies: dependencies),
                     animated: animated)
     }
@@ -242,8 +240,7 @@ import ToolModuleKit
         let codePane: CodePaneView?
         if case .code(let code) = screen {
             codePane = CodePaneView(manifest: code.manifest, artifact: code.artifact,
-                                    moduleBytes: code.bytes, hexView: paneView,
-                                    recipes: code.recipes)
+                                    moduleBytes: code.bytes, hexView: paneView)
             codePane?.dependencies = code.dependencies
             if code.dependencies == nil, let codePane, let parent = pane.origin?.parent {
                 readDependencies(of: codePane, manifest: code.manifest, from: parent)
@@ -293,9 +290,6 @@ import ToolModuleKit
                 host?.filePaneView(for: pane)?.revealOffsetCentered(range.lowerBound)
             }
             if case .code(let code) = screen { presentCodeScreen(code, on: codePane) }
-            codePane.onChooseRecipe = { [weak self] manifest in
-                self?.chooseRecipe(opened.id, manifest: manifest)
-            }
             host.applyCodeNotes()
             host.followCodeStore()
             codePane.focusSelectedFunction()
@@ -408,9 +402,8 @@ import ToolModuleKit
 
     /// A code panel drawn again from `manifest` — its analysis published
     /// again — where the reader was, with the same back and forward.
-    func redrawCode(_ id: FragmentDock.PanelID, with manifest: AnalysisManifest,
-                    recipes: [AnalysisManifest]) {
-        chooseRecipe(id, manifest: manifest, recipes: recipes)
+    func redrawCode(_ id: FragmentDock.PanelID, with manifest: AnalysisManifest) {
+        drawAnalysis(id, manifest: manifest)
     }
 
     func codeScreen(holding pane: PaneViewModel) -> CodeScreen? {
@@ -463,11 +456,11 @@ import ToolModuleKit
         return adopt(content.pane, screen: .code(screen), animated: animated)
     }
 
-    /// Another analysis of the same module: read its artifact, then draw it in
-    /// the panel already open. The dock does not grow or move — this is a
-    /// screen changing its reading, not a panel arriving.
-    private func chooseRecipe(_ id: FragmentDock.PanelID, manifest: AnalysisManifest,
-                              recipes: [AnalysisManifest]? = nil) {
+    /// An analysis of the same module the panel is to show: read its
+    /// artifact, then draw it in the panel already open. The dock does not
+    /// grow or move — this is a screen changing its reading, not a panel
+    /// arriving.
+    private func drawAnalysis(_ id: FragmentDock.PanelID, manifest: AnalysisManifest) {
         guard let entry = entries[id], case .code(let current) = entry.screen,
               let view = entry.codePane else { return }
         let history = view.carriedHistory
@@ -496,7 +489,6 @@ import ToolModuleKit
                                   place: screen.place,
                                   showsC: screen.showsC,
                                   topLines: screen.topLines,
-                                  recipes: recipes ?? screen.recipes,
                                   dependencies: screen.dependencies,
                                   search: screen.search)
             self.replaceCodeScreen(id, with: next)
@@ -519,8 +511,7 @@ import ToolModuleKit
         let previous = codePane.artifact
         let shown = entry.screen
         codePane.adoptReading(manifest: screen.manifest,
-                              model: CodeModel(artifact: screen.artifact, moduleBytes: screen.bytes),
-                              recipes: screen.recipes)
+                              model: CodeModel(artifact: screen.artifact, moduleBytes: screen.bytes))
         codePane.loadModuleDescription()
         host?.applyCodeNotes()
         // A later revision of the same reading: the functions it changed wear
