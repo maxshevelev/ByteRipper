@@ -3,7 +3,7 @@
 # language and the NDS32 `standby` patched and compiled, and the decompiler's 32-bit x86 stack
 # parameters, its reading of named constants, its printing of enum values
 # that are no member and of a bitfield written to and read from volatile memory corrected,
-# and `} else` on one line
+# `} else` on one line, and a store shared by branches split back into them
 # and rebuilt; the
 # stock install left as it was.
 #
@@ -35,6 +35,7 @@ enum_id=enum-values-2
 volatile_id=volatile-bitfields-1
 reads_id=volatile-reads-1
 brace_id=brace-else-1
+split_id=split-store-1
 languages=Ghidra/Processors/x86/data/languages
 nds32=Ghidra/Processors/NDS32/data/languages
 cpp=Ghidra/Features/Decompiler/src/decompile/cpp
@@ -109,6 +110,7 @@ patch -s -p1 -d "$copy" < "$patches/$enum_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$volatile_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$reads_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$brace_id.patch"
+patch -s -p1 -d "$copy" < "$patches/$split_id.patch"
 build="$(mktemp -d)"
 cp -R "$copy/$cpp/" "$build/"
 make -s -C "$build" -j8 ghidra_opt CXX="clang++ -std=c++11" >/dev/null
@@ -122,7 +124,7 @@ classes="$(mktemp -d)"
 (cd "$classes" && "$JAVA_HOME/bin/jar" uf "$copy/$modeling" ghidra/program/model/lang/ParamEntry*.class)
 rm -rf "$classes"
 {
-    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id"
+    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id"
     (cd "$copy" && shasum -a 256 "Ghidra/Features/Decompiler/os/$os/decompile" "$modeling")
 } > "$copy/byteripper-decompiler-patch"
 for spec in x86.slaspec x86-64.slaspec; do
@@ -135,6 +137,6 @@ done
     echo "x86:$id+NDS32:$nds32_id"
     (cd "$copy" && shasum -a 256 "$languages/x86.sla" "$languages/x86-64.sla" "$nds32/nds32le.sla" "$nds32/nds32be.sla")
 } > "$copy/byteripper-language-patch"
-echo "made $copy: $id, $nds32_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id"
+echo "made $copy: $id, $nds32_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id"
 sed -n '2,$p' "$copy/byteripper-language-patch"
 sed -n '2,$p' "$copy/byteripper-decompiler-patch"

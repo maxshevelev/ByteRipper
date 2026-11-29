@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Nine patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Ten patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 `descriptor-tables-1.patch` changes Ghidra 12.2's
@@ -265,6 +265,39 @@ line (`ExportCode.decompileOptions`).
 
 - The marker `byteripper-decompiler-patch` and the recipe id name it last.
 - At a new Ghidra version, read it against the new `printc.cc`.
+
+# The decompiler patch: a shared store split back into its branches (split-store-1)
+
+`split-store-1.patch` is applied after `brace-else-1`. It adds the rule
+`RuleSplitMergedStore` (`ruleaction.cc`), run just before `RuleStoreVarnode`,
+and the test `datatests/splitstore.xml`.
+
+## What it corrects
+
+A compiler often ends several branches with one shared store: each branch puts
+an address in a register and computes a value, and one `sb` writes it. The
+decompiler then prints a pointer select (`TargetPtr = &GPIO_GPDRJ; ...
+*TargetPtr = NewValue;`), so a chip register's write never reaches the
+volatile-bitfield rules. The rule moves the store into each branch when:
+
+- the store's block has 2 to 4 entries, each from a block that goes nowhere
+  else, and before the store it holds only MULTIEQUALs and operations without
+  side effects; no INDIRECT guards the store;
+- either the address is a MULTIEQUAL of constant addresses, at least one of
+  them in a volatile range, or the address is one constant volatile address
+  and the value a MULTIEQUAL of one-bit updates (`| bit`, `& ~bit`) of a read
+  of that same register.
+
+Each branch then writes a constant address, so the write becomes a direct
+(volatile) write and prints as `GPIO_GPDRJ.BKOFF_N = 0x0;`. A store with no
+volatile address is left as it was, so code without chip registers marked
+volatile (UEFI modules) decompiles byte for byte as before.
+
+## Known effect
+
+Plain RAM writes inside one branch can print in another order than before:
+Ghidra keeps no order between non-volatile globals there. The binary is the
+same.
 
 # The NDS32 language patch: standby
 

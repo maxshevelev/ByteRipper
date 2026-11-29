@@ -1,0 +1,252 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-11-29 22:18:03
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-11-29 22:21:26
+@@ -6055,6 +6055,7 @@
+ 	actprop2->addRule( new RulePtrArith("typerecovery") );
+ 	//	actprop2->addRule( new RuleIndirectConcat("analysis") );
+ 	actprop2->addRule( new RuleLoadVarnode("stackvars") );
++	actprop2->addRule( new RuleSplitMergedStore("stackvars") );	// ByteRipper split-store-1: before a constant store becomes a write
+ 	actprop2->addRule( new RuleStoreVarnode("stackvars") );
+       }
+       actmainloop->addAction( actprop2 );
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc	2026-11-29 22:18:03
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc	2026-11-29 22:21:26
+@@ -4326,6 +4326,158 @@
+   return 1;
+ }
+ 
++/// \brief The constant address a pointer varnode holds, directly or through a COPY
++Varnode *RuleSplitMergedStore::constantPointer(Varnode *vn,uintb &val)
++
++{
++  if (vn->isConstant()) { val = vn->getOffset(); return vn; }
++  if (vn->isWritten() && vn->getDef()->code() == CPUI_COPY && vn->getDef()->getIn(0)->isConstant()) {
++    val = vn->getDef()->getIn(0)->getOffset();
++    return vn;
++  }
++  return (Varnode *)0;
++}
++
++/// \brief Does the value come from a read of the constant address \e off: a LOAD of it, the
++/// register itself, or a volatile read of it, through casts and extensions
++bool RuleSplitMergedStore::readsAddress(Varnode *vn,uintb off,int4 depth)
++
++{
++  if (depth > 3) return false;
++  if (vn->getAddr().getOffset() == off && vn->getSpace()->getType() == IPTR_PROCESSOR) return true;
++  if (!vn->isWritten()) return false;
++  PcodeOp *def = vn->getDef();
++  uintb ptroff;
++  switch(def->code()) {
++    case CPUI_LOAD:
++      return constantPointer(def->getIn(1),ptroff) != (Varnode *)0 && ptroff == off;
++    case CPUI_CALLOTHER:
++      return def->numInput() > 1 && def->getIn(1)->getOffset() == off;
++    case CPUI_COPY:
++    case CPUI_CAST:
++    case CPUI_INT_ZEXT:
++    case CPUI_SUBPIECE:
++      return readsAddress(def->getIn(0),off,depth+1);
++    default:
++      return false;
++  }
++}
++
++/// \brief Is the value one bit of the register at \e off set or cleared: (reg | bit) or (reg & ~bit)
++bool RuleSplitMergedStore::isSingleBitUpdate(Varnode *vn,uintb off)
++
++{
++  while(vn->isWritten() && (vn->getDef()->code() == CPUI_SUBPIECE || vn->getDef()->code() == CPUI_CAST || vn->getDef()->code() == CPUI_COPY)) {
++    if (vn->getDef()->code() == CPUI_SUBPIECE && vn->getDef()->getIn(1)->getOffset() != 0) return false;
++    vn = vn->getDef()->getIn(0);
++  }
++  if (!vn->isWritten()) return false;
++  PcodeOp *def = vn->getDef();
++  if (def->code() != CPUI_INT_OR && def->code() != CPUI_INT_AND) return false;
++  for(int4 slot=0;slot<2;++slot) {
++    Varnode *c = def->getIn(slot);
++    if (!c->isConstant()) continue;
++    uintb bits = c->getOffset();
++    if (def->code() == CPUI_INT_AND) bits = ~bits & calc_mask(1);	// the register is one byte
++    if (bits == 0 || (bits & (bits - 1)) != 0) return false;
++    return readsAddress(def->getIn(1-slot),off,0);
++  }
++  return false;
++}
++
++void RuleSplitMergedStore::getOpList(vector<uint4> &oplist) const
++
++{
++  oplist.push_back(CPUI_STORE);
++}
++
++int4 RuleSplitMergedStore::applyOp(PcodeOp *op,Funcdata &data)
++
++{
++  Varnode *ptr = op->getIn(1);
++  BlockBasic *tail = op->getParent();
++  int4 n = tail->sizeIn();
++  if (n < 2 || n > 4) return 0;
++  AddrSpace *spc = op->getIn(0)->getSpaceFromConst();
++  uintb fixedOff;
++  PcodeOp *multi = (PcodeOp *)0;
++  if (constantPointer(ptr,fixedOff) != (Varnode *)0) {
++    // Shape 2: one volatile register, the value a MULTIEQUAL of one-bit updates of that register
++    Address addr(spc,AddrSpace::addressToByte(fixedOff,spc->getWordSize()));
++    if ((data.getArch()->symboltab->getProperty(addr) & Varnode::volatil) == 0) return 0;
++    Varnode *v = op->getIn(2);
++    if (!v->isWritten() || v->getDef()->code() != CPUI_MULTIEQUAL || v->getDef()->getParent() != tail) return 0;
++    if (v->getDef()->numInput() != n || v->loneDescend() != op) return 0;
++    for(int4 i=0;i<n;++i)
++      if (!isSingleBitUpdate(v->getDef()->getIn(i),fixedOff)) return 0;
++  }
++  else {
++    if (!ptr->isWritten()) return 0;
++    multi = ptr->getDef();
++    if (multi->code() != CPUI_MULTIEQUAL) return 0;
++    if (multi->getParent() != tail) return 0;
++    if (multi->numInput() != n) return 0;
++    if (ptr->loneDescend() != op) return 0;
++  }
++  // The value: a MULTIEQUAL of the same block, used only here, or a varnode from before the block
++  Varnode *val = op->getIn(2);
++  PcodeOp *valMulti = (PcodeOp *)0;
++  if (val->isWritten() && val->getDef()->getParent() == tail) {
++    valMulti = val->getDef();
++    if (valMulti->code() != CPUI_MULTIEQUAL || valMulti->numInput() != n) return 0;
++    if (val->loneDescend() != op) return 0;
++  }
++  else if (val->isWritten() && !val->getDef()->getParent()->dominates(tail))
++    return 0;
++  // Nothing before the store in the block but MULTIEQUALs and side-effect free operations
++  for(PcodeOp *prev = op->previousOp();prev != (PcodeOp *)0;prev = prev->previousOp()) {
++    if (prev->code() == CPUI_MULTIEQUAL) continue;
++    if (prev->isCall() || prev->code() == CPUI_STORE || prev->code() == CPUI_LOAD || prev->code() == CPUI_INDIRECT)
++      return 0;
++  }
++  // No INDIRECT guards on the store itself
++  list<PcodeOp *>::const_iterator iter;
++  for(iter=data.beginOp(CPUI_INDIRECT);iter!=data.endOp(CPUI_INDIRECT);++iter) {
++    PcodeOp *ind = *iter;
++    if (ind->isDead()) continue;
++    if (ind->getIn(1)->getSpace()->getType() == IPTR_IOP && PcodeOp::getOpFromConst(ind->getIn(1)->getAddr()) == op)
++      return 0;
++  }
++  bool anyVolatile = (multi == (PcodeOp *)0);
++  for(int4 i=0;i<n;++i) {
++    uintb off;
++    if (multi == (PcodeOp *)0) {
++      if (tail->getIn(i)->sizeOut() != 1) return 0;
++      continue;
++    }
++    if (constantPointer(multi->getIn(i),off) == (Varnode *)0) return 0;
++    FlowBlock *pred = tail->getIn(i);
++    if (pred->sizeOut() != 1) return 0;		// Each path reaches the tail and nothing else
++    Address addr(spc,AddrSpace::addressToByte(off,spc->getWordSize()));
++    if ((data.getArch()->symboltab->getProperty(addr) & Varnode::volatil) != 0)
++      anyVolatile = true;
++  }
++  if (!anyVolatile) return 0;
++  for(int4 i=0;i<n;++i) {
++    BlockBasic *pred = (BlockBasic *)tail->getIn(i);
++    PcodeOp *store = data.newOp(3,op->getAddr());
++    data.opSetOpcode(store,CPUI_STORE);
++    data.opSetInput(store,data.newVarnodeSpace(spc),0);
++    if (multi != (PcodeOp *)0)
++      data.opSetInput(store,multi->getIn(i),1);
++    else
++      data.opSetInput(store,data.newConstant(ptr->getSize(),fixedOff),1);
++    data.opSetInput(store,valMulti != (PcodeOp *)0 ? valMulti->getIn(i) : val,2);
++    PcodeOp *last = pred->lastOp();
++    if (last != (PcodeOp *)0 && last->isBranch())
++      data.opInsertBefore(store,last);
++    else
++      data.opInsertEnd(store,pred);
++  }
++  data.opDestroy(op);
++  return 1;
++}
++
+ // This op is quadratic in the number of MULTIEQUALs in a block
+ // void RuleShadowVar::getOpList(vector<uint4> &oplist) const
+ 
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh	2026-11-29 22:18:03
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh	2026-11-29 22:21:26
+@@ -804,6 +804,26 @@
+   virtual void getOpList(vector<uint4> &oplist) const;
+   virtual int4 applyOp(PcodeOp *op,Funcdata &data);
+ };
++/// \brief ByteRipper split-store-1: give each path its own STORE when a STORE's address is
++/// picked by a MULTIEQUAL of constant addresses, one of them volatile.
++///
++/// A compiler merges the stores of several branches into one store in the tail they share,
++/// and the decompiler then prints a pointer select. With the store on each path the address
++/// is a constant there, so the store becomes a direct (volatile) write.
++class RuleSplitMergedStore : public Rule {
++  static Varnode *constantPointer(Varnode *vn,uintb &val);
++  static bool readsAddress(Varnode *vn,uintb off,int4 depth);
++  static bool isSingleBitUpdate(Varnode *vn,uintb off);
++public:
++  RuleSplitMergedStore(const string &g) : Rule(g, 0, "splitmergedstore") {}	///< Constructor
++  virtual Rule *clone(const ActionGroupList &grouplist) const {
++    if (!grouplist.contains(getGroup())) return (Rule *)0;
++    return new RuleSplitMergedStore(getGroup());
++  }
++  virtual void getOpList(vector<uint4> &oplist) const;
++  virtual int4 applyOp(PcodeOp *op,Funcdata &data);
++};
++
+ class RuleStoreVarnode : public Rule {
+ public:
+   RuleStoreVarnode(const string &g) : Rule(g, 0, "storevarnode") {}	///< Constructor
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/splitstore.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/splitstore.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/splitstore.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/splitstore.xml	2026-11-29 22:24:34
+@@ -0,0 +1,45 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   A store the compiler shared between two branches. In pickaddr each branch
++   picks the address, a volatile register or a RAM byte, and changes one bit;
++   in samereg both branches change one bit of the same volatile register,
++   which the shared store writes through a register holding its address. With
++   the store moved into each branch, each one writes its own field. In plain
++   the addresses are RAM only, and the shared store stays.
++-->
++<bytechunk space="ram" offset="0x1000">
++8b442404 85c0 740e ba00002100 a000002100 24fb eb0c ba00003000 a000003000 0c01 8802 c3
++8b442404 85c0 740b 8a0d00002100 80c902 eb09 8a0d00002100 80e1fd ba00002100 880a c3
++8b442404 85c0 740e ba00003100 a000003100 24fb eb0c ba00003000 a000003000 0c01 8802 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="pickaddr"/>
++<symbol space="ram" offset="0x1025" name="samereg"/>
++<symbol space="ram" offset="0x1049" name="plain"/>
++</binaryimage>
++<script>
++  <com>parse line struct gpdr { uint1 b0:1; uint1 pin1:1; uint1 b2:1; uint1 rest:5; };</com>
++  <com>parse line extern void pickaddr(int4 a);</com>
++  <com>parse line extern void samereg(int4 a);</com>
++  <com>parse line extern void plain(int4 a);</com>
++  <com>volatile [ram,0x210000,1]</com>
++  <com>map addr r0x210000 gpdr GPDRF</com>
++  <com>map addr r0x300000 uint1 RAMFLAGS</com>
++  <com>map addr r0x310000 uint1 RAMOTHER</com>
++  <com>lo fu pickaddr</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu samereg</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu plain</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Split store #1" min="1" max="1">GPDRF\.b2 = 0;</stringmatch>
++<stringmatch name="Split store #2" min="1" max="1">RAMFLAGS = RAMFLAGS \| 1;</stringmatch>
++<stringmatch name="Split store #3" min="1" max="1">GPDRF\.pin1 = 1;</stringmatch>
++<stringmatch name="Split store #4" min="1" max="1">GPDRF\.pin1 = 0;</stringmatch>
++<stringmatch name="Split store #5" min="1" max="1">^\s*\*\w+ = \w+;</stringmatch>
++</decompilertest>
