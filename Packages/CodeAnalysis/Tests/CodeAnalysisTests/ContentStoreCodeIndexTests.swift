@@ -73,6 +73,25 @@ final class ContentStoreCodeIndexTests: XCTestCase {
         XCTAssertEqual(store.storedCodeIndex(of: digest), record, "and the kept record stays")
     }
 
+    /// A mirror whose server keeps an index of another version says so,
+    /// rather than call the store broken.
+    func testAMirrorSaysTheServersIndexIsOfAnotherVersion() throws {
+        let server = try ContentStore(root: folder.appendingPathComponent("server"))
+        let digest = try recorded(server, try artifact())
+        var record = try server.codeIndex(of: digest, module: module)
+        record = CodeIndexRecord(version: CodeIndexRecord.currentVersion - 1, artifact: record.artifact,
+                                 module: record.module, registry: record.registry, functions: record.functions,
+                                 nodes: record.nodes)
+        let served = try JSONEncoder().encode(record)
+        var mirror = try ContentStore(root: folder.appendingPathComponent("mirror"))
+        mirror.partSource = ContentStore.PartSource(root: { _ in nil }, files: { _ in [:] },
+                                                    index: { _, _ in served })
+        XCTAssertThrowsError(try mirror.codeIndex(of: digest, module: module)) { error in
+            XCTAssertEqual(error as? CodeAnalysisError,
+                           .indexVersion(found: CodeIndexRecord.currentVersion - 1, expected: CodeIndexRecord.currentVersion))
+        }
+    }
+
     func testANewRevisionMakesOnlyTheUsagesOfWhatItChanged() throws {
         let store = try ContentStore(root: folder)
         let first = try store.codeIndex(of: try recorded(store, try artifact()), module: module)

@@ -139,9 +139,10 @@ extension ContentStore {
             do {
                 if let data = try index(artifact, module) {
                     let record = try JSONDecoder().decode(CodeIndexRecord.self, from: data)
-                    guard record.version == CodeIndexRecord.currentVersion, record.artifact == artifact else {
-                        throw CodeAnalysisError.objectCorrupt(artifact.hex)
+                    guard record.version == CodeIndexRecord.currentVersion else {
+                        throw CodeAnalysisError.indexVersion(found: record.version, expected: CodeIndexRecord.currentVersion)
                     }
+                    guard record.artifact == artifact else { throw CodeAnalysisError.objectCorrupt(artifact.hex) }
                     try atomicWrite(data, to: indexRecordURL(artifact))
                     return record
                 }
@@ -249,9 +250,8 @@ extension ContentStore {
     /// object when it lacks it.
     public func codeIndexNodes(_ record: CodeIndexRecord) throws -> CodeIndexNodes {
         let nodes: CodeIndexNodes = try readIndexObject(record.nodes)
-        guard nodes.version == CodeIndexRecord.currentVersion,
-              nodes.usages.version == CodeIndexRecord.currentVersion else {
-            throw CodeAnalysisError.objectCorrupt(record.nodes.hex)
+        for version in [nodes.version, nodes.usages.version] where version != CodeIndexRecord.currentVersion {
+            throw CodeAnalysisError.indexVersion(found: version, expected: CodeIndexRecord.currentVersion)
         }
         return nodes
     }
@@ -263,7 +263,9 @@ extension ContentStore {
         var parts: [SHA256Digest: CodeUsages.Part] = [:]
         for name in Set(names) {
             let part: CodeUsages.Part = try readIndexObject(name)
-            guard part.version == CodeIndexRecord.currentVersion else { throw CodeAnalysisError.objectCorrupt(name.hex) }
+            guard part.version == CodeIndexRecord.currentVersion else {
+                throw CodeAnalysisError.indexVersion(found: part.version, expected: CodeIndexRecord.currentVersion)
+            }
             parts[name] = part
         }
         return parts

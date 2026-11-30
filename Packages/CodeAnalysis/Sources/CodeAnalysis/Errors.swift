@@ -13,6 +13,9 @@ public enum CodeAnalysisError: Error, Equatable, Sendable, CustomStringConvertib
     case analysisMismatch(String)
     case bundleInvalid(String)
     case io(String)
+    /// A code index made by another version of the indexer: a server older
+    /// or newer than this reader.
+    case indexVersion(found: Int, expected: Int)
 
     public var description: String {
         switch self {
@@ -34,6 +37,8 @@ public enum CodeAnalysisError: Error, Equatable, Sendable, CustomStringConvertib
             return "bundle: \(text)"
         case .io(let text):
             return text
+        case .indexVersion(let found, let expected):
+            return "the code index is version \(found), this reader reads version \(expected): update the server or the client"
         }
     }
 }

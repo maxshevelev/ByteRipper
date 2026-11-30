@@ -137,6 +137,17 @@ final class CodePaneIndexTests: XCTestCase {
         XCTAssertEqual(view.shownProblem, "No code index: the analysis server is older than this app.")
     }
 
+    func testAnIndexOfAnotherVersionSaysSo() async throws {
+        let view = pane(try artifact())
+        view.indexSource = CodeIndexSource(
+            record: { _ in throw CodeAnalysisError.indexVersion(found: 1, expected: CodeIndexRecord.currentVersion) },
+            nodes: { _ in throw CodeAnalysisError.objectMissing("") },
+            parts: { _ in [:] })
+        try await settled(view)
+        XCTAssertEqual(view.shownProblem,
+                       "No code index: the analysis server and this app are of different versions. Update the older of the two.")
+    }
+
     func testANewRevisionReadsOnlyTheUsagesItHasNotRead() async throws {
         let first = try artifact()
         let view = pane(first)

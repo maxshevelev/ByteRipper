@@ -2270,3 +2270,4 @@
 "Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Wo gesucht wird: im Code (Funktionen, Typen, Tabellen und Variablen), in der Modulbeschreibung oder in beiden";
 "Written by" = "Geschrieben von";
 "Loading index…" = "Index wird geladen…";
+"No code index: the analysis server and this app are of different versions. Update the older of the two." = "Kein Code-Index: Analyseserver und App haben unterschiedliche Versionen. Aktualisieren Sie die ältere der beiden.";

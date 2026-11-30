@@ -2270,3 +2270,4 @@
 "Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Где выполняется поиск: в коде (функции, типы, таблицы и переменные), в описании модуля или в обоих";
 "Written by" = "Записывается в";
 "Loading index…" = "Загрузка индекса…";
+"No code index: the analysis server and this app are of different versions. Update the older of the two." = "Индекса кода нет: версии сервера анализа и приложения различаются. Обновите более старое из них.";

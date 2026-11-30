@@ -105,6 +105,9 @@ extension CodePaneView {
         if case CodeAnalysisError.objectMissing = error {
             return L("No code index: the analysis server is older than this app.")
         }
+        if case CodeAnalysisError.indexVersion = error {
+            return L("No code index: the analysis server and this app are of different versions. Update the older of the two.")
+        }
         return L("The code index could not be read: %1$@", error.localizedDescription)
     }
 
