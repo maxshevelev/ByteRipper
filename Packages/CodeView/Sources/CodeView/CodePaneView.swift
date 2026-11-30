@@ -34,6 +34,8 @@ import ToolModuleKit
         var function: Int
         var line: Int?
         var view = CodeViewPosition()
+        /// The node whose C was on screen there, nil for the function's.
+        var node: Int?
     }
 
     public private(set) var manifest: AnalysisManifest
@@ -2078,11 +2080,19 @@ import ToolModuleKit
 
     func drawSelection() {
         syncingSelection = true
-        if state.list == .functions, let function = state.function,
+        if state.list == .functions, state.node == nil, let function = state.function,
            let row = state.row(ofFunction: function),
            functionTable.selectedRowIndexes != state.selectedFunctionRows {
             functionTable.selectRowIndexes(state.selectedFunctionRows, byExtendingSelection: false)
             functionTable.scrollRowToVisible(row)
+        }
+        // A node on screen keeps its own row chosen.
+        if state.list == .functions, let node = state.node {
+            let rows = state.row(ofNode: node).map { IndexSet(integer: $0) } ?? IndexSet()
+            if functionTable.selectedRowIndexes != rows {
+                functionTable.selectRowIndexes(rows, byExtendingSelection: false)
+                if let row = rows.first { functionTable.scrollRowToVisible(row) }
+            }
         }
         if drawnFunction != state.function || table.numberOfRows != state.lines.count {
             drawnFunction = state.function
@@ -3792,8 +3802,9 @@ import ToolModuleKit
         var tokensShown: [CodeToken] = []
         let text: NSAttributedString
         if let node = state.node {
-            text = nodeText(node, font: font, links: &cLinks)
-            tokensShown = [CodeToken(start: 0, length: 1, kind: .comment)]
+            let shown = nodeText(node, font: font, links: &cLinks)
+            text = shown.text
+            tokensShown = shown.tokens
         } else if let index = state.function, model.isPending(index) {
             let words = functionsNotRead.contains(index)
                 ? L("The code of this function has not been read, and the analysis store cannot give it now.")

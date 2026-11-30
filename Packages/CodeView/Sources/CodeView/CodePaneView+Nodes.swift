@@ -15,9 +15,15 @@ extension CodePaneView {
         CodeArtifact.fingerprint(name: node.name, signature: nil, c: node.c)
     }
 
+    /// The layout the app writes a node's C in: raised when that changes, so
+    /// a new build does not mark every node New for its own rewriting.
+    static let nodeFormat = "nodes-1"
+    static let nodeFormatKey = "node:format"
+
     /// Every node seen at `revision`.
     func nodeSeenRecords(revision: Int) -> [String: SeenRecord] {
-        var records: [String: SeenRecord] = [:]
+        guard !state.nodes.nodes.isEmpty else { return [:] }
+        var records: [String: SeenRecord] = [Self.nodeFormatKey: SeenRecord(revision: revision, fingerprint: Self.nodeFormat)]
         for node in state.nodes.nodes {
             records[Self.nodeSeenKey(node)] = SeenRecord(revision: revision, fingerprint: Self.nodeFingerprint(node))
         }
@@ -29,17 +35,21 @@ extension CodePaneView {
     /// hold others. Records with no node at all are from before the tab
     /// listed nodes: that revision marks none, and they start from here.
     func restoreNodesSeen(_ records: [String: SeenRecord], revision: Int) {
-        let knewNodes = records.keys.contains { $0.hasPrefix("node:") }
+        // Records of another layout of the nodes' C are from before this
+        // build wrote them as it does: they seed, and mark nothing.
+        guard !state.nodes.nodes.isEmpty else { return }
+        let knewNodes = records[Self.nodeFormatKey]?.fingerprint == Self.nodeFormat
+        seen[Self.nodeFormatKey] = SeenRecord(revision: revision, fingerprint: Self.nodeFormat)
         var marked: Set<String> = []
         for node in state.nodes.nodes {
             let key = Self.nodeSeenKey(node), fingerprint = Self.nodeFingerprint(node)
             if let record = records[key] {
-                if record.fingerprint == fingerprint {
+                if record.fingerprint == fingerprint || !knewNodes {
                     seen[key] = SeenRecord(revision: revision, fingerprint: fingerprint)
                 } else {
                     marked.insert(Self.nodeKey(node))
                 }
-            } else if knewNodes {
+            } else if knewNodes, records.keys.contains(where: { $0.hasPrefix("node:") && $0 != Self.nodeFormatKey }) {
                 // Added since: unseen until the reader leaves it.
                 marked.insert(Self.nodeKey(node))
             } else {
@@ -101,12 +111,12 @@ extension CodePaneView {
     }
 
     /// The selected node's C, coloured as the functions' C is.
-    func nodeText(_ index: Int, font: NSFont, links: inout [CodeLink]) -> NSAttributedString {
+    func nodeText(_ index: Int, font: NSFont, links: inout [CodeLink]) -> (text: NSAttributedString, tokens: [CodeToken]) {
         let node = state.nodes.nodes[index]
         var tokens = model.lexC(node.c)
         tokens += state.nodes.registerTokens(in: node.c, taken: tokens)
         tokens.sort { $0.start < $1.start }
-        return CodeColors.attributed(node.c, tokens: tokens, font: font, links: &links,
-                                     asTextLinks: true, spacedCommas: false)
+        return (CodeColors.attributed(node.c, tokens: tokens, font: font, links: &links,
+                                      asTextLinks: true, spacedCommas: false), tokens)
     }
 }

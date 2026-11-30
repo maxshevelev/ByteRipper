@@ -125,13 +125,21 @@ public struct CodeNodes: Equatable, Sendable {
         for function in artifact.functions { functions[function.entry.value] = function.name }
         var registers: [String: [CodeArtifact.Symbol]] = [:]
         var registerNames: Set<String> = []
-        for symbol in artifact.symbols where symbol.type != nil && !functionEntries.contains(symbol.address) {
+        // An artifact with no memory blocks cannot tell a register from a
+        // variable: its data is not listed.
+        for symbol in artifact.symbols where symbol.type != nil && !functionEntries.contains(symbol.address)
+                && !artifact.blocks.isEmpty {
             let block = artifact.blocks.first { $0.contains(symbol.address) }
             if block == nil || Self.isRegisterBlock(block!) {
                 // Only the registers the review spoke for: the loader names
                 // every register of the chip, and those it left untouched
                 // say nothing of this module.
-                guard symbol.source == "USER_DEFINED" || !Self.isUndefined(symbol.type) else { continue }
+                // The loader names and types every register of the chip
+                // (IMPORTED, `byte`); a register counts once the review named
+                // it or gave it a structure of bits.
+                guard symbol.source == "USER_DEFINED"
+                        || byName[Self.baseType(symbol.type)].map({ !Self.fields(of: $0.c).isEmpty }) == true
+                else { continue }
                 registers[Self.peripheral(of: symbol.name), default: []].append(symbol)
                 registerNames.insert(symbol.name)
             } else if block?.executable == false || symbol.source == "USER_DEFINED" {
@@ -199,8 +207,14 @@ public struct CodeNodes: Equatable, Sendable {
             while let start = line.range(of: "/*"), let end = line.range(of: "*/", range: start.upperBound..<line.endIndex) {
                 line.removeSubrange(start.lowerBound..<end.upperBound)
             }
-            guard let semicolon = line.firstIndex(of: ";") else { return nil }
+            guard let semicolon = line.lastIndex(of: ";") else { return nil }
             var declaration = line[..<semicolon]
+            // A function pointer, `RET (*Name)(ARGS)`: the name is in the
+            // first parentheses.
+            if let open = declaration.range(of: "(*"), let close = declaration[open.upperBound...].firstIndex(of: ")") {
+                let name = declaration[open.upperBound..<close].trimmingCharacters(in: .whitespaces)
+                return (name, "function pointer", commented)
+            }
             if let colon = declaration.firstIndex(of: ":") { declaration = declaration[..<colon] }
             if let bracket = declaration.firstIndex(of: "[") { declaration = declaration[..<bracket] }
             let words = declaration.split(whereSeparator: { $0.isWhitespace || $0 == "*" })
@@ -213,14 +227,23 @@ public struct CodeNodes: Equatable, Sendable {
     /// placeholder for a field it did not name.
     static func isPlaceholder(_ name: String) -> Bool {
         let lower = name.lowercased()
-        for prefix in ["field_0x", "field", "unknown", "undefined", "dat_", "reg_", "gunk", "unk_", "padding_", "astruct"]
+        // Ghidra's own field names (`field_0x4`, `field0_0x0`) and the
+        // loader's register names (`Reg_F01058`); a review's snake_case name
+        // such as `reg_status` is a name.
+        if lower.range(of: #"^field\d*_0x[0-9a-f]+$"#, options: .regularExpression) != nil { return true }
+        if lower.range(of: #"^reg_[0-9a-f]+$"#, options: .regularExpression) != nil { return true }
+        for prefix in ["unknown", "undefined", "dat_", "gunk", "unk_", "padding_", "astruct"]
         where lower.hasPrefix(prefix) {
-            // `Field` and `Unknown` alone are names only with nothing after them.
-            return !(prefix == "field" && !lower.hasPrefix("field_"))
+            return true
         }
         // `Bit3`, a bit nobody named.
         if lower.hasPrefix("bit"), lower.dropFirst(3).allSatisfy(\.isNumber), lower.count > 3 { return true }
         return false
+    }
+
+    /// The element type of `TYPE[N]`.
+    static func baseType(_ type: String?) -> String {
+        (type ?? "").components(separatedBy: "[").first ?? ""
     }
 
     static func isUndefined(_ type: String?) -> Bool {
@@ -230,11 +253,12 @@ public struct CodeNodes: Equatable, Sendable {
 
     static func typeLevel(_ type: CodeArtifact.TypeDefinition) -> (Level, [Gap]) {
         let fields = fields(of: type.c)
-        if fields.isEmpty {
-            // A typedef of another type: a base type, nothing to review.
-            return (.library, [])
-        }
         if type.path?.contains(".h/") == true { return (.library, []) }
+        if fields.isEmpty {
+            // A structure of the module with a size and no field: nothing
+            // named yet. Any other typedef is a base type.
+            return type.c.contains("{") ? (.decompiled, [.fieldNames]) : (.library, [])
+        }
         if type.name.hasPrefix("astruct") || type.name.hasPrefix("_astruct") { return (.decompiled, [.fieldNames]) }
         let named = fields.filter { field in
             (!isPlaceholder(field.name) || field.commented) && !isUndefined(field.type)

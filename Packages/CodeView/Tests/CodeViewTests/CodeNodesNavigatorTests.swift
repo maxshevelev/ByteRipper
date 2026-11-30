@@ -66,4 +66,46 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertEqual(text.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor,
                        NSColor.systemBrown)
     }
+
+    private func pane() throws -> CodePaneView {
+        let bytes = Data(count: 0x1000)
+        let manifest = AnalysisManifest(
+            module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Ec", kind: "EC",
+                                   language: "x86:LE:32:default", imageBase: "0x0"),
+            recipe: AnalysisRecipe(id: "code-v13", exporter: 13, ghidra: "12.2", script: "ExportCode.java"),
+            artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("a".utf8)), size: 1, mediaType: "application/json"),
+            analyzedAt: "2026-11-30T00:00:00+00:00",
+            stats: AnalysisStats(functions: 1, instructions: 1))
+        let view = CodePaneView(manifest: manifest, artifact: try artifact(), moduleBytes: bytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
+        view.layoutSubtreeIfNeeded()
+        view.state.toggleKindExpanded(.type)
+        view.functionTableForTests.reloadData()
+        return view
+    }
+
+    /// The node's row stays chosen while its C is on screen, Back returns to
+    /// the function's C, and in the call tree a click on the function in
+    /// front takes its C back.
+    func testANodeKeepsItsRowAndBackAndTheCallTreeReturnToTheFunction() throws {
+        let view = try pane()
+        let row = try XCTUnwrap(view.state.row(ofNode: 0))
+        view.functionTableForTests.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        view.selectNavigatorRow(row)
+        XCTAssertEqual(view.state.node, 0)
+        view.drawSelection()
+        XCTAssertEqual(view.functionTableForTests.selectedRow, row, "the node's row, not the function's")
+        view.goBack()
+        XCTAssertNil(view.state.node)
+        XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"), view.cTextViewForTests.string)
+
+        // The order is kept for the next pane: the others' tests start by address.
+        view.setFunctionOrder(.calls)
+        defer { view.setFunctionOrder(.address) }
+        view.selectNode(0)
+        let function = try XCTUnwrap(view.state.row(ofFunction: 0))
+        view.selectNavigatorRow(function)
+        XCTAssertNil(view.state.node, "the function in front takes its C back")
+        XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"))
+    }
 }

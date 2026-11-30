@@ -89,7 +89,7 @@ extension CodePaneView {
     }
 
     private var currentPlace: Place? {
-        state.function.map { Place(function: $0, line: state.line) }
+        state.function.map { Place(function: $0, line: state.line, node: state.node) }
     }
 
 
@@ -127,7 +127,8 @@ extension CodePaneView {
         // Leaving the description for the function on screen is still a
         // move: Back returns to the description.
         let moved = navigation.move(to: place) { here, there in
-            !even && here.function == there.function && here.line == there.line && here.view.description == nil
+            !even && here.function == there.function && here.line == there.line && here.node == there.node
+                && here.view.description == nil
         }
         if moved { historyChanged() }
     }
@@ -276,6 +277,12 @@ extension CodePaneView {
         if let line = place.line, model.lines.indices.contains(line) {
             select(line: line)
             notifyInstruction()
+        }
+        if let node = place.node {
+            leaveDescription()
+            selectNode(node)
+            historyChanged()
+            return
         }
         if let origin = place.view.description {
             showDescription(true)
@@ -562,7 +569,7 @@ extension CodePaneView {
             guard let index = state.function(atRow: row) else { return }
             // Another place of the function in front: nothing to read anew and
             // nowhere to go back from. Its calls move there, and that is all.
-            if state.function == index, state.functionOrder == .calls, state.searchText.isEmpty {
+            if state.function == index, state.node == nil, state.functionOrder == .calls, state.searchText.isEmpty {
                 let wayBefore = (0..<state.rowCount).filter { state.isOnChosenWay(atRow: $0) }
                     .compactMap { state.callPath(atRow: $0) }
                 keepingChosenRow { foldRows { $0.chooseCallPlace(atRow: row) } }

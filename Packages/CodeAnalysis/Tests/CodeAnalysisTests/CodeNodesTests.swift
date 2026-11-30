@@ -52,10 +52,24 @@ final class CodeNodesTests: XCTestCase {
         XCTAssertEqual(node.gaps, [.fieldNames])
     }
 
+    func testGhidrasFieldNamesAreNotNamesAndAFunctionPointerFieldIsReadByItsName() throws {
+        let type = #"""
+        {"name": "PPI", "path": "/PPI", "kind": "typedef", "size": 8,
+         "c": "typedef struct _PPI {\n    /* 0x00 */ EFI_STATUS (*Read)(EFI_PEI_SERVICES **PeiServices, UINTN Size);\n    /* 0x04 */ UINT32 field1_0x4;\n} PPI;"}
+        """#
+        let node = try XCTUnwrap(CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(type)]")).nodes.first)
+        XCTAssertEqual(CodeNodes.fields(of: (try artifact(symbols: "[]", types: "[\(type)]")).types[0].c).map(\.name),
+                       ["Read", "field1_0x4"])
+        XCTAssertEqual(node.level, .partial, "field1_0x4 is Ghidra's name")
+        XCTAssertFalse(CodeNodes.isPlaceholder("reg_status"))
+        XCTAssertTrue(CodeNodes.isPlaceholder("Reg_F01058"))
+    }
+
     func testRegistersGroupByPeripheralAndVariablesByTheirNames() throws {
         let symbols = """
         [{"address": "0xF01601", "name": "GPIO_GPDRB", "type": "GPDRB_X", "source": "USER_DEFINED"},
          {"address": "0xF01602", "name": "GPIO_GPDRC", "type": "undefined1", "source": "IMPORTED"},
+         {"address": "0xF01603", "name": "GPIO_GPDRD", "type": "byte", "source": "IMPORTED"},
          {"address": "0xF01058", "name": "Reg_F01058", "type": "undefined1", "source": "USER_DEFINED"},
          {"address": "0x80000", "name": "TaskEventPending", "type": "UINT8[32]", "source": "USER_DEFINED",
           "comment": "one byte per task"},
