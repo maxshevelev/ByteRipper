@@ -207,4 +207,24 @@ final class CodeNodesTableTests: XCTestCase {
         XCTAssertEqual(parsed.fields.map(\.name), ["Signature", "Start"])
         XCTAssertEqual(parsed.fields.map(\.offset), [0, 8])
     }
+
+    /// A field of Ghidra's built-in signed type reads with its sign, an
+    /// array of one unsigned; a function pointer's own pointer parameter or
+    /// an array of them does not hide its name.
+    func testBuiltInSignedFieldsAndFunctionPointerArrays() throws {
+        let types = #"""
+        [{"name": "REC", "path": "/REC", "kind": "typedef", "size": 8,
+          "c": "typedef struct _REC {\n    /* 0x00 */ char Name[4];\n    /* 0x04 */ int Count;\n} /* size 0x8 */ REC;"}]
+        """#
+        let symbols = #"[{"address": "0x200", "name": "Recs", "type": "REC[1]", "source": "USER_DEFINED"}]"#
+        let bytes: [UInt8] = [0x41, 0x42, 0x43, 0x84, 0xFE, 0xFF, 0xFF, 0xFF]
+        let nodes = CodeNodes(artifact: try artifact(language: "x86:LE:32:default", symbols: symbols, types: types)) { _, count in
+            count == 8 ? bytes : nil
+        }
+        let table = try XCTUnwrap(nodes.nodes.first { $0.name == "Recs" })
+        XCTAssertTrue(table.c.contains(".Name = 0x84434241, .Count = -2"), table.c)
+        let c = "typedef struct _S {\n    /* 0x00 */ EFI_STATUS (*Register)(VOID (*Callback)(VOID));\n    /* 0x04 */ VOID (*Hooks[2])(VOID);\n} S;"
+        let parsed = try XCTUnwrap(ECFlashDataDecoder.parseStruct(c, size: 12))
+        XCTAssertEqual(parsed.fields.map(\.name), ["Register", "Hooks"])
+    }
 }

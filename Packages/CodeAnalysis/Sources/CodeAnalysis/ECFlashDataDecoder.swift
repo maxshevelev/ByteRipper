@@ -113,7 +113,7 @@ public enum ECFlashDataDecoder {
         #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?((?:struct |union |enum )?[A-Za-z_][A-Za-z0-9_ ]*?\**) ([A-Za-z_][A-Za-z0-9_]*)(\[(\d+)\])?( : (\d+))?;( // (.*))?$"#)
     /// A function-pointer field line, `RET (*Name)(ARGS);`.
     private static let functionPointerLine = try? NSRegularExpression(pattern:
-        #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?.*\(\*\s*([A-Za-z_][A-Za-z0-9_]*)\)\s*\(.*\);( // (.*))?$"#)
+        #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?.*?\(\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[\d+\])?\)\s*\(.*\);( // (.*))?$"#)
 
     /// `    /* 0x01 */ TYPE Name[N] : bits; // comment` lines of an exported
     /// structure.

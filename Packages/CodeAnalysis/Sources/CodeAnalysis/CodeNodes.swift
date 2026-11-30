@@ -55,7 +55,8 @@ public struct CodeNodes: Equatable, Sendable {
         public let address: CodeAddress?
         /// What the node's New mark compares, when not its C: a table's
         /// declaration, so its C read with or without the module's bytes is
-        /// one node.
+        /// one node. What a table holds is not compared: a function, type or
+        /// member it names that a review renamed is marked New on its own.
         public var declaration: String? = nil
     }
 
@@ -360,6 +361,7 @@ public struct CodeNodes: Equatable, Sendable {
         func hex(_ value: UInt64) -> String { value < 10 ? String(value) : String(format: "0x%llX", value) }
         /// A signed field's value as the number it is: `-1`, not `0xFF`.
         func signed(_ value: UInt64, bytes: Int) -> String {
+            guard bytes > 0 else { return hex(value) }
             let bits = UInt64(min(bytes, 8) * 8)
             guard bits < 64, value >> (bits - 1) & 1 == 1 else {
                 return bits == 64 && Int64(bitPattern: value) < 0 ? String(Int64(bitPattern: value)) : hex(value)
@@ -381,7 +383,13 @@ public struct CodeNodes: Equatable, Sendable {
             let pointers = Set(parsed.fields.filter { isPointer($0.type) }.map(\.name))
             // A pointer field's width is the processor's: not known, not read.
             if !pointers.isEmpty && context.pointerWidth == nil { return nil }
-            let widths = Dictionary(parsed.fields.map { ($0.name, sizes[$0.type] ?? 0) }, uniquingKeysWith: { a, _ in a })
+            // A signed field's width: its type's, Ghidra's built-in ones
+            // (`char`, `int`) included; an array (`char Name[16]`) is not one
+            // number, and is shown unsigned.
+            let widths = Dictionary(parsed.fields.map { field in
+                (field.name, field.count != nil ? 0
+                    : ECFlashDataDecoder.width(of: field.type, types: byName) ?? sizes[field.type] ?? 0)
+            }, uniquingKeysWith: { a, _ in a })
             format = { raw in
                 let fields = ECFlashDataDecoder.fields(of: parsed, raw: raw, types: byName)
                 return "{ " + fields.map { field in

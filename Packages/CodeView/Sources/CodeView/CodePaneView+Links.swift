@@ -177,7 +177,8 @@ extension CodePaneView {
             // A node this artifact still has keeps its place, by kind and name.
             let key = carried.nodes.indices.contains(position) ? carried.nodes[position] : nil
             let node = key.flatMap { key in state.nodes.nodes.firstIndex { Self.nodeKey($0) == key } }
-            if node != nil, let previous = adopted.last, previous.function == function, previous.node == node {
+            if let previous = adopted.last, previous.function == function, previous.line == found.line,
+               previous.node == node {
                 if position == carried.index { current = adopted.count - 1 }
                 continue
             }
