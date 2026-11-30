@@ -2275,3 +2275,4 @@
 "Variables in no group." = "Переменные, не вошедшие ни в одну группу.";
 "Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Где выполняется поиск: в коде (функции, типы, таблицы и переменные), в описании модуля или в обоих";
 "Written by" = "Записывается в";
+"Loading index…" = "Загрузка индекса…";

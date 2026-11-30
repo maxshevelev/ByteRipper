@@ -26,7 +26,7 @@ extension CodePaneView {
         showSearchTab(true)
         searchPanel.show(usagesOf: name, categories: [])
         if indexed == nil, isIndexing {
-            searchPanel.show(status: L("Indexing…"))
+            searchPanel.show(status: L("Loading index…"))
         } else if indexed == nil, let indexProblem {
             searchPanel.show(status: indexProblem)
         }

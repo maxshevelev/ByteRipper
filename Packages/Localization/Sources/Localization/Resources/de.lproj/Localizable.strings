@@ -2275,3 +2275,4 @@
 "Variables in no group." = "Variablen, die zu keiner Gruppe gehören.";
 "Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Wo gesucht wird: im Code (Funktionen, Typen, Tabellen und Variablen), in der Modulbeschreibung oder in beiden";
 "Written by" = "Geschrieben von";
+"Loading index…" = "Index wird geladen…";

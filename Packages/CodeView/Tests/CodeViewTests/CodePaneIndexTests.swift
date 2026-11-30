@@ -112,7 +112,7 @@ final class CodePaneIndexTests: XCTestCase {
         let gate = Gate()
         view.indexSource = source(artifact, gate: gate)
         XCTAssertTrue(view.isIndexing)
-        XCTAssertEqual(view.shownWork, "Indexing…")
+        XCTAssertEqual(view.shownWork, "Loading index…")
         XCTAssertTrue(view.state.nodes.nodes.isEmpty, "no node is made here")
 
         view.showUsages(of: .global(CodeAddress(0x80000)), name: "gPowerState")

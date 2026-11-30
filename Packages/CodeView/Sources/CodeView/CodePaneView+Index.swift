@@ -40,7 +40,9 @@ extension CodePaneView {
         let generation = readingGeneration
         let artifact = manifest.artifact.sha256
         let known = indexParts
-        let work = beginWork(L("Indexing…"))
+        let work = beginWork(L("Loading index…"))
+        // A bar from the start, not a spinner: how much of the index is in.
+        setWorkFraction(work, 0)
         indexProblem = nil
         updateProblemLine()
         indexing = Task { @MainActor [weak self] in
