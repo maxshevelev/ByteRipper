@@ -493,7 +493,14 @@ public class ApplyItEc extends GhidraScript {
             Address at = space.getAddress(offset);
             ghidra.program.model.listing.Data data = listing.getDataAt(at);
             if (data != null && data.isDefined()) {
-                if (!data.getDataType().isEquivalent(dataType)) {
+                // Ghidra's own `undefined *` is the pass's pointer, at its
+                // fixed size: the same type, nothing to report.
+                boolean samePointer = dataType instanceof PointerDataType
+                    && data.getDataType() instanceof ghidra.program.model.data.Pointer pointer
+                    && (pointer.getDataType() == null
+                        || pointer.getDataType() instanceof ghidra.program.model.data.Undefined
+                        || pointer.getDataType() == ghidra.program.model.data.DataType.DEFAULT);
+                if (!samePointer && !data.getDataType().isEquivalent(dataType)) {
                     kept.add(row(offset, dataType.getName(), "a review's data: " + data.getDataType().getName()));
                 }
                 return;
