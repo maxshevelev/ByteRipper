@@ -165,6 +165,54 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         XCTAssertTrue(widened.contains("with `size` for its new width"), "a kept width a member no longer fits is refused: \(widened)")
     }
 
+    /// The bytes a function splits out of an address passed in three byte
+    /// registers are named, and the address stays its parameter: a register
+    /// local from the entry on would have taken the parameter's place.
+    func testTheBytesOfAParameterInThreeRegistersAreNamed() async throws {
+        let (host, module, _) = try await open()
+        defer { Task { await host.stop(module) } }
+        func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+            try json(try await host.write(module, path, body: try JSONSerialization.data(withJSONObject: body)))
+        }
+        // The EC's flash read: the address in a0 (high), a1, a2, a byte it
+        // ignores in a3, a 16-bit count in a4 and the destination in a5.
+        let entry = "0x1E596"
+        _ = try await post("/v1/type", ["c": "enum TEST_FLASH_ADDR { TestAddrLow = 0x80, TestAddrHigh = 0x2BC00 };", "size": 3])
+        _ = try await post("/v1/set/signature", [
+            "address": entry,
+            "signature": "void FlashRead(TEST_FLASH_ADDR Address, UINT8 Unused, UINT16 Count, UINT8 *Dest)",
+            "storage": ["a0:1,a1:1,a2:1", "a3:1", "a4:2", "a5:4"]])
+        let read = try json(try await host.read(module, "/v1/function/\(entry)"))
+        let bytes = (read["locals"] as? [[String: Any]] ?? []).filter {
+            ["a0:1", "a1:1", "a2:1"].contains($0["storage"] as? String ?? "")
+        }
+        XCTAssertEqual(bytes.count, 3, "\(read["locals"] ?? [])")
+        let names = ["a0:1": "AddrHigh", "a1:1": "AddrMid", "a2:1": "AddrLow"]
+        for local in bytes {
+            let storage = local["storage"] as? String ?? ""
+            var body: [String: Any] = ["function": entry, "name": names[storage] ?? "", "storage": storage]
+            if let first = local["first_use"] as? String { body["first_use"] = first }
+            _ = try await post("/v1/rename/variable", body)
+        }
+        let after = try json(try await host.read(module, "/v1/function/\(entry)"))
+        let c = after["c"] as? String ?? ""
+        XCTAssertTrue(c.contains("FlashRead(TEST_FLASH_ADDR Address"), c)
+        for name in names.values { XCTAssertTrue(c.contains(name), "\(name) in \(c)") }
+        // The data byte read in the loop is another local, left unnamed here.
+        XCTAssertTrue(c.contains("AddrHigh = (byte)(Address >> 0x10);"), c)
+
+        // Named again, the byte is renamed, not given a second local.
+        let high = try XCTUnwrap((after["locals"] as? [[String: Any]])?.first { $0["name"] as? String == "AddrHigh" })
+        var again: [String: Any] = ["function": entry, "name": "AddrBits23To16", "storage": high["storage"] as? String ?? ""]
+        if let first = high["first_use"] as? String { again["first_use"] = first }
+        _ = try await post("/v1/rename/variable", again)
+        let renamed = try json(try await host.read(module, "/v1/function/\(entry)"))
+        let locals = (renamed["locals"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertTrue(locals.contains("AddrBits23To16"), "\(locals)")
+        XCTAssertFalse(locals.contains("AddrHigh"), "\(locals)")
+        XCTAssertTrue((renamed["c"] as? String ?? "").contains("TEST_FLASH_ADDR Address"))
+    }
+
     /// A field's display is checked strictly, kept with the type and carried
     /// in the review document beside its C.
     func testAFieldDisplayIsCheckedKeptAndPublished() async throws {

@@ -8888,6 +8888,64 @@ public class Owner {
         return places;
     }
 
+    /**
+     * A local the decompiler splits out of a parameter's registers — the
+     * bytes of a 24-bit address passed in a0, a1 and a2 — is named by the
+     * hash of one of its values defined in the body, not by its register:
+     * a register local from the entry on would take the parameter's place,
+     * and Ghidra deletes the parameter. The hash names the whole variable
+     * and the parameter stays. False when the local is not such a split.
+     */
+    private boolean nameInsideParameter(Function function, HighFunction high, HighSymbol match, String name,
+                                        DataType type) throws Exception {
+        if (match.isParameter() || match.getHighVariable() == null) return false;
+        // Only a local from the entry on takes the parameter's place; one the
+        // code reuses the register for later is a register local as before.
+        Address first = match.getPCAddress();
+        if (first != null && !first.equals(function.getEntryPoint())) return false;
+        ghidra.program.model.listing.VariableStorage at = match.getStorage();
+        if (!at.isRegisterStorage() && !at.isCompoundStorage()) return false;
+        boolean overlaps = false;
+        for (Parameter parameter : function.getParameters()) {
+            if (parameter.getVariableStorage().intersects(at)) { overlaps = true; break; }
+        }
+        if (!overlaps) return false;
+        // The earliest value of it the body defines, by a plain operation: a
+        // phi's or an INDIRECT's hash follows the blocks and the calls around
+        // it, and would let the name fall off at the next decompile.
+        ghidra.program.model.pcode.Varnode defined = null;
+        ghidra.program.model.pcode.DynamicHash chosen = null;
+        for (ghidra.program.model.pcode.Varnode instance : match.getHighVariable().getInstances()) {
+            ghidra.program.model.pcode.PcodeOp def = instance.getDef();
+            if (def == null || def.getSeqnum().getTarget().equals(function.getEntryPoint())) continue;
+            int code = def.getOpcode();
+            if (code == ghidra.program.model.pcode.PcodeOp.MULTIEQUAL
+                || code == ghidra.program.model.pcode.PcodeOp.INDIRECT) continue;
+            ghidra.program.model.pcode.DynamicHash hash = new ghidra.program.model.pcode.DynamicHash(instance, high);
+            if (hash.getHash() == 0 || hash.getAddress() == null) continue;
+            if (chosen == null || hash.getAddress().compareTo(chosen.getAddress()) < 0) {
+                chosen = hash;
+                defined = instance;
+            }
+        }
+        if (chosen == null) {
+            throw new Failure(409, match.getName() + " (" + at + ") is a piece of a parameter the body never sets"
+                + " on its own, so it has no value of its own to name; say in the plate what it is."
+                + " Nothing was changed");
+        }
+        DataType held = (type != null ? type : match.getDataType()).clone(program.getDataTypeManager());
+        if (held.getLength() != defined.getSize()) {
+            throw new Failure(400, "the value is " + defined.getSize() + " bytes and " + held.getDisplayName() + " is "
+                + held.getLength() + ": a piece of a parameter cannot change size. Nothing was changed");
+        }
+        ghidra.program.model.listing.VariableStorage storage = new ghidra.program.model.listing.VariableStorage(program,
+            ghidra.program.model.address.AddressSpace.HASH_SPACE.getAddress(chosen.getHash()), defined.getSize());
+        int firstUse = (int) chosen.getAddress().subtract(function.getEntryPoint());
+        function.addLocalVariable(new ghidra.program.model.listing.LocalVariableImpl(name, firstUse, held, storage, program),
+            SourceType.USER_DEFINED);
+        return true;
+    }
+
     /** Refuses a write that took a parameter away; the transaction rolls back. */
     private static void requireParametersKept(Function function, java.util.List<String> before, String what)
             throws Failure {
@@ -9262,7 +9320,9 @@ public class Owner {
             // decompiler merges it by type with the values it was listed
             // apart from, under whichever name it meets first (issue d132224e).
             if (piece != null) nameTempPiece(function, high, piece, applied, type != null ? type : match.getDataType());
-            else HighFunctionDBUtil.updateDBVariable(match, applied, type, SourceType.USER_DEFINED);
+            else if (!nameInsideParameter(function, high, match, applied, type)) {
+                HighFunctionDBUtil.updateDBVariable(match, applied, type, SourceType.USER_DEFINED);
+            }
         } catch (NullPointerException error) {
             // Ghidra's own state, not the request: never a Java message for
             // the caller (issue 29280951).
