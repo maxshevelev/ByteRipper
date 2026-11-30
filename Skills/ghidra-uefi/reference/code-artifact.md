@@ -251,8 +251,8 @@ know):
              "references": [["0x9DFE6F5", 1]]}],
 "types": [{"name": "SEC_SERIAL_DEVICE_INFO", "path": "/SEC_SERIAL_DEVICE_INFO",
            "kind": "typedef", "size": 32, "description": "…", "c": "typedef struct …"}],
-"variable_groups": [{"name": "TickJobDue", "description": "When each periodic job is due …",
-                     "addresses": ["0x80100", "0x80104"]}],
+"groups": [{"name": "TickJobs", "description": "The periodic jobs and when each is due …",
+            "functions": ["0x1E596"], "variables": ["0x80100", "0x80104"], "types": ["TICK_JOB"]}],
 "c_fields": [[1449, 3, "EFI_SYSTEM_CONTEXT_IA32", 628]],
 "c_unreachable": [2310, 45, ["0x9DFF3F0", "0x9DFF16E", "…"]]
 ```
@@ -263,12 +263,16 @@ know):
   writes the name where the number was, as a `constant` span.
 - `types` are the types the C names — through pointers and arrays — and the
   enums of the equates, as C with every field's offset and comment.
-- `variable_groups`, present only when the review made one
-  (`ghidra_variable_group`), are its groups of global variables: a name,
-  what the variables are for (`description`, or null) and the members'
-  addresses in order. A variable is in one group at most. The code index
-  shows each group as one node; the variables no group holds it groups by
-  itself (`CodeNodes.variableNodes`).
+- `groups`, present only when the review made one (`ghidra_group`), are
+  its groups — what a source file would hold: a name, what the subsystem
+  does (`description`, or null), and the members — `functions` by entry,
+  `variables` by address, both in order, and `types` (enums included) by
+  name. A thing is in one group at most. The code index makes one variables
+  node of each group's variables and marks the type, constant and table
+  nodes with their group (`CodeNodes`); it groups nothing by itself. An
+  artifact exported before functions and types joined writes
+  `variable_groups`, each with its variables as `addresses`, and is read as
+  groups of variables.
 - a function's `c_fields` are `[start, length, type, offset]`: a structure
   field named in `c`, the type it belongs to and its offset in it. From v12 a
   bit field is `[start, length, type, offset, storage, first, count]`: the

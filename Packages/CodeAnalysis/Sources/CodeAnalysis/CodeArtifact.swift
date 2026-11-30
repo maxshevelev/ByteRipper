@@ -177,10 +177,10 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
     /// The types the decompiled C names, as C, with their comments. Empty
     /// when the exporter wrote none.
     public let types: [TypeDefinition]
-    /// The groups a review put the module's variables in — the variables of
-    /// one subsystem, with what they are for. Empty when the review made
-    /// none, or the exporter wrote none.
-    public let variableGroups: [VariableGroup]
+    /// The groups a review put the module's code in — the functions, global
+    /// variables and types of one subsystem, with what it does. Empty when
+    /// the review made none, or the exporter wrote none.
+    public let groups: [Group]
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -206,7 +206,10 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         symbols = try container.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
         equates = try container.decodeIfPresent([Equate].self, forKey: .equates) ?? []
         types = try container.decodeIfPresent([TypeDefinition].self, forKey: .types) ?? []
-        variableGroups = try container.decodeIfPresent([VariableGroup].self, forKey: .variableGroups) ?? []
+        // An artifact exported before functions and types joined the groups
+        // names its groups of variables `variable_groups`.
+        groups = try container.decodeIfPresent([Group].self, forKey: .groups)
+            ?? container.decodeIfPresent([Group].self, forKey: .variableGroups) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -215,21 +218,42 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         case postCodes = "post_codes"
         case portWrites = "port_writes"
         case statusCodeCalls = "status_code_calls"
-        case symbols, equates, types
+        case symbols, equates, types, groups
         case variableGroups = "variable_groups"
     }
 
-    /// Variables a review put together: their name as a group, what the
-    /// group is for, and the addresses of its variables.
-    public struct VariableGroup: Decodable, Equatable, Sendable {
+    /// What a review put together, as a source file would hold it: the
+    /// group's name, what the subsystem does, and its members — functions
+    /// by entry, global variables by address, types and enums by name.
+    public struct Group: Decodable, Equatable, Sendable {
         public let name: String
         public let description: String?
-        public let addresses: [CodeAddress]
+        public let functions: [CodeAddress]
+        public let variables: [CodeAddress]
+        public let types: [String]
 
-        public init(name: String, description: String?, addresses: [CodeAddress]) {
+        public init(name: String, description: String?, functions: [CodeAddress] = [],
+                    variables: [CodeAddress] = [], types: [String] = []) {
             self.name = name
             self.description = description
-            self.addresses = addresses
+            self.functions = functions
+            self.variables = variables
+            self.types = types
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            description = try container.decodeIfPresent(String.self, forKey: .description)
+            functions = try container.decodeIfPresent([CodeAddress].self, forKey: .functions) ?? []
+            // A group of variables alone listed them as `addresses`.
+            variables = try container.decodeIfPresent([CodeAddress].self, forKey: .variables)
+                ?? container.decodeIfPresent([CodeAddress].self, forKey: .addresses) ?? []
+            types = try container.decodeIfPresent([String].self, forKey: .types) ?? []
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, description, functions, variables, addresses, types
         }
     }
 

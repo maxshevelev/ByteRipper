@@ -533,7 +533,6 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         case .review?:
             guard node.c.hasPrefix("/* "), let end = node.c.range(of: " */") else { return nil }
             return String(node.c[node.c.index(node.c.startIndex, offsetBy: 3)..<end.lowerBound])
-        case .names?: return L("Grouped automatically by a shared name; the review has not described this group.")
         case .rest?: return L("Variables in no group.")
         case nil: return nil
         }

@@ -348,7 +348,7 @@ public class ExportCode extends GhidraScript {
         json.append("  ],\n");
         appendEquates(json);
         appendTypes(json);
-        appendVariableGroups(json);
+        appendGroups(json);
         // The POST codes: what the code writes to port 0x80, at the place it
         // supplies the value — through IoWrite8, a PostCode() or a halt
         // routine — and the writes to every other port the same way.
@@ -1510,11 +1510,11 @@ public class ExportCode extends GhidraScript {
         json.append("  \"equates\": [").append(String.join(", ", entries)).append("],\n");
     }
 
-    // The review's groups of global variables — the variables of one
-    // subsystem, with what they are for — as the owner keeps them in the
+    // The review's groups — the functions, global variables and types of one
+    // subsystem, with what it does — as the owner keeps them in the
     // program's options (`Harvest.VARIABLE_GROUPS`). Written only when the
     // review made one, so a program without them exports as it did.
-    private void appendVariableGroups(StringBuilder json) {
+    private void appendGroups(StringBuilder json) {
         String text = currentProgram.getOptions("ByteRipper").getString("variableGroups", null);
         if (text == null || text.isEmpty()) return;
         com.google.gson.JsonArray groups;
@@ -1526,17 +1526,25 @@ public class ExportCode extends GhidraScript {
         List<String> entries = new ArrayList<>();
         for (com.google.gson.JsonElement element : groups) {
             com.google.gson.JsonObject group = element.getAsJsonObject();
-            List<String> addresses = new ArrayList<>();
-            for (com.google.gson.JsonElement address : group.getAsJsonArray("addresses")) {
-                addresses.add(quote(address.getAsString()));
+            List<String> lists = new ArrayList<>();
+            int members = 0;
+            // The owner keeps a group's variables as `addresses`.
+            for (String[] kind : new String[][] {{"functions", "functions"}, {"addresses", "variables"}, {"types", "types"}}) {
+                List<String> listed = new ArrayList<>();
+                com.google.gson.JsonElement kept = group.get(kind[0]);
+                if (kept != null && kept.isJsonArray()) {
+                    for (com.google.gson.JsonElement member : kept.getAsJsonArray()) listed.add(quote(member.getAsString()));
+                }
+                members += listed.size();
+                lists.add("\"" + kind[1] + "\": [" + String.join(", ", listed) + "]");
             }
-            if (addresses.isEmpty()) continue;
+            if (members == 0) continue;
             entries.add("{\"name\": " + quote(group.get("name").getAsString())
                 + ", \"description\": " + quote(group.has("description") ? group.get("description").getAsString() : null)
-                + ", \"addresses\": [" + String.join(", ", addresses) + "]}");
+                + ", " + String.join(", ", lists) + "}");
         }
         if (entries.isEmpty()) return;
-        json.append("  \"variable_groups\": [").append(String.join(", ", entries)).append("],\n");
+        json.append("  \"groups\": [").append(String.join(", ", entries)).append("],\n");
     }
 
     // The types the C names, as C: the declaration with every field's

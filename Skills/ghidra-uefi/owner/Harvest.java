@@ -135,7 +135,7 @@ final class Harvest {
         JsonObject origin = origin(program);
         JsonObject interfaces = interfaces(program);
         JsonObject records = records(program);
-        JsonArray groups = variableGroups(program);
+        JsonArray groups = groups(program);
         boolean reviewed = functions.size() > 0 || comments.size() > 0 || data.size() > 0 || types.size() > 0
             || equates.size() > 0 || description != null || origin != null || interfaces != null || records != null
             || groups.size() > 0;
@@ -166,8 +166,16 @@ final class Harvest {
         if (records != null) document.add("records", records);
         document.addProperty("schema", 1);
         document.add("types", types);
-        // The same for the groups of variables.
-        if (groups.size() > 0) document.add("variable_groups", groups);
+        // The same for the review's groups, written as the artifact writes
+        // them: a group's variables are `variables`, not the kept `addresses`.
+        if (groups.size() > 0) {
+            JsonArray written = groups.deepCopy();
+            for (JsonElement element : written) {
+                JsonObject group = element.getAsJsonObject();
+                if (group.has("addresses")) group.add("variables", group.remove("addresses"));
+            }
+            document.add("groups", written);
+        }
         Gson gson = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeNulls().create();
         return new Document((gson.toJson(document) + "\n").getBytes(StandardCharsets.UTF_8), reviewed,
                             description == null ? null : description.getBytes(StandardCharsets.UTF_8));
@@ -213,10 +221,14 @@ final class Harvest {
         else options.setString(INTERFACES, record.toString());
     }
 
-    // MARK: - The review's groups of variables
+    // MARK: - The review's groups
 
-    /** The groups the review made; an empty array while it made none. */
-    static JsonArray variableGroups(Program program) {
+    /**
+     * The groups the review made; an empty array while it made none. Kept
+     * under the name the groups of variables alone had, so a project made
+     * then reads its groups as they were.
+     */
+    static JsonArray groups(Program program) {
         String text = program.getOptions(OPTIONS).getString(VARIABLE_GROUPS, null);
         if (text == null || text.isEmpty()) return new JsonArray();
         try {
@@ -227,7 +239,7 @@ final class Harvest {
     }
 
     /** Sets the groups; an empty array removes them. Inside a transaction. */
-    static void setVariableGroups(Program program, JsonArray groups) {
+    static void setGroups(Program program, JsonArray groups) {
         Options options = program.getOptions(OPTIONS);
         if (groups == null || groups.size() == 0) options.removeOption(VARIABLE_GROUPS);
         else options.setString(VARIABLE_GROUPS, groups.toString());

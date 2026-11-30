@@ -130,75 +130,86 @@ final class CodeNodesAccessedRegisterTests: XCTestCase {
     }
 }
 
-/// Variables of one subsystem are one node: the group a review made, or a
-/// run of names with a beginning in common; the rest are one more.
-final class CodeNodesVariableGroupTests: XCTestCase {
-    private func artifact(_ symbols: [(UInt64, String)], groups: String = "[]") throws -> CodeArtifact {
+/// The review's groups: a group's variables are one node, the rest are one
+/// more; a type, an enum and a table it listed name their group; a group is
+/// listed with its functions while something of it is there.
+final class CodeNodesGroupTests: XCTestCase {
+    private let enumC = "typedef enum _FAN_MODE {\n    FanAuto = 0, // auto\n} FAN_MODE;"
+
+    private func artifact(_ symbols: [(UInt64, String)], groups: String = "[]", key: String = "groups") throws -> CodeArtifact {
         let list = symbols.map { #"{"address": "0x\#(String($0.0, radix: 16))", "name": "\#($0.1)", "type": "UINT32", "source": "USER_DEFINED", "comment": "about \#($0.1)"}"# }
         let json = """
-        {"script_version": 13, "ghidra": "12.2",
+        {"script_version": 14, "ghidra": "12.2",
          "blocks": [{"name": "ram", "start": "0x80000", "end": "0x82FFF", "executable": false, "initialized": false}],
-         "strings": [], "functions": [], "symbols": [\(list.joined(separator: ","))], "types": [],
-         "variable_groups": \(groups)}
+         "strings": [],
+         "functions": [{"entry": "0x100", "name": "FanSet", "external": false, "thunk": false, "callers": [], "callees": []},
+                       {"entry": "0x200", "name": "PowerOn", "external": false, "thunk": false, "callers": [], "callees": []}],
+         "symbols": [\(list.joined(separator: ","))],
+         "types": [{"name": "FAN_MODE", "path": "/FAN_MODE", "kind": "enum", "size": 1, "c": \(String(reflecting: enumC))}],
+         "\(key)": \(groups)}
         """
         return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
     }
 
-    func testARunOfNamesWithABeginningInCommonIsOneNode() throws {
+    func testNamesInCommonMakeNoGroup() throws {
         let nodes = CodeNodes(artifact: try artifact([
-            (0x801A0, "gTickMsCounter"),
             (0x801A4, "gTickJobDue60000"), (0x801A8, "gTickJobDue10Ph0"), (0x801AC, "gTickJobDue10Ph5"),
-            (0x801B0, "gTickJobDue50Ph0"), (0x801B4, "gTickJobDue50Ph16"),
-            (0x801B8, "gFanLevel"), (0x801BC, "gPowerState")]))
+            (0x801B8, "gFanLevel")]))
         let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
-        XCTAssertEqual(variables.map(\.name), ["Other variables", "TickJobDue"])
-        let tick = variables[1]
-        XCTAssertEqual(tick.grouping, .names)
-        XCTAssertEqual(tick.address, CodeAddress(0x801A4))
-        XCTAssertEqual(tick.c.components(separatedBy: "\n").filter { $0.hasPrefix("UINT32") },
-                       ["UINT32 gTickJobDue60000; /* at 0x801A4 */", "UINT32 gTickJobDue10Ph0; /* at 0x801A8 */",
-                        "UINT32 gTickJobDue10Ph5; /* at 0x801AC */", "UINT32 gTickJobDue50Ph0; /* at 0x801B0 */",
-                        "UINT32 gTickJobDue50Ph16; /* at 0x801B4 */"])
+        XCTAssertEqual(variables.map(\.name), ["Variables"])
         XCTAssertEqual(variables[0].grouping, .rest)
-        XCTAssertTrue(variables[0].c.contains("gTickMsCounter"), "one word in common is not a group")
-        XCTAssertTrue(variables[0].c.contains("gFanLevel"))
+        XCTAssertNil(variables[0].group)
+        XCTAssertTrue(nodes.groups.isEmpty)
     }
 
-    func testAReviewsGroupComesFirstWithWhatItIsFor() throws {
-        let groups = #"[{"name": "Fan", "description": "The fan's state.", "addresses": ["0x801B8", "0x801C0"]}]"#
+    func testAGroupHoldsFunctionsVariablesAndTypes() throws {
+        let groups = #"[{"name": "Fan", "description": "The fan's state.", "functions": ["0x100", "0x900"], "#
+            + #""variables": ["0x801B8", "0x801C0"], "types": ["FAN_MODE"]}]"#
         let nodes = CodeNodes(artifact: try artifact([
-            (0x801B8, "gFanLevel"), (0x801BC, "gPowerState"), (0x801C0, "gFanTarget"),
-            (0x801C4, "gPwrSeqStep"), (0x801C8, "gPwrSeqState")], groups: groups))
+            (0x801B8, "gFanLevel"), (0x801BC, "gPowerState"), (0x801C0, "gFanTarget")], groups: groups))
         let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
-        XCTAssertEqual(variables.map(\.name), ["Fan", "Other variables", "PwrSeq"])
+        XCTAssertEqual(variables.map(\.name), ["Fan", "Other variables"])
         XCTAssertEqual(variables[0].grouping, .review)
+        XCTAssertEqual(variables[0].group, "Fan")
         XCTAssertTrue(variables[0].c.hasPrefix("/* The fan's state. */\n\n"), variables[0].c)
         XCTAssertTrue(variables[0].c.contains("gFanTarget"))
-        XCTAssertEqual(variables[2].grouping, .names)
         XCTAssertTrue(variables[1].c.contains("gPowerState"))
+        XCTAssertNil(variables[1].group)
+        XCTAssertEqual(nodes.nodes.first { $0.name == "FAN_MODE" }?.group, "Fan")
+        XCTAssertEqual(nodes.groups, [CodeNodes.Group(name: "Fan", description: "The fan's state.",
+                                                      functions: [CodeAddress(0x100)])],
+                       "a function the artifact lacks is not listed")
     }
 
-    func testEveryVariablesNodeHasANameOfItsOwn() throws {
-        let groups = #"[{"name": "TickJobDue", "description": "", "addresses": ["0x801A4"]},"# +
-            #"{"name": "TickJobDue", "description": "Due counters.", "addresses": ["0x801A8"]},"# +
-            #"{"name": "Other variables", "description": "", "addresses": ["0x801C0"]}]"#
-        let nodes = CodeNodes(artifact: try artifact([
-            (0x801A4, "gTickJobDue60000"), (0x801A8, "gTickJobDue10Ph0"),
-            (0x801AC, "gTickJobDue10Ph5"), (0x801B0, "gTickJobDue50Ph0"),
-            (0x801B8, "gFanLevel"), (0x801C0, "gPowerState")], groups: groups))
+    func testAnEnumListedByItsTagIsInTheGroup() throws {
+        let groups = #"[{"name": "Fan", "description": "", "types": ["_FAN_MODE"]}]"#
+        let nodes = CodeNodes(artifact: try artifact([(0x801B8, "gFanLevel")], groups: groups))
+        XCTAssertEqual(nodes.nodes.first { $0.name == "FAN_MODE" }?.group, "Fan")
+        XCTAssertEqual(nodes.groups.map(\.name), ["Fan"])
+    }
+
+    func testAGroupOfFunctionsAloneIsListed() throws {
+        let groups = #"[{"name": "Power", "description": "", "functions": ["0x200"]}, "#
+            + #"{"name": "Gone", "description": "Nothing left.", "functions": ["0x900"]}]"#
+        let nodes = CodeNodes(artifact: try artifact([(0x801B8, "gFanLevel")], groups: groups))
+        XCTAssertEqual(nodes.groups, [CodeNodes.Group(name: "Power", description: nil, functions: [CodeAddress(0x200)])])
+    }
+
+    func testAnEarlierArtifactsGroupsOfVariablesAreGroups() throws {
+        let groups = #"[{"name": "Fan", "description": "Fan.", "addresses": ["0x801B8"]}]"#
+        let artifact = try artifact([(0x801B8, "gFanLevel"), (0x801BC, "gPowerState")],
+                                    groups: groups, key: "variable_groups")
+        XCTAssertEqual(artifact.groups.first?.variables, [CodeAddress(0x801B8)])
+        let nodes = CodeNodes(artifact: artifact)
+        XCTAssertEqual(nodes.nodes(of: .variable).map { nodes.nodes[$0].name }, ["Fan", "Other variables"])
+    }
+
+    func testTheRestIsNamedApartFromAGroupOfItsName() throws {
+        let groups = #"[{"name": "Other variables", "description": "", "variables": ["0x801C0"]}]"#
+        let nodes = CodeNodes(artifact: try artifact([(0x801B8, "gFanLevel"), (0x801C0, "gPowerState")], groups: groups))
         let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
-        XCTAssertEqual(Set(variables.map(\.name)).count, variables.count, "\(variables.map(\.name))")
-        let review = try XCTUnwrap(variables.first { $0.name == "TickJobDue" })
-        XCTAssertEqual(review.grouping, .review)
-        XCTAssertTrue(review.c.hasPrefix("/* Due counters. */"), review.c)
-        XCTAssertEqual(variables.first { $0.name == "TickJobDue 2" }?.grouping, .names)
-        XCTAssertEqual(variables.first { $0.name == "Other variables 2" }?.grouping, .rest)
-    }
-
-    func testANameIsCutIntoWords() {
-        XCTAssertEqual(CodeNodes.nameWords("gTickJobDue10Ph0"), ["Tick", "Job", "Due", "10", "Ph", "0"])
-        XCTAssertEqual(CodeNodes.nameWords("PWR_SEQ_STATE"), ["PWR", "SEQ", "STATE"])
-        XCTAssertEqual(CodeNodes.nameWords("good"), ["good"])
+        XCTAssertEqual(variables.map(\.name), ["Other variables", "Other variables 2"])
+        XCTAssertEqual(variables.map(\.grouping), [.review, .rest])
     }
 }
 

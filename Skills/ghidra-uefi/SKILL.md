@@ -66,8 +66,8 @@ the shared archive's and EDK2's form of a type, and whether they agree),
 / `_delete` / `_merge` / `_extend`, `ghidra_flow_override`, `ghidra_rename_variable`,
 `ghidra_function_locals_reset`, `ghidra_signature`, `ghidra_type`,
 `ghidra_set_data`, `ghidra_comment`, `ghidra_code_mode`, `ghidra_equate`,
-`ghidra_describe`, `ghidra_set_interfaces`, `ghidra_variable_group`
-(`ghidra_variable_groups` reads them), `ghidra_library_candidate`,
+`ghidra_describe`, `ghidra_set_interfaces`, `ghidra_group`
+(`ghidra_groups` reads them), `ghidra_library_candidate`,
 `ghidra_library_apply`. `reference/ghidra.md` has each by task.
 
 `ghidra_take` comes before the first write; only the holder writes and
@@ -129,11 +129,19 @@ module follows a function from its C alone. Every review applies eight rules.
    `LAB_` target is a step — error exit, loop head — named with `ghidra_label`,
    never with `ghidra_rename` (which renames the function around it; read the
    answer's `entry`). After any signature or variable change, list the locals
-   again before renaming: old storages no longer exist. The global variables
-   of one subsystem — a set of timers, a power sequence's state, one device's
-   buffers — are gathered with `ghidra_variable_group` into a group with a
-   description of what they are for, as an enum gathers its constants: the
-   Code tab shows each group as one node.
+   again before renaming: old storages no longer exist.
+   **What belongs together is grouped when it is named.** A group is what a
+   source file would be: the functions, global variables, types and enums of
+   one subsystem — a power sequence, the flash data area, one device's driver,
+   the host command dispatch. The name chosen for a thing comes from what it
+   is used with, and that is its group: give `group` in the same
+   `ghidra_rename`, `ghidra_set_data`, `ghidra_type` or `ghidra_equate` call
+   (EFLASH_DATA_ADDR's members join the group of the functions that read and
+   write the flash data area). `ghidra_group` gives a group its description —
+   what the subsystem does — and moves members; `ghidra_groups` reads them.
+   A thing is in one group; one that several subsystems share stays out of
+   every group. The Code tab shows each group as one node; the server never
+   groups anything by itself.
 4. **Comments a source would have — in the body.** All three are required:
    a plate whose first paragraph says briefly what the function is for (the
    panel's popover shows it alone), then what it expects, returns or halts
@@ -369,8 +377,8 @@ intermediate state and is reported as one.
   Why: spans split at creation and reveal more targets.
 - **X8.** Every function with an EDK2, AMD or Intel library name is a registry link or plated "Not a registry function: <reason>", and no signature contains `undefined`.
   Why: a module was closed with seven library bodies never proposed; "not proposed" in a report is a remark to resolve.
-- **X9.** Every global variable of the module's own subsystems is in a group with a description (`ghidra_variable_groups`); the variables left to the server's grouping are the ones no subsystem owns. A narrow follow-up to a closed module (X1a) does not require X9; closed modules are not reopened for it.
-  Why: a module's state reads from its groups in the Code tab; an ungrouped global there has no explanation beside it.
+- **X9.** Every function, global variable, type and enum of the module's own subsystems is in a group with a description (`ghidra_groups`); what stays outside is what several subsystems share. A narrow follow-up to a closed module (X1a) does not require X9; closed modules are not reopened for it.
+  Why: the Code tab reads a module by its groups; an ungrouped thing there has no subsystem and no explanation beside it.
 
 ## 5. Library functions
 

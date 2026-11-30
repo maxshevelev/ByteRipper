@@ -165,6 +165,35 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         XCTAssertTrue(widened.contains("with `size` for its new width"), "a kept width a member no longer fits is refused: \(widened)")
     }
 
+    /// An equate joins a group through its enum, and a dry run writes no group.
+    func testAnEquateJoinsAGroupThroughItsEnum() async throws {
+        let (host, module, _) = try await open()
+        defer { Task { await host.stop(module) } }
+        func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+            try json(try await host.write(module, path, body: try JSONSerialization.data(withJSONObject: body)))
+        }
+        let places = try await immediates(host, module)
+        _ = try await post("/v1/type", ["c": "typedef enum _TEST_GROUPED_ENUM { GroupedFirst = \(places[0].2), "
+                                            + "GroupedSecond = \(places[1].2) } TEST_GROUPED_ENUM;"])
+        let answer = try await post("/v1/set/equate", ["address": places[0].0, "operand": places[0].1,
+                                                       "name": "GroupedFirst", "enum": "TEST_GROUPED_ENUM",
+                                                       "group": "Grouped"])
+        XCTAssertEqual(answer["group"] as? String, "Grouped")
+        let groups = try json(try await host.read(module, "/v1/groups"))["groups"] as? [[String: Any]] ?? []
+        let types = groups.first { $0["name"] as? String == "Grouped" }?["types"] as? [String] ?? []
+        XCTAssertEqual(types.count, 1, "\(groups)")
+        XCTAssertTrue(types.first?.hasSuffix("TEST_GROUPED_ENUM") == true, "the enum, by its name or its tag: \(types)")
+
+        var refusal = ""
+        do {
+            _ = try await post("/v1/set/equate", ["address": places[1].0, "operand": places[1].1, "name": "GroupedSecond",
+                                                  "enum": "TEST_GROUPED_ENUM", "group": "Other", "dry_run": true])
+        } catch { refusal = "\(error)" }
+        XCTAssertTrue(refusal.contains("a dry run writes nothing"), refusal)
+        let after = try json(try await host.read(module, "/v1/groups"))["groups"] as? [[String: Any]] ?? []
+        XCTAssertNil(after.first { $0["name"] as? String == "Other" })
+    }
+
     /// The bytes a function splits out of an address passed in three byte
     /// registers are named, and the address stays its parameter: a register
     /// local from the entry on would have taken the parameter's place.

@@ -882,20 +882,21 @@ public enum GhidraTools {
                 return try await answer { try await backend.readCall(module, "interfaces", query: [:]) }
             },
             AgentTool(
-                name: "ghidra_variable_groups",
-                title: "Read the module's groups of variables",
+                name: "ghidra_groups",
+                title: "Read the module's groups",
                 description: """
-                    The groups of global variables the review made with `ghidra_variable_group`: `groups`, \
-                    each with its `name`, `description` (what the variables are for) and `addresses`, its \
-                    variables in address order, and `stale`, the members that no longer hold a named \
-                    variable — the group's next write drops them. The Code tab shows each group as one node; the variables no \
-                    group holds are grouped by the server: neighbours whose names share a prefix of two or \
-                    more words, the rest under Other variables.
+                    The groups the review made — what a source file would hold: the functions, global \
+                    variables, types and enums of one subsystem. `groups`, each with its `name`, \
+                    `description` (what the subsystem does), `functions` (entries), `variables` \
+                    (addresses) and `types` (names, enums included), and `stale`, the members that are \
+                    no longer there — the group's next write drops them. The Code tab lists each group \
+                    with its members; what no group holds is listed by kind. The server groups nothing \
+                    by itself.
                     """,
                 inputSchema: AgentSchema.object(["module": moduleProperty], required: ["module"])
             ) { call in
                 let module = try module(call.arguments)
-                return try await answer { try await backend.readCall(module, "variable/groups", query: [:]) }
+                return try await answer { try await backend.readCall(module, "groups", query: [:]) }
             },
             AgentTool(
                 name: "ghidra_records",
@@ -1039,18 +1040,28 @@ public enum GhidraTools {
                    body: @escaping @Sendable (AgentArguments) throws -> [String: JSONValue]) -> AgentTool {
             var all = properties
             all["module"] = moduleProperty
+            // The calls that name a thing put it in its group in the same write.
+            let grouping = ["ghidra_rename", "ghidra_set_data", "ghidra_type", "ghidra_equate"].contains(name)
+            if grouping {
+                all["group"] = AgentSchema.string(
+                    "The review's group the named thing joins — the subsystem it belongs to, as a source file "
+                    + "would hold it (`ghidra_group`); it leaves the group it was in. A function, a global "
+                    + "variable, a type or an enum each joins by this.")
+            }
             return AgentTool(name: name, title: title, description: description,
                              inputSchema: AgentSchema.object(all, required: ["module"] + required),
                              annotations: .edit) { call_ in
                 let arguments = call_.arguments
                 let module = try module(arguments)
-                let fields = try body(arguments)
-                let payload = JSONValue.object(fields).encoded()
+                var fields = try body(arguments)
                 // A question about a write is no write: it takes no lease, so a
                 // later `ghidra_done` has nothing to give back for it.
                 if call == "set/equate", fields["dry_run"] == .bool(true) {
+                    let payload = JSONValue.object(fields).encoded()
                     return try await answer { try await backend.previewCall(module, "preview/equate", body: payload) }
                 }
+                if grouping, let group = try arguments.optionalString("group") { fields["group"] = .string(group) }
+                let payload = JSONValue.object(fields).encoded()
                 return try await answer { try await backend.writeCall(module, call, body: payload) }
             }
         }
@@ -1656,39 +1667,47 @@ public enum GhidraTools {
                 return try await answer { try await backend.writeCall(module, "set/interfaces", body: payload) }
             },
             AgentTool(
-                name: "ghidra_variable_group",
-                title: "Group the module's variables",
+                name: "ghidra_group",
+                title: "Group the module's code",
                 description: """
-                    Makes, changes or deletes one group of global variables — the variables of one \
-                    subsystem (the tick jobs' due times, a power sequence's state), shown in the Code tab \
-                    as one node with its description, as an enum gathers its constants. `name` names the \
-                    group (one line, at most 64 characters: \"TickJobDue\", \"Power sequencing\"); \
-                    `description` says what the variables are for and how the code uses them (null takes \
-                    it out); `addresses` sets the members, `add` and `remove` change them; `delete: true` \
-                    deletes the group, its variables then grouped by the server again. Each address must \
-                    hold a named global variable (`ghidra_set_data`); an address in both `add` and `remove` is refused. A variable is in one group: one \
-                    added here leaves the group it was in, and a group left empty is deleted. The answer \
-                    is every group, as `ghidra_variable_groups` reads them.
+                    Makes, changes or deletes one group — the functions, global variables, types and \
+                    enums of one subsystem (a power sequence, the flash data area, one device's driver), \
+                    as a source file would hold them; the Code tab lists each group with its members. \
+                    A thing usually joins its group as it is named: `group` in `ghidra_rename`, \
+                    `ghidra_set_data`, `ghidra_type` or `ghidra_equate`. This call gives a group its \
+                    `description` — what the subsystem does (null takes it out) — and moves members: \
+                    `functions`, `variables` and `types` set a kind's members (entries, addresses, type \
+                    names); `add` and `remove`, each an object of the same three lists, change them; \
+                    `delete: true` deletes the group, its members then in no group. `name` is one line of \
+                    at most 64 characters. A function must exist (an address inside it stands for it), a \
+                    variable be a named global (`ghidra_set_data`), a type be the module's; a thing in \
+                    both `add` and `remove` is refused. Functions and variables are kept by address, types \
+                    by name: a type renamed leaves its group (`stale`) and joins again under its new name. A thing is in one group: one added here leaves the group it was in, and a \
+                    group left empty is deleted. The answer is every group, as `ghidra_groups` reads them.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
-                    "name": AgentSchema.string("The group's name, one line: \"TickJobDue\"."),
+                    "name": AgentSchema.string("The group's name, one line: \"FlashDataArea\"."),
                     "description": ["type": ["string", "null"],
-                                    "description": "What the variables are for and how the code uses them; null takes it out."],
-                    "addresses": AgentSchema.strings("The whole group, replacing its members: each a variable's address, \"0x80100\"."),
-                    "add": AgentSchema.strings("Variables to add, by address."),
-                    "remove": AgentSchema.strings("Variables to take out, by address."),
+                                    "description": "What the subsystem does; null takes it out."],
+                    "functions": AgentSchema.strings("The group's functions, replacing them: entries, \"0x1E596\"."),
+                    "variables": AgentSchema.strings("The group's variables, replacing them: addresses, \"0x80100\"."),
+                    "types": AgentSchema.strings("The group's types and enums, replacing them: names."),
+                    "add": ["type": "object",
+                            "description": "Members to add: `functions`, `variables`, `types`, each a list."],
+                    "remove": ["type": "object",
+                               "description": "Members to take out: `functions`, `variables`, `types`, each a list."],
                     "delete": AgentSchema.boolean("true deletes the group; give only `name` with it.")
                 ], required: ["module", "name"]),
                 annotations: .edit
             ) { call in
                 let module = try module(call.arguments)
                 var fields: [String: JSONValue] = [:]
-                for key in ["name", "description", "addresses", "add", "remove", "delete"] {
+                for key in ["name", "description", "functions", "variables", "types", "add", "remove", "delete"] {
                     if let given = call.arguments.values[key] { fields[key] = given }
                 }
                 let payload = JSONValue.object(fields).encoded()
-                return try await answer { try await backend.writeCall(module, "set/variable/group", body: payload) }
+                return try await answer { try await backend.writeCall(module, "set/group", body: payload) }
             },
             AgentTool(
                 name: "ghidra_set_record",

@@ -2253,7 +2253,6 @@
 "Back to Search" = "Вернуться к поиску";
 "Called by" = "Вызывается из";
 "Defined" = "Определение";
-"Grouped automatically by a shared name; the review has not described this group." = "Сгруппировано автоматически по общему началу имён; при разборе эта группа не описана.";
 "In Code" = "В коде";
 "Lists where this is defined, read, written or used, in the Search tab" = "Показывает во вкладке «Поиск», где это определено, читается, записывается или используется";
 "No code index: the analysis server is older than this app." = "Нет индекса кода: сервер анализа старше этой версии приложения.";

@@ -361,7 +361,7 @@ public class Owner {
                 if (path.equals("/v1/review/description")) { publishedDescription(exchange); return; }
                 if (path.equals("/v1/description")) { json(exchange, 200, description(query)); return; }
                 if (path.equals("/v1/interfaces")) { json(exchange, 200, interfaces()); return; }
-                if (path.equals("/v1/variable/groups")) { json(exchange, 200, variableGroups()); return; }
+                if (path.equals("/v1/groups")) { json(exchange, 200, groups()); return; }
                 if (path.equals("/v1/records")) { json(exchange, 200, records(query)); return; }
                 if (path.equals("/v1/guid-at")) { json(exchange, 200, guidAt(query)); return; }
                 if (path.equals("/v1/type")) { json(exchange, 200, readType(query)); return; }
@@ -384,7 +384,7 @@ public class Owner {
                 if (path.equals("/v1/types/edk2enums")) { json(exchange, 200, typesEdk2Enums(exchange)); return; }
                 if (path.equals("/v1/export")) { exportAgain(exchange); return; }
                 JsonObject write = switch (path) {
-                    case "/v1/rename/function" -> write(exchange, this::renameFunction);
+                    case "/v1/rename/function" -> write(exchange, grouped(this::renameFunction, "functions"));
                     case "/v1/rename/label" -> write(exchange, this::renameLabel);
                     case "/v1/create/function" -> write(exchange, this::createFunction);
                     case "/v1/delete/function" -> write(exchange, this::deleteFunction);
@@ -396,22 +396,22 @@ public class Owner {
                     case "/v1/set/comments" -> batch(exchange, this::setComment);
                     case "/v1/set/signature" -> write(exchange, this::setSignature);
                     case "/v1/set/comment" -> write(exchange, this::setComment);
-                    case "/v1/set/data" -> write(exchange, this::setData);
+                    case "/v1/set/data" -> write(exchange, grouped(this::setData, "variables"));
                     case "/v1/set/description" -> write(exchange, this::setDescription);
                     case "/v1/set/interfaces" -> write(exchange, this::setInterfaces);
-                    case "/v1/set/variable/group" -> write(exchange, this::setVariableGroup);
+                    case "/v1/set/group" -> write(exchange, this::setGroup);
                     case "/v1/set/record" -> write(exchange, this::setRecord);
                     case "/v1/uefi/retype" -> write(exchange, this::retypeUefi);
                     case "/v1/ec/reapply" -> write(exchange, this::ecReapply);
                     case "/v1/set/code-mode" -> write(exchange, this::setCodeMode);
                     case "/v1/redecode" -> write(exchange, this::redecode);
                     case "/v1/function/extend" -> write(exchange, this::extendFunction);
-                    case "/v1/set/equate" -> write(exchange, this::setEquate);
+                    case "/v1/set/equate" -> write(exchange, grouped(this::setEquate, "types"));
                     case "/v1/preview/equate" -> setEquateInFunctions(previewBody(exchange));
                     case "/v1/library/candidate" -> write(exchange, this::libraryCandidate);
                     case "/v1/library/decline" -> write(exchange, this::libraryDecline);
                     case "/v1/library/release" -> write(exchange, this::libraryRelease);
-                    case "/v1/type" -> write(exchange, this::addType);
+                    case "/v1/type" -> write(exchange, grouped(this::addType, "types"));
                     case "/v1/save" -> write(exchange, body -> {
                         if (program.isChanged()) saveProgram("save");
                         JsonObject answer = identity();
@@ -5540,31 +5540,66 @@ public class Owner {
         return interfaces();
     }
 
-    // MARK: - The review's groups of variables
+    // MARK: - The review's groups
 
     /** The longest group name the owner takes, in characters. */
     private static final int GROUP_NAME_LIMIT = 64;
     private static final java.util.List<String> GROUP_FIELDS =
-        java.util.List.of("name", "description", "addresses", "add", "remove", "delete");
+        java.util.List.of("name", "description", "functions", "variables", "types", "add", "remove", "delete");
+    /** A group's members by kind: the field the owner keeps each in, and the one a call names it by. */
+    private static final java.util.Map<String, String> GROUP_KINDS = java.util.Map.of(
+        "functions", "functions", "variables", "addresses", "types", "types");
 
     /**
-     * The review's groups, each `{name, description, addresses}`, and
-     * `stale`, the members that no longer hold a named global — a variable
-     * deleted or left unnamed since — which the next write to the group
-     * drops.
+     * The review's groups — the subsystems a review gathers the module's
+     * code into, as a source file would — each `{name, description,
+     * functions, variables, types}`, and `stale`, the members that are no
+     * longer there — a function deleted, a variable left unnamed, a type
+     * removed — which the next write to the group drops.
      */
-    private JsonObject variableGroups() {
+    private JsonObject groups() {
         JsonObject answer = identity();
-        JsonArray groups = Harvest.variableGroups(program).deepCopy();
-        for (JsonElement element : groups) {
+        JsonArray listed = new JsonArray();
+        for (JsonElement element : Harvest.groups(program)) {
+            JsonObject kept = element.getAsJsonObject();
+            JsonObject group = new JsonObject();
+            group.add("name", kept.get("name"));
+            if (kept.has("description")) group.add("description", kept.get("description"));
             JsonArray stale = new JsonArray();
-            for (JsonElement address : element.getAsJsonObject().getAsJsonArray("addresses")) {
-                if (!holdsVariable(address.getAsString())) stale.add(address);
+            for (var kind : java.util.List.of("functions", "variables", "types")) {
+                JsonArray members = groupMembers(kept, kind);
+                group.add(kind, members);
+                for (JsonElement member : members) {
+                    if (!groupMemberHeld(kind, member.getAsString())) stale.add(member);
+                }
             }
-            if (stale.size() > 0) element.getAsJsonObject().add("stale", stale);
+            if (stale.size() > 0) group.add("stale", stale);
+            listed.add(group);
         }
-        answer.add("groups", groups);
+        answer.add("groups", listed);
         return answer;
+    }
+
+    /** A kept group's members of one kind; a group kept before functions and types joined has none. */
+    private static JsonArray groupMembers(JsonObject kept, String kind) {
+        JsonElement members = kept.get(GROUP_KINDS.get(kind));
+        return members != null && members.isJsonArray() ? members.getAsJsonArray().deepCopy() : new JsonArray();
+    }
+
+    /** Whether a member is still there: a function's entry, a named global, a type the program holds. */
+    private boolean groupMemberHeld(String kind, String member) {
+        try {
+            return switch (kind) {
+                case "functions" -> program.getFunctionManager().getFunctionAt(address(member)) != null;
+                case "variables" -> holdsVariable(member);
+                default -> {
+                    DataType type = find(program.getDataTypeManager(), member);
+                    yield type != null && type.getDataTypeManager() == program.getDataTypeManager();
+                }
+            };
+        } catch (Failure unreadable) {
+            return false;
+        }
     }
 
     /** Whether an address holds a global variable a group can name: defined data with a name the review gave or kept. */
@@ -5580,16 +5615,17 @@ public class Owner {
     }
 
     /**
-     * One group of global variables made, changed or deleted. `name` names
-     * it; `description` sets what the variables are for (null takes it
-     * out); `addresses` sets its members, `add` and `remove` change them;
-     * `delete` deletes it. A variable is in one group: one added here leaves
-     * the group it was in, and a group left with no member is deleted.
+     * One group made, changed or deleted. `name` names it; `description`
+     * says what the subsystem does (null takes it out); `functions`,
+     * `variables` and `types` set its members of that kind, `add` and
+     * `remove` — objects of the same three lists — change them; `delete`
+     * deletes it. A member is in one group: one added here leaves the group
+     * it was in, and a group left with no member is deleted.
      */
-    private JsonObject setVariableGroup(JsonObject body) throws Exception {
+    private JsonObject setGroup(JsonObject body) throws Exception {
         for (String key : body.keySet()) {
             if (!GROUP_FIELDS.contains(key)) {
-                throw new Failure(400, "`" + key + "` is not a field: name, description, addresses, add, remove, delete");
+                throw new Failure(400, "`" + key + "` is not a field: " + String.join(", ", GROUP_FIELDS));
             }
         }
         String name = body.has("name") && body.get("name").isJsonPrimitive() ? body.get("name").getAsString().trim() : "";
@@ -5599,16 +5635,37 @@ public class Owner {
         }
         boolean delete = body.has("delete") && body.get("delete").getAsBoolean();
         if (delete && body.size() > 2) throw new Failure(400, "`delete` takes only the group's `name`");
-        if (body.has("addresses") && (body.has("add") || body.has("remove"))) {
-            throw new Failure(400, "give `addresses` for the whole group, or `add` and `remove` to change it");
+        java.util.Map<String, java.util.List<String>> setting = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.util.List<String>> adding = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.util.List<String>> removing = new java.util.LinkedHashMap<>();
+        for (String kind : GROUP_KINDS.keySet()) {
+            if (body.has(kind)) setting.put(kind, groupList(body.get(kind), kind, true));
         }
-        if (body.has("add") && body.has("remove")) {
-            java.util.List<String> both = new java.util.ArrayList<>(variableAddresses(body, "add"));
-            both.retainAll(groupAddresses(body, "remove"));
+        for (var change : java.util.List.of(java.util.Map.entry("add", adding), java.util.Map.entry("remove", removing))) {
+            if (!body.has(change.getKey())) continue;
+            JsonElement given = body.get(change.getKey());
+            if (!given.isJsonObject()) {
+                throw new Failure(400, "`" + change.getKey() + "` is an object of lists: functions, variables, types");
+            }
+            for (String key : given.getAsJsonObject().keySet()) {
+                if (!GROUP_KINDS.containsKey(key)) {
+                    throw new Failure(400, "`" + change.getKey() + "." + key + "` is not a kind: functions, variables, types");
+                }
+                change.getValue().put(key, groupList(given.getAsJsonObject().get(key), key, change.getKey().equals("add")));
+            }
+        }
+        for (String kind : setting.keySet()) {
+            if (adding.containsKey(kind) || removing.containsKey(kind)) {
+                throw new Failure(400, "give `" + kind + "` for the whole group, or `add` and `remove` to change it");
+            }
+        }
+        for (String kind : adding.keySet()) {
+            java.util.List<String> both = new java.util.ArrayList<>(adding.get(kind));
+            both.retainAll(removing.getOrDefault(kind, java.util.List.of()));
             if (!both.isEmpty()) throw new Failure(400, String.join(", ", both) + " is both in `add` and in `remove`");
         }
 
-        JsonArray groups = Harvest.variableGroups(program).deepCopy();
+        JsonArray groups = Harvest.groups(program).deepCopy();
         JsonObject group = null;
         for (JsonElement element : groups) {
             if (element.getAsJsonObject().get("name").getAsString().equals(name)) group = element.getAsJsonObject();
@@ -5616,40 +5673,45 @@ public class Owner {
         if (delete) {
             if (group == null) throw new Failure(404, "no group named " + name);
             groups.remove(group);
-            Harvest.setVariableGroups(program, groups);
-            return variableGroups();
+            Harvest.setGroups(program, groups);
+            return groups();
         }
-
-        java.util.LinkedHashSet<String> members = new java.util.LinkedHashSet<>();
-        if (group != null && !body.has("addresses")) {
-            // A member that no longer holds a variable is dropped here.
-            for (JsonElement address : group.getAsJsonArray("addresses")) {
-                if (holdsVariable(address.getAsString())) members.add(address.getAsString());
-            }
-        }
-        java.util.List<String> joining = new java.util.ArrayList<>();
-        for (String list : java.util.List.of("addresses", "add")) {
-            if (body.has(list)) joining.addAll(variableAddresses(body, list));
-        }
-        members.addAll(joining);
-        if (body.has("remove")) {
-            // A stale member is taken as removed already: it needs no variable.
-            java.util.Set<String> held = new java.util.HashSet<>();
-            if (group != null) {
-                for (JsonElement address : group.getAsJsonArray("addresses")) held.add(address.getAsString());
-            }
-            for (String address : groupAddresses(body, "remove")) {
-                if (!members.remove(address) && !held.contains(address)) {
-                    throw new Failure(400, address + " is not in the group " + name);
-                }
-            }
-        }
-        if (group == null) {
-            if (members.isEmpty()) throw new Failure(400, "a new group needs its variables: `addresses` or `add`");
+        boolean made = group == null;
+        if (made) {
             group = new JsonObject();
             group.addProperty("name", name);
             groups.add(group);
         }
+        java.util.Map<String, java.util.List<String>> joining = new java.util.HashMap<>();
+        int total = 0;
+        for (String kind : GROUP_KINDS.keySet()) {
+            java.util.LinkedHashSet<String> members = new java.util.LinkedHashSet<>();
+            if (!setting.containsKey(kind)) {
+                // A member that is no longer there is dropped here.
+                for (JsonElement member : groupMembers(group, kind)) {
+                    if (groupMemberHeld(kind, member.getAsString())) members.add(member.getAsString());
+                }
+            }
+            java.util.List<String> joined = new java.util.ArrayList<>(setting.getOrDefault(kind, java.util.List.of()));
+            joined.addAll(adding.getOrDefault(kind, java.util.List.of()));
+            members.addAll(joined);
+            joining.put(kind, joined);
+            java.util.Set<String> held = new java.util.HashSet<>();
+            for (JsonElement member : groupMembers(group, kind)) held.add(member.getAsString());
+            for (String member : removing.getOrDefault(kind, java.util.List.of())) {
+                // A stale member is taken as removed already.
+                if (!members.remove(member) && !held.contains(member)) {
+                    throw new Failure(400, member + " is not in the group " + name);
+                }
+            }
+            JsonArray kept = new JsonArray();
+            java.util.stream.Stream<String> ordered = kind.equals("types") ? members.stream().sorted()
+                : members.stream().sorted(java.util.Comparator.comparingLong(text -> Long.parseUnsignedLong(text.substring(2), 16)));
+            ordered.forEach(kept::add);
+            group.add(GROUP_KINDS.get(kind), kept);
+            total += kept.size();
+        }
+        if (made && total == 0) throw new Failure(400, "a new group needs its members: functions, variables or types");
         if (body.has("description")) {
             JsonElement given = body.get("description");
             if (given.isJsonNull() || given.getAsString().trim().isEmpty()) group.remove("description");
@@ -5658,50 +5720,113 @@ public class Owner {
                 throw new Failure(400, "a group's description cannot hold `*/`: it is written as a C comment");
             } else group.addProperty("description", given.getAsString().trim());
         }
-        JsonArray addresses = new JsonArray();
-        members.stream().sorted(java.util.Comparator.comparingLong(text -> Long.parseUnsignedLong(text.substring(2), 16)))
-            .forEach(addresses::add);
-        group.add("addresses", addresses);
 
-        // A variable joined here leaves the group it was in.
+        // A member joined here leaves the group it was in.
         JsonArray kept = new JsonArray();
         for (JsonElement element : groups) {
             JsonObject other = element.getAsJsonObject();
-            if (other != group) {
-                JsonArray left = new JsonArray();
-                for (JsonElement address : other.getAsJsonArray("addresses")) {
-                    if (!joining.contains(address.getAsString())) left.add(address);
+            int left = 0;
+            for (String kind : GROUP_KINDS.keySet()) {
+                JsonArray members = groupMembers(other, kind);
+                if (other != group) {
+                    JsonArray staying = new JsonArray();
+                    for (JsonElement member : members) {
+                        if (!joining.get(kind).contains(member.getAsString())) staying.add(member);
+                    }
+                    members = staying;
+                    if (other.has(GROUP_KINDS.get(kind)) || members.size() > 0) other.add(GROUP_KINDS.get(kind), members);
                 }
-                other.add("addresses", left);
+                left += members.size();
             }
-            if (other.getAsJsonArray("addresses").size() > 0) kept.add(other);
+            if (left > 0) kept.add(other);
         }
-        Harvest.setVariableGroups(program, kept);
-        return variableGroups();
+        Harvest.setGroups(program, kept);
+        return groups();
     }
 
-    /** A list of the body's addresses as the exporter writes them, whatever they hold. */
-    private java.util.List<String> groupAddresses(JsonObject body, String list) throws Failure {
-        JsonElement given = body.get(list);
-        if (!given.isJsonArray()) throw new Failure(400, "`" + list + "` is a list of addresses");
-        java.util.List<String> addresses = new java.util.ArrayList<>();
-        for (JsonElement element : given.getAsJsonArray()) addresses.add(hex(address(element.getAsString())));
-        return addresses;
-    }
-
-    /** A list of the body's addresses, each a global variable the program defines, as the exporter writes it. */
-    private java.util.List<String> variableAddresses(JsonObject body, String list) throws Failure {
-        JsonElement given = body.get(list);
-        if (!given.isJsonArray()) throw new Failure(400, "`" + list + "` is a list of addresses");
-        java.util.List<String> addresses = new java.util.ArrayList<>();
+    /**
+     * A list of members of one kind, as the owner keeps them: a function's
+     * entry and a variable's address as the exporter writes them, a type by
+     * its name. Members that join are checked: a function, a named global,
+     * a type the program holds; a member taken out need not be there.
+     */
+    private java.util.List<String> groupList(JsonElement given, String kind, boolean joining) throws Failure {
+        if (given == null || !given.isJsonArray()) throw new Failure(400, "`" + kind + "` is a list");
+        java.util.List<String> members = new java.util.ArrayList<>();
         for (JsonElement element : given.getAsJsonArray()) {
-            Address address = address(element.getAsString());
-            if (!holdsVariable(hex(address))) {
-                throw new Failure(400, element.getAsString() + " holds no global variable: name it with ghidra_set_data first");
+            String text = element.getAsString().trim();
+            String member = switch (kind) {
+                case "functions" -> {
+                    // An address inside a body stands for its function, as in a rename.
+                    Address at = address(text);
+                    if (program.getFunctionManager().getFunctionAt(at) == null) {
+                        Function containing = program.getFunctionManager().getFunctionContaining(at);
+                        if (containing != null) at = containing.getEntryPoint();
+                        else if (joining) throw new Failure(400, text + " is no function's entry");
+                    }
+                    yield hex(at);
+                }
+                case "variables" -> hex(address(text));
+                default -> {
+                    DataType type = find(program.getDataTypeManager(), text);
+                    if (type != null && type.getDataTypeManager() == program.getDataTypeManager()) yield type.getName();
+                    if (joining) throw new Failure(400, text + " is no type the module holds: define it with ghidra_type first");
+                    yield text;
+                }
+            };
+            if (joining && kind.equals("variables") && !holdsVariable(member)) {
+                throw new Failure(400, text + " holds no global variable: name it with ghidra_set_data first");
             }
-            addresses.add(hex(address));
+            if (!members.contains(member)) members.add(member);
         }
-        return addresses;
+        return members;
+    }
+
+    /**
+     * A write that names a thing and puts it in a group in one call: the
+     * group named by `group` gets the thing the write named, as `add` would
+     * — it leaves the group it was in. The answer says `group`. The write and
+     * the group are one transaction: a refused group undoes the write.
+     */
+    private Change grouped(Change change, String kind) {
+        return body -> {
+            String group = null;
+            JsonElement given = body.remove("group");
+            if (given != null && !given.isJsonNull()) group = given.getAsString().trim();
+            if (group != null && !group.isEmpty() && body.has("dry_run") && body.get("dry_run").getAsBoolean()) {
+                throw new Failure(400, "a dry run writes nothing, a group neither: give `group` with the write itself");
+            }
+            boolean equate = body.has("value") || body.has("functions") || body.has("items") || body.has("enum");
+            JsonObject answer;
+            try {
+                answer = change.apply(body);
+            } finally {
+                // The write's log line shows the group it asked for.
+                if (given != null) body.add("group", given);
+            }
+            if (group == null || group.isEmpty()) return answer;
+            String member = switch (kind) {
+                case "functions" -> answer.has("entry") ? answer.get("entry").getAsString() : string(body, "address", null);
+                case "variables" -> answer.has("address") ? answer.get("address").getAsString() : string(body, "address", null);
+                // An equate joins through its enum: the one the answer names,
+                // or, for a list of places, the one the call named.
+                default -> !equate ? (answer.has("name") ? answer.get("name").getAsString() : null)
+                    : answer.has("enum") && !answer.get("enum").isJsonNull() ? answer.get("enum").getAsString()
+                    : string(body, "enum", null);
+            };
+            if (member == null && equate) throw new Failure(400, "an equate joins a group through its enum: give `enum`");
+            if (member == null) throw new Failure(400, "this write names nothing a group takes; set the group with ghidra_group");
+            JsonObject join = new JsonObject();
+            join.addProperty("name", group);
+            JsonObject add = new JsonObject();
+            JsonArray list = new JsonArray();
+            list.add(member);
+            add.add(kind, list);
+            join.add("add", add);
+            setGroup(join);
+            answer.addProperty("group", group);
+            return answer;
+        };
     }
 
     // MARK: - The module's records
