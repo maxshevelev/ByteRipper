@@ -10637,6 +10637,10 @@ public class Owner {
             unsignedEnumMembers(resolved, c);
             restoreReferenced(referenced);
             commentsKept = restoreComments(resolved, kept);
+            // The parser made every enum four bytes: compared again once each
+            // has the width it keeps, so the same C answers unchanged.
+            if (enumWidths(resolved, previous, c, enumSize(body))) unchanged = false;
+            else if (!unchanged) unchanged = declaredSame(previous, resolved);
             equatesKept = rebindEquates(boundEquates, equatesOrphaned);
             restoreDescriptions(resolved, keptDescriptions);
             // Ghidra's C parser drops comments: one written beside a member
@@ -11198,15 +11202,76 @@ public class Owner {
         }
     }
 
+    /** The `size` of a type call: 0 when absent; 1 to 8 bytes, or refused. */
+    private static int enumSize(JsonObject body) throws Failure {
+        if (!body.has("size") || body.get("size").isJsonNull()) return 0;
+        try {
+            int size = body.get("size").getAsInt();
+            if (size >= 1 && size <= 8) return size;
+        } catch (RuntimeException notANumber) {
+            // Said below.
+        }
+        throw new Failure(400, "size is an enum's width in bytes, 1 to 8, not " + body.get("size"));
+    }
+
+    /**
+     * Each enum the C defines keeps the width it had before: the parser
+     * makes every enum four bytes. The one the text ends with takes `size`
+     * when the call gives one — C cannot say three bytes, which a 24-bit
+     * value passed in three byte registers needs. Resized in place, so its
+     * id, and the equates bound to it, stay. A kept width a member no longer
+     * fits is refused rather than widened silently: a parameter typed with
+     * the enum would no longer match its storage. Whether a width now
+     * differs from what it was before the call.
+     */
+    private boolean enumWidths(DataType resolved, java.util.Map<String, DataType> previous, String c, int size)
+            throws Failure {
+        DataType last = resolved instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : resolved;
+        if (size != 0 && !(last instanceof ghidra.program.model.data.Enum)) {
+            throw new Failure(400, "`size` is for an enum; " + resolved.getName() + " is not one");
+        }
+        java.util.LinkedHashSet<ghidra.program.model.data.Enum> defined = new java.util.LinkedHashSet<>();
+        for (String name : declaredNames(c)) {
+            DataType named = find(program.getDataTypeManager(), name);
+            if (named instanceof ghidra.program.model.data.TypeDef def) named = def.getBaseDataType();
+            if (named instanceof ghidra.program.model.data.Enum e && e.getDataTypeManager() == program.getDataTypeManager()) {
+                defined.add(e);
+            }
+        }
+        if (last instanceof ghidra.program.model.data.Enum e) defined.add(e);
+        boolean changed = false;
+        for (ghidra.program.model.data.Enum e : defined) {
+            DataType before = previous.get(e.getName());
+            if (before instanceof ghidra.program.model.data.TypeDef def) before = def.getBaseDataType();
+            int was = before instanceof ghidra.program.model.data.Enum old ? old.getLength() : 0;
+            int width = e == last && size != 0 ? size : was;
+            if (width == 0) continue;
+            if (width != e.getLength()) {
+                ghidra.program.model.data.EnumDataType resized = (ghidra.program.model.data.EnumDataType) e.copy(null);
+                try {
+                    resized.setLength(width);
+                } catch (IllegalArgumentException tooNarrow) {
+                    throw new Failure(400, e == last && size != 0
+                        ? e.getName() + " has a member that does not fit " + width + " byte(s)"
+                        : e.getName() + " was " + width + " byte(s) wide and a member no longer fits;"
+                          + " define it alone with `size` for its new width");
+                }
+                e.replaceWith(resized);
+            }
+            if (was != 0 && width != was) changed = true;
+        }
+        return changed;
+    }
+
     /** The structures, unions, enums and typedefs a C gives a body or a name to. */
     private static java.util.List<String> declaredNames(String c) {
         java.util.List<String> names = new java.util.ArrayList<>();
         String text = c.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\n]*", " ");
         java.util.regex.Matcher tags = java.util.regex.Pattern
-            .compile("\\b(?:struct|union|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\{").matcher(text);
+            .compile("\\b(?:struct|union|enum)\\s+(?:__attribute__\\s*\\(\\(.*?\\)\\)\\s*)*([A-Za-z_][A-Za-z0-9_]*)\\s*\\{").matcher(text);
         while (tags.find()) if (!names.contains(tags.group(1))) names.add(tags.group(1));
         java.util.regex.Matcher typedefs = java.util.regex.Pattern
-            .compile("\\}\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*[;,]").matcher(text);
+            .compile("\\}\\s*(?:__attribute__\\s*\\(\\(.*?\\)\\)\\s*)*([A-Za-z_][A-Za-z0-9_]*)\\s*[;,]").matcher(text);
         while (typedefs.find()) if (!names.contains(typedefs.group(1))) names.add(typedefs.group(1));
         return names;
     }

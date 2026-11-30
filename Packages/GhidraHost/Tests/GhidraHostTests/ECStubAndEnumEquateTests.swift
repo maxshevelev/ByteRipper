@@ -96,6 +96,71 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         XCTAssertEqual(equates.first?["name"] as? String, "KeptMember", "\(held)")
     }
 
+    /// Two immediates of the image an equate can stand on.
+    private func immediates(_ host: GhidraHost, _ module: SHA256Digest) async throws -> [(String, Int, String)] {
+        let page = try json(try await host.read(module, "/v1/disassembly/0x7000?count=400"))
+        var values: Set<String> = []
+        let places = (page["instructions"] as? [[String: Any]] ?? []).compactMap { instruction -> (String, Int, String)? in
+            let text = instruction["text"] as? String ?? ""
+            guard let match = text.range(of: #"0x[0-9a-fA-F]{3,}$"#, options: .regularExpression),
+                  let at = instruction["address"] as? String,
+                  values.insert(String(text[match]).lowercased()).inserted else { return nil }
+            return (at, text[..<match.lowerBound].filter { $0 == "," }.count, String(text[match]))
+        }
+        guard places.count >= 2 else { throw XCTSkip("too few immediates") }
+        return Array(places.prefix(2))
+    }
+
+    private func equateNames(_ host: GhidraHost, _ module: SHA256Digest, at address: String) async throws -> [String] {
+        let held = try json(try await host.read(module, "/v1/disassembly/\(address)?count=1"))
+        let equates = ((held["instructions"] as? [[String: Any]])?.first { $0["address"] as? String == address }?["equates"] as? [[String: Any]]) ?? []
+        return equates.compactMap { $0["name"] as? String }
+    }
+
+    /// An enum given a width C cannot say — three bytes, for a 24-bit value
+    /// passed in three byte registers — keeps it and its equates, through a
+    /// definition with an attribute before its name and a later one without
+    /// `size` (issue fb5e2dd7).
+    func testAnEnumTakesAWidthOfThreeBytesAndKeepsItsEquates() async throws {
+        let (host, module, _) = try await open()
+        defer { Task { await host.stop(module) } }
+        func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+            try json(try await host.write(module, path, body: try JSONSerialization.data(withJSONObject: body)))
+        }
+        let places = try await immediates(host, module)
+        let c = "enum TEST_WIDE_ENUM { FirstMember = \(places[0].2), SecondMember = \(places[1].2) };"
+        _ = try await post("/v1/type", ["c": c])
+        for (index, name) in ["FirstMember", "SecondMember"].enumerated() {
+            _ = try await post("/v1/set/equate", ["address": places[index].0, "operand": places[index].1,
+                                                  "name": name, "enum": "TEST_WIDE_ENUM"])
+        }
+
+        let packed = c.replacingOccurrences(of: "enum TEST_WIDE_ENUM", with: "enum __attribute__((packed)) TEST_WIDE_ENUM")
+        let attributed = try await post("/v1/type", ["c": packed])
+        XCTAssertEqual(attributed["equates_kept"] as? Int, 2, "\(attributed)")
+
+        let resized = try await post("/v1/type", ["c": c, "size": 3])
+        XCTAssertEqual(resized["size"] as? Int, 3, "\(resized)")
+        XCTAssertEqual(resized["unchanged"] as? Bool, false)
+        let again = try await post("/v1/type", ["c": c])
+        XCTAssertEqual(again["size"] as? Int, 3, "a definition without `size` keeps the width: \(again)")
+        XCTAssertEqual(again["unchanged"] as? Bool, true, "the same C, the same width: \(again)")
+        for (index, name) in ["FirstMember", "SecondMember"].enumerated() {
+            let names = try await equateNames(host, module, at: places[index].0)
+            XCTAssertEqual(names, [name], "the equate at \(places[index].0)")
+        }
+
+        var refusal = ""
+        do { _ = try await post("/v1/type", ["c": "enum TEST_NARROW_ENUM { Big = 0x123456 };", "size": 2]) } catch { refusal = "\(error)" }
+        XCTAssertTrue(refusal.contains("does not fit 2 byte(s)"), "a member wider than `size` is refused: \(refusal)")
+
+        var widened = ""
+        do {
+            _ = try await post("/v1/type", ["c": "enum TEST_WIDE_ENUM { FirstMember = \(places[0].2), SecondMember = \(places[1].2), Huge = 0x12345678 };"])
+        } catch { widened = "\(error)" }
+        XCTAssertTrue(widened.contains("with `size` for its new width"), "a kept width a member no longer fits is refused: \(widened)")
+    }
+
     /// A field's display is checked strictly, kept with the type and carried
     /// in the review document beside its C.
     func testAFieldDisplayIsCheckedKeptAndPublished() async throws {

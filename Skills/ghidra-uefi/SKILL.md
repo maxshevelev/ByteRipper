@@ -123,11 +123,12 @@ module follows a function from its C alone. Every review applies eight rules.
    value's type — a 3-byte enum of flash addresses, not three `UINT8`s. The
    callers then print the member (`EflashIndirectRead(EflashAddrEventLog,…)`)
    instead of its bytes. Resize the enum to the storage's size first, by
-   defining it again with `ghidra_type`: the signature is refused while the
-   sizes differ, and the redefinition keeps the equates of members that keep
-   their name and value (the answer lists the rest). A byte buffer that holds
-   the value high byte first (an SPI command's address) is a structure with
-   named bytes (`High`, `Mid`, `Low`), not `UINT8[3]`.
+   defining it again with `ghidra_type` and `size` (3 — C cannot say it): the
+   signature is refused while the sizes differ. A later definition without
+   `size` keeps the width, and a redefinition keeps the equates of members
+   that keep their name and value (the answer lists the rest). A byte buffer
+   that holds the value high byte first (an SPI command's address) is a
+   structure with named bytes (`High`, `Mid`, `Low`), not `UINT8[3]`.
 3. **Names for everything that stays.** Functions, parameters, locals and
    branch labels get names that say their role, in the module's convention
    (EDK2 `CamelCase`). A function is named for what it does for its caller. A

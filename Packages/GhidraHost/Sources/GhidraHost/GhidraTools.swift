@@ -1809,6 +1809,7 @@ public enum GhidraTools {
                   ["c": AgentSchema.string("The C text."),
                    "name": AgentSchema.string("Without `c`: the type to describe, comment or delete."),
                    "description": AgentSchema.string("What the type is, and its source."),
+                   "size": AgentSchema.integer("With `c` defining an enum: its width in bytes, 1 to 8 — 3 for a 24-bit value passed in three byte registers, which C cannot say. Without it a redefinition keeps the enum's width."),
                    "names": AgentSchema.strings("With `delete` and `shared`, in place of `name`: types withdrawn together as one set."),
                    "delete": AgentSchema.boolean("Remove the type `name` from the program. No `c` with it."),
                    "shared": AgentSchema.boolean("With `delete`: from the shared review archive, not the program."),
@@ -1854,6 +1855,13 @@ public enum GhidraTools {
                 }
                 guard body["c"] != nil || body["name"] != nil else {
                     throw AgentToolError("Give the type's `c`, or the `name` of one the module holds.")
+                }
+                if arguments["size"] != nil {
+                    let size = try arguments.integer("size")
+                    guard body["c"] != nil, (1...8).contains(size) else {
+                        throw AgentToolError("`size` goes with `c` defining an enum, and is 1 to 8 bytes.")
+                    }
+                    body["size"] = .int(size)
                 }
                 if let comments = arguments["comments"] {
                     guard let members = comments.objectValue, members.values.allSatisfy({ $0.stringValue != nil }) else {
