@@ -257,8 +257,8 @@ module follows a function from its C alone. Every review applies eight rules.
 - **V15.** Names bind to storage plus `first_use`, not to the value. After anything that re-lays a frame — a callee's prototype, a body change, a type size change, a server or Ghidra upgrade — sample the live locals against the instructions; do not trust `full`.
   Why: a migration shifted stack names one slot in reviewed modules while their rows still read `full`.
 
-- **V16.** Group globals by what the code does with them, not by their names: variables that one function or one set of functions reads and writes together are one group, named for the subsystem (`TickJobDue`, `Power sequencing`), with a description of what each holds and who changes it. A variable used by unrelated code stays out of any group.
-  Why: the server groups the rest by name and address, which keeps unrelated neighbours together; a group the review makes is the one that carries meaning.
+- **V16.** Group by what the code does, not by names: the functions, globals, types and enums one subsystem uses together are one group, named for it (`Power sequencing`), with a description of what it holds and who changes it. What several subsystems share stays outside.
+  Why: a group is the review's statement of a subsystem; names alone put unrelated neighbours together.
 
 ### Rule 4 in practice
 
