@@ -1,4 +1,5 @@
 import AppKit
+import CodeAnalysis
 
 /// The navigator's marks, drawn as Xcode draws a symbol's kind: a glyph in
 /// white on a small coloured square with rounded corners. A function's mark
@@ -46,6 +47,36 @@ enum CodeNavigatorIcon {
     /// heading's blue.
     static func library(_ name: String) -> (glyph: Glyph, color: NSColor) {
         (.badge(name), .systemBlue)
+    }
+
+    /// A node of the module's other code: its kind's sign — `T` a type,
+    /// `I/O` a peripheral, `V` a variable, `C` a constant — in the colour
+    /// the C gives that kind, filled when the review is full; partial in
+    /// orange and decompiler only in red, framed, as a function's `f` is;
+    /// a library type on the library heading's blue.
+    static func node(_ kind: CodeNodes.Kind, level: CodeNodes.Level) -> (glyph: Glyph, color: NSColor) {
+        let letter: String = switch kind {
+        case .type: "T"
+        case .peripheral: "I/O"
+        case .variable: "V"
+        case .constant: "C"
+        }
+        switch level {
+        case .full: return (.letter(letter), nodeColor(kind))
+        case .partial: return (.framedLetter(letter), .systemOrange)
+        case .decompiled: return (.framedLetter(letter), .systemRed)
+        case .library: return (.letter(letter), .systemBlue)
+        }
+    }
+
+    /// The colour of a kind's sign: the one its names have in the C.
+    static func nodeColor(_ kind: CodeNodes.Kind) -> NSColor {
+        switch kind {
+        case .type: CodeColors.type
+        case .peripheral: CodeColors.register
+        case .variable: CodeColors.global
+        case .constant: CodeColors.number
+        }
     }
 
     /// A PPI the module installs, locates or waits for: a `G` for its GUID,

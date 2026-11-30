@@ -17,6 +17,7 @@ enum CodeColors {
         case .type: type
         case .function, .pcode: function
         case .global, .label: global
+        case .register: register
         case .constant: number
         case .string: string
         case .comment: comment
@@ -41,6 +42,9 @@ enum CodeColors {
     /// badge in the firmware panels wears it too.
     static let function = RowMarks.codeReviewed
     static let global = themed(light: 0x0F68A0, dark: 0x41A1C0)
+    /// A chip register's name, and a peripheral's sign: the brown of the
+    /// GPIO records, so a register reads as the hardware it is.
+    static let register = NSColor.systemBrown
     static let number = themed(light: 0x1C00CF, dark: 0xD0BF69)
     static let string = themed(light: 0xC41A16, dark: 0xFC6A5D)
     static let comment = themed(light: 0x5D6C79, dark: 0x6C7986)

@@ -13,6 +13,8 @@ public struct CodeToken: Equatable, Sendable {
         case pcode
         /// An annotation's words beside the code: the agent's, the person's.
         case note, personNote
+        /// A chip register's name: a named address outside the image.
+        case register
     }
 
     public let start: Int

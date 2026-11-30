@@ -193,7 +193,6 @@
 "Field" = "Feld";
 "FIT component" = "FIT-Komponente";
 "Format" = "Format";
-"Functions" = "Funktionen";
 "Hide functions" = "Funktionen einklappen";
 "Show functions" = "Funktionen ausklappen";
 "Hide calls" = "Aufrufe einklappen";
@@ -2242,3 +2241,17 @@
 "Compares with %1$@" = "Vergleicht mit %1$@";
 "Pin %1$@ in GPIO" = "Pin %1$@ in GPIO";
 "Copy of register %1$@ at %2$@" = "Kopie des Registers %1$@ an Adresse %2$@";
+
+/* The Code tab's nodes: types, peripherals, variables, constants */
+"Types" = "Typen";
+"Peripherals" = "Peripherie";
+"Variables" = "Variablen";
+"Constants" = "Konstanten";
+"Hide items" = "Einträge ausblenden";
+"Show items" = "Einträge einblenden";
+"library type" = "Bibliothekstyp";
+"fields without a name or a comment" = "Felder ohne Namen und Kommentar";
+"members without a comment" = "Elemente ohne Kommentar";
+"the type is undefined" = "der Typ ist nicht festgelegt";
+"unnamed registers" = "Register ohne Namen";
+"a register's bits are not all named" = "nicht alle Bits eines Registers sind benannt";

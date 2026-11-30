@@ -272,6 +272,14 @@ class CodeNavigatorCell: NSTableCellView {
                 default: return nil
                 }
             }.first
+        case let name? where name.hasPrefix("node."):
+            CodeNodes.Kind.allCases.lazy.flatMap { kind in
+                CodeNodes.Level.allCases.map { (kind, $0) }
+            }.first { "node.\($0.0).\($0.1)" == name }
+                .map { CodeNavigatorIcon.node($0.0, level: $0.1) }
+        case let name? where name.hasPrefix("kind."):
+            CodeNodes.Kind.allCases.first { "kind.\($0)" == name }
+                .map { CodeNavigatorIcon.node($0, level: .full) }
         case let name? where name.hasPrefix("group."):
             CodeReaderState.FunctionGroup.allCases
                 .first { "group.\($0)" == name }

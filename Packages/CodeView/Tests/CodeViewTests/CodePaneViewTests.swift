@@ -65,7 +65,7 @@ final class CodePaneViewTests: XCTestCase {
                                 moduleBytes: moduleBytes, hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 500 + CodePaneView.defaultNavigatorWidth, height: 400)
         view.layoutSubtreeIfNeeded()
-        let tabs = try XCTUnwrap(first(NSSegmentedControl.self, in: view) { $0.label(forSegment: 0) == "Functions" })
+        let tabs = try XCTUnwrap(first(NSSegmentedControl.self, in: view) { $0.label(forSegment: 0) == "Code" })
         XCTAssertEqual(tabs.segmentCount, 6)
         XCTAssertEqual(view.segment(of: .interfaces), 4, "after Status")
         XCTAssertEqual(view.segment(of: .search), 5, "Search stays last")

@@ -1,0 +1,105 @@
+import Foundation
+import XCTest
+@testable import CodeAnalysis
+
+/// The Code tab's nodes, read from an artifact: which kind each datum and
+/// type is, and how far its review has got.
+final class CodeNodesTests: XCTestCase {
+    private func artifact(symbols: String, types: String) throws -> CodeArtifact {
+        let json = """
+        {"script_version": 13, "ghidra": "12.2",
+         "blocks": [{"name": "flash", "start": "0x0", "end": "0xFFFF", "executable": true, "initialized": true},
+                    {"name": "ram", "start": "0x80000", "end": "0x82FFF", "executable": false, "initialized": false},
+                    {"name": "regs", "start": "0xF00000", "end": "0xF0FFFF", "executable": false, "initialized": false}],
+         "strings": [], "functions": [{"entry": "0x100", "name": "Main", "external": false, "thunk": false,
+                                       "callers": [], "callees": []}],
+         "symbols": \(symbols), "types": \(types)}
+        """
+        return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
+    }
+
+    private let gpdrb = #"""
+    {"name": "GPDRB_X", "path": "/GPDRB_X", "kind": "typedef", "size": 1,
+     "c": "typedef struct _GPDRB_X {\n    UINT8 ACIN : 1; // GPB0, in: adapter present.\n    UINT8 Bit1 : 1; // GPB1: not used.\n    UINT8 LID : 1;\n} GPDRB_X;"}
+    """#
+    private let gpdrbTag = #"""
+    {"name": "_GPDRB_X", "path": "/_GPDRB_X", "kind": "struct", "size": 1,
+     "c": "struct _GPDRB_X {\n    UINT8 ACIN : 1;\n};"}
+    """#
+
+    func testATypedefStandsForItsStructAndAnEnumIsAConstant() throws {
+        let enumType = #"""
+        {"name": "PWR_STATE", "path": "/PWR_STATE", "kind": "typedef", "size": 4,
+         "c": "typedef enum _PWR_STATE {\n    PwrBoot = 0x0, // after a cold start\n    PwrS0 = 0x1\n} PWR_STATE;"}
+        """#
+        let base = #"{"name": "UINT8", "path": "/ProcessorBind.h/UINT8", "kind": "typedef", "size": 1, "c": "typedef uchar UINT8;"}"#
+        let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(gpdrb), \(gpdrbTag), \(enumType), \(base)]"))
+        XCTAssertEqual(nodes.nodes.map(\.name), ["GPDRB_X", "PWR_STATE"], "a base type is not the module's own")
+        XCTAssertEqual(nodes.nodes.map(\.kind), [.type, .constant])
+        // A named bit, a placeholder with a comment, a named bit with none: full.
+        XCTAssertEqual(nodes.nodes[0].level, .full)
+        XCTAssertEqual(nodes.nodes[1].level, .partial, "one member has no comment")
+        XCTAssertEqual(nodes.nodes[1].gaps, [.memberComments])
+    }
+
+    func testAFieldWithAPlaceholderNameAndNoCommentKeepsAStructPartial() throws {
+        let type = #"""
+        {"name": "ROW", "path": "/ROW", "kind": "typedef", "size": 8,
+         "c": "typedef struct _ROW {\n    /* 0x00 */ UINT32 Level; // row number\n    /* 0x04 */ undefined4 field_0x4;\n} ROW;"}
+        """#
+        let node = try XCTUnwrap(CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(type)]")).nodes.first)
+        XCTAssertEqual(node.level, .partial)
+        XCTAssertEqual(node.gaps, [.fieldNames])
+    }
+
+    func testRegistersGroupByPeripheralAndVariablesByTheirNames() throws {
+        let symbols = """
+        [{"address": "0xF01601", "name": "GPIO_GPDRB", "type": "GPDRB_X", "source": "USER_DEFINED"},
+         {"address": "0xF01602", "name": "GPIO_GPDRC", "type": "undefined1", "source": "IMPORTED"},
+         {"address": "0xF01058", "name": "Reg_F01058", "type": "undefined1", "source": "USER_DEFINED"},
+         {"address": "0x80000", "name": "TaskEventPending", "type": "UINT8[32]", "source": "USER_DEFINED",
+          "comment": "one byte per task"},
+         {"address": "0x80100", "name": "DAT_ram_00080100", "type": "undefined4", "source": "USER_DEFINED"},
+         {"address": "0x100", "name": "Main", "type": "undefined", "source": "USER_DEFINED"},
+         {"address": "0x200", "name": "LoopHead", "type": null, "source": "USER_DEFINED"}]
+        """
+        let nodes = CodeNodes(artifact: try artifact(symbols: symbols, types: "[\(gpdrb)]"))
+        let peripherals = nodes.nodes(of: .peripheral).map { nodes.nodes[$0] }
+        XCTAssertEqual(peripherals.map(\.name), ["GPIO", "Reg"])
+        let gpio = peripherals[0]
+        XCTAssertEqual(gpio.level, .full, "an untouched register of the chip is left out")
+        XCTAssertTrue(gpio.c.contains("typedef struct _GPDRB_X"), gpio.c)
+        XCTAssertTrue(gpio.c.contains("#define GPIO_GPDRB (*(volatile GPDRB_X *)0xF01601)"), gpio.c)
+        XCTAssertEqual(peripherals[1].level, .decompiled)
+        XCTAssertEqual(nodes.registerNames, ["GPIO_GPDRB", "Reg_F01058"])
+
+        let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
+        XCTAssertEqual(variables.count, 1, "every variable is one node")
+        XCTAssertEqual(variables[0].level, .partial, "one is named and typed, one is not")
+        XCTAssertEqual(variables[0].gaps, [.name, .type])
+        XCTAssertEqual(variables[0].c, """
+            /* one byte per task */
+            UINT8 TaskEventPending[32]; /* at 0x80000 */
+            undefined4 DAT_ram_00080100; /* at 0x80100 */
+            """)
+    }
+}
+
+/// A real artifact's nodes, counted: set `CODE_NODES_ARTIFACT` to an
+/// assembled artifact's JSON to see what the tab would list.
+final class CodeNodesRealArtifactTests: XCTestCase {
+    func testARealArtifactsNodesAreCounted() throws {
+        guard let path = ProcessInfo.processInfo.environment["CODE_NODES_ARTIFACT"] else {
+            throw XCTSkip("CODE_NODES_ARTIFACT names no artifact")
+        }
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        let nodes = CodeNodes(artifact: artifact)
+        for kind in CodeNodes.Kind.allCases {
+            let of = nodes.nodes(of: kind).map { nodes.nodes[$0] }
+            let levels = Dictionary(grouping: of, by: \.level).mapValues(\.count)
+            print("NODES \(kind): \(of.count) \(levels.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key)=\($0.value)" })")
+            for node in of.prefix(4) { print("NODE \(node.name) \(node.level) \(node.gaps)") }
+        }
+        XCTAssertFalse(nodes.nodes.isEmpty)
+    }
+}

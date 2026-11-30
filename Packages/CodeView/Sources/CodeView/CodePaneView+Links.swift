@@ -555,6 +555,10 @@ extension CodePaneView {
         let range: Range<UInt64>?
         switch state.list {
         case .functions:
+            if let node = state.functionRow(at: row)?.node {
+                jump { selectNode(node) }
+                return
+            }
             guard let index = state.function(atRow: row) else { return }
             // Another place of the function in front: nothing to read anew and
             // nowhere to go back from. Its calls move there, and that is all.

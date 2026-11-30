@@ -61,6 +61,23 @@ public struct CodeReaderState: Sendable {
         /// The end of a call tree cut short: more ways lead to the function
         /// than the list can walk.
         case callsCut
+        /// The heading of a kind of the module's other code: its types,
+        /// peripherals, variables or constants.
+        case nodeKind(CodeNodes.Kind)
+        /// One of those, by its place in `nodes`.
+        case node(Int)
+
+        /// The node's place in `nodes`, nil for any other row.
+        public var node: Int? {
+            if case let .node(index) = self { return index }
+            return nil
+        }
+
+        /// The kind's heading, nil for any other row.
+        public var nodeKind: CodeNodes.Kind? {
+            if case let .nodeKind(kind) = self { return kind }
+            return nil
+        }
 
         /// The function's place in the artifact, nil for a heading.
         public var function: Int? {
@@ -82,15 +99,15 @@ public struct CodeReaderState: Sendable {
 
         /// Whether the row is a heading — a group or a library kind — and not
         /// a function.
-        public var isHeading: Bool { function == nil }
+        public var isHeading: Bool { function == nil && node == nil }
 
         /// How far the row is set in: a group's heading, a library kind's
         /// heading under it, or a function of the tree or the groups.
         public var level: Int {
             switch self {
             case let .function(_, level): level
-            case .section: 1
-            case .group, .callsCut: 0
+            case .section, .node: 1
+            case .group, .callsCut, .nodeKind: 0
             }
         }
     }
@@ -106,6 +123,15 @@ public struct CodeReaderState: Sendable {
     /// The selected function by its place in the artifact, not by a row: the
     /// navigator may be showing strings at the time.
     public private(set) var function: Int?
+    /// The selected node of the module's other code; the C shows it in
+    /// place of the function's while it is chosen.
+    public private(set) var node: Int?
+    /// The module's types, peripherals, variables and constants.
+    public let nodes: CodeNodes
+    /// The kinds whose nodes are hidden. All start closed: the functions are
+    /// what a reader opens the tab for, and a kind is one click away.
+    private var collapsedKinds: Set<CodeNodes.Kind> = Set(CodeNodes.Kind.allCases)
+    private var kindCounts: [CodeNodes.Kind: Int] = [:]
     /// The selected instruction by its place in the whole listing.
     public private(set) var line: Int?
 
@@ -159,6 +185,7 @@ public struct CodeReaderState: Sendable {
 
     public init(model: CodeModel) {
         self.model = model
+        nodes = CodeNodes(artifact: model.artifact)
         refilter()
         selectFunction(0)
     }
@@ -175,6 +202,7 @@ public struct CodeReaderState: Sendable {
         next.showsOnlyOpenWay = showsOnlyOpenWay
         next.collapsedGroups = collapsedGroups
         next.collapsedSections = collapsedSections
+        next.collapsedKinds = collapsedKinds
         next.refilter()
         return next
     }
@@ -305,6 +333,64 @@ public struct CodeReaderState: Sendable {
             }
         }
         for (row, path) in callPaths.enumerated() { callRowByPath[path] = row }
+        layOutNodes(searchText.lowercased())
+    }
+
+    /// The module's other code ahead of the functions, in every order: a
+    /// heading per kind that has nodes the search finds, and its nodes by
+    /// name while it is open. A search opens every kind it finds in.
+    private mutating func layOutNodes(_ needle: String) {
+        kindCounts = [:]
+        var rows: [FunctionRow] = []
+        for kind in CodeNodes.Kind.allCases {
+            let members = nodes.nodes(of: kind).filter { index in
+                needle.isEmpty || nodes.nodes[index].name.lowercased().contains(needle)
+                    || (kind == .variable && nodes.nodes[index].c.lowercased().contains(needle))
+            }
+            guard !members.isEmpty else { continue }
+            // The variables are one node, with no heading over it.
+            if kind == .variable {
+                rows.append(contentsOf: members.map(FunctionRow.node))
+                continue
+            }
+            kindCounts[kind] = members.count
+            rows.append(.nodeKind(kind))
+            guard needle.isEmpty ? !collapsedKinds.contains(kind) : true else { continue }
+            rows.append(contentsOf: members.map(FunctionRow.node))
+        }
+        guard !rows.isEmpty else { return }
+        let shift = rows.count
+        functionRows = rows + functionRows
+        functionRowByIndex = functionRowByIndex.mapValues { $0 + shift }
+        var paths: [[Int]: Int] = [:]
+        for (path, row) in callRowByPath { paths[path] = row + shift }
+        callRowByPath = paths
+        if !callPaths.isEmpty { callPaths = Array(repeating: [], count: shift) + callPaths }
+    }
+
+    /// Whether a kind shows its nodes.
+    public func isKindExpanded(_ kind: CodeNodes.Kind) -> Bool {
+        !collapsedKinds.contains(kind)
+    }
+
+    /// Opens or closes a kind's nodes.
+    public mutating func toggleKindExpanded(_ kind: CodeNodes.Kind) {
+        if collapsedKinds.contains(kind) {
+            collapsedKinds.remove(kind)
+        } else {
+            collapsedKinds.insert(kind)
+        }
+        refilter()
+    }
+
+    /// The row of a node, when the list shows it.
+    public func row(ofNode index: Int) -> Int? {
+        functionRows.firstIndex(of: .node(index))
+    }
+
+    /// Chooses a node: its C is shown until a function is chosen again.
+    public mutating func selectNode(_ index: Int?) {
+        node = index.flatMap { nodes.nodes.indices.contains($0) ? $0 : nil }
     }
 
     /// The functions in their review levels, each level's functions in
@@ -412,6 +498,7 @@ public struct CodeReaderState: Sendable {
         switch functionRow(at: row) {
         case let .group(group)?: groupCounts[group]
         case let .section(section)?: sectionCounts[section]
+        case let .nodeKind(kind)?: kindCounts[kind]
         default: nil
         }
     }
@@ -605,7 +692,7 @@ public struct CodeReaderState: Sendable {
 
     /// The place a row of the call tree stands for; nil in any other layout.
     public func callPath(atRow row: Int) -> [Int]? {
-        callPaths.indices.contains(row) ? callPaths[row] : nil
+        callPaths.indices.contains(row) && !callPaths[row].isEmpty ? callPaths[row] : nil
     }
 
     /// The row of a place, when the tree shows it.
@@ -796,6 +883,7 @@ public struct CodeReaderState: Sendable {
         guard model.functions.indices.contains(index) else { return }
         let moved = function != index
         function = index
+        node = nil
         line = model.lines(ofFunction: index).first?.global
         if moved { layOutCallsAroundSelection() }
     }
@@ -804,6 +892,7 @@ public struct CodeReaderState: Sendable {
     public mutating func selectLine(_ global: Int) {
         guard model.lines.indices.contains(global) else { return }
         let moved = function != model.lines[global].function
+        node = nil
         function = model.lines[global].function
         line = global
         if moved { layOutCallsAroundSelection() }

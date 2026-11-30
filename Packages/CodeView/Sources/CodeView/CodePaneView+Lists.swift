@@ -56,6 +56,12 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             if let section = functionRow?.section {
                 return sectionCell(in: tableView, section: section, row: row)
             }
+            if let kind = functionRow?.nodeKind {
+                return kindCell(in: tableView, kind: kind, row: row)
+            }
+            if let index = functionRow?.node {
+                return nodeCell(in: tableView, node: index, address: tableColumn?.identifier.rawValue == FunctionColumn.address.rawValue)
+            }
             if functionRow == .callsCut {
                 let cell = cell(in: tableView, identifier: .init("code-calls-cut"), monospaced: false)
                 cell.textField?.font = Self.navigatorFont()
@@ -420,6 +426,110 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.toolTip = nil
         cell.onToggle = { [weak self] in self?.toggleSection(section) }
         return cell
+    }
+
+    // help: panel.code.nodes
+    /// A kind's heading of the module's other code — types, peripherals,
+    /// variables, constants: its name and count, its sign, and the chevron.
+    private func kindCell(in tableView: NSTableView, kind: CodeNodes.Kind, row: Int) -> NSView {
+        let cell = cell(in: tableView, identifier: .init("code-kind"), monospaced: false)
+        cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
+        cell.textField?.textColor = .secondaryLabelColor
+        cell.textField?.stringValue = Self.title(of: kind) + " (\(state.groupCount(at: row) ?? 0))"
+        cell.showsIcon("kind.\(kind)")
+        cell.showsBadge(false)
+        cell.indent = 0
+        cell.showsDisclosure(true)
+        let expanded = state.isKindExpanded(kind)
+        cell.showsCalls(expandable: true, expanded: expanded)
+        ControlHelp.describe(cell.disclosure, expanded ? L("Hide items") : L("Show items"))
+        cell.toolTip = nil
+        cell.onToggle = { [weak self] in self?.toggleKind(kind) }
+        return cell
+    }
+
+    /// A node: its name, its mark by kind and level, what keeps it from
+    /// full in the hover, and New while a revision's change is unread.
+    private func nodeCell(in tableView: NSTableView, node index: Int, address: Bool) -> NSView {
+        let node = state.nodes.nodes[index]
+        if address {
+            let cell = cell(in: tableView, identifier: .init("code-function-address"), monospaced: true)
+            cell.showsDisclosure(false)
+            cell.showsIcon(nil)
+            cell.showsBadge(false)
+            cell.onToggle = nil
+            cell.textField?.font = Self.navigatorCodeFont()
+            cell.textField?.stringValue = node.address.map(model.displayAddress) ?? ""
+            cell.textField?.textColor = .secondaryLabelColor
+            cell.toolTip = nil
+            return cell
+        }
+        let cell = cell(in: tableView, identifier: .init("code-navigator"), monospaced: false)
+        cell.textField?.font = Self.navigatorFont()
+        cell.textField?.stringValue = node.kind == .variable ? Self.title(of: .variable) : node.name
+        cell.textField?.textColor = node.level == .decompiled ? .secondaryLabelColor : .labelColor
+        cell.showsDisclosure(false)
+        cell.onToggle = nil
+        cell.showsBadge(false)
+        cell.showsIcon("node.\(node.kind).\(node.level)")
+        // The variables' one node stands with the headings; the others
+        // under theirs.
+        cell.indent = node.kind == .variable ? 0
+            : state.functionOrder == .review && state.searchText.isEmpty
+            ? CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent
+            : Self.navigatorIndent
+        if unopenedNodes.contains(Self.nodeKey(node)) {
+            cell.textField?.font = Self.navigatorBoldFont()
+            cell.badge.text = L("New")
+            cell.showsBadge(true)
+        }
+        cell.toolTip = Self.nodeDetail(node)
+        return cell
+    }
+
+    /// Opens or closes a kind's nodes.
+    private func toggleKind(_ kind: CodeNodes.Kind) {
+        foldRows { $0.toggleKindExpanded(kind) }
+        if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0)?.nodeKind == kind }) {
+            describeDisclosure(at: row, state.isKindExpanded(kind) ? L("Hide items") : L("Show items"))
+        }
+    }
+
+    /// A kind's heading.
+    static func title(of kind: CodeNodes.Kind) -> String {
+        switch kind {
+        case .type: L("Types")
+        case .peripheral: L("Peripherals")
+        case .variable: L("Variables")
+        case .constant: L("Constants")
+        }
+    }
+
+    /// A node's level and what keeps it from full, for its hover.
+    static func nodeDetail(_ node: CodeNodes.Node) -> String {
+        let level: String = switch node.level {
+        case .full: L("fully reviewed")
+        case .partial: L("partly reviewed")
+        case .decompiled: L("decompiler only")
+        case .library: L("library type")
+        }
+        let gaps = node.gaps.map { gap -> String in
+            switch gap {
+            case .fieldNames: L("fields without a name or a comment")
+            case .memberComments: L("members without a comment")
+            case .name: L("the name is a placeholder")
+            case .type: L("the type is undefined")
+            case .registerNames: L("unnamed registers")
+            case .registerTypes: L("a register's bits are not all named")
+            }
+        }
+        guard !gaps.isEmpty else { return L("Review: %1$@", level) }
+        return L("Review: %1$@ — %2$@", level, gaps.joined(separator: ", "))
+    }
+
+    /// What a node is known by across revisions: its kind and name.
+    static func nodeKey(_ node: CodeNodes.Node) -> String {
+        "\(node.kind):\(node.name)"
     }
 
     /// Opens or closes a library kind's functions.

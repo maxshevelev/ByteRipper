@@ -32,6 +32,7 @@ extension CodePaneView {
     func allSeenRecords(revision: Int) -> [String: SeenRecord] {
         var records = Self.seenRecords(of: artifact, revision: revision)
         records[Self.descriptionSeenKey] = SeenRecord(revision: revision, fingerprint: descriptionFingerprint)
+        records.merge(nodeSeenRecords(revision: revision)) { _, node in node }
         return records
     }
 
@@ -227,6 +228,7 @@ extension CodePaneView {
     /// does not take the selection, which belongs to the reader.
     public func selectFunction(at index: Int, notify: Bool = true) {
         guard model.functions.indices.contains(index) else { return }
+        if let node = state.node { leaveNode(node) }
         let previous = state.function
         // The function being left keeps the line it was read at; the one
         // arrived at is read from its own, in `updateC` and `updateDiff`.

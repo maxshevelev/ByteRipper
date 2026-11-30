@@ -1584,6 +1584,7 @@ import ToolModuleKit
         // An artifact shown from its index tells what changed, not what it
         // was: that code is read from the revision when it is asked for.
         let code = previous.functions.contains(where: \.codeIsPending) ? nil : previous
+        markNodeChanges(from: previous)
         revisionBaseline = code
         revisionCount += 1
         drawnDiff = nil
@@ -1790,7 +1791,7 @@ import ToolModuleKit
     /// The marks changed: the button that takes them follows, and the app keeps
     /// them for the next launch.
     func marksChanged() {
-        clearNewMarksButton.isEnabled = !unopenedChanges.isEmpty || descriptionMark != nil
+        clearNewMarksButton.isEnabled = !unopenedChanges.isEmpty || !unopenedNodes.isEmpty || descriptionMark != nil
             || !functionComparisons.isEmpty || descriptionChoice != nil || comparisonRevision != nil
         drawDescriptionBadge()
         onNewMarksChanged?(newMarks)
@@ -1804,9 +1805,10 @@ import ToolModuleKit
     /// description's: what was new has been read, and the code reads as it is.
     /// Whatever the revision picker holds stays comparable.
     public func clearNewMarks() {
-        guard !unopenedChanges.isEmpty || descriptionMark != nil || !functionComparisons.isEmpty
+        guard !unopenedChanges.isEmpty || !unopenedNodes.isEmpty || descriptionMark != nil || !functionComparisons.isEmpty
                 || descriptionChoice != nil || comparisonRevision != nil else { return }
         unopenedChanges.removeAll()
+        unopenedNodes.removeAll()
         functionComparisons.removeAll()
         descriptionMark = nil
         descriptionChoice = nil
@@ -1857,6 +1859,11 @@ import ToolModuleKit
     /// revision adds marks and never takes one, so changes the reader has not
     /// looked at yet do not go unnoticed.
     var unopenedChanges: [Int: NewMark.Baseline] = [:]
+    /// The nodes of the module's other code a revision changed or added and
+    /// the reader has not yet left, by kind and name.
+    var unopenedNodes: Set<String> = []
+    /// The node whose C is on screen, nil while a function's is.
+    var drawnNode: Int?
 
     /// For every function, the revision the reader last saw it at and the code
     /// it had then — kept between launches, so a revision that arrived while
@@ -1946,6 +1953,7 @@ import ToolModuleKit
             }
         }
         if !marks.isEmpty { setNewMarks(marks) }
+        restoreNodesSeen(records, revision: revision)
         revisionsToSettle = holds.sorted(by: >)
         if unrecorded.isEmpty { revisionsToSettle = [] }
         while let next = nextRevisionToSettle, let baseline = baselines[next] {
@@ -2189,7 +2197,7 @@ import ToolModuleKit
     /// draw. A change the C shows — a rename, a type in a declaration — is
     /// the comparison's: a function with only such changes needs no plate.
     func updateNewMarkBanner() {
-        guard mode != Self.descriptionSegment,
+        guard mode != Self.descriptionSegment, state.node == nil,
               let index = state.function, model.functions.indices.contains(index),
               let mark = unopenedChanges[index] else {
             newMarkBanner.hide()
@@ -2328,7 +2336,7 @@ import ToolModuleKit
     private static func segmentLabels(_ tabs: [CodeNavigatorTab]) -> [String] {
         tabs.map { tab in
             switch tab {
-            case .list(.functions): L("Functions")
+            case .list(.functions): L("Code")
             case .list(.strings): L("Strings")
             case .list(.postCodes): L("POST")
             case .list(.statusCodes): L("Status")
@@ -3774,15 +3782,19 @@ import ToolModuleKit
     /// The selected function's C. Set only when it is another text: a new
     /// instruction in the same function does not lay the text out again.
     func updateC(keepingPlace: Bool = false) {
-        guard drawnC != state.function || cTextView.string.isEmpty else { return }
+        guard drawnC != state.function || drawnNode != state.node || cTextView.string.isEmpty else { return }
         let place = keepingPlace ? topOfC() : nil
         let selection = cTextView.selectedRange()
         drawnC = state.function
+        drawnNode = state.node
         let font = Self.codeFont()
         cLinks = []
         var tokensShown: [CodeToken] = []
         let text: NSAttributedString
-        if let index = state.function, model.isPending(index) {
+        if let node = state.node {
+            text = nodeText(node, font: font, links: &cLinks)
+            tokensShown = [CodeToken(start: 0, length: 1, kind: .comment)]
+        } else if let index = state.function, model.isPending(index) {
             let words = functionsNotRead.contains(index)
                 ? L("The code of this function has not been read, and the analysis store cannot give it now.")
                 : L("Reading the function…")
@@ -3805,6 +3817,10 @@ import ToolModuleKit
             tokens += model.cTokens(ofFunction: index).map {
                 CodeToken(start: $0.start + shift, length: $0.length, kind: $0.kind, link: $0.link)
             }
+            // help: panel.code.nodes
+            // A chip register's name, which the decompiler writes as plain
+            // text, in the peripherals' colour.
+            tokens += state.nodes.registerTokens(in: header + c, taken: tokens)
             // The function's own name in its signature leads nowhere: it is
             // drawn as a name, not a link, and its right-click menu is Show
             // Callers. The token keeps its link, so a click still highlights
