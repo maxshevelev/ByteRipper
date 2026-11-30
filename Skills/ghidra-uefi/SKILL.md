@@ -363,7 +363,7 @@ intermediate state and is reported as one.
   Why: spans split at creation and reveal more targets.
 - **X8.** Every function with an EDK2, AMD or Intel library name is a registry link or plated "Not a registry function: <reason>", and no signature contains `undefined`.
   Why: a module was closed with seven library bodies never proposed; "not proposed" in a report is a remark to resolve.
-- **X9.** Every global variable of the module's own subsystems is in a group with a description (`ghidra_variable_groups`); the variables left to the server's grouping are the ones no subsystem owns.
+- **X9.** Every global variable of the module's own subsystems is in a group with a description (`ghidra_variable_groups`); the variables left to the server's grouping are the ones no subsystem owns. A narrow follow-up to a closed module (X1a) does not require X9; closed modules are not reopened for it.
   Why: a module's state reads from its groups in the Code tab; an ungrouped global there has no explanation beside it.
 
 ## 5. Library functions
