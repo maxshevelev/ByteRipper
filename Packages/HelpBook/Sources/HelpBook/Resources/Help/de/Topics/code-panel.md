@@ -1,4 +1,4 @@
-@source-sha e73d0dba79dd1b3a0a5e07acb4adaa51fb69012993b1bfbcd381e762e0cde3d7
+@source-sha ae33e119d10eb3b152271b297ff4d9d24efceaccf124b7562818e60f01f50fb2
 # Code-Bereich
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, der dekompilierte C und die Bytes, auf die eine Instruktion zeigt.
@@ -53,7 +53,7 @@ Solange die Beschreibung angezeigt wird, vergleicht dieselbe Leiste die Beschrei
 
 **Verwendungen anzeigen** listet auf, wo ein Name im ganzen Modul definiert ist und verwendet wird: eine Funktion, eine globale Variable, ein Typ, eine Konstante, ein Feld einer Struktur oder ein Parameter oder eine lokale Variable der gezeigten Funktion. Der Befehl steht im Kontextmenü eines Namens im C, im Menü des Funktionsnamens im Kopf und im Popover eines Namens, der sich selbst erklärt. Der Such-Tab öffnet sich mit **Verwendungen:** und dem Namen an Stelle des Suchfelds und führt die Stellen in Gruppen auf: **Definiert**, **Aufgerufen von** für eine Funktion, **Geschrieben von**, **Gelesen von** (**Referenziert von** für eine Funktion, deren Adresse genommen wird) und **Verwendet von** für einen Typ oder eine Konstante. Jede Stelle ist eine Funktion oder ein Eintrag unter **Code**, mit den Zeilen C, die den Namen enthalten; ein Klick auf eine Zeile öffnet die Stelle mit ausgewähltem Namen. Die Schaltfläche **✕** neben dem Namen stellt das Suchfeld wieder her, wie **Bearbeiten ▸ In allen Funktionen suchen**.
 
-Die Verwendungen und die Sprünge zur Definition stammen aus dem Index des Moduls, den der Analysespeicher zu jeder Revision hält. Beim Öffnen eines Moduls liest der Code-Bereich den Index im Hintergrund, und unter dem Code zeigt ein Fortschrittsbalken **Index wird geladen…** mit dem erreichten Anteil. **Verwendungen anzeigen** oder ein Sprung, die währenddessen gewählt werden, werden ausgeführt, sobald der Index bereitsteht. Ein Analyseserver, der älter als die App ist, hält keinen Index: Die Leiste sagt das, und Verwendungen und Sprünge zur Definition stehen nicht zur Verfügung.
+Verwendungen und Sprünge zur Definition benötigen den Index des Moduls, den der Analyseserver hält. Was gewählt wird, während der Index noch geladen wird, wird ausgeführt, sobald er bereitsteht. Ein Analyseserver, der älter als die App ist, hält keinen Index; dann stehen sie nicht zur Verfügung.
 
 ## Interfaces
 
