@@ -217,7 +217,8 @@ extension CodePaneView: NSMenuDelegate {
     /// Copy on a selection. Nil where there is nothing to offer, and then no
     /// menu opens.
     // help: panel.code.c-menu
-    func cMenu(at character: Int?) -> NSMenu? {
+    func cMenu(at character: Int?, selectionIn selected: NSTextView? = nil) -> NSMenu? {
+        let selected = selected ?? cTextView
         let token = character.flatMap { index in
             shownCTokens.filter { $0.start <= index && index < $0.start + $0.length }
                 .min { $0.length < $1.length }
@@ -248,12 +249,28 @@ extension CodePaneView: NSMenuDelegate {
             }
         }
         addShowUsages(to: menu, at: character, separated: true)
-        if cTextView.selectedRange().length > 0 {
+        if selected.selectedRange().length > 0 {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
-                .target = cTextView
+                .target = selected
         }
         return menu.items.isEmpty ? nil : menu
+    }
+
+    // help: panel.code.c-menu
+    /// The comparison's right-click menu, the pane's own as in the C: on a
+    /// line of the revision on screen, the C's menu for the same place; on a
+    /// line only the earlier revision has, Copy alone, for a selection.
+    func diffMenu(at character: Int?) -> NSMenu? {
+        let text = diffView.textView
+        if let character, state.node == nil, let place = diffView.placeInC(at: character), place.currentSide {
+            return cMenu(at: place.offset + cShift, selectionIn: text)
+        }
+        guard text.selectedRange().length > 0 else { return nil }
+        let menu = NSMenu()
+        menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
+            .target = text
+        return menu
     }
 
     @objc private func showInDumpChosen(_ sender: NSMenuItem) {

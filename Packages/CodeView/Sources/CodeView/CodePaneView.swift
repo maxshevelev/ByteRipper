@@ -4066,6 +4066,7 @@ import ToolModuleKit
         diffView.onClick = { [weak self] character, event in
             self?.clickDiff(at: character, event: event) ?? false
         }
+        diffView.onMenu = { [weak self] character in self?.diffMenu(at: character) }
         diffView.onEscape = { [weak self] in self?.clearDiffHighlight() }
         diffView.explainable = diffView.shownTokens.filter { token in
             Self.explainedInC.contains(token.token.kind) && explanation(of: token) != nil

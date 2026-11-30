@@ -141,6 +141,30 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertEqual((view.diffText as NSString).substring(with: view.diffSelectedRange), "gPowerState")
     }
 
+    /// The comparison's right-click menu is the pane's: Show Usages on an
+    /// indexed name of the revision on screen, Copy for a selection, and
+    /// never the text view's own.
+    func testTheComparisonHasThePanesMenu() throws {
+        let view = try pane(try artifact("y = 1;\\n    gPowerState = 2;"))
+        view.selectFunction(at: 0)
+        view.markRevisionChange(from: try artifact(), revision: 7)
+        view.setComparisonRevision(7, artifact: try artifact())
+        view.indexNowForTests()
+        XCTAssertTrue(view.showsRevisionDiff)
+        let shown = view.diffText as NSString
+        // The function's own name in its signature: an indexed name of the
+        // revision on screen (the test's C holds no other link).
+        let name = shown.range(of: "ReadLid").location
+        let menu = try XCTUnwrap(view.diffMenu(at: name + 1))
+        XCTAssertTrue(menu.items.contains { $0.title == "Show Usages" }, "\(menu.items.map(\.title))")
+        XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("Look Up") })
+        let old = shown.range(of: "x = GPIO_GPDRB.ACIN").location
+        view.diffView.textView.setSelectedRange(NSRange(location: old, length: 4))
+        XCTAssertEqual(view.diffMenu(at: old)?.items.map(\.title), ["Copy"])
+        view.diffView.textView.setSelectedRange(NSRange(location: old, length: 0))
+        XCTAssertNil(view.diffMenu(at: old + 1), "nothing to offer, no menu at all")
+    }
+
     /// A function's comparison on screen makes way for a node chosen, and
     /// comes back with the function.
     func testANodeIsShownOverAFunctionsComparison() throws {

@@ -69,6 +69,11 @@ struct CodeDiffCode {
     var onEscape: (() -> Void)? {
         didSet { text.onEscape = onEscape }
     }
+    /// The right-click menu, the pane's own: the text view's — Look Up,
+    /// Spelling, Speech, Services — means nothing on read-only code.
+    var onMenu: ((Int?) -> NSMenu?)? {
+        didSet { text.onMenu = onMenu }
+    }
     /// The names the question-mark pointer marks.
     var explainable: [NSRange] {
         get { text.explainable }
