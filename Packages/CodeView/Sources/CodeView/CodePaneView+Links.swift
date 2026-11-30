@@ -27,7 +27,13 @@ extension CodePaneView {
         switch link {
         case .function(let index):
             jump { selectFunction(at: index) }
-            flashArrival()
+            // A function not read yet shows its name only once its C is in:
+            // the arrival is flashed then, if the reader is still there.
+            guard model.isPending(index) else { return flashArrival() }
+            whenRead([index], quietly: true) { [weak self] in
+                guard let self, self.state.function == index, self.state.node == nil else { return }
+                self.flashArrival()
+            }
         case .line(let line):
             jump(even: even) {
                 select(line: line)

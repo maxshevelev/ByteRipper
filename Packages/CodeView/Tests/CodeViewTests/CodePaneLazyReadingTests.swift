@@ -108,6 +108,22 @@ final class CodePaneLazyReadingTests: XCTestCase {
         XCTAssertTrue(view.currentModelForTest.pendingFunctions.isEmpty)
     }
 
+    /// A function opened before its code is read is flashed once the code is
+    /// in: its name in the signature, not nothing.
+    func testAFunctionOpenedUnreadIsFlashedOnceRead() async throws {
+        let loader = Loader()
+        let view = try pane(loader)
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+        view.layoutSubtreeIfNeeded()
+        await settle()
+        view.restore(function: 0, instruction: nil, showsC: true)
+        view.follow(.function(1))
+        XCTAssertNil(view.lastFlash, "nothing to flash before the code is in")
+        await settle()
+        let text = code(in: view) as NSString
+        XCTAssertEqual(view.lastFlash, .c(text.range(of: "Beta")))
+    }
+
     /// The line a function was left at outlives the wait for its code: the
     /// words shown meanwhile have no line 0 to overwrite it with.
     func testALineKeptSurvivesTheWaitForTheCode() async throws {
