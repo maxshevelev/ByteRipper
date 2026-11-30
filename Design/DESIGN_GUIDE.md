@@ -51,7 +51,7 @@ The app has two kinds of popover, and each kind has one layout.
 ### 2.1 An information popover
 
 It says what something is and offers the one place it leads to. Examples:
-the function under a call, a name the code explains, a function's callers,
+the function under a call, a name the code explains,
 a module's summary from the UEFI tree, and a CPUID's processors in the FIT
 table and the microcode catalogue.
 
@@ -63,7 +63,7 @@ asks it for its parts (`stack`, `title`, `prose`, `action`, `content`,
 |---|---|
 | behaviour | `.transient`, `animates = false` |
 | edge | `.maxY` from a word in text; `.maxX` from a row of a list or a tree, so that the rows under it stay visible |
-| width | fixed: `(size * 40).rounded()`; the callers' table sizes to its columns |
+| width | fixed: `(size * 40).rounded()` |
 | margins | `(size * 1.3).rounded()` on all four sides |
 | spacing between parts | `(size * 0.6).rounded()` |
 | order | title (with its mark, when it has one), facts, prose, then the action |
