@@ -129,7 +129,14 @@ final class CodeNodesNavigatorTests: XCTestCase {
         let word = c.range(of: "gPowerState")
         let hit = TextSearchHit(range: UInt64(word.location)..<UInt64(NSMaxRange(word)), line: 3,
                                 lineText: "gPowerState = 2;", rangeInLine: 0..<11)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        let list = NSTextField()
+        view.addSubview(list)
+        window.makeFirstResponder(list)
+        let keyboard = window.firstResponder
         view.openSearchHit(.function(0), hit: hit)
+        XCTAssertTrue(window.firstResponder === keyboard, "the list keeps the keyboard")
         XCTAssertTrue(view.showsRevisionDiff, "the comparison stays")
         XCTAssertEqual((view.diffText as NSString).substring(with: view.diffSelectedRange), "gPowerState")
     }

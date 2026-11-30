@@ -324,6 +324,14 @@ struct CodeDiffCode {
         text.setSelectedRange(range)
         text.scrollRangeToVisible(range)
     }
+    /// Selects `range` and brings it into view, leaving the keyboard where it
+    /// is: a list the reader walks with the arrows keeps it.
+    func show(selecting range: NSRange) {
+        guard range.location + range.length <= (text.string as NSString).length else { return }
+        text.setSelectedRange(range)
+        text.scrollRangeToVisible(range)
+    }
+
     /// The arrival's yellow flash over `range`, brought into view.
     func flash(_ range: NSRange) {
         guard range.location + range.length <= (text.string as NSString).length else { return }

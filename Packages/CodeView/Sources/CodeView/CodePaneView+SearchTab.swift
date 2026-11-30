@@ -123,7 +123,7 @@ extension CodePaneView {
         if case .function = target, showsRevisionDiff {
             let inC = NSRange(location: Int(hit.range.lowerBound), length: Int(hit.range.upperBound - hit.range.lowerBound))
             guard let shown = diffRange(ofC: inC) else { return }
-            diffView.select(shown)
+            diffView.show(selecting: shown)
             diffView.flash(shown)
             showFindPlate(shown, in: diffView.textView)
             return
