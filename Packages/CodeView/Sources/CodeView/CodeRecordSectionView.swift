@@ -440,9 +440,9 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         cell.showsDisclosure(isGrouped)
         cell.showsCalls(expandable: false, expanded: false)
         cell.indent = isGrouped ? CodeNavigatorCell.disclosureRoom - 2 : 0
-        // A row under a branch carries its branch's mark; a list with no
-        // branches, the record's letter.
-        cell.show(line: draw, mark: isGrouped ? Self.groupMark(record) : Self.rowMark(record?.id), said: mark?.tip)
+        // A row carries its section's sign, under a branch or in a list with
+        // none.
+        cell.show(line: draw, mark: Self.sectionMark(record), said: mark?.tip)
         // No pointer words that repeat the line: the note only, which the
         // line does not show, and on a marked row what the mark says.
         // A pin's line is net and label: its function is the pointer's.
@@ -461,35 +461,36 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         cell.showsDisclosure(true)
         cell.showsCalls(expandable: !group.children.isEmpty, expanded: outlineView.isItemExpanded(group))
         cell.onToggle = { [weak self] in self?.toggle(group) }
-        cell.show(group, mark: Self.groupMark(record))
+        cell.show(group, mark: Self.sectionMark(record))
         cell.info.target = self
         cell.info.action = #selector(groupInfoClicked(_:))
         return cell
     }
 
-    /// A record row's mark: a letter on the record's colour, as an interface
-    /// carries its `G`.
-    static func rowMark(_ record: String?) -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor)? {
+    /// A record's colour, which its sign is drawn on.
+    static func recordColor(_ record: String?) -> NSColor? {
         switch record {
-        case "irq_map": (.letter("I"), .systemOrange)
-        case "host_commands": (.letter("C"), .systemTeal)
-        case "ec_ram": (.bareSymbol("cpu.fill"), NSColor(name: nil) { appearance in
+        case "irq_map": .systemOrange
+        case "host_commands": .systemTeal
+        case "ec_ram": NSColor(name: nil) { appearance in
             // Dark green on a light list; the system's green on a dark one,
             // where a darker one would sink into the background.
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 ? .systemGreen : NSColor(srgbRed: 0.10, green: 0.50, blue: 0.20, alpha: 1)
-        })
-        case "smbus_peers": (.letter("S"), .systemIndigo)
-        case "gpio": (.letter("P"), .systemBrown)
-        case "eflash_area": (.letter("V"), .systemGreen)
+        }
+        case "smbus_peers": .systemIndigo
+        case "gpio": .systemBrown
+        case "eflash_area": .systemGreen
         default: nil
         }
     }
 
-    /// A branch's mark: the record's own sign on its colour, as the
-    /// Interfaces tab's headings carry theirs.
-    static func groupMark(_ record: AnalysisProfile.Record?) -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor)? {
-        guard let symbol = record?.panel?.symbol, let color = rowMark(record?.id)?.color else { return nil }
+    /// A record's mark, on its branches and its rows alike: the section's own
+    /// sign on the record's colour, as the Interfaces tab's headings carry
+    /// theirs. No record has a letter: the letters belong to the code's
+    /// own nodes.
+    static func sectionMark(_ record: AnalysisProfile.Record?) -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor)? {
+        guard let symbol = record?.panel?.symbol, let color = recordColor(record?.id) else { return nil }
         // A pin's branch reads I/O, as the trade writes it, not a plug.
         if record?.id == "gpio" { return (.letter("I/O"), color) }
         return (.symbol(symbol), color)

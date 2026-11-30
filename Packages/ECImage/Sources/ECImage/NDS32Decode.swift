@@ -81,6 +81,8 @@ enum NDS32 {
             return w & 0x0100_0000 != 0 ? .call(target: target) : .jump(target: target)
         case 0x25 where w & 0x1F == 0x01:                                                      // jral
             return .callRegister(rb: Int((w >> 10) & 0x1F))
+        case 0x27 where (w >> 16) & 0xF == 0x2: return .branchZero(rt: rt, ifZero: true)       // beqz
+        case 0x27 where (w >> 16) & 0xF == 0x3: return .branchZero(rt: rt, ifZero: false)      // bnez
         default: return .other
         }
     }
@@ -102,6 +104,11 @@ enum NDS32 {
         }
         if (w >> 10) & 0x1F == 0x01 {                                          // movi55
             return .constant(rt: Int((w >> 5) & 0x1F), value: UInt32(bitPattern: signed(w & 0x1F, bits: 5)))
+        }
+        if (w >> 9) & 0x3F == 0x07 {                                           // subi45
+            let rt4 = Int((w >> 5) & 0xF)
+            let rt = rt4 < 12 ? rt4 : rt4 + 4
+            return .add(rt: rt, ra: rt, imm: -Int32(w & 0x1F))
         }
         if (w >> 9) & 0x3F == 0x3D {                                           // movpi45
             let rt4 = Int((w >> 5) & 0xF)

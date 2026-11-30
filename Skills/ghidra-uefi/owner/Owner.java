@@ -5453,6 +5453,11 @@ public class Owner {
         answer.add("eflash_data", ApplyItEc.eflashDataBlock(program, body));
         JsonObject applied = ApplyItEc.flashReferences(program, body);
         for (String key : applied.keySet()) answer.add(key, applied.get(key));
+        // The layout's parts the pass places, where the project has none.
+        if (body.has("layout") && body.get("layout").isJsonObject()) {
+            JsonObject laid = ApplyItEc.layoutAdditions(program, body.getAsJsonObject("layout"), body);
+            for (String key : laid.keySet()) answer.add(key, laid.get(key));
+        }
         // The register labels and ISR plates the pass placed, brought to
         // the maps as they are now, unless a review changed them.
         if (body.has("registers") || body.has("irq_handlers")) {

@@ -454,6 +454,134 @@ public class ApplyItEc extends GhidraScript {
     }
 
     /**
+     * The parts of the layout the pass places — the INTC dispatcher's
+     * interrupt table, its slots and handlers, and the `.data` copy's source
+     * and target — added to a project made before the layout reader saw them
+     * (`ec/reapply`, NM-D711). It only adds: a label goes where the address
+     * has none but Ghidra's own, a slot or the source is typed where its
+     * bytes are undefined, and a handler is named, with the pass's plate,
+     * only while its name is Ghidra's own. Anything a review gave stays, and
+     * is listed under `layout_kept` with the reason.
+     */
+    public static JsonObject layoutAdditions(ghidra.program.model.listing.Program program, JsonObject layout,
+                                              JsonObject input)
+            throws Exception {
+        JsonObject answer = new JsonObject();
+        JsonArray labels = new JsonArray();
+        JsonArray typed = new JsonArray();
+        JsonArray named = new JsonArray();
+        JsonArray kept = new JsonArray();
+        AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+        SymbolTable symbols = program.getSymbolTable();
+        ghidra.program.model.listing.Listing listing = program.getListing();
+        java.util.function.BiConsumer<Long, String> label = (offset, name) -> {
+            Address at = space.getAddress(offset);
+            ghidra.program.model.symbol.Symbol primary = symbols.getPrimarySymbol(at);
+            if (primary != null && primary.getName().equals(name)) return;
+            if (primary == null || primary.isDynamic() || primary.getSource() == SourceType.DEFAULT) {
+                try {
+                    symbols.createLabel(at, name, SourceType.IMPORTED).setPrimary();
+                    labels.add(row(offset, name, null));
+                } catch (Exception error) {
+                    kept.add(row(offset, name, String.valueOf(error.getMessage())));
+                }
+            } else {
+                kept.add(row(offset, name, "a review's name: " + primary.getName()));
+            }
+        };
+        java.util.function.BiConsumer<Long, DataType> type = (offset, dataType) -> {
+            Address at = space.getAddress(offset);
+            ghidra.program.model.listing.Data data = listing.getDataAt(at);
+            if (data != null && data.isDefined()) {
+                if (!data.getDataType().isEquivalent(dataType)) {
+                    kept.add(row(offset, dataType.getName(), "a review's data: " + data.getDataType().getName()));
+                }
+                return;
+            }
+            if (listing.getInstructionAt(at) != null) {
+                kept.add(row(offset, dataType.getName(), "an instruction"));
+                return;
+            }
+            try {
+                DataUtilities.createData(program, at, dataType, -1,
+                    DataUtilities.ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
+                typed.add(row(offset, dataType.getName(), null));
+            } catch (Exception error) {
+                kept.add(row(offset, dataType.getName(), String.valueOf(error.getMessage())));
+            }
+        };
+
+        JsonObject startup = layout.has("startup") && layout.get("startup").isJsonObject()
+            ? layout.getAsJsonObject("startup") : null;
+        if (startup != null && has(startup, "dataSource") && has(startup, "dataTarget") && has(startup, "dataLength")) {
+            long source = startup.get("dataSource").getAsLong();
+            label.accept(source, "DataInitSource");
+            label.accept(startup.get("dataTarget").getAsLong(), "DataInitTarget");
+            type.accept(source, new ArrayDataType(ByteDataType.dataType, startup.get("dataLength").getAsInt(), 1));
+        }
+        if (has(layout, "irqTable") && layout.has("irqHandlers")) {
+            label.accept(layout.get("irqTable").getAsLong(), "IsrIrqTable");
+            Map<Long, List<Integer>> byTarget = new TreeMap<>();
+            for (JsonElement each : layout.getAsJsonArray("irqHandlers")) {
+                JsonObject handler = each.getAsJsonObject();
+                type.accept(handler.get("slot").getAsLong(), PointerDataType.dataType);
+                byTarget.computeIfAbsent(handler.get("target").getAsLong(), k -> new ArrayList<>())
+                    .add(handler.get("number").getAsInt());
+            }
+            for (Map.Entry<Long, List<Integer>> entry : byTarget.entrySet()) {
+                List<Integer> irqs = entry.getValue();
+                int first = irqs.get(0);
+                String name;
+                String plate;
+                if (irqs.size() == 1) {
+                    name = String.format("Isr_Irq%03d", first);
+                    plate = irqPlate(first, input);
+                } else {
+                    name = String.format("Isr_IrqShared_%03d", first);
+                    StringBuilder list = new StringBuilder();
+                    for (int irq : irqs) list.append(list.length() == 0 ? "" : ", ").append(irq);
+                    plate = "The handler of " + irqs.size() + " INTC interrupts: " + list + ".";
+                }
+                Address entryAddress = space.getAddress(entry.getKey());
+                Function function = program.getFunctionManager().getFunctionAt(entryAddress);
+                if (function == null) {
+                    if (listing.getInstructionAt(entryAddress) == null) {
+                        new DisassembleCommand(new AddressSet(entryAddress), null, true).applyTo(program);
+                    }
+                    ghidra.app.cmd.function.CreateFunctionCmd create =
+                        new ghidra.app.cmd.function.CreateFunctionCmd(entryAddress);
+                    if (!create.applyTo(program)) {
+                        kept.add(row(entry.getKey(), name, "no function could be made: " + create.getStatusMsg()));
+                        continue;
+                    }
+                    function = program.getFunctionManager().getFunctionAt(entryAddress);
+                }
+                if (function.getName().equals(name)) continue;
+                if (function.getSymbol().getSource() != SourceType.DEFAULT) {
+                    kept.add(row(entry.getKey(), name, "a review's name: " + function.getName()));
+                    continue;
+                }
+                function.setName(name, SourceType.IMPORTED);
+                if (function.getComment() == null) function.setComment(plate);
+                named.add(row(entry.getKey(), name, null));
+            }
+        }
+        answer.add("layout_labels", labels);
+        answer.add("layout_typed", typed);
+        answer.add("layout_named", named);
+        answer.add("layout_kept", kept);
+        return answer;
+    }
+
+    private static JsonObject row(long offset, String name, String why) {
+        JsonObject row = new JsonObject();
+        row.addProperty("address", "0x" + Long.toHexString(offset).toUpperCase());
+        row.addProperty("name", name);
+        if (why != null) row.addProperty("why", why);
+        return row;
+    }
+
+    /**
      * Where the EDK2-style base types of an EC program live: the root, where
      * a review's own `typedef unsigned char UINT8;` lands too, so the two are
      * one type and not `/UINT8` beside another `UINT8` the parser cannot

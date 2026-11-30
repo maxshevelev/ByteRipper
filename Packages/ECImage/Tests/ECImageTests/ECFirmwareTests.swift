@@ -241,4 +241,23 @@ final class ECRealImageTests: XCTestCase {
         XCTAssertEqual(copy.sha256, read.sha256)
         print("D711", copy.sha256, copy.moduleName, copy.extent, read.rawSHA256)
     }
+
+    /// NM-D711's dispatcher keeps its table's base in a register, takes the
+    /// bias off the vector and loads indexed; its reset code guards the
+    /// `.data` copy with a 32-bit `beqz`. Both are read, and the module stays
+    /// the one the server holds.
+    func testNMD711sDispatcherAndDataCopyAreRead() throws {
+        guard let spi = ProcessInfo.processInfo.environment["EC_D711_SPI"] else { throw XCTSkip("no NM-D711 images") }
+        let whole = try Data(contentsOf: URL(fileURLWithPath: spi))
+        let firmware = try ECFirmware(slice: whole.subdata(in: 0x8A0000..<0x8D0000))
+        XCTAssertEqual(firmware.sha256, "d90396971052e6980b3e0baad9e2473fe1ad323e8e95feb4069380d4636f4a5c")
+        XCTAssertEqual(firmware.startup?.dataSource, 0x26EE8)
+        XCTAssertEqual(firmware.startup?.dataTarget, 0x81400)
+        XCTAssertEqual(firmware.startup?.dataLength, 8)
+        let layout = firmware.layout
+        XCTAssertEqual(layout.dispatcher, 0x3200)
+        XCTAssertEqual(layout.irqTable, 0x5000)
+        XCTAssertEqual(layout.irqHandlers.first?.target, 0x53C4)
+        print("D711 extent", firmware.extent, firmware.extentSource, "irq handlers", layout.irqHandlers.count)
+    }
 }

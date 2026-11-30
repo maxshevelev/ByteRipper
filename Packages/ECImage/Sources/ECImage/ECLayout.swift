@@ -131,6 +131,7 @@ public struct ECLayout: Codable, Equatable, Sendable {
                 guard case let .call(callee) = step.op, inCode(callee) else { continue }
                 var constants = NDS32.Constants()
                 var readsIVCT = false
+                var subtractsBias = false
                 var table: UInt64?
                 var lastConstant: UInt32?
                 for inner in walk(callee, 40) {
@@ -139,10 +140,19 @@ public struct ECLayout: Codable, Equatable, Sendable {
                         if let base = constants[ra], UInt64(truncatingIfNeeded: Int64(base) + Int64(imm)) == family.ivctRegister {
                             readsIVCT = true
                         }
+                    case let .add(_, _, imm) where readsIVCT && Int(imm) == -family.ivctBias:
+                        subtractsBias = true
                     case let .constant(_, value) where readsIVCT && UInt64(value) < size:
                         lastConstant = value
                     case let .load(_, _, imm, 4) where readsIVCT && lastConstant != nil:
+                        // `lwi rt, [table - bias*4 + vector*4]`: the bias
+                        // folded into the offset.
                         table = UInt64(truncatingIfNeeded: Int64(lastConstant!) + Int64(imm)) &+ UInt64(family.ivctBias * 4)
+                    case let .loadIndexed(_, ra, _, 2) where readsIVCT && subtractsBias:
+                        // `lw rt, [table + ((vector - bias) << 2)]`: the base
+                        // in a register, set before the vector is read, and
+                        // the bias taken off the vector (NM-D711).
+                        if let base = constants[ra], UInt64(base) < size { table = UInt64(base) }
                     default:
                         break
                     }

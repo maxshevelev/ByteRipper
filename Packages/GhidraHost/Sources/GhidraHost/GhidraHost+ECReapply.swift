@@ -9,7 +9,9 @@ import Foundation
 /// `refs_past_extent` in the module's facts. The register labels and the
 /// plates of the single-interrupt ISRs the pass placed are brought to the
 /// maps as they are now (`ApplyItEc.refreshNames`), unless a review changed
-/// them. On a Ghidra whose language
+/// them. The layout's parts creation places — the interrupt table, its slots
+/// and handlers, the `.data` copy — are added where the project has none
+/// (`ApplyItEc.layoutAdditions`). On a Ghidra whose language
 /// carries nds32-standby-1, also the code a stock analysis never read after
 /// each `standby`, and the bodies of the functions it cut
 /// (`ApplyItEc.standbySites`). Nothing else of the review is touched, and a
@@ -47,6 +49,9 @@ extension GhidraHost {
                                   status: 409)
         }
         var input = Self.ecFlashReferenceInput(firmware)
+        // The layout as creation reads it: what a project made before the
+        // reader saw a part of it is added (`ApplyItEc.layoutAdditions`).
+        input["layout"] = try JSONSerialization.jsonObject(with: try firmware.layout.json())
         // The names: the register labels and ISR plates the pass placed,
         // refreshed from the maps as they are now (`ApplyItEc.refreshNames`).
         if let reference = configuration.ecReference {
