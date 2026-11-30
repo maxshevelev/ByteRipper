@@ -131,5 +131,6 @@ final class GhidraOwnerVariableGroupTests: XCTestCase {
         _ = try await set(["name": "X", "addresses": [a]])
         await refused(["name": "X", "delete": true, "description": "d"], saying: "only the group's `name`")
         await refused(["name": "X", "add": [a], "remove": [a]], saying: "both in `add` and in `remove`")
+        await refused(["name": "X", "remove": ["0x1"]], saying: "is not in the group")
     }
 }

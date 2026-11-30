@@ -5604,7 +5604,7 @@ public class Owner {
         }
         if (body.has("add") && body.has("remove")) {
             java.util.List<String> both = new java.util.ArrayList<>(variableAddresses(body, "add"));
-            both.retainAll(variableAddresses(body, "remove"));
+            both.retainAll(groupAddresses(body, "remove"));
             if (!both.isEmpty()) throw new Failure(400, String.join(", ", both) + " is both in `add` and in `remove`");
         }
 
@@ -5633,8 +5633,15 @@ public class Owner {
         }
         members.addAll(joining);
         if (body.has("remove")) {
-            for (String address : variableAddresses(body, "remove")) {
-                if (!members.remove(address)) throw new Failure(400, address + " is not in the group " + name);
+            // A stale member is taken as removed already: it needs no variable.
+            java.util.Set<String> held = new java.util.HashSet<>();
+            if (group != null) {
+                for (JsonElement address : group.getAsJsonArray("addresses")) held.add(address.getAsString());
+            }
+            for (String address : groupAddresses(body, "remove")) {
+                if (!members.remove(address) && !held.contains(address)) {
+                    throw new Failure(400, address + " is not in the group " + name);
+                }
             }
         }
         if (group == null) {
@@ -5668,6 +5675,15 @@ public class Owner {
         }
         Harvest.setVariableGroups(program, kept);
         return variableGroups();
+    }
+
+    /** A list of the body's addresses as the exporter writes them, whatever they hold. */
+    private java.util.List<String> groupAddresses(JsonObject body, String list) throws Failure {
+        JsonElement given = body.get(list);
+        if (!given.isJsonArray()) throw new Failure(400, "`" + list + "` is a list of addresses");
+        java.util.List<String> addresses = new java.util.ArrayList<>();
+        for (JsonElement element : given.getAsJsonArray()) addresses.add(hex(address(element.getAsString())));
+        return addresses;
     }
 
     /** A list of the body's addresses, each a global variable the program defines, as the exporter writes it. */
