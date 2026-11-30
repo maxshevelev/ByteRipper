@@ -3982,6 +3982,7 @@ final class CodePaneViewTests: XCTestCase {
                                                      timestamp: 0, windowNumber: 0, context: nil,
                                                      eventNumber: 0, clickCount: 1, pressure: 1))
         XCTAssertEqual(header.menu(for: event)?.items.map(\.title), ["Show Usages"])
+        XCTAssertEqual(header.menu(for: event)?.allowsContextMenuPlugIns, false, "no Services")
         // Selected, the name is the field editor's: Copy, then the function's.
         let editor = NSTextView()
         editor.string = "entry"

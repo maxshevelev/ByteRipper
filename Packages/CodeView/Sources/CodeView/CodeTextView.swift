@@ -183,7 +183,11 @@ final class CodeTextView: NSTextView, FindBoxHost {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let onMenu else { return super.menu(for: event) }
-        return onMenu(characterIndex(atViewPoint: convert(event.locationInWindow, from: nil)))
+        let menu = onMenu(characterIndex(atViewPoint: convert(event.locationInWindow, from: nil)))
+        // AppKit adds Services to a text view's menu over a selection; it
+        // has nothing to offer on read-only code.
+        menu?.allowsContextMenuPlugIns = false
+        return menu
     }
 
     /// The right click opens the pane's menu or none. The text view's own

@@ -187,7 +187,9 @@ final class CodeTitleField: NSTextField {
     var onMenu: (() -> NSMenu?)?
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        onMenu?() ?? super.menu(for: event)
+        let menu = onMenu?()
+        menu?.allowsContextMenuPlugIns = false
+        return menu ?? super.menu(for: event)
     }
 
     /// The field editor's menu, while the name is selected: the function's,
@@ -200,6 +202,7 @@ final class CodeTitleField: NSTextField {
             copy.target = textView
             own.insertItem(copy, at: 0)
         }
+        own.allowsContextMenuPlugIns = false
         return own
     }
 }

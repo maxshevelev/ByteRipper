@@ -848,6 +848,7 @@ final class DescriptionTextView: NSTextView, FindBoxHost {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
+        menu.allowsContextMenuPlugIns = false
         menu.addItem(withTitle: L("Copy"), action: #selector(copy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: L("Select All"), action: #selector(selectAll(_:)), keyEquivalent: "")
         return menu
