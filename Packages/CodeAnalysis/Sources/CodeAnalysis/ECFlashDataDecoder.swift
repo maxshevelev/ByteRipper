@@ -108,17 +108,32 @@ public enum ECFlashDataDecoder {
         return members.isEmpty ? nil : ParsedEnum(members: members, size: size)
     }
 
+    /// A field line, compiled once.
+    private static let fieldLine = try? NSRegularExpression(pattern:
+        #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?((?:struct |union |enum )?[A-Za-z_][A-Za-z0-9_ ]*?\**) ([A-Za-z_][A-Za-z0-9_]*)(\[(\d+)\])?( : (\d+))?;( // (.*))?$"#)
+    /// A function-pointer field line, `RET (*Name)(ARGS);`.
+    private static let functionPointerLine = try? NSRegularExpression(pattern:
+        #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?.*\(\*\s*([A-Za-z_][A-Za-z0-9_]*)\)\s*\(.*\);( // (.*))?$"#)
+
     /// `    /* 0x01 */ TYPE Name[N] : bits; // comment` lines of an exported
     /// structure.
     static func parseStruct(_ c: String, size: Int) -> ParsedStruct? {
         guard c.contains("struct ") else { return nil }
         var fields: [ParsedField] = []
         // The offset mark is missing on a one-byte type's lines (exporter 13): offset 0.
-        let pattern = #"^\s*(?:/\* 0x([0-9A-Fa-f]+) \*/ )?((?:struct |union |enum )?[A-Za-z_][A-Za-z0-9_ ]*?\**) ([A-Za-z_][A-Za-z0-9_]*)(\[(\d+)\])?( : (\d+))?;( // (.*))?$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        guard let regex = fieldLine, let pointerRegex = functionPointerLine else { return nil }
         for line in c.split(separator: "\n") {
             let text = String(line)
             let range = NSRange(text.startIndex..., in: text)
+            // `RET (*Name)(ARGS);`: a function pointer, a field of its own.
+            if let match = pointerRegex.firstMatch(in: text, range: range),
+               let name = Range(match.range(at: 2), in: text).map({ String(text[$0]) }) {
+                let offset = Range(match.range(at: 1), in: text).flatMap { Int(text[$0], radix: 16) } ?? 0
+                let comment = Range(match.range(at: 4), in: text).map { String(text[$0]) }
+                fields.append(ParsedField(offset: offset, type: "function pointer", name: name, count: nil,
+                                          bits: nil, comment: comment))
+                continue
+            }
             guard let match = regex.firstMatch(in: text, range: range) else { continue }
             func group(_ index: Int) -> String? {
                 let found = match.range(at: index)
@@ -238,6 +253,27 @@ public enum ECFlashDataDecoder {
         }
         let defined = types[name]
         if let defined, let parsed = parseStruct(defined, size: raw.count) {
+            return fields(of: parsed, raw: raw, types: types)
+        }
+        let number = value(raw[...])
+        var item = Field(name: name, type: name, value: number, bits: nil, comment: nil,
+                         member: nil, memberComment: nil, isEnum: false, display: nil)
+        if let defined, let values = parseEnum(defined, size: raw.count) {
+            item.isEnum = true
+            if let found = member(values, number, width: raw.count) {
+                item.member = found.name
+                item.memberComment = found.comment
+            }
+        }
+        return [item]
+    }
+
+    /// The fields of a structure already parsed, read from `raw`.
+    static func fields(of parsed: ParsedStruct, raw: [UInt8], types: [String: String]) -> [Field] {
+        func value(_ bytes: ArraySlice<UInt8>) -> UInt64 {
+            bytes.reversed().reduce(0) { $0 << 8 | UInt64($1) }
+        }
+        do {
             var fields: [Field] = []
             // Bit fields at one offset follow one another from bit 0 up.
             var bitAt: [Int: Int] = [:]
@@ -245,8 +281,10 @@ public enum ECFlashDataDecoder {
             let offsets = Array(Set(parsed.fields.map(\.offset))).sorted()
             for field in parsed.fields {
                 let next = offsets.first { $0 > field.offset } ?? raw.count
-                let span = next - field.offset
-                guard field.offset + span <= raw.count else { continue }
+                // A value is at most eight bytes: a wider field (an array, a
+                // nested structure) shows its first eight.
+                let span = min(next - field.offset, 8)
+                guard span > 0, field.offset + span <= raw.count else { continue }
                 var number = value(raw[field.offset..<(field.offset + span)])
                 if let bits = field.bits {
                     let shift = bitAt[field.offset, default: 0]
@@ -266,16 +304,5 @@ public enum ECFlashDataDecoder {
             }
             return fields
         }
-        let number = value(raw[...])
-        var item = Field(name: name, type: name, value: number, bits: nil, comment: nil,
-                         member: nil, memberComment: nil, isEnum: false, display: nil)
-        if let defined, let values = parseEnum(defined, size: raw.count) {
-            item.isEnum = true
-            if let found = member(values, number, width: raw.count) {
-                item.member = found.name
-                item.memberComment = found.comment
-            }
-        }
-        return [item]
     }
 }

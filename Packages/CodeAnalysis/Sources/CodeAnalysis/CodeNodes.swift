@@ -53,6 +53,10 @@ public struct CodeNodes: Equatable, Sendable {
         public let gaps: [Gap]
         /// The address a variable or a peripheral's first register lives at.
         public let address: CodeAddress?
+        /// What the node's New mark compares, when not its C: a table's
+        /// declaration, so its C read with or without the module's bytes is
+        /// one node.
+        public var declaration: String? = nil
     }
 
     public let nodes: [Node]
@@ -106,6 +110,7 @@ public struct CodeNodes: Equatable, Sendable {
     public init(artifact: CodeArtifact, read: ((CodeAddress, Int) -> [UInt8]?)? = nil) {
         let types = Self.uniqueTypes(artifact.types)
         let byName = Dictionary(types.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let tables = TableContext(artifact: artifact)
         var nodes: [Node] = []
         var typeLevels: [String: Level] = [:]
         for type in types {
@@ -146,8 +151,8 @@ public struct CodeNodes: Equatable, Sendable {
                 guard !Self.isUndefined(symbol.type) || symbol.source == "USER_DEFINED" else { continue }
                 // A table the review typed, in the image's bytes, is a
                 // constant: what it holds is written out field by field.
-                if block?.initialized == true, let read,
-                   let table = Self.table(symbol, types: artifact.types, read: read, names: names,
+                if block?.initialized == true,
+                   let table = Self.table(symbol, context: tables, read: read, names: names,
                                           functions: functions) {
                     nodes.append(table)
                     continue
@@ -307,8 +312,32 @@ public struct CodeNodes: Equatable, Sendable {
     /// field by name. A pointer names what it points at where the module
     /// names it; an enum value its member. Nil for raw bytes (a font, a
     /// buffer): those are not spelled out.
-    static func table(_ symbol: CodeArtifact.Symbol, types: [CodeArtifact.TypeDefinition],
-                      read: (CodeAddress, Int) -> [UInt8]?, names: [UInt64: String],
+    /// What every table of one artifact is read with, built once.
+    struct TableContext {
+        let types: [String: String]
+        let sizes: [String: Int]
+        /// Nil when the artifact does not name its processor: a pointer's
+        /// width is then not known, and a table of pointers is not read.
+        let pointerWidth: Int?
+        var parsed: [String: ECFlashDataDecoder.ParsedStruct] = [:]
+
+        init(artifact: CodeArtifact) {
+            types = Dictionary(artifact.types.map { ($0.name, $0.c) }, uniquingKeysWith: { first, _ in first })
+            sizes = Dictionary(artifact.types.map { ($0.name, $0.size) }, uniquingKeysWith: { first, _ in first })
+            pointerWidth = artifact.program?.language == nil ? nil : (artifact.program!.is64Bit ? 8 : 4)
+        }
+    }
+
+    /// The most elements a table spells out; the rest are counted.
+    static let tableRows = 512
+
+    static func isSigned(_ type: String) -> Bool {
+        ["INT8", "INT16", "INT32", "INT64", "INTN", "char", "short", "int", "long", "sbyte", "sword", "sdword",
+         "sqword", "int8_t", "int16_t", "int32_t", "int64_t"].contains(type)
+    }
+
+    static func table(_ symbol: CodeArtifact.Symbol, context: TableContext,
+                      read: ((CodeAddress, Int) -> [UInt8]?)?, names: [UInt64: String],
                       functions: [UInt64: String]) -> Node? {
         guard var element = symbol.type else { return nil }
         var count: Int?
@@ -317,32 +346,48 @@ public struct CodeNodes: Equatable, Sendable {
             element = String(element[..<bracket])
             guard count != nil else { return nil }
         }
-        let byName = Dictionary(types.map { ($0.name, $0.c) }, uniquingKeysWith: { first, _ in first })
-        let sizes = Dictionary(types.map { ($0.name, $0.size) }, uniquingKeysWith: { first, _ in first })
+        let byName = context.types
+        let sizes = context.sizes
         // A pointer, or a typedef of a function pointer (`typedef void (*X)(…)`).
-        let pointer = element == "pointer" || element.hasSuffix("*")
-            || byName[element].map { $0.hasPrefix("typedef") && $0.contains("(*") } == true
+        func isPointer(_ type: String) -> Bool {
+            type == "pointer" || type == "function pointer" || type.hasSuffix("*")
+                || byName[type].map { $0.hasPrefix("typedef") && $0.contains("(*") } == true
+        }
+        let pointer = isPointer(element)
         let width: Int
         var format: ([UInt8]) -> String
         func number(_ bytes: [UInt8]) -> UInt64 { bytes.reversed().reduce(0) { $0 << 8 | UInt64($1) } }
         func hex(_ value: UInt64) -> String { value < 10 ? String(value) : String(format: "0x%llX", value) }
+        /// A signed field's value as the number it is: `-1`, not `0xFF`.
+        func signed(_ value: UInt64, bytes: Int) -> String {
+            let bits = UInt64(min(bytes, 8) * 8)
+            guard bits < 64, value >> (bits - 1) & 1 == 1 else {
+                return bits == 64 && Int64(bitPattern: value) < 0 ? String(Int64(bitPattern: value)) : hex(value)
+            }
+            return String(Int64(value) - Int64(1 << bits))
+        }
         func pointed(_ value: UInt64) -> String {
             if value == 0 { return "NULL" }
             if let function = functions[value] { return function }
             return names[value].map { "&" + $0 } ?? String(format: "0x%llX", value)
         }
         if pointer {
-            width = 4
+            guard let pointerWidth = context.pointerWidth else { return nil }
+            width = pointerWidth
             format = { pointed(number($0)) }
         } else if let c = byName[element], let parsed = ECFlashDataDecoder.parseStruct(c, size: sizes[element] ?? 0),
                   let size = ECFlashDataDecoder.width(of: element, types: byName) ?? sizes[element], size > 0 {
             width = size
-            let pointers = Set(parsed.fields.filter { $0.type.hasSuffix("*") }.map(\.name))
+            let pointers = Set(parsed.fields.filter { isPointer($0.type) }.map(\.name))
+            // A pointer field's width is the processor's: not known, not read.
+            if !pointers.isEmpty && context.pointerWidth == nil { return nil }
+            let widths = Dictionary(parsed.fields.map { ($0.name, sizes[$0.type] ?? 0) }, uniquingKeysWith: { a, _ in a })
             format = { raw in
-                let fields = ECFlashDataDecoder.fields(of: element, raw: raw, types: byName)
+                let fields = ECFlashDataDecoder.fields(of: parsed, raw: raw, types: byName)
                 return "{ " + fields.map { field in
                     let value = pointers.contains(field.name) ? pointed(field.value)
-                        : field.member ?? hex(field.value)
+                        : field.member ?? (Self.isSigned(field.type) && field.bits == nil
+                                           ? signed(field.value, bytes: widths[field.name] ?? 0) : hex(field.value))
                     return ".\(field.name) = \(value)"
                 }.joined(separator: ", ") + " }"
             }
@@ -355,26 +400,38 @@ public struct CodeNodes: Equatable, Sendable {
         } else {
             return nil
         }
-        guard let bytes = read(symbol.address, width * (count ?? 1)), bytes.count == width * (count ?? 1) else {
-            return nil
-        }
         let address = String(format: "0x%llX", symbol.address.value)
         var lines: [String] = []
         if let comment = symbol.comment, !comment.isEmpty { lines.append("/* \(comment) */") }
         let shown = pointer && element == "pointer" ? "void *" : element
+        let declared = "const \(shown) \(symbol.name)" + (count.map { "[\($0)]" } ?? "")
+        let variable = variable(symbol)
+        let declaration = lines + [declared + "; /* at \(address) */"]
+        // Without the module's bytes the table is still the same node: its
+        // declaration, and a note that what it holds cannot be read here.
+        guard let read, let bytes = read(symbol.address, width * (count ?? 1)), bytes.count == width * (count ?? 1) else {
+            var node = Node(kind: .constant, name: symbol.name,
+                            c: (lines + [declared + "; /* at \(address); the module's bytes are not at hand */"])
+                                .joined(separator: "\n"),
+                            level: variable.level, gaps: variable.gaps, address: symbol.address)
+            node.declaration = declaration.joined(separator: "\n")
+            return node
+        }
         if let count {
-            lines.append("const \(shown) \(symbol.name)[\(count)] = { /* at \(address) */")
-            for index in 0..<count {
+            lines.append("\(declared) = { /* at \(address) */")
+            for index in 0..<min(count, tableRows) {
                 let slice = Array(bytes[(index * width)..<((index + 1) * width)])
                 lines.append("    [\(index)] = \(format(slice)),")
             }
+            if count > tableRows { lines.append("    /* … \(count - tableRows) more */") }
             lines.append("};")
         } else {
-            lines.append("const \(shown) \(symbol.name) = \(format(bytes)); /* at \(address) */")
+            lines.append("\(declared) = \(format(bytes)); /* at \(address) */")
         }
-        let variable = variable(symbol)
-        return Node(kind: .constant, name: symbol.name, c: lines.joined(separator: "\n"),
-                    level: variable.level, gaps: variable.gaps, address: symbol.address)
+        var node = Node(kind: .constant, name: symbol.name, c: lines.joined(separator: "\n"),
+                        level: variable.level, gaps: variable.gaps, address: symbol.address)
+        node.declaration = declaration.joined(separator: "\n")
+        return node
     }
 
     /// Every variable as one node, in address order: a module holds

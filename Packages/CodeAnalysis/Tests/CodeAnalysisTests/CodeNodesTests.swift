@@ -128,7 +128,7 @@ final class CodeNodesRealArtifactTests: XCTestCase {
 final class CodeNodesTableTests: XCTestCase {
     func testATypedTableIsAnArrayLiteralWithItsFieldsByName() throws {
         let json = #"""
-        {"script_version": 13, "ghidra": "12.2",
+        {"script_version": 13, "ghidra": "12.2", "program": {"language": "NDS32:LE:32:default"},
          "blocks": [{"name": "flash", "start": "0x0", "end": "0xFFFF", "executable": true, "initialized": true}],
          "strings": [],
          "functions": [{"entry": "0x100", "name": "PwrStepRailsOff", "external": false, "thunk": false,
@@ -153,5 +153,58 @@ final class CodeNodesTableTests: XCTestCase {
             };
             """)
         XCTAssertTrue(nodes.nodes(of: .variable).isEmpty, "the table is not a variable as well")
+    }
+
+    private func artifact(language: String?, symbols: String, types: String) throws -> CodeArtifact {
+        let program = language.map { #", "program": {"language": "\#($0)"}"# } ?? ""
+        let json = #"""
+        {"script_version": 13, "ghidra": "12.2"\#(program),
+         "blocks": [{"name": "data", "start": "0x0", "end": "0xFFFF", "executable": false, "initialized": true}],
+         "strings": [],
+         "functions": [{"entry": "0x100", "name": "OnNotify", "external": false, "thunk": false, "callers": [], "callees": []}],
+         "symbols": \#(symbols), "types": \#(types)}
+        """#
+        return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
+    }
+
+    /// On x64 a pointer is eight bytes; a field typed with a typedef of a
+    /// function pointer names the function; a signed field reads with its
+    /// sign; with no processor named a table of pointers is not guessed at;
+    /// and without the bytes the table is the same node, declared.
+    func testPointersAreTheProcessorsWidthAndSignedFieldsKeepTheirSign() throws {
+        let types = #"""
+        [{"name": "NOTIFY_FN", "path": "/NOTIFY_FN", "kind": "typedef", "size": 8,
+          "c": "typedef EFI_STATUS (*NOTIFY_FN)(VOID *Ppi);"},
+         {"name": "DESC", "path": "/DESC", "kind": "typedef", "size": 16,
+          "c": "typedef struct _DESC {\n    /* 0x00 */ INT32 Flags;\n    /* 0x08 */ NOTIFY_FN Notify;\n} /* size 0x10 */ DESC;"},
+         {"name": "INT32", "path": "/ProcessorBind.h/INT32", "kind": "typedef", "size": 4, "c": "typedef int INT32;"}]
+        """#
+        let symbols = #"[{"address": "0x200", "name": "Descriptors", "type": "DESC[2]", "source": "USER_DEFINED"}]"#
+        var bytes = [UInt8](repeating: 0, count: 32)
+        bytes[0...3] = [0xFF, 0xFF, 0xFF, 0xFF]
+        bytes[8] = 0x00; bytes[9] = 0x01
+        let read: (CodeAddress, Int) -> [UInt8]? = { _, count in count == 32 ? bytes : nil }
+        let x64 = CodeNodes(artifact: try artifact(language: "x86:LE:64:default", symbols: symbols, types: types), read: read)
+        let table = try XCTUnwrap(x64.nodes.first { $0.name == "Descriptors" })
+        XCTAssertTrue(table.c.contains("[0] = { .Flags = -1, .Notify = OnNotify }"), table.c)
+        XCTAssertTrue(table.c.contains("[1] = { .Flags = 0, .Notify = NULL }"), table.c)
+
+        let unknown = CodeNodes(artifact: try artifact(language: nil, symbols: symbols, types: types), read: read)
+        XCTAssertNil(unknown.nodes.first { $0.name == "Descriptors" && $0.kind == .constant && $0.c.contains("=") })
+
+        let bare = CodeNodes(artifact: try artifact(language: "x86:LE:64:default", symbols: symbols, types: types))
+        let declared = try XCTUnwrap(bare.nodes.first { $0.name == "Descriptors" })
+        XCTAssertEqual(declared.kind, .constant)
+        XCTAssertEqual(declared.declaration, table.declaration, "one node with or without the bytes")
+        XCTAssertTrue(declared.c.contains("not at hand"), declared.c)
+    }
+
+    /// A function-pointer field written out in the structure is a field of
+    /// its own, and the field before it keeps its width.
+    func testAFunctionPointerFieldLineIsParsed() throws {
+        let c = "typedef struct _S {\n    /* 0x00 */ UINT32 Signature;\n    /* 0x08 */ EFI_STATUS (*Start)(VOID *This);\n} S;"
+        let parsed = try XCTUnwrap(ECFlashDataDecoder.parseStruct(c, size: 16))
+        XCTAssertEqual(parsed.fields.map(\.name), ["Signature", "Start"])
+        XCTAssertEqual(parsed.fields.map(\.offset), [0, 8])
     }
 }

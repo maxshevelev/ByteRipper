@@ -12,12 +12,12 @@ extension CodePaneView {
 
     /// A node's C as a digest, for its record.
     static func nodeFingerprint(_ node: CodeNodes.Node) -> String {
-        CodeArtifact.fingerprint(name: node.name, signature: nil, c: node.c)
+        CodeArtifact.fingerprint(name: node.name, signature: nil, c: node.declaration ?? node.c)
     }
 
     /// The layout the app writes a node's C in: raised when that changes, so
     /// a new build does not mark every node New for its own rewriting.
-    static let nodeFormat = "nodes-1"
+    static let nodeFormat = "nodes-2"
     static let nodeFormatKey = "node:format"
 
     /// Every node seen at `revision`.

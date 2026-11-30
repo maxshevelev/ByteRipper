@@ -26,4 +26,7 @@ public struct CodeHistory {
     public let places: [CodeLocation]
     public let index: Int
     let views: [CodeViewPosition]
+    /// The node each place showed, as `kind:name`: indices of another
+    /// artifact's nodes mean nothing here.
+    var nodes: [String?] = []
 }
