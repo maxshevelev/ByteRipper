@@ -128,6 +128,10 @@ public struct CodeReaderState: Sendable {
     public private(set) var node: Int?
     /// The module's types, peripherals, variables and constants.
     public private(set) var nodes: CodeNodes
+    /// Names what the model's code and the nodes are now: new with every
+    /// state, every read of functions and every change of the nodes, so
+    /// what is made of them knows when to be made again.
+    public private(set) var contentID = UUID()
     /// The kinds whose nodes are hidden. All start closed: the functions are
     /// what a reader opens the tab for, and a kind is one click away.
     private var collapsedKinds: Set<CodeNodes.Kind> = Set(CodeNodes.Kind.allCases)
@@ -254,6 +258,7 @@ public struct CodeReaderState: Sendable {
     /// Nodes made from bytes a test gives, in place of the module's.
     mutating func setNodesForTests(_ nodes: CodeNodes) {
         self.nodes = nodes
+        contentID = UUID()
         refilter()
     }
 
@@ -861,6 +866,7 @@ public struct CodeReaderState: Sendable {
     /// Takes in functions' code read after the model was made.
     public mutating func load(_ functions: [CodeArtifact.Function]) {
         model.load(functions)
+        contentID = UUID()
         if let function, line == nil { line = model.lines(ofFunction: function).first?.global }
         // A search looks through the instructions, which are here now.
         if !searchText.isEmpty { refilter() }

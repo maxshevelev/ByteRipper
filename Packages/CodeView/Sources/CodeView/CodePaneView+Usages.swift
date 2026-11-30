@@ -38,10 +38,10 @@ extension CodePaneView {
         cachedUsages().usages
     }
 
-    /// What `usageIndex` and the node's names are made for: the reading and
-    /// how much of its code is here.
+    /// What `usageIndex` and the node's names are made for: the reading,
+    /// and the code and nodes the state holds now.
     private var usageKey: String {
-        "\(manifest.artifact.sha256)-\(model.functions.count)-\(model.pendingFunctions.count)-\(state.nodes.nodes.count)"
+        "\(manifest.artifact.sha256)-\(state.contentID)"
     }
 
     private func cachedUsages() -> (usages: CodeUsages, names: CodeNames) {
@@ -74,11 +74,12 @@ extension CodePaneView {
             guard !ofKind.isEmpty else { continue }
             var places: [CodeUsages.Place] = []
             for usage in ofKind where !places.contains(usage.place) { places.append(usage.place) }
-            let groups = places.map { place -> CodeSearchPanel.GroupItem in
+            let groups = places.compactMap { place -> CodeSearchPanel.GroupItem? in
                 let hits = ofKind.filter { $0.place == place }.map(Self.hit)
                 switch place {
                 case .function(let entry):
-                    let index = model.function(at: entry) ?? 0
+                    // A place whose function the model does not hold is left out.
+                    guard let index = model.function(at: entry) else { return nil }
                     return CodeSearchPanel.GroupItem(target: .function(index), name: navigatorName(of: index),
                                                      mark: navigatorMark(of: index), hits: hits)
                 case .node(let index):
@@ -86,6 +87,7 @@ extension CodePaneView {
                                                      mark: nodeMark(of: index), hits: hits)
                 }
             }
+            guard !groups.isEmpty else { continue }
             categories.append(CodeSearchPanel.CategoryItem(title: Self.title(of: kind, subject: subject),
                                                            groups: groups))
         }

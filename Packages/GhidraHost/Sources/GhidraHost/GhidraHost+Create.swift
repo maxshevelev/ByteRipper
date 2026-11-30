@@ -58,6 +58,11 @@ extension GhidraHost {
                        phase: Phase? = nil, uefi: Bool = true,
                        progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> ProjectState {
         let digest = Self.moduleDigest(of: blob)
+        // The module's bytes go into the store, which reads its tables from
+        // them for the code index — an EC image's as its module is named.
+        // Not having them costs the tables' values, not the module.
+        let bytes = ECFirmware.isEC(blob) ? (try? ECFirmware(slice: blob))?.image ?? blob : blob
+        try? await writer.writeModuleBytes(bytes, module: digest)
         let project = self.project(digest)
         if !project.exists { try await restoreProject(digest) }
         if project.exists { return try project.state() }

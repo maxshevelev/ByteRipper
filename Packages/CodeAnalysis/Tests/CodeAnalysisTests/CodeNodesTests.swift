@@ -149,6 +149,23 @@ final class CodeNodesVariableGroupTests: XCTestCase {
         XCTAssertTrue(variables[1].c.contains("gPowerState"))
     }
 
+    func testEveryVariablesNodeHasANameOfItsOwn() throws {
+        let groups = #"[{"name": "TickJobDue", "description": "", "addresses": ["0x801A4"]},"# +
+            #"{"name": "TickJobDue", "description": "Due counters.", "addresses": ["0x801A8"]},"# +
+            #"{"name": "Other variables", "description": "", "addresses": ["0x801C0"]}]"#
+        let nodes = CodeNodes(artifact: try artifact([
+            (0x801A4, "gTickJobDue60000"), (0x801A8, "gTickJobDue10Ph0"),
+            (0x801AC, "gTickJobDue10Ph5"), (0x801B0, "gTickJobDue50Ph0"),
+            (0x801B8, "gFanLevel"), (0x801C0, "gPowerState")], groups: groups))
+        let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
+        XCTAssertEqual(Set(variables.map(\.name)).count, variables.count, "\(variables.map(\.name))")
+        let review = try XCTUnwrap(variables.first { $0.name == "TickJobDue" })
+        XCTAssertEqual(review.grouping, .review)
+        XCTAssertTrue(review.c.hasPrefix("/* Due counters. */"), review.c)
+        XCTAssertEqual(variables.first { $0.name == "TickJobDue 2" }?.grouping, .names)
+        XCTAssertEqual(variables.first { $0.name == "Other variables 2" }?.grouping, .rest)
+    }
+
     func testANameIsCutIntoWords() {
         XCTAssertEqual(CodeNodes.nameWords("gTickJobDue10Ph0"), ["Tick", "Job", "Due", "10", "Ph", "0"])
         XCTAssertEqual(CodeNodes.nameWords("PWR_SEQ_STATE"), ["PWR", "SEQ", "STATE"])

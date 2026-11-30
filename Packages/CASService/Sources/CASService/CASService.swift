@@ -69,6 +69,14 @@ public struct CASService: Sendable {
             if gzipped { response.headers["content-encoding"] = "gzip" }
             return response
         }
+        // An artifact's code index, made here when the store has none or an
+        // outdated one: a reader of the store never makes one itself.
+        router.add("GET", "\(prefix)/objects/:sha/index", access: .rights([.casRead])) { request in
+            let artifact = try Self.digest(request.parameters["sha"])
+            let module = try Self.digest(request.query["module"])
+            let record = try await Self.indexing(store, artifact: artifact, module: module)
+            return .json(record)
+        }
         router.add("POST", "\(prefix)/objects/parts", access: .rights([.casRead])) { request in
             let names = try request.json(ServedStoreProtocol.Parts.self)
             guard names.sha256.count <= ServedStoreProtocol.Parts.limit else {
@@ -258,6 +266,20 @@ public struct CASService: Sendable {
         return digest
     }
 
+    /// An artifact's code index, made off the server's tasks — it reads
+    /// every function — and once at a time for one artifact: readers asking
+    /// together wait for the same making.
+    static func indexing(_ store: ContentStore, artifact: SHA256Digest,
+                         module: SHA256Digest) async throws -> CodeIndexRecord {
+        try await IndexMaking.shared.make(artifact) {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result { try answer { try store.codeIndex(of: artifact, module: module) } })
+                }
+            }
+        }
+    }
+
     /// The store's refusal as the HTTP status a client acts on.
     @discardableResult
     static func answer<T>(_ body: () throws -> T) throws -> T {
@@ -286,5 +308,20 @@ public struct CASService: Sendable {
         if let contents { try contents.write(to: url) }
         defer { try? FileManager.default.removeItem(at: url) }
         return try body(url)
+    }
+}
+
+/// The code indexes being made, by artifact.
+actor IndexMaking {
+    static let shared = IndexMaking()
+    private var making: [SHA256Digest: Task<CodeIndexRecord, Error>] = [:]
+
+    func make(_ artifact: SHA256Digest,
+              _ body: @escaping @Sendable () async throws -> CodeIndexRecord) async throws -> CodeIndexRecord {
+        if let running = making[artifact] { return try await running.value }
+        let task = Task { try await body() }
+        making[artifact] = task
+        defer { making[artifact] = nil }
+        return try await task.value
     }
 }

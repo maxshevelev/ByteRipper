@@ -115,7 +115,8 @@ public actor StoreMirror {
         // many places, and each of them must fetch what the mirror lacks.
         ContentStore.register(objectSource: { try remote.objectBlocking($0) }, forRoot: root)
         ContentStore.register(partSource: .init(root: { try remote.objectRootBlocking($0) },
-                                                files: { try remote.gzippedObjectsBlocking($0) }),
+                                                files: { try remote.gzippedObjectsBlocking($0) },
+                                                index: { try remote.codeIndexBlocking(of: $0, module: $1) }),
                               forRoot: root)
         let store = try ContentStore(root: root)
         mirror = store

@@ -247,6 +247,9 @@ extension GhidraHost {
             journal.manifest = try await writer.writeAnalysis(
                 module: journal.identity, recipe: journal.recipe, artifact: try await writer.readObject(stored),
                 source: journal.source, reading: journal.reading, replace: journal.replace)
+            // The code index is the store's own, made again whenever it is
+            // asked for and missing: a failure here costs a reader the wait.
+            try? await writer.writeCodeIndex(artifact: stored, module: module)
             try await mark(.analysis, in: &journal)
         }
         if !journal.did(.typeVersion) {

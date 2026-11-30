@@ -34,11 +34,11 @@ public struct ContentStore: Sendable {
         public var files: @Sendable ([SHA256Digest]) throws -> [SHA256Digest: Data]
         /// An artifact's code index record, as the server keeps it — made
         /// there when it lacks it; nil from a server that keeps none.
-        public var index: (@Sendable (SHA256Digest) throws -> Data?)?
+        public var index: (@Sendable (_ artifact: SHA256Digest, _ module: SHA256Digest) throws -> Data?)?
 
         public init(root: @escaping @Sendable (SHA256Digest) throws -> Data?,
                     files: @escaping @Sendable ([SHA256Digest]) throws -> [SHA256Digest: Data],
-                    index: (@Sendable (SHA256Digest) throws -> Data?)? = nil) {
+                    index: (@Sendable (_ artifact: SHA256Digest, _ module: SHA256Digest) throws -> Data?)? = nil) {
             self.root = root
             self.files = files
             self.index = index
@@ -690,10 +690,16 @@ public struct ContentStore: Sendable {
                 guard let key = manifest.key else { continue }
                 try? FileManager.default.removeItem(at: manifestURL(key).deletingLastPathComponent())
             }
-            for url in orphanObjects {
-                try? FileManager.default.removeItem(at: url)
+            // An index being made names its objects only when it is done:
+            // what the indexes name is read again once none is being made.
+            try withIndexLock {
+                let indexed = indexObjects(artifacts: keepObjects, modules: Set(named.map(\.module.sha256)))
+                for url in orphanObjects {
+                    if let digest = SHA256Digest(hex: url.lastPathComponent), indexed.contains(digest) { continue }
+                    try? FileManager.default.removeItem(at: url)
+                }
+                pruneIndexes(keeping: keepObjects, objects: keptParts.union(indexed))
             }
-            pruneIndexes(keeping: keepObjects, objects: keptParts)
             for folder in contents(of: analysesURL) {
                 if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
                     try? FileManager.default.removeItem(at: folder)

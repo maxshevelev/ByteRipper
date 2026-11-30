@@ -22,8 +22,10 @@ import Foundation
 /// server, which makes what it lacks.
 public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// What the index holds for the same artifact. Raised whenever a node
-    /// or a usage would come out otherwise — `CodeNodes`, `CodeUsages` — so
-    /// every store makes its indexes again.
+    /// or a usage would come out otherwise — `CodeNodes`, `CodeUsages`, the
+    /// parts' format — so every store makes its indexes again: the folders
+    /// are named by it, a function's key and every part carry it, and a
+    /// part of another version is not read.
     public static let currentVersion = 1
 
     public let version: Int
@@ -114,7 +116,7 @@ extension ContentStore {
     public func codeIndex(of artifact: SHA256Digest, module: SHA256Digest) throws -> CodeIndexRecord {
         if let partSource, let index = partSource.index {
             do {
-                if let data = try index(artifact) {
+                if let data = try index(artifact, module) {
                     let record = try JSONDecoder().decode(CodeIndexRecord.self, from: data)
                     guard record.version == CodeIndexRecord.currentVersion, record.artifact == artifact else {
                         throw CodeAnalysisError.objectCorrupt(artifact.hex)
@@ -138,14 +140,22 @@ extension ContentStore {
 
     private func isCurrent(_ record: CodeIndexRecord, module: SHA256Digest) -> Bool {
         record.registry == registryState()
-            && (record.module != nil || !hasModuleBytes(module))
+            && (record.module.map { $0 == module } ?? !hasModuleBytes(module))
             && record.objects.allSatisfy(hasObject)
     }
 
     /// Makes an artifact's index and keeps it: the nodes again, and the
     /// usages of each function whose C has none kept yet.
+    ///
+    /// Made under the index lock, which a collection takes too: the objects
+    /// it puts are named by no record until the record is written, and a
+    /// collection between the two would take them.
     @discardableResult
     public func makeCodeIndex(of digest: SHA256Digest, module: SHA256Digest) throws -> CodeIndexRecord {
+        try withIndexLock { try makeCodeIndexLocked(of: digest, module: module) }
+    }
+
+    private func makeCodeIndexLocked(of digest: SHA256Digest, module: SHA256Digest) throws -> CodeIndexRecord {
         let registry = registryState()
         let artifact = throughRegistry(try JSONDecoder().decode(CodeArtifact.self, from: try object(digest)))
         let bytes = hasModuleBytes(module) ? try object(module) : nil
@@ -183,7 +193,7 @@ extension ContentStore {
     /// What a function's usages are made of: its entry, its C, and the
     /// spans and fields that mark the C.
     static func usageKey(_ function: CodeArtifact.Function) -> SHA256Digest {
-        var text = "\(function.entry)\u{0}\(function.name)\u{0}\(function.c ?? "")\u{0}"
+        var text = "v\(CodeIndexRecord.currentVersion)\u{0}\(function.entry)\u{0}\(function.name)\u{0}\(function.c ?? "")\u{0}"
         for span in function.cSpans {
             text += "\(span.start),\(span.length),\(span.kind.map { "\($0)" } ?? "-"),"
                 + "\(span.target?.description ?? "-");"
@@ -198,7 +208,12 @@ extension ContentStore {
     /// The nodes and their usages a record names; a mirror fetches the
     /// object when it lacks it.
     public func codeIndexNodes(_ record: CodeIndexRecord) throws -> CodeIndexNodes {
-        try readIndexObject(record.nodes)
+        let nodes: CodeIndexNodes = try readIndexObject(record.nodes)
+        guard nodes.version == CodeIndexRecord.currentVersion,
+              nodes.usages.version == CodeIndexRecord.currentVersion else {
+            throw CodeAnalysisError.objectCorrupt(record.nodes.hex)
+        }
+        return nodes
     }
 
     /// The usages of these objects, each by its name; a mirror fetches what
@@ -206,7 +221,11 @@ extension ContentStore {
     public func functionUsageParts(_ names: [SHA256Digest]) throws -> [SHA256Digest: CodeUsages.Part] {
         try fetchParts(Array(Set(names)).filter { !hasObject($0) })
         var parts: [SHA256Digest: CodeUsages.Part] = [:]
-        for name in Set(names) { parts[name] = try readIndexObject(name) }
+        for name in Set(names) {
+            let part: CodeUsages.Part = try readIndexObject(name)
+            guard part.version == CodeIndexRecord.currentVersion else { throw CodeAnalysisError.objectCorrupt(name.hex) }
+            parts[name] = part
+        }
         return parts
     }
 
@@ -234,6 +253,27 @@ extension ContentStore {
     }
 
     // MARK: - Collection
+
+    /// Holds the index lock for `body`: one making of an index, or the part
+    /// of a collection that decides and deletes, at a time — in this process
+    /// and in any other on the same store.
+    func withIndexLock<T>(_ body: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let path = root.appendingPathComponent(".index-lock").path
+        let descriptor = open(path, O_CREAT | O_RDWR, 0o600)
+        guard descriptor >= 0 else {
+            throw CodeAnalysisError.io("cannot open \(path): \(String(cString: strerror(errno)))")
+        }
+        defer {
+            flock(descriptor, LOCK_UN)
+            close(descriptor)
+        }
+        guard flock(descriptor, LOCK_EX) == 0 else {
+            throw CodeAnalysisError.io("cannot lock \(path): \(String(cString: strerror(errno)))")
+        }
+        return try body()
+    }
 
     /// The objects the kept artifacts' indexes name, and the modules' bytes
     /// of the kept analyses.

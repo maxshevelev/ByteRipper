@@ -143,6 +143,12 @@ struct OwnerRecord: Codable, Equatable, Sendable {
 /// revision, then the analysis naming both.
 public protocol AnalysisWriter: Sendable {
     func writeObject(_ data: Data) async throws -> SHA256Digest
+    /// Keeps a module's bytes under its name, once: a table's values are
+    /// read from them when the code index is made.
+    func writeModuleBytes(_ bytes: Data, module: SHA256Digest) async throws
+    /// Makes an artifact's code index where the store keeps it, so the
+    /// first reader finds it made.
+    func writeCodeIndex(artifact: SHA256Digest, module: SHA256Digest) async throws
     /// The revision recorded, numbered by the store: `reading.rev` is not read.
     func writeRevision(module: SHA256Digest, reading: AnalysisReading, artifact: SHA256Digest,
                        by: String?) async throws -> Int
@@ -210,6 +216,14 @@ public struct PublishHold: Sendable {
 extension ContentStore: AnalysisWriter {
     public func writeObject(_ data: Data) async throws -> SHA256Digest {
         try putObject(data)
+    }
+
+    public func writeModuleBytes(_ bytes: Data, module: SHA256Digest) async throws {
+        if !hasModuleBytes(module) { try putModuleBytes(bytes, module: module) }
+    }
+
+    public func writeCodeIndex(artifact: SHA256Digest, module: SHA256Digest) async throws {
+        _ = try codeIndex(of: artifact, module: module)
     }
 
     public func offerGuid(_ offer: GuidOffer, by: String?, dryRun: Bool) async throws -> GuidOfferResult {
@@ -337,6 +351,16 @@ extension ContentStore: AnalysisWriter {
 extension RemoteStore: AnalysisWriter {
     public func writeObject(_ data: Data) async throws -> SHA256Digest {
         try await putObject(data)
+    }
+
+    public func writeModuleBytes(_ bytes: Data, module: SHA256Digest) async throws {
+        guard SHA256Digest(data: bytes) == module else { throw CodeAnalysisError.objectCorrupt(module.hex) }
+        if try await !hasObject(module) { _ = try await putObject(bytes) }
+    }
+
+    /// The server makes the index when it is first asked for it: asked now.
+    public func writeCodeIndex(artifact: SHA256Digest, module: SHA256Digest) async throws {
+        _ = try await codeIndex(of: artifact, module: module)
     }
 
     /// Only the server writes the GUID registry, in its own process.

@@ -98,7 +98,8 @@ public struct CodeUsages: Equatable, Sendable {
     /// A place's usages as the store keeps them: the lines they stand on,
     /// once each, and every usage by its subject and its place in the C.
     public struct Part: Codable, Equatable, Sendable {
-        /// What the reader knows how to read; another is made again.
+        /// The index version it was made by (`CodeIndexRecord.currentVersion`):
+        /// a part of another is not read, and is made again.
         public let version: Int
         /// The text of each line a usage stands on, by the line's index —
         /// `node:line` in the nodes' part.
@@ -128,10 +129,6 @@ public struct CodeUsages: Equatable, Sendable {
             public var col: Int
         }
     }
-
-    /// The format `Part` is written in. Raised whenever what a part holds
-    /// for the same C changes, so a store makes its parts again.
-    public static let partVersion = 1
 
     /// The usages in a function's C, as the store keeps them.
     public static func part(of function: CodeArtifact.Function) -> Part {
@@ -229,7 +226,7 @@ public struct CodeUsages: Equatable, Sendable {
             entries.append(entry)
             lines[lineKey(node: node, line: usage.line)] = usage.lineText
         }
-        return Part(version: partVersion, lines: lines, usages: entries)
+        return Part(version: CodeIndexRecord.currentVersion, lines: lines, usages: entries)
     }
 
     // MARK: - Reading a place

@@ -107,6 +107,32 @@ public struct RemoteStore: Sendable {
         }
     }
 
+    /// An artifact's code index record (`ContentStore.codeIndex`), made by
+    /// the server when it has none; nil from a server older than the call.
+    public func codeIndexData(of artifact: SHA256Digest, module: SHA256Digest) async throws -> Data? {
+        do {
+            return try await call("GET", "objects/\(artifact.hex)/index", query: ["module": module.hex], timeout: 300)
+        } catch Failure.refused(let status, _, _) where status == 404 {
+            return nil
+        }
+    }
+
+    /// The same, decoded.
+    public func codeIndex(of artifact: SHA256Digest, module: SHA256Digest) async throws -> CodeIndexRecord? {
+        guard let data = try await codeIndexData(of: artifact, module: module) else { return nil }
+        return try JSONDecoder().decode(CodeIndexRecord.self, from: data)
+    }
+
+    /// The same as `codeIndexData`, for `ContentStore.partSource`.
+    public func codeIndexBlocking(of artifact: SHA256Digest, module: SHA256Digest) throws -> Data? {
+        do {
+            return try waited(try request("GET", "objects/\(artifact.hex)/index", query: ["module": module.hex],
+                                          body: nil, timeout: 300))
+        } catch Failure.refused(let status, _, _) where status == 404 {
+            return nil
+        }
+    }
+
     /// The same as `gzippedObjects`, for `ContentStore.partSource`.
     public func gzippedObjectsBlocking(_ digests: [SHA256Digest]) throws -> [SHA256Digest: Data] {
         try batches(of: digests) { names in

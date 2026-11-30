@@ -481,13 +481,35 @@ public struct CodeNodes: Codable, Equatable, Sendable {
     static func variableNodes(_ variables: [Node], groups: [CodeArtifact.VariableGroup]) -> [Node] {
         var left = variables.sorted { ($0.address ?? CodeAddress(0)) < ($1.address ?? CodeAddress(0)) }
         var nodes: [Node] = []
+        // A node is known by its kind and its name: groups of one name are
+        // one group, and a name the review took is not given again.
+        var reviewed: [(name: String, note: String?, members: [Node])] = []
         for group in groups {
             let addresses = Set(group.addresses)
             let members = left.filter { $0.address.map(addresses.contains) ?? false }
             guard !members.isEmpty else { continue }
             left.removeAll { $0.address.map(addresses.contains) ?? false }
             let note = group.description.flatMap { $0.isEmpty ? nil : "/* \($0) */" }
-            nodes.append(variablesNode(group.name, members, grouping: .review, note: note))
+            if let at = reviewed.firstIndex(where: { $0.name == group.name }) {
+                reviewed[at].members += members
+                reviewed[at].note = reviewed[at].note ?? note
+            } else {
+                reviewed.append((group.name, note, members))
+            }
+        }
+        var taken = Set(reviewed.map(\.name))
+        func unique(_ name: String) -> String {
+            var candidate = name
+            var number = 2
+            while taken.contains(candidate) {
+                candidate = "\(name) \(number)"
+                number += 1
+            }
+            taken.insert(candidate)
+            return candidate
+        }
+        for group in reviewed {
+            nodes.append(variablesNode(group.name, group.members, grouping: .review, note: group.note))
         }
         // A run takes a variable while the names keep two words in common.
         var runs: [(prefix: [String], members: [Node])] = []
@@ -521,9 +543,12 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                 named.append((name, run.members))
             }
         }
-        for group in named { nodes.append(variablesNode(group.name, group.members, grouping: .names, note: nil)) }
+        for group in named {
+            nodes.append(variablesNode(unique(group.name), group.members, grouping: .names, note: nil))
+        }
         if !rest.isEmpty {
-            nodes.append(variablesNode(nodes.isEmpty ? "Variables" : "Other variables", rest, grouping: .rest, note: nil))
+            nodes.append(variablesNode(unique(nodes.isEmpty ? "Variables" : "Other variables"), rest,
+                                       grouping: .rest, note: nil))
         }
         return nodes
     }
