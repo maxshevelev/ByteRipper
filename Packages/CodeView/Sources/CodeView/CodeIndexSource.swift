@@ -22,12 +22,21 @@ public struct CodeIndexSource: Sendable {
     }
 
     /// The index read from a store on disk, or a mirror of a server's: the
-    /// same calls `code_query` makes.
-    public static func store(_ root: URL, module: SHA256Digest) -> CodeIndexSource {
+    /// same calls `code_query` makes. A store of this machine's own that
+    /// lacks the module's bytes is given `moduleBytes` first — a module
+    /// made before the store kept them — so its tables are read with their
+    /// values; a mirror's index is the server's, made with the bytes it has.
+    public static func store(_ root: URL, module: SHA256Digest, moduleBytes: Data? = nil) -> CodeIndexSource {
         CodeIndexSource(
             record: { artifact in
                 try await Task.detached(priority: .userInitiated) {
-                    try ContentStore(root: root, create: false).codeIndex(of: artifact, module: module)
+                    let store = try ContentStore(root: root, create: false)
+                    if let moduleBytes, store.partSource == nil, store.objectSource == nil,
+                       !store.hasModuleBytes(module) {
+                        // Bytes that are not the module's are refused by their digest.
+                        _ = try? store.putModuleBytes(moduleBytes, module: module)
+                    }
+                    return try store.codeIndex(of: artifact, module: module)
                 }.value
             },
             nodes: { record in

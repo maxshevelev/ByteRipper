@@ -540,14 +540,17 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     /// A node's name as the navigator shows it: the group of the variables
-    /// no group took is named in the reader's language.
+    /// no group took is named in the reader's language, with the number
+    /// that keeps it apart from a review's group of the same name.
     static func shownName(of node: CodeNodes.Node) -> String {
         guard node.grouping == .rest else { return node.name }
-        switch node.name {
-        case "Variables": return L("Variables")
-        case "Other variables": return L("Other variables")
-        default: return node.name
+        for (base, words) in [("Other variables", L("Other variables")), ("Variables", L("Variables"))] {
+            if node.name == base { return words }
+            if node.name.hasPrefix(base + " "), Int(node.name.dropFirst(base.count + 1)) != nil {
+                return words + node.name.dropFirst(base.count)
+            }
         }
+        return node.name
     }
 
     /// What a node is known by across revisions: its kind and name.

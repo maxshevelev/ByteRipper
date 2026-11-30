@@ -155,4 +155,16 @@ final class CodePaneIndexTests: XCTestCase {
         XCTAssertEqual(asked.count, 2)
         XCTAssertEqual(asked.last?.count, 1, "only Off changed")
     }
+
+    func testANodeTheNewIndexLacksGivesTheFunctionsCBack() throws {
+        let view = pane(try artifact())
+        view.indexNowForTests()
+        let variables = try XCTUnwrap(view.state.nodes.nodes.firstIndex { $0.kind == .variable })
+        view.selectFunction(at: 0)
+        view.selectNode(variables)
+        XCTAssertTrue(view.cTextViewForTests.string.contains("UINT8 gPowerState"), view.cTextViewForTests.string)
+        view.indexNowForTests(nodes: CodeNodes(nodes: [], registerNames: []))
+        XCTAssertNil(view.state.node)
+        XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"), view.cTextViewForTests.string)
+    }
 }

@@ -139,13 +139,14 @@ extension CodePaneView: NSMenuDelegate {
     // help: panel.code.usages
     /// Show Usages for what stands at `character` of the C on screen, when
     /// it has usages to list.
+    ///
     /// While the code index is being read nothing says yet what stands at
     /// the place: the item is offered, and asks once the index is here.
     func addShowUsages(to menu: NSMenu, at character: Int?, separated: Bool) {
         guard let character else { return }
         let box: NSObject
         if indexed == nil, isIndexing {
-            box = CodePendingUsageBox(character: character, function: state.function, node: state.node)
+            box = CodePendingUsageBox(character: character, place: placeStamp())
         } else {
             guard let (subject, name) = usageTarget(at: character) else { return }
             box = CodeUsageBox(subject: subject, name: name)
@@ -201,7 +202,7 @@ extension CodePaneView: NSMenuDelegate {
         }
         guard let box = sender.representedObject as? CodePendingUsageBox else { return }
         whenIndexed { [weak self] in
-            guard let self, self.state.function == box.function, self.state.node == box.node,
+            guard let self, self.placeStamp() == box.place,
                   let (subject, name) = self.usageTarget(at: box.character) else {
                 NSSound.beep()
                 return
@@ -328,21 +329,20 @@ private final class CodePlaceBox: NSObject {
     }
 }
 
-/// Show Usages' thing: what is looked for, and its name for the token.
 /// Show Usages chosen while the index was being read: the place, asked
 /// again once it is here.
 private final class CodePendingUsageBox: NSObject {
     let character: Int
-    let function: Int?
-    let node: Int?
+    /// The place it was chosen at (`placeStamp`).
+    let place: String
 
-    init(character: Int, function: Int?, node: Int?) {
+    init(character: Int, place: String) {
         self.character = character
-        self.function = function
-        self.node = node
+        self.place = place
     }
 }
 
+/// Show Usages' thing: what is looked for, and its name for the token.
 private final class CodeUsageBox: NSObject {
     let subject: CodeUsages.Subject
     let name: String

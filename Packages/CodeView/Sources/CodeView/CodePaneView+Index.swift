@@ -19,6 +19,18 @@ extension CodePaneView {
     /// Whether the index is being read now.
     public var isIndexing: Bool { indexing != nil }
 
+    /// The module's bytes the reading was opened with.
+    public var moduleBytes: Data? { model.moduleBytes }
+
+    /// What a move put off until the index is made at: the function or the
+    /// node on screen, by its key, and the C it shows. A move whose place no
+    /// longer stands as it was — the reader moved, or the index renumbered
+    /// the nodes and changed the node's C — is let go.
+    func placeStamp() -> String {
+        let node = state.node.flatMap { state.nodes.nodes.indices.contains($0) ? Self.nodeKey(state.nodes.nodes[$0]) : nil }
+        return "\(state.function ?? -1)\u{0}\(node ?? "")\u{0}\(cTextView.string)"
+    }
+
     /// Reads the index of the reading on screen; one being read for the
     /// reading before is let go.
     func startIndexing() {
@@ -99,13 +111,17 @@ extension CodePaneView {
     func takeIndex(record: CodeIndexRecord, nodes: CodeNodes, usages: CodeUsages) {
         let before = nodesBeforeRevision
         nodesBeforeRevision = nil
+        let wasOnNode = state.node != nil
         state.setNodes(nodes)
         indexed = (record, usages, CodeNames(artifact: model.artifact, nodes: nodes))
         if let before { markNodeChanges(from: before) }
         drawNavigator()
-        if state.node != nil {
+        // A node's C is drawn again, or the function's when the index has
+        // no node of that name any more.
+        if wasOnNode {
             drawnC = nil
             drawSelection()
+            updateReferences()
         }
         let waiting = waitingForIndex
         waitingForIndex = []

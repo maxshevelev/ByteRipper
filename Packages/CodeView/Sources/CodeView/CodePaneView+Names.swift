@@ -240,9 +240,9 @@ extension CodePaneView {
         // and a local need no index.
         if Self.isJump(event), let character, indexed == nil, isIndexing,
            !Self.needsNoIndex(token.flatMap { symbol(of: $0, in: cTextView.string) }, link: token?.link) {
-            let function = state.function, node = state.node
+            let stamp = placeStamp()
             whenIndexed { [weak self] in
-                guard let self, self.state.function == function, self.state.node == node else { return }
+                guard let self, self.placeStamp() == stamp else { return }
                 _ = self.clickC(at: character, event: event)
             }
             return true

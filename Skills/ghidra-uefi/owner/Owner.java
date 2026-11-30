@@ -5653,7 +5653,10 @@ public class Owner {
         if (body.has("description")) {
             JsonElement given = body.get("description");
             if (given.isJsonNull() || given.getAsString().trim().isEmpty()) group.remove("description");
-            else group.addProperty("description", given.getAsString().trim());
+            else if (given.getAsString().contains("*/")) {
+                // The group's node opens with the description as a C comment.
+                throw new Failure(400, "a group's description cannot hold `*/`: it is written as a C comment");
+            } else group.addProperty("description", given.getAsString().trim());
         }
         JsonArray addresses = new JsonArray();
         members.stream().sorted(java.util.Comparator.comparingLong(text -> Long.parseUnsignedLong(text.substring(2), 16)))
