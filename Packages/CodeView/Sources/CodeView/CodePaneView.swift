@@ -1315,10 +1315,6 @@ import ToolModuleKit
         keepingChosenRow { drawNavigator() }
     }
 
-    /// Keeps the row chosen where it is on screen while `change` moves the rows
-    /// around it, so a click does not move the row under the pointer.
-    /// The rows chosen in the list: the node's while a node is on screen,
-    /// the function's places otherwise.
     /// The one chosen row the list scrolls to and keeps under the pointer:
     /// the node's, or the function's place in front.
     var chosenRow: Int? {
@@ -1326,6 +1322,8 @@ import ToolModuleKit
         return state.function.flatMap { state.row(ofFunction: $0) }
     }
 
+    /// The rows chosen in the list: the node's while a node is on screen,
+    /// the function's places otherwise.
     var chosenRows: IndexSet {
         if let node = state.node {
             return state.row(ofNode: node).map { IndexSet(integer: $0) } ?? IndexSet()
@@ -1334,6 +1332,8 @@ import ToolModuleKit
         return state.selectedFunctionRows
     }
 
+    /// Keeps the row chosen where it is on screen while `change` moves the rows
+    /// around it, so a click does not move the row under the pointer.
     func keepingChosenRow(_ change: () -> Void) {
         let clip = functionTable.enclosingScrollView?.contentView
         let chosen = functionTable.selectedRow
