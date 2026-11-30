@@ -63,7 +63,11 @@ public enum ServerTools {
             GUIDs, service tables, interfaces; or "post_codes", the values written to port 0x80 (what a \
             POST card shows), each at the call that supplies it, with the functions it passes through \
             (`via`) — `search` narrows by value — and, last, the writes whose value or port the code does \
-            not say (`unresolved`). A function's `name_source` says where its name came from: DEFAULT is \
+            not say (`unresolved`). From the code index the store keeps with the analysis — no function's code is read: \
+            "usages" of a `name` (a function, a global, a type, a constant, `Type.field` or `Function:local`), \
+            each place a function or a node with its line and text, by kind — defined, called_by, written_by, \
+            read_by, used_by — with `counts`; its "definition"; and "nodes", the module's types, tables, groups \
+            of variables and peripherals as C, listed, or one node's C by `name`. A function's `name_source` says where its name came from: DEFAULT is \
             Ghidra's FUN_ placeholder, ANALYSIS a name the UEFI pass read from the module (`name_reason` \
             says from what), IMPORTED the image's own. `review_level` is how far the review has got — full, partial, \
             decompiled, library or no_body; null in an analysis made before it was recorded — and \

@@ -79,6 +79,27 @@ public struct CodeUsages: Equatable, Sendable {
             }?.0
     }
 
+    /// The field of `type` written as `name` in the C: the one whose usages
+    /// read so, or nil when none does.
+    public func field(named name: String, in type: String) -> Subject? {
+        for (subject, usages) in bySubject {
+            guard case .field(type, _) = subject else { continue }
+            if usages.contains(where: { usage in
+                let units = Array(usage.lineText.utf16)
+                guard usage.rangeInLine.upperBound <= units.count else { return false }
+                return String(utf16CodeUnits: Array(units[usage.rangeInLine]), count: usage.rangeInLine.count) == name
+            }) { return subject }
+        }
+        return nil
+    }
+
+    /// The locals of the function entered at `entry` that have usages.
+    public func locals(of entry: CodeAddress) -> Set<String> {
+        Set(bySubject.keys.compactMap { subject in
+            if case .local(entry, let name) = subject { name } else { nil }
+        })
+    }
+
     /// The functions whose usages are taken in.
     public var functions: Set<CodeAddress> {
         Set(byPlace.keys.compactMap { if case .function(let entry) = $0 { entry } else { nil } })

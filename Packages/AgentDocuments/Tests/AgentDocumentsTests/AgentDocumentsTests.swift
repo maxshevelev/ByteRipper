@@ -298,6 +298,82 @@ final class CodeReadingsTests: XCTestCase {
         XCTAssertNil(members["disk"])
     }
 
+    /// Where a name is defined and used, and the nodes, from the code index
+    /// the store makes: no function's code is read for it.
+    func testUsagesDefinitionAndNodesComeFromTheCodeIndex() async throws {
+        func function(_ entry: String, _ name: String, _ c: String, _ words: [(String, String, String?)]) -> [String: Any] {
+            let text = c as NSString
+            var spans: [[Any]] = []
+            for (word, kind, target) in words {
+                var at = 0
+                while true {
+                    let r = text.range(of: word, options: [], range: NSRange(location: at, length: text.length - at))
+                    guard r.location != NSNotFound else { break }
+                    spans.append(target.map { [r.location, r.length, kind, $0] } ?? [r.location, r.length, kind])
+                    at = r.location + r.length
+                }
+            }
+            return ["entry": entry, "name": name, "c": c, "c_spans": spans,
+                    "instructions": [["address": entry, "bytes": "C3", "text": "RET"]]]
+        }
+        let entry = function("0x1000", "Start", "void Start(void)\n{\n  Helper();\n  gCount = 1;\n}\n",
+                             [("Start", "function", "0x1000"), ("Helper", "function", "0x2000"),
+                              ("gCount", "global", "0x8000")])
+        let helper = function("0x2000", "Helper", "void Helper(void)\n{\n  gCount = gCount + 1;\n}\n",
+                              [("Helper", "function", "0x2000"), ("gCount", "global", "0x8000")])
+        let document: [String: Any] = [
+            "script_version": 13, "ghidra": "12.1.2", "functions": [entry, helper],
+            "blocks": [["name": "text", "start": "0x1000", "end": "0x3000", "executable": true, "initialized": true],
+                       ["name": "ram", "start": "0x8000", "end": "0x9000", "executable": false, "initialized": false]],
+            "symbols": [["address": "0x8000", "name": "gCount", "type": "UINT32", "source": "USER_DEFINED"]],
+            "strings": [], "post_codes": [], "status_code_calls": []]
+        try ContentStore(root: directory).putAnalysis(module: module, recipe: recipe,
+                                                      artifact: try JSONSerialization.data(withJSONObject: document))
+        let tool = try query(readings())
+        func ask(_ values: [String: JSONValue]) async throws -> [String: JSONValue] {
+            var arguments = values
+            arguments["module"] = .string(module.sha256.hex)
+            let answer = try await tool.run(AgentCall(tool: "code_query", arguments: AgentArguments(arguments)))
+            guard case .json(.object(let members)) = answer else { throw AgentToolError("not an object: \(answer)") }
+            return members
+        }
+
+        let calls = try await ask(["what": "usages", "name": "Helper"])
+        XCTAssertEqual(calls["name"]?.stringValue, "Helper")
+        XCTAssertEqual(calls["counts"]?["called_by"], .int(1))
+        XCTAssertEqual(calls["counts"]?["defined"], .int(1))
+        let called = try XCTUnwrap(calls["usages"]?.arrayValue?.first { $0["kind"]?.stringValue == "called_by" })
+        XCTAssertEqual(called["function"]?["name"]?.stringValue, "Start")
+        XCTAssertEqual(called["line"], .int(3))
+        XCTAssertEqual(called["text"]?.stringValue, "Helper();")
+
+        let writes = try await ask(["what": "usages", "name": "gCount"])
+        XCTAssertEqual(writes["counts"]?["written_by"], .int(2))
+        XCTAssertEqual(writes["counts"]?["read_by"], .int(1))
+
+        let defined = try await ask(["what": "definition", "name": "0x2000"])
+        XCTAssertEqual(defined["definitions"]?.arrayValue?.first?["function"]?["entry"]?.stringValue, "0x2000")
+
+        let nodes = try await ask(["what": "nodes"])
+        let variable = try XCTUnwrap(nodes["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == "variable" })
+        let named = try XCTUnwrap(variable["name"]?.stringValue)
+        let one = try await ask(["what": "nodes", "name": .string(named)])
+        XCTAssertTrue(one["c"]?.stringValue?.contains("gCount") == true, "\(one)")
+
+        do {
+            _ = try await ask(["what": "usages", "name": "Nobody"])
+            XCTFail("a name nothing holds is refused")
+        } catch let error as AgentToolError {
+            XCTAssertTrue(error.message.contains("Nobody"), error.message)
+        }
+        do {
+            _ = try await ask(["what": "usages"])
+            XCTFail("`name` is required")
+        } catch let error as AgentToolError {
+            XCTAssertTrue(error.message.contains("`name`"), error.message)
+        }
+    }
+
     /// The sweep before a review closes is one call: a pattern's alternatives
     /// counted per function, each with its first line.
     func testAPatternSummaryCountsEachAlternativePerFunction() async throws {

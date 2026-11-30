@@ -57,6 +57,31 @@ final class CodeUsagesTests: XCTestCase {
         return try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
+    /// A name as an agent writes it: a function, a global, a type, a
+    /// constant, `Type.field`, `Function:local`, an address.
+    func testAQueryTakesANameAsTheCWritesIt() throws {
+        var usages = CodeUsages()
+        usages.add(function: try artifact().functions[0])
+        let names = CodeUsages.Names(functions: ["Fan": CodeAddress(0x100), "Apply": CodeAddress(0x200)],
+                                     globals: ["gFan": CodeAddress(0x80000), "gFlags": CodeAddress(0x80004)],
+                                     types: ["FAN_STATE", "FLAGS"], constants: ["FAN_MAX"])
+        let query = CodeIndexQuery(nodes: CodeNodes(nodes: [], registerNames: []), usages: usages, names: names)
+        XCTAssertEqual(query.subject(named: "Apply"), .function(CodeAddress(0x200)))
+        XCTAssertEqual(query.subject(named: " gFan "), .global(CodeAddress(0x80000)))
+        XCTAssertEqual(query.subject(named: "FAN_STATE"), .type("FAN_STATE"))
+        XCTAssertEqual(query.subject(named: "FAN_MAX"), .constant("FAN_MAX"))
+        XCTAssertEqual(query.subject(named: "FLAGS.Busy"), .field(type: "FLAGS", offset: 0))
+        XCTAssertNil(query.subject(named: "FLAGS.Idle"), "a field no C writes")
+        XCTAssertEqual(query.subject(named: "Fan:Old"), .local(function: CodeAddress(0x100), name: "Old"))
+        XCTAssertEqual(query.subject(named: "0x100:Level"), .local(function: CodeAddress(0x100), name: "Level"))
+        XCTAssertNil(query.subject(named: "Fan:Nothing"))
+        XCTAssertEqual(query.subject(named: "0x80004"), .global(CodeAddress(0x80004)))
+        XCTAssertNil(query.subject(named: "Missing"))
+        XCTAssertEqual(query.name(of: .local(function: CodeAddress(0x100), name: "Old")), "Fan:Old")
+        XCTAssertEqual(query.name(of: .field(type: "FLAGS", offset: 0)), "FLAGS.Busy")
+        XCTAssertEqual(query.name(of: .field(type: "FLAGS", offset: 4)), "FLAGS+0x4")
+    }
+
     func testEachPlaceIsAReadAWriteACallOrTheDefinition() throws {
         let artifact = try artifact()
         var usages = CodeUsages()

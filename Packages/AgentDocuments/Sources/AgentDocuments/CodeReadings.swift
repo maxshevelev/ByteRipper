@@ -87,7 +87,11 @@ public final class CodeReadings {
     public nonisolated func tools() -> [AgentTool] { [queryTool, modulesTool, libraryTool, guidTool, registerTool] }
 
     nonisolated static let lists = ["functions", "instructions", "c", "uses", "strings", "symbols", "references",
-                                "post_codes"]
+                                "post_codes", "usages", "definition", "nodes"]
+
+    /// The code indexes read lately, by artifact: an agent asks one module
+    /// many questions in a row.
+    var indexes = CodeIndexCache()
 
     nonisolated static let whereProperties: [String: JSONValue] = [
         "node": AgentSchema.string("The module's PE32/TE image node in the dump, e.g. \"0.6.4.0.0.205.2\" — from `code_modules`."),
@@ -102,6 +106,10 @@ public final class CodeReadings {
         properties["function"] = AgentSchema.string(
             "A function name or Ghidra entry address, for \"instructions\", \"c\" and \"references\".")
         properties["address"] = AgentSchema.string("A Ghidra address, for \"uses\".")
+        properties["name"] = AgentSchema.string(
+            "For \"usages\" and \"definition\": what to look for — a function, a global, a type, a constant, "
+            + "`Type.field` or `Function:local` (a function's or a global's address too). For \"nodes\": a node's "
+            + "name, for its C; without it, the list of nodes.")
         properties["level"] = AgentSchema.choice(ReviewLevel.allCases.map(\.rawValue),
                                                  "With `what: \"functions\"`: only functions at this review level.")
         properties["search"] = AgentSchema.string("A word to narrow functions, strings or symbols by; with `what: \"c\"` and no `function`, text to find in every function's stored C, any case, as written; with `what: \"post_codes\"`, the code's value in hex, such as \"0xB2\".")
@@ -450,6 +458,17 @@ public final class CodeReadings {
                                       document: document.id, node: node, disk: document.disk))
     }
 
+    /// The document a call names, its Code panel's source when it is one,
+    /// and the refusal of a document given without a node: for the index's
+    /// questions, which need the manifest only.
+    func documentNamed(_ arguments: AgentArguments) throws -> any AgentDocument {
+        try documents.resolve(arguments.optionalString("document"))
+    }
+
+    func codePanel(_ document: any AgentDocument) -> Source? { screen(document) }
+
+    func missingNode(_ document: any AgentDocument) -> String { wording.missingNode(document.named) }
+
     /// A source with all its code: what a panel shows may be an artifact's index,
     /// and an agent's question can be about any function.
     private func whole(_ source: Source) async throws -> Source {
@@ -517,8 +536,12 @@ public final class CodeReadings {
     }
 
     func answer(_ arguments: AgentArguments) async throws -> AgentAnswer {
-        let source = try await source(arguments)
         let what = try arguments.choice("what", from: Self.lists, default: "functions")
+        if Self.indexLists.contains(what) { return try await indexAnswer(arguments, what: what) }
+        if arguments.has("name") {
+            throw AgentToolError("`name` is for \"usages\", \"definition\" and \"nodes\".")
+        }
+        let source = try await source(arguments)
         let search = (try arguments.optionalString("search"))?.lowercased()
         if arguments.has("pattern") && (what != "c" || arguments.has("function")) {
             throw AgentToolError("`pattern` searches every function's C: with `what: \"c\"` and no `function`.")
