@@ -16,9 +16,9 @@ final class CodePaneLazyReadingTests: XCTestCase {
         return "{\"entry\":\"\(entry)\",\"name\":\"\(name)\",\"size\":1,\(body)}"
     }
 
-    private func artifact(code: Bool) throws -> CodeArtifact {
+    private func artifact(code: Bool, symbols: String = "[]") throws -> CodeArtifact {
         try JSONDecoder().decode(CodeArtifact.self, from: Data("""
-        {"script_version":9,"program":{"image_base":"0x0"},"functions":[\(json("0x220", "Alpha", code: code)),\(json("0x330", "Beta", code: code))]}
+        {"script_version":9,"program":{"image_base":"0x0"},"symbols":\(symbols),"functions":[\(json("0x220", "Alpha", code: code)),\(json("0x330", "Beta", code: code))]}
         """.utf8))
     }
 
@@ -128,6 +128,34 @@ final class CodePaneLazyReadingTests: XCTestCase {
         await settle()
         XCTAssertEqual(loader.asked.count, 2)
         XCTAssertTrue(view.currentModelForTest.pendingFunctions.isEmpty)
+    }
+
+    /// A global's popover says what the global is from the artifact alone:
+    /// its usages are the index's, behind Show Usages, so no function's code
+    /// is read before it opens.
+    func testAGlobalsPopoverOpensWithoutReadingEveryFunction() async throws {
+        let loader = Loader()
+        let whole = try artifact(code: true)
+        let cut = try artifact(code: false, symbols:
+            #"[{"address":"0x380","name":"gState","type":"UINT8","source":"USER_DEFINED"}]"#)
+        let view = CodePaneView(manifest: manifest(), artifact: cut,
+                                moduleBytes: Data(repeating: 0, count: 0x400), hexView: NSView())
+        view.onLoadFunctions = { [loader] entries in
+            loader.asked.append(entries)
+            return whole.functions.filter { entries?.contains($0.entry) ?? true }
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        await settle()
+        let asked = loader.asked
+        let explained = try XCTUnwrap(view.currentModelForTest.explanation(ofGlobal: CodeAddress(0x380)))
+        view.showExplanation(explained, relativeTo: NSRect(x: 10, y: 10, width: 10, height: 10), of: view)
+        await settle()
+        XCTAssertEqual(loader.asked, asked, "no function was read for the popover")
+        XCTAssertEqual(view.currentModelForTest.pendingFunctions, [1])
     }
 
     /// A whole artifact asks for nothing.

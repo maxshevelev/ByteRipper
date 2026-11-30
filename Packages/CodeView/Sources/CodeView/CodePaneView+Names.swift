@@ -566,17 +566,6 @@ extension CodePaneView {
     func showExplanation(_ explained: CodeExplanation, relativeTo rect: NSRect, of view: NSView,
                                  in read: CodeModel? = nil, onUse: ((Int) -> Void)? = nil) {
         guard view.window != nil else { return }
-        // Its list of uses covers the whole module, so it waits for all the code.
-        if read == nil, explained.listsUsesAcrossModule, !model.pendingFunctions.isEmpty, onLoadFunctions != nil {
-            whenRead(nil) { [weak self] in
-                guard let self else { return }
-                let clicked = self.explainedInC
-                self.showExplanation(self.model.explanationAgain(explained) ?? explained,
-                                     relativeTo: rect, of: view, onUse: onUse)
-                self.explainedInC = clicked
-            }
-            return
-        }
         explanationPopover?.close()
         explainedInC = nil
         let popover = CodeExplanationPopover(explanation: explained, model: read ?? model)
