@@ -2259,7 +2259,7 @@
 "Back to Search" = "Zurück zur Suche";
 "Called by" = "Aufgerufen von";
 "Defined" = "Definiert";
-"Grouped automatically by a shared name; the review has not described this group." = "Automatisch nach gemeinsamem Namensanfang gruppiert; das Review beschreibt diese Gruppe nicht.";
+"Grouped automatically by a shared name; the review has not described this group." = "Automatisch nach gemeinsamem Namensanfang gruppiert; die Analyse beschreibt diese Gruppe nicht.";
 "In Code" = "Im Code";
 "Lists where this is defined, read, written or used, in the Search tab" = "Listet im Tab „Suche“ auf, wo dies definiert, gelesen, geschrieben oder verwendet wird";
 "No code index: the analysis server is older than this app." = "Kein Code-Index: Der Analyseserver ist älter als diese App.";

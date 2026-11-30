@@ -1,4 +1,4 @@
-@source-sha 1ba3c29b88bb83707f7b73cd266c75bc05dee8f18e201f15a57540bcaed0f5a7
+@source-sha 969cf2b97c3185c0f53d19c08ba69b998d920be4ef85e7631c6c25e5ee43e902
 # Code-Bereich
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, der dekompilierte C und die Bytes, auf die eine Instruktion zeigt.
@@ -53,7 +53,7 @@ Solange die Beschreibung angezeigt wird, vergleicht dieselbe Leiste die Beschrei
 
 **Verwendungen anzeigen** listet auf, wo ein Name im ganzen Modul definiert ist und verwendet wird: eine Funktion, eine globale Variable, ein Typ, eine Konstante, ein Feld einer Struktur oder ein Parameter oder eine lokale Variable der gezeigten Funktion. Der Befehl steht im Kontextmenü eines Namens im C, im Menü des Funktionsnamens im Kopf und im Popover eines Namens, der sich selbst erklärt. Der Such-Tab öffnet sich mit **Verwendungen:** und dem Namen an Stelle des Suchfelds und führt die Stellen in Gruppen auf: **Definiert**, **Aufgerufen von** für eine Funktion, **Geschrieben von**, **Gelesen von** (**Referenziert von** für eine Funktion, deren Adresse genommen wird) und **Verwendet von** für einen Typ oder eine Konstante. Jede Stelle ist eine Funktion oder ein Eintrag unter **Code**, mit den Zeilen C, die den Namen enthalten; ein Klick auf eine Zeile öffnet die Stelle mit ausgewähltem Namen. Die Schaltfläche **✕** neben dem Namen stellt das Suchfeld wieder her, wie **Bearbeiten ▸ In allen Funktionen suchen**.
 
-Die Verwendungen und die Sprünge zur Definition stammen aus dem Index des Moduls, den der Analysespeicher zu jeder Revision hält. Beim Öffnen eines Moduls liest der Code-Bereich den Index im Hintergrund, und die Leiste unter dem Code zeigt **Indizierung…** mit dem erreichten Anteil; eine spätere Revision lädt nur die Funktionen, die sie geändert hat. **Verwendungen anzeigen** oder ein Sprung, die währenddessen gewählt werden, werden ausgeführt, sobald der Index bereitsteht. Ein Analyseserver, der älter als die App ist, hält keinen Index: Die Leiste sagt das, und Verwendungen und Sprünge zur Definition stehen nicht zur Verfügung.
+Die Verwendungen und die Sprünge zur Definition stammen aus dem Index des Moduls, den der Analysespeicher zu jeder Revision hält. Beim Öffnen eines Moduls liest der Code-Bereich den Index im Hintergrund, und die Leiste unter dem Code zeigt **Indizierung…** mit dem erreichten Anteil. **Verwendungen anzeigen** oder ein Sprung, die währenddessen gewählt werden, werden ausgeführt, sobald der Index bereitsteht. Ein Analyseserver, der älter als die App ist, hält keinen Index: Die Leiste sagt das, und Verwendungen und Sprünge zur Definition stehen nicht zur Verfügung.
 
 ## Interfaces
 
