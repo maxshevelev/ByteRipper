@@ -289,7 +289,7 @@ public struct CASService: Sendable {
             switch error {
             case .objectMissing, .analysisMissing:
                 throw HTTPError(.notFound, error.description)
-            case .analysisMismatch:
+            case .analysisMismatch, .indexVersion:
                 throw HTTPError(.conflict, error.description)
             case .invalidDigest, .invalidName, .invalidRecipe, .bundleInvalid:
                 throw HTTPError(.badRequest, error.description)
