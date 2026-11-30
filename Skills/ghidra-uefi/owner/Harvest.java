@@ -135,8 +135,10 @@ final class Harvest {
         JsonObject origin = origin(program);
         JsonObject interfaces = interfaces(program);
         JsonObject records = records(program);
+        JsonArray groups = variableGroups(program);
         boolean reviewed = functions.size() > 0 || comments.size() > 0 || data.size() > 0 || types.size() > 0
-            || equates.size() > 0 || description != null || origin != null || interfaces != null || records != null;
+            || equates.size() > 0 || description != null || origin != null || interfaces != null || records != null
+            || groups.size() > 0;
         JsonObject document = new JsonObject();
         document.add("comments", comments);
         document.add("data", data);
@@ -164,6 +166,8 @@ final class Harvest {
         if (records != null) document.add("records", records);
         document.addProperty("schema", 1);
         document.add("types", types);
+        // The same for the groups of variables.
+        if (groups.size() > 0) document.add("variable_groups", groups);
         Gson gson = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().serializeNulls().create();
         return new Document((gson.toJson(document) + "\n").getBytes(StandardCharsets.UTF_8), reviewed,
                             description == null ? null : description.getBytes(StandardCharsets.UTF_8));

@@ -1672,6 +1672,34 @@
       "openWorldHint" : false,
       "readOnlyHint" : true
     },
+    "description" : "The groups of global variables the review made with `ghidra_variable_group`: `groups`, each with its `name`, `description` (what the variables are for) and `addresses`, its variables in address order, and `stale`, the members that no longer hold a named variable — the group's next write drops them. The Code tab shows each group as one node; the variables no group holds are grouped by the server: neighbours whose names share a prefix of two or more words, the rest under Other variables. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "module"
+      ],
+      "type" : "object"
+    },
+    "name" : "ghidra_variable_groups",
+    "title" : "Read the module's groups of variables"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : true,
+      "openWorldHint" : false,
+      "readOnlyHint" : true
+    },
     "description" : "The records the module's analysis profile asks a review to fill (`ghidra_profile`'s `records`; an EC module's are irq_map, host_commands, ec_ram, smbus_peers, gpio and eflash_area), as written with `ghidra_set_record`: `records`, each with `status` (`unanswered` until written, `partial`, `complete`, or `none`), `note`, `rows` in key order (each with its `confidence` and an optional `note`) and `gate`; `unanswered`, the gated records neither complete nor none — the review is not complete while any is; `warnings`, refs that name no row of their record. Without `record` a record's rows are not listed, only `row_count` (all six would not fit in one answer). With `record`, only that one, its rows in full, with its `key`, `columns` (each `id`, `kind`, `required`, and its `values`, `min`, `max`, `pattern`, `of`, `columns`, `ref`, `compute`) and `parameters`. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
     "inputSchema" : {
       "additionalProperties" : false,
@@ -2940,6 +2968,71 @@
     },
     "name" : "ghidra_set_interfaces",
     "title" : "Record the module's interfaces"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : false,
+      "openWorldHint" : false,
+      "readOnlyHint" : false
+    },
+    "description" : "Makes, changes or deletes one group of global variables — the variables of one subsystem (the tick jobs' due times, a power sequence's state), shown in the Code tab as one node with its description, as an enum gathers its constants. `name` names the group (one line, at most 64 characters: \"TickJobDue\", \"Power sequencing\"); `description` says what the variables are for and how the code uses them (null takes it out); `addresses` sets the members, `add` and `remove` change them; `delete: true` deletes the group, its variables then grouped by the server again. Each address must hold a named global variable (`ghidra_set_data`); an address in both `add` and `remove` is refused. A variable is in one group: one added here leaves the group it was in, and a group left empty is deleted. The answer is every group, as `ghidra_variable_groups` reads them. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "add" : {
+          "description" : "Variables to add, by address.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "addresses" : {
+          "description" : "The whole group, replacing its members: each a variable's address, \"0x80100\".",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "delete" : {
+          "description" : "true deletes the group; give only `name` with it.",
+          "type" : "boolean"
+        },
+        "description" : {
+          "description" : "What the variables are for and how the code uses them; null takes it out.",
+          "type" : [
+            "string",
+            "null"
+          ]
+        },
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "name" : {
+          "description" : "The group's name, one line: \"TickJobDue\".",
+          "type" : "string"
+        },
+        "remove" : {
+          "description" : "Variables to take out, by address.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "module",
+        "name"
+      ],
+      "type" : "object"
+    },
+    "name" : "ghidra_variable_group",
+    "title" : "Group the module's variables"
   },
   {
     "annotations" : {

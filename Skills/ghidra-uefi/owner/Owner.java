@@ -5547,11 +5547,36 @@ public class Owner {
     private static final java.util.List<String> GROUP_FIELDS =
         java.util.List.of("name", "description", "addresses", "add", "remove", "delete");
 
-    /** The review's groups, each `{name, description, addresses}`. */
+    /**
+     * The review's groups, each `{name, description, addresses}`, and
+     * `stale`, the members that no longer hold a named global — a variable
+     * deleted or left unnamed since — which the next write to the group
+     * drops.
+     */
     private JsonObject variableGroups() {
         JsonObject answer = identity();
-        answer.add("groups", Harvest.variableGroups(program));
+        JsonArray groups = Harvest.variableGroups(program).deepCopy();
+        for (JsonElement element : groups) {
+            JsonArray stale = new JsonArray();
+            for (JsonElement address : element.getAsJsonObject().getAsJsonArray("addresses")) {
+                if (!holdsVariable(address.getAsString())) stale.add(address);
+            }
+            if (stale.size() > 0) element.getAsJsonObject().add("stale", stale);
+        }
+        answer.add("groups", groups);
         return answer;
+    }
+
+    /** Whether an address holds a global variable a group can name: defined data with a name the review gave or kept. */
+    private boolean holdsVariable(String text) {
+        try {
+            Address address = address(text);
+            if (program.getListing().getDefinedDataAt(address) == null) return false;
+            ghidra.program.model.symbol.Symbol symbol = program.getSymbolTable().getPrimarySymbol(address);
+            return symbol != null && !symbol.isDynamic();
+        } catch (Failure unreadable) {
+            return false;
+        }
     }
 
     /**
@@ -5577,6 +5602,11 @@ public class Owner {
         if (body.has("addresses") && (body.has("add") || body.has("remove"))) {
             throw new Failure(400, "give `addresses` for the whole group, or `add` and `remove` to change it");
         }
+        if (body.has("add") && body.has("remove")) {
+            java.util.List<String> both = new java.util.ArrayList<>(variableAddresses(body, "add"));
+            both.retainAll(variableAddresses(body, "remove"));
+            if (!both.isEmpty()) throw new Failure(400, String.join(", ", both) + " is both in `add` and in `remove`");
+        }
 
         JsonArray groups = Harvest.variableGroups(program).deepCopy();
         JsonObject group = null;
@@ -5592,7 +5622,10 @@ public class Owner {
 
         java.util.LinkedHashSet<String> members = new java.util.LinkedHashSet<>();
         if (group != null && !body.has("addresses")) {
-            for (JsonElement address : group.getAsJsonArray("addresses")) members.add(address.getAsString());
+            // A member that no longer holds a variable is dropped here.
+            for (JsonElement address : group.getAsJsonArray("addresses")) {
+                if (holdsVariable(address.getAsString())) members.add(address.getAsString());
+            }
         }
         java.util.List<String> joining = new java.util.ArrayList<>();
         for (String list : java.util.List.of("addresses", "add")) {
@@ -5644,8 +5677,7 @@ public class Owner {
         java.util.List<String> addresses = new java.util.ArrayList<>();
         for (JsonElement element : given.getAsJsonArray()) {
             Address address = address(element.getAsString());
-            Data data = program.getListing().getDefinedDataAt(address);
-            if (data == null || program.getSymbolTable().getPrimarySymbol(address) == null) {
+            if (!holdsVariable(hex(address))) {
                 throw new Failure(400, element.getAsString() + " holds no global variable: name it with ghidra_set_data first");
             }
             addresses.add(hex(address));

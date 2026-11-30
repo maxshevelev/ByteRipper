@@ -103,13 +103,19 @@ final class GhidraOwnerVariableGroupTests: XCTestCase {
         let read = try object(try await host.read(module, "/v1/variable/groups", holder: "a reader"))
         XCTAssertEqual((read["groups"] as? [[String: Any]])?.count, 2)
 
+        // The review document carries them: a revision of groups alone is a revision.
+        let manifest = try XCTUnwrap(try store.analysis(module: module))
+        let review = try object(try store.object(try XCTUnwrap(manifest.reading?.review)))
+        XCTAssertEqual((review["variable_groups"] as? [[String: Any]])?.compactMap { $0["name"] as? String },
+                       ["Store", "Cache"])
+
         // A group whose last variable leaves is deleted; `delete` deletes one.
         groups = try await set(["name": "Store", "add": [b]])
         XCTAssertEqual(groups.compactMap { $0["name"] as? String }, ["Store"])
         groups = try await set(["name": "Store", "delete": true])
         XCTAssertEqual(groups.count, 0)
-        let emptied = try await published(store)
-        XCTAssertTrue(emptied.variableGroups.isEmpty, "none left, none exported")
+        let none = try object(try await host.read(module, "/v1/variable/groups", holder: "a reader"))
+        XCTAssertEqual((none["groups"] as? [Any])?.count, 0)
     }
 
     func testWhatIsNotAGroupIsRefused() async throws {
@@ -124,5 +130,6 @@ final class GhidraOwnerVariableGroupTests: XCTestCase {
         await refused(["name": "X", "members": [a]], saying: "is not a field")
         _ = try await set(["name": "X", "addresses": [a]])
         await refused(["name": "X", "delete": true, "description": "d"], saying: "only the group's `name`")
+        await refused(["name": "X", "add": [a], "remove": [a]], saying: "both in `add` and in `remove`")
     }
 }

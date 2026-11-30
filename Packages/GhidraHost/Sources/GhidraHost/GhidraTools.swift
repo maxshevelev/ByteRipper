@@ -887,7 +887,8 @@ public enum GhidraTools {
                 description: """
                     The groups of global variables the review made with `ghidra_variable_group`: `groups`, \
                     each with its `name`, `description` (what the variables are for) and `addresses`, its \
-                    variables in address order. The Code tab shows each group as one node; the variables no \
+                    variables in address order, and `stale`, the members that no longer hold a named \
+                    variable — the group's next write drops them. The Code tab shows each group as one node; the variables no \
                     group holds are grouped by the server: neighbours whose names share a prefix of two or \
                     more words, the rest under Other variables.
                     """,
@@ -1665,7 +1666,7 @@ public enum GhidraTools {
                     `description` says what the variables are for and how the code uses them (null takes \
                     it out); `addresses` sets the members, `add` and `remove` change them; `delete: true` \
                     deletes the group, its variables then grouped by the server again. Each address must \
-                    hold a named global variable (`ghidra_set_data`). A variable is in one group: one \
+                    hold a named global variable (`ghidra_set_data`); an address in both `add` and `remove` is refused. A variable is in one group: one \
                     added here leaves the group it was in, and a group left empty is deleted. The answer \
                     is every group, as `ghidra_variable_groups` reads them.
                     """,
