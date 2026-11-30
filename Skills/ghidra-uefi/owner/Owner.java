@@ -5412,11 +5412,6 @@ public class Owner {
     }
 
     /**
-     * An EC module's image as the program holds it: the bytes of its `flash`
-     * block, base64, from where the block starts. The host reads the flash
-     * references past the extent from them (`GhidraHost.ecReapply`).
-     */
-    /**
      * The bytes of the file the program was imported from, as Ghidra keeps
      * them: what a module made before the store kept its bytes gives the
      * store for its code index. The host checks them against the module's
@@ -5442,6 +5437,11 @@ public class Owner {
         return answer;
     }
 
+    /**
+     * An EC module's image as the program holds it: the bytes of its `flash`
+     * block, base64, from where the block starts. The host reads the flash
+     * references past the extent from them (`GhidraHost.ecReapply`).
+     */
     private JsonObject ecImage() throws Failure {
         MemoryBlock flash = program.getMemory().getBlock("flash");
         if (flash == null || !flash.isInitialized()) throw new Failure(409, "the program has no `flash` block: not an EC module");
