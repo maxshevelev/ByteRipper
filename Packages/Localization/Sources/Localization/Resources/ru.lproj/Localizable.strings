@@ -1924,7 +1924,6 @@
 
 /* The popover that explains a name in the code panel */
 "The review has not explained this name yet." = "При разборе это имя ещё не объяснено.";
-"Used at" = "Используется";
 "Removed blocks" = "Удалённые блоки";
 "Unreachable blocks" = "Недостижимые блоки";
 "%1$@ blocks removed from the C" = "Блоков, убранных из C: %1$@";
@@ -2034,10 +2033,8 @@
 "1 result in 1 function" = "Совпадений: 1, функций: 1";
 "%1$@ results in 1 function" = "Совпадений: %1$@, функций: 1";
 "Everywhere" = "Везде";
-"In Functions" = "В функциях";
 "In the Description" = "В описании";
 "Search Scope" = "Область поиска";
-"Where the search looks: the functions' C, the module description, or both" = "Где выполняется поиск: в коде C функций, в описании модуля или в обоих";
 
 /* Intel CPUID Lookup window */
 "Intel CPUID Lookup" = "Справочник Intel CPUID";
@@ -2255,3 +2252,26 @@
 "the type is undefined" = "тип не задан";
 "unnamed registers" = "регистры без имени";
 "a register's bits are not all named" = "не все биты регистра названы";
+
+/* Code panel: usages and the code index */
+"%1$@ usages" = "Мест использования: %1$@";
+"1 usage" = "Мест использования: 1";
+"Back to Search" = "Вернуться к поиску";
+"Called by" = "Вызывается из";
+"Defined" = "Определение";
+"Grouped automatically by a shared name; the review has not described this group." = "Сгруппировано автоматически по общему началу имён; в ревью эта группа не описана.";
+"In Code" = "В коде";
+"Lists where this is defined, read, written or used, in the Search tab" = "Показывает во вкладке «Поиск», где это определено, читается, записывается или используется";
+"No code index: the analysis server is older than this app." = "Нет индекса кода: сервер анализа старше этой версии приложения.";
+"No usages" = "Мест использования нет";
+"Other variables" = "Прочие переменные";
+"Read by" = "Читается в";
+"Referenced by" = "Упоминается в";
+"Show Usages" = "Показать места использования";
+"Stops showing usages and gives the text search back" = "Закрывает список мест использования и возвращает текстовый поиск";
+"The code index could not be read: %1$@" = "Не удалось прочитать индекс кода: %1$@";
+"Usages:" = "Использование:";
+"Used by" = "Используется в";
+"Variables in no group." = "Переменные, не вошедшие ни в одну группу.";
+"Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Где выполняется поиск: в коде (функции, типы, таблицы и переменные), в описании модуля или в обоих";
+"Written by" = "Записывается в";

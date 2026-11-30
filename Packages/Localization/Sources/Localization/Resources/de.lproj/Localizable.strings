@@ -1924,7 +1924,6 @@
 
 /* The popover that explains a name in the code panel */
 "The review has not explained this name yet." = "Die Analyse hat diesen Namen noch nicht erklärt.";
-"Used at" = "Verwendet bei";
 "Removed blocks" = "Entfernte Blöcke";
 "Unreachable blocks" = "Unerreichbare Blöcke";
 "%1$@ blocks removed from the C" = "Aus dem C entfernte Blöcke: %1$@";
@@ -2034,10 +2033,8 @@
 "1 result in 1 function" = "Treffer: 1, Funktionen: 1";
 "%1$@ results in 1 function" = "Treffer: %1$@, Funktionen: 1";
 "Everywhere" = "Überall";
-"In Functions" = "In Funktionen";
 "In the Description" = "In der Beschreibung";
 "Search Scope" = "Suchbereich";
-"Where the search looks: the functions' C, the module description, or both" = "Wo gesucht wird: im C-Code der Funktionen, in der Modulbeschreibung oder in beiden";
 
 /* Intel CPUID Lookup window */
 "Intel CPUID Lookup" = "Intel-CPUID-Suche";
@@ -2255,3 +2252,26 @@
 "the type is undefined" = "der Typ ist nicht festgelegt";
 "unnamed registers" = "Register ohne Namen";
 "a register's bits are not all named" = "nicht alle Bits eines Registers sind benannt";
+
+/* Code panel: usages and the code index */
+"%1$@ usages" = "%1$@ Verwendungen";
+"1 usage" = "1 Verwendung";
+"Back to Search" = "Zurück zur Suche";
+"Called by" = "Aufgerufen von";
+"Defined" = "Definiert";
+"Grouped automatically by a shared name; the review has not described this group." = "Automatisch nach gemeinsamem Namensanfang gruppiert; das Review beschreibt diese Gruppe nicht.";
+"In Code" = "Im Code";
+"Lists where this is defined, read, written or used, in the Search tab" = "Listet im Tab „Suche“ auf, wo dies definiert, gelesen, geschrieben oder verwendet wird";
+"No code index: the analysis server is older than this app." = "Kein Code-Index: Der Analyseserver ist älter als diese App.";
+"No usages" = "Keine Verwendungen";
+"Other variables" = "Weitere Variablen";
+"Read by" = "Gelesen von";
+"Referenced by" = "Referenziert von";
+"Show Usages" = "Verwendungen anzeigen";
+"Stops showing usages and gives the text search back" = "Beendet die Anzeige der Verwendungen und stellt die Textsuche wieder her";
+"The code index could not be read: %1$@" = "Der Code-Index konnte nicht gelesen werden: %1$@";
+"Usages:" = "Verwendungen:";
+"Used by" = "Verwendet von";
+"Variables in no group." = "Variablen, die zu keiner Gruppe gehören.";
+"Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Wo gesucht wird: im Code (Funktionen, Typen, Tabellen und Variablen), in der Modulbeschreibung oder in beiden";
+"Written by" = "Geschrieben von";
