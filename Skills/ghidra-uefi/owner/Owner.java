@@ -361,6 +361,7 @@ public class Owner {
                 if (path.equals("/v1/review/description")) { publishedDescription(exchange); return; }
                 if (path.equals("/v1/description")) { json(exchange, 200, description(query)); return; }
                 if (path.equals("/v1/interfaces")) { json(exchange, 200, interfaces()); return; }
+                if (path.equals("/v1/variable/groups")) { json(exchange, 200, variableGroups()); return; }
                 if (path.equals("/v1/records")) { json(exchange, 200, records(query)); return; }
                 if (path.equals("/v1/guid-at")) { json(exchange, 200, guidAt(query)); return; }
                 if (path.equals("/v1/type")) { json(exchange, 200, readType(query)); return; }
@@ -398,6 +399,7 @@ public class Owner {
                     case "/v1/set/data" -> write(exchange, this::setData);
                     case "/v1/set/description" -> write(exchange, this::setDescription);
                     case "/v1/set/interfaces" -> write(exchange, this::setInterfaces);
+                    case "/v1/set/variable/group" -> write(exchange, this::setVariableGroup);
                     case "/v1/set/record" -> write(exchange, this::setRecord);
                     case "/v1/uefi/retype" -> write(exchange, this::retypeUefi);
                     case "/v1/ec/reapply" -> write(exchange, this::ecReapply);
@@ -5536,6 +5538,119 @@ public class Owner {
         }
         Harvest.setInterfaces(program, record);
         return interfaces();
+    }
+
+    // MARK: - The review's groups of variables
+
+    /** The longest group name the owner takes, in characters. */
+    private static final int GROUP_NAME_LIMIT = 64;
+    private static final java.util.List<String> GROUP_FIELDS =
+        java.util.List.of("name", "description", "addresses", "add", "remove", "delete");
+
+    /** The review's groups, each `{name, description, addresses}`. */
+    private JsonObject variableGroups() {
+        JsonObject answer = identity();
+        answer.add("groups", Harvest.variableGroups(program));
+        return answer;
+    }
+
+    /**
+     * One group of global variables made, changed or deleted. `name` names
+     * it; `description` sets what the variables are for (null takes it
+     * out); `addresses` sets its members, `add` and `remove` change them;
+     * `delete` deletes it. A variable is in one group: one added here leaves
+     * the group it was in, and a group left with no member is deleted.
+     */
+    private JsonObject setVariableGroup(JsonObject body) throws Exception {
+        for (String key : body.keySet()) {
+            if (!GROUP_FIELDS.contains(key)) {
+                throw new Failure(400, "`" + key + "` is not a field: name, description, addresses, add, remove, delete");
+            }
+        }
+        String name = body.has("name") && body.get("name").isJsonPrimitive() ? body.get("name").getAsString().trim() : "";
+        if (name.isEmpty()) throw new Failure(400, "give the group's `name`");
+        if (name.length() > GROUP_NAME_LIMIT || name.contains("\n")) {
+            throw new Failure(400, "a group's name is one line of at most " + GROUP_NAME_LIMIT + " characters");
+        }
+        boolean delete = body.has("delete") && body.get("delete").getAsBoolean();
+        if (delete && body.size() > 2) throw new Failure(400, "`delete` takes only the group's `name`");
+        if (body.has("addresses") && (body.has("add") || body.has("remove"))) {
+            throw new Failure(400, "give `addresses` for the whole group, or `add` and `remove` to change it");
+        }
+
+        JsonArray groups = Harvest.variableGroups(program).deepCopy();
+        JsonObject group = null;
+        for (JsonElement element : groups) {
+            if (element.getAsJsonObject().get("name").getAsString().equals(name)) group = element.getAsJsonObject();
+        }
+        if (delete) {
+            if (group == null) throw new Failure(404, "no group named " + name);
+            groups.remove(group);
+            Harvest.setVariableGroups(program, groups);
+            return variableGroups();
+        }
+
+        java.util.LinkedHashSet<String> members = new java.util.LinkedHashSet<>();
+        if (group != null && !body.has("addresses")) {
+            for (JsonElement address : group.getAsJsonArray("addresses")) members.add(address.getAsString());
+        }
+        java.util.List<String> joining = new java.util.ArrayList<>();
+        for (String list : java.util.List.of("addresses", "add")) {
+            if (body.has(list)) joining.addAll(variableAddresses(body, list));
+        }
+        members.addAll(joining);
+        if (body.has("remove")) {
+            for (String address : variableAddresses(body, "remove")) {
+                if (!members.remove(address)) throw new Failure(400, address + " is not in the group " + name);
+            }
+        }
+        if (group == null) {
+            if (members.isEmpty()) throw new Failure(400, "a new group needs its variables: `addresses` or `add`");
+            group = new JsonObject();
+            group.addProperty("name", name);
+            groups.add(group);
+        }
+        if (body.has("description")) {
+            JsonElement given = body.get("description");
+            if (given.isJsonNull() || given.getAsString().trim().isEmpty()) group.remove("description");
+            else group.addProperty("description", given.getAsString().trim());
+        }
+        JsonArray addresses = new JsonArray();
+        members.stream().sorted(java.util.Comparator.comparingLong(text -> Long.parseUnsignedLong(text.substring(2), 16)))
+            .forEach(addresses::add);
+        group.add("addresses", addresses);
+
+        // A variable joined here leaves the group it was in.
+        JsonArray kept = new JsonArray();
+        for (JsonElement element : groups) {
+            JsonObject other = element.getAsJsonObject();
+            if (other != group) {
+                JsonArray left = new JsonArray();
+                for (JsonElement address : other.getAsJsonArray("addresses")) {
+                    if (!joining.contains(address.getAsString())) left.add(address);
+                }
+                other.add("addresses", left);
+            }
+            if (other.getAsJsonArray("addresses").size() > 0) kept.add(other);
+        }
+        Harvest.setVariableGroups(program, kept);
+        return variableGroups();
+    }
+
+    /** A list of the body's addresses, each a global variable the program defines, as the exporter writes it. */
+    private java.util.List<String> variableAddresses(JsonObject body, String list) throws Failure {
+        JsonElement given = body.get(list);
+        if (!given.isJsonArray()) throw new Failure(400, "`" + list + "` is a list of addresses");
+        java.util.List<String> addresses = new java.util.ArrayList<>();
+        for (JsonElement element : given.getAsJsonArray()) {
+            Address address = address(element.getAsString());
+            Data data = program.getListing().getDefinedDataAt(address);
+            if (data == null || program.getSymbolTable().getPrimarySymbol(address) == null) {
+                throw new Failure(400, element.getAsString() + " holds no global variable: name it with ghidra_set_data first");
+            }
+            addresses.add(hex(address));
+        }
+        return addresses;
     }
 
     // MARK: - The module's records

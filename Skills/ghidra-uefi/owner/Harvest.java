@@ -70,6 +70,13 @@ final class Harvest {
      * Rows are kept in key order, as the owner's `setRecord` checked them.
      */
     static final String RECORDS = "records";
+    /**
+     * The review's groups of global variables, as a JSON array of
+     * `{name, description?, addresses}` in the order they were made: the
+     * variables of one subsystem, which the Code tab shows as one node.
+     * A variable is in one group at most.
+     */
+    static final String VARIABLE_GROUPS = "variableGroups";
     /** The longest description the owner keeps, in UTF-8 bytes. */
     static final int DESCRIPTION_LIMIT = 256 * 1024;
 
@@ -200,6 +207,26 @@ final class Harvest {
         Options options = program.getOptions(OPTIONS);
         if (record == null || record.size() == 0) options.removeOption(INTERFACES);
         else options.setString(INTERFACES, record.toString());
+    }
+
+    // MARK: - The review's groups of variables
+
+    /** The groups the review made; an empty array while it made none. */
+    static JsonArray variableGroups(Program program) {
+        String text = program.getOptions(OPTIONS).getString(VARIABLE_GROUPS, null);
+        if (text == null || text.isEmpty()) return new JsonArray();
+        try {
+            return JsonParser.parseString(text).getAsJsonArray();
+        } catch (RuntimeException unreadable) {
+            return new JsonArray();
+        }
+    }
+
+    /** Sets the groups; an empty array removes them. Inside a transaction. */
+    static void setVariableGroups(Program program, JsonArray groups) {
+        Options options = program.getOptions(OPTIONS);
+        if (groups == null || groups.size() == 0) options.removeOption(VARIABLE_GROUPS);
+        else options.setString(VARIABLE_GROUPS, groups.toString());
     }
 
     // MARK: - The module's records

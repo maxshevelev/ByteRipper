@@ -882,6 +882,21 @@ public enum GhidraTools {
                 return try await answer { try await backend.readCall(module, "interfaces", query: [:]) }
             },
             AgentTool(
+                name: "ghidra_variable_groups",
+                title: "Read the module's groups of variables",
+                description: """
+                    The groups of global variables the review made with `ghidra_variable_group`: `groups`, \
+                    each with its `name`, `description` (what the variables are for) and `addresses`, its \
+                    variables in address order. The Code tab shows each group as one node; the variables no \
+                    group holds are grouped by the server: neighbours whose names share a prefix of two or \
+                    more words, the rest under Other variables.
+                    """,
+                inputSchema: AgentSchema.object(["module": moduleProperty], required: ["module"])
+            ) { call in
+                let module = try module(call.arguments)
+                return try await answer { try await backend.readCall(module, "variable/groups", query: [:]) }
+            },
+            AgentTool(
                 name: "ghidra_records",
                 title: "Read the module's records",
                 description: """
@@ -1638,6 +1653,41 @@ public enum GhidraTools {
                 }
                 let payload = JSONValue.object(fields).encoded()
                 return try await answer { try await backend.writeCall(module, "set/interfaces", body: payload) }
+            },
+            AgentTool(
+                name: "ghidra_variable_group",
+                title: "Group the module's variables",
+                description: """
+                    Makes, changes or deletes one group of global variables — the variables of one \
+                    subsystem (the tick jobs' due times, a power sequence's state), shown in the Code tab \
+                    as one node with its description, as an enum gathers its constants. `name` names the \
+                    group (one line, at most 64 characters: \"TickJobDue\", \"Power sequencing\"); \
+                    `description` says what the variables are for and how the code uses them (null takes \
+                    it out); `addresses` sets the members, `add` and `remove` change them; `delete: true` \
+                    deletes the group, its variables then grouped by the server again. Each address must \
+                    hold a named global variable (`ghidra_set_data`). A variable is in one group: one \
+                    added here leaves the group it was in, and a group left empty is deleted. The answer \
+                    is every group, as `ghidra_variable_groups` reads them.
+                    """,
+                inputSchema: AgentSchema.object([
+                    "module": moduleProperty,
+                    "name": AgentSchema.string("The group's name, one line: \"TickJobDue\"."),
+                    "description": ["type": ["string", "null"],
+                                    "description": "What the variables are for and how the code uses them; null takes it out."],
+                    "addresses": AgentSchema.strings("The whole group, replacing its members: each a variable's address, \"0x80100\"."),
+                    "add": AgentSchema.strings("Variables to add, by address."),
+                    "remove": AgentSchema.strings("Variables to take out, by address."),
+                    "delete": AgentSchema.boolean("true deletes the group; give only `name` with it.")
+                ], required: ["module", "name"]),
+                annotations: .edit
+            ) { call in
+                let module = try module(call.arguments)
+                var fields: [String: JSONValue] = [:]
+                for key in ["name", "description", "addresses", "add", "remove", "delete"] {
+                    if let given = call.arguments.values[key] { fields[key] = given }
+                }
+                let payload = JSONValue.object(fields).encoded()
+                return try await answer { try await backend.writeCall(module, "set/variable/group", body: payload) }
             },
             AgentTool(
                 name: "ghidra_set_record",

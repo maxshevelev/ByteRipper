@@ -66,7 +66,8 @@ the shared archive's and EDK2's form of a type, and whether they agree),
 / `_delete` / `_merge` / `_extend`, `ghidra_flow_override`, `ghidra_rename_variable`,
 `ghidra_function_locals_reset`, `ghidra_signature`, `ghidra_type`,
 `ghidra_set_data`, `ghidra_comment`, `ghidra_code_mode`, `ghidra_equate`,
-`ghidra_describe`, `ghidra_set_interfaces`, `ghidra_library_candidate`,
+`ghidra_describe`, `ghidra_set_interfaces`, `ghidra_variable_group`
+(`ghidra_variable_groups` reads them), `ghidra_library_candidate`,
 `ghidra_library_apply`. `reference/ghidra.md` has each by task.
 
 `ghidra_take` comes before the first write; only the holder writes and
@@ -122,7 +123,11 @@ module follows a function from its C alone. Every review applies eight rules.
    `LAB_` target is a step — error exit, loop head — named with `ghidra_label`,
    never with `ghidra_rename` (which renames the function around it; read the
    answer's `entry`). After any signature or variable change, list the locals
-   again before renaming: old storages no longer exist.
+   again before renaming: old storages no longer exist. The global variables
+   of one subsystem — a set of timers, a power sequence's state, one device's
+   buffers — are gathered with `ghidra_variable_group` into a group with a
+   description of what they are for, as an enum gathers its constants: the
+   Code tab shows each group as one node.
 4. **Comments a source would have — in the body.** All three are required:
    a plate whose first paragraph says briefly what the function is for (the
    panel's popover shows it alone), then what it expects, returns or halts
@@ -237,6 +242,9 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: a narrowed slot split into `NvValue` and `uStackX_14`, and the function fell to `partial`.
 - **V15.** Names bind to storage plus `first_use`, not to the value. After anything that re-lays a frame — a callee's prototype, a body change, a type size change, a server or Ghidra upgrade — sample the live locals against the instructions; do not trust `full`.
   Why: a migration shifted stack names one slot in reviewed modules while their rows still read `full`.
+
+- **V16.** Group globals by what the code does with them, not by their names: variables that one function or one set of functions reads and writes together are one group, named for the subsystem (`TickJobDue`, `Power sequencing`), with a description of what each holds and who changes it. A variable used by unrelated code stays out of any group.
+  Why: the server groups the rest by name and address, which keeps unrelated neighbours together; a group the review makes is the one that carries meaning.
 
 ### Rule 4 in practice
 
@@ -355,6 +363,8 @@ intermediate state and is reported as one.
   Why: spans split at creation and reveal more targets.
 - **X8.** Every function with an EDK2, AMD or Intel library name is a registry link or plated "Not a registry function: <reason>", and no signature contains `undefined`.
   Why: a module was closed with seven library bodies never proposed; "not proposed" in a report is a remark to resolve.
+- **X9.** Every global variable of the module's own subsystems is in a group with a description (`ghidra_variable_groups`); the variables left to the server's grouping are the ones no subsystem owns.
+  Why: a module's state reads from its groups in the Code tab; an ungrouped global there has no explanation beside it.
 
 ## 5. Library functions
 
