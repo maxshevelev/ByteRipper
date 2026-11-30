@@ -118,6 +118,16 @@ extension CodePaneView {
             view = cTextView
         }
         guard let hit else { return }
+        // A function compared with a revision shows the occurrence in the
+        // current side of the comparison, where its line is.
+        if case .function = target, showsRevisionDiff {
+            let inC = NSRange(location: Int(hit.range.lowerBound), length: Int(hit.range.upperBound - hit.range.lowerBound))
+            guard let shown = diffRange(ofC: inC) else { return }
+            diffView.select(shown)
+            diffView.flash(shown)
+            showFindPlate(shown, in: diffView.textView)
+            return
+        }
         let range = NSRange(location: Int(hit.range.lowerBound) + shift,
                             length: Int(hit.range.upperBound - hit.range.lowerBound))
         guard NSMaxRange(range) <= (view.string as NSString).length else { return }

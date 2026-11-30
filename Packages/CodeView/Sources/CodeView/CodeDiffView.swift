@@ -331,6 +331,9 @@ struct CodeDiffCode {
         if text.window != nil { text.showFindIndicator(for: range) }
     }
 
+    /// The text the diff is drawn in: a match's plate stands over it.
+    var textView: NSTextView { text }
+
     /// What the diff has selected, for a test.
     var selectedRange: NSRange { text.selectedRange() }
 

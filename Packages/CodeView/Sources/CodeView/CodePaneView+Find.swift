@@ -141,7 +141,7 @@ extension CodePaneView {
     private func watchSelectionForFindPlate() {
         guard findPlateWatch.isEmpty else { return }
         findPlate.onChange = { [weak self] in self?.paintFindMatches() }
-        for view in [cTextView, descriptionView.textView] as [NSTextView] {
+        for view in [cTextView, descriptionView.textView, diffView.textView] as [NSTextView] {
             findPlateWatch.append(NotificationCenter.default.addObserver(
                 forName: NSTextView.didChangeSelectionNotification, object: view, queue: .main
             ) { [weak self] _ in

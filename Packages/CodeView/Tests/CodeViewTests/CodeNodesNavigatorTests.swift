@@ -1,5 +1,6 @@
 import AppKit
 import CodeAnalysis
+import Find
 import XCTest
 @testable import CodeView
 
@@ -114,6 +115,23 @@ final class CodeNodesNavigatorTests: XCTestCase {
         view.selectNavigatorRow(function)
         XCTAssertNil(view.state.node, "the function in front takes its C back")
         XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"))
+    }
+
+    /// A search hit or a usage opened in a function shown as a comparison is
+    /// selected in the comparison's current side.
+    func testAHitIsSelectedInTheComparison() throws {
+        let view = try pane(try artifact("y = 1;\\n    gPowerState = 2;"))
+        view.selectFunction(at: 0)
+        view.markRevisionChange(from: try artifact(), revision: 7)
+        view.setComparisonRevision(7, artifact: try artifact())
+        XCTAssertTrue(view.showsRevisionDiff)
+        let c = try XCTUnwrap(view.currentModelForTest.functions[0].c) as NSString
+        let word = c.range(of: "gPowerState")
+        let hit = TextSearchHit(range: UInt64(word.location)..<UInt64(NSMaxRange(word)), line: 3,
+                                lineText: "gPowerState = 2;", rangeInLine: 0..<11)
+        view.openSearchHit(.function(0), hit: hit)
+        XCTAssertTrue(view.showsRevisionDiff, "the comparison stays")
+        XCTAssertEqual((view.diffText as NSString).substring(with: view.diffSelectedRange), "gPowerState")
     }
 
     /// A function's comparison on screen makes way for a node chosen, and
