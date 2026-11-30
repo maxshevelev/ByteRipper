@@ -11247,9 +11247,13 @@ public class Owner {
             int width = e == last && size != 0 ? size : was;
             if (width == 0) continue;
             if (width != e.getLength()) {
-                ghidra.program.model.data.EnumDataType resized = (ghidra.program.model.data.EnumDataType) e.copy(null);
+                // Built at the width and filled member by member: Ghidra's
+                // setLength takes only the power of two its values need, so
+                // 0x2BC00 would be refused three bytes it fits.
+                ghidra.program.model.data.EnumDataType resized = new ghidra.program.model.data.EnumDataType(
+                    e.getCategoryPath(), e.getName(), width);
                 try {
-                    resized.setLength(width);
+                    for (String member : e.getNames()) resized.add(member, e.getValue(member), e.getComment(member));
                 } catch (IllegalArgumentException tooNarrow) {
                     throw new Failure(400, e == last && size != 0
                         ? e.getName() + " has a member that does not fit " + width + " byte(s)"

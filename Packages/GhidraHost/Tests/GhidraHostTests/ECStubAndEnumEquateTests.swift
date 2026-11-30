@@ -150,6 +150,10 @@ final class ECStubAndEnumEquateTests: XCTestCase {
             XCTAssertEqual(names, [name], "the equate at \(places[index].0)")
         }
 
+        // A value above two bytes still fits three (issue fb5e2dd7, 0x2BC00).
+        let flash = try await post("/v1/type", ["c": "enum TEST_FLASH_ADDR { Low = 0x80, High = 0x2BC00 };", "size": 3])
+        XCTAssertEqual(flash["size"] as? Int, 3, "\(flash)")
+
         var refusal = ""
         do { _ = try await post("/v1/type", ["c": "enum TEST_NARROW_ENUM { Big = 0x123456 };", "size": 2]) } catch { refusal = "\(error)" }
         XCTAssertTrue(refusal.contains("does not fit 2 byte(s)"), "a member wider than `size` is refused: \(refusal)")
