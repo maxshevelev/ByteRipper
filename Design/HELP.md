@@ -148,8 +148,16 @@ Two habits came out of this, and both are worth keeping:
   colloquialisms or Americanisms, and a translation that is a text of its own
   rather than a calque of the English (`LOCALIZATION.md`, "The tone, and why a
   translation is not a copy").
-- **What a page says**: what the reader can do and what they will see —
-  not how the code decides it. A page is a guide to the app's features, not
+- **When to touch the book**: only when the reader can do something new,
+  can no longer do something, or must now know something the screen does
+  not say. A renamed label, a new bar, a moved control, a fixed bug — none of
+  these is a reason to edit a page. The coverage check run after a change
+  asks whether functionality lacks help; it does not ask for every change
+  to be written down.
+- **What a page says**: what the reader can do, and what they must know that
+  the screen does not tell them — not how the code decides it, and not what
+  the screen already shows (a label, a bar, how a button is drawn). A page is
+  a guide to the app's features, not a record of what was built, and not
   a commentary on its implementation: no step-by-step account of an
   algorithm, no inventory of edge cases (which inputs count as what, which
   form reports what in which state, what happens on an app switch). Where

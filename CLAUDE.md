@@ -69,6 +69,8 @@ Localization (`Design/LOCALIZATION.md`):
   `@covers <anchor>`. After touching user-visible behaviour, an English help
   page, or any translation, run:
   `python3 Skills/help-coverage/scripts/help_coverage.py`
+  A change does not by itself call for a help edit — see `Design/HELP.md`,
+  "When to touch the book".
   It reports functionality with no help, help for functionality that is gone,
   translations that have fallen behind their English (`@source-sha`), and
   strings a language has not got. Re-translate, then `--bless` the file — never
