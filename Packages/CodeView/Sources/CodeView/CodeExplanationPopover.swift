@@ -1,5 +1,6 @@
 import AppKit
 import CodeAnalysis
+import HelpUI
 import Localization
 import ToolModuleKit
 
@@ -21,6 +22,9 @@ import ToolModuleKit
     /// Opens the GPIO record's row of the pin a bit field is; nil when the
     /// record has no row for it.
     var onPin: ((String) -> Void)?
+    /// Lists where the name is used in the Search tab; nil when it has no
+    /// usages to list.
+    var onShowUsages: (() -> Void)?
 
     /// More uses than this scroll inside the popover.
     private static let mostUses = 12
@@ -96,10 +100,22 @@ import ToolModuleKit
             stack.addArrangedSubview(button)
         }
 
-        if !explanation.uses.isEmpty {
-            let removed: Bool
-            if case .unreachable = explanation.subject { removed = true } else { removed = false }
-            let header = NSTextField(labelWithString: removed ? L("Removed blocks") : L("Used at"))
+        // help: panel.code.usages
+        if onShowUsages != nil {
+            let button = NSButton(title: L("Show Usages"), target: self, action: #selector(showUsages))
+            button.isBordered = false
+            button.font = .systemFont(ofSize: size)
+            button.contentTintColor = .linkColor
+            ControlHelp.describe(button, name: L("Show Usages"),
+                                 tooltip: L("Lists where this is defined, read, written or used, in the Search tab"))
+            stack.addArrangedSubview(button)
+        }
+
+        // The removed blocks: the places the decompiler left out, each a
+        // move to its instruction.
+        if case .unreachable = explanation.subject, !explanation.uses.isEmpty {
+            let removed = true
+            let header = NSTextField(labelWithString: L("Removed blocks"))
             header.font = ToolPanelPopover.headerFont
             stack.addArrangedSubview(header)
             let list = NSStackView()
@@ -133,6 +149,11 @@ import ToolModuleKit
             stack.addArrangedSubview(reference)
         }
         view = ToolPanelPopover.content(stack)
+    }
+
+    @objc private func showUsages() {
+        close()
+        onShowUsages?()
     }
 
     /// A long list of uses in a box of its own height that scrolls, so the

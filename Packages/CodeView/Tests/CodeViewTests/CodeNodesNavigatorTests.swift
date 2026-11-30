@@ -142,3 +142,149 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertEqual(view.functionTableForTests.selectedRow, view.state.row(ofNode: 2))
     }
 }
+
+/// Show Usages: the Search tab lists a thing's places by what they do with
+/// it, under a `usage` token that, taken away, gives the search back.
+@MainActor
+final class CodeUsagesTabTests: XCTestCase {
+    func testTheUsagesOfAGlobalAreListedByCategoryUnderAToken() throws {
+        let c = "void ReadLid(void)\n{\n  gPowerState = 1;\n  if (gPowerState != 0) Off();\n}\n"
+        let text = c as NSString
+        var spans: [[Any]] = []
+        var at = 0
+        while true {
+            let r = text.range(of: "gPowerState", options: [], range: NSRange(location: at, length: text.length - at))
+            guard r.location != NSNotFound else { break }
+            spans.append([r.location, r.length, "global", "0x80000"])
+            at = NSMaxRange(r)
+        }
+        spans.append([text.range(of: "ReadLid").location, 7, "function", "0x220"])
+        spans.append([text.range(of: "Off").location, 3, "function", "0x300"])
+        let json: [String: Any] = [
+            "script_version": 13, "ghidra": "12.2",
+            "symbols": [["address": "0x80000", "name": "gPowerState", "type": "UINT8", "source": "USER_DEFINED"]],
+            "blocks": [["name": "ram", "start": "0x80000", "end": "0x80FFF", "executable": false, "initialized": false]],
+            "functions": [
+                ["entry": "0x220", "name": "ReadLid", "c": c, "c_spans": spans,
+                 "instructions": [["address": "0x220", "bytes": "56", "text": "PUSH ESI"]]],
+                ["entry": "0x300", "name": "Off", "c": "void Off(void)\n{\n}\n",
+                 "instructions": [["address": "0x300", "bytes": "C3", "text": "RET"]]]]]
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        let bytes = Data(count: 0x1000)
+        let manifest = AnalysisManifest(
+            module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Ec", kind: "EC",
+                                   language: "x86:LE:32:default", imageBase: "0x0"),
+            recipe: AnalysisRecipe(id: "code-v13", exporter: 13, ghidra: "12.2", script: "ExportCode.java"),
+            artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("a".utf8)), size: 1, mediaType: "application/json"),
+            analyzedAt: "2026-11-30T00:00:00+00:00",
+            stats: AnalysisStats(functions: 2, instructions: 2))
+        let view = CodePaneView(manifest: manifest, artifact: artifact, moduleBytes: bytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
+        view.layoutSubtreeIfNeeded()
+
+        view.showUsages(of: .global(CodeAddress(0x80000)), name: "gPowerState")
+        XCTAssertEqual(view.usageTokenForTests, "Usages: gPowerState")
+        XCTAssertFalse(view.showsSearchQueryForTests)
+        let results = view.usageResultsForTests
+        XCTAssertEqual(results.map(\.category), ["Defined", "Written by", "Read by"])
+        XCTAssertEqual(results[0].places.first?.name, "Variables")
+        XCTAssertEqual(results[1].places.first?.lines, ["gPowerState = 1;"])
+        XCTAssertEqual(results[2].places.first?.name, "ReadLid")
+
+        view.showUsages(of: .function(CodeAddress(0x300)), name: "Off")
+        XCTAssertEqual(view.usageResultsForTests.map(\.category), ["Defined", "Called by"])
+
+        // The right-click menu on a name offers the same.
+        view.selectFunction(at: 0)
+        let place = (view.cTextViewForTests.string as NSString).range(of: "gPowerState = 1").location
+        let menu = try XCTUnwrap(view.cMenu(at: place))
+        XCTAssertTrue(menu.items.contains { $0.title == "Show Usages" }, "\(menu.items.map { $0.title })")
+
+        view.cancelUsagesForTests()
+        XCTAssertTrue(view.showsSearchQueryForTests, "the search is back")
+        XCTAssertNil(view.usageTokenForTests)
+    }
+}
+
+/// A node's C reads as a function's does: its names explain themselves, a
+/// table's function is a link, and the usages and the search find them.
+@MainActor
+final class CodeNodeNavigationTests: XCTestCase {
+    func testATablesNamesLeadWhereAFunctionsDo() throws {
+        let json: [String: Any] = [
+            "script_version": 13, "ghidra": "12.2",
+            "program": ["language": "NDS32:LE:32:default"],
+            "blocks": [["name": "flash", "start": "0x0", "end": "0xFFF", "executable": true, "initialized": true]],
+            "symbols": [["address": "0x800", "name": "PwrSeqTable", "type": "PWR_STEP[2]", "source": "USER_DEFINED"]],
+            "types": [["name": "PWR_STEP", "path": "/PWR_STEP", "kind": "struct", "size": 8,
+                       "c": "typedef struct _PWR_STEP {\n    /* 0x00 */ PWR_FN * Step;\n    /* 0x04 */ UINT32 Delay;\n} /* size 0x8 */ PWR_STEP;"]],
+            "functions": [
+                ["entry": "0x220", "name": "GpioEnableSyson", "c": "void GpioEnableSyson(void)\n{\n}\n",
+                 "instructions": [["address": "0x220", "bytes": "C3", "text": "RET"]]]]]
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        let bytes = Data(count: 0x1000)
+        let manifest = AnalysisManifest(
+            module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Ec", kind: "EC",
+                                   language: "x86:LE:32:default", imageBase: "0x0"),
+            recipe: AnalysisRecipe(id: "code-v13", exporter: 13, ghidra: "12.2", script: "ExportCode.java"),
+            artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("a".utf8)), size: 1, mediaType: "application/json"),
+            analyzedAt: "2026-11-30T00:00:00+00:00",
+            stats: AnalysisStats(functions: 1, instructions: 1))
+        let view = CodePaneView(manifest: manifest, artifact: artifact, moduleBytes: bytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
+        view.layoutSubtreeIfNeeded()
+        view.state.setNodesForTests(CodeNodes(artifact: artifact) { address, count in
+            address.value == 0x800 && count == 16 ? [0x20, 0x02, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : nil
+        })
+        let nodes = view.state.nodes.nodes
+        let table = try XCTUnwrap(nodes.firstIndex { $0.c.contains("GpioEnableSyson") }, "\(nodes.map(\.c))")
+        view.selectNode(table)
+        XCTAssertEqual(view.functionLabel.stringValue, "PwrSeqTable", "the header names the node")
+        let shown = view.cTextViewForTests.string as NSString
+        let tokens = view.shownCTokens
+        let function = shown.range(of: "GpioEnableSyson")
+        XCTAssertEqual(tokens.first { $0.start == function.location }?.link, .function(0), "the table's entry is a link")
+        let type = shown.range(of: "PWR_STEP")
+        XCTAssertTrue(view.cTextViewForTests.explainable.contains(type), "the type explains itself")
+
+        // ⌘-click on the type goes to its definition, as on a call; Back returns.
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: .command,
+                                                     timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                     clickCount: 1, pressure: 1))
+        XCTAssertTrue(view.clickC(at: type.location + 1, event: event))
+        let typeNode = try XCTUnwrap(nodes.firstIndex { $0.kind == .type && $0.name == "PWR_STEP" })
+        XCTAssertEqual(view.state.node, typeNode)
+        let selected = (view.cTextViewForTests.string as NSString).substring(with: view.cTextViewForTests.selectedRange())
+        XCTAssertEqual(selected, "PWR_STEP", "the definition's name is selected")
+        view.goBack()
+        XCTAssertEqual(view.state.node, table)
+
+        view.showUsages(of: .function(CodeAddress(0x220)), name: "GpioEnableSyson")
+        let results = view.usageResultsForTests
+        XCTAssertEqual(results.map(\.category), ["Defined", "Referenced by"])
+        XCTAssertEqual(results[1].places.first?.name, nodes[table].name)
+        XCTAssertEqual(view.usageMarksForTests[nodes[table].name], "node.constant.\(nodes[table].level)",
+                       "the table wears its kind's sign")
+        view.selectFunction(at: 0)
+        XCTAssertEqual(view.functionLabel.stringValue, "GpioEnableSyson")
+    }
+}
+
+extension CodeUsagesTabTests {
+    /// A search of the module gives the field back at once.
+    func testEndingTheUsagesGivesTheSearchBack() throws {
+        let view = CodePaneView(manifest: AnalysisManifest(
+            module: ModuleIdentity(sha256: SHA256Digest(data: Data(count: 16)), size: 16, name: "Ec", kind: "EC",
+                                   language: "x86:LE:32:default", imageBase: "0x0"),
+            recipe: AnalysisRecipe(id: "code-v13", exporter: 13, ghidra: "12.2", script: "ExportCode.java"),
+            artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("a".utf8)), size: 1, mediaType: "application/json"),
+            analyzedAt: "2026-11-30T00:00:00+00:00", stats: AnalysisStats(functions: 0, instructions: 0)),
+            artifact: try JSONDecoder().decode(CodeArtifact.self, from: Data(#"{"script_version": 13, "functions": []}"#.utf8)),
+            moduleBytes: nil, hexView: NSView())
+        view.showUsages(of: .type("T"), name: "T")
+        XCTAssertFalse(view.showsSearchQueryForTests)
+        view.endUsages()
+        XCTAssertTrue(view.showsSearchQueryForTests)
+        XCTAssertNil(view.usageTokenForTests)
+    }
+}

@@ -1,0 +1,168 @@
+import AppKit
+import CodeAnalysis
+import Find
+import Localization
+
+// help: panel.code.usages
+/// The usages of a thing in the Search tab: where it is defined, who calls
+/// it, who writes and who reads it, or who uses it, each place with its
+/// function or node and the line of C that holds it. The tab's field shows
+/// the thing after a `Usages:` badge; its cancel button gives the text
+/// search back.
+extension CodePaneView {
+    /// Gives the search field back in place of the usages — a search of the
+    /// module (⇧⌘F) starts from it.
+    public func endUsages() {
+        searchPanel.endUsages()
+    }
+
+    /// Shows the usages of `subject`, named `name`, in the Search tab. The
+    /// functions whose code has not been read yet are read first.
+    public func showUsages(of subject: CodeUsages.Subject, name: String) {
+        searchAllTask?.cancel()
+        searchAllTask = nil
+        searchedAll = nil
+        showSearchTab(true)
+        searchPanel.show(usagesOf: name, categories: [])
+        searchPanel.show(status: L("Reading all functions…"))
+        whenRead(nil, quietly: true, otherwise: { [weak self] in
+            self?.listUsages(of: subject, name: name)
+        }) { [weak self] in
+            self?.listUsages(of: subject, name: name)
+        }
+    }
+
+    /// The index of every usage, made from the code read so far — once for
+    /// that code: a click, a menu or the tab asks it again at no cost.
+    func usageIndex() -> CodeUsages {
+        cachedUsages().usages
+    }
+
+    /// What `usageIndex` and the node's names are made for: the reading and
+    /// how much of its code is here.
+    private var usageKey: String {
+        "\(manifest.artifact.sha256)-\(model.functions.count)-\(model.pendingFunctions.count)-\(state.nodes.nodes.count)"
+    }
+
+    private func cachedUsages() -> (usages: CodeUsages, names: CodeNames) {
+        let key = usageKey
+        if let usageCache, usageCache.key == key { return (usageCache.usages, usageCache.names) }
+        let names = makeCodeNames()
+        var usages = CodeUsages()
+        for (index, function) in model.functions.enumerated() where !model.isPending(index) {
+            usages.add(function: function)
+        }
+        usages.add(nodes: state.nodes, names: names)
+        usageCache = (key, usages, names)
+        return (usages, names)
+    }
+
+    /// The module's own names a node's C may mention: its functions, its
+    /// named globals, its types and its named constants.
+    func codeNames() -> CodeNames { cachedUsages().names }
+
+    private func makeCodeNames() -> CodeNames {
+        CodeUsages.Names(artifact: model.artifact, nodes: state.nodes)
+    }
+
+    private func listUsages(of subject: CodeUsages.Subject, name: String) {
+        guard searchPanel.showsUsages else { return }
+        let found = usageIndex().usages(of: subject)
+        var categories: [CodeSearchPanel.CategoryItem] = []
+        for kind in CodeUsages.Kind.allCases {
+            let ofKind = found.filter { $0.kind == kind }
+            guard !ofKind.isEmpty else { continue }
+            var places: [CodeUsages.Place] = []
+            for usage in ofKind where !places.contains(usage.place) { places.append(usage.place) }
+            let groups = places.map { place -> CodeSearchPanel.GroupItem in
+                let hits = ofKind.filter { $0.place == place }.map(Self.hit)
+                switch place {
+                case .function(let entry):
+                    let index = model.function(at: entry) ?? 0
+                    return CodeSearchPanel.GroupItem(target: .function(index), name: navigatorName(of: index),
+                                                     mark: navigatorMark(of: index), hits: hits)
+                case .node(let index):
+                    return CodeSearchPanel.GroupItem(target: .node(index), name: state.nodes.nodes[index].name,
+                                                     mark: nodeMark(of: index), hits: hits)
+                }
+            }
+            categories.append(CodeSearchPanel.CategoryItem(title: Self.title(of: kind, subject: subject),
+                                                           groups: groups))
+        }
+        searchPanel.show(usagesOf: name, categories: categories)
+    }
+
+    /// A node's mark as the list draws it: its kind's sign at its level.
+    func nodeMark(of index: Int) -> String {
+        let node = state.nodes.nodes[index]
+        return "node.\(node.kind).\(node.level)"
+    }
+
+    /// A usage as the tab lists an occurrence: its line without the
+    /// indentation, the thing's place in it.
+    static func hit(_ usage: CodeUsages.Usage) -> TextSearchHit {
+        let indent = usage.lineText.utf16.prefix { $0 == 0x20 || $0 == 0x09 }.count
+        let line = String(usage.lineText.utf16.dropFirst(indent)) ?? usage.lineText
+        let start = max(0, usage.rangeInLine.lowerBound - indent)
+        let end = max(start, usage.rangeInLine.upperBound - indent)
+        return TextSearchHit(range: UInt64(usage.range.location)..<UInt64(NSMaxRange(usage.range)),
+                             line: usage.line, lineText: line, rangeInLine: start..<end)
+    }
+
+    static func title(of kind: CodeUsages.Kind, subject: CodeUsages.Subject) -> String {
+        switch kind {
+        case .definition: L("Defined")
+        case .call: L("Called by")
+        case .write: L("Written by")
+        case .read:
+            if case .function = subject { L("Referenced by") } else { L("Read by") }
+        case .use: L("Used by")
+        }
+    }
+
+    /// The thing a popover explains, as the usages know it; nil for what has
+    /// no usages to list.
+    static func usageSubject(of subject: CodeExplanation.Subject) -> CodeUsages.Subject? {
+        switch subject {
+        case let .constant(name, _): .constant(name)
+        case let .type(name): .type(name)
+        case let .field(type, offset): .field(type: type, offset: offset)
+        case let .global(address): .global(address)
+        case .unreachable, .pcodeOperation: nil
+        }
+    }
+
+    // MARK: - For tests
+
+    /// The usages listed: each category's title, and under it each place's
+    /// name and lines.
+    public var usageResultsForTests: [(category: String, places: [(name: String, lines: [String])])] {
+        searchPanel.roots.compactMap { $0 as? CodeSearchPanel.CategoryItem }.map { category in
+            (category.title, category.children.map { ($0.name, $0.children.map(\.hit.lineText)) })
+        }
+    }
+
+    /// What the tab shows in place of the search field while usages stand:
+    /// the badge and the name; nil otherwise.
+    public var usageTokenForTests: String? {
+        guard searchPanel.showsUsages else { return nil }
+        return searchPanel.usageBadge.text + " " + searchPanel.usageName.stringValue
+    }
+
+    /// Whether the app's search controls are on screen in the tab.
+    public var showsSearchQueryForTests: Bool { !searchPanel.showsUsages }
+
+    /// The usages' places with the marks they are drawn with.
+    public var usageMarksForTests: [String: String] {
+        var marks: [String: String] = [:]
+        for category in searchPanel.roots.compactMap({ $0 as? CodeSearchPanel.CategoryItem }) {
+            for group in category.children { marks[group.name] = group.mark ?? "" }
+        }
+        return marks
+    }
+
+    /// The cancel button beside the name, pressed.
+    public func cancelUsagesForTests() { searchPanel.usageCancel.performClick(nil) }
+}
+
+typealias CodeNames = CodeUsages.Names

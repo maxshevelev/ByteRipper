@@ -18,6 +18,21 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         case function(Int)
         /// The module description, as the pane shows it.
         case description
+        /// A node's C — a type, a constant, the variables — by its place in
+        /// the nodes.
+        case node(Int)
+    }
+
+    /// What the usages of a thing are grouped by first: where it is
+    /// defined, who calls it, who writes it, who reads it, who uses it.
+    final class CategoryItem: CodeNavigatorTreeNode {
+        let title: String
+        let children: [GroupItem]
+        init(title: String, groups: [GroupItem]) {
+            self.title = title
+            children = groups
+        }
+        var treeChildren: [AnyObject] { children }
     }
 
     /// Where the tab looks.
@@ -27,7 +42,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         var title: String {
             switch self {
             case .everywhere: L("Everywhere")
-            case .functions: L("In Functions")
+            case .functions: L("In Code")
             case .description: L("In the Description")
             }
         }
@@ -71,6 +86,16 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
     /// Where the app puts its query controls.
     let querySlot = NSView()
+    /// The usages shown in place of a search: a `Usages:` badge and the
+    /// thing's name, and the button that gives the search back.
+    let usageBadge = PartBadgeView(text: "")
+    let usageName = NSTextField(labelWithString: "")
+    let usageCancel = NSButton()
+    private let usageRow = NSStackView()
+    /// The usages were let go of: the search comes back.
+    var onUsagesCancelled: (() -> Void)?
+    /// Whether usages stand in place of a search.
+    private(set) var showsUsages = false
     let scopePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     let summaryLabel = NSTextField(labelWithString: "")
     private(set) var items: [GroupItem] = [] {
@@ -104,6 +129,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
     private func build() {
         querySlot.translatesAutoresizingMaskIntoConstraints = false
+        buildUsageRow()
 
         // A scope that reads as text with the popup's arrows, as Xcode's
         // "In Project" does.
@@ -115,7 +141,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         scopePopup.action = #selector(scopeChosen)
         scopePopup.translatesAutoresizingMaskIntoConstraints = false
         ControlHelp.describe(scopePopup, name: L("Search Scope"),
-                             tooltip: L("Where the search looks: the functions' C, the module description, or both"))
+                             tooltip: L("Where the search looks: the code — functions, types, tables and variables — the module description, or both"))
 
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
         summaryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -153,6 +179,62 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         ])
     }
 
+    private func buildUsageRow() {
+        usageBadge.text = L("Usages:")
+        usageBadge.setContentHuggingPriority(.required, for: .horizontal)
+        usageBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+        usageName.font = CodePaneView.navigatorBoldFont()
+        usageName.lineBreakMode = .byTruncatingTail
+        usageName.isSelectable = true
+        usageName.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        usageName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        usageCancel.bezelStyle = .inline
+        usageCancel.isBordered = false
+        usageCancel.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
+        usageCancel.contentTintColor = .secondaryLabelColor
+        usageCancel.target = self
+        usageCancel.action = #selector(cancelUsages)
+        usageCancel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        ControlHelp.describe(usageCancel, name: L("Back to Search"),
+                             tooltip: L("Stops showing usages and gives the text search back"))
+        usageRow.orientation = .horizontal
+        usageRow.alignment = .centerY
+        usageRow.spacing = 4
+        usageRow.addArrangedSubview(usageBadge)
+        usageRow.addArrangedSubview(usageName)
+        // The name takes the room between: the button stands at the edge,
+        // where the search field's clear button is.
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        usageRow.addArrangedSubview(spacer)
+        usageRow.addArrangedSubview(usageCancel)
+        usageRow.isHidden = true
+        usageRow.translatesAutoresizingMaskIntoConstraints = false
+        querySlot.addSubview(usageRow)
+        NSLayoutConstraint.activate([
+            usageRow.topAnchor.constraint(equalTo: querySlot.topAnchor),
+            usageRow.bottomAnchor.constraint(lessThanOrEqualTo: querySlot.bottomAnchor),
+            usageRow.centerYAnchor.constraint(equalTo: querySlot.centerYAnchor),
+            usageRow.leadingAnchor.constraint(equalTo: querySlot.leadingAnchor),
+            usageRow.trailingAnchor.constraint(equalTo: querySlot.trailingAnchor)
+        ])
+    }
+
+    @objc private func cancelUsages() {
+        endUsages()
+        onUsagesCancelled?()
+    }
+
+    /// The search controls back in place of the usages.
+    func endUsages() {
+        guard showsUsages else { return }
+        showsUsages = false
+        usageRow.isHidden = true
+        queryView?.isHidden = false
+        scopePopup.isHidden = false
+        clear()
+    }
+
     @objc private func scopeChosen() {
         onScopeChanged?(scope)
     }
@@ -175,6 +257,22 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
     // MARK: - What is shown
 
+    /// Shows the usages of `name` in place of a search: the badge and name in the
+    /// field, the categories with their places under it.
+    func show(usagesOf name: String, categories: [CategoryItem]) {
+        showsUsages = true
+        queryView?.isHidden = true
+        scopePopup.isHidden = true
+        usageRow.isHidden = false
+        usageName.stringValue = name
+        roots = categories
+        outline.reloadData()
+        outline.expandItem(nil, expandChildren: true)
+        let count = categories.reduce(0) { $0 + $1.children.reduce(0) { $0 + $1.children.count } }
+        summaryLabel.stringValue = count == 0 ? L("No usages")
+            : count == 1 ? L("1 usage") : L("%1$@ usages", String(count))
+    }
+
     /// Shows a search's result: every group opened on its occurrences.
     func show(_ items: [GroupItem], truncated: Bool) {
         self.items = items
@@ -185,7 +283,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
     static func summary(of items: [GroupItem], truncated: Bool) -> String {
         CodeSearchResult.summary(hits: items.reduce(0) { $0 + $1.children.count },
-                                 functions: items.filter { if case .function = $0.target { true } else { false } }.count,
+                                 functions: items.filter { $0.target != .description }.count,
                                  inDescription: items.contains { $0.target == .description },
                                  truncated: truncated)
     }
@@ -215,7 +313,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         // The cell's width: the column's, which the inset list keeps clear
         // of the edges.
         let column = outlineView.numberOfColumns > 0 ? outlineView.rect(ofColumn: 0).width : outlineView.bounds.width
-        let width = max(40, column - Self.hitInset - Self.hitTrailing - 4)
+        let width = max(40, column - Self.hitInset - levelIndent - Self.hitTrailing - 4)
         let measured = Self.line(of: hit.hit)
             .boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
                           options: [.usesLineFragmentOrigin, .usesFontLeading]).height
@@ -226,11 +324,31 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?,
                      item: Any) -> NSView? {
+        if let category = item as? CategoryItem {
+            let id = NSUserInterfaceItemIdentifier("category")
+            let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? CodeNavigatorCell
+                ?? CodeNavigatorCell(identifier: id)
+            cell.showsDisclosure(true)
+            cell.showsCalls(expandable: true, expanded: outlineView.isItemExpanded(category))
+            cell.onToggle = { [weak self] in self?.toggle(category) }
+            cell.showsIcon(nil)
+            cell.indent = 0
+            // A heading as the navigator's kinds are: its words and count in
+            // the headings' grey.
+            let count = category.children.reduce(0) { $0 + $1.children.count }
+            cell.textField?.attributedStringValue = NSAttributedString(
+                string: category.title + " (\(count))",
+                attributes: [.font: NSFont.systemFont(ofSize: CodePaneView.navigatorSize, weight: .semibold),
+                             .foregroundColor: NSColor.secondaryLabelColor])
+            return cell
+        }
         if let group = item as? GroupItem {
             let id = NSUserInterfaceItemIdentifier("group")
             let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? CodeNavigatorCell
                 ?? CodeNavigatorCell(identifier: id)
             cell.showsDisclosure(true)
+            // Under a usages heading a place is set in, as a node is under its kind.
+            cell.indent = levelIndent
             cell.showsCalls(expandable: true, expanded: outlineView.isItemExpanded(group))
             cell.onToggle = { [weak self] in self?.toggle(group) }
             if group.target == .description {
@@ -264,7 +382,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         guard let hit = item as? HitItem else { return nil }
         // The cell's glyph and insets are set as it is made, for one size: a
         // cell made at another zoom is not taken again.
-        let id = NSUserInterfaceItemIdentifier("hit-\(CodePaneView.navigatorSize)")
+        let id = NSUserInterfaceItemIdentifier("hit-\(CodePaneView.navigatorSize)-\(levelIndent)")
         let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? {
             let cell = NSTableCellView()
             cell.identifier = id
@@ -288,10 +406,10 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
             cell.textField = text
             let firstLine = NSLayoutManager().defaultLineHeight(for: CodePaneView.navigatorFont())
             NSLayoutConstraint.activate([
-                glyph.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.glyphInset),
+                glyph.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.glyphInset + levelIndent),
                 glyph.centerYAnchor.constraint(equalTo: cell.topAnchor,
                                                constant: Self.hitPadding + firstLine / 2),
-                text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.hitInset),
+                text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.hitInset + levelIndent),
                 text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -Self.hitTrailing),
                 text.topAnchor.constraint(equalTo: cell.topAnchor, constant: Self.hitPadding)
             ])
@@ -300,6 +418,10 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         cell.textField?.attributedStringValue = Self.line(of: hit.hit)
         return cell
     }
+
+    /// How far a place and its lines are set in: under a usages heading,
+    /// as the navigator sets a node under its kind; nowhere in a search.
+    var levelIndent: CGFloat { showsUsages ? CodePaneView.navigatorIndent : 0 }
 
     /// Where the lines glyph stands: under the group's mark.
     static var glyphInset: CGFloat { 4 + CodeNavigatorCell.disclosureRoom }

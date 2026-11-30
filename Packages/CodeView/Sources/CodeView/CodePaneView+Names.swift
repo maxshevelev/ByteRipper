@@ -232,6 +232,22 @@ extension CodePaneView {
         let explained = token.map { token in
             cTextView.explainable.contains(NSRange(location: token.start, length: token.length))
         } ?? false
+        // help: panel.code.highlight
+        // A variable, a type, a constant or a field: ⌘-click or a double
+        // click goes to where it is defined — a node, a declaration.
+        if Self.isJump(event), let character, let definition = definition(at: character) {
+            // As a call's: Back returns to the name clicked, and flashes it.
+            leavingCMark = token.map { NSRange(location: $0.start, length: $0.length) }
+            jump {
+                switch definition.place {
+                case .function(let entry):
+                    guard let index = model.function(at: entry) else { return }
+                    openSearchHit(.function(index), hit: Self.hit(definition))
+                case .node(let index): openSearchHit(.node(index), hit: Self.hit(definition))
+                }
+            }
+            return true
+        }
         let question = explained && event.clickCount >= 2 && !event.modifierFlags.contains(.command)
         if let token, let link = token.link, Self.isJump(event), !question {
             let range = NSRange(location: token.start, length: token.length)
@@ -297,6 +313,31 @@ extension CodePaneView {
         return false
     }
 
+    /// Where the variable, type, constant or field at `character` of the C on
+    /// screen is defined, when the code holds its definition and it is not
+    /// that place itself. A function and a local have moves of their own.
+    func definition(at character: Int) -> CodeUsages.Usage? {
+        let place: CodeUsages.Place
+        var location = character
+        if let node = state.node {
+            place = .node(node)
+        } else if let function = state.function {
+            place = .function(model.functions[function].entry)
+            location -= cShift
+        } else {
+            return nil
+        }
+        let index = usageIndex()
+        guard location >= 0, let subject = index.subject(at: location, in: place) else { return nil }
+        switch subject {
+        case .function, .local: return nil
+        case .global, .type, .constant, .field: break
+        }
+        guard let found = index.usages(of: subject).first(where: { $0.kind == .definition }) else { return nil }
+        if found.place == place, NSLocationInRange(location, found.range) { return nil }
+        return found
+    }
+
     // help: panel.code.function-popover
     /// Opens what a called function is, once the time for a second click has
     /// passed. The place is asked for then: the code may have moved.
@@ -355,6 +396,23 @@ extension CodePaneView {
     /// field, the line for the blocks the decompiler removed — opens what it stands for beside it. After the click is done:
     /// the text view's own tracking of it would otherwise close the popover.
     private func explainC(at character: Int, token: CodeToken?) {
+        // A node's C: its names explain themselves by what they say, not
+        // by a function's spans.
+        if state.node != nil {
+            guard let token, Self.explainedInC.contains(token.kind) else { return }
+            let range = NSRange(location: token.start, length: token.length)
+            let text = (cTextView.string as NSString)
+            guard NSMaxRange(range) <= text.length,
+                  let explained = model.explanation(ofName: text.substring(with: range), kind: token.kind,
+                                                    link: token.link),
+                  let rect = cRect(range) else { return }
+            afterClick(inC: true) { [weak self] in
+                guard let self else { return }
+                self.showExplanation(explained, relativeTo: rect, of: self.cTextView)
+                self.explainedInC = range
+            }
+            return
+        }
         guard let index = state.function else { return }
         let local = character - cShift
         var found: (CodeExplanation, NSRange)?
@@ -426,6 +484,16 @@ extension CodePaneView {
     /// The names in the C on screen that a click explains: the named
     /// constants and the types the artifact holds, and the fields of those.
     func explainableInC() -> [NSRange] {
+        if state.node != nil {
+            let text = cTextView.string as NSString
+            return shownCTokens.compactMap { token -> NSRange? in
+                let range = NSRange(location: token.start, length: token.length)
+                guard Self.explainedInC.contains(token.kind), NSMaxRange(range) <= text.length,
+                      model.explanation(ofName: text.substring(with: range), kind: token.kind,
+                                        link: token.link) != nil else { return nil }
+                return range
+            }
+        }
         guard let index = state.function else { return [] }
         var ranges = shownCTokens.compactMap { token -> NSRange? in
             guard Self.explainedInC.contains(token.kind),
@@ -493,6 +561,10 @@ extension CodePaneView {
         // review has one.
         if read == nil, let pin = explained.pin, recordPanel.hasRow("gpio", key: pin) {
             popover.onPin = { [weak self] pin in self?.recordPanel.open("gpio", key: pin) }
+        }
+        if read == nil, let subject = Self.usageSubject(of: explained.subject) {
+            let name = explained.name
+            popover.onShowUsages = { [weak self] in self?.showUsages(of: subject, name: name) }
         }
         popover.show(relativeTo: rect, of: view)
         explanationPopover = popover

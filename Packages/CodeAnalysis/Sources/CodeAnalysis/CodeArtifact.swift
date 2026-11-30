@@ -5,7 +5,7 @@ import Foundation
 /// A type rather than a string because it is used for comparison and for
 /// mapping into the module; a malformed one must be refused at the boundary,
 /// not printed in a listing as if it were an address.
-public struct CodeAddress: Decodable, Hashable, Sendable, Comparable, CustomStringConvertible {
+public struct CodeAddress: Codable, Hashable, Sendable, Comparable, CustomStringConvertible {
     public let value: UInt64
 
     public init(_ value: UInt64) {
@@ -42,6 +42,12 @@ public struct CodeAddress: Decodable, Hashable, Sendable, Comparable, CustomStri
                 debugDescription: "\(text) is not a code address")
         }
         self = address
+    }
+
+    /// As the exporter writes it: `0x` and the hex digits.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
     }
 }
 
@@ -166,6 +172,10 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
     /// The types the decompiled C names, as C, with their comments. Empty
     /// when the exporter wrote none.
     public let types: [TypeDefinition]
+    /// The groups a review put the module's variables in — the variables of
+    /// one subsystem, with what they are for. Empty when the review made
+    /// none, or the exporter wrote none.
+    public let variableGroups: [VariableGroup]
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -191,6 +201,7 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         symbols = try container.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
         equates = try container.decodeIfPresent([Equate].self, forKey: .equates) ?? []
         types = try container.decodeIfPresent([TypeDefinition].self, forKey: .types) ?? []
+        variableGroups = try container.decodeIfPresent([VariableGroup].self, forKey: .variableGroups) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -200,6 +211,21 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         case portWrites = "port_writes"
         case statusCodeCalls = "status_code_calls"
         case symbols, equates, types
+        case variableGroups = "variable_groups"
+    }
+
+    /// Variables a review put together: their name as a group, what the
+    /// group is for, and the addresses of its variables.
+    public struct VariableGroup: Decodable, Equatable, Sendable {
+        public let name: String
+        public let description: String?
+        public let addresses: [CodeAddress]
+
+        public init(name: String, description: String?, addresses: [CodeAddress]) {
+            self.name = name
+            self.description = description
+            self.addresses = addresses
+        }
     }
 
     /// What Ghidra says about the program it read. `sha256` is the hash of the

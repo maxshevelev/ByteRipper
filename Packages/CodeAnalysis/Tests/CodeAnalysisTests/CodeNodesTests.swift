@@ -82,13 +82,15 @@ final class CodeNodesTests: XCTestCase {
         XCTAssertEqual(peripherals.map(\.name), ["GPIO", "Reg"])
         let gpio = peripherals[0]
         XCTAssertEqual(gpio.level, .full, "an untouched register of the chip is left out")
-        XCTAssertTrue(gpio.c.contains("typedef struct _GPDRB_X"), gpio.c)
+        XCTAssertFalse(gpio.c.contains("typedef struct"), "a register's bits are its type's node: \(gpio.c)")
         XCTAssertTrue(gpio.c.contains("#define GPIO_GPDRB (*(volatile GPDRB_X *)0xF01601)"), gpio.c)
         XCTAssertEqual(peripherals[1].level, .decompiled)
         XCTAssertEqual(nodes.registerNames, ["GPIO_GPDRB", "Reg_F01058"])
 
         let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
-        XCTAssertEqual(variables.count, 1, "every variable is one node")
+        XCTAssertEqual(variables.count, 1, "no two names share a beginning: one node")
+        XCTAssertEqual(variables[0].name, "Variables")
+        XCTAssertEqual(variables[0].grouping, .rest)
         XCTAssertEqual(variables[0].level, .partial, "one is named and typed, one is not")
         XCTAssertEqual(variables[0].gaps, [.name, .type])
         XCTAssertEqual(variables[0].c, """
@@ -96,6 +98,61 @@ final class CodeNodesTests: XCTestCase {
             UINT8 TaskEventPending[32]; /* at 0x80000 */
             undefined4 DAT_ram_00080100; /* at 0x80100 */
             """)
+    }
+}
+
+/// Variables of one subsystem are one node: the group a review made, or a
+/// run of names with a beginning in common; the rest are one more.
+final class CodeNodesVariableGroupTests: XCTestCase {
+    private func artifact(_ symbols: [(UInt64, String)], groups: String = "[]") throws -> CodeArtifact {
+        let list = symbols.map { #"{"address": "0x\#(String($0.0, radix: 16))", "name": "\#($0.1)", "type": "UINT32", "source": "USER_DEFINED", "comment": "about \#($0.1)"}"# }
+        let json = """
+        {"script_version": 13, "ghidra": "12.2",
+         "blocks": [{"name": "ram", "start": "0x80000", "end": "0x82FFF", "executable": false, "initialized": false}],
+         "strings": [], "functions": [], "symbols": [\(list.joined(separator: ","))], "types": [],
+         "variable_groups": \(groups)}
+        """
+        return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
+    }
+
+    func testARunOfNamesWithABeginningInCommonIsOneNode() throws {
+        let nodes = CodeNodes(artifact: try artifact([
+            (0x801A0, "gTickMsCounter"),
+            (0x801A4, "gTickJobDue60000"), (0x801A8, "gTickJobDue10Ph0"), (0x801AC, "gTickJobDue10Ph5"),
+            (0x801B0, "gTickJobDue50Ph0"), (0x801B4, "gTickJobDue50Ph16"),
+            (0x801B8, "gFanLevel"), (0x801BC, "gPowerState")]))
+        let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
+        XCTAssertEqual(variables.map(\.name), ["Other variables", "TickJobDue"])
+        let tick = variables[1]
+        XCTAssertEqual(tick.grouping, .names)
+        XCTAssertEqual(tick.address, CodeAddress(0x801A4))
+        XCTAssertEqual(tick.c.components(separatedBy: "\n").filter { $0.hasPrefix("UINT32") },
+                       ["UINT32 gTickJobDue60000; /* at 0x801A4 */", "UINT32 gTickJobDue10Ph0; /* at 0x801A8 */",
+                        "UINT32 gTickJobDue10Ph5; /* at 0x801AC */", "UINT32 gTickJobDue50Ph0; /* at 0x801B0 */",
+                        "UINT32 gTickJobDue50Ph16; /* at 0x801B4 */"])
+        XCTAssertEqual(variables[0].grouping, .rest)
+        XCTAssertTrue(variables[0].c.contains("gTickMsCounter"), "one word in common is not a group")
+        XCTAssertTrue(variables[0].c.contains("gFanLevel"))
+    }
+
+    func testAReviewsGroupComesFirstWithWhatItIsFor() throws {
+        let groups = #"[{"name": "Fan", "description": "The fan's state.", "addresses": ["0x801B8", "0x801C0"]}]"#
+        let nodes = CodeNodes(artifact: try artifact([
+            (0x801B8, "gFanLevel"), (0x801BC, "gPowerState"), (0x801C0, "gFanTarget"),
+            (0x801C4, "gPwrSeqStep"), (0x801C8, "gPwrSeqState")], groups: groups))
+        let variables = nodes.nodes(of: .variable).map { nodes.nodes[$0] }
+        XCTAssertEqual(variables.map(\.name), ["Fan", "Other variables", "PwrSeq"])
+        XCTAssertEqual(variables[0].grouping, .review)
+        XCTAssertTrue(variables[0].c.hasPrefix("/* The fan's state. */\n\n"), variables[0].c)
+        XCTAssertTrue(variables[0].c.contains("gFanTarget"))
+        XCTAssertEqual(variables[2].grouping, .names)
+        XCTAssertTrue(variables[1].c.contains("gPowerState"))
+    }
+
+    func testANameIsCutIntoWords() {
+        XCTAssertEqual(CodeNodes.nameWords("gTickJobDue10Ph0"), ["Tick", "Job", "Due", "10", "Ph", "0"])
+        XCTAssertEqual(CodeNodes.nameWords("PWR_SEQ_STATE"), ["PWR", "SEQ", "STATE"])
+        XCTAssertEqual(CodeNodes.nameWords("good"), ["good"])
     }
 }
 

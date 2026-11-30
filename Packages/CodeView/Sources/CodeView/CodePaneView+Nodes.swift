@@ -104,6 +104,7 @@ extension CodePaneView {
         noteNodeSeen(index)
         refreshDiffVisibility()
         updateC()
+        updateReferences()
         updateNewMarkBanner()
     }
 
@@ -119,6 +120,25 @@ extension CodePaneView {
         let node = state.nodes.nodes[index]
         var tokens = model.lexC(node.c)
         tokens += state.nodes.registerTokens(in: node.c, taken: tokens)
+        // The module's own names the lexer does not know — its types, named
+        // globals and constants — so a click on one in a node explains it,
+        // as in a function's C.
+        let names = codeNames()
+        let text = node.c as NSString
+        let taken = Set(tokens.map(\.start))
+        let comments = CodeUsages.commentRanges(in: text)
+        for range in CodeUsages.identifierRanges(in: node.c) where !taken.contains(range.location)
+            && !comments.contains(where: { NSLocationInRange(range.location, $0) }) {
+            let name = text.substring(with: range)
+            if names.types.contains(name) {
+                tokens.append(CodeToken(start: range.location, length: range.length, kind: .type))
+            } else if let address = names.globals[name] {
+                tokens.append(CodeToken(start: range.location, length: range.length, kind: .global,
+                                        link: model.link(to: address)))
+            } else if names.constants.contains(name) {
+                tokens.append(CodeToken(start: range.location, length: range.length, kind: .constant))
+            }
+        }
         tokens.sort { $0.start < $1.start }
         return (CodeColors.attributed(node.c, tokens: tokens, font: font, links: &links,
                                       asTextLinks: true, spacedCommas: false), tokens)

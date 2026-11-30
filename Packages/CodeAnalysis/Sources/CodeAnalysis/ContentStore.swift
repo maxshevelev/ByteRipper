@@ -32,11 +32,16 @@ public struct ContentStore: Sendable {
     public struct PartSource: Sendable {
         public var root: @Sendable (SHA256Digest) throws -> Data?
         public var files: @Sendable ([SHA256Digest]) throws -> [SHA256Digest: Data]
+        /// An artifact's code index record, as the server keeps it — made
+        /// there when it lacks it; nil from a server that keeps none.
+        public var index: (@Sendable (SHA256Digest) throws -> Data?)?
 
         public init(root: @escaping @Sendable (SHA256Digest) throws -> Data?,
-                    files: @escaping @Sendable ([SHA256Digest]) throws -> [SHA256Digest: Data]) {
+                    files: @escaping @Sendable ([SHA256Digest]) throws -> [SHA256Digest: Data],
+                    index: (@Sendable (SHA256Digest) throws -> Data?)? = nil) {
             self.root = root
             self.files = files
+            self.index = index
         }
     }
 
@@ -667,8 +672,10 @@ public struct ContentStore: Sendable {
             // The library registry's entries, every version its histories keep.
             .union(libraryObjects())
             .union(journalObjects())
-        // A kept artifact's functions and sections are kept with it.
+        // A kept artifact's functions and sections are kept with it, and so
+        // are its code index and its module's bytes.
         let keptParts = Set(keepObjects.flatMap { parts(of: $0) })
+            .union(indexObjects(artifacts: keepObjects, modules: Set(named.map(\.module.sha256))))
         let orphanObjects = contents(of: objectsURL).filter {
             guard let digest = SHA256Digest(hex: $0.lastPathComponent) else { return true }
             return !keepObjects.contains(digest) && !keptParts.contains(digest)
@@ -686,6 +693,7 @@ public struct ContentStore: Sendable {
             for url in orphanObjects {
                 try? FileManager.default.removeItem(at: url)
             }
+            pruneIndexes(keeping: keepObjects, objects: keptParts)
             for folder in contents(of: analysesURL) {
                 if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
                     try? FileManager.default.removeItem(at: folder)

@@ -3987,7 +3987,7 @@ final class CodePaneViewTests: XCTestCase {
         let c = textView.string as NSString
 
         let own = try XCTUnwrap(view.cMenu(at: c.range(of: "entry").location))
-        XCTAssertEqual(own.items.map(\.title), ["Show Callers…"])
+        XCTAssertEqual(own.items.map(\.title), ["Show Callers…", "Show Usages"])
         XCTAssertTrue(own.items[0].isEnabled)
         XCTAssertNil(view.cMenu(at: c.range(of: "void").location), "nothing to offer off a name")
         textView.setSelectedRange(c.range(of: "void"))
@@ -3998,13 +3998,13 @@ final class CodePaneViewTests: XCTestCase {
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
                                                      timestamp: 0, windowNumber: 0, context: nil,
                                                      eventNumber: 0, clickCount: 1, pressure: 1))
-        XCTAssertEqual(header.menu(for: event)?.items.map(\.title), ["Show Callers…"])
+        XCTAssertEqual(header.menu(for: event)?.items.map(\.title), ["Show Callers…", "Show Usages"])
         // Selected, the name is the field editor's: Copy, then the function's.
         let editor = NSTextView()
         editor.string = "entry"
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         XCTAssertEqual(header.textView(editor, menu: NSMenu(), for: event, at: 0)?.items.map(\.title),
-                       ["Copy", "", "Show Callers…"])
+                       ["Copy", "", "Show Callers…", "Show Usages"])
 
         // Nothing calls FUN_00000220: the item is there, and off.
         view.selectFunction(at: 0)
@@ -4073,9 +4073,9 @@ final class CodePaneViewTests: XCTestCase {
         let c = view.decompiledAttributedText.string as NSString
         let call = c.range(of: "entry")
         let menu = try XCTUnwrap(view.cMenu(at: call.location))
-        XCTAssertEqual(menu.items.map(\.title), ["Jump to Definition", "Show Callers…"])
+        XCTAssertEqual(menu.items.map(\.title), ["Jump to Definition", "Show Callers…", "Show Usages"])
         let signature = try XCTUnwrap(view.cMenu(at: c.range(of: "FUN_00000220").location))
-        XCTAssertEqual(signature.items.map(\.title), ["Show Callers…"], "the function's own name is no call")
+        XCTAssertEqual(signature.items.map(\.title), ["Show Callers…", "Show Usages"], "the function's own name is no call")
 
         let jump = menu.items[0]
         _ = (jump.target as? NSObject)?.perform(jump.action, with: jump)
@@ -5129,8 +5129,8 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(CodeExplanationPopover(explanation: constant, model: CodeModel(artifact: artifact, layout: nil))
                         .factsText(), "0xCF8 = 3320 · enum FCH_IO_PORT")
         XCTAssertEqual(try clickOn("SEC_SERIAL_DEVICE_INFO")?.c?.hasPrefix("struct SEC_SERIAL_DEVICE_INFO"), true)
-        // A double click on a name that explains itself asks it too, and
-        // selects the word as a double click does anywhere in the code.
+        // A double click on a type goes to its definition, as on a call:
+        // the type's node, its name selected; Back returns.
         view.shownExplanationClose()
         let typeName = try XCTUnwrap(textView.explainable.first { shown.substring(with: $0) == "SEC_SERIAL_DEVICE_INFO" })
         let typeBox = textView.layoutManager!.boundingRect(
@@ -5143,10 +5143,10 @@ final class CodePaneViewTests: XCTestCase {
                 with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)))
         }
-        XCTAssertEqual(textView.selectedRange(), typeName, "the word is selected")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(view.shownExplanation?.subject, .type("SEC_SERIAL_DEVICE_INFO"))
-        view.shownExplanationClose()
+        XCTAssertNotNil(view.state.node, "the type's node is on screen")
+        XCTAssertEqual((textView.string as NSString).substring(with: textView.selectedRange()), "SEC_SERIAL_DEVICE_INFO")
+        view.goBack()
+        XCTAssertNil(view.state.node)
         let field = try XCTUnwrap(try clickOn("BaudRate"))
         XCTAssertEqual(field.name, "SEC_SERIAL_DEVICE_INFO.BaudRate")
         XCTAssertEqual(field.text, "bits per second")
@@ -5340,7 +5340,7 @@ final class CodePaneViewTests: XCTestCase {
         view.onSelectRange = { selected.append($0) }
 
         let menu = try XCTUnwrap(view.cMenu(at: shown.range(of: "mPort").location + 1))
-        XCTAssertEqual(menu.items.map(\.title), ["Show in Dump", "Copy Name"])
+        XCTAssertEqual(menu.items.map(\.title), ["Show in Dump", "Copy Name", "", "Show Usages"])
         menu.performActionForItem(at: 0)
         XCTAssertEqual(pointed, [0x78..<0x7A], "both bytes of the UINT16")
         XCTAssertEqual(selected, [], "pointed at, not only selected")

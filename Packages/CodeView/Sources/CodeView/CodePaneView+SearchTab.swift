@@ -35,6 +35,7 @@ extension CodePaneView {
     /// description — for `query` and lists what it finds. The functions whose
     /// code has not been read yet are read first.
     public func searchAllFunctions(_ query: TextQuery) {
+        searchPanel.endUsages()
         showSearchTab(true)
         startSearchAll(query)
     }
@@ -81,6 +82,10 @@ extension CodePaneView {
                     return CodeSearchPanel.GroupItem(
                         target: group.id, name: self.navigatorName(of: index),
                         mark: self.navigatorMark(of: index), hits: group.hits)
+                case .node(let index):
+                    // The text search reads the functions and the description only.
+                    return CodeSearchPanel.GroupItem(target: group.id, name: self.state.nodes.nodes[index].name,
+                                                     mark: self.nodeMark(of: index), hits: group.hits)
                 }
             }
             self.searchPanel.show(items, truncated: result.isTruncated)
@@ -106,6 +111,11 @@ extension CodePaneView {
             showDecompiledC(true)
             view = cTextView
             shift = cShift
+        case .node(let index):
+            if showsDescription { showDescription(false) }
+            selectNode(index)
+            showDecompiledC(true)
+            view = cTextView
         }
         guard let hit else { return }
         let range = NSRange(location: Int(hit.range.lowerBound) + shift,

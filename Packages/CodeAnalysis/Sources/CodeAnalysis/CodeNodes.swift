@@ -10,14 +10,14 @@ import Foundation
 /// the review wrote — names, types, comments — never proved from the code:
 /// a field the review named and explained is full even if the explanation
 /// is later found wrong.
-public struct CodeNodes: Equatable, Sendable {
+public struct CodeNodes: Codable, Equatable, Sendable {
     /// The four kinds, in the order the tab lists them (functions follow).
-    public enum Kind: Int, CaseIterable, Sendable {
+    public enum Kind: Int, CaseIterable, Codable, Sendable {
         case type, peripheral, variable, constant
     }
 
     /// How far the review has got with a node, as a function's level reads.
-    public enum Level: Int, CaseIterable, Sendable {
+    public enum Level: Int, CaseIterable, Codable, Sendable {
         /// Every part has a real name and meaning.
         case full
         /// Something is named, something is not.
@@ -29,7 +29,7 @@ public struct CodeNodes: Equatable, Sendable {
     }
 
     /// What keeps a node from full, in words the view translates.
-    public enum Gap: String, CaseIterable, Sendable {
+    public enum Gap: String, CaseIterable, Codable, Sendable {
         /// A field still has a placeholder name and no comment.
         case fieldNames
         /// A member of an enum has no comment.
@@ -44,7 +44,7 @@ public struct CodeNodes: Equatable, Sendable {
         case registerTypes
     }
 
-    public struct Node: Equatable, Sendable {
+    public struct Node: Codable, Equatable, Sendable {
         public let kind: Kind
         public let name: String
         /// The C the node is shown as.
@@ -58,6 +58,21 @@ public struct CodeNodes: Equatable, Sendable {
         /// one node. What a table holds is not compared: a function, type or
         /// member it names that a review renamed is marked New on its own.
         public var declaration: String? = nil
+        /// How a variables node came together; nil for any other node.
+        public var grouping: Grouping? = nil
+    }
+
+    /// How a node of variables came together.
+    public enum Grouping: String, Codable, Sendable {
+        /// The review put them together, and its C opens with what they are
+        /// for.
+        case review
+        /// They lie one after another and their names share a beginning of
+        /// two words or more — `gTickJobDue…`: the group is named after it,
+        /// and nothing says what it is for.
+        case names
+        /// The variables no group took.
+        case rest
     }
 
     public let nodes: [Node]
@@ -104,6 +119,23 @@ public struct CodeNodes: Equatable, Sendable {
     }
 
     // MARK: - Building
+
+    /// The nodes of an artifact, its tables read from the module's bytes
+    /// when they are given and their headers can be read.
+    public init(artifact: CodeArtifact, moduleBytes: Data?) {
+        let layout = moduleBytes.flatMap { try? ModuleLayout(module: $0) }
+        let imageBase = artifact.program?.imageBase?.value
+        guard let layout, let bytes = moduleBytes else {
+            self.init(artifact: artifact, read: nil)
+            return
+        }
+        self.init(artifact: artifact) { address, count in
+            guard let offset = layout.fileOffset(for: address, imageBase: imageBase),
+                  offset + UInt64(count) <= UInt64(bytes.count) else { return nil }
+            let start = bytes.startIndex + Int(offset)
+            return Array(bytes[start..<(start + count)])
+        }
+    }
 
     /// `read` gives a stretch of the module's bytes at an address, nil where
     /// the module holds none: a typed table in the image is then written as
@@ -161,10 +193,9 @@ public struct CodeNodes: Equatable, Sendable {
                 nodes.append(Self.variable(symbol))
             }
         }
-        if let variables = Self.variablesNode(nodes.filter { $0.kind == .variable }) {
-            nodes.removeAll { $0.kind == .variable }
-            nodes.append(variables)
-        }
+        let variables = nodes.filter { $0.kind == .variable }
+        nodes.removeAll { $0.kind == .variable }
+        nodes += Self.variableNodes(variables, groups: artifact.variableGroups)
         for (name, members) in registers {
             nodes.append(Self.peripheralNode(name, members.sorted { $0.address < $1.address },
                                              types: byName, levels: typeLevels))
@@ -442,17 +473,106 @@ public struct CodeNodes: Equatable, Sendable {
         return node
     }
 
-    /// Every variable as one node, in address order: a module holds
-    /// hundreds, and they read as the globals block of one source file. Its
-    /// level is the lowest of theirs; nil when the module has none.
-    static func variablesNode(_ variables: [Node]) -> Node? {
-        guard !variables.isEmpty else { return nil }
+    /// The variables as nodes: the groups the review made, then the runs the
+    /// names make — variables one after another whose names share a
+    /// beginning of two words or more — and the rest in one node. Each
+    /// node lists its variables in address order, and its level is the
+    /// lowest of theirs.
+    static func variableNodes(_ variables: [Node], groups: [CodeArtifact.VariableGroup]) -> [Node] {
+        var left = variables.sorted { ($0.address ?? CodeAddress(0)) < ($1.address ?? CodeAddress(0)) }
+        var nodes: [Node] = []
+        for group in groups {
+            let addresses = Set(group.addresses)
+            let members = left.filter { $0.address.map(addresses.contains) ?? false }
+            guard !members.isEmpty else { continue }
+            left.removeAll { $0.address.map(addresses.contains) ?? false }
+            let note = group.description.flatMap { $0.isEmpty ? nil : "/* \($0) */" }
+            nodes.append(variablesNode(group.name, members, grouping: .review, note: note))
+        }
+        // A run takes a variable while the names keep two words in common.
+        var runs: [(prefix: [String], members: [Node])] = []
+        var rest: [Node] = []
+        var index = 0
+        while index < left.count {
+            let first = nameWords(left[index].name)
+            var prefix = first
+            var end = index + 1
+            while end < left.count {
+                let shared = commonPrefix(prefix, nameWords(left[end].name))
+                guard shared.count >= 2 else { break }
+                prefix = shared
+                end += 1
+            }
+            if end - index >= 2, !isPlaceholder(left[index].name) {
+                runs.append((prefix, Array(left[index..<end])))
+            } else {
+                rest.append(left[index])
+                end = index + 1
+            }
+            index = end
+        }
+        // Two runs of one beginning, parted by another variable, are one group.
+        var named: [(name: String, members: [Node])] = []
+        for run in runs {
+            let name = run.prefix.joined()
+            if let at = named.firstIndex(where: { $0.name == name }) {
+                named[at].members += run.members
+            } else {
+                named.append((name, run.members))
+            }
+        }
+        for group in named { nodes.append(variablesNode(group.name, group.members, grouping: .names, note: nil)) }
+        if !rest.isEmpty {
+            nodes.append(variablesNode(nodes.isEmpty ? "Variables" : "Other variables", rest, grouping: .rest, note: nil))
+        }
+        return nodes
+    }
+
+    static func variablesNode(_ name: String, _ variables: [Node], grouping: Grouping, note: String?) -> Node {
         let ordered = variables.sorted { ($0.address ?? CodeAddress(0)) < ($1.address ?? CodeAddress(0)) }
         let levels = Set(ordered.map(\.level))
         let level: Level = levels == [.full] ? .full : levels == [.decompiled] ? .decompiled : .partial
         let gaps = Gap.allCases.filter { gap in ordered.contains { $0.gaps.contains(gap) } }
-        return Node(kind: .variable, name: "Variables", c: ordered.map(\.c).joined(separator: "\n"),
-                    level: level, gaps: gaps, address: nil)
+        let body = ordered.map(\.c).joined(separator: "\n")
+        var node = Node(kind: .variable, name: name, c: note.map { $0 + "\n\n" + body } ?? body,
+                        level: level, gaps: gaps, address: ordered.first?.address)
+        node.grouping = grouping
+        return node
+    }
+
+    /// A variable's name as words: without the `g` of a global, cut at a
+    /// capital that starts a word, at `_` and where digits start —
+    /// `gTickJobDue10Ph0` is `Tick Job Due 10 Ph 0`.
+    static func nameWords(_ name: String) -> [String] {
+        var text = Substring(name)
+        if text.count > 1, text.first == "g", text.dropFirst().first?.isUppercase == true { text = text.dropFirst() }
+        var words: [String] = []
+        var current = ""
+        var previous: Character?
+        for character in text {
+            if character == "_" {
+                if !current.isEmpty { words.append(current) }
+                current = ""
+                previous = nil
+                continue
+            }
+            if let previous, !current.isEmpty {
+                let startsWord = (character.isUppercase && previous.isLowercase)
+                    || (character.isNumber != previous.isNumber)
+                if startsWord {
+                    words.append(current)
+                    current = ""
+                }
+            }
+            current.append(character)
+            previous = character
+        }
+        if !current.isEmpty { words.append(current) }
+        return words
+    }
+
+    static func commonPrefix(_ left: [String], _ right: [String]) -> [String] {
+        Array(zip(left, right).prefix { $0 == $1 }.map(\.0))
     }
 
     static func declaration(_ symbol: CodeArtifact.Symbol, volatile: Bool) -> String {
@@ -478,20 +598,19 @@ public struct CodeNodes: Equatable, Sendable {
                                levels: [String: Level]) -> Node {
         var gaps: [Gap] = []
         if registers.contains(where: { isPlaceholder($0.name) }) { gaps.append(.registerNames) }
-        var shown: Set<String> = []
-        var parts: [String] = []
+        // The registers alone: a register's structure of bits is its type's
+        // node, which its name in the C leads to. A structure not yet full
+        // still keeps the peripheral from full.
         for register in registers {
             let type = (register.type ?? "").components(separatedBy: "[").first ?? ""
-            guard let definition = types[type], !fields(of: definition.c).isEmpty,
-                  shown.insert(type).inserted else { continue }
+            guard let definition = types[type], !fields(of: definition.c).isEmpty else { continue }
             if let level = levels[type], level == .partial || level == .decompiled,
                !gaps.contains(.registerTypes) { gaps.append(.registerTypes) }
-            parts.append(definition.c)
         }
-        parts.append(registers.map { declaration($0, volatile: true) }.joined(separator: "\n"))
         let named = registers.filter { !isPlaceholder($0.name) }.count
         let level: Level = gaps.isEmpty ? .full : named == 0 ? .decompiled : .partial
-        return Node(kind: .peripheral, name: name, c: parts.joined(separator: "\n\n"),
+        return Node(kind: .peripheral, name: name,
+                    c: registers.map { declaration($0, volatile: true) }.joined(separator: "\n"),
                     level: level, gaps: gaps, address: registers.first?.address)
     }
 }

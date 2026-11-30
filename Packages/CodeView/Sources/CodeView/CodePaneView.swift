@@ -125,6 +125,9 @@ import ToolModuleKit
     /// a double click goes to the function and shows nothing on the way.
     var pendingFunctionPopover: DispatchWorkItem?
     var clicksInCode = 0
+    /// The usages and the names they were made from, for the code they
+    /// were made of: made once, again only when the code changes.
+    var usageCache: (key: String, usages: CodeUsages, names: CodeNames)?
     /// Whether the last press in the C was a double click: the word it
     /// selects is not a drag.
     var lastCPressSelectsWord = false
@@ -383,7 +386,7 @@ import ToolModuleKit
     private var moduleBlock: NSStackView?
     private var moduleStatus: NSView?
     private var revisionLabel: NSTextField?
-    private let functionLabel = CodeTitleField(labelWithString: "")
+    let functionLabel = CodeTitleField(labelWithString: "")
     /// The function over the code; nothing while the description is on screen.
     private let functionLine = NSStackView()
     private var codeStackLeading: NSLayoutConstraint?
@@ -2708,6 +2711,8 @@ import ToolModuleKit
             corpus.append((.description, descriptionView.shownText))
         }
         guard scope != .description else { return corpus }
+        // The nodes' C — a type, a table, the variables — is code too.
+        corpus += state.nodes.nodes.indices.map { (.node($0), state.nodes.nodes[$0].c) }
         return corpus + model.functions.indices.compactMap { index in
             model.functions[index].c.map { (.function(index), $0) }
         }
@@ -2741,9 +2746,10 @@ import ToolModuleKit
         }
     }
 
-    /// The selected function's name in the header, after the module's.
-    private func updateReferences() {
-        let name = state.selectedFunction.map {
+    /// The selected function's name in the header, after the module's — or
+    /// the node's, while a node's C is on screen.
+    func updateReferences() {
+        let name = state.node.map { state.nodes.nodes[$0].name } ?? state.selectedFunction.map {
             $0.name.isEmpty ? model.displayAddress($0.entry) : $0.name
         } ?? ""
         functionLabel.stringValue = name
@@ -2761,6 +2767,17 @@ import ToolModuleKit
     /// otherwise. Its hover says the level and what is missing, or what the
     /// registry says.
     private func updateFunctionMark() {
+        // A node wears its kind's sign, as its row in the list does.
+        if let node = state.node {
+            let shown = state.nodes.nodes[node]
+            let mark = CodeNavigatorIcon.node(shown.kind, level: shown.level)
+            let side = CodeNavigatorIcon.side(forFontSize: ToolPanelFont.title().pointSize)
+            functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
+            functionMark.lineFont = ToolPanelFont.title()
+            functionMark.isHidden = false
+            ControlHelp.describe(functionMark, Self.nodeDetail(shown))
+            return
+        }
         guard let index = state.function, model.functions.indices.contains(index) else {
             functionMark.isHidden = true
             functionMark.image = nil

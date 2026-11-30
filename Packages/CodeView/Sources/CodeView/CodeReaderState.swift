@@ -127,7 +127,7 @@ public struct CodeReaderState: Sendable {
     /// place of the function's while it is chosen.
     public private(set) var node: Int?
     /// The module's types, peripherals, variables and constants.
-    public let nodes: CodeNodes
+    public private(set) var nodes: CodeNodes
     /// The kinds whose nodes are hidden. All start closed: the functions are
     /// what a reader opens the tab for, and a kind is one click away.
     private var collapsedKinds: Set<CodeNodes.Kind> = Set(CodeNodes.Kind.allCases)
@@ -248,6 +248,12 @@ public struct CodeReaderState: Sendable {
     /// instruction text; strings and the two call lists match what they say.
     public mutating func search(_ text: String) {
         searchText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        refilter()
+    }
+
+    /// Nodes made from bytes a test gives, in place of the module's.
+    mutating func setNodesForTests(_ nodes: CodeNodes) {
+        self.nodes = nodes
         refilter()
     }
 

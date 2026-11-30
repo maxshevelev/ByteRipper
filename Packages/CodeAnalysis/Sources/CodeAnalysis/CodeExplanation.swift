@@ -163,6 +163,27 @@ extension CodeModel {
         }
     }
 
+    /// The explanation for a name of C that no function holds — a node's:
+    /// a constant by its equate or its enum, a type, a global by its link
+    /// or its name.
+    public func explanation(ofName text: String, kind: CodeToken.Kind, link: CodeLink?) -> CodeExplanation? {
+        switch kind {
+        case .constant:
+            guard let first = text.unicodeScalars.first, first == "_" || CharacterSet.letters.contains(first) else {
+                return nil
+            }
+            if let equate = artifact.equates.first(where: { $0.name == text }) { return explanation(of: equate) }
+            return memberExplanation(named: text)
+        case .type:
+            return typeExplanation(named: text)
+        case .global:
+            if case .bytes(let address)? = link { return explanation(ofGlobal: address) }
+            return artifact.symbols.first { $0.name == text }.flatMap { explanation(ofGlobal: $0.address) }
+        default:
+            return nil
+        }
+    }
+
     /// The structure field named at UTF-16 offset `character` of function
     /// `index`'s C, if one is.
     public func field(atC character: Int, inFunction index: Int) -> CodeArtifact.CField? {

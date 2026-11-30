@@ -124,7 +124,64 @@ extension CodePaneView: NSMenuDelegate {
         item.target = self
         item.representedObject = name.map { CodeCallBox(function: index, range: $0) } ?? NSNumber(value: index)
         item.isEnabled = !callers(of: index).isEmpty
+        if let name {
+            addShowUsages(to: menu, at: name.location, separated: false)
+        } else {
+            let usages = menu.addItem(withTitle: L("Show Usages"), action: #selector(showUsagesChosen(_:)),
+                                      keyEquivalent: "")
+            usages.target = self
+            usages.representedObject = CodeUsageBox(subject: .function(model.functions[index].entry),
+                                                    name: model.functions[index].name)
+        }
         return menu
+    }
+
+    // help: panel.code.usages
+    /// Show Usages for what stands at `character` of the C on screen, when
+    /// it has usages to list.
+    func addShowUsages(to menu: NSMenu, at character: Int?, separated: Bool) {
+        guard let character else { return }
+        let place: CodeUsages.Place
+        var location = character
+        if let node = state.node {
+            place = .node(node)
+        } else if let function = state.function {
+            place = .function(model.functions[function].entry)
+            location -= cShift
+        } else {
+            return
+        }
+        guard location >= 0, let subject = usageIndex().subject(at: location, in: place) else { return }
+        // A type is the module's own: a base type's usages are everywhere.
+        if case let .type(name) = subject, !model.artifact.types.contains(where: { $0.name == name }) { return }
+        let name: String = switch subject {
+        case let .function(address): model.function(at: address).map { model.functions[$0].name } ?? address.description
+        case let .global(address): model.artifact.symbols.first { $0.address == address }?.name ?? address.description
+        case let .type(name), let .constant(name), let .local(_, name): name
+        case let .field(type, offset): Self.fieldName(at: character, type: type, offset: offset, in: cTextView.string)
+        }
+        if separated, !menu.items.isEmpty { menu.addItem(.separator()) }
+        let item = menu.addItem(withTitle: L("Show Usages"), action: #selector(showUsagesChosen(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = CodeUsageBox(subject: subject, name: name)
+    }
+
+    /// A field's name as the C writes it, with its structure's.
+    static func fieldName(at character: Int, type: String, offset: Int, in text: String) -> String {
+        let ns = text as NSString
+        var start = character, end = character
+        func isName(_ at: Int) -> Bool {
+            guard at >= 0, at < ns.length, let scalar = Unicode.Scalar(ns.character(at: at)) else { return false }
+            return CharacterSet.alphanumerics.contains(scalar) || scalar == "_"
+        }
+        while isName(start - 1) { start -= 1 }
+        while isName(end) { end += 1 }
+        return type + "." + ns.substring(with: NSRange(location: start, length: end - start))
+    }
+
+    @objc private func showUsagesChosen(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? CodeUsageBox else { return }
+        showUsages(of: box.subject, name: box.name)
     }
 
     /// The C's right-click menu, the pane's own and never the text view's:
@@ -163,6 +220,7 @@ extension CodePaneView: NSMenuDelegate {
                 copy.representedObject = text
             }
         }
+        addShowUsages(to: menu, at: character, separated: true)
         if cTextView.selectedRange().length > 0 {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
@@ -240,6 +298,17 @@ private final class CodePlaceBox: NSObject {
 
     init(location: CodeLocation, name: String) {
         self.location = location
+        self.name = name
+    }
+}
+
+/// Show Usages' thing: what is looked for, and its name for the token.
+private final class CodeUsageBox: NSObject {
+    let subject: CodeUsages.Subject
+    let name: String
+
+    init(subject: CodeUsages.Subject, name: String) {
+        self.subject = subject
         self.name = name
     }
 }

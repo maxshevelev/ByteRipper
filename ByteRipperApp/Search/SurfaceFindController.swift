@@ -704,6 +704,8 @@ extension BackgroundOperation: FindActivity {}
     func showSearchInFunctions(window: NSWindow?) {
         guard let code = searchedCode() else { return }
         attachCodeSearch()
+        // A search of the module starts from the field: usages on show give way.
+        code.endUsages()
         code.showSearchTab(true)
         if let selected = code.findSelection, !selected.contains("\n"), !code.selectionIsFindMatch {
             navigatorQuery.text = selected

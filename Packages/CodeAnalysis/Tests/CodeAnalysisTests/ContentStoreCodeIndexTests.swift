@@ -1,0 +1,120 @@
+import Foundation
+import XCTest
+@testable import CodeAnalysis
+
+/// A revision's code index, made by the store that holds the artifact and
+/// kept beside it: a function a new revision did not change keeps its
+/// usages, and nothing is made twice.
+final class ContentStoreCodeIndexTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ContentStoreCodeIndexTests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: folder) }
+
+    private let module = SHA256Digest(data: Data("module".utf8))
+
+    /// Two functions: `Fan` writes `gFan`, `Idle` reads it — or, with
+    /// `changed`, writes it too.
+    private func artifact(changed: Bool = false) throws -> Data {
+        func spans(_ c: String, _ marks: [(String, String, String?)]) -> [[Any]] {
+            let text = c as NSString
+            return marks.map { word, kind, target in
+                let r = text.range(of: word)
+                return target.map { [r.location, r.length, kind, $0] } ?? [r.location, r.length, kind]
+            }
+        }
+        let fan = "void Fan(void)\n{\n  gFan = 1;\n}"
+        let idle = changed ? "void Idle(void)\n{\n  gFan = 0;\n}" : "void Idle(void)\n{\n  if (gFan != 0) return;\n}"
+        let json: [String: Any] = [
+            "script_version": 13, "ghidra": "12.2",
+            "blocks": [["name": "ram", "start": "0x80000", "end": "0x80FFF", "executable": false, "initialized": false]],
+            "symbols": [["address": "0x80000", "name": "gFan", "type": "UINT8", "source": "USER_DEFINED"]],
+            "functions": [
+                ["entry": "0x100", "name": "Fan", "c": fan,
+                 "c_spans": spans(fan, [("Fan", "function", "0x100"), ("gFan", "global", "0x80000")])],
+                ["entry": "0x200", "name": "Idle", "c": idle,
+                 "c_spans": spans(idle, [("Idle", "function", "0x200"), ("gFan", "global", "0x80000")])]]]
+        return try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+    }
+
+    func testTheIndexHoldsTheNodesAndEveryFunctionsUsages() throws {
+        let store = try ContentStore(root: folder)
+        let digest = try store.putObject(try artifact())
+        let record = try store.codeIndex(of: digest, module: module)
+        XCTAssertEqual(record.functions.map(\.entry), [CodeAddress(0x100), CodeAddress(0x200)])
+        XCTAssertNil(record.module, "the store has no bytes of the module")
+
+        let (nodes, usages) = try store.codeIndexContents(record)
+        XCTAssertEqual(nodes.nodes.map(\.name), ["Variables"])
+        let gFan = usages.usages(of: .global(CodeAddress(0x80000)))
+        XCTAssertEqual(gFan.map(\.kind), [.definition, .write, .read])
+        XCTAssertEqual(gFan.map(\.place), [.node(0), .function(CodeAddress(0x100)), .function(CodeAddress(0x200))])
+        XCTAssertEqual(gFan[1].lineText, "  gFan = 1;")
+        XCTAssertEqual(gFan[0].lineText, "UINT8 gFan; /* at 0x80000 */")
+
+        XCTAssertEqual(try store.codeIndex(of: digest, module: module), record, "kept, not made again")
+    }
+
+    func testANewRevisionMakesOnlyTheUsagesOfWhatItChanged() throws {
+        let store = try ContentStore(root: folder)
+        let first = try store.codeIndex(of: try store.putObject(try artifact()), module: module)
+        let made = try FileManager.default.contentsOfDirectory(
+            at: store.indexesURL.appendingPathComponent("functions"), includingPropertiesForKeys: nil).count
+        let second = try store.codeIndex(of: try store.putObject(try artifact(changed: true)), module: module)
+        XCTAssertEqual(second.functions[0].usages, first.functions[0].usages, "Fan did not change")
+        XCTAssertNotEqual(second.functions[1].usages, first.functions[1].usages)
+        let now = try FileManager.default.contentsOfDirectory(
+            at: store.indexesURL.appendingPathComponent("functions"), includingPropertiesForKeys: nil).count
+        XCTAssertEqual(now, made + 1)
+    }
+
+    func testTheModulesBytesArrivingMakeTheIndexAgain() throws {
+        let store = try ContentStore(root: folder)
+        let bytes = Data("module".utf8)
+        let digest = try store.putObject(try artifact())
+        XCTAssertNil(try store.codeIndex(of: digest, module: module).module)
+        XCTAssertThrowsError(try store.putModuleBytes(Data("other".utf8), module: module))
+        try store.putModuleBytes(bytes, module: module)
+        XCTAssertEqual(try store.codeIndex(of: digest, module: module).module, module)
+    }
+
+    func testAPartComesBackAsItWent() throws {
+        let store = try ContentStore(root: folder)
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try artifact())
+        let part = CodeUsages.part(of: artifact.functions[1])
+        let encoded = try JSONEncoder().encode(part)
+        XCTAssertEqual(try JSONDecoder().decode(CodeUsages.Part.self, from: encoded), part)
+        var whole = CodeUsages()
+        whole.add(function: artifact.functions[1])
+        var read = CodeUsages()
+        read.add(part, function: artifact.functions[1].entry)
+        XCTAssertEqual(read.usages(of: .global(CodeAddress(0x80000))), whole.usages(of: .global(CodeAddress(0x80000))))
+        read.removeFunction(artifact.functions[1].entry)
+        XCTAssertTrue(read.usages(of: .global(CodeAddress(0x80000))).isEmpty)
+        _ = store
+    }
+
+    func testACollectionKeepsAKeptArtifactsIndexAndModuleAndDropsTheRest() throws {
+        let store = try ContentStore(root: folder)
+        let bytes = Data("module".utf8)
+        try store.putModuleBytes(bytes, module: module)
+        let identity = ModuleIdentity(sha256: module, size: bytes.count, name: "M", kind: "PE32",
+                                      language: "x86:LE:32:default", imageBase: "0x0")
+        let recipe = AnalysisRecipe(id: "r", exporter: 13, ghidra: "12.2", script: "ExportCode.java")
+        let kept = try artifact()
+        _ = try store.putAnalysis(module: identity, recipe: recipe, artifact: kept)
+        let keptRecord = try store.codeIndex(of: SHA256Digest(data: kept), module: module)
+        let orphan = try store.codeIndex(of: try store.putObject(try artifact(changed: true)), module: module)
+        _ = try store.collectGarbage(dryRun: false)
+        XCTAssertTrue(store.hasModuleBytes(module))
+        XCTAssertTrue(keptRecord.objects.allSatisfy(store.hasObject))
+        XCTAssertEqual(store.storedCodeIndex(of: SHA256Digest(data: kept)), keptRecord)
+        XCTAssertNil(store.storedCodeIndex(of: orphan.artifact))
+        XCTAssertFalse(store.hasObject(orphan.functions[1].usages))
+        XCTAssertEqual(orphan.nodes, keptRecord.nodes, "the same nodes are one object, and it stays")
+    }
+}
