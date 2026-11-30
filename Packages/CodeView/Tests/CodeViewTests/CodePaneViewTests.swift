@@ -5129,10 +5129,21 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(CodeExplanationPopover(explanation: constant, model: CodeModel(artifact: artifact, layout: nil))
                         .factsText(), "0xCF8 = 3320 · enum FCH_IO_PORT")
         XCTAssertEqual(try clickOn("SEC_SERIAL_DEVICE_INFO")?.c?.hasPrefix("struct SEC_SERIAL_DEVICE_INFO"), true)
-        // A double click on a name that explains itself asks it too: it is a
-        // question about the name, not a selection of the word.
+        // A double click on a name that explains itself asks it too, and
+        // selects the word as a double click does anywhere in the code.
         view.shownExplanationClose()
-        XCTAssertFalse(view.clickC(at: at("SEC_SERIAL_DEVICE_INFO") + 1, event: try click(count: 2)))
+        let typeName = try XCTUnwrap(textView.explainable.first { shown.substring(with: $0) == "SEC_SERIAL_DEVICE_INFO" })
+        let typeBox = textView.layoutManager!.boundingRect(
+            forGlyphRange: textView.layoutManager!.glyphRange(forCharacterRange: typeName, actualCharacterRange: nil),
+            in: textView.textContainer!)
+        let inWindow = textView.convert(NSPoint(x: typeBox.minX + 3 + textView.textContainerOrigin.x,
+                                                y: typeBox.midY + textView.textContainerOrigin.y), to: nil)
+        for count in 1...2 {
+            textView.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)))
+        }
+        XCTAssertEqual(textView.selectedRange(), typeName, "the word is selected")
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertEqual(view.shownExplanation?.subject, .type("SEC_SERIAL_DEVICE_INFO"))
         view.shownExplanationClose()

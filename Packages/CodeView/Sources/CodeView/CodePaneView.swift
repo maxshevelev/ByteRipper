@@ -125,6 +125,9 @@ import ToolModuleKit
     /// a double click goes to the function and shows nothing on the way.
     var pendingFunctionPopover: DispatchWorkItem?
     var clicksInCode = 0
+    /// Whether the last press in the C was a double click: the word it
+    /// selects is not a drag.
+    var lastCPressSelectsWord = false
     var callersPopover: CodeCallersPopover?
     let table = CodeListingTableView()
     let tableScroll = NSScrollView()

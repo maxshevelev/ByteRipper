@@ -220,6 +220,7 @@ extension CodePaneView {
     func clickC(at character: Int?, event: NSEvent) -> Bool {
         pendingFunctionPopover?.cancel()
         clicksInCode += 1
+        lastCPressSelectsWord = event.clickCount == 2 && !event.modifierFlags.contains(.command)
         let token = character.flatMap { index in
             shownCTokens.filter { $0.start <= index && index < $0.start + $0.length }
                 .min { $0.length < $1.length }
@@ -380,14 +381,17 @@ extension CodePaneView {
     /// that started on an explained name). A drag is the pointer let go more
     /// than a few points from where it went down, or, in the C, a selection
     /// this press made — a selection the reader left there before it is not a
-    /// reason to swallow the click.
+    /// reason to swallow the click, and neither is the word a double click
+    /// selects.
     func afterClick(inC: Bool, _ show: @escaping () -> Void) {
-        let down = NSApp.currentEvent.flatMap { $0.type == .leftMouseDown ? $0.locationInWindow : nil }
+        let press = NSApp.currentEvent.flatMap { $0.type == .leftMouseDown ? $0 : nil }
+        let down = press?.locationInWindow
+        let wordClick = inC && ((press?.clickCount ?? 0) >= 2 || lastCPressSelectsWord)
         let selectedBefore = inC ? cTextView.selectedRange() : NSRange()
         RunLoop.main.perform(inModes: [.default]) { [weak self] in
             guard let self else { return }
             let selected = self.cTextView.selectedRange()
-            if inC, selected.length > 0, selected != selectedBefore { return }
+            if inC, !wordClick, selected.length > 0, selected != selectedBefore { return }
             if let down, let up = NSApp.currentEvent, up.type == .leftMouseUp,
                hypot(up.locationInWindow.x - down.x, up.locationInWindow.y - down.y) > Self.clickSlop {
                 return

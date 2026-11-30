@@ -175,8 +175,13 @@ final class CodeTextView: NSTextView, FindBoxHost {
         // question-mark pointer's promise. The text view's own handling would
         // follow the link or select the word under a double click, and the
         // popover would never open.
+        // A double click selects the word all the same, as anywhere in the code.
         if let character, explainable.contains(where: { NSLocationInRange(character, $0) }) {
             window?.makeFirstResponder(self)
+            if event.clickCount == 2 {
+                setSelectedRange(selectionRange(forProposedRange: NSRange(location: character, length: 0),
+                                                granularity: .selectByWord))
+            }
             return
         }
         if let character, textStorage?.attribute(.link, at: character, effectiveRange: nil) != nil {
