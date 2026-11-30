@@ -52,6 +52,11 @@ final class GhidraHostECLayoutTests: XCTestCase {
         for list in ["layout_labels", "layout_typed", "layout_named"] {
             XCTAssertEqual((again[list] as? [Any])?.count, 0, "\(list): \(again)")
         }
+        // gp is one value over the analysed program: only the reset code writes it.
+        print("EC gp: \(again["gp"] ?? "none") \(again["gp_value"] ?? "") \(again["gp_writers"] ?? "")")
+        XCTAssertEqual(again["gp_value"] as? String, "0x80000", "\(again)")
+        XCTAssertNil(again["gp_writers"], "a restore from the stack is not a writer: \(again)")
+        XCTAssertEqual(again["gp"] as? String, "set over 1 code block(s)", "\(again)")
         let handler = try json(try await host.read(module, "/v1/function/0x54F2"))
         XCTAssertTrue("\(handler)".contains("OnLidChanged"), "\(handler)")
     }

@@ -102,7 +102,9 @@ final class ECFirmwareTests: XCTestCase {
         XCTAssertEqual(layout.irqTable, 0x5000)
         XCTAssertEqual(layout.irqHandlers.count, 240)
         XCTAssertEqual(layout.irqHandlers.first?.target, 0x53C0)
-        XCTAssertNoThrow(try layout.json())
+        // `sethi gp,0x80; ori gp,gp,0x0` at 0x386E/0x3872, before main.
+        XCTAssertEqual(layout.startup?.globalPointer, 0x80000)
+        XCTAssertTrue(String(decoding: try layout.json(), as: UTF8.self).contains(#""globalPointer" : 524288"#))
     }
 
     /// The flash past the extent the code uses as a flash address: built and

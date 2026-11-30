@@ -1265,7 +1265,12 @@ public class ExportCode extends GhidraScript {
         }
         if (placeholderName) result.gaps.add("name");
         if (noPlate) result.gaps.add("plate");
-        if (steps == 0) result.gaps.add("comments");
+        // A short function whose plate tells its steps needs no comment in
+        // its body: with a name, a plate and every parameter and local named,
+        // a body of at most SHORT_BODY instructions is full without one.
+        boolean shortAndExplained = !placeholderName && !noPlate && !badParameter && !badLocal
+            && instructionCount(function) <= SHORT_BODY;
+        if (steps == 0 && !shortAndExplained) result.gaps.add("comments");
         if (badParameter) result.gaps.add("params");
         if (badLocal) result.gaps.add("locals");
         // A body the decompiler could not read has no C to judge: its names
@@ -1274,6 +1279,20 @@ public class ExportCode extends GhidraScript {
         if (high == null && !function.isExternal() && !function.isThunk()) result.gaps.add("c");
         result.reviewWork = reviewWork;
         return result;
+    }
+
+    /**
+     * The most instructions a function may have and still be full with only
+     * its plate: about one screen of C, three or four steps (user, 2026-11-30;
+     * Fan1_StepToHostTarget, ~40 instructions, three steps in its plate).
+     */
+    static final int SHORT_BODY = 48;
+
+    static int instructionCount(Function function) {
+        int count = 0;
+        InstructionIterator code = function.getProgram().getListing().getInstructions(function.getBody(), true);
+        while (code.hasNext()) { code.next(); count++; }
+        return count;
     }
 
     /** The step comments a review wrote in a function: pre, end-of-line and post. */

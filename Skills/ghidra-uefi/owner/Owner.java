@@ -5458,6 +5458,11 @@ public class Owner {
             JsonObject laid = ApplyItEc.layoutAdditions(program, body.getAsJsonObject("layout"), body);
             for (String key : laid.keySet()) answer.add(key, laid.get(key));
         }
+        // gp as one value over the program, when only the reset code writes it.
+        if (body.has("layout") && body.get("layout").isJsonObject()) {
+            JsonObject gp = ApplyItEc.globalPointer(program, body.getAsJsonObject("layout"));
+            for (String key : gp.keySet()) answer.add(key, gp.get(key));
+        }
         // The register labels and ISR plates the pass placed, brought to
         // the maps as they are now, unless a review changed them.
         if (body.has("registers") || body.has("irq_handlers")) {

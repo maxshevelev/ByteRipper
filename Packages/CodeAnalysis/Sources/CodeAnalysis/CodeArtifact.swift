@@ -52,7 +52,8 @@ public struct CodeAddress: Decodable, Hashable, Sendable, Comparable, CustomStri
 /// is known about those functions, and they are shown as unrecorded rather
 /// than guessed into `decompiled`.
 public enum ReviewLevel: String, Decodable, Sendable, CaseIterable {
-    /// No gap remains: a plate, a step comment, and real names and types
+    /// No gap remains: a plate, a step comment (not in a function of at
+    /// most 48 instructions), and real names and types
     /// for every parameter and local.
     case full
     /// Some work is done, but at least one gap remains.

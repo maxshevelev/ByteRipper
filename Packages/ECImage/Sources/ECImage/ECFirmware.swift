@@ -283,6 +283,9 @@ public struct ECStartup: Codable, Equatable, Sendable {
     public let dataLength: UInt64?
     /// The last direct call before the reset code's endless loop.
     public let main: UInt64?
+    /// What the reset code leaves in `gp` (r29) when it calls `main`: the
+    /// base the code addresses its globals from. Nil when it sets none.
+    public let globalPointer: UInt64?
 
     public var dataSourceEnd: Int? {
         guard let dataSource, let dataLength else { return nil }
@@ -301,6 +304,7 @@ public struct ECStartup: Codable, Equatable, Sendable {
         var length: UInt64?
         var lastCall: UInt64?
         var main: UInt64?
+        var gp: UInt32?
         var offset = Int(reset)
         for _ in 0..<400 {
             guard let instruction = NDS32.decode(data, at: offset) else { break }
@@ -334,6 +338,7 @@ public struct ECStartup: Codable, Equatable, Sendable {
             }
             constants.step(instruction.op)
             if main != nil { break }
+            gp = constants[NDS32.globalPointer]
             offset += instruction.length
         }
         if let source, let length, Int(source + length) <= data.count, target != nil {
@@ -346,5 +351,6 @@ public struct ECStartup: Codable, Equatable, Sendable {
             dataLength = nil
         }
         self.main = main
+        globalPointer = main == nil ? nil : gp.map(UInt64.init)
     }
 }

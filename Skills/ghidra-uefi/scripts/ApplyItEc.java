@@ -134,6 +134,8 @@ public class ApplyItEc extends GhidraScript {
             function(vector.get("target").getAsLong(), vector.get("name").getAsString(), null);
         }
         if (startup != null && has(startup, "main")) function(startup.get("main").getAsLong(), "main", null);
+        // gp as the reset code leaves it, before the analysis follows the code.
+        println("ApplyItEc gp: " + globalPointer(currentProgram, layout));
         if (has(layout, "commonEntry")) {
             function(layout.get("commonEntry").getAsLong(), "IsrCommonEntry",
                 "The entry every interrupt level's stub jumps to, with its level in r0: it calls the level's "
@@ -594,6 +596,75 @@ public class ApplyItEc extends GhidraScript {
      * one type and not `/UINT8` beside another `UINT8` the parser cannot
      * choose between.
      */
+    /**
+     * `gp` over the whole program: the value the reset code gives it before
+     * main (the layout's `startup.globalPointer`, read in Swift), so a
+     * gp-relative access reads as the address it reaches. Only while no
+     * instruction past the reset code writes gp: one that does means gp is
+     * not one value, and the context is left as it is, the writers named.
+     * Before the analysis there are no instructions to ask, and the value
+     * is set; `/v1/ec/reapply` runs it again on the analysed program.
+     */
+    public static JsonObject globalPointer(ghidra.program.model.listing.Program program, JsonObject layout) {
+        JsonObject answer = new JsonObject();
+        JsonObject startup = layout != null && layout.has("startup") && layout.get("startup").isJsonObject()
+            ? layout.getAsJsonObject("startup") : null;
+        if (startup == null || !has(startup, "globalPointer")) {
+            answer.addProperty("gp", "the reset code sets no constant gp");
+            return answer;
+        }
+        long value = startup.get("globalPointer").getAsLong();
+        long reset = has(startup, "resetEntry") ? startup.get("resetEntry").getAsLong() : 0;
+        ghidra.program.model.lang.Register gp = program.getRegister("gp");
+        if (gp == null) gp = program.getRegister("r29");
+        if (gp == null) {
+            answer.addProperty("gp", "the language has no gp register");
+            return answer;
+        }
+        var resetFunction = program.getFunctionManager().getFunctionContaining(
+            program.getAddressFactory().getDefaultAddressSpace().getAddress(reset));
+        JsonArray writers = new JsonArray();
+        for (var instruction : program.getListing().getInstructions(true)) {
+            boolean writes = false;
+            for (Object result : instruction.getResultObjects()) {
+                if (result instanceof ghidra.program.model.lang.Register written
+                        && (written.equals(gp) || written.getBaseRegister().equals(gp.getBaseRegister()))) {
+                    writes = true;
+                }
+            }
+            if (!writes) continue;
+            // `pop25` and `lmw` give gp back what the function's `push25` or
+            // the interrupt entry's `smw` saved: the same value, not a new one
+            // (NM-D711: 602 pop25, one lmw.bim at 0x482).
+            String mnemonic = instruction.getMnemonicString().toLowerCase();
+            if (mnemonic.startsWith("pop25") || mnemonic.startsWith("lmw")) continue;
+            long at = instruction.getAddress().getOffset();
+            boolean inReset = resetFunction != null ? resetFunction.getBody().contains(instruction.getAddress())
+                : at >= reset && at < reset + 0x400;
+            if (!inReset) writers.add(String.format("0x%X %s", at, instruction));
+        }
+        answer.addProperty("gp_value", String.format("0x%X", value));
+        if (writers.size() > 0) {
+            answer.add("gp_writers", writers);
+            answer.addProperty("gp", "left as it is: code past the reset code writes gp");
+            return answer;
+        }
+        var context = program.getProgramContext();
+        int blocks = 0;
+        for (var block : program.getMemory().getBlocks()) {
+            if (!block.isExecute()) continue;
+            try {
+                context.setValue(gp, block.getStart(), block.getEnd(), java.math.BigInteger.valueOf(value));
+                blocks++;
+            } catch (ghidra.program.model.listing.ContextChangeException e) {
+                answer.addProperty("gp", "not set: " + e.getMessage());
+                return answer;
+            }
+        }
+        answer.addProperty("gp", "set over " + blocks + " code block(s)");
+        return answer;
+    }
+
     public static final String BASE_CATEGORY = "/";
 
     /** Where the chip's register types live: `/EC/IT8227E`. */

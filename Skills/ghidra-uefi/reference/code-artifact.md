@@ -127,7 +127,8 @@ block. They are reported and bar nothing: a library function can hold them and
 still be its entry, and a value folded into an expression cannot be named. An
 empty list does not mean the C is clean of raw offsets. The levels are:
 
-- `full` — a plate comment; at least one step comment on an instruction; every
+- `full` — a plate comment; at least one step comment on an instruction, except
+  in a function of at most 48 instructions, whose plate is enough; every
   parameter and local named and typed (a decompiler fragment of a register —
   one register, or a value split over two such as `EDX:4,EAX:4` — or of a
   `unique:` space does not count as a name); and a name that is not Ghidra's

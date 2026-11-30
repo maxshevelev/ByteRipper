@@ -126,6 +126,9 @@ enum NDS32 {
     /// Register constants along a straight walk: what `sethi`/`ori`/`movi`/
     /// `addi` leave in each register. Any other write is not followed — the
     /// walks here read set-up code, where the values are built that way.
+    /// `gp`, the global pointer: r29.
+    static let globalPointer = 29
+
     struct Constants {
         private(set) var values: [Int: UInt32] = [:]
 
