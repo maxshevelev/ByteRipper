@@ -117,18 +117,12 @@ module follows a function from its C alone. Every review applies eight rules.
    bytes. The server's patched language prints `SIDT` as
    `InterruptDescriptorTableLimit()` / `…Base()`; name the temporary and type
    the stack slot `IA32_DESCRIPTOR`.
-   **A value passed in pieces is one parameter.** A function that takes an
-   address or a number as bytes in several registers gets one parameter whose
-   `storage` lists them, high part first (`"a0:1,a1:1,a2:1"`), typed with the
-   value's type — a 3-byte enum of flash addresses, not three `UINT8`s. The
-   callers then print the member (`EflashIndirectRead(EflashAddrEventLog,…)`)
-   instead of its bytes. Resize the enum to the storage's size first, by
-   defining it again with `ghidra_type` and `size` (3 — C cannot say it): the
-   signature is refused while the sizes differ. A later definition without
-   `size` keeps the width, and a redefinition keeps the equates of members
-   that keep their name and value (the answer lists the rest). A byte buffer
-   that holds the value high byte first (an SPI command's address) is a
-   structure with named bytes (`High`, `Mid`, `Low`), not `UINT8[3]`.
+   **A value passed in pieces is one parameter**, its `storage` listing the
+   registers high part first (`"a0:1,a1:1,a2:1"`), typed with the value's
+   type, so callers print the member, not its bytes. An enum narrower than 4
+   bytes is first redefined with `ghidra_type` `size`; a redefinition keeps
+   the width and the equates of unchanged members. A byte buffer holding a
+   value high byte first is a structure with named bytes, not `UINT8[3]`.
 3. **Names for everything that stays.** Functions, parameters, locals and
    branch labels get names that say their role, in the module's convention
    (EDK2 `CamelCase`). A function is named for what it does for its caller. A
