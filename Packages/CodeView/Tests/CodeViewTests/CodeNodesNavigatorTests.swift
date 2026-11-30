@@ -8,7 +8,7 @@ import XCTest
 /// on screen when it is chosen.
 @MainActor
 final class CodeNodesNavigatorTests: XCTestCase {
-    private func artifact() throws -> CodeArtifact {
+    private func artifact(_ body: String = "x = GPIO_GPDRB.ACIN;", comment: String = "adapter present") throws -> CodeArtifact {
         try JSONDecoder().decode(CodeArtifact.self, from: Data(#"""
         {"script_version": 13, "ghidra": "12.2",
          "blocks": [{"name": "flash", "start": "0x0", "end": "0xFFF", "executable": true, "initialized": true},
@@ -17,9 +17,9 @@ final class CodeNodesNavigatorTests: XCTestCase {
          "symbols": [{"address": "0xF01601", "name": "GPIO_GPDRB", "type": "GPDRB_X", "source": "USER_DEFINED"},
                      {"address": "0x80000", "name": "gPowerState", "type": "UINT8", "source": "USER_DEFINED"}],
          "types": [{"name": "GPDRB_X", "path": "/GPDRB_X", "kind": "typedef", "size": 1,
-                    "c": "typedef struct _GPDRB_X {\n    UINT8 ACIN : 1; // adapter present\n} GPDRB_X;"}],
+                    "c": "typedef struct _GPDRB_X {\n    UINT8 ACIN : 1; // \#(comment)\n} GPDRB_X;"}],
          "functions": [
-          {"entry": "0x220", "name": "ReadLid", "c": "void ReadLid(void)\n{\n    x = GPIO_GPDRB.ACIN;\n}\n",
+          {"entry": "0x220", "name": "ReadLid", "c": "void ReadLid(void)\n{\n    \#(body)\n}\n",
            "instructions": [{"address": "0x220", "bytes": "56", "text": "PUSH ESI"}]}]}
         """#.utf8))
     }
@@ -67,7 +67,7 @@ final class CodeNodesNavigatorTests: XCTestCase {
                        NSColor.systemBrown)
     }
 
-    private func pane() throws -> CodePaneView {
+    private func pane(_ artifact: CodeArtifact? = nil) throws -> CodePaneView {
         let bytes = Data(count: 0x1000)
         let manifest = AnalysisManifest(
             module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Ec", kind: "EC",
@@ -76,7 +76,8 @@ final class CodeNodesNavigatorTests: XCTestCase {
             artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("a".utf8)), size: 1, mediaType: "application/json"),
             analyzedAt: "2026-11-30T00:00:00+00:00",
             stats: AnalysisStats(functions: 1, instructions: 1))
-        let view = CodePaneView(manifest: manifest, artifact: try artifact(), moduleBytes: bytes, hexView: NSView())
+        let view = CodePaneView(manifest: manifest, artifact: try artifact ?? self.artifact(), moduleBytes: bytes,
+                                hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         view.layoutSubtreeIfNeeded()
         view.state.toggleKindExpanded(.type)
@@ -107,5 +108,37 @@ final class CodeNodesNavigatorTests: XCTestCase {
         view.selectNavigatorRow(function)
         XCTAssertNil(view.state.node, "the function in front takes its C back")
         XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"))
+    }
+
+    /// A function's comparison on screen makes way for a node chosen, and
+    /// comes back with the function.
+    func testANodeIsShownOverAFunctionsComparison() throws {
+        let view = try pane(try artifact("y = 1;"))
+        view.selectFunction(at: 0)
+        view.markRevisionChange(from: try artifact(), revision: 7)
+        view.setComparisonRevision(7, artifact: try artifact())
+        XCTAssertTrue(view.showsRevisionDiff)
+        view.selectNode(0)
+        XCTAssertFalse(view.showsRevisionDiff, "the node's C, not the function's comparison")
+        XCTAssertEqual(view.cTextViewForTests.enclosingScrollView?.isHidden, false)
+        XCTAssertTrue(view.cTextViewForTests.string.contains("GPDRB_X"), view.cTextViewForTests.string)
+        view.selectFunction(at: 0)
+        XCTAssertTrue(view.showsRevisionDiff, "the function's comparison is back")
+    }
+
+    /// Leaving a New node for another chooses the other's row, and folding
+    /// a group keeps it.
+    func testTheChosenNodeKeepsItsRowWhenANewMarkGoesAndWhenAGroupFolds() throws {
+        let view = try pane()
+        view.markNodeChanges(from: try artifact(comment: "old"))
+        view.selectNode(0)
+        view.selectNode(2)
+        let row = try XCTUnwrap(view.state.row(ofNode: 2))
+        XCTAssertEqual(view.functionTableForTests.selectedRow, row, "the node chosen, not the one left")
+        XCTAssertTrue(view.cTextViewForTests.string.contains("gPowerState"), view.cTextViewForTests.string)
+        view.foldRows { $0.toggleKindExpanded(.peripheral) }
+        XCTAssertEqual(view.functionTableForTests.selectedRow, view.state.row(ofNode: 2))
+        view.drawNavigator()
+        XCTAssertEqual(view.functionTableForTests.selectedRow, view.state.row(ofNode: 2))
     }
 }

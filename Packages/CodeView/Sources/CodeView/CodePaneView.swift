@@ -789,7 +789,7 @@ import ToolModuleKit
     /// Sizes the C side to the comparison: the diff where the revisions
     /// differ, the code where they do not, and the code whenever the side on
     /// screen is not the C.
-    private func refreshDiffVisibility() {
+    func refreshDiffVisibility() {
         showsRevisionDiff = updateDiff()
         diffView.isHidden = !showsRevisionDiff
         cScroll.isHidden = mode != 1 || showsRevisionDiff
@@ -801,8 +801,9 @@ import ToolModuleKit
     /// nothing.
     public private(set) var showsRevisionDiff = false
     /// What the comparison would show if the function differed.
+    /// A node on screen is never compared: the comparison is a function's.
     private var wantsRevisionDiff: Bool {
-        comparisonRevision != nil && mode == 1
+        comparisonRevision != nil && mode == 1 && state.node == nil
     }
     /// The module's description is on screen in place of the code.
     /// How far the description is scrolled, for a test.
@@ -1316,13 +1317,23 @@ import ToolModuleKit
 
     /// Keeps the row chosen where it is on screen while `change` moves the rows
     /// around it, so a click does not move the row under the pointer.
+    /// The rows chosen in the list: the node's while a node is on screen,
+    /// the function's places otherwise.
+    var chosenRows: IndexSet {
+        if let node = state.node {
+            return state.row(ofNode: node).map { IndexSet(integer: $0) } ?? IndexSet()
+        }
+        guard let function = state.function, state.row(ofFunction: function) != nil else { return IndexSet() }
+        return state.selectedFunctionRows
+    }
+
     func keepingChosenRow(_ change: () -> Void) {
         let clip = functionTable.enclosingScrollView?.contentView
         let chosen = functionTable.selectedRow
         let offset = chosen >= 0 ? clip.map { functionTable.rect(ofRow: chosen).minY - $0.bounds.minY } : nil
         change()
         guard let clip, let offset, offset >= 0, offset < clip.bounds.height,
-              let function = state.function, let row = state.row(ofFunction: function) else { return }
+              let row = chosenRows.first else { return }
         let lowest = max(0, functionTable.bounds.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX,
                                 y: min(max(0, functionTable.rect(ofRow: row).minY - offset), lowest)))
@@ -1371,9 +1382,8 @@ import ToolModuleKit
         drawEmptyList()
         syncingSelection = true
         functionTable.reloadData()
-        if state.list == .functions, let function = state.function,
-           let row = state.row(ofFunction: function) {
-            functionTable.selectRowIndexes(state.selectedFunctionRows, byExtendingSelection: false)
+        if state.list == .functions, let row = chosenRows.first {
+            functionTable.selectRowIndexes(chosenRows, byExtendingSelection: false)
             functionTable.scrollRowToVisible(row)
         } else {
             functionTable.deselectAll(nil)
@@ -1683,8 +1693,8 @@ import ToolModuleKit
         functionTable.endUpdates()
         // The function the reader is in keeps its row where the list still
         // shows it.
-        if !state.selectedFunctionRows.isEmpty {
-            functionTable.selectRowIndexes(state.selectedFunctionRows, byExtendingSelection: false)
+        if !chosenRows.isEmpty {
+            functionTable.selectRowIndexes(chosenRows, byExtendingSelection: false)
         }
         syncingSelection = false
         // The rows that stayed keep their views: the open place may have moved.
@@ -2104,7 +2114,7 @@ import ToolModuleKit
         }
         syncingSelection = false
         updateC()
-        if wantsRevisionDiff { refreshDiffVisibility() }
+        if wantsRevisionDiff || showsRevisionDiff { refreshDiffVisibility() }
         updateNewMarkBanner()
         updateReferences()
         readSelectedFunction()

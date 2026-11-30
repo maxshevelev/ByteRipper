@@ -96,9 +96,13 @@ extension CodePaneView {
     /// the function: a node has no instructions of its own.
     func selectNode(_ index: Int) {
         guard state.nodes.nodes.indices.contains(index) else { return }
-        if let previous = state.node, previous != index { leaveNode(previous) }
+        let previous = state.node
         state.selectNode(index)
+        // The list is redrawn with the new node chosen, and the function's
+        // comparison makes way for the node's C.
+        if let previous, previous != index { leaveNode(previous) }
         noteNodeSeen(index)
+        refreshDiffVisibility()
         updateC()
         updateNewMarkBanner()
     }
