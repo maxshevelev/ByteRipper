@@ -64,6 +64,19 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         /// there, a table it listed, a group's variables. Nil outside every
         /// group, and for a peripheral.
         public var group: String? = nil
+
+        public init(kind: Kind, name: String, c: String, level: Level, gaps: [Gap], address: CodeAddress?,
+                    declaration: String? = nil, grouping: Grouping? = nil, group: String? = nil) {
+            self.kind = kind
+            self.name = name
+            self.c = c
+            self.level = level
+            self.gaps = gaps
+            self.address = address
+            self.declaration = declaration
+            self.grouping = grouping
+            self.group = group
+        }
     }
 
     /// A group the review made, as the Code tab lists it: its name, what the

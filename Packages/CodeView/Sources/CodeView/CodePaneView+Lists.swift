@@ -56,6 +56,12 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             if let section = functionRow?.section {
                 return sectionCell(in: tableView, section: section, row: row)
             }
+            if let group = functionRow?.reviewGroup {
+                return reviewGroupCell(in: tableView, group: group, row: row)
+            }
+            if functionRow == .otherFunctions {
+                return otherFunctionsCell(in: tableView, row: row)
+            }
             if let kind = functionRow?.nodeKind {
                 return kindCell(in: tableView, kind: kind, row: row)
             }
@@ -134,7 +140,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
                 reason = function.nameReason
                 // In the grouped order the hover also says where the review
                 // stands: its level, and what still keeps it from full.
-                if state.functionOrder == .review {
+                if state.functionOrder == .groups {
                     reason = [reason, Self.reviewDetail(function)]
                         .compactMap { $0 }.joined(separator: "\n")
                 }
@@ -150,7 +156,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
                 // name, past its chevron and a step beyond its mark, as a
                 // source list nests its items; a library kind's, a step
                 // further under the kind.
-                if state.functionOrder == .review, state.searchText.isEmpty {
+                if state.functionOrder == .groups, state.searchText.isEmpty {
                     cell.indent = CodeNavigatorCell.disclosureRoom
                         + Self.groupMemberIndent * CGFloat(functionRow.level)
                 } else {
@@ -406,6 +412,46 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         return cell
     }
 
+    // help: panel.code.function-view
+    /// A group the review made: its name and how many things it holds, its
+    /// mark, what the subsystem does in the hover, and the chevron that
+    /// opens and closes its members.
+    private func reviewGroupCell(in tableView: NSTableView, group: Int, row: Int) -> NSView {
+        let listed = state.nodes.groups[group]
+        let cell = cell(in: tableView, identifier: .init("code-review-group"), monospaced: false)
+        cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
+        cell.textField?.textColor = .secondaryLabelColor
+        cell.textField?.stringValue = listed.name + " (\(state.groupCount(at: row) ?? 0))"
+        cell.showsIcon("reviewGroup")
+        cell.showsBadge(false)
+        cell.indent = 0
+        cell.showsDisclosure(true)
+        let expanded = state.isReviewGroupExpanded(group)
+        cell.showsCalls(expandable: true, expanded: expanded)
+        ControlHelp.describe(cell.disclosure, expanded ? L("Hide items") : L("Show items"))
+        cell.toolTip = listed.description ?? L("The review has not described this group.")
+        cell.onToggle = { [weak self] in self?.toggleReviewGroup(group) }
+        return cell
+    }
+
+    /// The heading of the functions in no group.
+    private func otherFunctionsCell(in tableView: NSTableView, row: Int) -> NSView {
+        let cell = cell(in: tableView, identifier: .init("code-other-functions"), monospaced: false)
+        cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
+        cell.textField?.textColor = .secondaryLabelColor
+        cell.textField?.stringValue = L("Other functions") + " (\(state.groupCount(at: row) ?? 0))"
+        cell.showsIcon("otherFunctions")
+        cell.showsBadge(false)
+        cell.indent = 0
+        cell.showsDisclosure(true)
+        let expanded = state.isOtherFunctionsExpanded
+        cell.showsCalls(expandable: true, expanded: expanded)
+        ControlHelp.describe(cell.disclosure, expanded ? L("Hide functions") : L("Show functions"))
+        cell.toolTip = L("Functions in no group of the review.")
+        cell.onToggle = { [weak self] in self?.toggleOtherFunctions() }
+        return cell
+    }
+
     /// A library kind's node under Library functions: its name and how many
     /// functions it holds, set in under the group with the kind's badge, and
     /// the chevron that opens and closes them.
@@ -472,7 +518,8 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.onToggle = nil
         cell.showsBadge(false)
         cell.showsIcon("node.\(node.kind).\(node.level)")
-        cell.indent = state.functionOrder == .review && state.searchText.isEmpty
+        // Under a review group a node stands where the group's functions do.
+        cell.indent = state.functionOrder == .groups && state.searchText.isEmpty && node.group != nil
             ? CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent
             : Self.navigatorIndent
         if unopenedNodes.contains(Self.nodeKey(node)) {
@@ -565,7 +612,23 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
-    /// Opens or closes a review group's functions.
+    /// Opens or closes a review group's members.
+    private func toggleReviewGroup(_ group: Int) {
+        foldRows { $0.toggleReviewGroupExpanded(group) }
+        if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0)?.reviewGroup == group }) {
+            describeDisclosure(at: row, state.isReviewGroupExpanded(group) ? L("Hide items") : L("Show items"))
+        }
+    }
+
+    /// Opens or closes the functions in no group.
+    private func toggleOtherFunctions() {
+        foldRows { $0.toggleOtherFunctionsExpanded() }
+        if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0) == .otherFunctions }) {
+            describeDisclosure(at: row, state.isOtherFunctionsExpanded ? L("Hide functions") : L("Show functions"))
+        }
+    }
+
+    /// Opens or closes the library functions' or the stubs' heading.
     private func toggleGroup(_ group: FunctionGroup) {
         foldRows { $0.toggleGroupExpanded(group) }
         if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0)?.group == group }) {

@@ -11,16 +11,18 @@ import Foundation
 public struct CodeReaderState: Sendable {
     /// How the Functions list is laid out: as the artifact lists the functions
     /// (by entry address), as the tree of calls around the selected function, or
-    /// in groups by how far the review has got with each function.
+    /// by the groups the review made — each subsystem's functions, variables,
+    /// types and constants together, the library functions and the stubs
+    /// apart, and the functions in no group after them. `groups` keeps the raw
+    /// value the grouping by review level had, so a kept choice opens in it.
     public enum FunctionOrder: Int, CaseIterable, Sendable {
-        case address, calls, review
+        case address, calls, groups
     }
 
-    /// What a heading in the Functions list stands for: how far the review
-    /// has got with the functions under it. The words are the view's; the
-    /// state names the group, so a test is not tied to a language.
-    ///
-    /// The declaration order is the order the grouped list shows them in.
+    /// How far the review has got with a function: its mark in every order,
+    /// the readiness band's shares, and — for the library functions and the
+    /// stubs — a heading of the grouped order. The words are the view's; the
+    /// state names the level, so a test is not tied to a language.
     public enum FunctionGroup: Int, CaseIterable, Sendable {
         /// Nothing keeps it from full.
         case full
@@ -55,8 +57,13 @@ public struct CodeReaderState: Sendable {
     /// inside the Library functions group, or a function and how deep in the
     /// call tree or the groups it sits.
     public enum FunctionRow: Equatable, Sendable {
+        /// The library functions' or the stubs' heading.
         case group(FunctionGroup)
         case section(LibrarySection)
+        /// A group the review made, by its place in `nodes.groups`.
+        case reviewGroup(Int)
+        /// The heading of the functions in no group.
+        case otherFunctions
         case function(Int, level: Int)
         /// The end of a call tree cut short: more ways lead to the function
         /// than the list can walk.
@@ -91,6 +98,12 @@ public struct CodeReaderState: Sendable {
             return nil
         }
 
+        /// The review group's heading, nil for any other row.
+        public var reviewGroup: Int? {
+            if case let .reviewGroup(index) = self { return index }
+            return nil
+        }
+
         /// The library kind's heading, nil for any other row.
         public var section: LibrarySection? {
             if case let .section(section) = self { return section }
@@ -107,7 +120,7 @@ public struct CodeReaderState: Sendable {
             switch self {
             case let .function(_, level): level
             case .section, .node: 1
-            case .group, .callsCut, .nodeKind: 0
+            case .group, .callsCut, .nodeKind, .reviewGroup, .otherFunctions: 0
             }
         }
     }
@@ -177,10 +190,17 @@ public struct CodeReaderState: Sendable {
     /// do not change as a function's code is read.
     private var knownCalls: [Int: [Int]] = [:]
     private var knownWays: (focus: Int, ways: [[Int]], cut: Bool)?
-    /// The review groups whose functions are hidden, and how many functions
-    /// each group holds whether it is open or closed.
+    /// The library functions' and the stubs' headings when hidden, and how
+    /// many functions each holds whether it is open or closed.
     /// Stubs start closed: a body that does nothing is not what a reader came for.
     private var collapsedGroups: Set<FunctionGroup> = [.stub]
+    /// The review's groups the reader opened, by name: a group starts
+    /// closed, so the module reads first as the list of its subsystems.
+    private var openReviewGroups: Set<String> = []
+    private var reviewGroupCounts: [Int: Int] = [:]
+    /// Whether the functions in no group are hidden, and how many there are.
+    private var otherFunctionsCollapsed = false
+    private var otherFunctionsCount = 0
     private var groupCounts: [FunctionGroup: Int] = [:]
     /// The same for the library kinds inside the Library functions group.
     private var collapsedSections: Set<LibrarySection> = []
@@ -210,6 +230,8 @@ public struct CodeReaderState: Sendable {
         next.searchText = searchText
         next.showsOnlyOpenWay = showsOnlyOpenWay
         next.collapsedGroups = collapsedGroups
+        next.openReviewGroups = openReviewGroups
+        next.otherFunctionsCollapsed = otherFunctionsCollapsed
         next.collapsedSections = collapsedSections
         next.collapsedKinds = collapsedKinds
         next.refilter()
@@ -332,6 +354,8 @@ public struct CodeReaderState: Sendable {
     private mutating func layOutFunctions(_ matching: [Int], searching: Bool) {
         groupCounts = [:]
         sectionCounts = [:]
+        reviewGroupCounts = [:]
+        otherFunctionsCount = 0
         callPaths = []
         callRowByPath = [:]
         shownOpenCalls = []
@@ -340,8 +364,8 @@ public struct CodeReaderState: Sendable {
             functionRows = matching.map { .function($0, level: 0) }
         case .calls:
             functionRows = callRows(matching, searching: searching)
-        case .review:
-            functionRows = reviewRows(matching)
+        case .groups:
+            functionRows = groupRows(matching, searching: searching)
         }
         listedFunctions = functionRows.compactMap(\.function)
         functionRowByIndex = [:]
@@ -362,9 +386,9 @@ public struct CodeReaderState: Sendable {
         kindCounts = [:]
         var rows: [FunctionRow] = []
         for kind in CodeNodes.Kind.allCases {
+            // By groups, a node the review grouped is listed under its group.
             let members = nodes.nodes(of: kind).filter { index in
-                needle.isEmpty || nodes.nodes[index].name.lowercased().contains(needle)
-                    || (kind == .variable && nodes.nodes[index].c.lowercased().contains(needle))
+                (functionOrder != .groups || nodes.nodes[index].group == nil) && nodeMatches(index, needle)
             }
             guard !members.isEmpty else { continue }
             kindCounts[kind] = members.count
@@ -380,6 +404,14 @@ public struct CodeReaderState: Sendable {
         for (path, row) in callRowByPath { paths[path] = row + shift }
         callRowByPath = paths
         if !callPaths.isEmpty { callPaths = Array(repeating: [], count: shift) + callPaths }
+    }
+
+    /// Whether a node is found by a search for `needle`: its name, and a
+    /// variables node by the variables its C declares.
+    private func nodeMatches(_ index: Int, _ needle: String) -> Bool {
+        let node = nodes.nodes[index]
+        return needle.isEmpty || node.name.lowercased().contains(needle)
+            || (node.kind == .variable && node.c.lowercased().contains(needle))
     }
 
     /// Whether a kind shows its nodes.
@@ -402,17 +434,67 @@ public struct CodeReaderState: Sendable {
         functionRows.firstIndex(of: .node(index))
     }
 
-    /// Chooses a node: its C is shown until a function is chosen again.
-    public mutating func selectNode(_ index: Int?) {
+    /// Chooses a node: its C is shown until a function is chosen again. By
+    /// groups, a closed review group opens to show it. Returns whether the
+    /// rows were laid out again, which the view then draws.
+    @discardableResult
+    public mutating func selectNode(_ index: Int?) -> Bool {
         node = index.flatMap { nodes.nodes.indices.contains($0) ? $0 : nil }
+        guard functionOrder == .groups, let node, let group = nodes.nodes[node].group,
+              !openReviewGroups.contains(group) else { return false }
+        openReviewGroups.insert(group)
+        refilter()
+        return true
     }
 
-    /// The functions in their review levels, each level's functions in
-    /// alphabetical order: a group is a node of its own, and its functions
-    /// hang under it while it is open. An empty level is not shown.
-    private mutating func reviewRows(_ matching: [Int]) -> [FunctionRow] {
+    /// The review group a function is in, by its place in `nodes.groups`;
+    /// nil for a function in none. A library function and a stub are listed
+    /// under their own headings whatever group names them.
+    public func reviewGroup(of index: Int) -> Int? {
+        guard group(of: index) != .library, group(of: index) != .stub else { return nil }
+        let entry = model.functions[index].entry
+        return nodes.groups.firstIndex { $0.functions.contains(entry) }
+    }
+
+    /// The grouped order: the review's groups by name, each with its
+    /// functions, then its variables, types and constants; the library
+    /// functions under their kinds; the stubs; and the functions in no group.
+    /// A heading with nothing the search finds is not shown, and a search
+    /// opens every review group it finds in.
+    private mutating func groupRows(_ matching: [Int], searching: Bool) -> [FunctionRow] {
         var rows: [FunctionRow] = []
-        for group in FunctionGroup.allCases {
+        let needle = searchText.lowercased()
+        var byGroup: [Int: [Int]] = [:]
+        var other: [Int] = []
+        var entryGroups: [CodeAddress: Int] = [:]
+        for (group, listed) in nodes.groups.enumerated() {
+            for entry in listed.functions where entryGroups[entry] == nil { entryGroups[entry] = group }
+        }
+        for index in matching where group(of: index) != .library && group(of: index) != .stub {
+            if let group = entryGroups[model.functions[index].entry] {
+                byGroup[group, default: []].append(index)
+            } else {
+                other.append(index)
+            }
+        }
+        let kindOrder: [CodeNodes.Kind] = [.variable, .type, .constant, .peripheral]
+        let named = nodes.groups.indices.sorted {
+            nodes.groups[$0].name.localizedStandardCompare(nodes.groups[$1].name) == .orderedAscending
+        }
+        for group in named {
+            let name = nodes.groups[group].name
+            let functions = (byGroup[group] ?? []).sorted(by: byName)
+            let members = nodes.nodes.indices.filter { nodes.nodes[$0].group == name && nodeMatches($0, needle) }
+                .sorted { (kindOrder.firstIndex(of: nodes.nodes[$0].kind) ?? 0, nodes.nodes[$0].name.lowercased())
+                    < (kindOrder.firstIndex(of: nodes.nodes[$1].kind) ?? 0, nodes.nodes[$1].name.lowercased()) }
+            guard !functions.isEmpty || !members.isEmpty else { continue }
+            reviewGroupCounts[group] = functions.count + members.count
+            rows.append(.reviewGroup(group))
+            guard searching || openReviewGroups.contains(name) else { continue }
+            rows.append(contentsOf: functions.map { FunctionRow.function($0, level: 1) })
+            rows.append(contentsOf: members.map(FunctionRow.node))
+        }
+        for group in [FunctionGroup.library, .stub] {
             let members = matching.filter { self.group(of: $0) == group }.sorted(by: byName)
             guard !members.isEmpty else { continue }
             groupCounts[group] = members.count
@@ -432,6 +514,13 @@ public struct CodeReaderState: Sendable {
                 rows.append(.section(section))
                 guard !collapsedSections.contains(section) else { continue }
                 rows.append(contentsOf: kind.map { FunctionRow.function($0, level: 2) })
+            }
+        }
+        if !other.isEmpty {
+            otherFunctionsCount = other.count
+            rows.append(.otherFunctions)
+            if !otherFunctionsCollapsed {
+                rows.append(contentsOf: other.sorted(by: byName).map { FunctionRow.function($0, level: 1) })
             }
         }
         return rows
@@ -468,13 +557,35 @@ public struct CodeReaderState: Sendable {
         refilter()
     }
 
-    /// Whether the review group shows its functions. True for a group whose
-    /// rows are hidden: a group is open until the reader closes it.
+    /// Whether a review group shows its members.
+    public func isReviewGroupExpanded(_ group: Int) -> Bool {
+        nodes.groups.indices.contains(group) && openReviewGroups.contains(nodes.groups[group].name)
+    }
+
+    /// Opens or closes a review group's members.
+    public mutating func toggleReviewGroupExpanded(_ group: Int) {
+        guard nodes.groups.indices.contains(group) else { return }
+        let name = nodes.groups[group].name
+        if openReviewGroups.contains(name) { openReviewGroups.remove(name) } else { openReviewGroups.insert(name) }
+        refilter()
+    }
+
+    /// Whether the functions in no group are shown.
+    public var isOtherFunctionsExpanded: Bool { !otherFunctionsCollapsed }
+
+    /// Opens or closes the functions in no group.
+    public mutating func toggleOtherFunctionsExpanded() {
+        otherFunctionsCollapsed.toggle()
+        refilter()
+    }
+
+    /// Whether the library functions' or the stubs' heading shows its
+    /// functions: open until the reader closes it, the stubs closed at first.
     public func isGroupExpanded(_ group: FunctionGroup) -> Bool {
         !collapsedGroups.contains(group)
     }
 
-    /// Opens or closes a review group's functions.
+    /// Opens or closes the library functions' or the stubs' heading.
     public mutating func toggleGroupExpanded(_ group: FunctionGroup) {
         if collapsedGroups.contains(group) {
             collapsedGroups.remove(group)
@@ -513,6 +624,8 @@ public struct CodeReaderState: Sendable {
         case let .group(group)?: groupCounts[group]
         case let .section(section)?: sectionCounts[section]
         case let .nodeKind(kind)?: kindCounts[kind]
+        case let .reviewGroup(group)?: reviewGroupCounts[group]
+        case .otherFunctions?: otherFunctionsCount
         default: nil
         }
     }
@@ -846,12 +959,24 @@ public struct CodeReaderState: Sendable {
                 search("")
                 changed = true
             }
-            if functionOrder == .review, collapsedGroups.contains(group(of: index)) {
+            if functionOrder == .groups, collapsedGroups.contains(group(of: index)) {
                 collapsedGroups.remove(group(of: index))
                 refilter()
                 changed = true
             }
-            if functionOrder == .review, let section = librarySection(of: index),
+            if functionOrder == .groups, let group = reviewGroup(of: index),
+               !openReviewGroups.contains(nodes.groups[group].name) {
+                openReviewGroups.insert(nodes.groups[group].name)
+                refilter()
+                changed = true
+            }
+            if functionOrder == .groups, otherFunctionsCollapsed, reviewGroup(of: index) == nil,
+               group(of: index) != .library, group(of: index) != .stub {
+                otherFunctionsCollapsed = false
+                refilter()
+                changed = true
+            }
+            if functionOrder == .groups, let section = librarySection(of: index),
                collapsedSections.contains(section) {
                 collapsedSections.remove(section)
                 refilter()

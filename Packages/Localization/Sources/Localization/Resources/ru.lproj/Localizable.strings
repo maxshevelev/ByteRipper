@@ -201,7 +201,11 @@
 "Show calls" = "Показать вызовы";
 "By address" = "По адресу";
 "Call tree" = "Дерево вызовов";
-"Grouped by review state" = "По уровню разбора";
+"By group" = "По группам";
+"Gather the module's code into the groups the review made" = "Собрать код модуля в группы, заданные при разборе";
+"Other functions" = "Прочие функции";
+"Functions in no group of the review." = "Функции, не вошедшие ни в одну группу разбора.";
+"The review has not described this group." = "При разборе эта группа не описана.";
 "Function order" = "Порядок функций";
 "List the functions in the order they lie in the module" = "Перечислить функции в порядке их расположения в модуле";
 "Show every way down to the selected function and what it calls. Press again for the open way alone" = "Показать все пути к выбранной функции и то, что она вызывает. Повторное нажатие оставит только открытый путь";
@@ -210,7 +214,6 @@
 "Show Only This Path" = "Показать только этот путь";
 "Recursive call: this function is already on the way here" = "Рекурсивный вызов: эта функция уже есть на пути сюда";
 "Too many ways lead here: the list stops at this point" = "Слишком много путей: список обрывается здесь";
-"Gather the functions by how far the review has got with each" = "Сгруппировать функции по степени готовности разбора";
 "Fully reviewed" = "Разобрана полностью";
 "Partly reviewed" = "Разобрана частично";
 "Decompiler only" = "Только декомпилятор";

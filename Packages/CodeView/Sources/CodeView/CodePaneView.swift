@@ -1534,7 +1534,7 @@ import ToolModuleKit
         switch order {
         case .address: "list.number"
         case .calls: "arrow.triangle.branch"
-        case .review: "tag"
+        case .groups: "folder"
         }
     }
 
@@ -3010,7 +3010,7 @@ import ToolModuleKit
         let orderPhrases: [(name: String, tooltip: String)] = [
             (L("By address"), L("List the functions in the order they lie in the module")),
             (L("Call tree"), ""),
-            (L("Grouped by review state"), L("Gather the functions by how far the review has got with each"))
+            (L("By group"), L("Gather the module's code into the groups the review made"))
         ]
         // help: panel.code.function-view
         for (index, order) in FunctionOrder.allCases.enumerated() where index < orderPhrases.count {

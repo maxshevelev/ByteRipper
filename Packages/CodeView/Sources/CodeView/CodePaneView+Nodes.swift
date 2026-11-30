@@ -96,7 +96,9 @@ extension CodePaneView {
     func selectNode(_ index: Int) {
         guard state.nodes.nodes.indices.contains(index) else { return }
         let previous = state.node
-        state.selectNode(index)
+        // A node reached from outside the list — a link, the search, Back —
+        // may open its group: the rows change under the selection.
+        if state.selectNode(index) { drawNavigator() }
         // The list is redrawn with the new node chosen, and the function's
         // comparison makes way for the node's C.
         if let previous, previous != index { leaveNode(previous) }
