@@ -50,7 +50,9 @@ public struct CodeExplanation: Equatable, Sendable {
     /// The type's C: a type's own, a structure's for a field, an enum's for a
     /// constant that is one of its members; nil when the artifact holds none.
     public let c: String?
-    /// The instructions that hold the constant, in address order.
+    /// The places the popover lists: the removed blocks of unreachable code,
+    /// in address order. Empty for any other subject — a name's usages are
+    /// the code index's, behind Show Usages.
     public let uses: [Use]
     /// What a global holds in the image, `0xF8000000 = 4160749568` or a
     /// GUID; nil for anything else, or when the bytes are not at hand.
@@ -205,17 +207,14 @@ extension CodeModel {
     }
 
     /// The explanation for a named global at `address`: its type, where it
-    /// is, what the image holds there, the review's words for it and the
-    /// instructions that read or write it. Nil for an address no symbol names.
+    /// is, what the image holds there and the review's words for it. Nil for
+    /// an address no symbol names.
     public func explanation(ofGlobal address: CodeAddress) -> CodeExplanation? {
         guard let symbol = artifact.symbols.first(where: { $0.address == address }) else { return nil }
-        let uses = uses(of: address).map {
-            CodeExplanation.Use(line: $0.line, function: $0.function, address: $0.from)
-        }
         let words = (symbol.comment ?? symbol.reason).flatMap(Self.nonEmpty)
         return CodeExplanation(subject: .global(address), name: symbol.name, enumName: nil,
                                kind: symbol.type, size: 0, declaration: nil, text: words, c: nil,
-                               uses: uses, value: value(of: symbol))
+                               uses: [], value: value(of: symbol))
     }
 
     /// How many bytes a datum of `type` takes: a GUID's 16, an integer's
@@ -258,16 +257,12 @@ extension CodeModel {
     // MARK: - Building one
 
     private func explanation(of equate: CodeArtifact.Equate) -> CodeExplanation {
-        let uses = equate.references.compactMap { use -> CodeExplanation.Use? in
-            guard let line = line(at: use.address) else { return nil }
-            return CodeExplanation.Use(line: line, function: lines[line].function, address: use.address)
-        }
         // A member is read with its enum's declaration beside it, the way a
         // field is read with its structure's.
         let enumC = equate.enumName.flatMap { typeDefinition(named: $0)?.c }
         return CodeExplanation(subject: .constant(name: equate.name, value: equate.value),
                                name: equate.name, enumName: equate.enumName, kind: nil, size: 0,
-                               declaration: nil, text: equate.comment.flatMap(Self.nonEmpty), c: enumC, uses: uses)
+                               declaration: nil, text: equate.comment.flatMap(Self.nonEmpty), c: enumC, uses: [])
     }
 
     private func unreachableExplanation(_ removed: CodeArtifact.CUnreachable, text: String) -> CodeExplanation {

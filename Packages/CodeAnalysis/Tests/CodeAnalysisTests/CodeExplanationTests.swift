@@ -64,7 +64,7 @@ final class CodeExplanationTests: XCTestCase {
         XCTAssertEqual(CodeModel.number(0xCF8), "0xCF8 = 3320")
         XCTAssertEqual(CodeModel.number(1), "0x1")
         XCTAssertEqual(explained.text, "PCI configuration address port. Source: PCI Local Bus Spec 3.0")
-        XCTAssertEqual(explained.uses.map(\.address), [CodeAddress(0x100)])
+        XCTAssertTrue(explained.uses.isEmpty, "its usages are Show Usages'")
         XCTAssertEqual(explained.c, enumC, "the member brings its enum, so the popover can mark its line")
     }
 

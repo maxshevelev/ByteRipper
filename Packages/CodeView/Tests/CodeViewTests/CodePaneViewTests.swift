@@ -5128,7 +5128,7 @@ final class CodePaneViewTests: XCTestCase {
 
         let constant = try XCTUnwrap(try clickOn("PCI_CONFIG_ADDRESS"))
         XCTAssertEqual(constant.text, "PCI configuration address port.")
-        XCTAssertEqual(constant.uses.map(\.line), [0])
+        XCTAssertTrue(constant.uses.isEmpty)
         XCTAssertEqual(CodeExplanationPopover(explanation: constant, model: CodeModel(artifact: artifact, layout: nil))
                         .factsText(), "0xCF8 = 3320 · enum FCH_IO_PORT")
         XCTAssertEqual(try clickOn("SEC_SERIAL_DEVICE_INFO")?.c?.hasPrefix("struct SEC_SERIAL_DEVICE_INFO"), true)
@@ -5268,7 +5268,7 @@ final class CodePaneViewTests: XCTestCase {
         let global = try XCTUnwrap(view.shownExplanation)
         XCTAssertEqual(global.subject, .global(CodeAddress(0x230)))
         XCTAssertEqual(global.value, "0x5756 = 22358", "the two bytes at 0x78, little-endian")
-        XCTAssertEqual(global.uses.map(\.line), [0])
+        XCTAssertTrue(global.uses.isEmpty, "its usages are Show Usages'")
         let popover = CodeExplanationPopover(explanation: global, model: CodeModel(artifact: artifact, moduleBytes: module))
         XCTAssertEqual(popover.factsText(), "UINT16 at address 0x78\nIn the image: 0x5756 = 22358")
         let stack = try XCTUnwrap(popover.view.subviews.first as? NSStackView)
