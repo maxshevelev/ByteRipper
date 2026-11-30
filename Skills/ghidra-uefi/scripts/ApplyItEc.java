@@ -302,8 +302,10 @@ public class ApplyItEc extends GhidraScript {
      *   The EOL note is rewritten when it is empty or one the pass wrote
      *   for any of those names (`registerNote`, with or without a status),
      *   or any `<block>[: …] (from the firmware: …)`.
-     * - an ISR plate is the pass's when its first line is (`isPassIrqLine`);
-     *   that line is replaced, the lines a review added after it stay.
+     * - an ISR plate is the pass's when it is one line and that line is
+     *   (`isPassIrqLine`); it is replaced. A plate a review added lines to
+     *   is the review's, its first line included: a review writes in the
+     *   pass's form too.
      *
      * Anything else at those places was a review's: it stays, listed in
      * `kept` with why. In the caller's transaction; a second run changes
@@ -432,9 +434,8 @@ public class ApplyItEc extends GhidraScript {
                 row.addProperty("address", "0x" + Long.toHexString(entry.getKey()).toUpperCase());
                 row.addProperty("irq", irq);
                 row.addProperty("function", function.getName());
-                if (first != null && isPassIrqLine(irq, first)) {
-                    String rest = old.indexOf('\n') < 0 ? "" : old.substring(old.indexOf('\n'));
-                    function.setComment(plate + rest);
+                if (first != null && old.indexOf('\n') < 0 && isPassIrqLine(irq, first)) {
+                    function.setComment(plate);
                     row.addProperty("was", first);
                     plates.add(row);
                 } else {
