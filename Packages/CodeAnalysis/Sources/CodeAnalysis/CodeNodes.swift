@@ -100,7 +100,10 @@ public struct CodeNodes: Equatable, Sendable {
 
     // MARK: - Building
 
-    public init(artifact: CodeArtifact) {
+    /// `read` gives a stretch of the module's bytes at an address, nil where
+    /// the module holds none: a typed table in the image is then written as
+    /// the array literal its bytes spell.
+    public init(artifact: CodeArtifact, read: ((CodeAddress, Int) -> [UInt8]?)? = nil) {
         let types = Self.uniqueTypes(artifact.types)
         let byName = Dictionary(types.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         var nodes: [Node] = []
@@ -116,6 +119,10 @@ public struct CodeNodes: Equatable, Sendable {
                               level: level, gaps: gaps, address: nil))
         }
         let functionEntries = Set(artifact.functions.map(\.entry))
+        var names: [UInt64: String] = [:]
+        for symbol in artifact.symbols { names[symbol.address.value] = symbol.name }
+        var functions: [UInt64: String] = [:]
+        for function in artifact.functions { functions[function.entry.value] = function.name }
         var registers: [String: [CodeArtifact.Symbol]] = [:]
         var registerNames: Set<String> = []
         for symbol in artifact.symbols where symbol.type != nil && !functionEntries.contains(symbol.address) {
@@ -129,6 +136,14 @@ public struct CodeNodes: Equatable, Sendable {
                 registerNames.insert(symbol.name)
             } else if block?.executable == false || symbol.source == "USER_DEFINED" {
                 guard !Self.isUndefined(symbol.type) || symbol.source == "USER_DEFINED" else { continue }
+                // A table the review typed, in the image's bytes, is a
+                // constant: what it holds is written out field by field.
+                if block?.initialized == true, let read,
+                   let table = Self.table(symbol, types: artifact.types, read: read, names: names,
+                                          functions: functions) {
+                    nodes.append(table)
+                    continue
+                }
                 nodes.append(Self.variable(symbol))
             }
         }
@@ -263,6 +278,81 @@ public struct CodeNodes: Equatable, Sendable {
     }
 
     /// `TYPE NAME[N]; // comment` with its address, as the C of a global.
+    /// A table — or one record — the review typed with a structure, an
+    /// enum or a pointer, as C writes its value: one line per element, each
+    /// field by name. A pointer names what it points at where the module
+    /// names it; an enum value its member. Nil for raw bytes (a font, a
+    /// buffer): those are not spelled out.
+    static func table(_ symbol: CodeArtifact.Symbol, types: [CodeArtifact.TypeDefinition],
+                      read: (CodeAddress, Int) -> [UInt8]?, names: [UInt64: String],
+                      functions: [UInt64: String]) -> Node? {
+        guard var element = symbol.type else { return nil }
+        var count: Int?
+        if let bracket = element.firstIndex(of: "["), element.hasSuffix("]") {
+            count = Int(element[element.index(after: bracket)..<element.index(before: element.endIndex)])
+            element = String(element[..<bracket])
+            guard count != nil else { return nil }
+        }
+        let byName = Dictionary(types.map { ($0.name, $0.c) }, uniquingKeysWith: { first, _ in first })
+        let sizes = Dictionary(types.map { ($0.name, $0.size) }, uniquingKeysWith: { first, _ in first })
+        // A pointer, or a typedef of a function pointer (`typedef void (*X)(…)`).
+        let pointer = element == "pointer" || element.hasSuffix("*")
+            || byName[element].map { $0.hasPrefix("typedef") && $0.contains("(*") } == true
+        let width: Int
+        var format: ([UInt8]) -> String
+        func number(_ bytes: [UInt8]) -> UInt64 { bytes.reversed().reduce(0) { $0 << 8 | UInt64($1) } }
+        func hex(_ value: UInt64) -> String { value < 10 ? String(value) : String(format: "0x%llX", value) }
+        func pointed(_ value: UInt64) -> String {
+            if value == 0 { return "NULL" }
+            if let function = functions[value] { return function }
+            return names[value].map { "&" + $0 } ?? String(format: "0x%llX", value)
+        }
+        if pointer {
+            width = 4
+            format = { pointed(number($0)) }
+        } else if let c = byName[element], let parsed = ECFlashDataDecoder.parseStruct(c, size: sizes[element] ?? 0),
+                  let size = ECFlashDataDecoder.width(of: element, types: byName) ?? sizes[element], size > 0 {
+            width = size
+            let pointers = Set(parsed.fields.filter { $0.type.hasSuffix("*") }.map(\.name))
+            format = { raw in
+                let fields = ECFlashDataDecoder.fields(of: element, raw: raw, types: byName)
+                return "{ " + fields.map { field in
+                    let value = pointers.contains(field.name) ? pointed(field.value)
+                        : field.member ?? hex(field.value)
+                    return ".\(field.name) = \(value)"
+                }.joined(separator: ", ") + " }"
+            }
+        } else if let c = byName[element], let values = ECFlashDataDecoder.parseEnum(c, size: sizes[element] ?? 4) {
+            width = max(sizes[element] ?? 4, 1)
+            format = { raw in
+                let value = number(raw)
+                return ECFlashDataDecoder.member(values, value, width: width)?.name ?? hex(value)
+            }
+        } else {
+            return nil
+        }
+        guard let bytes = read(symbol.address, width * (count ?? 1)), bytes.count == width * (count ?? 1) else {
+            return nil
+        }
+        let address = String(format: "0x%llX", symbol.address.value)
+        var lines: [String] = []
+        if let comment = symbol.comment, !comment.isEmpty { lines.append("/* \(comment) */") }
+        let shown = pointer && element == "pointer" ? "void *" : element
+        if let count {
+            lines.append("const \(shown) \(symbol.name)[\(count)] = { /* at \(address) */")
+            for index in 0..<count {
+                let slice = Array(bytes[(index * width)..<((index + 1) * width)])
+                lines.append("    [\(index)] = \(format(slice)),")
+            }
+            lines.append("};")
+        } else {
+            lines.append("const \(shown) \(symbol.name) = \(format(bytes)); /* at \(address) */")
+        }
+        let variable = variable(symbol)
+        return Node(kind: .constant, name: symbol.name, c: lines.joined(separator: "\n"),
+                    level: variable.level, gaps: variable.gaps, address: symbol.address)
+    }
+
     /// Every variable as one node, in address order: a module holds
     /// hundreds, and they read as the globals block of one source file. Its
     /// level is the lowest of theirs; nil when the module has none.

@@ -93,7 +93,12 @@ final class CodeNodesRealArtifactTests: XCTestCase {
             throw XCTSkip("CODE_NODES_ARTIFACT names no artifact")
         }
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
-        let nodes = CodeNodes(artifact: artifact)
+        let image = ProcessInfo.processInfo.environment["CODE_NODES_IMAGE"].flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
+        let nodes = CodeNodes(artifact: artifact) { address, count in
+            guard let image, Int(address.value) + count <= image.count else { return nil }
+            return Array(image[Int(address.value)..<(Int(address.value) + count)])
+        }
+        if let table = nodes.nodes.first(where: { $0.name == "PwrSeqTable_S5ToG3" }) { print(table.c) }
         for kind in CodeNodes.Kind.allCases {
             let of = nodes.nodes(of: kind).map { nodes.nodes[$0] }
             let levels = Dictionary(grouping: of, by: \.level).mapValues(\.count)
@@ -101,5 +106,38 @@ final class CodeNodesRealArtifactTests: XCTestCase {
             for node in of.prefix(4) { print("NODE \(node.name) \(node.level) \(node.gaps)") }
         }
         XCTAssertFalse(nodes.nodes.isEmpty)
+    }
+}
+
+/// A table the review typed, in the image's bytes, reads as the array
+/// literal its bytes spell, among the constants.
+final class CodeNodesTableTests: XCTestCase {
+    func testATypedTableIsAnArrayLiteralWithItsFieldsByName() throws {
+        let json = #"""
+        {"script_version": 13, "ghidra": "12.2",
+         "blocks": [{"name": "flash", "start": "0x0", "end": "0xFFFF", "executable": true, "initialized": true}],
+         "strings": [],
+         "functions": [{"entry": "0x100", "name": "PwrStepRailsOff", "external": false, "thunk": false,
+                        "callers": [], "callees": []}],
+         "symbols": [{"address": "0x200", "name": "PwrSeqTable", "type": "STEP[2]", "source": "USER_DEFINED",
+                      "comment": "S5 to G3"}],
+         "types": [{"name": "STEP", "path": "/STEP", "kind": "typedef", "size": 8,
+                    "c": "typedef struct _STEP {\n    /* 0x00 */ STEP_Fn * Step; // step\n    /* 0x04 */ UINT8 Delay; // passes\n    /* 0x05 */ UINT8 Wait; // wait\n} /* size 0x8 */ STEP;"}]}
+        """#
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
+        let bytes: [UInt8] = [0x00, 0x01, 0, 0, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        let nodes = CodeNodes(artifact: artifact) { address, count in
+            address.value == 0x200 && count == 16 ? bytes : nil
+        }
+        let table = try XCTUnwrap(nodes.nodes.first { $0.name == "PwrSeqTable" })
+        XCTAssertEqual(table.kind, .constant)
+        XCTAssertEqual(table.c, """
+            /* S5 to G3 */
+            const STEP PwrSeqTable[2] = { /* at 0x200 */
+                [0] = { .Step = PwrStepRailsOff, .Delay = 0xA, .Wait = 1 },
+                [1] = { .Step = NULL, .Delay = 0, .Wait = 0 },
+            };
+            """)
+        XCTAssertTrue(nodes.nodes(of: .variable).isEmpty, "the table is not a variable as well")
     }
 }

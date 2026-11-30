@@ -185,7 +185,12 @@ public struct CodeReaderState: Sendable {
 
     public init(model: CodeModel) {
         self.model = model
-        nodes = CodeNodes(artifact: model.artifact)
+        nodes = CodeNodes(artifact: model.artifact) { [model] address, count in
+            guard let bytes = model.moduleBytes, let offset = model.moduleOffset(of: address),
+                  offset + UInt64(count) <= UInt64(bytes.count) else { return nil }
+            let start = bytes.startIndex + Int(offset)
+            return Array(bytes[start..<(start + count)])
+        }
         refilter()
         selectFunction(0)
     }
