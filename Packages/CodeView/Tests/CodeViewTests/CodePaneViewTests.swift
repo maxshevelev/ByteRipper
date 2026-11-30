@@ -807,7 +807,7 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(function.stringValue, "entry", "the function follows the selection")
         XCTAssertTrue(all(NSPopUpButton.self, in: view).allSatisfy {
             $0.menu?.items.first?.title.hasPrefix("Callers") != true
-        }, "no Callers dropdown: Show Callers is the function's menu")
+        }, "no Callers dropdown: Show Usages is the function's menu")
     }
 
     /// A module with no published review has no revision to show.
@@ -3942,23 +3942,6 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(view.listedStringCount, 0)
     }
 
-    /// A caller the analysis knows but whose call it could not place is
-    /// still listed, and leads to the caller's entry.
-    func testAnUnplacedCallerLeadsToItsFunction() throws {
-        let view = CodePaneView(manifest: manifest(), artifact: try artifact(),
-                                moduleBytes: teModule(), hexView: NSView())
-        view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
-        view.layoutSubtreeIfNeeded()
-
-        let sheet = try XCTUnwrap(view.showCallers(of: 0))
-        XCTAssertEqual(sheet.callers, [CodeCaller(function: 1, use: nil)])
-        XCTAssertEqual(sheet.text(sheet.callers[0], .address), "—")
-        XCTAssertEqual(sheet.text(sheet.callers[0], .kind), "Call site unknown")
-        sheet.choose(row: 0)
-        XCTAssertEqual(view.selectedFunction?.name, "entry")
-    }
-
-
     /// The listing's first column is the byte's offset in the module — the
     /// same 0x68 the hex view shows — not Ghidra's 0x220 virtual address.
     func testTheListingShowsTheModuleOffset() throws {
@@ -3975,9 +3958,9 @@ final class CodePaneViewTests: XCTestCase {
     }
 
     /// The function's name — in the header, in the C — has a menu of its
-    /// own: Show Callers, off when nothing calls the function. The text
-    /// view's own menu (Open Link, Font, Speech) is not offered.
-    func testAFunctionsNameOffersShowCallers() throws {
+    /// own: Show Usages. The text view's own menu (Open Link, Font, Speech)
+    /// is not offered.
+    func testAFunctionsNameOffersShowUsages() throws {
         let view = CodePaneView(manifest: manifest(), artifact: try selfNamedArtifact(),
                                 moduleBytes: teModule(), hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
@@ -3988,8 +3971,7 @@ final class CodePaneViewTests: XCTestCase {
         let c = textView.string as NSString
 
         let own = try XCTUnwrap(view.cMenu(at: c.range(of: "entry").location))
-        XCTAssertEqual(own.items.map(\.title), ["Show Callers…", "Show Usages"])
-        XCTAssertTrue(own.items[0].isEnabled)
+        XCTAssertEqual(own.items.map(\.title), ["Show Usages"])
         XCTAssertNil(view.cMenu(at: c.range(of: "void").location), "nothing to offer off a name")
         textView.setSelectedRange(c.range(of: "void"))
         XCTAssertEqual(view.cMenu(at: c.range(of: "void").location)?.items.map(\.title), ["Copy"])
@@ -3999,72 +3981,36 @@ final class CodePaneViewTests: XCTestCase {
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
                                                      timestamp: 0, windowNumber: 0, context: nil,
                                                      eventNumber: 0, clickCount: 1, pressure: 1))
-        XCTAssertEqual(header.menu(for: event)?.items.map(\.title), ["Show Callers…", "Show Usages"])
+        XCTAssertEqual(header.menu(for: event)?.items.map(\.title), ["Show Usages"])
         // Selected, the name is the field editor's: Copy, then the function's.
         let editor = NSTextView()
         editor.string = "entry"
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         XCTAssertEqual(header.textView(editor, menu: NSMenu(), for: event, at: 0)?.items.map(\.title),
-                       ["Copy", "", "Show Callers…", "Show Usages"])
-
-        // Nothing calls FUN_00000220: the item is there, and off.
-        view.selectFunction(at: 0)
-        XCTAssertEqual(view.functionMenu(for: 0)?.items.first?.isEnabled, false)
+                       ["Copy", "", "Show Usages"])
     }
 
-    /// The function's own name in its signature is not a link: a click,
-    /// ⌘-click or a double click shows who calls it, in a popover off the
-    /// name, rather than reopen the function. Under the pointer it
-    /// underlines as a call does.
-    func testTheFunctionsOwnNameShowsItsCallers() throws {
+    /// The function's own name in its signature is not a link: ⌘-click on it
+    /// lists its usages rather than reopen the function.
+    func testTheFunctionsOwnNameShowsItsUsages() throws {
         let view = CodePaneView(manifest: manifest(), artifact: try selfNamedArtifact(),
                                 moduleBytes: teModule(), hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
         view.layoutSubtreeIfNeeded()
-        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = view
+        view.indexNowForTests()
         view.restore(function: 1, instruction: nil, showsC: true)
-        // A popover shows only off a window on screen.
-        window.orderFrontRegardless()
-        defer { window.orderOut(nil) }
         let text = view.decompiledAttributedText
         let signature = (text.string as NSString).range(of: "entry")
         XCTAssertNil(text.attribute(.link, at: signature.location, effectiveRange: nil),
                      "drawn as a name, not a link")
-
-        let textView = try XCTUnwrap(first(CodeTextView.self, in: view) { _ in true })
-        XCTAssertEqual(textView.callable, signature)
-        let glyphs = textView.layoutManager!.glyphRange(forCharacterRange: signature, actualCharacterRange: nil)
-        let box = textView.layoutManager!.boundingRect(forGlyphRange: glyphs, in: textView.textContainer!)
-        textView.hover(at: NSPoint(x: box.midX + textView.textContainerOrigin.x,
-                                   y: box.midY + textView.textContainerOrigin.y))
-        XCTAssertEqual(textView.hoveredLink, signature, "underlined under the pointer")
-
-        XCTAssertFalse(view.clickC(at: signature.location, event: try click(count: 1)))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        let shown = try XCTUnwrap(view.shownCallers, "a click shows the callers")
-        XCTAssertEqual(shown.rowText(shown.callers[0]), "FUN_00000220 · 0x68 · CALL 0x00000222")
-        // The table fits: every cell inside the popover, none cut.
-        shown.view.layoutSubtreeIfNeeded()
-        let cells = all(NSButton.self, in: shown.view)
-        XCTAssertEqual(cells.map(\.title), ["FUN_00000220", "0x68", "CALL 0x00000222"])
-        for cell in cells {
-            let frame = cell.convert(cell.bounds, to: shown.view)
-            XCTAssertTrue(shown.view.bounds.contains(frame), "\(cell.title) inside the popover")
-            XCTAssertGreaterThanOrEqual(cell.frame.width, cell.fittingSize.width, "\(cell.title) not cut")
-        }
-        shown.close()
-        for event in [try click(count: 1, flags: .command), try click(count: 2)] {
-            XCTAssertTrue(view.clickC(at: signature.location, event: event))
-            XCTAssertNotNil(view.shownCallers, "Show Callers…")
-            view.shownCallers?.close()
-        }
+        XCTAssertTrue(view.clickC(at: signature.location, event: try click(count: 1, flags: .command)))
+        XCTAssertEqual(view.usageTokenForTests, "Usages: entry")
         XCTAssertFalse(view.canGoBack, "no jump was made")
-        XCTAssertEqual(view.highlightedSymbol, .target(.function(1)), "the name is highlighted, as a click does")
+        XCTAssertEqual(view.highlightedSymbol, .target(.function(1)))
     }
 
     /// A call's menu leads with Jump to Definition — what ⌘-click does — and
-    /// then Show Callers… of the function called.
+    /// then Show Usages of the function called.
     func testACallsMenuJumpsToTheDefinition() throws {
         let view = CodePaneView(manifest: manifest(), artifact: try selfNamedArtifact(),
                                 moduleBytes: teModule(), hexView: NSView())
@@ -4075,9 +4021,9 @@ final class CodePaneViewTests: XCTestCase {
         let c = view.decompiledAttributedText.string as NSString
         let call = c.range(of: "entry")
         let menu = try XCTUnwrap(view.cMenu(at: call.location))
-        XCTAssertEqual(menu.items.map(\.title), ["Jump to Definition", "Show Callers…", "Show Usages"])
+        XCTAssertEqual(menu.items.map(\.title), ["Jump to Definition", "Show Usages"])
         let signature = try XCTUnwrap(view.cMenu(at: c.range(of: "FUN_00000220").location))
-        XCTAssertEqual(signature.items.map(\.title), ["Show Callers…", "Show Usages"], "the function's own name is no call")
+        XCTAssertEqual(signature.items.map(\.title), ["Show Usages"], "the function's own name is no call")
 
         let jump = menu.items[0]
         _ = (jump.target as? NSObject)?.perform(jump.action, with: jump)
@@ -4634,53 +4580,6 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertNil(view.clickedPlace(in: functions))
         view.menuNeedsUpdate(menu)
         XCTAssertTrue(menu.items.isEmpty)
-    }
-
-    /// Show Callers lists calls, not callers: a function that calls twice
-    /// is two rows, and choosing one goes to that call — its instruction in
-    /// the listing, the call itself in the C.
-    func testCallersListsEachCallAndGoesToIt() throws {
-        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data("""
-        {"script_version":4,"program":{"image_base":"0x0"},
-         "functions":[
-          {"entry":"0x220","name":"FUN_00000220","callers":[],
-           "c":"void FUN_00000220(void)\\n{\\n  entry();\\n  entry();\\n}\\n",
-           "instructions":[
-            {"address":"0x220","bytes":"E8 00","mnemonic":"CALL","text":"CALL 0x00000230",
-             "references":[{"to":"0x230","type":"UNCONDITIONAL_CALL"}]},
-            {"address":"0x222","bytes":"E8 00","mnemonic":"CALL","text":"CALL 0x00000230",
-             "references":[{"to":"0x230","type":"UNCONDITIONAL_CALL"}]}]},
-          {"entry":"0x230","name":"entry","callers":["0x220"],"c":"void entry(void)\\n{\\n}\\n",
-           "instructions":[{"address":"0x230","bytes":"C3","mnemonic":"RET","text":"RET"}]}]}
-        """.utf8))
-        let view = CodePaneView(manifest: manifest(), artifact: artifact,
-                                moduleBytes: teModule(), hexView: NSView())
-        view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
-        view.layoutSubtreeIfNeeded()
-        view.restore(function: 1, instruction: nil, showsC: true)
-        let sheet = try XCTUnwrap(view.showCallers(of: 1))
-        XCTAssertEqual(sheet.callers.map { sheet.text($0, .caller) }, ["FUN_00000220", "FUN_00000220"])
-        XCTAssertEqual(sheet.callers.map { sheet.text($0, .address) }, ["0x68", "0x6A"])
-        XCTAssertEqual(sheet.callers.map { sheet.text($0, .instruction) }, ["CALL 0x00000230", "CALL 0x00000230"])
-        XCTAssertEqual(sheet.callers.map { sheet.text($0, .kind) }, ["Call", "Call"])
-
-        sheet.choose(row: 1)
-        XCTAssertEqual(view.selectedFunction?.name, "FUN_00000220")
-        XCTAssertEqual(view.selectedInstruction?.address, CodeAddress(0x222))
-        let textView = try XCTUnwrap(first(CodeTextView.self, in: view) { _ in true })
-        let selected = (textView.string as NSString).substring(with: textView.selectedRange())
-        XCTAssertEqual(selected, "entry")
-        let second = (textView.string as NSString).range(of: "entry", options: .backwards)
-        XCTAssertEqual(textView.selectedRange(), second, "the second call, not the first")
-        XCTAssertTrue(view.canGoBack)
-
-        // Back returns where the callers were asked: the function's own
-        // name in its signature, selected.
-        view.goBack()
-        XCTAssertEqual(view.selectedFunction?.name, "entry")
-        let back = textView.string as NSString
-        XCTAssertEqual(back.substring(with: textView.selectedRange()), "entry")
-        XCTAssertEqual(textView.selectedRange(), back.range(of: "entry"), "the signature's name")
     }
 
     /// A link underlines under the pointer, in the listing and in the C.

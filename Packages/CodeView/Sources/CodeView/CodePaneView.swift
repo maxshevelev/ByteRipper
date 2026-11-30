@@ -145,7 +145,6 @@ import ToolModuleKit
     /// Whether the last press in the C was a double click: the word it
     /// selects is not a drag.
     var lastCPressSelectsWord = false
-    var callersPopover: CodeCallersPopover?
     let table = CodeListingTableView()
     let tableScroll = NSScrollView()
     let cTextView = CodeTextView()
@@ -507,8 +506,6 @@ import ToolModuleKit
         explanationPopover = nil
         functionPopover?.close()
         functionPopover = nil
-        callersPopover?.close()
-        callersPopover = nil
         pendingFunctionPopover?.cancel()
         pendingFunctionPopover = nil
         highlight(nil)
@@ -2844,108 +2841,6 @@ import ToolModuleKit
         ControlHelp.describe(functionMark, detail)
     }
 
-    /// Every call to function `index`, one row each — a caller that calls it
-    /// three times is three rows — then the callers Ghidra knows whose call
-    /// it could not place (through a pointer).
-    func callers(of index: Int) -> [CodeCaller] {
-        let calls = calls(to: index)
-        let placed = Set(calls.map(\.function))
-        let unplaced = model.functions[index].callers.compactMap(model.function(at:))
-            .filter { !placed.contains($0) }
-        return calls.map { CodeCaller(function: $0.function, use: $0) }
-            + unplaced.map { CodeCaller(function: $0, use: nil) }
-    }
-
-    // help: panel.code.callers
-    /// Show Callers: a popover listing every call to function `index`, off
-    /// the name it was asked at — `at`, a call or the signature in the C —
-    /// or else off the function's name in the signature, or in the header;
-    /// a click on a row opens the caller at that call. Without a window — in
-    /// a test — the popover is made but not shown.
-    @discardableResult
-    func showCallers(of index: Int, at name: NSRange? = nil) -> CodeCallersPopover? {
-        guard model.functions.indices.contains(index) else { return nil }
-        // Every call lies in some function's code.
-        guard model.pendingFunctions.isEmpty || onLoadFunctions == nil else {
-            whenRead(nil) { [weak self] in _ = self?.showCallers(of: index, at: name) }
-            return nil
-        }
-        explanationPopover?.close()
-        callersPopover?.close()
-        // The name the callers were asked at is where Back returns: it is
-        // the place's mark, selected and flashed on the way back.
-        let own = signatureName().flatMap { $0.function == index ? $0.range : nil }
-        let asked = name ?? own
-        let popover = CodeCallersPopover(model: model, callee: index, callers: callers(of: index)) { [weak self] caller in
-            self?.leavingCMark = asked
-            self?.goToCaller(caller, of: index)
-        }
-        callersPopover = popover
-        guard window != nil else { return popover }
-        if let range = asked, !cTextView.isHiddenOrHasHiddenAncestor, let rect = cRect(range) {
-            popover.show(relativeTo: rect, of: cTextView)
-        } else {
-            // Over the description the header names no function.
-            let anchor: NSView = functionLabel.isHiddenOrHasHiddenAncestor ? self : functionLabel
-            popover.show(relativeTo: anchor.bounds, of: anchor)
-        }
-        return popover
-    }
-
-    /// The Show Callers popover open now, if one is.
-    var shownCallers: CodeCallersPopover? {
-        guard let callersPopover, callersPopover.isShown else { return nil }
-        return callersPopover
-    }
-
-    /// Opens a caller: at its call when the call is placed, at its entry when
-    /// it is not.
-    func goToCaller(_ caller: CodeCaller, of callee: Int) {
-        if let use = caller.use {
-            goToCall(use, of: callee)
-        } else {
-            follow(.function(caller.function))
-        }
-    }
-
-    /// The instructions that call function `index` — or jump to its entry
-    /// from another function, a tail call — in listing order.
-    private func calls(to index: Int) -> [CodeModel.Use] {
-        model.uses(of: model.functions[index].entry).filter { use in
-            let type = use.type.uppercased()
-            return type.contains("CALL") || (type.contains("JUMP") && use.function != index)
-        }
-    }
-
-    /// Goes to one call of `callee`: the calling instruction is selected, its
-    /// bytes too, and in the C the call to `callee` it is — the first, second…
-    /// of that caller's calls to it, in address order — is selected and shown.
-    func goToCall(_ use: CodeModel.Use, of callee: Int) {
-        jump {
-            select(line: use.line)
-            notifyInstruction()
-        }
-        guard showsDecompiledC, let storage = cTextView.textStorage else {
-            flashArrival()
-            return
-        }
-        let ordinal = calls(to: callee).filter { $0.function == use.function }
-            .firstIndex { $0.line == use.line } ?? 0
-        var ranges: [NSRange] = []
-        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard let text = value as? String, text.hasPrefix("code:"), let number = Int(text.dropFirst(5)),
-                  cLinks.indices.contains(number), cLinks[number] == .function(callee) else { return }
-            ranges.append(range)
-        }
-        guard !ranges.isEmpty else {
-            flashArrival()
-            return
-        }
-        let range = ranges[min(ordinal, ranges.count - 1)]
-        cTextView.setSelectedRange(range)
-        flashArrival(cMark: range)
-    }
-
     // MARK: - Building
 
     /// The readiness circle and the origin badge at the title's size: the
@@ -3971,7 +3866,6 @@ import ToolModuleKit
         shownCTokens = tokensShown
         shownCSymbols = nil
         cTextView.explainable = explainableInC()
-        cTextView.callable = signatureName().flatMap { callers(of: $0.function).isEmpty ? nil : $0.range }
         // A parameter or a local is its function's alone: another function's
         // `Status` is another variable.
         if case .variable = highlightedSymbol, highlightedIn != state.function { highlightedSymbol = nil }

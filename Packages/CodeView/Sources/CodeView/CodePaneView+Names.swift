@@ -264,11 +264,11 @@ extension CodePaneView {
         if let token, let link = token.link, Self.isJump(event), !question {
             let range = NSRange(location: token.start, length: token.length)
             if case .function(let index) = link {
-                // ⌘-click on the function's own name in its signature asks
-                // who calls it; on a call it goes to the function.
+                // ⌘-click on the function's own name in its signature lists
+                // its usages; on a call it goes to the function.
                 if range == signatureName()?.range {
                     highlight(.target(link))
-                    if callers(of: index).isEmpty { NSSound.beep() } else { showCallers(of: index, at: range) }
+                    showUsages(of: .function(model.functions[index].entry), name: model.functions[index].name)
                 } else {
                     jumpToDefinition(of: index, from: range)
                 }
@@ -295,16 +295,6 @@ extension CodePaneView {
         if let clicked, case .variable = clicked, Self.isJump(event) {
             selectDefinition(of: clicked)
             return true
-        }
-        // A plain click on the function's own name in its signature asks
-        // who calls it, as a click on an explained name asks what it is.
-        if !Self.isJump(event), let token, case .function(let index)? = token.link,
-           let own = signatureName(), own.function == index,
-           own.range == NSRange(location: token.start, length: token.length), !callers(of: index).isEmpty {
-            afterClick(inC: true) { [weak self] in
-                self?.showCallers(of: index, at: own.range)
-            }
-            return false
         }
         if !Self.isJump(event), let token, case .function(let index)? = token.link {
             let range = NSRange(location: token.start, length: token.length)
@@ -375,7 +365,6 @@ extension CodePaneView {
             self.whenRead([index]) { [weak self] in
                 guard let self, let (rect, view) = place(), view.window != nil else { return }
                 self.explanationPopover?.close()
-                self.callersPopover?.close()
                 self.functionPopover?.close()
                 let popover = CodeFunctionPopover(function: self.artifact.functions[index],
                                                   mark: self.reviewMark(of: index),

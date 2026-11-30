@@ -104,8 +104,7 @@ extension CodePaneView: NSMenuDelegate {
         add.representedObject = CodePlaceBox(location: place.location, name: place.name)
     }
 
-    /// The menu of a function's name — in the header, in the C: Show
-    /// Callers, off when nothing calls it.
+    /// The menu of a function's name — in the header, in the C: Show Usages.
     /// `call` is the name's range in the C when the name is a call: then
     /// Jump to Definition, what ⌘-click and a double click on it do, comes
     /// first.
@@ -119,11 +118,6 @@ extension CodePaneView: NSMenuDelegate {
             jump.target = self
             jump.representedObject = CodeCallBox(function: index, range: call)
         }
-        let item = menu.addItem(withTitle: L("Show Callers…"), action: #selector(showCallersChosen(_:)),
-                                keyEquivalent: "")
-        item.target = self
-        item.representedObject = name.map { CodeCallBox(function: index, range: $0) } ?? NSNumber(value: index)
-        item.isEnabled = !callers(of: index).isEmpty
         if let name {
             addShowUsages(to: menu, at: name.location, separated: false)
         } else {
@@ -289,14 +283,6 @@ extension CodePaneView: NSMenuDelegate {
     @objc private func jumpToDefinitionChosen(_ sender: NSMenuItem) {
         guard let call = sender.representedObject as? CodeCallBox else { return }
         jumpToDefinition(of: call.function, from: call.range)
-    }
-
-    @objc private func showCallersChosen(_ sender: NSMenuItem) {
-        if let name = sender.representedObject as? CodeCallBox {
-            showCallers(of: name.function, at: name.range)
-        } else if let index = (sender.representedObject as? NSNumber)?.intValue {
-            showCallers(of: index)
-        }
     }
 
     @objc private func copyNameChosen(_ sender: NSMenuItem) {

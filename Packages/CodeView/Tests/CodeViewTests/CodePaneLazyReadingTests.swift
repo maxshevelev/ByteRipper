@@ -119,17 +119,6 @@ final class CodePaneLazyReadingTests: XCTestCase {
         XCTAssertTrue(code(in: view).contains("void Alpha(void)"))
     }
 
-    /// Who calls a function is in every function's code.
-    func testCallersReadEverythingFirst() async throws {
-        let loader = Loader()
-        let view = try pane(loader)
-        await settle()
-        XCTAssertNil(view.showCallers(of: 0))
-        await settle()
-        XCTAssertEqual(loader.asked.count, 2)
-        XCTAssertTrue(view.currentModelForTest.pendingFunctions.isEmpty)
-    }
-
     /// A global's popover says what the global is from the artifact alone:
     /// its usages are the index's, behind Show Usages, so no function's code
     /// is read before it opens.
