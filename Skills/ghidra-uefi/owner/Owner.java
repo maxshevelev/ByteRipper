@@ -366,6 +366,7 @@ public class Owner {
                 if (path.equals("/v1/type")) { json(exchange, 200, readType(query)); return; }
                 if (path.equals("/v1/types")) { json(exchange, 200, types(query)); return; }
                 if (path.equals("/v1/ec/image")) { json(exchange, 200, ecImage()); return; }
+                if (path.equals("/v1/source/bytes")) { json(exchange, 200, sourceBytes()); return; }
             } else if (method.equals("DELETE") && path.equals("/v1/lease")) {
                 json(exchange, 200, release(exchange));
                 return;
@@ -5415,6 +5416,32 @@ public class Owner {
      * block, base64, from where the block starts. The host reads the flash
      * references past the extent from them (`GhidraHost.ecReapply`).
      */
+    /**
+     * The bytes of the file the program was imported from, as Ghidra keeps
+     * them: what a module made before the store kept its bytes gives the
+     * store for its code index. The host checks them against the module's
+     * name — a TE image was imported as the PE it stands for, and does not
+     * match. {@code {name, length, base64}}.
+     */
+    private JsonObject sourceBytes() throws Failure {
+        java.util.List<ghidra.program.database.mem.FileBytes> all = program.getMemory().getAllFileBytes();
+        if (all.isEmpty()) throw new Failure(409, "the program keeps no bytes of the file it was imported from");
+        ghidra.program.database.mem.FileBytes file = all.get(0);
+        if (file.getSize() > Integer.MAX_VALUE) throw new Failure(409, "the imported file is too large to read");
+        byte[] bytes = new byte[(int) file.getSize()];
+        try {
+            int read = file.getOriginalBytes(0, bytes);
+            if (read != bytes.length) throw new Failure(500, "read " + read + " of " + bytes.length + " bytes of the imported file");
+        } catch (java.io.IOException error) {
+            throw new Failure(500, error.getMessage());
+        }
+        JsonObject answer = new JsonObject();
+        answer.addProperty("name", file.getFilename());
+        answer.addProperty("length", bytes.length);
+        answer.addProperty("base64", java.util.Base64.getEncoder().encodeToString(bytes));
+        return answer;
+    }
+
     private JsonObject ecImage() throws Failure {
         MemoryBlock flash = program.getMemory().getBlock("flash");
         if (flash == null || !flash.isInitialized()) throw new Failure(409, "the program has no `flash` block: not an EC module");

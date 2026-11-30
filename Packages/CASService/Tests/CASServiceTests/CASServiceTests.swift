@@ -205,6 +205,31 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(Array(none.keys), [wanted])
     }
 
+    /// The code index is the server's: made when first asked for, for the
+    /// module that names the artifact only, and a mirror reads it and its
+    /// parts as the server keeps them.
+    func testTheServerMakesTheCodeIndexAndAMirrorReadsIt() async throws {
+        let manifest = try await remote.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(3))
+        let digest = manifest.artifact.sha256
+        let moduleDigest = manifest.module.sha256
+        let record = try await remote.codeIndex(of: digest, module: moduleDigest)
+        XCTAssertEqual(record?.functions.count, 3)
+        XCTAssertEqual(record, served.storedCodeIndex(of: digest), "kept where the server keeps it")
+        do {
+            _ = try await remote.codeIndex(of: digest, module: module("b").sha256)
+            XCTFail("another module does not name the artifact")
+        } catch RemoteStore.Failure.refused(let status, _, _) {
+            XCTAssertEqual(status, 409)
+        }
+
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: directory.appendingPathComponent("mirrors"))
+        let store = try await mirror.connect()
+        let read = try await Task.detached { try store.codeIndex(of: digest, module: moduleDigest) }.value
+        XCTAssertEqual(read, record)
+        let contents = try await Task.detached { try store.codeIndexContents(read) }.value
+        XCTAssertEqual(contents.nodes.nodes, try served.codeIndexContents(read).nodes.nodes)
+    }
+
     /// What a function's diff costs a mirror: the root, the sections and that
     /// function; the next revision's read of it, what changed.
     func testAMirrorKeepsOnlyTheFunctionsAskedFor() async throws {

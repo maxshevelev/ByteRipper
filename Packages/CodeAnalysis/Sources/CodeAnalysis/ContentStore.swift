@@ -675,7 +675,7 @@ public struct ContentStore: Sendable {
         // A kept artifact's functions and sections are kept with it, and so
         // are its code index and its module's bytes.
         let keptParts = Set(keepObjects.flatMap { parts(of: $0) })
-            .union(indexObjects(artifacts: keepObjects, modules: Set(named.map(\.module.sha256))))
+            .union(indexObjects(artifacts: keepObjects, modules: keptModules(named)))
         let orphanObjects = contents(of: objectsURL).filter {
             guard let digest = SHA256Digest(hex: $0.lastPathComponent) else { return true }
             return !keepObjects.contains(digest) && !keptParts.contains(digest)
@@ -693,7 +693,7 @@ public struct ContentStore: Sendable {
             // An index being made names its objects only when it is done:
             // what the indexes name is read again once none is being made.
             try withIndexLock {
-                let indexed = indexObjects(artifacts: keepObjects, modules: Set(named.map(\.module.sha256)))
+                let indexed = indexObjects(artifacts: keepObjects, modules: keptModules(named))
                 for url in orphanObjects {
                     if let digest = SHA256Digest(hex: url.lastPathComponent), indexed.contains(digest) { continue }
                     try? FileManager.default.removeItem(at: url)
@@ -710,6 +710,15 @@ public struct ContentStore: Sendable {
             }
             return report
         }
+    }
+
+    /// The modules whose bytes a collection keeps: those a kept analysis,
+    /// a history or a kept Ghidra project names — a module created and not
+    /// yet published has a project, and its bytes wait for its first index.
+    private func keptModules(_ named: [AnalysisManifest]) -> Set<SHA256Digest> {
+        Set(named.map(\.module.sha256))
+            .union(reviewHistories().map(\.module))
+            .union(projects())
     }
 
     // MARK: - Bundles

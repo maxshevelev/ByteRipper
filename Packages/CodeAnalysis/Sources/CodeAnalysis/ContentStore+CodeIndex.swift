@@ -134,8 +134,24 @@ extension ContentStore {
             guard let kept = storedCodeIndex(of: artifact) else { throw CodeAnalysisError.objectMissing(artifact.hex) }
             return kept
         }
+        guard self.artifact(artifact, isOf: module) else {
+            throw CodeAnalysisError.analysisMismatch("no analysis or revision of \(module.hex) names \(artifact.hex)")
+        }
         if let kept = storedCodeIndex(of: artifact), isCurrent(kept, module: module) { return kept }
         return try makeCodeIndex(of: artifact, module: module)
+    }
+
+    /// Whether `module` names `artifact`: an analysis of it, or a revision in
+    /// its history. A reader names the module, and the store believes only
+    /// itself: another module's bytes would give the tables other values.
+    public func artifact(_ artifact: SHA256Digest, isOf module: SHA256Digest) -> Bool {
+        for recipe in recipes(ofModule: module) {
+            if (try? analysis(module: module, recipe: recipe))??.artifact.sha256 == artifact { return true }
+        }
+        if (try? reviewHistory(module: module))??.revisions.contains(where: { $0.artifact == artifact }) == true {
+            return true
+        }
+        return conflicts().contains { $0.module.sha256 == module && $0.artifact.sha256 == artifact }
     }
 
     private func isCurrent(_ record: CodeIndexRecord, module: SHA256Digest) -> Bool {
@@ -152,7 +168,10 @@ extension ContentStore {
     /// collection between the two would take them.
     @discardableResult
     public func makeCodeIndex(of digest: SHA256Digest, module: SHA256Digest) throws -> CodeIndexRecord {
-        try withIndexLock { try makeCodeIndexLocked(of: digest, module: module) }
+        guard artifact(digest, isOf: module) else {
+            throw CodeAnalysisError.analysisMismatch("no analysis or revision of \(module.hex) names \(digest.hex)")
+        }
+        return try withIndexLock { try makeCodeIndexLocked(of: digest, module: module) }
     }
 
     private func makeCodeIndexLocked(of digest: SHA256Digest, module: SHA256Digest) throws -> CodeIndexRecord {

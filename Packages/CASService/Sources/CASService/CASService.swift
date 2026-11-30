@@ -271,7 +271,7 @@ public struct CASService: Sendable {
     /// together wait for the same making.
     static func indexing(_ store: ContentStore, artifact: SHA256Digest,
                          module: SHA256Digest) async throws -> CodeIndexRecord {
-        try await IndexMaking.shared.make(artifact) {
+        try await IndexMaking.shared.make("\(artifact.hex)-\(module.hex)") {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result { try answer { try store.codeIndex(of: artifact, module: module) } })
@@ -311,12 +311,12 @@ public struct CASService: Sendable {
     }
 }
 
-/// The code indexes being made, by artifact.
+/// The code indexes being made, by artifact and the module asked with.
 actor IndexMaking {
     static let shared = IndexMaking()
-    private var making: [SHA256Digest: Task<CodeIndexRecord, Error>] = [:]
+    private var making: [String: Task<CodeIndexRecord, Error>] = [:]
 
-    func make(_ artifact: SHA256Digest,
+    func make(_ artifact: String,
               _ body: @escaping @Sendable () async throws -> CodeIndexRecord) async throws -> CodeIndexRecord {
         if let running = making[artifact] { return try await running.value }
         let task = Task { try await body() }

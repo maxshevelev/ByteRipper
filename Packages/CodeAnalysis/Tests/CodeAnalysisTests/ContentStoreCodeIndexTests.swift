@@ -16,6 +16,17 @@ final class ContentStoreCodeIndexTests: XCTestCase {
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: folder) }
 
     private let module = SHA256Digest(data: Data("module".utf8))
+    private var recipes = 0
+
+    /// The artifact as an analysis of the module: the store makes an index
+    /// only for a module that names the artifact.
+    private func recorded(_ store: ContentStore, _ data: Data) throws -> SHA256Digest {
+        recipes += 1
+        let identity = ModuleIdentity(sha256: module, size: 6, name: "M", kind: "PE32",
+                                      language: "x86:LE:32:default", imageBase: "0x0")
+        let recipe = AnalysisRecipe(id: "r\(recipes)", exporter: 13, ghidra: "12.2", script: "ExportCode.java")
+        return try store.putAnalysis(module: identity, recipe: recipe, artifact: data).artifact.sha256
+    }
 
     /// Two functions: `Fan` writes `gFan`, `Idle` reads it — or, with
     /// `changed`, writes it too.
@@ -43,7 +54,7 @@ final class ContentStoreCodeIndexTests: XCTestCase {
 
     func testTheIndexHoldsTheNodesAndEveryFunctionsUsages() throws {
         let store = try ContentStore(root: folder)
-        let digest = try store.putObject(try artifact())
+        let digest = try recorded(store, try artifact())
         let record = try store.codeIndex(of: digest, module: module)
         XCTAssertEqual(record.functions.map(\.entry), [CodeAddress(0x100), CodeAddress(0x200)])
         XCTAssertNil(record.module, "the store has no bytes of the module")
@@ -57,14 +68,17 @@ final class ContentStoreCodeIndexTests: XCTestCase {
         XCTAssertEqual(gFan[0].lineText, "UINT8 gFan; /* at 0x80000 */")
 
         XCTAssertEqual(try store.codeIndex(of: digest, module: module), record, "kept, not made again")
+        let other = SHA256Digest(data: Data("other".utf8))
+        XCTAssertThrowsError(try store.codeIndex(of: digest, module: other), "another module does not name it")
+        XCTAssertEqual(store.storedCodeIndex(of: digest), record, "and the kept record stays")
     }
 
     func testANewRevisionMakesOnlyTheUsagesOfWhatItChanged() throws {
         let store = try ContentStore(root: folder)
-        let first = try store.codeIndex(of: try store.putObject(try artifact()), module: module)
+        let first = try store.codeIndex(of: try recorded(store, try artifact()), module: module)
         let made = try FileManager.default.contentsOfDirectory(
             at: store.indexesURL.appendingPathComponent("functions"), includingPropertiesForKeys: nil).count
-        let second = try store.codeIndex(of: try store.putObject(try artifact(changed: true)), module: module)
+        let second = try store.codeIndex(of: try recorded(store, try artifact(changed: true)), module: module)
         XCTAssertEqual(second.functions[0].usages, first.functions[0].usages, "Fan did not change")
         XCTAssertNotEqual(second.functions[1].usages, first.functions[1].usages)
         let now = try FileManager.default.contentsOfDirectory(
@@ -75,7 +89,7 @@ final class ContentStoreCodeIndexTests: XCTestCase {
     func testTheModulesBytesArrivingMakeTheIndexAgain() throws {
         let store = try ContentStore(root: folder)
         let bytes = Data("module".utf8)
-        let digest = try store.putObject(try artifact())
+        let digest = try recorded(store, try artifact())
         XCTAssertNil(try store.codeIndex(of: digest, module: module).module)
         XCTAssertThrowsError(try store.putModuleBytes(Data("other".utf8), module: module))
         try store.putModuleBytes(bytes, module: module)
@@ -106,10 +120,12 @@ final class ContentStoreCodeIndexTests: XCTestCase {
                                       language: "x86:LE:32:default", imageBase: "0x0")
         let recipe = AnalysisRecipe(id: "r", exporter: 13, ghidra: "12.2", script: "ExportCode.java")
         let kept = try artifact()
-        _ = try store.putAnalysis(module: identity, recipe: recipe, artifact: kept)
+        let keptKey = try XCTUnwrap(try store.putAnalysis(module: identity, recipe: recipe, artifact: kept).key)
         let keptRecord = try store.codeIndex(of: SHA256Digest(data: kept), module: module)
-        let orphan = try store.codeIndex(of: try store.putObject(try artifact(changed: true)), module: module)
-        _ = try store.collectGarbage(dryRun: false)
+        // An analysis no reference names goes, and its artifact with it.
+        let orphan = try store.codeIndex(of: try recorded(store, try artifact(changed: true)), module: module)
+        _ = try store.setRef("kept", analyses: [keptKey])
+        _ = try store.collectGarbage(dryRun: false, deleteUnreferencedAnalyses: true)
         XCTAssertTrue(store.hasModuleBytes(module))
         XCTAssertTrue(keptRecord.objects.allSatisfy(store.hasObject))
         XCTAssertEqual(store.storedCodeIndex(of: SHA256Digest(data: kept)), keptRecord)

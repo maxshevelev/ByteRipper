@@ -248,8 +248,18 @@ extension GhidraHost {
                 module: journal.identity, recipe: journal.recipe, artifact: try await writer.readObject(stored),
                 source: journal.source, reading: journal.reading, replace: journal.replace)
             // The code index is the store's own, made again whenever it is
-            // asked for and missing: a failure here costs a reader the wait.
-            try? await writer.writeCodeIndex(artifact: stored, module: module)
+            // asked for and missing: made after the publish, which does not
+            // wait for it, and a failure costs a reader the wait.
+            await keepModuleBytes(module)
+            let writer = self.writer
+            Task.detached(priority: .utility) {
+                do {
+                    try await writer.writeCodeIndex(artifact: stored, module: module)
+                } catch {
+                    FileHandle.standardError.write(Data(
+                        "code index of \(stored.hex) (module \(module.hex)) not made: \(error)\n".utf8))
+                }
+            }
             try await mark(.analysis, in: &journal)
         }
         if !journal.did(.typeVersion) {

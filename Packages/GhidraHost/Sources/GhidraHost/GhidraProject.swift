@@ -146,6 +146,8 @@ public protocol AnalysisWriter: Sendable {
     /// Keeps a module's bytes under its name, once: a table's values are
     /// read from them when the code index is made.
     func writeModuleBytes(_ bytes: Data, module: SHA256Digest) async throws
+    /// Whether the store keeps a module's bytes.
+    func keepsModuleBytes(_ module: SHA256Digest) async throws -> Bool
     /// Makes an artifact's code index where the store keeps it, so the
     /// first reader finds it made.
     func writeCodeIndex(artifact: SHA256Digest, module: SHA256Digest) async throws
@@ -219,7 +221,11 @@ extension ContentStore: AnalysisWriter {
     }
 
     public func writeModuleBytes(_ bytes: Data, module: SHA256Digest) async throws {
-        if !hasModuleBytes(module) { try putModuleBytes(bytes, module: module) }
+        if !hasObject(module) { try putModuleBytes(bytes, module: module) }
+    }
+
+    public func keepsModuleBytes(_ module: SHA256Digest) async throws -> Bool {
+        hasObject(module)
     }
 
     public func writeCodeIndex(artifact: SHA256Digest, module: SHA256Digest) async throws {
@@ -356,6 +362,10 @@ extension RemoteStore: AnalysisWriter {
     public func writeModuleBytes(_ bytes: Data, module: SHA256Digest) async throws {
         guard SHA256Digest(data: bytes) == module else { throw CodeAnalysisError.objectCorrupt(module.hex) }
         if try await !hasObject(module) { _ = try await putObject(bytes) }
+    }
+
+    public func keepsModuleBytes(_ module: SHA256Digest) async throws -> Bool {
+        try await hasObject(module)
     }
 
     /// The server makes the index when it is first asked for it: asked now.
