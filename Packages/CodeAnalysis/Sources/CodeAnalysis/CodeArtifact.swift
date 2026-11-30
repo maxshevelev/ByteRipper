@@ -146,7 +146,12 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
     /// 13 writes a one-byte type's fields without the `/* 0x00 */` offset
     /// column: they all lie at 0. A reader takes a field line without it as
     /// one at offset 0.
-    public static let supportedScriptVersions: Set<Int> = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    ///
+    /// 14 marks a chip's register in the C — a volatile global the decompiler
+    /// prints in its special colour — as a `global` span with its address, as
+    /// any other global. Nothing to read differently: an older C leaves the
+    /// register unmarked.
+    public static let supportedScriptVersions: Set<Int> = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
     public let scriptVersion: Int
     public let ghidra: String

@@ -163,19 +163,26 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         for function in artifact.functions { functions[function.entry.value] = function.name }
         var registers: [String: [CodeArtifact.Symbol]] = [:]
         var registerNames: Set<String> = []
+        // The registers the module's code reads or writes: a C that names
+        // one marks it with its address (exporter 14).
+        var accessed: Set<CodeAddress> = []
+        for function in artifact.functions {
+            for span in function.cSpans where span.kind == .global {
+                if let target = span.target { accessed.insert(target) }
+            }
+        }
         // An artifact with no memory blocks cannot tell a register from a
         // variable: its data is not listed.
         for symbol in artifact.symbols where symbol.type != nil && !functionEntries.contains(symbol.address)
                 && !artifact.blocks.isEmpty {
             let block = artifact.blocks.first { $0.contains(symbol.address) }
             if block == nil || Self.isRegisterBlock(block!) {
-                // Only the registers the review spoke for: the loader names
-                // every register of the chip, and those it left untouched
-                // say nothing of this module.
                 // The loader names and types every register of the chip
-                // (IMPORTED, `byte`); a register counts once the review named
-                // it or gave it a structure of bits.
-                guard symbol.source == "USER_DEFINED"
+                // (IMPORTED, `byte`); those the module never touches say
+                // nothing of it. A register counts once the code reads or
+                // writes it, or the review named it or gave it a structure
+                // of bits.
+                guard accessed.contains(symbol.address) || symbol.source == "USER_DEFINED"
                         || byName[Self.baseType(symbol.type)].map({ !Self.fields(of: $0.c).isEmpty }) == true
                 else { continue }
                 registers[Self.peripheral(of: symbol.name), default: []].append(symbol)

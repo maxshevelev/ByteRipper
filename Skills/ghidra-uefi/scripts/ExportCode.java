@@ -29,6 +29,7 @@ import ghidra.app.decompiler.ClangFuncNameToken;
 import ghidra.app.decompiler.ClangLine;
 import ghidra.app.decompiler.ClangToken;
 import ghidra.app.decompiler.ClangTypeToken;
+import ghidra.app.decompiler.ClangVariableToken;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.decompiler.PrettyPrinter;
@@ -92,7 +93,7 @@ public class ExportCode extends GhidraScript {
         Listing listing = currentProgram.getListing();
         StringBuilder json = new StringBuilder(1 << 22);
         json.append("{\n");
-        json.append("  \"script_version\": 13,\n");
+        json.append("  \"script_version\": 14,\n");
         json.append("  \"ghidra\": ").append(quote(Application.getApplicationVersion())).append(",\n");
         String languagePatch = languagePatch();
         if (languagePatch != null) json.append("  \"language_patch\": ").append(quote(languagePatch)).append(",\n");
@@ -798,6 +799,15 @@ public class ExportCode extends GhidraScript {
                     case ClangToken.GLOBAL_COLOR:
                         kind = "global";
                         target = globalAddress(token, high);
+                        break;
+                    case ClangToken.SPECIAL_COLOR:
+                        // The decompiler prints a volatile global — a chip's
+                        // register, `SMFI_ECINDAR1 = 0xfe;` — in the special
+                        // colour. It is a global all the same, at its address.
+                        if (token instanceof ClangVariableToken) {
+                            target = globalAddress(token, high);
+                            if (target != null) kind = "global";
+                        }
                         break;
                     default: break;
                 }

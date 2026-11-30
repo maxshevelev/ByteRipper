@@ -5,14 +5,14 @@ import XCTest
 /// The Code tab's nodes, read from an artifact: which kind each datum and
 /// type is, and how far its review has got.
 final class CodeNodesTests: XCTestCase {
-    private func artifact(symbols: String, types: String) throws -> CodeArtifact {
+    private func artifact(symbols: String, types: String, main: String = "") throws -> CodeArtifact {
         let json = """
-        {"script_version": 13, "ghidra": "12.2",
+        {"script_version": 14, "ghidra": "12.2",
          "blocks": [{"name": "flash", "start": "0x0", "end": "0xFFFF", "executable": true, "initialized": true},
                     {"name": "ram", "start": "0x80000", "end": "0x82FFF", "executable": false, "initialized": false},
                     {"name": "regs", "start": "0xF00000", "end": "0xF0FFFF", "executable": false, "initialized": false}],
          "strings": [], "functions": [{"entry": "0x100", "name": "Main", "external": false, "thunk": false,
-                                       "callers": [], "callees": []}],
+                                       "callers": [], "callees": []\(main)}],
          "symbols": \(symbols), "types": \(types)}
         """
         return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
@@ -98,6 +98,35 @@ final class CodeNodesTests: XCTestCase {
             UINT8 TaskEventPending[32]; /* at 0x80000 */
             undefined4 DAT_ram_00080100; /* at 0x80100 */
             """)
+    }
+}
+
+/// A register the code reads or writes is in its peripheral's node, though
+/// the loader named it (exporter 14 marks it in the C); one it never touches
+/// is not.
+final class CodeNodesAccessedRegisterTests: XCTestCase {
+    func testARegisterTheCodeWritesIsListedUnderItsPeripheral() throws {
+        let c = "void Main(void)\\n{\\n  SMFI_ECINDAR1 = 0xfe;\\n}\\n"
+        let json = """
+        {"script_version": 14, "ghidra": "12.2",
+         "blocks": [{"name": "flash", "start": "0x0", "end": "0xFFFF", "executable": true, "initialized": true}],
+         "strings": [], "types": [],
+         "functions": [{"entry": "0x100", "name": "Main", "external": false, "thunk": false, "callers": [], "callees": [],
+                        "c": "\(c)", "c_spans": [[20, 13, "global", "0xF0103C"]]}],
+         "symbols": [{"address": "0xF0103C", "name": "SMFI_ECINDAR1", "type": "byte", "source": "IMPORTED"},
+                     {"address": "0xF0103D", "name": "SMFI_ECINDAR2", "type": "byte", "source": "IMPORTED"}]}
+        """
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
+        let nodes = CodeNodes(artifact: artifact)
+        let smfi = try XCTUnwrap(nodes.nodes.first { $0.kind == .peripheral && $0.name == "SMFI" })
+        XCTAssertEqual(smfi.c, "#define SMFI_ECINDAR1 (*(volatile byte *)0xF0103C)")
+        XCTAssertEqual(nodes.registerNames, ["SMFI_ECINDAR1"])
+
+        let names = CodeUsages.Names(artifact: artifact, nodes: nodes)
+        var usages = CodeUsages()
+        usages.add(function: artifact.functions[0])
+        usages.add(nodes: nodes, names: names)
+        XCTAssertEqual(usages.usages(of: .global(CodeAddress(0xF0103C))).map(\.kind), [.definition, .write])
     }
 }
 
