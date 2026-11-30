@@ -59,6 +59,9 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             if let group = functionRow?.reviewGroup {
                 return reviewGroupCell(in: tableView, group: group, row: row)
             }
+            if functionRow == .other {
+                return otherCell(in: tableView, row: row)
+            }
             if functionRow == .otherFunctions {
                 return otherFunctionsCell(in: tableView, row: row)
             }
@@ -156,7 +159,9 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
                 // name, past its chevron and a step beyond its mark, as a
                 // source list nests its items; a library kind's, a step
                 // further under the kind.
-                if state.functionOrder == .groups, state.searchText.isEmpty {
+                // By groups the headings stay through a search, so the rows
+                // under them stay in as well.
+                if state.functionOrder == .groups {
                     cell.indent = CodeNavigatorCell.disclosureRoom
                         + Self.groupMemberIndent * CGFloat(functionRow.level)
                 } else {
@@ -434,20 +439,38 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         return cell
     }
 
-    /// The heading of the functions in no group.
+    /// By groups, the heading of what no group holds.
+    private func otherCell(in tableView: NSTableView, row: Int) -> NSView {
+        let cell = cell(in: tableView, identifier: .init("code-other"), monospaced: false)
+        cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
+        cell.textField?.textColor = .secondaryLabelColor
+        cell.textField?.stringValue = L("Other") + " (\(state.groupCount(at: row) ?? 0))"
+        cell.showsIcon("other")
+        cell.showsBadge(false)
+        cell.indent = 0
+        cell.showsDisclosure(true)
+        let expanded = state.isOtherExpanded
+        cell.showsCalls(expandable: true, expanded: expanded)
+        ControlHelp.describe(cell.disclosure, expanded ? L("Hide items") : L("Show items"))
+        cell.toolTip = L("What no group of the review holds.")
+        cell.onToggle = { [weak self] in self?.toggleOther() }
+        return cell
+    }
+
+    /// Under Other, the heading of the functions in no group.
     private func otherFunctionsCell(in tableView: NSTableView, row: Int) -> NSView {
         let cell = cell(in: tableView, identifier: .init("code-other-functions"), monospaced: false)
         cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
         cell.textField?.textColor = .secondaryLabelColor
-        cell.textField?.stringValue = L("Other functions") + " (\(state.groupCount(at: row) ?? 0))"
+        cell.textField?.stringValue = L("Functions") + " (\(state.groupCount(at: row) ?? 0))"
         cell.showsIcon("otherFunctions")
         cell.showsBadge(false)
-        cell.indent = 0
+        cell.indent = Self.groupMemberIndent
         cell.showsDisclosure(true)
         let expanded = state.isOtherFunctionsExpanded
         cell.showsCalls(expandable: true, expanded: expanded)
         ControlHelp.describe(cell.disclosure, expanded ? L("Hide functions") : L("Show functions"))
-        cell.toolTip = L("Functions in no group of the review.")
+        cell.toolTip = nil
         cell.onToggle = { [weak self] in self?.toggleOtherFunctions() }
         return cell
     }
@@ -484,7 +507,9 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.textField?.stringValue = Self.title(of: kind) + " (\(state.groupCount(at: row) ?? 0))"
         cell.showsIcon("kind.\(kind)")
         cell.showsBadge(false)
-        cell.indent = 0
+        // By groups the kinds stand under Other, as a library's kinds under
+        // its heading.
+        cell.indent = state.functionOrder == .groups ? Self.groupMemberIndent : 0
         cell.showsDisclosure(true)
         let expanded = state.isKindExpanded(kind)
         cell.showsCalls(expandable: true, expanded: expanded)
@@ -518,10 +543,13 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.onToggle = nil
         cell.showsBadge(false)
         cell.showsIcon("node.\(node.kind).\(node.level)")
-        // Under a review group a node stands where the group's functions do.
-        cell.indent = state.functionOrder == .groups && state.searchText.isEmpty && node.group != nil
-            ? CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent
-            : Self.navigatorIndent
+        // By groups a node stands where the functions beside it do: under its
+        // group, or under its kind's heading inside Other.
+        if state.functionOrder == .groups {
+            cell.indent = CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent * (node.group != nil ? 1 : 2)
+        } else {
+            cell.indent = Self.navigatorIndent
+        }
         if unopenedNodes.contains(Self.nodeKey(node)) {
             cell.textField?.font = Self.navigatorBoldFont()
             cell.badge.text = L("New")
@@ -617,6 +645,14 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         foldRows { $0.toggleReviewGroupExpanded(group) }
         if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0)?.reviewGroup == group }) {
             describeDisclosure(at: row, state.isReviewGroupExpanded(group) ? L("Hide items") : L("Show items"))
+        }
+    }
+
+    /// Opens or closes what no group holds.
+    private func toggleOther() {
+        foldRows { $0.toggleOtherExpanded() }
+        if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0) == .other }) {
+            describeDisclosure(at: row, state.isOtherExpanded ? L("Hide items") : L("Show items"))
         }
     }
 

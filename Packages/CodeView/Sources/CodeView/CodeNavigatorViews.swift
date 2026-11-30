@@ -265,7 +265,8 @@ class CodeNavigatorCell: NSTableCellView {
         case "function.decompiled"?: CodeNavigatorIcon.decompiledFunction
         case "function.noBody"?: CodeNavigatorIcon.bodylessFunction
         case "reviewGroup"?: CodeNavigatorIcon.reviewGroup
-        case "otherFunctions"?: CodeNavigatorIcon.otherFunctions
+        case "other"?: CodeNavigatorIcon.other
+        case "otherFunctions"?: CodeNavigatorIcon.function
         case let name? where name.hasPrefix("library."):
             CodeReaderState.LibrarySection.allCases.lazy.compactMap { section -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor)? in
                 let badge = CodePaneView.badge(of: section)

@@ -1217,10 +1217,11 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(view.functionOrder, .groups)
         XCTAssertEqual(suite.integer(forKey: CodePaneView.navigatorOrderKey),
                        CodeReaderState.FunctionOrder.groups.rawValue, "the choice is kept")
-        XCTAssertEqual(list.numberOfRows, view.listedFunctionCount + 1,
-                       "the one heading takes a row of its own")
+        XCTAssertEqual(list.numberOfRows, view.listedFunctionCount + 2,
+                       "Other and its functions' heading take rows of their own")
         XCTAssertFalse(view.tableView(list, shouldSelectRow: 0), "a group's node is not selected")
-        XCTAssertTrue(view.tableView(list, shouldSelectRow: 1))
+        XCTAssertFalse(view.tableView(list, shouldSelectRow: 1))
+        XCTAssertTrue(view.tableView(list, shouldSelectRow: 2))
 
         // The group is a tree node: its triangle closes and opens its rows.
         let headingCell = try XCTUnwrap(list.view(atColumn: 0, row: 0, makeIfNecessary: true))
@@ -1230,13 +1231,13 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(list.numberOfRows, 1, "a closed group keeps only its own row")
         XCTAssertEqual((list.view(atColumn: 0, row: 0, makeIfNecessary: true)
             as? NSTableCellView)?.textField?.stringValue,
-                       "Other functions (2)", "and still says how many it holds")
+                       "Other (2)", "and still says how many it holds")
         let reopened = try XCTUnwrap(all(NSButton.self, in: try XCTUnwrap(
             list.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSView)).first)
         reopened.performClick(nil)
-        XCTAssertEqual(list.numberOfRows, 3)
-        let heading = try XCTUnwrap(list.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTableCellView)
-        XCTAssertEqual(heading.textField?.stringValue, "Other functions (2)",
+        XCTAssertEqual(list.numberOfRows, 4)
+        let heading = try XCTUnwrap(list.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSTableCellView)
+        XCTAssertEqual(heading.textField?.stringValue, "Functions (2)",
                        "a heading says how many functions it holds")
         XCTAssertEqual(CodePaneView.title(of: .full), "Fully reviewed")
         XCTAssertEqual(CodePaneView.title(of: .partial), "Partly reviewed")
@@ -1359,7 +1360,7 @@ final class CodePaneViewTests: XCTestCase {
         // The library functions read before the functions in no group; a
         // library function sits under its kind's heading and says whose
         // library it is.
-        XCTAssertEqual(try tooltip(4), "Review: partly reviewed — missing plate comment, unnamed locals")
+        XCTAssertEqual(try tooltip(5), "Review: partly reviewed — missing plate comment, unnamed locals")
         XCTAssertNil(try tooltip(1), "the kind's heading")
         let shared = try tooltip(2) ?? ""
         XCTAssertTrue(shared.contains("Shared library function. Stored in the library registry"), shared)
@@ -1424,11 +1425,11 @@ final class CodePaneViewTests: XCTestCase {
         view.filter(by: "")
         view.setFunctionOrder(.groups)
         view.layoutSubtreeIfNeeded()
-        let member = try cell(list, 0, 1)
+        let member = try cell(list, 0, 2)
         XCTAssertEqual(member.iconName, code, "a heading's member is a function")
-        // The functions in no group have a heading with a mark of its own.
+        // What no group holds has a heading with a mark of its own.
         let heading = try cell(list, 0, 0)
-        XCTAssertEqual(heading.iconName, "otherFunctions")
+        XCTAssertEqual(heading.iconName, "other")
         XCTAssertNotNil(heading.icon.image)
 
         // A selected row draws its mark again — on a light plate, keeping its
@@ -1561,7 +1562,7 @@ final class CodePaneViewTests: XCTestCase {
             // the other, which is what the reader saw as groups open upward.
             guard let cell = list.view(atColumn: 0, row: row, makeIfNecessary: true)
                     as? CodeNavigatorCell,
-                  let name = cell.iconName, name.hasPrefix("group.") || name == "otherFunctions",
+                  let name = cell.iconName, name.hasPrefix("group.") || name == "other" || name == "otherFunctions",
                   cell.window != nil else { continue }
             let button = cell.disclosure
             let zero = button.convert(CGPoint(x: 0, y: 0), to: nil)
@@ -1569,7 +1570,7 @@ final class CodePaneViewTests: XCTestCase {
             let expected: CGFloat = one.y < zero.y ? 1 : -1   // sin of the quarter turn
             turns.append((name, button.chevronTurn, expected))
         }
-        XCTAssertEqual(turns.count, 2, "the library functions and the functions in no group are open")
+        XCTAssertEqual(turns.count, 3, "the library functions, Other and its functions are open")
         for (name, turn, expected) in turns {
             XCTAssertFalse(turn.isIdentity, "\(name) is open and turned")
             XCTAssertEqual(turn, turns[0].1, "\(name) turns the way the first group does")
@@ -1648,11 +1649,11 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(try cell(2).iconName, "library.edk2.entry")
         XCTAssertEqual(try cell(3).iconName, "library.edk2.entry")
         XCTAssertEqual(try cell(4).textField?.stringValue, "AMD AGESA (1)")
-        XCTAssertEqual(try cell(7).textField?.stringValue, "OwnWork")
+        XCTAssertEqual(try cell(8).textField?.stringValue, "OwnWork")
         let shared = "Shared library function. Stored in the library registry, entry version 1"
         XCTAssertTrue(try cell(2).toolTip?.contains(shared) == true)
         XCTAssertTrue(try cell(5).toolTip?.contains("A variant: assert codes 0x10199") == true)
-        XCTAssertFalse(try cell(7).toolTip?.contains("registry") == true, "a function of the module says nothing of it")
+        XCTAssertFalse(try cell(8).toolTip?.contains("registry") == true, "a function of the module says nothing of it")
 
         view.selectFunction(at: 0)
         view.layoutSubtreeIfNeeded()

@@ -203,8 +203,8 @@
 "Call tree" = "Дерево вызовов";
 "By group" = "По группам";
 "Gather the module's code into the groups the review made" = "Собрать код модуля в группы, заданные при разборе";
-"Other functions" = "Прочие функции";
-"Functions in no group of the review." = "Функции, не вошедшие ни в одну группу разбора.";
+"Functions" = "Функции";
+"What no group of the review holds." = "Всё, что не вошло ни в одну группу разбора.";
 "The review has not described this group." = "При разборе эта группа не описана.";
 "Function order" = "Порядок функций";
 "List the functions in the order they lie in the module" = "Перечислить функции в порядке их расположения в модуле";

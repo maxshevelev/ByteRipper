@@ -138,8 +138,8 @@ enum CodeNavigatorIcon {
     /// A group the review made — a subsystem, as a source file holds it: a
     /// folder, in teal, a colour no level and no kind of code has.
     static let reviewGroup = (glyph: Glyph.symbol("folder.fill"), color: NSColor.systemTeal)
-    /// The functions in no group: an ellipsis in grey.
-    static let otherFunctions = (glyph: Glyph.symbol("ellipsis"), color: NSColor.systemGray)
+    /// What no group holds: an ellipsis in grey.
+    static let other = (glyph: Glyph.symbol("ellipsis"), color: NSColor.systemGray)
 
     /// The library heading's sign: a building with columns, the library the
     /// module links in. The classical form stands in on a macOS whose SF

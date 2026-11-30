@@ -104,45 +104,51 @@ final class CodeReaderStateTests: XCTestCase {
     }
 
     /// By groups, the functions no review group holds read alphabetically
-    /// under one heading of their own, which a search narrows.
-    func testTheGroupedOrderListsTheFunctionsInNoGroupUnderOneHeading() throws {
+    /// under Other's heading of functions, which a search narrows.
+    func testTheGroupedOrderListsTheFunctionsInNoGroupUnderOther() throws {
         var state = try state()
         XCTAssertTrue(state.show(.groups))
         XCTAssertEqual(state.functionRows, [
-            .otherFunctions, .function(1, level: 1), .function(0, level: 1),
-            .function(2, level: 1)
+            .other, .otherFunctions, .function(1, level: 2), .function(0, level: 2),
+            .function(2, level: 2)
         ], "entry reads before FUN_00000220 and FUN_00000240")
         XCTAssertNil(state.function(atRow: 0), "a heading is not a function")
-        XCTAssertEqual(state.function(atRow: 1), 1)
-        XCTAssertEqual(state.row(ofFunction: 2), 3)
+        XCTAssertEqual(state.function(atRow: 2), 1)
+        XCTAssertEqual(state.row(ofFunction: 2), 4)
         XCTAssertFalse(state.show(.groups), "the same order twice changes nothing")
-        XCTAssertEqual(state.groupCount(at: 0), 3, "the heading holds every function under it")
-        XCTAssertNil(state.groupCount(at: 1), "a function row is not a heading")
+        XCTAssertEqual(state.groupCount(at: 0), 3, "Other holds every function under it")
+        XCTAssertEqual(state.groupCount(at: 1), 3)
+        XCTAssertNil(state.groupCount(at: 2), "a function row is not a heading")
 
         state.search("entry")
-        XCTAssertEqual(state.functionRows, [.otherFunctions, .function(1, level: 1)])
-        XCTAssertEqual(state.groupCount(at: 0), 1, "the count follows the search")
+        XCTAssertEqual(state.functionRows, [.other, .otherFunctions, .function(1, level: 2)])
+        XCTAssertEqual(state.groupCount(at: 1), 1, "the count follows the search")
     }
 
-    /// The heading of the functions in no group closes and opens, still says
-    /// how many it holds, and opens again for a hidden function revealed.
-    func testTheFunctionsInNoGroupOpenAndClose() throws {
+    /// Other and its functions close and open, still say how many they hold,
+    /// and open again for a hidden function revealed.
+    func testOtherAndItsFunctionsOpenAndClose() throws {
         var state = try state()
         state.show(.groups)
         XCTAssertTrue(state.isOtherFunctionsExpanded)
         state.toggleOtherFunctionsExpanded()
-        XCTAssertEqual(state.functionRows, [.otherFunctions])
-        XCTAssertEqual(state.groupCount(at: 0), 3, "a closed heading still says how many it holds")
+        XCTAssertEqual(state.functionRows, [.other, .otherFunctions])
+        XCTAssertEqual(state.groupCount(at: 1), 3, "a closed heading still says how many it holds")
+        state.toggleOtherExpanded()
+        XCTAssertFalse(state.isOtherExpanded)
+        XCTAssertEqual(state.functionRows, [.other])
+        XCTAssertEqual(state.groupCount(at: 0), 3)
         XCTAssertTrue(state.reveal(function: 2))
+        XCTAssertTrue(state.isOtherExpanded)
         XCTAssertTrue(state.isOtherFunctionsExpanded)
-        XCTAssertEqual(state.row(ofFunction: 2), 3)
+        XCTAssertEqual(state.row(ofFunction: 2), 4)
     }
 
     /// A group the review made holds its functions, then its variables,
     /// types and constants; the groups read by name and start closed; a
     /// library function and a stub stay under their own headings whatever
-    /// group names them; a grouped node leaves its kind's heading; revealing
-    /// a function or choosing a node opens its group.
+    /// group names them; what no group holds is under Other, the stubs
+    /// last; revealing a function or choosing a node opens its group.
     func testAReviewGroupHoldsItsFunctionsAndItsNodes() throws {
         let artifact = try throughARegistry("""
         {"script_version":7,
@@ -166,20 +172,25 @@ final class CodeReaderStateTests: XCTestCase {
         var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil), nodes: nodes)
         state.show(.groups)
         XCTAssertEqual(state.functionRows, [
-            .nodeKind(.type),
             .reviewGroup(1), .reviewGroup(0),
             .group(.library), .section(.unrecorded), .function(3, level: 2),
-            .group(.stub),
-            .otherFunctions, .function(5, level: 1)
-        ], "Fan before Power; CopyMem under the library heading though Fan names it")
-        XCTAssertEqual(state.groupCount(at: 0), 1, "only the type in no group is under Types")
-        XCTAssertEqual(state.groupCount(at: 1), 4, "two functions and two nodes")
+            .other, .nodeKind(.type), .otherFunctions, .function(5, level: 2),
+            .group(.stub)
+        ], "Fan before Power; CopyMem under the library heading though Fan names it; the stubs last")
+        XCTAssertEqual(state.groupCount(at: 0), 4, "two functions and two nodes")
+        XCTAssertEqual(state.groupCount(at: 5), 2, "the type and the function in no group")
+        XCTAssertEqual(state.groupCount(at: 6), 1, "only the type in no group is under Types")
         XCTAssertNil(state.reviewGroup(of: 3), "a library function is in no review group")
 
         state.toggleReviewGroupExpanded(1)
-        XCTAssertEqual(Array(state.functionRows[1...6]), [
+        XCTAssertEqual(Array(state.functionRows[0...5]), [
             .reviewGroup(1), .function(1, level: 1), .function(0, level: 1), .node(1), .node(0), .reviewGroup(0)
         ], "FanGet, FanSet, then the variables, then the constants")
+
+        state.toggleOtherExpanded()
+        state.selectNode(2)
+        XCTAssertTrue(state.isOtherExpanded, "choosing a node in no group opens Other and its kind")
+        XCTAssertNotNil(state.row(ofNode: 2))
 
         XCTAssertTrue(state.reveal(function: 2), "revealing a hidden function opens its group")
         XCTAssertTrue(state.isReviewGroupExpanded(0))
@@ -214,7 +225,7 @@ final class CodeReaderStateTests: XCTestCase {
             .section(.edk2), .function(2, level: 2), .function(1, level: 2),
             .section(.amd), .function(0, level: 2),
             .section(.unrecorded), .function(3, level: 2),
-            .otherFunctions, .function(4, level: 1)
+            .other, .otherFunctions, .function(4, level: 2)
         ], "no Intel heading without an Intel function")
         XCTAssertEqual(state.groupCount(at: 0), 4, "the heading holds every kind")
         XCTAssertEqual(state.groupCount(at: 1), 2)
@@ -339,11 +350,11 @@ final class CodeReaderStateTests: XCTestCase {
 
         state.show(.groups)
         XCTAssertEqual(state.functionRows, [
-            .otherFunctions,
-            .function(1, level: 1),
-            .function(2, level: 1),
-            .function(0, level: 1),
-            .function(3, level: 1)
+            .other, .otherFunctions,
+            .function(1, level: 2),
+            .function(2, level: 2),
+            .function(0, level: 2),
+            .function(3, level: 2)
         ], "Alpha, Middle, Zebra, Zulu")
 
         state.show(.calls)
