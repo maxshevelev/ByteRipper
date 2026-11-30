@@ -2,23 +2,25 @@ import AgentKit
 import CodeAnalysis
 import Foundation
 
-/// The code indexes an agent read lately, by artifact: at most `capacity`,
-/// the least lately asked going first. An index is a revision's, and a
-/// revision does not change, so one kept is never stale.
+/// The code indexes an agent read lately, by their record: at most
+/// `capacity`, the least lately asked going first. The same revision's index
+/// is made again when the library registry changes or the module's bytes
+/// arrive, and its record then differs: a question asks the store for the
+/// record each time, and a kept index serves only the record it was read for.
 struct CodeIndexCache {
     static let capacity = 4
-    private var kept: [(artifact: SHA256Digest, query: CodeIndexQuery)] = []
+    private var kept: [(record: CodeIndexRecord, query: CodeIndexQuery)] = []
 
-    mutating func query(_ artifact: SHA256Digest) -> CodeIndexQuery? {
-        guard let at = kept.firstIndex(where: { $0.artifact == artifact }) else { return nil }
+    mutating func query(_ record: CodeIndexRecord) -> CodeIndexQuery? {
+        guard let at = kept.firstIndex(where: { $0.record == record }) else { return nil }
         let entry = kept.remove(at: at)
         kept.append(entry)
         return entry.query
     }
 
-    mutating func keep(_ query: CodeIndexQuery, for artifact: SHA256Digest) {
-        kept.removeAll { $0.artifact == artifact }
-        kept.append((artifact, query))
+    mutating func keep(_ query: CodeIndexQuery, for record: CodeIndexRecord) {
+        kept.removeAll { $0.record.artifact == record.artifact }
+        kept.append((record, query))
         if kept.count > Self.capacity { kept.removeFirst(kept.count - Self.capacity) }
     }
 }
@@ -95,31 +97,43 @@ extension CodeReadings {
         return (opening.manifest, ["document": .string(document.id), "node": .string(node)])
     }
 
-    /// The index of an analysis, kept or read from the store.
+    /// The index of an analysis: its record asked of the store each time —
+    /// a mirror asks its server — and what the record names read, or kept
+    /// from the last question about the same record.
     private func indexQuery(_ manifest: AnalysisManifest) async throws -> CodeIndexQuery {
         let artifact = manifest.artifact.sha256
-        if let kept = indexes.query(artifact) { return kept }
-        let root = store()
         let module = manifest.module.sha256
+        let root = store()
+        let recorded = await Task.detached(priority: .userInitiated) { () -> Result<CodeIndexRecord, Error> in
+            Result { try ContentStore(root: root, create: false).codeIndex(of: artifact, module: module) }
+        }.value
+        let record: CodeIndexRecord
+        switch recorded {
+        case .success(let found): record = found
+        case .failure(CodeAnalysisError.objectMissing):
+            throw AgentToolError("The store has no code index of module \(module.hex): an analysis server older "
+                + "than the index keeps none.")
+        case .failure(let error):
+            throw AgentToolError("The code index of module \(module.hex) could not be read: \(error)")
+        }
+        if let kept = indexes.query(record) { return kept }
         let read = await Task.detached(priority: .userInitiated) { () -> Result<CodeIndexQuery, Error> in
             Result {
                 let store = try ContentStore(root: root, create: false)
-                let record = try store.codeIndex(of: artifact, module: module)
                 let contents = try store.codeIndexContents(record)
-                guard let names = try store.skeleton(of: artifact) ?? store.artifact(for: manifest) as CodeArtifact? else {
-                    throw CodeAnalysisError.objectMissing(artifact.hex)
-                }
+                // The names the index was made with: the functions as the
+                // registry names them.
+                let names = try store.artifactToShow(for: manifest)
                 return CodeIndexQuery(nodes: contents.nodes, usages: contents.usages,
                                       names: CodeUsages.Names(artifact: names, nodes: contents.nodes))
             }
         }.value
         switch read {
         case .success(let query):
-            indexes.keep(query, for: artifact)
+            indexes.keep(query, for: record)
             return query
         case .failure(let error):
-            throw AgentToolError("The store has no code index of module \(module.hex) and cannot make one "
-                + "(\(error)): an analysis server older than the index does not keep one.")
+            throw AgentToolError("The code index of module \(module.hex) could not be read: \(error)")
         }
     }
 

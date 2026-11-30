@@ -497,6 +497,7 @@ final class ServerMCPTests: XCTestCase {
         XCTAssertEqual(fallback, ServerPaths.defaultSocket.path)
     }
 
+    /// With no server, the relay still answers the tool list (`RelayStandIn`).
     func testTheRelayAnswersWhenNothingListens() throws {
         var input: [Int32] = [-1, -1]
         var output: [Int32] = [-1, -1]
@@ -514,8 +515,10 @@ final class ServerMCPTests: XCTestCase {
         Darwin.close(output[1])
         XCTAssertEqual(code, 1)
         let answer = String(decoding: UnixSocket.readSome(output[0]) ?? Data(), as: UTF8.self)
+        // The stand-in answers the list itself, with no tools, and the code
+        // says no server was ever reached; the words go to standard error.
         XCTAssertTrue(answer.contains("\"id\":7"), answer)
-        XCTAssertTrue(answer.contains(ServerRelay.unavailable), answer)
+        XCTAssertTrue(answer.contains("\"tools\":[]"), answer)
     }
 }
 
