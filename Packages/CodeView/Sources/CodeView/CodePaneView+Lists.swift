@@ -466,16 +466,13 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         }
         let cell = cell(in: tableView, identifier: .init("code-navigator"), monospaced: false)
         cell.textField?.font = Self.navigatorFont()
-        cell.textField?.stringValue = node.kind == .variable ? Self.title(of: .variable) : node.name
+        cell.textField?.stringValue = Self.shownName(of: node)
         cell.textField?.textColor = node.level == .decompiled ? .secondaryLabelColor : .labelColor
         cell.showsDisclosure(false)
         cell.onToggle = nil
         cell.showsBadge(false)
         cell.showsIcon("node.\(node.kind).\(node.level)")
-        // The variables' one node stands with the headings; the others
-        // under theirs.
-        cell.indent = node.kind == .variable ? 0
-            : state.functionOrder == .review && state.searchText.isEmpty
+        cell.indent = state.functionOrder == .review && state.searchText.isEmpty
             ? CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent
             : Self.navigatorIndent
         if unopenedNodes.contains(Self.nodeKey(node)) {
@@ -523,8 +520,34 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             case .registerTypes: L("a register's bits are not all named")
             }
         }
-        guard !gaps.isEmpty else { return L("Review: %1$@", level) }
-        return L("Review: %1$@ — %2$@", level, gaps.joined(separator: ", "))
+        let review = gaps.isEmpty ? L("Review: %1$@", level)
+            : L("Review: %1$@ — %2$@", level, gaps.joined(separator: ", "))
+        guard let grouping = groupingDetail(node) else { return review }
+        return grouping + "\n" + review
+    }
+
+    /// What a group of variables is: the review's words for it, or how the
+    /// group came together when no review described it.
+    static func groupingDetail(_ node: CodeNodes.Node) -> String? {
+        switch node.grouping {
+        case .review?:
+            guard node.c.hasPrefix("/* "), let end = node.c.range(of: " */") else { return nil }
+            return String(node.c[node.c.index(node.c.startIndex, offsetBy: 3)..<end.lowerBound])
+        case .names?: return L("Grouped automatically by a shared name; the review has not described this group.")
+        case .rest?: return L("Variables in no group.")
+        case nil: return nil
+        }
+    }
+
+    /// A node's name as the navigator shows it: the group of the variables
+    /// no group took is named in the reader's language.
+    static func shownName(of node: CodeNodes.Node) -> String {
+        guard node.grouping == .rest else { return node.name }
+        switch node.name {
+        case "Variables": return L("Variables")
+        case "Other variables": return L("Other variables")
+        default: return node.name
+        }
     }
 
     /// What a node is known by across revisions: its kind and name.

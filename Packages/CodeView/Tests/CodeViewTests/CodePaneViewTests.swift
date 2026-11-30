@@ -3982,6 +3982,7 @@ final class CodePaneViewTests: XCTestCase {
                                 moduleBytes: teModule(), hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
         view.restore(function: 1, instruction: nil, showsC: true)
         let textView = try XCTUnwrap(first(CodeTextView.self, in: view) { _ in true })
         let c = textView.string as NSString
@@ -4069,6 +4070,7 @@ final class CodePaneViewTests: XCTestCase {
                                 moduleBytes: teModule(), hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
         view.restore(function: 0, instruction: nil, showsC: true)
         let c = view.decompiledAttributedText.string as NSString
         let call = c.range(of: "entry")
@@ -5098,6 +5100,7 @@ final class CodePaneViewTests: XCTestCase {
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
         view.restore(function: 0, instruction: nil, showsC: true)
         // A popover shows only off a window on screen.
         window.orderFrontRegardless()
@@ -5329,6 +5332,7 @@ final class CodePaneViewTests: XCTestCase {
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
         view.restore(function: 0, instruction: nil, showsC: true)
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }

@@ -84,7 +84,7 @@ extension CodePaneView {
                         mark: self.navigatorMark(of: index), hits: group.hits)
                 case .node(let index):
                     // The text search reads the functions and the description only.
-                    return CodeSearchPanel.GroupItem(target: group.id, name: self.state.nodes.nodes[index].name,
+                    return CodeSearchPanel.GroupItem(target: group.id, name: Self.shownName(of: self.state.nodes.nodes[index]),
                                                      mark: self.nodeMark(of: index), hits: group.hits)
                 }
             }

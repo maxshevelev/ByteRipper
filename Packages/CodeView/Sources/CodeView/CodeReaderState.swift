@@ -187,14 +187,12 @@ public struct CodeReaderState: Sendable {
     private var sectionCounts: [LibrarySection: Int] = [:]
     /// How many of a kind's functions are the library registry's entries.
 
-    public init(model: CodeModel) {
+    /// A reader over `model`. Its nodes are the code index's, which the
+    /// store makes and the pane reads (`CodePaneView+Index`): none until
+    /// they come.
+    public init(model: CodeModel, nodes: CodeNodes = CodeNodes(nodes: [], registerNames: [])) {
         self.model = model
-        nodes = CodeNodes(artifact: model.artifact) { [model] address, count in
-            guard let bytes = model.moduleBytes, let offset = model.moduleOffset(of: address),
-                  offset + UInt64(count) <= UInt64(bytes.count) else { return nil }
-            let start = bytes.startIndex + Int(offset)
-            return Array(bytes[start..<(start + count)])
-        }
+        self.nodes = nodes
         refilter()
         selectFunction(0)
     }
@@ -204,7 +202,9 @@ public struct CodeReaderState: Sendable {
     /// and what was folded stay; the selection and the call tree's places
     /// are numbered by the old artifact, so the caller puts them back.
     public func carried(to model: CodeModel) -> CodeReaderState {
-        var next = CodeReaderState(model: model)
+        // The nodes stay until the new reading's index brings its own: they
+        // are what that index is compared with for the New marks.
+        var next = CodeReaderState(model: model, nodes: nodes)
         next.list = list
         next.functionOrder = functionOrder
         next.searchText = searchText
@@ -255,9 +255,12 @@ public struct CodeReaderState: Sendable {
         refilter()
     }
 
-    /// Nodes made from bytes a test gives, in place of the module's.
-    mutating func setNodesForTests(_ nodes: CodeNodes) {
+    /// Takes the nodes of the reading's code index. The node chosen stays
+    /// chosen by its kind and name, or is let go when the index has none.
+    public mutating func setNodes(_ nodes: CodeNodes) {
+        let chosen = node.flatMap { self.nodes.nodes.indices.contains($0) ? self.nodes.nodes[$0] : nil }
         self.nodes = nodes
+        node = chosen.flatMap { old in nodes.nodes.firstIndex { $0.kind == old.kind && $0.name == old.name } }
         contentID = UUID()
         refilter()
     }
@@ -364,11 +367,6 @@ public struct CodeReaderState: Sendable {
                     || (kind == .variable && nodes.nodes[index].c.lowercased().contains(needle))
             }
             guard !members.isEmpty else { continue }
-            // The variables are one node, with no heading over it.
-            if kind == .variable {
-                rows.append(contentsOf: members.map(FunctionRow.node))
-                continue
-            }
             kindCounts[kind] = members.count
             rows.append(.nodeKind(kind))
             guard needle.isEmpty ? !collapsedKinds.contains(kind) : true else { continue }

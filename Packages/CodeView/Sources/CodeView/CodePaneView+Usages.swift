@@ -16,53 +16,33 @@ extension CodePaneView {
         searchPanel.endUsages()
     }
 
-    /// Shows the usages of `subject`, named `name`, in the Search tab. The
-    /// functions whose code has not been read yet are read first.
+    /// Shows the usages of `subject`, named `name`, in the Search tab, from
+    /// the reading's code index: at once when it is here, once it is read
+    /// while it is being read. No function's code is read for it.
     public func showUsages(of subject: CodeUsages.Subject, name: String) {
         searchAllTask?.cancel()
         searchAllTask = nil
         searchedAll = nil
         showSearchTab(true)
         searchPanel.show(usagesOf: name, categories: [])
-        searchPanel.show(status: L("Reading all functions…"))
-        whenRead(nil, quietly: true, otherwise: { [weak self] in
-            self?.listUsages(of: subject, name: name)
-        }) { [weak self] in
-            self?.listUsages(of: subject, name: name)
+        if indexed == nil, isIndexing {
+            searchPanel.show(status: L("Indexing…"))
+        } else if indexed == nil, let indexProblem {
+            searchPanel.show(status: indexProblem)
         }
+        whenIndexed { [weak self] in self?.listUsages(of: subject, name: name) }
     }
 
-    /// The index of every usage, made from the code read so far — once for
-    /// that code: a click, a menu or the tab asks it again at no cost.
+    /// The index of every usage: the code index's, or none while it is not
+    /// here.
     func usageIndex() -> CodeUsages {
-        cachedUsages().usages
-    }
-
-    /// What `usageIndex` and the node's names are made for: the reading,
-    /// and the code and nodes the state holds now.
-    private var usageKey: String {
-        "\(manifest.artifact.sha256)-\(state.contentID)"
-    }
-
-    private func cachedUsages() -> (usages: CodeUsages, names: CodeNames) {
-        let key = usageKey
-        if let usageCache, usageCache.key == key { return (usageCache.usages, usageCache.names) }
-        let names = makeCodeNames()
-        var usages = CodeUsages()
-        for (index, function) in model.functions.enumerated() where !model.isPending(index) {
-            usages.add(function: function)
-        }
-        usages.add(nodes: state.nodes, names: names)
-        usageCache = (key, usages, names)
-        return (usages, names)
+        indexed?.usages ?? CodeUsages()
     }
 
     /// The module's own names a node's C may mention: its functions, its
     /// named globals, its types and its named constants.
-    func codeNames() -> CodeNames { cachedUsages().names }
-
-    private func makeCodeNames() -> CodeNames {
-        CodeUsages.Names(artifact: model.artifact, nodes: state.nodes)
+    func codeNames() -> CodeNames {
+        indexed?.names ?? CodeNames(artifact: model.artifact, nodes: state.nodes)
     }
 
     private func listUsages(of subject: CodeUsages.Subject, name: String) {
@@ -83,7 +63,7 @@ extension CodePaneView {
                     return CodeSearchPanel.GroupItem(target: .function(index), name: navigatorName(of: index),
                                                      mark: navigatorMark(of: index), hits: hits)
                 case .node(let index):
-                    return CodeSearchPanel.GroupItem(target: .node(index), name: state.nodes.nodes[index].name,
+                    return CodeSearchPanel.GroupItem(target: .node(index), name: Self.shownName(of: state.nodes.nodes[index]),
                                                      mark: nodeMark(of: index), hits: hits)
                 }
             }

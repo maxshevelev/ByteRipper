@@ -1,0 +1,142 @@
+import AppKit
+import CodeAnalysis
+import Localization
+
+// help: panel.code.usages
+/// The reading's code index: its nodes — types, tables, groups of
+/// variables, peripherals — and where each name the C writes is defined and
+/// used. The store that holds the analysis made it; the pane reads it as
+/// soon as the reading is open, with a bar that says how far it has got, and
+/// a move that needs it — Show Usages, a jump to a definition — waits for it.
+/// A new revision reads only the functions it changed: a function's usages
+/// are an object named by what it was made of, and the pane keeps the ones
+/// it has read.
+extension CodePaneView {
+    /// How many functions' usages one request asks for: the bar moves
+    /// between them.
+    static let indexBatch = 64
+
+    /// Whether the index is being read now.
+    public var isIndexing: Bool { indexing != nil }
+
+    /// Reads the index of the reading on screen; one being read for the
+    /// reading before is let go.
+    func startIndexing() {
+        indexing?.cancel()
+        indexing = nil
+        guard let source = indexSource else { return }
+        let generation = readingGeneration
+        let artifact = manifest.artifact.sha256
+        let known = indexParts
+        let work = beginWork(L("Indexing…"))
+        indexProblem = nil
+        updateProblemLine()
+        indexing = Task { @MainActor [weak self] in
+            let result: Result<(CodeIndexRecord, CodeIndexNodes, [SHA256Digest: CodeUsages.Part]), Error>
+            do {
+                let record = try await source.record(artifact)
+                let nodes = try await source.nodes(record)
+                var parts = known.filter { name, _ in record.functions.contains { $0.usages == name } }
+                let missing = Array(Set(record.functions.map(\.usages)).subtracting(parts.keys))
+                let total = Double(missing.count + 1)
+                self?.setWorkFraction(work, 1 / total)
+                var done = 0
+                while done < missing.count {
+                    try Task.checkCancellation()
+                    let batch = Array(missing[done..<min(done + Self.indexBatch, missing.count)])
+                    parts.merge(try await source.parts(batch)) { _, new in new }
+                    done += batch.count
+                    self?.setWorkFraction(work, Double(done + 1) / total)
+                }
+                result = .success((record, nodes, parts))
+            } catch {
+                result = .failure(error)
+            }
+            guard let self, !Task.isCancelled, self.readingGeneration == generation else {
+                self?.endWork(work)
+                return
+            }
+            switch result {
+            case let .success((record, nodes, parts)):
+                // The usages are put together off the main actor: a module
+                // of thousands of functions takes a moment.
+                let usages = await Task.detached(priority: .userInitiated) { () -> CodeUsages in
+                    var usages = CodeUsages()
+                    usages.add(nodes: nodes.usages)
+                    for function in record.functions {
+                        if let part = parts[function.usages] { usages.add(part, function: function.entry) }
+                    }
+                    return usages
+                }.value
+                self.endWork(work)
+                guard !Task.isCancelled, self.readingGeneration == generation else { return }
+                self.indexing = nil
+                self.indexParts = parts
+                self.takeIndex(record: record, nodes: nodes.nodes, usages: usages)
+            case let .failure(error):
+                self.endWork(work)
+                self.indexing = nil
+                self.indexProblem = Self.indexProblemWords(error)
+                self.updateProblemLine()
+                let waiting = self.waitingForIndex
+                self.waitingForIndex = []
+                // A move that waited has nothing to go by: it says so.
+                if !waiting.isEmpty { NSSound.beep() }
+            }
+        }
+    }
+
+    /// The words for an index that could not be read.
+    static func indexProblemWords(_ error: Error) -> String {
+        if case CodeAnalysisError.objectMissing = error {
+            return L("No code index: the analysis server is older than this app.")
+        }
+        return L("The code index could not be read: %1$@", error.localizedDescription)
+    }
+
+    /// Takes in an index: its nodes in the navigator, New on the nodes a
+    /// revision changed, and the moves that waited for it made.
+    func takeIndex(record: CodeIndexRecord, nodes: CodeNodes, usages: CodeUsages) {
+        let before = nodesBeforeRevision
+        nodesBeforeRevision = nil
+        state.setNodes(nodes)
+        indexed = (record, usages, CodeNames(artifact: model.artifact, nodes: nodes))
+        if let before { markNodeChanges(from: before) }
+        drawNavigator()
+        if state.node != nil {
+            drawnC = nil
+            drawSelection()
+        }
+        let waiting = waitingForIndex
+        waitingForIndex = []
+        for move in waiting { move() }
+    }
+
+    /// Runs `move` once the index is here: at once when it is, when it is
+    /// read, or never when it cannot be — the problem line says why.
+    func whenIndexed(_ move: @escaping @MainActor () -> Void) {
+        if indexed != nil || (indexing == nil && indexSource == nil) {
+            move()
+        } else if indexing != nil {
+            waitingForIndex.append(move)
+        } else {
+            NSSound.beep()
+        }
+    }
+}
+
+extension CodePaneView {
+    /// The index made here, from the model's artifact and bytes, as the
+    /// store makes it — for a test with no store.
+    func indexNowForTests(nodes given: CodeNodes? = nil) {
+        let nodes = given ?? CodeNodes(artifact: model.artifact, moduleBytes: model.moduleBytes)
+        let names = CodeNames(artifact: model.artifact, nodes: nodes)
+        var usages = CodeUsages()
+        usages.add(nodes: nodes, names: names)
+        for function in model.functions where !function.codeIsPending { usages.add(function: function) }
+        let record = CodeIndexRecord(version: CodeIndexRecord.currentVersion, artifact: manifest.artifact.sha256,
+                                     module: nil, registry: "none", functions: [],
+                                     nodes: SHA256Digest(data: Data()))
+        takeIndex(record: record, nodes: nodes, usages: usages)
+    }
+}

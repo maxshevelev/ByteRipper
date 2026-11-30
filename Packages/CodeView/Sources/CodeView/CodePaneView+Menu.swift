@@ -139,8 +139,26 @@ extension CodePaneView: NSMenuDelegate {
     // help: panel.code.usages
     /// Show Usages for what stands at `character` of the C on screen, when
     /// it has usages to list.
+    /// While the code index is being read nothing says yet what stands at
+    /// the place: the item is offered, and asks once the index is here.
     func addShowUsages(to menu: NSMenu, at character: Int?, separated: Bool) {
         guard let character else { return }
+        let box: NSObject
+        if indexed == nil, isIndexing {
+            box = CodePendingUsageBox(character: character, function: state.function, node: state.node)
+        } else {
+            guard let (subject, name) = usageTarget(at: character) else { return }
+            box = CodeUsageBox(subject: subject, name: name)
+        }
+        if separated, !menu.items.isEmpty { menu.addItem(.separator()) }
+        let item = menu.addItem(withTitle: L("Show Usages"), action: #selector(showUsagesChosen(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = box
+    }
+
+    /// What stands at `character` of the C on screen, as the index knows
+    /// it, and its name; nil where it has no usages to list.
+    func usageTarget(at character: Int) -> (CodeUsages.Subject, String)? {
         let place: CodeUsages.Place
         var location = character
         if let node = state.node {
@@ -149,21 +167,18 @@ extension CodePaneView: NSMenuDelegate {
             place = .function(model.functions[function].entry)
             location -= cShift
         } else {
-            return
+            return nil
         }
-        guard location >= 0, let subject = usageIndex().subject(at: location, in: place) else { return }
+        guard location >= 0, let subject = usageIndex().subject(at: location, in: place) else { return nil }
         // A type is the module's own: a base type's usages are everywhere.
-        if case let .type(name) = subject, !model.artifact.types.contains(where: { $0.name == name }) { return }
+        if case let .type(name) = subject, !model.artifact.types.contains(where: { $0.name == name }) { return nil }
         let name: String = switch subject {
         case let .function(address): model.function(at: address).map { model.functions[$0].name } ?? address.description
         case let .global(address): model.artifact.symbols.first { $0.address == address }?.name ?? address.description
         case let .type(name), let .constant(name), let .local(_, name): name
         case let .field(type, offset): Self.fieldName(at: character, type: type, offset: offset, in: cTextView.string)
         }
-        if separated, !menu.items.isEmpty { menu.addItem(.separator()) }
-        let item = menu.addItem(withTitle: L("Show Usages"), action: #selector(showUsagesChosen(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = CodeUsageBox(subject: subject, name: name)
+        return (subject, name)
     }
 
     /// A field's name as the C writes it, with its structure's.
@@ -180,8 +195,19 @@ extension CodePaneView: NSMenuDelegate {
     }
 
     @objc private func showUsagesChosen(_ sender: NSMenuItem) {
-        guard let box = sender.representedObject as? CodeUsageBox else { return }
-        showUsages(of: box.subject, name: box.name)
+        if let box = sender.representedObject as? CodeUsageBox {
+            showUsages(of: box.subject, name: box.name)
+            return
+        }
+        guard let box = sender.representedObject as? CodePendingUsageBox else { return }
+        whenIndexed { [weak self] in
+            guard let self, self.state.function == box.function, self.state.node == box.node,
+                  let (subject, name) = self.usageTarget(at: box.character) else {
+                NSSound.beep()
+                return
+            }
+            self.showUsages(of: subject, name: name)
+        }
     }
 
     /// The C's right-click menu, the pane's own and never the text view's:
@@ -303,6 +329,20 @@ private final class CodePlaceBox: NSObject {
 }
 
 /// Show Usages' thing: what is looked for, and its name for the token.
+/// Show Usages chosen while the index was being read: the place, asked
+/// again once it is here.
+private final class CodePendingUsageBox: NSObject {
+    let character: Int
+    let function: Int?
+    let node: Int?
+
+    init(character: Int, function: Int?, node: Int?) {
+        self.character = character
+        self.function = function
+        self.node = node
+    }
+}
+
 private final class CodeUsageBox: NSObject {
     let subject: CodeUsages.Subject
     let name: String

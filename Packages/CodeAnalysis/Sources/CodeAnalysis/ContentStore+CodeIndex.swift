@@ -44,6 +44,21 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     public struct Function: Codable, Equatable, Sendable {
         public let entry: CodeAddress
         public let usages: SHA256Digest
+
+        public init(entry: CodeAddress, usages: SHA256Digest) {
+            self.entry = entry
+            self.usages = usages
+        }
+    }
+
+    public init(version: Int, artifact: SHA256Digest, module: SHA256Digest?, registry: String,
+                functions: [Function], nodes: SHA256Digest) {
+        self.version = version
+        self.artifact = artifact
+        self.module = module
+        self.registry = registry
+        self.functions = functions
+        self.nodes = nodes
     }
 
     /// Every object the record names.
@@ -55,6 +70,12 @@ public struct CodeIndexNodes: Codable, Equatable, Sendable {
     public let version: Int
     public let nodes: CodeNodes
     public let usages: CodeUsages.Part
+
+    public init(version: Int, nodes: CodeNodes, usages: CodeUsages.Part) {
+        self.version = version
+        self.nodes = nodes
+        self.usages = usages
+    }
 }
 
 extension ContentStore {

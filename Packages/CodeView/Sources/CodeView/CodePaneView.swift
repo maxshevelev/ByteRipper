@@ -125,9 +125,23 @@ import ToolModuleKit
     /// a double click goes to the function and shows nothing on the way.
     var pendingFunctionPopover: DispatchWorkItem?
     var clicksInCode = 0
-    /// The usages and the names they were made from, for the code they
-    /// were made of: made once, again only when the code changes.
-    var usageCache: (key: String, usages: CodeUsages, names: CodeNames)?
+    /// The reading's code index, as the store made it (`CodePaneView+Index`).
+    public var indexSource: CodeIndexSource? {
+        didSet { startIndexing() }
+    }
+    var indexing: Task<Void, Never>?
+    /// The index taken in: its record, the usages and the names they read.
+    var indexed: (record: CodeIndexRecord, usages: CodeUsages, names: CodeNames)?
+    /// Why the index could not be read, while it could not.
+    var indexProblem: String?
+    /// What waits for the index: a move begun while it was being read.
+    var waitingForIndex: [@MainActor () -> Void] = []
+    /// Each function's usages read so far, by the object's name: a new
+    /// revision reads only the functions it changed.
+    var indexParts: [SHA256Digest: CodeUsages.Part] = [:]
+    /// The nodes shown before a new revision: the next index's are compared
+    /// with them for the New marks.
+    var nodesBeforeRevision: CodeNodes?
     /// Whether the last press in the C was a double click: the word it
     /// selects is not a drag.
     var lastCPressSelectsWord = false
@@ -295,6 +309,8 @@ import ToolModuleKit
     var analysisProblem: String?
     /// What is under way, the last begun last: that one is what the bar names.
     private var worksUnderWay: [(id: Int, words: String, revision: Int?)] = []
+    /// How far a work that knows it has got, 0…1, by its id.
+    private var workFractions: [Int: Double] = [:]
     /// The revisions whose code is coming from the server now, and how many
     /// reads wait on each.
     private var revisionDownloads: [Int: Int] = [:]
@@ -570,6 +586,16 @@ import ToolModuleKit
         revisionsToSettle = []
         // Whatever was under way was for the reading before.
         worksUnderWay = []
+        workFractions = [:]
+        // The index was the reading's before: the next is asked for when
+        // the source is given again (`indexSource`). Its parts stay — a
+        // function this revision did not change reads the same object.
+        indexing?.cancel()
+        indexing = nil
+        indexed = nil
+        indexProblem = nil
+        waitingForIndex = []
+        nodesBeforeRevision = nil
         revisionDownloads = [:]
         updateWorkLine()
 
@@ -962,6 +988,15 @@ import ToolModuleKit
 
     func endWork(_ id: Int) {
         worksUnderWay.removeAll { $0.id == id }
+        workFractions[id] = nil
+        updateWorkLine()
+    }
+
+    /// How far work `id` has got, 0…1: its bar shows it while it is the
+    /// work in front.
+    func setWorkFraction(_ id: Int, _ fraction: Double) {
+        guard worksUnderWay.contains(where: { $0.id == id }) else { return }
+        workFractions[id] = min(max(fraction, 0), 1)
         updateWorkLine()
     }
 
@@ -976,6 +1011,12 @@ import ToolModuleKit
             .map { L("Downloading revision r%1$@…", String($0)) } ?? work.words
         workLabel.stringValue = words
         ControlHelp.describe(workBar, words)
+        if let fraction = workFractions[work.id] {
+            workBar.isIndeterminate = false
+            workBar.doubleValue = fraction * workBar.maxValue
+        } else {
+            workBar.isIndeterminate = true
+        }
         guard workBar.isHidden, workReveal == nil else { return }
         guard workShownAfter > 0 else {
             showWorkLine(true)
@@ -999,7 +1040,7 @@ import ToolModuleKit
 
     /// The problem of the function on screen, unless the strip has the place.
     func updateProblemLine() {
-        let words = workBar.isHidden ? barProblems[openFunctionEntry] ?? analysisProblem : nil
+        let words = workBar.isHidden ? barProblems[openFunctionEntry] ?? analysisProblem ?? indexProblem : nil
         problemLabel.stringValue = words ?? ""
         ControlHelp.describe(problemLabel, words)
         problemLabel.isHidden = words == nil
@@ -1609,7 +1650,9 @@ import ToolModuleKit
         // An artifact shown from its index tells what changed, not what it
         // was: that code is read from the revision when it is asked for.
         let code = previous.functions.contains(where: \.codeIsPending) ? nil : previous
-        markNodeChanges(from: previous)
+        // The nodes on screen are still the revision before's: the new
+        // index is compared with them when it comes.
+        nodesBeforeRevision = state.nodes.nodes.isEmpty ? nil : state.nodes
         revisionBaseline = code
         revisionCount += 1
         drawnDiff = nil
@@ -2749,7 +2792,7 @@ import ToolModuleKit
     /// The selected function's name in the header, after the module's — or
     /// the node's, while a node's C is on screen.
     func updateReferences() {
-        let name = state.node.map { state.nodes.nodes[$0].name } ?? state.selectedFunction.map {
+        let name = state.node.map { Self.shownName(of: state.nodes.nodes[$0]) } ?? state.selectedFunction.map {
             $0.name.isEmpty ? model.displayAddress($0.entry) : $0.name
         } ?? ""
         functionLabel.stringValue = name

@@ -111,6 +111,9 @@ func wireCodeRevisions(_ codePane: CodePaneView,
     codePane.onLoadFunctions = { entries in
         await CodeAnalysisStore.functions(entries, of: manifest.artifact.sha256)
     }
+    // The nodes and the usages: the code index the store made, read in the
+    // background as soon as the reading is here.
+    codePane.indexSource = .store(CodeAnalysisStore.root, module: manifest.module.sha256)
     let module = manifest.module.sha256
     let recipe = manifest.recipe.id
     var digests: [Int: SHA256Digest] = [:]

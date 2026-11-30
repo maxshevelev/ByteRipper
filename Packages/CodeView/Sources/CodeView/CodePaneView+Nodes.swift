@@ -60,10 +60,9 @@ extension CodePaneView {
     }
 
     /// A revision came while the panel was open: the nodes whose C it
-    /// changed, and those it added, are New. An earlier artifact with no
-    /// node at all marks none.
-    func markNodeChanges(from previous: CodeArtifact) {
-        let before = CodeNodes(artifact: previous)
+    /// changed, and those it added, are New — `before` is the index of the
+    /// revision shown until then. One with no node at all marks none.
+    func markNodeChanges(from before: CodeNodes) {
         guard !before.nodes.isEmpty else { return }
         var old: [String: String] = [:]
         for node in before.nodes { old[Self.nodeKey(node)] = node.c }

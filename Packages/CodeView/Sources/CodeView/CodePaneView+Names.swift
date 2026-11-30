@@ -234,7 +234,19 @@ extension CodePaneView {
         } ?? false
         // help: panel.code.highlight
         // A variable, a type, a constant or a field: ⌘-click or a double
-        // click goes to where it is defined — a node, a declaration.
+        // click goes to where it is defined — a node, a declaration. The
+        // index says where; while it is being read the click waits for it,
+        // and is made then if the reader is still on the same code. A call
+        // and a local need no index.
+        if Self.isJump(event), let character, indexed == nil, isIndexing,
+           !Self.needsNoIndex(token.flatMap { symbol(of: $0, in: cTextView.string) }, link: token?.link) {
+            let function = state.function, node = state.node
+            whenIndexed { [weak self] in
+                guard let self, self.state.function == function, self.state.node == node else { return }
+                _ = self.clickC(at: character, event: event)
+            }
+            return true
+        }
         if Self.isJump(event), let character, let definition = definition(at: character) {
             // As a call's: Back returns to the name clicked, and flashes it.
             leavingCMark = token.map { NSRange(location: $0.start, length: $0.length) }
@@ -310,6 +322,18 @@ extension CodePaneView {
             return false
         }
         if let character, question || !Self.isJump(event) { explainC(at: character, token: token) }
+        return false
+    }
+
+    /// Whether a jump on this name is made without the code index: a call
+    /// goes to its function, a label or a line to its place, a local to its
+    /// declaration.
+    static func needsNoIndex(_ symbol: CodeSymbol?, link: CodeLink?) -> Bool {
+        switch link {
+        case .function?, .line?, .label?: return true
+        case .bytes?, nil: break
+        }
+        if case .variable? = symbol { return true }
         return false
     }
 

@@ -25,9 +25,12 @@ final class CodeNodesNavigatorTests: XCTestCase {
     }
 
     func testTheKindsHeadTheListClosedAndOpenOnAClickOrASearch() throws {
-        var state = CodeReaderState(model: CodeModel(artifact: try artifact(), moduleBytes: nil))
+        let artifact = try artifact()
+        var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil),
+                                    nodes: CodeNodes(artifact: artifact, moduleBytes: nil))
         XCTAssertEqual(Array(state.functionRows.prefix(3)),
-                       [.nodeKind(.type), .nodeKind(.peripheral), .node(2)], "the variables are one node, with no heading")
+                       [.nodeKind(.type), .nodeKind(.peripheral), .nodeKind(.variable)],
+                       "the variables' groups under a heading of their own")
         XCTAssertEqual(state.row(ofFunction: 0), 3, "the functions follow the kinds")
         XCTAssertEqual(state.groupCount(at: 0), 1)
         state.toggleKindExpanded(.peripheral)
@@ -36,7 +39,7 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertEqual(state.row(ofFunction: 0), 4)
         state.toggleKindExpanded(.peripheral)
         state.search("gpower")
-        XCTAssertEqual(state.functionRows, [.node(2)], "a search finds a variable in the one node")
+        XCTAssertEqual(state.functionRows, [.nodeKind(.variable), .node(2)], "a search finds a variable in its group")
         state.search("")
         state.selectNode(2)
         XCTAssertEqual(state.node, 2)
@@ -56,6 +59,7 @@ final class CodeNodesNavigatorTests: XCTestCase {
         let view = CodePaneView(manifest: manifest, artifact: try artifact(), moduleBytes: bytes, hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
         view.selectNode(1)
         XCTAssertTrue(view.cTextViewForTests.string.contains("#define GPIO_GPDRB (*(volatile GPDRB_X *)0xF01601)"),
                       view.cTextViewForTests.string)
@@ -80,7 +84,9 @@ final class CodeNodesNavigatorTests: XCTestCase {
                                 hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
         view.state.toggleKindExpanded(.type)
+        view.state.toggleKindExpanded(.variable)
         view.functionTableForTests.reloadData()
         return view
     }
@@ -130,7 +136,7 @@ final class CodeNodesNavigatorTests: XCTestCase {
     /// a group keeps it.
     func testTheChosenNodeKeepsItsRowWhenANewMarkGoesAndWhenAGroupFolds() throws {
         let view = try pane()
-        view.markNodeChanges(from: try artifact(comment: "old"))
+        view.markNodeChanges(from: CodeNodes(artifact: try artifact(comment: "old"), moduleBytes: Data(count: 0x1000)))
         view.selectNode(0)
         view.selectNode(2)
         let row = try XCTUnwrap(view.state.row(ofNode: 2))
@@ -181,6 +187,7 @@ final class CodeUsagesTabTests: XCTestCase {
         let view = CodePaneView(manifest: manifest, artifact: artifact, moduleBytes: bytes, hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
 
         view.showUsages(of: .global(CodeAddress(0x80000)), name: "gPowerState")
         XCTAssertEqual(view.usageTokenForTests, "Usages: gPowerState")
@@ -233,7 +240,7 @@ final class CodeNodeNavigationTests: XCTestCase {
         let view = CodePaneView(manifest: manifest, artifact: artifact, moduleBytes: bytes, hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
         view.layoutSubtreeIfNeeded()
-        view.state.setNodesForTests(CodeNodes(artifact: artifact) { address, count in
+        view.indexNowForTests(nodes: CodeNodes(artifact: artifact) { address, count in
             address.value == 0x800 && count == 16 ? [0x20, 0x02, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : nil
         })
         let nodes = view.state.nodes.nodes
