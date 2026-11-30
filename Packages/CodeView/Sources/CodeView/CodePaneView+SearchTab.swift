@@ -118,6 +118,24 @@ extension CodePaneView {
             view = cTextView
         }
         guard let hit else { return }
+        // A usage in a function not read yet is marked once its C is in,
+        // if the reader is still there and has opened no other row since.
+        if case .function(let index) = target, model.isPending(index) {
+            searchHitsOpened += 1
+            let opened = searchHitsOpened
+            whenRead([index], quietly: true) { [weak self] in
+                guard let self, self.searchHitsOpened == opened, self.state.function == index,
+                      self.state.node == nil, !self.showsDescription else { return }
+                self.markSearchHit(target, hit: hit, in: self.cTextView, shift: self.cShift)
+            }
+            return
+        }
+        searchHitsOpened += 1
+        markSearchHit(target, hit: hit, in: view, shift: shift)
+    }
+
+    /// Selects, scrolls to and flashes a row's occurrence in the text it lies in.
+    private func markSearchHit(_ target: CodeSearchPanel.Target, hit: TextSearchHit, in view: NSTextView, shift: Int) {
         // A function compared with a revision shows the occurrence in the
         // current side of the comparison, where its line is.
         if case .function = target, showsRevisionDiff {

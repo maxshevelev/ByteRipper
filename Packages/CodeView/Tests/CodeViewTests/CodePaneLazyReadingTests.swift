@@ -124,6 +124,35 @@ final class CodePaneLazyReadingTests: XCTestCase {
         XCTAssertEqual(view.lastFlash, .c(text.range(of: "Beta")))
     }
 
+    /// A usage in a function not read yet is selected once the code is in;
+    /// a row opened meanwhile takes its place.
+    func testAUsageInAnUnreadFunctionIsSelectedOnceRead() async throws {
+        let loader = Loader()
+        let view = try pane(loader)
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+        view.layoutSubtreeIfNeeded()
+        await settle()
+        view.restore(function: 0, instruction: nil, showsC: true)
+        let c = "void Beta(void) { }" as NSString
+        let word = c.range(of: "Beta")
+        let hit = TextSearchHit(range: UInt64(word.location)..<UInt64(NSMaxRange(word)), line: 0,
+                                lineText: c as String, rangeInLine: word.location..<NSMaxRange(word))
+        view.openSearchHit(.function(1), hit: hit)
+        await settle()
+        let text = view.cTextViewForTests
+        XCTAssertEqual((text.string as NSString).substring(with: text.selectedRange()), "Beta")
+
+        // Unread again, and another row opened before the code comes.
+        view.adoptReading(manifest: manifest(), model: CodeModel(artifact: try artifact(code: false), moduleBytes: nil))
+        view.openSearchHit(.function(1), hit: hit)
+        view.openSearchHit(.function(0), hit: nil)
+        view.openSearchHit(.description, hit: nil)
+        view.openSearchHit(.function(0), hit: nil)
+        await settle()
+        XCTAssertEqual(view.state.function, 0)
+        XCTAssertEqual(text.selectedRange().length, 0, "the earlier row is not marked over the later one")
+    }
+
     /// The line a function was left at outlives the wait for its code: the
     /// words shown meanwhile have no line 0 to overwrite it with.
     func testALineKeptSurvivesTheWaitForTheCode() async throws {

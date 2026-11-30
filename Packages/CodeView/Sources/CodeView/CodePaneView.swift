@@ -96,6 +96,9 @@ import ToolModuleKit
     /// The tokens of the C on screen, in the text's own offsets — past the
     /// annotations heading it.
     var shownCTokens: [CodeToken] = []
+    /// How many rows of the search tab have been opened: a row waiting for
+    /// its function's code is marked only if no other was opened since.
+    var searchHitsOpened = 0
     /// What each of `shownCTokens` names, once a highlight has asked.
     var shownCSymbols: [CodeSymbol?]?
     /// The symbol the reader clicked, every occurrence of which is drawn
