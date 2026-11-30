@@ -3713,6 +3713,13 @@ final class CodePaneViewTests: XCTestCase {
         let proposed = view.tableView(list, selectionIndexesForProposedSelection: [0, 1, 3])
         XCTAssertEqual(Array(proposed), [1, 3], "several rows at once are not the reader's to choose")
         XCTAssertEqual(Array(view.tableView(list, selectionIndexesForProposedSelection: [0])), [0])
+        // The other place chosen is the row the list keeps and scrolls to.
+        view.selectNavigatorRow(3)
+        XCTAssertEqual(view.chosenRow, 3, "the place chosen, not the first place")
+        view.drawNavigator()
+        XCTAssertEqual(view.chosenRow, 3)
+        view.selectNavigatorRow(1)
+        XCTAssertEqual(view.chosenRow, 1)
 
         // A zoom draws the list again at the new size, every place still selected.
         NotificationCenter.default.post(name: ToolPanelFont.zoomDidChangeNotification, object: nil)

@@ -1319,6 +1319,13 @@ import ToolModuleKit
     /// around it, so a click does not move the row under the pointer.
     /// The rows chosen in the list: the node's while a node is on screen,
     /// the function's places otherwise.
+    /// The one chosen row the list scrolls to and keeps under the pointer:
+    /// the node's, or the function's place in front.
+    var chosenRow: Int? {
+        if let node = state.node { return state.row(ofNode: node) }
+        return state.function.flatMap { state.row(ofFunction: $0) }
+    }
+
     var chosenRows: IndexSet {
         if let node = state.node {
             return state.row(ofNode: node).map { IndexSet(integer: $0) } ?? IndexSet()
@@ -1333,7 +1340,7 @@ import ToolModuleKit
         let offset = chosen >= 0 ? clip.map { functionTable.rect(ofRow: chosen).minY - $0.bounds.minY } : nil
         change()
         guard let clip, let offset, offset >= 0, offset < clip.bounds.height,
-              let row = chosenRows.first else { return }
+              let row = chosenRow else { return }
         let lowest = max(0, functionTable.bounds.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX,
                                 y: min(max(0, functionTable.rect(ofRow: row).minY - offset), lowest)))
@@ -1382,7 +1389,7 @@ import ToolModuleKit
         drawEmptyList()
         syncingSelection = true
         functionTable.reloadData()
-        if state.list == .functions, let row = chosenRows.first {
+        if state.list == .functions, let row = chosenRow {
             functionTable.selectRowIndexes(chosenRows, byExtendingSelection: false)
             functionTable.scrollRowToVisible(row)
         } else {
@@ -3919,6 +3926,9 @@ import ToolModuleKit
     /// the same is shown as the code, not as a diff of nothing.
     @discardableResult
     private func updateDiff() -> Bool {
+        // A node in front sets the comparison aside: the function's comes
+        // back where it was.
+        if state.node != nil { return false }
         guard wantsRevisionDiff else {
             drawnDiff = nil
             diffFunction = nil
