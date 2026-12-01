@@ -115,5 +115,22 @@ final class GhidraHostSiblingTests: XCTestCase {
             withJSONObject: ["source": source.hex])))
         XCTAssertEqual(again["written"] as? Int, 0, "\(again)")
         XCTAssertEqual(again["previous_revision"] as? Int, carried["source_revision"] as? Int)
+
+        // A newer revision of the source: its change arrives, the notes the
+        // earlier run wrote move on, and nothing of that is a conflict.
+        _ = try await post(source, "/v1/rename/function", ["address": relocatedSource, "name": "CarriedRenamed"])
+        _ = try await host.publish(source, by: "agent")
+        let newer = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex])))
+        let newerConflicts = (newer["conflicts"] as? [[String: Any]] ?? []).filter { $0["place"] as? String != ownTarget }
+        XCTAssertEqual(newerConflicts.count, 0, "\(newerConflicts)")
+        let renamed = try await name(target, relocatedTarget)
+        XCTAssertEqual(renamed, "CarriedRenamed")
+        let newerRevision = try XCTUnwrap(newer["source_revision"] as? Int)
+        let movedOn = try json(try await host.read(target, "/v1/description"))["text"] as? String ?? ""
+        XCTAssertTrue(movedOn.contains("rev \(newerRevision)."), movedOn)
+        XCTAssertFalse(movedOn.contains("rev \(newerRevision - 1)."), movedOn)
+        let newerPlate = try json(try await host.read(target, "/v1/function/\(changedTarget)"))
+        XCTAssertTrue("\(newerPlate)".contains("rev \(newerRevision). The function changed"), "\(newerPlate)")
     }
 }

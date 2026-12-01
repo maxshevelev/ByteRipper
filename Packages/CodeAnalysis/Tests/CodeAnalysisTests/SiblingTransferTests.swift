@@ -15,10 +15,12 @@ final class SiblingTransferTests: XCTestCase {
     let sizes = [0x100: 0x20, 0x400: 0x40, 0x480: 0x40, 0x500: 0x10]
 
     func input(source: [String: Any], target: [String: Any] = [:], previous: [String: Any]? = nil,
-               description: String? = nil, targetDescription: String? = nil) -> SiblingTransfer.Input {
-        .init(source: source, sourceDescription: description, previous: previous, previousDescription: nil,
+               description: String? = nil, targetDescription: String? = nil, previousDescription: String? = nil,
+               rev: Int = 7, previousRev: Int? = nil) -> SiblingTransfer.Input {
+        .init(source: source, sourceDescription: description, previous: previous, previousDescription: previousDescription,
               target: target, targetDescription: targetDescription, match: match, sizes: sizes,
-              addressColumns: ["isr": ["handler"]], carriedFrom: "Carried from A rev 7", imageSize: 0x30000)
+              addressColumns: ["isr": ["handler"]], carriedFrom: "Carried from A rev \(rev)",
+              previousCarriedFrom: previousRev.map { "Carried from A rev \($0)" }, imageSize: 0x30000)
     }
 
     func writes(_ plan: SiblingTransfer.Plan, _ path: String) -> [[String: Any]] {
@@ -61,9 +63,9 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(writes(plan, "rename/variable").count, 0)
         let plate = writes(plan, "set/comment").first { $0["kind"] as? String == "plate" }
         XCTAssertEqual(plate?["text"] as? String,
-                       "Carried from A rev 7. The function changed in this build: check it.\n\nSets the fan.")
-        XCTAssertEqual(writes(plan, "set/comment").count, 1, "a comment inside it is not placed")
-        XCTAssertEqual(plan.unplaced.map(\.what), ["locals of a changed function", "pre comment"])
+                       "Carried from A rev 7. The function changed in this build: check it. Its comments were not copied.")
+        XCTAssertEqual(writes(plan, "set/comment").count, 1, "its own comments, the plate's too, stay behind")
+        XCTAssertEqual(plan.unplaced.map(\.what), ["locals of a changed function", "plate comment", "pre comment"])
         XCTAssertEqual(plan.changed, [0x488])
     }
 
@@ -80,10 +82,10 @@ final class SiblingTransferTests: XCTestCase {
     func testALaterRunCarriesOnlyWhatChanged() {
         let previous: [String: Any] = ["functions": ["0x400": ["name": "PowerOn"], "0x100": ["name": "Init"]]]
         let source: [String: Any] = ["functions": ["0x400": ["name": "PowerOnSequence"], "0x100": ["name": "Init"]]]
-        let target: [String: Any] = ["functions": ["0x408": ["name": "PowerOn"], "0x100": ["name": "Init2"]]]
+        let target: [String: Any] = ["functions": ["0x408": ["name": "PowerOn"], "0x100": ["name": "Init"]]]
         let plan = SiblingTransfer.plan(input(source: source, target: target, previous: previous))
         XCTAssertEqual(writes(plan, "rename/function").map { $0["name"] as? String }, ["PowerOnSequence"])
-        XCTAssertEqual(plan.unchangedSincePrevious, 1, "Init did not change: the target's own name stays, no conflict")
+        XCTAssertEqual(plan.unchangedSincePrevious, 1, "Init did not change and the target still holds it")
         XCTAssertEqual(plan.conflicts, [])
     }
 
@@ -111,5 +113,45 @@ final class SiblingTransferTests: XCTestCase {
                                                   ["address": "0x408", "kind": "eol", "text": "RAM 0x80010"]]]
         let plan = SiblingTransfer.plan(input(source: source))
         XCTAssertEqual(plan.addressComments, ["0x40C"])
+    }
+
+    /// What a previous run failed to write, or found in conflict, is looked at again.
+    func testALaterRunWritesWhatTheEarlierOneDidNot() {
+        let review: [String: Any] = ["functions": ["0x400": ["name": "PowerOn"], "0x100": ["name": "Init"]]]
+        let target: [String: Any] = ["functions": ["0x100": ["name": "Init2"]]]
+        let plan = SiblingTransfer.plan(input(source: review, target: target, previous: review))
+        XCTAssertEqual(writes(plan, "rename/function").map { $0["address"] as? String }, ["0x408"])
+        XCTAssertEqual(plan.conflicts.map(\.place), ["0x100"])
+        XCTAssertEqual(plan.unchangedSincePrevious, 0)
+    }
+
+    /// A newer revision of the source: the notes and the line the earlier run
+    /// wrote are its own, not conflicts, and the line is replaced, not added.
+    func testANewerRevisionMovesTheNotesOn() {
+        let review: [String: Any] = ["functions": ["0x480": ["name": "Fan"]]]
+        let description = "# A\n\nText.\n"
+        let earlierPlate = "Carried from A rev 7. The function changed in this build: check it. Its comments were not copied."
+        let carried = "# A\n\nText.\n\n## Review status\n\nCarried from A rev 7.\n"
+        let target: [String: Any] = ["functions": ["0x488": ["name": "Fan"]],
+                                     "comments": [["address": "0x488", "kind": "plate", "text": earlierPlate]]]
+        let plan = SiblingTransfer.plan(input(source: review, target: target, previous: review, description: description,
+                                              targetDescription: carried, previousDescription: description,
+                                              rev: 8, previousRev: 7))
+        XCTAssertEqual(plan.conflicts, [])
+        XCTAssertEqual(writes(plan, "set/comment").first?["text"] as? String,
+                       earlierPlate.replacingOccurrences(of: "rev 7", with: "rev 8"))
+        XCTAssertEqual(writes(plan, "set/description").map { $0["text"] as? String },
+                       ["# A\n\nText.\n\n## Review status\n\nCarried from A rev 8.\n"])
+    }
+
+    /// A description the source changed reaches the target over the carried one.
+    func testAChangedDescriptionReplacesTheCarriedOne() {
+        let carried = "# A\n\nOld.\n\n## Review status\n\nCarried from A rev 7.\n"
+        let plan = SiblingTransfer.plan(input(source: [:], previous: [:], description: "# A\n\nNew.\n",
+                                              targetDescription: carried, previousDescription: "# A\n\nOld.\n",
+                                              rev: 8, previousRev: 7))
+        XCTAssertEqual(plan.conflicts, [])
+        XCTAssertEqual(writes(plan, "set/description").map { $0["text"] as? String },
+                       ["# A\n\nNew.\n\n## Review status\n\nCarried from A rev 8.\n"])
     }
 }

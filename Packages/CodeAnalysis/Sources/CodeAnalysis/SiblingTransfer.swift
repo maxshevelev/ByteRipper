@@ -76,6 +76,8 @@ public enum SiblingTransfer {
         /// The line the target's description and a changed function's plate
         /// say the review came from: "Carried from <module> rev N".
         public var carriedFrom: String
+        /// The same line as the previous run wrote it; nil on a first run.
+        public var previousCarriedFrom: String?
         /// Where an address of the image ends: a value past it is RAM or a
         /// register, and is the same in both builds.
         public var imageSize: Int
@@ -83,7 +85,7 @@ public enum SiblingTransfer {
         public init(source: [String: Any], sourceDescription: String?, previous: [String: Any]?,
                     previousDescription: String?, target: [String: Any], targetDescription: String?,
                     match: SiblingMatch.Result, sizes: [Int: Int], addressColumns: [String: Set<String>],
-                    carriedFrom: String, imageSize: Int) {
+                    carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int) {
             self.source = source
             self.sourceDescription = sourceDescription
             self.previous = previous
@@ -94,6 +96,7 @@ public enum SiblingTransfer {
             self.sizes = sizes
             self.addressColumns = addressColumns
             self.carriedFrom = carriedFrom
+            self.previousCarriedFrom = previousCarriedFrom
             self.imageSize = imageSize
         }
     }
@@ -197,7 +200,10 @@ public enum SiblingTransfer {
         /// run, or a conflict.
         mutating func offer(_ what: String, place: String, source: Any, previous: Any?, target: Any?,
                             write: () -> Write) {
-            if input.previous != nil, SiblingTransfer.equal(previous, source) {
+            // Unchanged since the previous run, and the target still holds
+            // what it wrote: nothing to do. A write that failed then, or a
+            // conflict, is looked at again.
+            if input.previous != nil, SiblingTransfer.equal(previous, source), SiblingTransfer.equal(target, previous) {
                 plan.unchangedSincePrevious += 1
                 return
             }
@@ -404,9 +410,9 @@ public enum SiblingTransfer {
             }
         }
 
-        /// The note a changed function's plate starts with.
-        var changedNote: String {
-            input.carriedFrom + ". The function changed in this build: check it."
+        /// The plate a changed function gets in place of its review's comments.
+        static func changedNote(_ carriedFrom: String) -> String {
+            carriedFrom + ". The function changed in this build: check it. Its comments were not copied."
         }
 
         mutating func comments() {
@@ -422,35 +428,31 @@ public enum SiblingTransfer {
             }
             let previous = keyed(array(input.previous, "comments"), map: true)
             let target = keyed(array(input.target, "comments"), map: false)
-            let changedSources = Set(input.match.pairs.filter { $0.status == .changed }.map(\.source))
-            var platesWritten = Set<Int>()
+            let changed = input.match.pairs.filter { $0.status == .changed }
+            let changedSources = Set(changed.map(\.source))
             for item in array(input.source, "comments") {
                 guard let source = address(item["address"]), let kind = item["kind"] as? String,
-                      var text = item["text"] as? String else { continue }
+                      let text = item["text"] as? String else { continue }
+                // A changed function's comments, its entry's too, stay behind.
+                if changedSources.contains(source) { unplaced("\(kind) comment", source); continue }
                 guard let at = places.place(source) else { unplaced("\(kind) comment", source); continue }
-                if changedSources.contains(source) && kind == "plate" {
-                    text = changedNote + "\n\n" + text
-                    platesWritten.insert(source)
-                }
                 let place = hex(at)
                 let key = place + "/" + kind
-                var previousText = previous[key]
-                if changedSources.contains(source), kind == "plate", let earlier = previousText {
-                    previousText = changedNote + "\n\n" + earlier
-                }
                 let written = plan.writes.count
-                offer("\(kind) comment", place: place, source: text, previous: previousText, target: target[key]) {
+                offer("\(kind) comment", place: place, source: text, previous: previous[key], target: target[key]) {
                     Write(path: "set/comment", body: ["address": place, "kind": kind, "text": text],
                           what: "\(kind) comment", place: place)
                 }
                 if plan.writes.count > written, namesMovedAddress(text) { plan.addressComments.append(place) }
             }
-            // A changed function with no plate of the review's own gets the note alone.
-            for pair in input.match.pairs where pair.status == .changed && !platesWritten.contains(pair.source) {
+            // Its plate is the note alone.
+            let note = Self.changedNote(input.carriedFrom)
+            let earlier = input.previousCarriedFrom.map(Self.changedNote)
+            for pair in changed {
                 guard let at = pair.target else { continue }
                 let place = hex(at)
-                let note = changedNote
-                offer("plate comment", place: place, source: note, previous: nil, target: target[place + "/plate"]) {
+                offer("plate comment", place: place, source: note, previous: earlier,
+                      target: target[place + "/plate"]) {
                     Write(path: "set/comment", body: ["address": place, "kind": "plate", "text": note],
                           what: "plate comment", place: place)
                 }
@@ -618,31 +620,39 @@ public enum SiblingTransfer {
 
         mutating func description() {
             let line = input.carriedFrom + "."
+            let earlierLine = input.previousCarriedFrom.map { $0 + "." }
             if let source = input.sourceDescription, !source.isEmpty {
                 let placed = SiblingTransfer.withStatusLine(placedLinks(source), line)
-                let previous = input.previousDescription.map { SiblingTransfer.withStatusLine(placedLinks($0), line) }
+                let previous = input.previousDescription.flatMap { text in
+                    earlierLine.map { SiblingTransfer.withStatusLine(placedLinks(text), $0) }
+                }
                 let target = input.targetDescription.flatMap { $0.isEmpty ? nil : $0 }
-                if target == nil || input.previous == nil || !SiblingTransfer.equal(previous, placed) {
-                    let before = plan.writes.count
+                let before = plan.writes.count
+                // Unchanged since the previous run: only the line moves on.
+                if !(input.previous != nil && SiblingTransfer.equal(previous, target)
+                     && input.previousDescription == source) {
                     offer("description", place: "module", source: placed, previous: previous, target: target) {
                         Write(path: "set/description", body: ["text": placed], what: "description", place: "module")
                     }
-                    if plan.writes.count > before { return }
                 }
+                if plan.writes.count > before { return }
             }
-            // The target keeps its own description: it says where the review came from.
+            // The target's description, its own or carried before, says where
+            // the review came from now.
             if let target = input.targetDescription, !target.isEmpty, !target.contains(line) {
                 plan.writes.append(Write(path: "set/description",
-                                         body: ["text": SiblingTransfer.withStatusLine(target, line)],
+                                         body: ["text": SiblingTransfer.withStatusLine(target, line, replacing: earlierLine)],
                                          what: "description: review status", place: "module"))
             }
         }
     }
 
     /// The text with `line` in its `## Review status` section — a section
-    /// added at the end when it has none; a line it already holds once.
-    public static func withStatusLine(_ text: String, _ line: String) -> String {
+    /// added at the end when it has none; a line it already holds once; in
+    /// place of `replacing`, the line an earlier carry wrote, when it is there.
+    public static func withStatusLine(_ text: String, _ line: String, replacing earlier: String? = nil) -> String {
         if text.contains(line) { return text }
+        if let earlier, text.contains(earlier) { return text.replacingOccurrences(of: earlier, with: line) }
         var lines = text.components(separatedBy: "\n")
         guard let heading = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## Review status" }) else {
             var out = text

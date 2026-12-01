@@ -141,12 +141,14 @@ extension GhidraHost {
             as? [String: Any]
         let targetDescription = described?["text"] as? String
 
-        let carriedFrom = "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(revision.rev)"
+        let carried = { (rev: Int) in "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(rev)" }
+        let carriedFrom = carried(revision.rev)
         let plan = SiblingTransfer.plan(.init(
             source: sourceDocument, sourceDescription: sourceDescription, previous: previous,
             previousDescription: previousDescription, target: targetDocument, targetDescription: targetDescription,
             match: pairing.result, sizes: pairing.sizes, addressColumns: try addressColumns(target),
-            carriedFrom: carriedFrom, imageSize: pairing.imageSize))
+            carriedFrom: carriedFrom, previousCarriedFrom: previous == nil ? nil : earlier.map { carried($0.rev) },
+            imageSize: pairing.imageSize))
 
         var failures: [[String: Any]] = []
         var written = 0
@@ -253,7 +255,9 @@ extension GhidraHost {
             answer["previous_revision"] = previousRevision
             answer["unchanged_since_previous"] = plan.unchangedSincePrevious
         }
-        if !dryRun {
+        if dryRun {
+            answer["note"] = "What the target holds was read now: a writer working in it meanwhile changes what a carry would do."
+        } else {
             answer["written"] = written
             answer["failed"] = failures
             answer["next"] = "Nothing is published yet: read the changed functions and the comments listed, then publish."
