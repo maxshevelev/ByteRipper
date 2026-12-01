@@ -72,6 +72,8 @@ final class CodeNodesNavigatorTests: XCTestCase {
                        NSColor.systemBrown)
     }
 
+    func paneForTests() throws -> CodePaneView { try pane() }
+
     private func pane(_ artifact: CodeArtifact? = nil) throws -> CodePaneView {
         let bytes = Data(count: 0x1000)
         let manifest = AnalysisManifest(
@@ -262,6 +264,33 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertEqual(view.functionTableForTests.selectedRow, view.state.row(ofNode: 2))
         view.drawNavigator()
         XCTAssertEqual(view.functionTableForTests.selectedRow, view.state.row(ofNode: 2))
+    }
+}
+
+/// By groups a peripheral stands in under its kind's heading as far as a
+/// variable under Other does: both headings carry a chevron.
+@MainActor
+final class CodeNodesGroupIndentTests: XCTestCase {
+    func testAPeripheralUnderItsHeadingIsSetInAsANodeUnderOther() throws {
+        let tests = CodeNodesNavigatorTests()
+        let view = try tests.paneForTests()
+        view.setFunctionOrder(.groups)
+        defer { view.setFunctionOrder(.address) }
+        let nodes = view.state.nodes.nodes
+        let peripheral = try XCTUnwrap(nodes.firstIndex { $0.kind == .peripheral })
+        let variable = try XCTUnwrap(nodes.firstIndex { $0.kind == .variable })
+        if !view.state.isKindExpanded(.peripheral) { view.state.toggleKindExpanded(.peripheral) }
+        if !view.state.isOtherExpanded { view.state.toggleOtherExpanded() }
+        view.functionTableForTests.reloadData()
+        let table = view.functionTableForTests
+        let column = try XCTUnwrap(table.tableColumns.firstIndex { $0.identifier.rawValue == "function" })
+        func indent(_ node: Int) throws -> CGFloat {
+            let row = try XCTUnwrap(view.state.row(ofNode: node), "node \(node) listed")
+            let cell = try XCTUnwrap(table.view(atColumn: column, row: row, makeIfNecessary: true) as? CodeNavigatorCell)
+            return cell.indent
+        }
+        XCTAssertEqual(try indent(peripheral), try indent(variable))
+        XCTAssertGreaterThan(try indent(peripheral), CodeNavigatorCell.disclosureRoom)
     }
 }
 
