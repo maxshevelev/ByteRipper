@@ -302,3 +302,22 @@ extension NSPasteboard {
         return UUID(uuidString: raw)
     }
 }
+
+/// Files dropped from another app — the Finder — bring ByteRipper forward with
+/// the window they fell on, so the keyboard works in it at once: a drop by
+/// itself leaves the app it came from active. A drag inside ByteRipper has a
+/// source here and changes nothing.
+enum DropFocus {
+    @MainActor
+    static func take(after sender: NSDraggingInfo, in window: NSWindow?) {
+        take(source: sender.draggingSource, in: window)
+    }
+
+    @MainActor
+    static func take(source: Any?, in window: NSWindow?,
+                     activate: () -> Void = { NSApp.activate(ignoringOtherApps: true) }) {
+        guard source == nil else { return }
+        activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+}

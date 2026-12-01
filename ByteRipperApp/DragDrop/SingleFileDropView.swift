@@ -413,6 +413,7 @@ final class SingleFileDropView: NSView {
         onFileDragPresence?(.ended)
         guard !urls.isEmpty else { return true }
         let target = dropTarget(at: sender.draggingLocation) ?? .addSecond
+        DropFocus.take(after: sender, in: window)
         onDrop?(target, urls)
         return true
     }

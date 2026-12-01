@@ -903,6 +903,7 @@ extension EmptyStateView {
         }
         let urls = sender.draggingPasteboard.droppedFileURLs
         if !urls.isEmpty {
+            DropFocus.take(after: sender, in: window)
             onOpenFiles?(urls)
         }
         return true

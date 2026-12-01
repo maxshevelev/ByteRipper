@@ -468,6 +468,7 @@ final class ToolPanelView: NSView, ToolPanelFrame {
         carryingFiles = false
         onFileDragPresence?(.ended)
         guard !urls.isEmpty else { return false }
+        DropFocus.take(after: sender, in: window)
         onDropFiles?(urls)
         return true
     }

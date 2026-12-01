@@ -1975,6 +1975,7 @@ extension FilePaneView {
         setDropHighlighted(false)
         let urls = sender.draggingPasteboard.droppedFileURLs
         if !urls.isEmpty {
+            DropFocus.take(after: sender, in: window)
             onDropFiles?(urls)
         }
         return true

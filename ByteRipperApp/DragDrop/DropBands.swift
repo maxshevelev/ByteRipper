@@ -805,6 +805,7 @@ extension PaneDropBandsView {
         // strip, and falling back to Replace there would answer a question this
         // overlay was not asked — the worst shape a drop can take (§4.3).
         guard let band = band(at: sender.draggingLocation) else { return true }
+        DropFocus.take(after: sender, in: window)
         onDrop?(band, urls)
         return true
     }
@@ -999,6 +1000,7 @@ extension NewTabDropStrip {
         carryingFiles = false
         onFileDragPresence?(.ended)
         guard !urls.isEmpty else { return true }
+        DropFocus.take(after: sender, in: window)
         onDropFiles?(urls)
         return true
     }
