@@ -275,9 +275,11 @@ final class CodeUsagesTabTests: XCTestCase {
         let json: [String: Any] = [
             "script_version": 13, "ghidra": "12.2",
             "symbols": [["address": "0x80400", "name": "gEcRam", "type": "EC_RAM", "source": "USER_DEFINED"],
-                        ["address": "0x80000", "name": "gPowerState", "type": "UINT8", "source": "USER_DEFINED"]],
+                        ["address": "0x80000", "name": "gPowerState", "type": "UINT8", "source": "USER_DEFINED"],
+                        ["address": "0x80100", "name": "gFanMode", "type": "FAN_MODE", "source": "USER_DEFINED"]],
             "types": [["name": "EC_RAM", "kind": "typedef", "size": 0x100,
-                       "c": "typedef struct _EC_RAM {\n    UINT8 Fan;\n} EC_RAM;"]],
+                       "c": "typedef struct _EC_RAM {\n    UINT8 Fan;\n} EC_RAM;"],
+                      ["name": "FAN_MODE", "kind": "typedef", "size": 1, "c": "typedef UINT8 FAN_MODE;"]],
             "functions": [["entry": "0x220", "name": "F", "c": "void F(void)\n{\n}\n",
                            "instructions": [["address": "0x220", "bytes": "C3", "text": "RET"]]]]]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
@@ -300,6 +302,8 @@ final class CodeUsagesTabTests: XCTestCase {
         XCTAssertEqual(view.shownUsages?.subject, .field(type: "EC_RAM", offset: 0), "the first field too")
         view.showUsages(ofDataAt: CodeAddress(0x80000), name: "gPowerState")
         XCTAssertEqual(view.shownUsages?.subject, .global(CodeAddress(0x80000)))
+        view.showUsages(ofDataAt: CodeAddress(0x80100), name: "gFanMode")
+        XCTAssertEqual(view.shownUsages?.subject, .global(CodeAddress(0x80100)), "a scalar typedef is the global")
     }
 
     func testTheUsagesOfAGlobalAreListedByCategoryUnderAToken() throws {

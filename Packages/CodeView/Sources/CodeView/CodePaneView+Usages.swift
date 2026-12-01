@@ -27,9 +27,20 @@ extension CodePaneView {
             guard symbol.address <= address, let type = symbol.type.flatMap({ structures[$0] }) else { return false }
             return address.value < symbol.address.value + UInt64(max(type.size, 1))
         }.max { $0.address < $1.address }
-        // At the global's own address too: the first field, not the whole
-        // global — the type may be written as a typedef of its structure.
-        if let holder, let type = holder.type, structures[type]?.kind != "enum" {
+        // Inside a global, a field. At the global's own address, its first
+        // field only when its type is a structure or a union — written as one
+        // or as a typedef of one; a scalar there is the global itself.
+        func composite(_ name: String) -> Bool {
+            guard let type = structures[name] else { return false }
+            switch type.kind {
+            case "struct", "union": return true
+            case "typedef": return type.c.contains("{")
+                || type.c.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" })
+                    .contains { $0 != Substring(name) && structures[String($0)].map { ["struct", "union"].contains($0.kind) } == true }
+            default: return false
+            }
+        }
+        if let holder, let type = holder.type, holder.address != address || composite(type) {
             showUsages(of: .field(type: type, offset: Int(address.value - holder.address.value)),
                        name: type + "." + name)
         } else {
