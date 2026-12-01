@@ -95,6 +95,7 @@ extension CodePaneView {
     /// the function: a node has no instructions of its own.
     func selectNode(_ index: Int) {
         guard state.nodes.nodes.indices.contains(index) else { return }
+        chosenHeading = nil
         let previous = state.node
         // A node reached from outside the list — a link, the search, Back —
         // may open its group: the rows change under the selection.

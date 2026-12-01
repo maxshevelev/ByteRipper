@@ -60,6 +60,20 @@ final class CodeNavigatorRowView: NSTableRowView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 }
 
+/// The navigator's list: ← and → close and open the heading chosen, as an
+/// outline's do, and ← on a row under a heading goes up to it. What the keys
+/// do is the pane's; a key it leaves goes on to the table.
+final class CodeNavigatorTableView: NSTableView {
+    /// Answers whether the pane took the arrow: true for →, false for ←.
+    var onSideArrow: ((_ right: Bool) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        let plain = event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+        if plain, event.keyCode == 123 || event.keyCode == 124, onSideArrow?(event.keyCode == 124) == true { return }
+        super.keyDown(with: event)
+    }
+}
+
 /// A navigator row's cell. A call tree's function starts further in the deeper
 /// it is — the indent is the row's, so a reused cell takes the next row's —
 /// and one whose calls the tree holds carries the triangle that opens them.
@@ -266,7 +280,6 @@ class CodeNavigatorCell: NSTableCellView {
         case "function.noBody"?: CodeNavigatorIcon.bodylessFunction
         case "reviewGroup"?: CodeNavigatorIcon.reviewGroup
         case "other"?: CodeNavigatorIcon.other
-        case "otherFunctions"?: CodeNavigatorIcon.function
         case let name? where name.hasPrefix("library."):
             CodeReaderState.LibrarySection.allCases.lazy.compactMap { section -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor)? in
                 let badge = CodePaneView.badge(of: section)

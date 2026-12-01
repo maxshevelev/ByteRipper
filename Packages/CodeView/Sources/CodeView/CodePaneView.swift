@@ -62,7 +62,11 @@ import ToolModuleKit
     private var waitingForFunctions: [(wanted: Set<Int>, then: @MainActor () -> Void,
                                        otherwise: (@MainActor () -> Void)?)] = []
 
-    private(set) var functionTable = NSTableView()
+    private(set) var functionTable = CodeNavigatorTableView()
+    /// A heading the reader chose in the list — a group, a kind, Other — and
+    /// the function and node on screen when it was chosen. It keeps its row
+    /// chosen while they stay; a function or a node chosen after it ends it.
+    var chosenHeading: (row: CodeReaderState.FunctionRow, function: Int?, node: Int?)?
     /// Set while a click moves the function list's selection: the click's
     /// action that follows has nothing left to do.
     var functionSelectionMoved = false
@@ -529,6 +533,9 @@ import ToolModuleKit
         // Another revision's rows are read again (`setModuleRecords`).
         setModuleRecords(nil)
         state = state.carried(to: model)
+        // A group's heading is held by its place, which a revision may give
+        // to another group.
+        chosenHeading = nil
         artifact = model.artifact
 
         // The reads of the code.
@@ -1344,6 +1351,7 @@ import ToolModuleKit
 
     /// Shows the function holding `line` and selects that instruction.
     func select(line: Int) {
+        chosenHeading = nil
         revealInNavigator(model.lines[line].function)
         let previous = state.function
         state.selectLine(line)
@@ -1365,6 +1373,7 @@ import ToolModuleKit
     /// The one chosen row the list scrolls to and keeps under the pointer:
     /// the node's, or the function's place in front.
     var chosenRow: Int? {
+        if let row = chosenHeadingRow { return row }
         if let node = state.node { return state.row(ofNode: node) }
         return state.function.flatMap { state.row(ofFunction: $0) }
     }
@@ -1372,6 +1381,7 @@ import ToolModuleKit
     /// The rows chosen in the list: the node's while a node is on screen,
     /// the function's places otherwise.
     var chosenRows: IndexSet {
+        if let row = chosenHeadingRow { return IndexSet(integer: row) }
         if let node = state.node {
             return state.row(ofNode: node).map { IndexSet(integer: $0) } ?? IndexSet()
         }
@@ -2144,16 +2154,34 @@ import ToolModuleKit
     /// changed; a new instruction in the same function only moves the row.
     private var drawnFunction: Int?
 
+    /// The row of the heading the reader chose, while it is in the list and
+    /// nothing else has been chosen since.
+    var chosenHeadingRow: Int? {
+        guard state.list == .functions, let heading = chosenHeading,
+              heading.function == state.function, heading.node == state.node else { return nil }
+        // Kept only while nothing else has been chosen: drawSelection ends it
+        // once the function or the node on screen has changed.
+        return (0..<state.rowCount).first { state.functionRow(at: $0) == heading.row }
+    }
+
     func drawSelection() {
+        if let heading = chosenHeading, heading.function != state.function || heading.node != state.node {
+            chosenHeading = nil
+        }
         syncingSelection = true
-        if state.list == .functions, state.node == nil, let function = state.function,
+        if let row = chosenHeadingRow {
+            if functionTable.selectedRowIndexes != IndexSet(integer: row) {
+                functionTable.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                functionTable.scrollRowToVisible(row)
+            }
+        } else if state.list == .functions, state.node == nil, let function = state.function,
            let row = state.row(ofFunction: function),
            functionTable.selectedRowIndexes != state.selectedFunctionRows {
             functionTable.selectRowIndexes(state.selectedFunctionRows, byExtendingSelection: false)
             functionTable.scrollRowToVisible(row)
         }
         // A node on screen keeps its own row chosen.
-        if state.list == .functions, let node = state.node {
+        if chosenHeadingRow == nil, state.list == .functions, let node = state.node {
             let rows = state.row(ofNode: node).map { IndexSet(integer: $0) } ?? IndexSet()
             if functionTable.selectedRowIndexes != rows {
                 functionTable.selectRowIndexes(rows, byExtendingSelection: false)
@@ -2972,6 +3000,7 @@ import ToolModuleKit
         functionTable.menu = rowMenu()
         functionTable.target = self
         functionTable.action = #selector(functionRowClicked)
+        functionTable.onSideArrow = { [weak self] right in self?.navigatorSideArrow(right: right) ?? false }
         functionScroll.documentView = functionTable
         functionScroll.hasVerticalScroller = true
         functionScroll.drawsBackground = false

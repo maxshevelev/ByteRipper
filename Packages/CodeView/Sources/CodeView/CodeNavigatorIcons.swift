@@ -136,10 +136,11 @@ enum CodeNavigatorIcon {
     }
 
     /// A group the review made — a subsystem, as a source file holds it: a
-    /// folder, in teal, a colour no level and no kind of code has.
-    static let reviewGroup = (glyph: Glyph.symbol("folder.fill"), color: NSColor.systemTeal)
-    /// What no group holds: an ellipsis in grey.
-    static let other = (glyph: Glyph.symbol("ellipsis"), color: NSColor.systemGray)
+    /// folder with no square, in teal, a colour no level and no kind of code
+    /// has.
+    static let reviewGroup = (glyph: Glyph.bareSymbol("folder.fill"), color: NSColor.systemTeal)
+    /// What no group holds: the folder with a question mark, in grey.
+    static let other = (glyph: Glyph.bareSymbol("questionmark.folder.fill"), color: NSColor.systemGray)
 
     /// The library heading's sign: a building with columns, the library the
     /// module links in. The classical form stands in on a macOS whose SF
@@ -186,7 +187,7 @@ enum CodeNavigatorIcon {
             case let .bareSymbol(name):
                 // On a selected row: the same symbol, the same size, in the
                 // highlight's white.
-                drawSymbol(name, color: inverted ? .white : color, scale: 1.0, in: rect)
+                drawSymbol(name, color: inverted ? .white : color, scale: 1.0, in: rect, cutOut: true)
             case let .badge(name):
                 // A badge keeps its own colours on a selected row, on a white plate.
                 if inverted {
@@ -266,12 +267,16 @@ enum CodeNavigatorIcon {
     }
 
     /// The symbol centred in `rect`, no larger than `scale` of it.
-    private static func drawSymbol(_ name: String, color: NSColor, scale: CGFloat, in rect: NSRect) {
+    /// `cutOut` draws the symbol in one colour with its inner layers cut
+    /// out of it — the question mark of `questionmark.folder.fill` — where a
+    /// palette of one colour would paint them over in the same colour.
+    private static func drawSymbol(_ name: String, color: NSColor, scale: CGFloat, in rect: NSRect,
+                                   cutOut: Bool = false) {
         // A symbol the size of the square is asked for at that size: one
         // asked for small and drawn large comes out in other proportions.
-        let configuration = NSImage.SymbolConfiguration(pointSize: scale >= 1 ? rect.height : rect.height * 0.56 / scale * 0.7,
-                                                        weight: scale < 1 ? .bold : .regular)
-            .applying(.init(paletteColors: [color]))
+        let sized = NSImage.SymbolConfiguration(pointSize: scale >= 1 ? rect.height : rect.height * 0.56 / scale * 0.7,
+                                               weight: scale < 1 ? .bold : .regular)
+        let configuration = cutOut ? sized : sized.applying(.init(paletteColors: [color]))
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return }
         let fit = min(rect.width * scale / max(symbol.size.width, 1), rect.height * scale / max(symbol.size.height, 1))
@@ -292,7 +297,13 @@ enum CodeNavigatorIcon {
                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
-        symbol.draw(in: NSRect(x: CGFloat(pad), y: CGFloat(pad), width: size.width * scale, height: size.height * scale))
+        let drawn = NSRect(x: CGFloat(pad), y: CGFloat(pad), width: size.width * scale, height: size.height * scale)
+        symbol.draw(in: drawn)
+        if cutOut {
+            // The monochrome symbol's ink takes the colour; the cut-outs stay clear.
+            color.setFill()
+            NSRect(x: 0, y: 0, width: width, height: height).fill(using: .sourceIn)
+        }
         NSGraphicsContext.restoreGraphicsState()
         guard let picture = bitmap.makeImage() else { return }
         let ink = Self.inkBounds(picture) ?? CGRect(x: 0, y: 0, width: width, height: height)

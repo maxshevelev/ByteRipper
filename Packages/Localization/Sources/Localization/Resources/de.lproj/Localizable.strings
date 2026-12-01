@@ -203,7 +203,6 @@
 "Call tree" = "Aufrufbaum";
 "By group" = "Nach Gruppen";
 "Gather the module's code into the groups the review made" = "Den Code des Moduls in den Gruppen der Analyse zusammenfassen";
-"Functions" = "Funktionen";
 "What no group of the review holds." = "Alles, was zu keiner Gruppe der Analyse gehört.";
 "The review has not described this group." = "Die Analyse beschreibt diese Gruppe nicht.";
 "Function order" = "Reihenfolge der Funktionen";

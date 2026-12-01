@@ -228,6 +228,9 @@ extension CodePaneView {
     /// does not take the selection, which belongs to the reader.
     public func selectFunction(at index: Int, notify: Bool = true) {
         guard model.functions.indices.contains(index) else { return }
+        // Going to a function — the one on screen too — ends a heading's
+        // choice: the list chooses the function's row again.
+        chosenHeading = nil
         if let node = state.node { leaveNode(node) }
         let previous = state.function
         // The function being left keeps the line it was read at; the one

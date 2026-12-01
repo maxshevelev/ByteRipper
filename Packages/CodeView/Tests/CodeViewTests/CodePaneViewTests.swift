@@ -1217,28 +1217,56 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(view.functionOrder, .groups)
         XCTAssertEqual(suite.integer(forKey: CodePaneView.navigatorOrderKey),
                        CodeReaderState.FunctionOrder.groups.rawValue, "the choice is kept")
-        XCTAssertEqual(list.numberOfRows, view.listedFunctionCount + 2,
-                       "Other and its functions' heading take rows of their own")
-        XCTAssertFalse(view.tableView(list, shouldSelectRow: 0), "a group's node is not selected")
-        XCTAssertFalse(view.tableView(list, shouldSelectRow: 1))
-        XCTAssertTrue(view.tableView(list, shouldSelectRow: 2))
+        XCTAssertEqual(list.numberOfRows, 1, "Other starts closed")
+        XCTAssertTrue(view.tableView(list, shouldSelectRow: 0), "a heading is chosen as a row is")
+        XCTAssertEqual((list.view(atColumn: 0, row: 0, makeIfNecessary: true)
+            as? NSTableCellView)?.textField?.stringValue,
+                       "Other (2)", "a closed heading still says how many it holds")
 
-        // The group is a tree node: its triangle closes and opens its rows.
+        // The group is a tree node: its triangle opens and closes its rows.
         let headingCell = try XCTUnwrap(list.view(atColumn: 0, row: 0, makeIfNecessary: true))
         let triangle = try XCTUnwrap(all(NSButton.self, in: headingCell).first)
         XCTAssertFalse(triangle.isHidden)
         triangle.performClick(nil)
-        XCTAssertEqual(list.numberOfRows, 1, "a closed group keeps only its own row")
-        XCTAssertEqual((list.view(atColumn: 0, row: 0, makeIfNecessary: true)
-            as? NSTableCellView)?.textField?.stringValue,
-                       "Other (2)", "and still says how many it holds")
-        let reopened = try XCTUnwrap(all(NSButton.self, in: try XCTUnwrap(
+        XCTAssertEqual(list.numberOfRows, 3, "the functions in no group, a flat list")
+        XCTAssertTrue(view.tableView(list, shouldSelectRow: 1))
+        let reclosed = try XCTUnwrap(all(NSButton.self, in: try XCTUnwrap(
             list.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSView)).first)
-        reopened.performClick(nil)
-        XCTAssertEqual(list.numberOfRows, 4)
-        let heading = try XCTUnwrap(list.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSTableCellView)
-        XCTAssertEqual(heading.textField?.stringValue, "Functions (2)",
-                       "a heading says how many functions it holds")
+        reclosed.performClick(nil)
+        XCTAssertEqual(list.numberOfRows, 1)
+
+        // The keys: → opens the heading chosen, ← on a row under it goes up
+        // to it, ← on it closes it; the code on screen stays.
+        let shown = view.state.function
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        XCTAssertEqual(view.state.function, shown, "choosing a heading leaves the code on screen")
+        XCTAssertTrue(view.navigatorSideArrow(right: true))
+        XCTAssertEqual(list.numberOfRows, 3)
+        XCTAssertEqual(list.selectedRow, 0, "the heading stays chosen")
+        XCTAssertTrue(view.navigatorSideArrow(right: true), "→ on an open heading is taken and changes nothing")
+        XCTAssertEqual(list.numberOfRows, 3)
+        list.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        XCTAssertTrue(view.navigatorSideArrow(right: false))
+        XCTAssertEqual(list.selectedRow, 0, "← goes up to the heading")
+        XCTAssertTrue(view.navigatorSideArrow(right: false))
+        XCTAssertEqual(list.numberOfRows, 1, "← on the heading closes it")
+        XCTAssertEqual(list.selectedRow, 0)
+
+        // A heading's choice ends with the next function chosen, the one on
+        // screen too: going back there chooses the function's row again.
+        try XCTUnwrap(view.state.function)
+        view.selectFunction(at: 1)
+        view.layoutSubtreeIfNeeded()
+        view.selectFunction(at: 0)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertNil(view.chosenHeading)
+        XCTAssertEqual(list.selectedRowIndexes, view.state.selectedFunctionRows,
+                       "the function's row, not the heading's")
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        XCTAssertNotNil(view.chosenHeading)
+        view.selectFunction(at: view.state.function ?? 0)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertNil(view.chosenHeading, "the function on screen chosen again ends it as well")
         XCTAssertEqual(CodePaneView.title(of: .full), "Fully reviewed")
         XCTAssertEqual(CodePaneView.title(of: .partial), "Partly reviewed")
         XCTAssertEqual(CodePaneView.title(of: .decompiled), "Decompiler only")
@@ -1249,6 +1277,14 @@ final class CodePaneViewTests: XCTestCase {
         let next = CodePaneView(manifest: manifest(), artifact: try artifact(),
                                 moduleBytes: moduleBytes, hexView: NSView())
         XCTAssertEqual(next.functionOrder, .groups, "the next panel opens in it")
+    }
+
+    /// Opens Other in the grouped list, as the reader does: chosen, then →.
+    private func openOther(_ view: CodePaneView, _ list: NSTableView) throws {
+        let row = try XCTUnwrap((0..<view.state.rowCount).first { view.state.functionRow(at: $0) == .other })
+        list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        XCTAssertTrue(view.navigatorSideArrow(right: true))
+        view.layoutSubtreeIfNeeded()
     }
 
     /// A node reached from outside the list — a link, the search, Back —
@@ -1360,7 +1396,8 @@ final class CodePaneViewTests: XCTestCase {
         // The library functions read before the functions in no group; a
         // library function sits under its kind's heading and says whose
         // library it is.
-        XCTAssertEqual(try tooltip(5), "Review: partly reviewed — missing plate comment, unnamed locals")
+        try openOther(view, list)
+        XCTAssertEqual(try tooltip(4), "Review: partly reviewed — missing plate comment, unnamed locals")
         XCTAssertNil(try tooltip(1), "the kind's heading")
         let shared = try tooltip(2) ?? ""
         XCTAssertTrue(shared.contains("Shared library function. Stored in the library registry"), shared)
@@ -1425,7 +1462,8 @@ final class CodePaneViewTests: XCTestCase {
         view.filter(by: "")
         view.setFunctionOrder(.groups)
         view.layoutSubtreeIfNeeded()
-        let member = try cell(list, 0, 2)
+        try openOther(view, list)
+        let member = try cell(list, 0, 1)
         XCTAssertEqual(member.iconName, code, "a heading's member is a function")
         // What no group holds has a heading with a mark of its own.
         let heading = try cell(list, 0, 0)
@@ -1555,6 +1593,7 @@ final class CodePaneViewTests: XCTestCase {
         let list = try XCTUnwrap(all(NSTableView.self, in: view).first {
             $0.tableColumns.contains { $0.identifier.rawValue == "function" }
         })
+        try openOther(view, list)
         var turns: [(String, CGAffineTransform, CGFloat)] = []
         for row in 0..<list.numberOfRows {
             // A row on demand, as scrolling asks for one: the rows that came
@@ -1562,7 +1601,7 @@ final class CodePaneViewTests: XCTestCase {
             // the other, which is what the reader saw as groups open upward.
             guard let cell = list.view(atColumn: 0, row: row, makeIfNecessary: true)
                     as? CodeNavigatorCell,
-                  let name = cell.iconName, name.hasPrefix("group.") || name == "other" || name == "otherFunctions",
+                  let name = cell.iconName, name.hasPrefix("group.") || name == "other",
                   cell.window != nil else { continue }
             let button = cell.disclosure
             let zero = button.convert(CGPoint(x: 0, y: 0), to: nil)
@@ -1570,7 +1609,7 @@ final class CodePaneViewTests: XCTestCase {
             let expected: CGFloat = one.y < zero.y ? 1 : -1   // sin of the quarter turn
             turns.append((name, button.chevronTurn, expected))
         }
-        XCTAssertEqual(turns.count, 3, "the library functions, Other and its functions are open")
+        XCTAssertEqual(turns.count, 2, "the library functions and Other are open")
         for (name, turn, expected) in turns {
             XCTAssertFalse(turn.isIdentity, "\(name) is open and turned")
             XCTAssertEqual(turn, turns[0].1, "\(name) turns the way the first group does")
@@ -1644,16 +1683,17 @@ final class CodePaneViewTests: XCTestCase {
         }
         // The library functions — EDK2, then AMD — then the module's own one,
         // in no group.
+        try openOther(view, list)
         XCTAssertEqual(try cell(1).textField?.stringValue, "EDK2 (2)")
         XCTAssertEqual(try cell(1).iconName, "library.edk2.entry")
         XCTAssertEqual(try cell(2).iconName, "library.edk2.entry")
         XCTAssertEqual(try cell(3).iconName, "library.edk2.entry")
         XCTAssertEqual(try cell(4).textField?.stringValue, "AMD AGESA (1)")
-        XCTAssertEqual(try cell(8).textField?.stringValue, "OwnWork")
+        XCTAssertEqual(try cell(7).textField?.stringValue, "OwnWork")
         let shared = "Shared library function. Stored in the library registry, entry version 1"
         XCTAssertTrue(try cell(2).toolTip?.contains(shared) == true)
         XCTAssertTrue(try cell(5).toolTip?.contains("A variant: assert codes 0x10199") == true)
-        XCTAssertFalse(try cell(8).toolTip?.contains("registry") == true, "a function of the module says nothing of it")
+        XCTAssertFalse(try cell(7).toolTip?.contains("registry") == true, "a function of the module says nothing of it")
 
         view.selectFunction(at: 0)
         view.layoutSubtreeIfNeeded()

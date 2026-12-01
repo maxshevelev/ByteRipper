@@ -15,11 +15,13 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         tableView === functionTable ? state.rowCount : state.lines.count
     }
 
-    /// A group's node, and a library kind's, is not a function: it opens and
-    /// closes its rows and is not selected.
+    /// A heading — a group, a library kind, a kind of code, Other — is
+    /// chosen as a row is, so the keys move over it and open and close it;
+    /// the end of a cut call tree is not.
     public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        !(tableView === functionTable && state.list == .functions
-            && state.functionRow(at: row)?.isHeading == true)
+        guard tableView === functionTable, state.list == .functions,
+              case .callsCut? = state.functionRow(at: row) else { return true }
+        return false
     }
 
     /// The list selects every place of the function in the call tree, which only
@@ -61,9 +63,6 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             }
             if functionRow == .other {
                 return otherCell(in: tableView, row: row)
-            }
-            if functionRow == .otherFunctions {
-                return otherFunctionsCell(in: tableView, row: row)
             }
             if let kind = functionRow?.nodeKind {
                 return kindCell(in: tableView, kind: kind, row: row)
@@ -279,6 +278,13 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         if table === functionTable {
             let row = functionTable.selectedRow
             guard row >= 0 else { return }
+            // A heading is chosen and nothing else changes: the code on
+            // screen stays.
+            if state.list == .functions, let item = state.functionRow(at: row), item.isHeading {
+                chosenHeading = (item, state.function, state.node)
+                return
+            }
+            chosenHeading = nil
             opensOnDescription = false
             leaveDescription()
             functionSelectionMoved = true
@@ -457,24 +463,6 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         return cell
     }
 
-    /// Under Other, the heading of the functions in no group.
-    private func otherFunctionsCell(in tableView: NSTableView, row: Int) -> NSView {
-        let cell = cell(in: tableView, identifier: .init("code-other-functions"), monospaced: false)
-        cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
-        cell.textField?.textColor = .secondaryLabelColor
-        cell.textField?.stringValue = L("Functions") + " (\(state.groupCount(at: row) ?? 0))"
-        cell.showsIcon("otherFunctions")
-        cell.showsBadge(false)
-        cell.indent = Self.groupMemberIndent
-        cell.showsDisclosure(true)
-        let expanded = state.isOtherFunctionsExpanded
-        cell.showsCalls(expandable: true, expanded: expanded)
-        ControlHelp.describe(cell.disclosure, expanded ? L("Hide functions") : L("Show functions"))
-        cell.toolTip = nil
-        cell.onToggle = { [weak self] in self?.toggleOtherFunctions() }
-        return cell
-    }
-
     /// A library kind's node under Library functions: its name and how many
     /// functions it holds, set in under the group with the kind's badge, and
     /// the chevron that opens and closes them.
@@ -507,9 +495,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.textField?.stringValue = Self.title(of: kind) + " (\(state.groupCount(at: row) ?? 0))"
         cell.showsIcon("kind.\(kind)")
         cell.showsBadge(false)
-        // By groups the kinds stand under Other, as a library's kinds under
-        // its heading.
-        cell.indent = state.functionOrder == .groups ? Self.groupMemberIndent : 0
+        cell.indent = 0
         cell.showsDisclosure(true)
         let expanded = state.isKindExpanded(kind)
         cell.showsCalls(expandable: true, expanded: expanded)
@@ -544,9 +530,9 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.showsBadge(false)
         cell.showsIcon("node.\(node.kind).\(node.level)")
         // By groups a node stands where the functions beside it do: under its
-        // group, or under its kind's heading inside Other.
-        if state.functionOrder == .groups {
-            cell.indent = CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent * (node.group != nil ? 1 : 2)
+        // group, or under Other; a peripheral under its kind, as elsewhere.
+        if state.functionOrder == .groups, node.kind != .peripheral {
+            cell.indent = CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent
         } else {
             cell.indent = Self.navigatorIndent
         }
@@ -557,6 +543,55 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         }
         cell.toolTip = Self.nodeDetail(node)
         return cell
+    }
+
+    /// Whether a heading's rows are shown; nil for a row that is not one.
+    func isHeadingExpanded(_ item: FunctionRow) -> Bool? {
+        switch item {
+        case let .group(group): state.isGroupExpanded(group)
+        case let .section(section): state.isSectionExpanded(section)
+        case let .reviewGroup(group): state.isReviewGroupExpanded(group)
+        case .other: state.isOtherExpanded
+        case let .nodeKind(kind): state.isKindExpanded(kind)
+        default: nil
+        }
+    }
+
+    /// Opens or closes a heading's rows, as its chevron does.
+    func toggleHeading(_ item: FunctionRow) {
+        switch item {
+        case let .group(group): toggleGroup(group)
+        case let .section(section): toggleSection(section)
+        case let .reviewGroup(group): toggleReviewGroup(group)
+        case .other: toggleOther()
+        case let .nodeKind(kind): toggleKind(kind)
+        default: break
+        }
+    }
+
+    /// ← and → on the list: on a heading they close and open it; ← on a row
+    /// under a heading chooses the heading. Returns whether the key was taken.
+    func navigatorSideArrow(right: Bool) -> Bool {
+        guard state.list == .functions else { return false }
+        let row = functionTable.selectedRow
+        guard row >= 0, let item = state.functionRow(at: row) else { return false }
+        // ← on a closed heading goes on up, as on any row under one.
+        if let open = isHeadingExpanded(item), right || open {
+            guard open != right else { return true }
+            toggleHeading(item)
+            // The row kept its cell: its chevron turns as a click turns it.
+            if let at = (0..<state.rowCount).first(where: { state.functionRow(at: $0) == item }),
+               let cell = functionTable.view(atColumn: 0, row: at, makeIfNecessary: false) as? CodeNavigatorCell {
+                cell.disclosure.setOpen(right, animated: true)
+            }
+            return true
+        }
+        guard !right, item.level > 0,
+              let above = (0..<row).reversed().first(where: { (state.functionRow(at: $0)?.level ?? 0) < item.level }),
+              let heading = state.functionRow(at: above), heading.isHeading else { return false }
+        functionTable.selectRowIndexes(IndexSet(integer: above), byExtendingSelection: false)
+        functionTable.scrollRowToVisible(above)
+        return true
     }
 
     /// Opens or closes a kind's nodes.
@@ -653,14 +688,6 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         foldRows { $0.toggleOtherExpanded() }
         if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0) == .other }) {
             describeDisclosure(at: row, state.isOtherExpanded ? L("Hide items") : L("Show items"))
-        }
-    }
-
-    /// Opens or closes the functions in no group.
-    private func toggleOtherFunctions() {
-        foldRows { $0.toggleOtherFunctionsExpanded() }
-        if let row = (0..<state.rowCount).first(where: { state.functionRow(at: $0) == .otherFunctions }) {
-            describeDisclosure(at: row, state.isOtherFunctionsExpanded ? L("Hide functions") : L("Show functions"))
         }
     }
 

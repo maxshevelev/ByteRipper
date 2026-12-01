@@ -118,6 +118,7 @@ extension CodePaneView {
         nodesBeforeRevision = nil
         let wasOnNode = state.node != nil
         state.setNodes(nodes)
+        chosenHeading = nil
         indexed = (record, usages, CodeNames(artifact: model.artifact, nodes: nodes))
         if let before { markNodeChanges(from: before) }
         drawNavigator()
