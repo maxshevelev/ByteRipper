@@ -1,0 +1,14 @@
+--- a/Ghidra/Processors/NDS32/data/languages/nds32.sinc
++++ b/Ghidra/Processors/NDS32/data/languages/nds32.sinc
+@@ -1193,7 +1193,10 @@
+ 
+ ### Bit Manipulation Instructions (V3 16-bit) ###
+ 
+-:bmski33 rt3, imm3ub is $(I16) & opc6=0b001011 & rt3 & imm3ub & imm3u=0b110 { rt3 = (rt3 >> imm3ub) & 1; }
++# ByteRipper nds32-bmski33-1: bmski33 masks one bit in place, Rt3 = Rt3 & (1 << imm3u), as
++# the AndeStar V3 manual gives it; stock shifted the bit down to bit 0, which is
++# right only where the result is tested against zero
++:bmski33 rt3, imm3ub is $(I16) & opc6=0b001011 & rt3 & imm3ub & imm3u=0b110 { rt3 = rt3 & (1 << imm3ub); }
+ :fexti33 rt3, imm3ub is $(I16) & opc6=0b001011 & rt3 & imm3ub & imm3u=0b111 { rt3 = rt3 & ((1 << (imm3ub + 1)) - 1); }
+ 
+ ### Misc. Instructions (V3 16-bit) ###

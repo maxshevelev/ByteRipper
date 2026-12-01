@@ -1,0 +1,196 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc	2026-12-01 13:10:38
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc	2026-12-01 13:25:50
+@@ -806,6 +806,7 @@
+ BitFieldInsertTransform::BitFieldInsertTransform(Funcdata *f,PcodeOp *op,Datatype *dt,int4 off)
+   : BitFieldTransform(f,dt,off)
+ {
++  joinedWrite = false;
+   if (initialOffset == -1)
+     return;
+   finalWriteOp = op;
+@@ -831,14 +832,85 @@
+   else {
+     outvn = finalWriteOp->getOut();
+     mappedVn = outvn;
+-    if (!mappedVn->isAddrTied())
+-      return;
++    if (!mappedVn->isAddrTied()) {
++      // ByteRipper ram-bitfields-1: a write of a global in one branch reaches the
++      // join only as an input of the MULTIEQUAL of the global's storage; the
++      // copy into the storage itself was propagated away. That join is the
++      // mapped location.
++      mappedVn = joinedStorage(finalWriteOp);
++      if (mappedVn == (Varnode *)0)
++	return;
++      joinedWrite = true;
++    }
+   }
+   containerSize = outvn->getSize();
+   originalValue = (Varnode *)0;
+   establishFields(outvn,true);
+ }
+ 
++/// \brief The storage a value is written to when its only reads are joins of that storage
++///
++/// Each read of the value must be a MULTIEQUAL whose output is address tied, has
++/// the value's size, and is the same storage for all of them; the value must
++/// come into each MULTIEQUAL from the block that computes it; and after the
++/// value in that block nothing may call or touch the storage. A volatile read
++/// or write is not taken for a call; one of the storage's own address is
++/// caught by the overlap test on its inputs. The INSERT is placed at the
++/// value, so an exempted volatile access between it and the original store
++/// prints after the field write though the RAM store came last. A MULTIEQUAL only
++/// joins values of one storage location, and with nothing else of that storage
++/// alive from the value to the join, the value becomes that storage's variable:
++/// it is the write. (ByteRipper ram-bitfields-1)
++/// \param op is the op writing the value
++/// \return the output of a joining MULTIEQUAL, or null
++Varnode *BitFieldInsertTransform::joinedStorage(PcodeOp *op)
++
++{
++  Varnode *vn = op->getOut();
++  BlockBasic *bl = op->getParent();
++  Varnode *joined = (Varnode *)0;
++  list<PcodeOp *>::const_iterator iter;
++  for(iter=vn->beginDescend();iter!=vn->endDescend();++iter) {
++    PcodeOp *multi = *iter;
++    if (multi->code() != CPUI_MULTIEQUAL) return (Varnode *)0;
++    Varnode *out = multi->getOut();
++    if (!out->isAddrTied()) return (Varnode *)0;
++    if (out->getSize() != vn->getSize()) return (Varnode *)0;
++    if (joined != (Varnode *)0 && joined->getAddr() != out->getAddr()) return (Varnode *)0;
++    joined = out;
++    for(int4 slot=0;slot<multi->numInput();++slot) {
++      if (multi->getIn(slot) != vn) continue;
++      if (multi->getParent()->getIn(slot) != bl) return (Varnode *)0;
++    }
++  }
++  if (joined == (Varnode *)0) return (Varnode *)0;
++  // Nothing after the value in its block calls or touches the storage
++  list<PcodeOp *>::iterator oiter = op->getBasicIter();
++  for(++oiter;oiter!=bl->endOp();++oiter) {
++    PcodeOp *later = *oiter;
++    // A chip register read or written is no call: it does not touch RAM, and
++    // its address is checked below like any input
++    if (later->isCall() && !isVolatileAccess(later, UserPcodeOp::volatile_read)
++	&& !isVolatileAccess(later, UserPcodeOp::volatile_write))
++      return (Varnode *)0;
++    if (touches(later->getOut(),joined)) return (Varnode *)0;
++    for(int4 i=0;i<later->numInput();++i)
++      if (touches(later->getIn(i),joined)) return (Varnode *)0;
++  }
++  return joined;
++}
++
++/// \brief Whether a Varnode overlaps the storage of another (ByteRipper ram-bitfields-1)
++bool BitFieldInsertTransform::touches(Varnode *vn,Varnode *storage)
++
++{
++  if (vn == (Varnode *)0) return false;
++  if (vn->getSpace() != storage->getSpace()) return false;
++  if (vn->getOffset() >= storage->getOffset() + storage->getSize()) return false;
++  if (storage->getOffset() >= vn->getOffset() + vn->getSize()) return false;
++  return true;
++}
++
+ /// Verify that any STORE between the original value LOAD and the final STORE
+ /// does not affect any of the known original value bits.
+ /// \param mask is the set of bits that must come from the putative \e original \e value
+@@ -985,6 +1057,9 @@
+     workList.pop_front();
+   }
+   if (insertList.empty()) return false;
++  // A value written through a join changes the storage's own value: one
++  // that does not start from it stays a whole write (ByteRipper ram-bitfields-1)
++  if (joinedWrite && originalValue == (Varnode *)0) return false;
+   return verifyOriginalValueBits();
+ }
+ 
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh	2026-12-01 13:10:38
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh	2026-12-01 13:10:38
+@@ -81,7 +81,10 @@
+   PcodeOp *finalWriteOp;		///< STORE to bitfields or op outputing to bitfields
+   Varnode *originalValue;		///< Value prior to insertion
+   Varnode *mappedVn;			///< Bitfield container written to
++  bool joinedWrite;			///< The write reaches its container only through a join (ByteRipper ram-bitfields-1)
+   list<InsertRecord> insertList;	///< Insertion actions
++  static Varnode *joinedStorage(PcodeOp *op);	///< The storage a value only joins (ByteRipper ram-bitfields-1)
++  static bool touches(Varnode *vn,Varnode *storage);	///< Whether \b vn overlaps \b storage (ByteRipper ram-bitfields-1)
+   bool verifyLoadStoreOriginalValue(uintb mask) const;		///< Test for other STORE ops interfering with the \e original \e value
+   bool verifyMappedOriginalValue(uintb mask) const;		///< Test for other ops interfering with the mapped \e original \e value
+   bool verifyVolatileOriginalValue(void) const;		///< Test for other accesses to the volatile location between its read and its write
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/rambitfield.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/rambitfield.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/rambitfield.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/rambitfield.xml	2026-12-01 13:25:50
+@@ -0,0 +1,69 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   A RAM byte typed as a structure of bit fields, read and written through a
++   pointer register in one branch, as an EC firmware does: set one field,
++   clear one field, set two fields at once, and a value that does not come
++   from the byte; the same clear without a branch, and a set followed by a
++   call, which stock already prints as fields; and a set whose byte is then
++   read as part of a word, which stays a whole write.
++-->
++<bytechunk space="ram" offset="0x1000">
++837c240400 740b ba00003000 8a02 0c02 8802 c3
++837c240400 740b ba00003000 8a02 24fd 8802 c3
++837c240400 740b ba00003000 8a02 0c05 8802 c3
++837c240400 740e ba00003000 a001003000 0c02 8802 c3
++ba00003000 8a02 24fd 8802 c3
++837c240400 7410 ba00003000 8a02 0c02 8802 e8ddffffff c3
++837c240400 7414 ba00003000 8a02 0c02 8802 668b02 66a310003000 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="setpin"/>
++<symbol space="ram" offset="0x1013" name="clearpin"/>
++<symbol space="ram" offset="0x1026" name="settwo"/>
++<symbol space="ram" offset="0x1039" name="fromother"/>
++<symbol space="ram" offset="0x104f" name="straight"/>
++<symbol space="ram" offset="0x105b" name="callafter"/>
++<symbol space="ram" offset="0x1073" name="overlap"/>
++</binaryimage>
++<script>
++  <com>parse line struct flags { uint1 b0:1; uint1 pin1:1; uint1 b2:1; uint1 rest:5; };</com>
++  <com>parse line extern void setpin(int4 a);</com>
++  <com>parse line extern void clearpin(int4 a);</com>
++  <com>parse line extern void settwo(int4 a);</com>
++  <com>parse line extern void fromother(int4 a);</com>
++  <com>parse line extern void straight(void);</com>
++  <com>parse line extern void callafter(int4 a);</com>
++  <com>parse line extern void overlap(int4 a);</com>
++  <com>map addr r0x300000 flags RAMFLAGS</com>
++  <com>map addr r0x300001 uint1 OTHER</com>
++  <com>map addr r0x300010 uint2 WIDE</com>
++  <com>lo fu setpin</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu clearpin</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu settwo</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu fromother</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu straight</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu callafter</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu overlap</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="RAM bitfield #1" min="2" max="2">RAMFLAGS\.pin1 = 1;</stringmatch>
++<stringmatch name="RAM bitfield #2" min="2" max="2">RAMFLAGS\.pin1 = 0;</stringmatch>
++<stringmatch name="RAM bitfield #3" min="1" max="1">RAMFLAGS\.b0 = 1;</stringmatch>
++<stringmatch name="RAM bitfield #4" min="1" max="1">RAMFLAGS\.b2 = 1;</stringmatch>
++<stringmatch name="RAM bitfield #5" min="1" max="1">RAMFLAGS = \(flags\)\(OTHER \| 2\);</stringmatch>
++<stringmatch name="RAM bitfield #6" min="1" max="1">_RAMFLAGS = _RAMFLAGS \| 2;</stringmatch>
++</decompilertest>

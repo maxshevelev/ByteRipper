@@ -486,6 +486,13 @@ final class ContentStoreTests: XCTestCase {
         XCTAssertEqual(LanguagePatches.for("x86", in: "descriptor-tables-1"), "descriptor-tables-1")
         XCTAssertNil(LanguagePatches.for("NDS32", in: "descriptor-tables-1"))
         XCTAssertEqual(LanguagePatches.for("NDS32", in: "nds32-standby-1"), "nds32-standby-1")
+        // Two patches of one processor, from the marker and from an EC record.
+        let both = "x86:descriptor-tables-1+NDS32:nds32-standby-1+NDS32:nds32-bmski33-1"
+        XCTAssertEqual(LanguagePatches.for("NDS32", in: both), "nds32-standby-1+nds32-bmski33-1")
+        XCTAssertEqual(LanguagePatches.for("x86", in: both), "descriptor-tables-1")
+        XCTAssertEqual(LanguagePatches.for("NDS32", in: "nds32-standby-1+nds32-bmski33-1"),
+                       "nds32-standby-1+nds32-bmski33-1")
+        XCTAssertNil(LanguagePatches.for("x86", in: "nds32-standby-1+nds32-bmski33-1"))
     }
 
     func testAnEnvironmentSaysWhatAnInstallDoesNotShare() {

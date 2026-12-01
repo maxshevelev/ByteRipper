@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Ten patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Eleven patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 `descriptor-tables-1.patch` changes Ghidra 12.2's
@@ -299,6 +299,48 @@ Plain RAM writes inside one branch can print in another order than before:
 Ghidra keeps no order between non-volatile globals there. The binary is the
 same.
 
+# The decompiler patch: a bit field of a RAM byte written in a branch (ram-bitfields-1)
+
+`ram-bitfields-1.patch` is applied after `split-store-1`. It changes
+`BitFieldInsertTransform` (`bitfield.cc`, `bitfield.hh`) and adds the test
+`datatests/rambitfield.xml`.
+
+## What it corrects
+
+An EC firmware keeps its flags in RAM bytes typed as structures of bit fields,
+and sets or clears one of them with a load, an `ori`/`andi` and a store through
+a pointer register. When that happens in one branch, the copy into the global
+is propagated away before the bitfield rules run, and the new value reaches
+the global only as an input of the join after the branch. Stock then gives up
+and prints the whole byte with a cast:
+
+| stock | patched |
+|---|---|
+| `gEcRam.HostSysFlags = (HostSysFlags_NM_D562)((byte)gEcRam.HostSysFlags \| 0x80);` | `gEcRam.HostSysFlags.ResetCauseFdSeen = 0x1;` |
+| `gFanTableFlags = (FanTableFlags_NM_D562)((byte)gFanTableFlags & 0xfc \| 0x80);` | three field assignments |
+
+The patch takes that join as the written storage when all of this holds:
+every read of the value is a join of the same global of the same size, it
+comes into each join from its own block, nothing after it in that block calls
+a function (a chip register read or write is no call) or touches the global,
+and the value starts from the global's own value. A value computed from
+something else stays a whole write.
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` names it last on its first line.
+  The decompiler's output changes, so a module's recipe changes and the next
+  publish writes a new artifact; no redecode and no reapply is needed.
+- On ItEcNmD562 (889159a7) 22 functions change, each only where a whole-byte
+  write becomes field assignments. Five UEFI projects (EcFlashSmm,
+  AmdNbioIOMMUDxe, AmdNbioIOMMURNPei, two PeiCore) decompile byte for byte as
+  before, and every stock datatest still passes.
+- A value written in a loop and read back by the join at the loop's head is
+  not taken.
+- About 40 whole-byte writes on that module stay as they were: the rule above
+  does not take them, or stock leaves them whole without any branch
+  (`AcpiEcPm1_ClearSciEvt`). Each is a case of its own to look at.
+
 # The NDS32 language patch: standby
 
 `nds32-standby-1.patch` changes one constructor of Ghidra 12.2's
@@ -341,3 +383,43 @@ The instruction text, bytes and lengths do not change.
   patch the project was made with does not.
 - At a new Ghidra version the script stops, because `nds32.sinc` is another
   file: read the patch against it, then make a new patch and a new id.
+
+# The NDS32 language patch: bmski33 (nds32-bmski33-1)
+
+`nds32-bmski33-1.patch` changes one constructor of the same `nds32.sinc`, on top of
+`nds32-standby-1`. The script compiles both into `nds32le.sla` and
+`nds32be.sla`.
+
+## What it corrects
+
+`BMSKI33 Rt3, imm3u` keeps one bit of a register in its place:
+`Rt3 = Rt3 & (1 << imm3u)`, as the AndeStar V3 manual gives it. Stock shifts
+the bit down to bit 0, `(Rt3 >> imm3u) & 1`. Both agree where the result is
+tested against zero, which is most uses, so stock reads right there. Where the
+result is stored they differ: in ItEcNmD562 at 0x1B0FA, `bmski33 a0,7` and a
+store reset the state counter in bits 0–5 of RAM 0x81008 and keep the flag in
+bit 7, as the `andi 0xc0` beside it does with bits 6 and 7; stock read it as
+writing 0 or 1. Upstream pull request 9679 makes the same change.
+
+| instruction | stock | patched |
+|---|---|---|
+| `bmski33 rt3, n` | `rt3 = (rt3 >> n) & 1` | `rt3 = rt3 & (1 << n)` |
+
+The instruction text, bytes, lengths and flow do not change.
+
+## What depends on it
+
+- The marker names it with its processor,
+  `x86:descriptor-tables-1+NDS32:nds32-standby-1+NDS32:nds32-bmski33-1`, and an EC
+  recipe reads `-lang-nds32-standby-1+nds32-bmski33-1`. Its name starts
+  `nds32-` because a project's record keeps its patches without the
+  processor, and reads such a name as NDS32's.
+- The language id and version stay as they are. A project made before opens
+  on the patched Ghidra and takes the new p-code at once: the flow is the
+  same, so nothing is disassembled again, and a publish brings the C across.
+- Where a register is read for its bits, the decompiler merges the reads
+  differently, so a local the review named can come back as `bVar1` or
+  `GVar1`; it is named again before the next publish. On ItEcNmD562 that is
+  26 functions, five of them with a name that goes.
+- At a new Ghidra version the script stops at `nds32.sinc`, as for
+  `nds32-standby-1`.
