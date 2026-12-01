@@ -256,7 +256,7 @@ import ToolModuleKit
     var searchAllTask: Task<Void, Never>?
     /// What the Search tab lists the usages of, while it does: listed again
     /// from each index taken in, whose numbering of the places may differ.
-    var shownUsages: (subject: CodeUsages.Subject, name: String)?
+    var shownUsages: (subjects: [CodeUsages.Subject], name: String)?
     /// The query the Search tab last ran, while its result stands.
     public internal(set) var searchedAll: TextQuery?
     /// A search of every function finished: whether it found anything.
@@ -3200,7 +3200,9 @@ import ToolModuleKit
         recordPanel.isHidden = true
         recordPanel.onOpenAddress = { [weak self] address in self?.openInterfaceAddress(address) }
         recordPanel.onShowRecord = { [weak self] id in self?.showRecordSection(id) }
-        recordPanel.onShowUsages = { [weak self] address, name in self?.showUsages(ofDataAt: address, name: name) }
+        recordPanel.onShowUsages = { [weak self] address, width, name in
+            self?.showUsages(ofDataAt: address, width: width, name: name)
+        }
         recordPanel.placeText = { [weak self] address in self?.artifact.placeText(address) ?? address.description }
         recordPanel.setRecords(nil, statuses: manifest.reading?.records,
                                profile: AnalysisProfile.derive(for: manifest.module))

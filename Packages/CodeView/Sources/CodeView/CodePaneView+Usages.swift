@@ -17,10 +17,11 @@ extension CodePaneView {
         searchPanel.endUsages()
     }
 
-    /// Show Usages for the datum at `address`, named `name`: a field of the
-    /// structure a global there is typed with — an EC RAM field of the
-    /// module's EC RAM — or the global itself.
-    func showUsages(ofDataAt address: CodeAddress, name: String) {
+    /// Show Usages for the `width` bytes at `address`, named `name`: the
+    /// fields of the structure a global there is typed with that start in
+    /// them — an EC RAM row of the module's EC RAM, which may span several
+    /// fields — or the globals themselves.
+    func showUsages(ofDataAt address: CodeAddress, width: Int = 1, name: String) {
         let structures = Dictionary(model.artifact.types.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         // The nearest typed global at or below the address that covers it.
         let holder = model.artifact.symbols.filter { symbol in
@@ -40,11 +41,12 @@ extension CodePaneView {
             default: return false
             }
         }
+        let bytes = 0..<max(width, 1)
         if let holder, let type = holder.type, holder.address != address || composite(type) {
-            showUsages(of: .field(type: type, offset: Int(address.value - holder.address.value)),
-                       name: type + "." + name)
+            let offset = Int(address.value - holder.address.value)
+            showUsages(of: bytes.map { .field(type: type, offset: offset + $0) }, name: type + "." + name)
         } else {
-            showUsages(of: .global(address), name: name)
+            showUsages(of: bytes.map { .global(CodeAddress(address.value + UInt64($0))) }, name: name)
         }
     }
 
@@ -52,10 +54,16 @@ extension CodePaneView {
     /// the reading's code index: at once when it is here, once it is read
     /// while it is being read. No function's code is read for it.
     public func showUsages(of subject: CodeUsages.Subject, name: String) {
+        showUsages(of: [subject], name: name)
+    }
+
+    /// Shows the usages of several things under one name — the fields one
+    /// record row spans — as one list.
+    func showUsages(of subjects: [CodeUsages.Subject], name: String) {
         searchAllTask?.cancel()
         searchAllTask = nil
         searchedAll = nil
-        shownUsages = (subject, name)
+        shownUsages = (subjects, name)
         showSearchTab(true)
         searchPanel.show(usagesOf: name, categories: [])
         if indexed == nil, isIndexing {
@@ -63,7 +71,7 @@ extension CodePaneView {
         } else if indexed == nil, let indexProblem {
             searchPanel.show(status: indexProblem)
         }
-        whenIndexed { [weak self] in self?.listUsages(of: subject, name: name) }
+        whenIndexed { [weak self] in self?.listUsages(of: subjects, name: name) }
     }
 
     /// The index of every usage: the code index's, or none while it is not
@@ -78,9 +86,10 @@ extension CodePaneView {
         indexed?.names ?? CodeNames(artifact: model.artifact, nodes: state.nodes)
     }
 
-    func listUsages(of subject: CodeUsages.Subject, name: String) {
-        guard searchPanel.showsUsages else { return }
-        let found = usageIndex().usages(of: subject)
+    func listUsages(of subjects: [CodeUsages.Subject], name: String) {
+        guard searchPanel.showsUsages, let subject = subjects.first else { return }
+        let index = usageIndex()
+        let found = subjects.flatMap { index.usages(of: $0) }
         var categories: [CodeSearchPanel.CategoryItem] = []
         for kind in CodeUsages.Kind.allCases {
             let ofKind = found.filter { $0.kind == kind }
@@ -88,7 +97,9 @@ extension CodePaneView {
             var places: [CodeUsages.Place] = []
             for usage in ofKind where !places.contains(usage.place) { places.append(usage.place) }
             let groups = places.compactMap { place -> CodeSearchPanel.GroupItem? in
-                let hits = ofKind.filter { $0.place == place }.map(Self.hit)
+                // Several subjects' hits in one place read in the order of its C.
+                let hits = ofKind.filter { $0.place == place }
+                    .sorted { $0.range.location < $1.range.location }.map(Self.hit)
                 switch place {
                 case .function(let entry):
                     // A place whose function the model does not hold is left out.

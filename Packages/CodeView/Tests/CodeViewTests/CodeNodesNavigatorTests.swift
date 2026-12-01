@@ -296,14 +296,17 @@ final class CodeUsagesTabTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
         view.indexNowForTests()
         view.showUsages(ofDataAt: CodeAddress(0x8042A), name: "Fan")
-        XCTAssertEqual(view.shownUsages?.subject, .field(type: "EC_RAM", offset: 0x2A))
+        XCTAssertEqual(view.shownUsages?.subjects, [.field(type: "EC_RAM", offset: 0x2A)])
         XCTAssertEqual(view.shownUsages?.name, "EC_RAM.Fan")
         view.showUsages(ofDataAt: CodeAddress(0x80400), name: "HostCmd")
-        XCTAssertEqual(view.shownUsages?.subject, .field(type: "EC_RAM", offset: 0), "the first field too")
+        XCTAssertEqual(view.shownUsages?.subjects, [.field(type: "EC_RAM", offset: 0)], "the first field too")
         view.showUsages(ofDataAt: CodeAddress(0x80000), name: "gPowerState")
-        XCTAssertEqual(view.shownUsages?.subject, .global(CodeAddress(0x80000)))
+        XCTAssertEqual(view.shownUsages?.subjects, [.global(CodeAddress(0x80000))])
         view.showUsages(ofDataAt: CodeAddress(0x80100), name: "gFanMode")
-        XCTAssertEqual(view.shownUsages?.subject, .global(CodeAddress(0x80100)), "a scalar typedef is the global")
+        XCTAssertEqual(view.shownUsages?.subjects, [.global(CodeAddress(0x80100))], "a scalar typedef is the global")
+        view.showUsages(ofDataAt: CodeAddress(0x80400), width: 2, name: "HostCmd")
+        XCTAssertEqual(view.shownUsages?.subjects, [.field(type: "EC_RAM", offset: 0), .field(type: "EC_RAM", offset: 1)],
+                       "a row two bytes wide: every field it spans")
     }
 
     func testTheUsagesOfAGlobalAreListedByCategoryUnderAToken() throws {

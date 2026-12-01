@@ -61,9 +61,9 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     /// How an address of code reads: the function's name and the address;
     /// the address alone without it.
     var placeText: ((CodeAddress) -> String)?
-    /// Lists the code that uses an EC RAM field: its address in the EC and
-    /// its name.
-    var onShowUsages: ((CodeAddress, String) -> Void)?
+    /// Lists the code that uses an EC RAM row: its address in the EC, its
+    /// width in bytes and its name.
+    var onShowUsages: ((CodeAddress, Int, String) -> Void)?
 
     private var profile: AnalysisProfile?
     private var records = ModuleRecords()
@@ -917,14 +917,15 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     /// The row menu's Show Usages, there on an EC RAM field alone.
     let usagesItem = NSMenuItem()
 
-    /// An EC RAM row's address in the EC and its field's name; nil for any
-    /// other row.
-    func usageTarget(row: Int) -> (address: CodeAddress, name: String)? {
+    /// An EC RAM row's address in the EC, its width — a row may span several
+    /// fields — and its name; nil for any other row.
+    func usageTarget(row: Int) -> (address: CodeAddress, width: Int, name: String)? {
         guard record?.id == Self.ecRamRecord, let values = values(atRow: row),
               let column = section.columns.first(where: { $0.compute == "ec_ram_address" }),
               let address = section.computed(values, column).flatMap(CodeAddress.init(hex:))
         else { return nil }
-        return (address, values["name"]?.string ?? section.keyText(values))
+        let width = values["width"].flatMap(CodeRecordSection.number) ?? 1
+        return (address, max(width, 1), values["name"]?.string ?? section.keyText(values))
     }
 
     /// The row the menu was opened on: the clicked one, or the selection.
@@ -932,7 +933,7 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
 
     @objc private func showUsagesChosen() {
         guard let target = usageTarget(row: menuRow) else { return }
-        onShowUsages?(target.address, target.name)
+        onShowUsages?(target.address, target.width, target.name)
     }
 
     // MARK: - Copy

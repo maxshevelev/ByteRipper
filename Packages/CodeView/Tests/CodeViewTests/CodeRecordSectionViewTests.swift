@@ -189,7 +189,7 @@ final class CodeRecordSectionViewTests: XCTestCase {
     func testAnEcRamFieldShowsItsUsagesFromTheMenu() throws {
         let panel = try panel(["ec_ram": ram, "host_commands": commands], show: "ec_ram")
         var asked: [(CodeAddress, String)] = []
-        panel.onShowUsages = { asked.append(($0, $1)) }
+        panel.onShowUsages = { asked.append(($0, $2)) }
         let fan = try row(panel, "0x2A–0x2B  Fan speed")
         try select(panel, "0x2A–0x2B  Fan speed")
         XCTAssertFalse(panel.shownDetails.contains { $0.name == CodeRecordSection.columnTitle("Accessed by") })
@@ -198,6 +198,7 @@ final class CodeRecordSectionViewTests: XCTestCase {
         XCTAssertFalse(panel.usagesItem.isHidden)
         XCTAssertEqual(panel.usageTarget(row: fan)?.address, CodeAddress(0x8042A))
         XCTAssertEqual(panel.usageTarget(row: fan)?.name, "FAN")
+        XCTAssertEqual(panel.usageTarget(row: fan)?.width, 2, "the row spans two bytes")
         _ = menu.performActionForItem(at: menu.index(of: panel.usagesItem))
         XCTAssertEqual(asked.map(\.0), [CodeAddress(0x8042A)])
 

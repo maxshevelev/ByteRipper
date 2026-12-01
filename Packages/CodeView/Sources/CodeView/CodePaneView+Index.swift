@@ -148,7 +148,7 @@ extension CodePaneView {
             updateReferences()
         }
         // Usages listed from the index before were numbered by it.
-        if searchPanel.showsUsages, let shown = shownUsages { listUsages(of: shown.subject, name: shown.name) }
+        if searchPanel.showsUsages, let shown = shownUsages { listUsages(of: shown.subjects, name: shown.name) }
         let waiting = waitingForIndex
         waitingForIndex = []
         for move in waiting { move() }
