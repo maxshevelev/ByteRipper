@@ -17,18 +17,16 @@ extension CodePaneView {
         searchPanel.endUsages()
     }
 
-    /// Shows the usages of `subject`, named `name`, in the Search tab, from
-    /// the reading's code index: at once when it is here, once it is read
-    /// while it is being read. No function's code is read for it.
     /// Show Usages for the datum at `address`, named `name`: a field of the
     /// structure a global there is typed with — an EC RAM field of the
     /// module's EC RAM — or the global itself.
     func showUsages(ofDataAt address: CodeAddress, name: String) {
         let structures = Dictionary(model.artifact.types.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-        let holder = model.artifact.symbols.last { symbol in
+        // The nearest typed global at or below the address that covers it.
+        let holder = model.artifact.symbols.filter { symbol in
             guard symbol.address <= address, let type = symbol.type.flatMap({ structures[$0] }) else { return false }
             return address.value < symbol.address.value + UInt64(max(type.size, 1))
-        }
+        }.max { $0.address < $1.address }
         if let holder, let type = holder.type, holder.address != address || structures[type]?.kind == "struct" {
             showUsages(of: .field(type: type, offset: Int(address.value - holder.address.value)),
                        name: type + "." + name)
@@ -37,6 +35,9 @@ extension CodePaneView {
         }
     }
 
+    /// Shows the usages of `subject`, named `name`, in the Search tab, from
+    /// the reading's code index: at once when it is here, once it is read
+    /// while it is being read. No function's code is read for it.
     public func showUsages(of subject: CodeUsages.Subject, name: String) {
         searchAllTask?.cancel()
         searchAllTask = nil
