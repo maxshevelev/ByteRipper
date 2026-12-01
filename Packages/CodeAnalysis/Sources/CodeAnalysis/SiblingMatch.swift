@@ -58,9 +58,9 @@ public enum SiblingMatch {
         /// most `differenceLimit` otherwise.
         public let differences: [Int]
         /// A changed function compared in step: every instruction that differs
-        /// is as long in both builds, and nine in ten of them are the same, so
-        /// every instruction but the `differences` is at its offset from the
-        /// entry. Not so for one that grew or shrank.
+        /// is as long in both builds, and nine in ten of its instructions are
+        /// the same, so every instruction but the `differences` is at its
+        /// offset from the entry. Not so for one that grew or shrank.
         public var inStep: Bool = false
     }
 
