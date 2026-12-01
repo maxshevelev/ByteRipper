@@ -371,10 +371,18 @@ public struct CodeUsages: Equatable, Sendable {
                          NSRange(location: lineRange.location + field.name.location, length: field.name.length))
                 }
             case .constant:
-                // `NAME = value,` or `#define NAME value`, one a line.
+                // `NAME = value,` or `#define NAME value`, one a line; a
+                // table is the global its first line declares:
+                // `const T Name[5] = { /* at 0x2149C */`.
                 for line in 0..<lines.count {
                     let lineRange = lines.range(of: line)
                     let lineText = text.substring(with: lineRange)
+                    if let declared = declaredGlobal(in: lineText) {
+                        note(.global(declared.address),
+                             NSRange(location: lineRange.location + declared.name.location,
+                                     length: declared.name.length))
+                        continue
+                    }
                     guard let name = constantName(in: lineText) else { continue }
                     let at = (lineText as NSString).range(of: name)
                     note(.constant(name), NSRange(location: lineRange.location + at.location, length: at.length))

@@ -26,7 +26,7 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// parts' format — so every store makes its indexes again: the folders
     /// are named by it, a function's key and every part carry it, and a
     /// part of another version is not read.
-    public static let currentVersion = 3
+    public static let currentVersion = 4
 
     public let version: Int
     public let artifact: SHA256Digest

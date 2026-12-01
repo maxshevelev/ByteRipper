@@ -118,7 +118,7 @@ final class CodeUsagesTests: XCTestCase {
             .init(kind: .variable, name: "Variables",
                   c: "UINT8 gFan; /* at 0x80000 */\nFLAGS gFlags; /* at 0x80004 */",
                   level: .full, gaps: [], address: nil),
-            .init(kind: .constant, name: "Table", c: "const STEP Table[2] = {\n    { GpioEnable, 10 },\n    { gFanStep, 0 }\n};",
+            .init(kind: .constant, name: "Table", c: "const STEP Table[2] = { /* at 0x2149C */\n    { GpioEnable, 10 },\n    { gFanStep, 0 }\n};",
                   level: .full, gaps: [], address: nil)], registerNames: [])
         var usages = CodeUsages()
         usages.add(nodes: nodes, names: .init(functions: ["GpioEnable": CodeAddress(0x500)],
@@ -137,6 +137,11 @@ final class CodeUsagesTests: XCTestCase {
         XCTAssertEqual(fan?.kind, .definition)
         XCTAssertEqual(fan?.rangeInLine, 6..<10)
         XCTAssertEqual(usages.usages(of: .global(CodeAddress(0x80004))).first?.place, .node(2))
+        let table = usages.usages(of: .global(CodeAddress(0x2149C)))
+        XCTAssertEqual(table.map(\.kind), [.definition], "a table is defined on its first line")
+        XCTAssertEqual(table.first.map { ($0.lineText as NSString).substring(with: NSRange(
+            location: $0.rangeInLine.lowerBound, length: $0.rangeInLine.count)) }, "Table")
+        XCTAssertEqual(table.first?.place, .node(3))
     }
 
     func testAFieldIsDefinedOnItsTypesLine() {
