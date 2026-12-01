@@ -60,4 +60,13 @@ final class CodePartNameTests: XCTestCase {
         XCTAssertEqual(UEFIPresenter.partName(of: pe32, body: true, image: image), "AhciBusPei ▸ PE32")
         XCTAssertEqual(UEFIPresenter.partName(of: file, body: true, image: image), "AhciBusPei body")
     }
+
+    /// An EC image's panel is named after the module its review named.
+    func testAnECCodePanelIsNamedAfterItsModule() {
+        XCTAssertEqual(UEFICodeOpening.ecPartName(module: "IT8227E EC (Legion 5 NM-D562)", version: "ITE8380-EC-V0.00",
+                                                  node: "EC firmware"), "IT8227E EC (Legion 5 NM-D562) ▸ EC")
+        XCTAssertEqual(UEFICodeOpening.ecPartName(module: " ", version: "ITE8380-EC-V0.00", node: "EC firmware"),
+                       "ITE8380-EC-V0.00 ▸ EC", "no name: the firmware's version")
+        XCTAssertEqual(UEFICodeOpening.ecPartName(module: "", version: nil, node: "EC firmware"), "EC firmware ▸ EC")
+    }
 }

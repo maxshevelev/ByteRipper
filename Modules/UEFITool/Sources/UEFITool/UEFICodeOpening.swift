@@ -99,7 +99,8 @@ public struct UEFICodeOpening: Sendable {
             // buffer it links to the section the buffer came out of, whole.
             let start = open.source.lowerBound
             let source = open.space == .file ? start..<(start + UInt64(ec.extent)) : open.source
-            return UEFICodeOpening(partName: (ec.version ?? node.displayName(in: .english)) + " ▸ EC",
+            return UEFICodeOpening(partName: ecPartName(module: loaded.manifest.module.name, version: ec.version,
+                                                        node: node.displayName(in: .english)),
                                    source: source, bytes: moduleBytes,
                                    manifest: loaded.manifest, artifact: artifact,
                                    dependencies: nil)
@@ -108,6 +109,15 @@ public struct UEFICodeOpening: Sendable {
                                source: open.source, bytes: bytes,
                                manifest: loaded.manifest, artifact: artifact,
                                dependencies: dependencyOutline(ofModule: id, in: tree, names: names))
+    }
+
+    /// What an EC image's Code panel and its tab are called: the module's
+    /// name as its review stored it, then the format, `IT8227E EC (Legion 5
+    /// NM-D562) ▸ EC`. An analysis with no name falls back to the firmware's
+    /// version, then to the tree's node.
+    static func ecPartName(module: String, version: String?, node: String) -> String {
+        let name = module.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (name.isEmpty ? (version ?? node) : name) + " ▸ EC"
     }
 
     /// The dependency expression of the FFS file holding image `nodeID`, with
