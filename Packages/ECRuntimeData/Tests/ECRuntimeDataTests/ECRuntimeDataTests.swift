@@ -167,6 +167,10 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
         var copy = data
         copy.replaceSubrange(0x2A000..<0x30000, with: Data(repeating: 0xFF, count: 0x6000))
         XCTAssertNil(ECRuntimeData.read(slice: copy, module: ECEventTable.legionNMD562), "a BIOS copy")
+        // A copy inside a whole SPI dump: past its erased areas lies what
+        // follows it in the SPI, not FF.
+        copy.replaceSubrange(0x2C000..<0x30000, with: Data(repeating: 0x5A, count: 0x4000))
+        XCTAssertNil(ECRuntimeData.read(slice: copy, module: ECEventTable.legionNMD562), "a copy in an SPI dump")
     }
 
     func testNMD711KeepsItsCodesAsNumbers() throws {
