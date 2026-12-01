@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Twelve patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Thirteen patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 A module may be published only from a Ghidra with every patch its last
@@ -389,6 +389,52 @@ or reaching only a join after the branch, stays as it was.
   (BasePrintLib's padding: `0x30`, `0x20` and `1` in place of the masked
   flag), so its next publish is a new revision for that alone. Every stock
   datatest still passes.
+
+# The decompiler patch: a field of several bits written with a constant (multibit-fields-1)
+
+`multibit-fields-1.patch` is applied after `known-zero-1`. It changes
+`BitFieldInsertTransform::handleOrBack` (`bitfield.cc`) and
+`RuleSplitMergedStore` (`ruleaction.cc`, `ruleaction.hh`), and adds the test
+`datatests/multibitfield.xml`.
+
+## What it corrects
+
+An EC firmware writes a field of two or more bits with a clear and a set:
+`andi 0xfb` then `ori 8` puts 2 in bits 3:2. Stock follows a constant into a
+field only when the `|` sets every bit of it, so the write prints as the whole
+byte. When the branches end in one shared store, as TaskPwrMainPoll's three
+lighting types do, the store is not even in a branch, and `split-store-1`
+moved such a store back into the branches only for a chip register's one-bit
+updates.
+
+| stock | patched |
+|---|---|
+| `gEcRam.HostFeatureFlags = (HostFeatureFlags_NM_D562)((byte)gEcRam.HostFeatureFlags & 0xfb \| 8);` | `gEcRam.HostFeatureFlags.LightType = LightTypeProjectIdLow;` |
+| `gLedLogoFlags = (LedLogoFlags_NM_D562)((byte)gLedLogoFlags \| 0x81);` | `gLedLogoFlags.LogoOffKept = 0x1;` `gLedLogoFlags.LogoLedOff = 0x1;` |
+
+A value `(V & c) | k` is followed into a field when every bit of the field is
+cleared by `c` or set by `k`; the field then holds `k`'s bits, printed as a
+member of the field's enum when it has one. A store the branches share is
+moved into them also when it writes one RAM byte typed with bit fields and
+each branch's value is `V | k`, `V & c` or `(V & c) | k` of that byte,
+read from the store's own address space. A wider
+global is left as it was: its joined writes already print as fields, and split
+they did not.
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` names it last on its first line,
+  so a module's recipe changes and the next publish writes a new artifact.
+- On ItEcNmD562 (889159a7) five functions change: TaskPwrMainPoll,
+  UsbChgPortUpdate, PwrPsysLimitAdapterB, EcRamReq3B_SetKbdMcuMode and
+  KbdMcuSyncReg3FromHostMode. Whole-byte writes go from 21 to 7. Where the
+  shared store was split, branches that stock printed twice now print once,
+  and PwrPsysLimitAdapterB's writes print in the order the machine makes them
+  (stock printed `gPwrPsysFlags` after the thermal globals). Five UEFI projects decompile byte for byte as before, and
+  every stock datatest still passes.
+- Seven writes stay whole: three in UsbChgPortUpdate, and
+  KbdMcuSyncReg3FromHostMode's `gKbdMcuReg3Sync` and
+  `gEcRam.HostFeatureFlags` around its calls. Why they do is not examined.
 
 # The NDS32 language patch: standby
 

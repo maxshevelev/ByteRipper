@@ -1500,7 +1500,7 @@ public actor GhidraHost {
         var id = "code-v\(exporter)-ghidra-\(safeRecipe(ghidra ?? "unknown"))"
         // A patched language prints other C from the same Ghidra.
         if let patch = artifact["language_patch"] as? String { id += "-lang-\(safeRecipe(patch))" }
-        // So does a patched decompiler (stack-params-1, equates-1, enum-values-2, volatile-bitfields-1, volatile-reads-1, brace-else-1, split-store-1, ram-bitfields-1, known-zero-1).
+        // So does a patched decompiler (stack-params-1, equates-1, enum-values-2, volatile-bitfields-1, volatile-reads-1, brace-else-1, split-store-1, ram-bitfields-1, known-zero-1, multibit-fields-1).
         if let patch = artifact["decompiler_patch"] as? String { id += "-decomp-\(safeRecipe(patch))" }
         if let types {
             if let dash = types.range(of: "-r", options: .backwards),

@@ -1,0 +1,197 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc	2026-12-01 15:12:02
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc	2026-12-01 15:12:02
+@@ -301,6 +301,15 @@
+ 	state.node = vn1;			// Follow the constant
+ 	return true;
+       }
++      // ByteRipper multibit-fields-1: `(V & c) | k` where every bit of the field is cleared by c
++      // or set by k.  The field holds the constant k: follow it
++      if (vn0->isWritten() && vn0->getDef()->code() == CPUI_INT_AND) {
++	Varnode *andConst = vn0->getDef()->getIn(1);
++	if (andConst->isConstant() && ((~andConst->getOffset() | vn1->getOffset()) & mask) == mask) {
++	  state.node = vn1;
++	  return true;
++	}
++      }
+     }
+     return false;			// Both inputs are unmasked (or both masked), can't follow field
+   }
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc	2026-12-01 15:12:02
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc	2026-12-01 15:17:46
+@@ -4394,31 +4394,32 @@
+ 
+ /// \brief Does the value come from a read of the constant address \e off: a LOAD of it, the
+ /// register itself, or a volatile read of it, through casts and extensions
+-bool RuleSplitMergedStore::readsAddress(Varnode *vn,uintb off,int4 depth)
++bool RuleSplitMergedStore::readsAddress(Varnode *vn,AddrSpace *spc,uintb off,int4 depth)
+ 
+ {
+   if (depth > 3) return false;
+-  if (vn->getAddr().getOffset() == off && vn->getSpace()->getType() == IPTR_PROCESSOR) return true;
++  // ByteRipper multibit-fields-1: the store's own space, not a register of the same offset
++  if (vn->getSpace() == spc && vn->getOffset() == off) return true;
+   if (!vn->isWritten()) return false;
+   PcodeOp *def = vn->getDef();
+   uintb ptroff;
+   switch(def->code()) {
+     case CPUI_LOAD:
+-      return constantPointer(def->getIn(1),ptroff) != (Varnode *)0 && ptroff == off;
++      return def->getIn(0)->getSpaceFromConst() == spc && constantPointer(def->getIn(1),ptroff) != (Varnode *)0 && ptroff == off;
+     case CPUI_CALLOTHER:
+       return def->numInput() > 1 && def->getIn(1)->getOffset() == off;
+     case CPUI_COPY:
+     case CPUI_CAST:
+     case CPUI_INT_ZEXT:
+     case CPUI_SUBPIECE:
+-      return readsAddress(def->getIn(0),off,depth+1);
++      return readsAddress(def->getIn(0),spc,off,depth+1);
+     default:
+       return false;
+   }
+ }
+ 
+ /// \brief Is the value one bit of the register at \e off set or cleared: (reg | bit) or (reg & ~bit)
+-bool RuleSplitMergedStore::isSingleBitUpdate(Varnode *vn,uintb off)
++bool RuleSplitMergedStore::isSingleBitUpdate(Varnode *vn,AddrSpace *spc,uintb off)
+ 
+ {
+   while(vn->isWritten() && (vn->getDef()->code() == CPUI_SUBPIECE || vn->getDef()->code() == CPUI_CAST || vn->getDef()->code() == CPUI_COPY)) {
+@@ -4434,11 +4435,48 @@
+     uintb bits = c->getOffset();
+     if (def->code() == CPUI_INT_AND) bits = ~bits & calc_mask(1);	// the register is one byte
+     if (bits == 0 || (bits & (bits - 1)) != 0) return false;
+-    return readsAddress(def->getIn(1-slot),off,0);
++    return readsAddress(def->getIn(1-slot),spc,off,0);
+   }
+   return false;
+ }
+ 
++/// \brief Is the value fields of the RAM byte at \e off written with constants: (reg | k), (reg & c) or
++/// ((reg & c) | k) (ByteRipper multibit-fields-1)
++bool RuleSplitMergedStore::isFieldUpdate(Varnode *vn,AddrSpace *spc,uintb off)
++
++{
++  while(vn->isWritten() && (vn->getDef()->code() == CPUI_SUBPIECE || vn->getDef()->code() == CPUI_CAST || vn->getDef()->code() == CPUI_COPY)) {
++    if (vn->getDef()->code() == CPUI_SUBPIECE && vn->getDef()->getIn(1)->getOffset() != 0) return false;
++    vn = vn->getDef()->getIn(0);
++  }
++  if (!vn->isWritten()) return false;
++  PcodeOp *def = vn->getDef();
++  if (def->code() != CPUI_INT_OR && def->code() != CPUI_INT_AND) return false;
++  if (!def->getIn(1)->isConstant()) return false;
++  Varnode *base = def->getIn(0);
++  if (def->code() == CPUI_INT_OR && base->isWritten() && base->getDef()->code() == CPUI_INT_AND
++      && base->getDef()->getIn(1)->isConstant())
++    base = base->getDef()->getIn(0);
++  return readsAddress(base,spc,off,0);
++}
++
++/// \brief Is the RAM at \e addr a global, or a part of one, whose data-type there has bit fields
++/// (ByteRipper multibit-fields-1)
++bool RuleSplitMergedStore::isBitfieldGlobal(Funcdata &data,const Address &addr,int4 size,const Address &usepoint)
++
++{
++  MapEntry *entry = data.getScopeLocal()->queryContainer(addr,size,usepoint);
++  if (entry == (MapEntry *)0) return false;
++  Datatype *dt = entry->getSymbol()->getType();
++  int8 off = (int8)(addr.getOffset() - entry->getFirst()) + entry->getOffset();
++  while(dt != (Datatype *)0 && dt->getSize() > size) {
++    int8 newoff;
++    dt = dt->getSubType(off,&newoff);
++    off = newoff;
++  }
++  return dt != (Datatype *)0 && off == 0 && dt->getSize() == size && dt->hasBitfields();
++}
++
+ void RuleSplitMergedStore::getOpList(vector<uint4> &oplist) const
+ 
+ {
+@@ -4456,14 +4494,20 @@
+   uintb fixedOff;
+   PcodeOp *multi = (PcodeOp *)0;
+   if (constantPointer(ptr,fixedOff) != (Varnode *)0) {
+-    // Shape 2: one volatile register, the value a MULTIEQUAL of one-bit updates of that register
++    // Shape 2: one volatile register, the value a MULTIEQUAL of one-bit updates of that register;
++    // or (ByteRipper multibit-fields-1) a RAM byte typed with bit fields, the value a MULTIEQUAL of
++    // constant writes of its fields.  A wider global is left: its joined writes already reach the
++    // bitfield rules, and split they do not
+     Address addr(spc,AddrSpace::addressToByte(fixedOff,spc->getWordSize()));
+-    if ((data.getArch()->symboltab->getProperty(addr) & Varnode::volatil) == 0) return 0;
+     Varnode *v = op->getIn(2);
++    bool isVolatile = (data.getArch()->symboltab->getProperty(addr) & Varnode::volatil) != 0;
++    if (!isVolatile && (v->getSize() != 1 || !isBitfieldGlobal(data,addr,1,op->getAddr()))) return 0;
+     if (!v->isWritten() || v->getDef()->code() != CPUI_MULTIEQUAL || v->getDef()->getParent() != tail) return 0;
+     if (v->getDef()->numInput() != n || v->loneDescend() != op) return 0;
+-    for(int4 i=0;i<n;++i)
+-      if (!isSingleBitUpdate(v->getDef()->getIn(i),fixedOff)) return 0;
++    for(int4 i=0;i<n;++i) {
++      Varnode *in = v->getDef()->getIn(i);
++      if (isVolatile ? !isSingleBitUpdate(in,spc,fixedOff) : !isFieldUpdate(in,spc,fixedOff)) return 0;
++    }
+   }
+   else {
+     if (!ptr->isWritten()) return 0;
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh	2026-12-01 15:12:02
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.hh	2026-12-01 15:17:46
+@@ -812,8 +812,10 @@
+ /// is a constant there, so the store becomes a direct (volatile) write.
+ class RuleSplitMergedStore : public Rule {
+   static Varnode *constantPointer(Varnode *vn,uintb &val);
+-  static bool readsAddress(Varnode *vn,uintb off,int4 depth);
+-  static bool isSingleBitUpdate(Varnode *vn,uintb off);
++  static bool readsAddress(Varnode *vn,AddrSpace *spc,uintb off,int4 depth);
++  static bool isSingleBitUpdate(Varnode *vn,AddrSpace *spc,uintb off);
++  static bool isFieldUpdate(Varnode *vn,AddrSpace *spc,uintb off);	///< ByteRipper multibit-fields-1
++  static bool isBitfieldGlobal(Funcdata &data,const Address &addr,int4 size,const Address &usepoint);
+ public:
+   RuleSplitMergedStore(const string &g) : Rule(g, 0, "splitmergedstore") {}	///< Constructor
+   virtual Rule *clone(const ActionGroupList &grouplist) const {
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/multibitfield.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/multibitfield.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/multibitfield.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/multibitfield.xml	2026-12-01 15:12:02
+@@ -0,0 +1,42 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   A two-bit field of a RAM byte written through a pointer register: both bits
++   set in a branch, one cleared and one set in a branch, and one cleared and
++   one set without a branch; and the two branches ending in one shared store.
++-->
++<bytechunk space="ram" offset="0x1000">
++837c240400 740b ba00003000 8a02 0c0c 8802 c3
++837c240400 740d ba00003000 8a02 24fb 0c08 8802 c3
++ba00003000 8a02 24fb 0c08 8802 c3
++ba00003000 8a02 837c240400 7406 24fb 0c08 eb02 0c0c 8802 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="setboth"/>
++<symbol space="ram" offset="0x1013" name="setmixed"/>
++<symbol space="ram" offset="0x1028" name="straightmixed"/>
++<symbol space="ram" offset="0x1036" name="sharedstore"/>
++</binaryimage>
++<script>
++  <com>parse line struct flags { uint1 b0:1; uint1 b1:1; uint1 light:2; uint1 rest:4; };</com>
++  <com>parse line extern void setboth(int4 a);</com>
++  <com>parse line extern void setmixed(int4 a);</com>
++  <com>parse line extern void straightmixed(void);</com>
++  <com>parse line extern void sharedstore(int4 a);</com>
++  <com>map addr r0x300000 flags RAMFLAGS</com>
++  <com>lo fu setboth</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu setmixed</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu straightmixed</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu sharedstore</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Multi-bit field #1" min="2" max="2">RAMFLAGS.light = 3;</stringmatch>
++<stringmatch name="Multi-bit field #2" min="3" max="3">RAMFLAGS.light = 2;</stringmatch>
++</decompilertest>

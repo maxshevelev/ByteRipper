@@ -4,8 +4,9 @@
 # parameters, its reading of named constants, its printing of enum values
 # that are no member and of a bitfield written to and read from volatile memory corrected,
 # `} else` on one line, a store shared by branches split back into them,
-# a bit field of a RAM byte written in one branch printed as that field, and
-# a masked value a branch has shown to be zero printed as 0; and
+# a bit field of a RAM byte written in one branch printed as that field,
+# a masked value a branch has shown to be zero printed as 0, and a field of
+# several bits written with a constant printed as that field; and
 # rebuilt; the
 # stock install left as it was.
 #
@@ -41,6 +42,7 @@ brace_id=brace-else-1
 split_id=split-store-1
 ramfields_id=ram-bitfields-1
 zero_id=known-zero-1
+multibit_id=multibit-fields-1
 languages=Ghidra/Processors/x86/data/languages
 nds32=Ghidra/Processors/NDS32/data/languages
 cpp=Ghidra/Features/Decompiler/src/decompile/cpp
@@ -119,6 +121,7 @@ patch -s -p1 -d "$copy" < "$patches/$brace_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$split_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$ramfields_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$zero_id.patch"
+patch -s -p1 -d "$copy" < "$patches/$multibit_id.patch"
 build="$(mktemp -d)"
 cp -R "$copy/$cpp/" "$build/"
 make -s -C "$build" -j8 ghidra_opt CXX="clang++ -std=c++11" >/dev/null
@@ -132,7 +135,7 @@ classes="$(mktemp -d)"
 (cd "$classes" && "$JAVA_HOME/bin/jar" uf "$copy/$modeling" ghidra/program/model/lang/ParamEntry*.class)
 rm -rf "$classes"
 {
-    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id+$ramfields_id+$zero_id"
+    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id+$ramfields_id+$zero_id+$multibit_id"
     (cd "$copy" && shasum -a 256 "Ghidra/Features/Decompiler/os/$os/decompile" "$modeling")
 } > "$copy/byteripper-decompiler-patch"
 for spec in x86.slaspec x86-64.slaspec; do
@@ -145,6 +148,6 @@ done
     echo "x86:$id+NDS32:$nds32_id+NDS32:$bmski_id"
     (cd "$copy" && shasum -a 256 "$languages/x86.sla" "$languages/x86-64.sla" "$nds32/nds32le.sla" "$nds32/nds32be.sla")
 } > "$copy/byteripper-language-patch"
-echo "made $copy: $id, $nds32_id, $bmski_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id"
+echo "made $copy: $id, $nds32_id, $bmski_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id"
 sed -n '2,$p' "$copy/byteripper-language-patch"
 sed -n '2,$p' "$copy/byteripper-decompiler-patch"
