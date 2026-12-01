@@ -1287,6 +1287,40 @@ final class CodePaneViewTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
     }
 
+    /// The header names the review's group before the function or the node,
+    /// with the group's description on hover, and nothing for what no group
+    /// holds.
+    func testTheHeaderNamesTheGroupBeforeTheName() throws {
+        let view = CodePaneView(manifest: manifest(), artifact: try artifact(),
+                                moduleBytes: moduleBytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 400)
+        view.layoutSubtreeIfNeeded()
+        let entry = view.model.functions[0].entry
+        // The index arrives while the function is on screen: the header
+        // takes the group then.
+        view.selectFunction(at: 0)
+        XCTAssertTrue(view.groupLabel.isHidden)
+        let grouped = CodeNodes.Node(kind: .constant, name: "FAN_MODE", c: "enum FAN_MODE { FanAuto = 0 };",
+                                     level: .full, gaps: [], address: nil, group: "Fan")
+        let loose = CodeNodes.Node(kind: .type, name: "LOOSE_T", c: "typedef int LOOSE_T;",
+                                   level: .full, gaps: [], address: nil)
+        view.indexNowForTests(nodes: CodeNodes(nodes: [grouped, loose], registerNames: [],
+                                               groups: [.init(name: "Fan", description: "The fan.", functions: [entry])]))
+        XCTAssertFalse(view.groupLabel.isHidden)
+        XCTAssertEqual(view.groupLabel.stringValue, "Fan \u{203A}")
+        XCTAssertEqual(view.groupLabel.toolTip, "The fan.")
+        XCTAssertFalse(view.groupMark.isHidden)
+        view.selectNode(0)
+        XCTAssertEqual(view.groupLabel.stringValue, "Fan \u{203A}", "a node's own group")
+        view.selectNode(1)
+        XCTAssertTrue(view.groupLabel.isHidden, "nothing for what no group holds")
+        XCTAssertTrue(view.groupMark.isHidden)
+        if view.model.functions.count > 1 {
+            view.selectFunction(at: 1)
+            XCTAssertTrue(view.groupLabel.isHidden)
+        }
+    }
+
     /// A node reached from outside the list — a link, the search, Back —
     /// opens its closed group, and the list is drawn again with the node's
     /// row chosen.

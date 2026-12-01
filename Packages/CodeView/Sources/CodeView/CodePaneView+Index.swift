@@ -119,6 +119,9 @@ extension CodePaneView {
         let wasOnNode = state.node != nil
         state.setNodes(nodes)
         chosenHeading = nil
+        // The groups come with the nodes: the function on screen may have
+        // gone into one or out of one.
+        updateGroupInHeader()
         indexed = (record, usages, CodeNames(artifact: model.artifact, nodes: nodes))
         if let before { markNodeChanges(from: before) }
         drawNavigator()

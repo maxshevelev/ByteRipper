@@ -420,6 +420,11 @@ import ToolModuleKit
     /// After the function's name, a library function's badge as the
     /// navigator draws it, with what the library registry says of it.
     let functionMark = CodeBaselineImageView()
+    /// Before the mark, the review's group the function or the node is in:
+    /// its folder and its name, the group's description on hover. Hidden for
+    /// what no group holds.
+    let groupMark = CodeBaselineImageView()
+    let groupLabel = NSTextField(labelWithString: "")
     private var zoomObserver: NSObjectProtocol?
     /// Settings ▸ Code Analysis switching the New marks on or off.
     private var newMarkTrackingObserver: NSObjectProtocol?
@@ -2829,6 +2834,37 @@ import ToolModuleKit
         // Empty rather than hidden: the module's name across the divider is
         // centred on this line, with no function selected as well.
         updateFunctionMark()
+        updateGroupInHeader()
+    }
+
+    // help: panel.code.function-view
+    /// The review's group before the name in the header: a node's own, or
+    /// the group listing the function. A library function and a stub stand
+    /// under their own headings in the list, and in no group here either.
+    func updateGroupInHeader() {
+        let name: String?
+        if let node = state.node {
+            name = state.nodes.nodes[node].group
+        } else {
+            name = state.function.flatMap { state.reviewGroup(of: $0) }.map { state.nodes.groups[$0].name }
+        }
+        guard let name else {
+            groupMark.isHidden = true
+            groupLabel.isHidden = true
+            return
+        }
+        let description = state.nodes.groups.first { $0.name == name }?.description
+        let mark = CodeNavigatorIcon.reviewGroup
+        let side = CodeNavigatorIcon.side(forFontSize: ToolPanelFont.title().pointSize)
+        groupMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
+        groupMark.lineFont = ToolPanelFont.title()
+        groupLabel.font = ToolPanelFont.title()
+        groupLabel.stringValue = name + " \u{203A}"
+        let words = description.flatMap { $0.isEmpty ? nil : $0 } ?? L("The review has not described this group.")
+        ControlHelp.describe(groupMark, words)
+        ControlHelp.describe(groupLabel, words)
+        groupMark.isHidden = false
+        groupLabel.isHidden = false
     }
 
     // help: panel.code.registry
@@ -3229,6 +3265,19 @@ import ToolModuleKit
         functionMark.imageScaling = .scaleNone
         functionMark.setContentHuggingPriority(.required, for: .horizontal)
         functionMark.setContentCompressionResistancePriority(.required, for: .horizontal)
+        groupMark.isHidden = true
+        groupMark.imageScaling = .scaleNone
+        groupMark.setContentHuggingPriority(.required, for: .horizontal)
+        groupMark.setContentCompressionResistancePriority(.required, for: .horizontal)
+        groupLabel.isHidden = true
+        groupLabel.font = ToolPanelFont.title()
+        groupLabel.textColor = .secondaryLabelColor
+        groupLabel.lineBreakMode = .byTruncatingTail
+        groupLabel.maximumNumberOfLines = 1
+        // The group gives way before the name does.
+        groupLabel.setContentCompressionResistancePriority(.init(498), for: .horizontal)
+        functionLine.addArrangedSubview(groupMark)
+        functionLine.addArrangedSubview(groupLabel)
         functionLine.addArrangedSubview(functionMark)
         functionLine.addArrangedSubview(functionLabel)
         functionLine.orientation = .horizontal
@@ -3560,6 +3609,7 @@ import ToolModuleKit
         for field in [nameLabel, revisionLabel, functionLabel] { field?.font = ToolPanelFont.title() }
         drawModuleMarks()
         updateFunctionMark()
+        updateGroupInHeader()
         drawRecipeIcon()
         drawRecipeTitle()
         drawComparisonFonts()
