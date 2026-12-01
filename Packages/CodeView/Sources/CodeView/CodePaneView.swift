@@ -2414,6 +2414,8 @@ import ToolModuleKit
         switch navigatorTabs[index] {
         case .search:
             showSearchTab(true)
+            // The tab is chosen to search: the keyboard goes to its field.
+            searchPanel.focusQuery()
         case .interfaces:
             showInterfacesTab(true)
         case let .record(id, _, _):

@@ -239,6 +239,19 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         clear()
     }
 
+    /// The keyboard in the query's field, ready for a pattern: the first
+    /// field of the app's controls that takes typing. Nothing while the
+    /// usages stand in place of the controls.
+    func focusQuery() {
+        guard !showsUsages, let queryView, let window else { return }
+        func field(in view: NSView) -> NSTextField? {
+            if let text = view as? NSTextField, text.isEditable, text.acceptsFirstResponder, !text.isHiddenOrHasHiddenAncestor { return text }
+            for subview in view.subviews { if let found = field(in: subview) { return found } }
+            return nil
+        }
+        if let field = field(in: queryView) { window.makeFirstResponder(field) }
+    }
+
     @objc private func scopeChosen() {
         onScopeChanged?(scope)
     }

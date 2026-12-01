@@ -217,4 +217,22 @@ final class CodeNavigatorTabsTests: XCTestCase {
         uefi.showInterfacesTab(false)
         XCTAssertFalse(uefi.functionScroll.isHidden)
     }
+    /// The Search tab chosen in the switch puts the keyboard in its field.
+    func testChoosingTheSearchTabFocusesItsField() throws {
+        let pane = try self.pane(kind: nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 400),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = pane
+        let field = NSSearchField()
+        let row = NSStackView(views: [NSButton(title: "Aa", target: nil, action: nil), field])
+        pane.setSearchQueryView(row)
+        pane.layoutSubtreeIfNeeded()
+        let control = pane.navigatorSwitch
+        let search = try XCTUnwrap(pane.segment(of: .search))
+        control.selectedSegment = search
+        _ = control.sendAction(control.action, to: control.target)
+        XCTAssertTrue(pane.showsSearchTab)
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "the field is being edited")
+        XCTAssertTrue(editor.delegate === field)
+    }
 }
