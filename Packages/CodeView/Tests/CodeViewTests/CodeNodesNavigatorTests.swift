@@ -276,7 +276,7 @@ final class CodeUsagesTabTests: XCTestCase {
             "script_version": 13, "ghidra": "12.2",
             "symbols": [["address": "0x80400", "name": "gEcRam", "type": "EC_RAM", "source": "USER_DEFINED"],
                         ["address": "0x80000", "name": "gPowerState", "type": "UINT8", "source": "USER_DEFINED"]],
-            "types": [["name": "EC_RAM", "kind": "struct", "size": 0x100,
+            "types": [["name": "EC_RAM", "kind": "typedef", "size": 0x100,
                        "c": "typedef struct _EC_RAM {\n    UINT8 Fan;\n} EC_RAM;"]],
             "functions": [["entry": "0x220", "name": "F", "c": "void F(void)\n{\n}\n",
                            "instructions": [["address": "0x220", "bytes": "C3", "text": "RET"]]]]]

@@ -27,7 +27,9 @@ extension CodePaneView {
             guard symbol.address <= address, let type = symbol.type.flatMap({ structures[$0] }) else { return false }
             return address.value < symbol.address.value + UInt64(max(type.size, 1))
         }.max { $0.address < $1.address }
-        if let holder, let type = holder.type, holder.address != address || structures[type]?.kind == "struct" {
+        // At the global's own address too: the first field, not the whole
+        // global — the type may be written as a typedef of its structure.
+        if let holder, let type = holder.type, structures[type]?.kind != "enum" {
             showUsages(of: .field(type: type, offset: Int(address.value - holder.address.value)),
                        name: type + "." + name)
         } else {
