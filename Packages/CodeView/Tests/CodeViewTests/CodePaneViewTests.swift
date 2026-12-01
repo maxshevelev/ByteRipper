@@ -2968,7 +2968,15 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(CodeRevisionSeen.records(module: module, recipe: "code-v2"), ["0x220": record])
         XCTAssertTrue(CodeRevisionSeen.records(module: module, recipe: "code-v3").isEmpty,
                       "another reading is another set")
+        // Written once the moves pause, not on each: read back from the
+        // defaults after the write.
+        XCTAssertNil(suite.data(forKey: "CodeRevisionSeen"), "not written on the move")
+        CodeRevisionSeen.write()
+        XCTAssertNotNil(suite.data(forKey: "CodeRevisionSeen"))
+        XCTAssertEqual(CodeRevisionSeen.records(module: module, recipe: "code-v2"), ["0x220": record])
         CodeRevisionSeen.save([:], module: module, recipe: "code-v2")
+        XCTAssertTrue(CodeRevisionSeen.records(module: module, recipe: "code-v2").isEmpty)
+        CodeRevisionSeen.write()
         XCTAssertTrue(CodeRevisionSeen.records(module: module, recipe: "code-v2").isEmpty)
     }
 

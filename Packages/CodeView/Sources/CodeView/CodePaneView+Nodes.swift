@@ -86,7 +86,9 @@ extension CodePaneView {
     func noteNodeSeen(_ index: Int) {
         guard state.nodes.nodes.indices.contains(index), let revision = manifest.reading?.rev else { return }
         let node = state.nodes.nodes[index]
-        seen[Self.nodeSeenKey(node)] = SeenRecord(revision: revision, fingerprint: Self.nodeFingerprint(node))
+        let record = SeenRecord(revision: revision, fingerprint: Self.nodeFingerprint(node))
+        guard seen[Self.nodeSeenKey(node)] != record else { return }
+        seen[Self.nodeSeenKey(node)] = record
         if seenLoaded { onSeenChanged?(seen) }
     }
 

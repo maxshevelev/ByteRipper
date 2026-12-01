@@ -331,7 +331,11 @@ import ToolModuleKit
 
     /// Where the navigator's width is kept. The app points it at its own
     /// store; a package cannot see that a test run reads a suite of its own.
-    public static var defaults: UserDefaults = .standard
+    public static var defaults: UserDefaults = .standard {
+        // Another store — a test's suite: the seen records waiting for the
+        // last one are dropped with it, never written into the next.
+        didSet { if defaults !== oldValue { CodeRevisionSeen.dropPending() } }
+    }
     static let navigatorWidthKey = "CodeNavigatorWidth"
     /// Room for a POST row's code and function, and a string's address and
     /// the start of its text, before the reader has chosen a width.
@@ -2148,8 +2152,10 @@ import ToolModuleKit
         guard artifact.functions.indices.contains(index),
               let revision = manifest.reading?.rev else { return }
         let function = artifact.functions[index]
-        seen[function.entry.description] = SeenRecord(
-            revision: revision, fingerprint: Self.fingerprint(of: function))
+        let record = SeenRecord(revision: revision, fingerprint: Self.fingerprint(of: function))
+        // Seen as it is already: nothing to keep.
+        guard seen[function.entry.description] != record else { return }
+        seen[function.entry.description] = record
         guard seenLoaded else { return }
         onSeenChanged?(seen)
     }

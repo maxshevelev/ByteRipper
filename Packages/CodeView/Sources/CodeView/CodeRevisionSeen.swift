@@ -1,3 +1,4 @@
+import AppKit
 import CodeAnalysis
 import Foundation
 
@@ -41,19 +42,60 @@ public enum CodeRevisionSeen {
 
     /// What was kept for one reading: each function's entry and its record.
     public static func records(module: SHA256Digest, recipe: String) -> [String: SeenRecord] {
-        load()[name(module: module, recipe: recipe)] ?? [:]
+        let reading = name(module: module, recipe: recipe)
+        if pendingDefaults === CodePaneView.defaults, let records = pending[reading] { return records }
+        return load()[reading] ?? [:]
     }
+
+    /// The readings saved and not yet written, and the defaults they go to.
+    /// A move in the code panel saves its reading; the store holds every
+    /// reading of every module, so it is written once the moves pause — at
+    /// most `writeDelay` later, and when the app quits — not on each move.
+    private static var pending: [String: [String: SeenRecord]] = [:]
+    private static var pendingDefaults: UserDefaults?
+    private static var writeScheduled = false
+    private static var quitObserver: NSObjectProtocol?
+    static let writeDelay: TimeInterval = 1
 
     /// Keeps a reading's records; a reading with none is taken out of the store.
     public static func save(_ records: [String: SeenRecord], module: SHA256Digest, recipe: String) {
-        var all = load()
-        if records.isEmpty {
-            all.removeValue(forKey: name(module: module, recipe: recipe))
-        } else {
-            all[name(module: module, recipe: recipe)] = records
+        pendingDefaults = CodePaneView.defaults
+        pending[name(module: module, recipe: recipe)] = records
+        if quitObserver == nil {
+            quitObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { _ in MainActor.assumeIsolated { write() } }
         }
+        guard !writeScheduled else { return }
+        writeScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + writeDelay) {
+            MainActor.assumeIsolated { write() }
+        }
+    }
+
+    /// Forgets what waits to be written: the defaults it was for are gone.
+    static func dropPending() {
+        pending = [:]
+        pendingDefaults = nil
+    }
+
+    /// Writes the readings saved since the last write, in one go.
+    public static func write() {
+        writeScheduled = false
+        // Only into the store it was saved for, while that is the store.
+        guard let defaults = pendingDefaults, defaults === CodePaneView.defaults, !pending.isEmpty else { return }
+        var all: [String: [String: SeenRecord]] = [:]
+        if let data = defaults.data(forKey: key),
+           let kept = try? JSONDecoder().decode([String: [String: SeenRecord]].self, from: data) {
+            all = kept
+        }
+        for (reading, records) in pending {
+            if records.isEmpty { all.removeValue(forKey: reading) } else { all[reading] = records }
+        }
+        pending = [:]
+        pendingDefaults = nil
         if let data = try? JSONEncoder().encode(all) {
-            CodePaneView.defaults.set(data, forKey: key)
+            defaults.set(data, forKey: key)
         }
     }
 
@@ -103,6 +145,8 @@ public enum CodeRevisionSeen {
 
     /// For a test: forget everything kept.
     static func clear() {
+        pending = [:]
+        pendingDefaults = nil
         CodePaneView.defaults.removeObject(forKey: key)
     }
 
