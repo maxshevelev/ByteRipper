@@ -248,6 +248,7 @@ final class CodeNavigatorTabsTests: XCTestCase {
         pane.showUsages(of: .type("T"), name: "T")
         window.makeFirstResponder(nil)
         pane.cancelUsagesForTests()
+        XCTAssertNil(pane.shownUsages, "the pane forgets what it listed")
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "the field is being edited")
         XCTAssertTrue(editor.delegate === field)
     }

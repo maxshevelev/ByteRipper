@@ -3172,6 +3172,8 @@ import ToolModuleKit
         searchPanel.translatesAutoresizingMaskIntoConstraints = false
         searchPanel.isHidden = true
         searchPanel.onChoose = { [weak self] target, hit in self?.openSearchHit(target, hit: hit) }
+        // The cross ends the usages here too: nothing is listed again for them.
+        searchPanel.onUsagesCancelled = { [weak self] in self?.shownUsages = nil }
         // A place ticked or cleared applies at once to the result.
         searchPanel.onPlacesChanged = { [weak self] _ in
             guard let self, let query = self.searchedAll else { return }
