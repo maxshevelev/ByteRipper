@@ -202,7 +202,28 @@ class CodeNavigatorCell: NSTableCellView {
             guard backgroundStyle != oldValue else { return }
             drawMark()
             drawBadge()
+            drawLine()
         }
+    }
+
+    /// A line in colours of its own — a search's place, its group in grey —
+    /// set here rather than on the field: on the selection's fill it is drawn
+    /// in the selection's text colour, or dark words would be lost on it.
+    var line: NSAttributedString? {
+        didSet { drawLine() }
+    }
+
+    private func drawLine() {
+        guard let line else { return }
+        textField?.attributedStringValue = backgroundStyle == .emphasized ? Self.onSelection(line) : line
+    }
+
+    /// `line` in the selection's text colour, its fonts kept.
+    static func onSelection(_ line: NSAttributedString) -> NSAttributedString {
+        let inverted = NSMutableAttributedString(attributedString: line)
+        inverted.addAttribute(.foregroundColor, value: NSColor.alternateSelectedControlTextColor,
+                              range: NSRange(location: 0, length: inverted.length))
+        return inverted
     }
 
     private func drawBadge() {

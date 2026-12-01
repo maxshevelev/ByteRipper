@@ -374,7 +374,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
             // A heading as the navigator's kinds are: its words and count in
             // the headings' grey.
             let count = category.children.reduce(0) { $0 + $1.children.count }
-            cell.textField?.attributedStringValue = NSAttributedString(
+            cell.line = NSAttributedString(
                 string: category.title + " (\(count))",
                 attributes: [.font: NSFont.systemFont(ofSize: CodePaneView.navigatorSize, weight: .semibold),
                              .foregroundColor: NSColor.secondaryLabelColor])
@@ -419,15 +419,15 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
                     .font: CodePaneView.navigatorFont(), .foregroundColor: NSColor.secondaryLabelColor
                 ]))
             }
-            cell.textField?.attributedStringValue = line
+            cell.line = line
             return cell
         }
         guard let hit = item as? HitItem else { return nil }
         // The cell's glyph and insets are set as it is made, for one size: a
         // cell made at another zoom is not taken again.
         let id = NSUserInterfaceItemIdentifier("hit-\(CodePaneView.navigatorSize)-\(levelIndent)")
-        let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? {
-            let cell = NSTableCellView()
+        let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? CodeSearchHitCell ?? {
+            let cell = CodeSearchHitCell()
             cell.identifier = id
             // The lines glyph Xcode puts before a found line, under the
             // group's mark.
@@ -445,6 +445,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
             text.translatesAutoresizingMaskIntoConstraints = false
             text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             cell.addSubview(glyph)
+            cell.glyph = glyph
             cell.addSubview(text)
             cell.textField = text
             let firstLine = NSLayoutManager().defaultLineHeight(for: CodePaneView.navigatorFont())
@@ -458,7 +459,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
             ])
             return cell
         }()
-        cell.textField?.attributedStringValue = Self.line(of: hit.hit)
+        cell.line = Self.line(of: hit.hit)
         return cell
     }
 
@@ -511,5 +512,27 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         } else if let group = item as? GroupItem {
             onChoose?(group.target, nil)
         }
+    }
+}
+
+/// A found line: on the selection's fill its grey and its match are drawn in
+/// the selection's text colour, the match still in bold.
+final class CodeSearchHitCell: NSTableCellView {
+    /// The lines glyph before the line, in the selection's colour with it.
+    weak var glyph: NSImageView?
+
+    var line: NSAttributedString? {
+        didSet { draw() }
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { if backgroundStyle != oldValue { draw() } }
+    }
+
+    private func draw() {
+        let selected = backgroundStyle == .emphasized
+        glyph?.contentTintColor = selected ? .alternateSelectedControlTextColor : .tertiaryLabelColor
+        guard let line else { return }
+        textField?.attributedStringValue = selected ? CodeNavigatorCell.onSelection(line) : line
     }
 }
