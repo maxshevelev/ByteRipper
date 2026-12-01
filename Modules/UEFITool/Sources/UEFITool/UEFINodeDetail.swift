@@ -1275,6 +1275,11 @@ public enum UEFIDetail {
         case .ecImagePart:
             break
 
+        // What the area holds is read with the whole chip read, in the
+        // run-time data tables (`UEFIECRuntimeDetail`).
+        case .ecRuntimeArea:
+            break
+
         // A layout read off HP's dumps, not a published one: the digest is
         // shown, and checked in the table of signed ranges only where its span
         // is known.
@@ -2246,6 +2251,7 @@ public enum UEFIDetail {
         case .flashDeviceMapRegion: return L("Flash device map region", in: language)
         case .ecImage: return L("EC firmware image", in: language)
         case .ecImagePart: return L("EC image part", in: language)
+        case .ecRuntimeArea: return L("EC run-time data area", in: language)
         case .fitComponent: return L("FIT component", in: language)
         case .hpSignatureBlock: return L("HP signature block", in: language)
         case .gpnvStore: return L("GPNV store", in: language)

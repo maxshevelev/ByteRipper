@@ -1,7 +1,8 @@
-import ECImage
 import AgentKit
 import AppKit
 import CodeAnalysis
+import ECImage
+import ECRuntimeData
 import HelpBook
 import LenovoDMI
 import Localization
@@ -1258,13 +1259,8 @@ private struct ChecksumPass: Sendable {
                 )
             } ?? .empty
         }
-        if meNode == nil, let node, node.kind == .ecImagePart, node.subtype == ECPart.Kind.runtimeData.rawValue {
-            if let state = ecRuntimeStates[node.id] {
-                detail.tables += UEFIECRuntimeDetail.tables(state, image: NodeID(Array(node.id.path.dropLast())),
-                                                            in: Localization.appLanguage)
-            } else {
-                decodeECRuntime(node)
-            }
+        if meNode == nil, let node {
+            detail.tables += ecRuntimeTables(for: node)
         }
         // An ME row carries its own term (the curator named it); a UEFI
         // node's comes from its kind. Whichever of the two is in focus.
@@ -2435,6 +2431,40 @@ private struct ChecksumPass: Sendable {
 
     /// Reads the review of the image the node is part of, off the main
     /// actor, decodes the run-time data with it, and shows the node again.
+    /// The run-time data tables for the run-time data part of an EC chip
+    /// read, or for one of its areas: read by the built-in parser when it
+    /// knows the layout, with the review's links to the code where the store
+    /// has a review; read through the review alone otherwise.
+    private func ecRuntimeTables(for node: UEFINode) -> [UEFIDetailTable] {
+        let isPart = node.kind == .ecImagePart && node.subtype == ECPart.Kind.runtimeData.rawValue
+        guard isPart || node.kind == .ecRuntimeArea, let tree else { return [] }
+        let partID = isPart ? node.id : NodeID(Array(node.id.path.dropLast()))
+        let imageID = NodeID(Array(partID.path.dropLast()))
+        let language = Localization.appLanguage
+        guard let part = tree.image().node(partID) else { return [] }
+        // The review, for its links; read once per part, in the background.
+        let state = ecRuntimeStates[partID]
+        if state == nil { decodeECRuntime(part) }
+        if let image = tree.image().node(imageID),
+           let reader = tree.spaceReaders.reader(for: image.space),
+           let bytes = reader.bytes(image.body).map({ Data($0) }),
+           let firmware = try? ECFirmware(slice: bytes),
+           let runtime = ECRuntimeData(chipRead: bytes, firmware: firmware.sha256) {
+            var links: [Int: [UEFIDetailField.Link]] = [:]
+            if case .decoded(let areas) = state {
+                for area in areas {
+                    links[area.address] = UEFIECRuntimeDetail.code(area, image: imageID, in: language)
+                }
+            }
+            let only = isPart ? nil : node.subtype.flatMap(ECRuntimeData.AreaKind.init(rawValue:))
+            let at = isPart ? nil : Int(node.body.lowerBound - image.body.lowerBound)
+            return UEFIECRuntimeTables.tables(runtime, started: ECRuntimeData.hasStarted(image: bytes),
+                                              only: only, at: at, links: links, in: language)
+        }
+        guard isPart, let state else { return [] }
+        return UEFIECRuntimeDetail.tables(state, image: imageID, in: language)
+    }
+
     private func decodeECRuntime(_ node: UEFINode) {
         guard let tree, !ecRuntimeDecoding.contains(node.id) else { return }
         let imageID = NodeID(Array(node.id.path.dropLast()))
@@ -2457,7 +2487,8 @@ private struct ChecksumPass: Sendable {
             guard let self else { return }
             self.ecRuntimeDecoding.remove(node.id)
             self.ecRuntimeStates[node.id] = state
-            if self.focus == node.id { self.show(selectionOnly: true) }
+            // The part, or an area of it, in focus shows the review's links.
+            if let focus = self.focus, focus.path.starts(with: node.id.path) { self.show(selectionOnly: true) }
         }
     }
 

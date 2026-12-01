@@ -23,6 +23,11 @@ public struct ECPart: Equatable, Sendable {
     public let kind: Kind
     /// Relative to the slice's start, half-open.
     public let range: Range<Int>
+
+    public init(kind: Kind, range: Range<Int>) {
+        self.kind = kind
+        self.range = range
+    }
 }
 
 extension ECFirmware {

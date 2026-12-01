@@ -224,7 +224,7 @@ public enum UEFIECRuntimeDetail {
 
     /// The code that writes and reads the area, the review's evidence: a
     /// link per address, which opens the code there.
-    static func code(_ area: ECFlashDataDecoder.Area, image: NodeID?, in language: AppLanguage) -> [UEFIDetailField.Link] {
+    public static func code(_ area: ECFlashDataDecoder.Area, image: NodeID?, in language: AppLanguage) -> [UEFIDetailField.Link] {
         let places = area.writers.map { (L("Writes", in: language), $0) } + area.readers.map { (L("Reads", in: language), $0) }
         guard !places.isEmpty else { return [] }
         guard let image else { return [] }

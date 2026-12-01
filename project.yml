@@ -141,6 +141,10 @@ packages:
   # and the layout the EC pass names. GhidraHost links it; the app will.
   ECImage:
     path: Packages/ECImage
+  # What an EC wrote in its own flash, read from a chip read without any
+  # analysis: the UEFI tree cuts the run-time data by it.
+  ECRuntimeData:
+    path: Packages/ECRuntimeData
   # The server's HTTP listener (`Design/SERVER_PLAN.md`). Only
   # `byteripper-server` links it, never the app; listed so Xcode sees it.
   HTTPService:

@@ -68,6 +68,7 @@ let package = Package(
         // An EC firmware image's identity as a module, and its facts for the
         // image row's popover: the same rules the analysis server opens it by.
         .package(path: "../../Packages/ECImage"),
+        .package(path: "../../Packages/ECRuntimeData"),
         // Only for the tests, to build a compressed section byte by byte.
         .package(path: "../../Packages/FirmwareCompression")
     ],
@@ -82,7 +83,8 @@ let package = Package(
             .product(name: "LenovoDMI", package: "LenovoDMI"),
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
-            .product(name: "ECImage", package: "ECImage")
+            .product(name: "ECImage", package: "ECImage"),
+            .product(name: "ECRuntimeData", package: "ECRuntimeData")
         ]),
         .target(name: "UEFIToolUI", dependencies: [
             .product(name: "HexText", package: "HexText"),
@@ -104,7 +106,8 @@ let package = Package(
             .product(name: "LenovoDMI", package: "LenovoDMI"),
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
-            .product(name: "ECImage", package: "ECImage")
+            .product(name: "ECImage", package: "ECImage"),
+            .product(name: "ECRuntimeData", package: "ECRuntimeData")
         ]),
         .testTarget(name: "UEFIToolTests", dependencies: [
             "UEFITool",
@@ -116,7 +119,8 @@ let package = Package(
             .product(name: "LenovoDMI", package: "LenovoDMI"),
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
-            .product(name: "ECImage", package: "ECImage")
+            .product(name: "ECImage", package: "ECImage"),
+            .product(name: "ECRuntimeData", package: "ECRuntimeData")
         ])
     ]
 )
