@@ -114,4 +114,24 @@ final class SiblingMatchTests: XCTestCase {
         XCTAssertEqual(relocated, [.init(source: 0x340, target: 0x348, relocated: true)])
         XCTAssertEqual(changed, [])
     }
+
+    /// A constant that changed in place keeps the body in step; a 16-bit
+    /// instruction that became a 32-bit one moves what follows, and does not.
+    func testAChangeInPlaceIsInStepAndAGrowthIsNot() {
+        let (source, target, functions) = builds()
+        var long = functions
+        // 0x480's body made long enough for one difference in ten.
+        var a = source, b = target
+        let body: [UInt8] = (0..<20).flatMap { [0x92, UInt8($0)] }
+        a.replaceSubrange(0x484..<(0x484 + body.count), with: body)
+        b.replaceSubrange(0x48C..<(0x48C + body.count), with: body)
+        let index = long.firstIndex { $0.entry == 0x480 }!
+        long[index] = .init(entry: 0x480, size: 4 + body.count, starts: [0x480] + Array(stride(from: 0x484, to: 0x484 + body.count, by: 2)))
+        let inPlace = SiblingMatch.match(source: a, functions: long, target: b, targetEntries: [], extent: 0x700)
+        XCTAssertEqual(inPlace.pairs.first { $0.source == 0x480 }?.inStep, true)
+        // The changed constant's instruction replaced by a 16-bit one.
+        b.replaceSubrange(0x488..<0x48C, with: [0x92, 0x00, 0x92, 0x00])
+        let grown = SiblingMatch.match(source: a, functions: long, target: b, targetEntries: [], extent: 0x700)
+        XCTAssertEqual(grown.pairs.first { $0.source == 0x480 }?.inStep, false)
+    }
 }

@@ -57,9 +57,10 @@ public enum SiblingMatch {
         /// real, in a changed function: every one when it is `inStep`, at
         /// most `differenceLimit` otherwise.
         public let differences: [Int]
-        /// A changed function compared in step: its body is as long in both
-        /// builds and every instruction but the `differences` is at the same
-        /// offset from the entry. Not so for one that grew or shrank.
+        /// A changed function compared in step: every instruction that differs
+        /// is as long in both builds, and nine in ten of them are the same, so
+        /// every instruction but the `differences` is at its offset from the
+        /// entry. Not so for one that grew or shrank.
         public var inStep: Bool = false
     }
 
@@ -138,7 +139,8 @@ public enum SiblingMatch {
                 : best.verdict.sameBytes ? .identical : .relocated
             pairs.append(Pair(source: function.entry, target: best.entry, status: status,
                               existsInTarget: targetEntries.contains(best.entry),
-                              differences: best.verdict.differences, inStep: status == .changed))
+                              differences: best.verdict.differences,
+                              inStep: status == .changed && best.verdict.sameLengths && best.verdict.agreement >= 0.9))
         }
         let paired = Set(pairs.compactMap(\.target))
         let targetOnly = targetEntries.filter { !paired.contains($0) && $0 < extent }.sorted()
@@ -240,6 +242,9 @@ public enum SiblingMatch {
         var differences: [Int] = []
         var compared = 0
         var sameBytes = true
+        /// Every instruction that differs is as long in both builds: what
+        /// follows it stays at its offset.
+        var sameLengths = true
 
         var agreement: Double { compared == 0 ? 0 : Double(compared - differences.count) / Double(compared) }
 
@@ -268,7 +273,10 @@ public enum SiblingMatch {
             verdict.compared += 1
             let a = sourceCode[index], b = targetCode[index]
             for byte in start..<(start + a.length) { inInstructions.insert(byte) }
-            if !decoder.same(a, b, map: map) { verdict.differences.append(start) }
+            if !decoder.same(a, b, map: map) {
+                verdict.differences.append(start)
+                if a.length != b.length { verdict.sameLengths = false }
+            }
         }
         // The bytes of the body no instruction holds: a table inside it.
         var byte = function.entry
