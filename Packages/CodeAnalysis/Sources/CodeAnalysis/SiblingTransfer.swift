@@ -1,0 +1,657 @@
+import Foundation
+
+/// A review carried from one build of a firmware to another: the writes that
+/// put the source's published review into the target's program at the places
+/// `SiblingMatch` paired, as the owner's own write calls take them.
+///
+/// Nothing the target already has is overwritten. An item is written when the
+/// target lacks it, or — on a later run — still holds what the previous run
+/// carried; one the target holds otherwise is a conflict, listed and left. A
+/// later run carries only what the source changed since the revision the
+/// previous run carried from.
+///
+/// A function that changed gets its name, its signature and a plate saying it
+/// changed; nothing inside it is placed, since an offset in it no longer says
+/// where. A comment whose text names an address the shift moved is carried as
+/// it is, and listed.
+public enum SiblingTransfer {
+    /// One write of the owner: its path under `/v1/`, its body, and what and
+    /// where it writes, for the answer.
+    public struct Write: @unchecked Sendable {
+        public let path: String
+        public let body: [String: Any]
+        public let what: String
+        public let place: String
+    }
+
+    public struct Conflict: Encodable, Equatable, Sendable {
+        public let what: String
+        public let place: String
+        public let source: String
+        public let target: String
+    }
+
+    /// What a source item could not be placed by: it is in a changed
+    /// function, in a stretch where the shift is unsettled, or in a function
+    /// the target does not hold.
+    public struct Unplaced: Encodable, Equatable, Sendable {
+        public let what: String
+        public let source: String
+    }
+
+    public struct Plan: @unchecked Sendable {
+        public var writes: [Write] = []
+        public var conflicts: [Conflict] = []
+        /// Items the target already holds as the source has them.
+        public var alreadyThere = 0
+        /// Items the source has not changed since the previous run.
+        public var unchangedSincePrevious = 0
+        public var unplaced: [Unplaced] = []
+        /// The target entries of the functions the target's analysis lacked.
+        public var created: [Int] = []
+        /// The target entries of the functions that changed.
+        public var changed: [Int] = []
+        /// The source entries of the functions not found in the target.
+        public var unpaired: [Int] = []
+        /// The target places of the comments carried whose text names an
+        /// address the shift moved.
+        public var addressComments: [String] = []
+    }
+
+    public struct Input: @unchecked Sendable {
+        /// The source's published review document, its description, and those
+        /// of the revision a previous run carried from, if any.
+        public var source: [String: Any]
+        public var sourceDescription: String?
+        public var previous: [String: Any]?
+        public var previousDescription: String?
+        /// The target's review as its program holds it now.
+        public var target: [String: Any]
+        public var targetDescription: String?
+        public var match: SiblingMatch.Result
+        /// The source functions' sizes by entry.
+        public var sizes: [Int: Int]
+        /// Per record, the columns that hold an address of the module.
+        public var addressColumns: [String: Set<String>]
+        /// The line the target's description and a changed function's plate
+        /// say the review came from: "Carried from <module> rev N".
+        public var carriedFrom: String
+        /// Where an address of the image ends: a value past it is RAM or a
+        /// register, and is the same in both builds.
+        public var imageSize: Int
+
+        public init(source: [String: Any], sourceDescription: String?, previous: [String: Any]?,
+                    previousDescription: String?, target: [String: Any], targetDescription: String?,
+                    match: SiblingMatch.Result, sizes: [Int: Int], addressColumns: [String: Set<String>],
+                    carriedFrom: String, imageSize: Int) {
+            self.source = source
+            self.sourceDescription = sourceDescription
+            self.previous = previous
+            self.previousDescription = previousDescription
+            self.target = target
+            self.targetDescription = targetDescription
+            self.match = match
+            self.sizes = sizes
+            self.addressColumns = addressColumns
+            self.carriedFrom = carriedFrom
+            self.imageSize = imageSize
+        }
+    }
+
+    // MARK: - Places
+
+    /// Where a source address is in the target: inside a function paired
+    /// whole, at the same offset from its entry; in a changed function, only
+    /// its entry; elsewhere by the shift, when it gives one place.
+    public struct Places: Sendable {
+        struct Body: Sendable {
+            let start: Int
+            let end: Int
+            let target: Int?
+            let changed: Bool
+        }
+        let bodies: [Body]
+        let map: SiblingMatch.ShiftMap
+
+        public init(_ result: SiblingMatch.Result, sizes: [Int: Int]) {
+            bodies = result.pairs.map { pair in
+                Body(start: pair.source, end: pair.source + max(sizes[pair.source] ?? 1, 1), target: pair.target,
+                     changed: pair.status == .changed)
+            }.sorted { $0.start < $1.start }
+            map = SiblingMatch.ShiftMap(shifts: result.shifts, unsettled: result.unsettled, extent: result.extent)
+        }
+
+        public func place(_ address: Int) -> Int? {
+            var low = 0, high = bodies.count
+            while low < high {
+                let middle = (low + high) / 2
+                if bodies[middle].start <= address { low = middle + 1 } else { high = middle }
+            }
+            if low > 0, address < bodies[low - 1].end {
+                let body = bodies[low - 1]
+                guard let target = body.target else { return nil }
+                if body.changed { return address == body.start ? target : nil }
+                return target + (address - body.start)
+            }
+            let candidates = map.candidates(address)
+            return candidates.count == 1 ? candidates[0] : nil
+        }
+
+        /// Whether the source address lies inside a function's body.
+        func inBody(_ address: Int) -> Bool {
+            bodies.contains { $0.start <= address && address < $0.end }
+        }
+    }
+
+    // MARK: - The plan
+
+    public static func plan(_ input: Input) -> Plan {
+        var planner = Planner(input)
+        planner.run()
+        return planner.plan
+    }
+
+    static func hex(_ value: Int) -> String { String(format: "0x%X", value) }
+
+    static func address(_ value: Any?) -> Int? {
+        if let text = value as? String {
+            let digits = text.hasPrefix("0x") || text.hasPrefix("0X") ? String(text.dropFirst(2)) : text
+            return Int(digits, radix: 16)
+        }
+        if let number = value as? NSNumber, !(value is Bool) { return number.intValue }
+        if let number = value as? Int { return number }
+        return nil
+    }
+
+    static func equal(_ a: Any?, _ b: Any?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (a?, b?): return (a as AnyObject).isEqual(b)
+        default: return false
+        }
+    }
+
+    static func text(_ value: Any?) -> String {
+        guard let value else { return "" }
+        if let string = value as? String { return string }
+        if JSONSerialization.isValidJSONObject(value),
+           let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
+            return String(decoding: data, as: UTF8.self)
+        }
+        return "\(value)"
+    }
+
+    struct Planner {
+        let input: Input
+        let places: Places
+        let pairs: [Int: SiblingMatch.Pair]
+        var plan = Plan()
+
+        init(_ input: Input) {
+            self.input = input
+            places = Places(input.match, sizes: input.sizes)
+            pairs = Dictionary(input.match.pairs.map { ($0.source, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+
+        /// One item: written, already there, unchanged since the previous
+        /// run, or a conflict.
+        mutating func offer(_ what: String, place: String, source: Any, previous: Any?, target: Any?,
+                            write: () -> Write) {
+            if input.previous != nil, SiblingTransfer.equal(previous, source) {
+                plan.unchangedSincePrevious += 1
+                return
+            }
+            if SiblingTransfer.equal(target, source) {
+                plan.alreadyThere += 1
+                return
+            }
+            if target == nil || (previous != nil && SiblingTransfer.equal(target, previous)) {
+                plan.writes.append(write())
+                return
+            }
+            plan.conflicts.append(Conflict(what: what, place: place, source: SiblingTransfer.text(source),
+                                           target: SiblingTransfer.text(target)))
+        }
+
+        mutating func unplaced(_ what: String, _ source: Int) {
+            plan.unplaced.append(Unplaced(what: what, source: hex(source)))
+        }
+
+        func object(_ document: [String: Any]?, _ key: String) -> [String: Any] {
+            document?[key] as? [String: Any] ?? [:]
+        }
+
+        func array(_ document: [String: Any]?, _ key: String) -> [[String: Any]] {
+            document?[key] as? [[String: Any]] ?? []
+        }
+
+        /// A document's dictionary keyed by address, re-keyed by place: a
+        /// source's by where its addresses go, the target's as it is.
+        func placed(_ dictionary: [String: Any], map: Bool) -> [Int: Any] {
+            var out: [Int: Any] = [:]
+            for (key, value) in dictionary {
+                guard let at = address(key) else { continue }
+                if map { if let place = places.place(at) { out[place] = value } } else { out[at] = value }
+            }
+            return out
+        }
+
+        mutating func run() {
+            types()
+            functions()
+            data()
+            equates()
+            comments()
+            groups()
+            records()
+            interfaces()
+            origin()
+            description()
+            // The functions the target lacks first: everything else may stand on them.
+            let creates = plan.created.map {
+                Write(path: "create/function", body: ["address": hex($0)], what: "function", place: hex($0))
+            }
+            plan.writes = creates + plan.writes
+        }
+
+        mutating func types() {
+            let target = Dictionary(array(input.target, "types").compactMap { item in
+                (item["name"] as? String).map { ($0, item["c"] as Any) }
+            }, uniquingKeysWith: { a, _ in a })
+            let previous = Dictionary(array(input.previous, "types").compactMap { item in
+                (item["name"] as? String).map { ($0, item["c"] as Any) }
+            }, uniquingKeysWith: { a, _ in a })
+            for item in array(input.source, "types") {
+                guard let name = item["name"] as? String, let c = item["c"] as? String else { continue }
+                offer("type", place: name, source: c, previous: previous[name], target: target[name]) {
+                    Write(path: "type", body: ["name": name, "c": c], what: "type", place: name)
+                }
+            }
+        }
+
+        mutating func functions() {
+            let source = object(input.source, "functions")
+            let previous = placed(object(input.previous, "functions"), map: true)
+            let target = placed(object(input.target, "functions"), map: false)
+            for (key, value) in source.sorted(by: { (address($0.key) ?? 0) < (address($1.key) ?? 0) }) {
+                guard let entry = address(key), let item = value as? [String: Any] else { continue }
+                guard let pair = pairs[entry], let at = pair.target else {
+                    if !plan.unpaired.contains(entry) { plan.unpaired.append(entry) }
+                    continue
+                }
+                if !pair.existsInTarget, !plan.created.contains(at) { plan.created.append(at) }
+                if pair.status == .changed, !plan.changed.contains(at) { plan.changed.append(at) }
+                let before = previous[at] as? [String: Any]
+                let now = target[at] as? [String: Any]
+                let place = hex(at)
+                if let name = item["name"] as? String {
+                    offer("function name", place: place, source: name, previous: before?["name"], target: now?["name"]) {
+                        var body: [String: Any] = ["address": place, "name": name]
+                        if let reason = item["reason"] as? String { body["reason"] = reason }
+                        return Write(path: "rename/function", body: body, what: "function name", place: place)
+                    }
+                }
+                if let signature = item["signature"] as? String {
+                    offer("signature", place: place, source: signature, previous: before?["signature"],
+                          target: now?["signature"]) {
+                        Write(path: "set/signature", body: ["address": place, "signature": signature],
+                              what: "signature", place: place)
+                    }
+                }
+                guard pair.status != .changed else {
+                    if item["locals"] != nil { unplaced("locals of a changed function", entry) }
+                    continue
+                }
+                // Parameters named without a signature of the review's own.
+                if item["signature"] == nil {
+                    for param in item["params"] as? [[String: Any]] ?? [] {
+                        guard let ordinal = param["ordinal"] as? Int, let name = param["name"] as? String else { continue }
+                        let value: [String: Any] = ["name": name, "type": param["type"] as Any]
+                        let find = { (list: Any?) -> Any? in
+                            (list as? [[String: Any]])?.first { $0["ordinal"] as? Int == ordinal }
+                                .map { ["name": $0["name"] as Any, "type": $0["type"] as Any] }
+                        }
+                        offer("parameter", place: "\(place)#\(ordinal)", source: value, previous: find(before?["params"]),
+                              target: find(now?["params"])) {
+                            var body: [String: Any] = ["function": place, "ordinal": ordinal, "name": name]
+                            if let type = param["type"] as? String { body["type"] = type }
+                            return Write(path: "rename/variable", body: body, what: "parameter", place: "\(place)#\(ordinal)")
+                        }
+                    }
+                }
+                for local in item["locals"] as? [[String: Any]] ?? [] {
+                    guard let name = local["name"] as? String, let storage = local["storage"] as? String else { continue }
+                    var firstUse: String?
+                    if let use = local["first_use"] {
+                        guard let source = address(use), let mapped = places.place(source) else {
+                            unplaced("local \(name)", entry)
+                            continue
+                        }
+                        firstUse = hex(mapped)
+                    }
+                    let key = storage + "@" + (firstUse ?? "")
+                    let value: [String: Any] = ["name": name, "type": local["type"] as Any]
+                    let places = self.places
+                    let find = { (list: Any?, mapped: Bool) -> Any? in
+                        (list as? [[String: Any]])?.first { other in
+                            guard other["storage"] as? String == storage else { return false }
+                            let use = address(other["first_use"]).flatMap { mapped ? places.place($0) : $0 }
+                            return use.map(hex) == firstUse
+                        }.map { ["name": $0["name"] as Any, "type": $0["type"] as Any] }
+                    }
+                    offer("local", place: "\(place):\(key)", source: value, previous: find(before?["locals"], true),
+                          target: find(now?["locals"], false)) {
+                        var body: [String: Any] = ["function": place, "storage": storage, "name": name]
+                        if let firstUse { body["first_use"] = firstUse }
+                        if let type = local["type"] as? String { body["type"] = type }
+                        return Write(path: "rename/variable", body: body, what: "local", place: "\(place):\(key)")
+                    }
+                }
+            }
+            for pair in input.match.pairs where pair.status == .unpaired && !plan.unpaired.contains(pair.source) {
+                plan.unpaired.append(pair.source)
+            }
+            for pair in input.match.pairs where pair.target != nil && !pair.existsInTarget {
+                if let at = pair.target, !plan.created.contains(at) { plan.created.append(at) }
+            }
+            for pair in input.match.pairs where pair.status == .changed {
+                if let at = pair.target, !plan.changed.contains(at) { plan.changed.append(at) }
+            }
+            plan.unpaired.sort()
+            plan.created.sort()
+            plan.changed.sort()
+        }
+
+        mutating func data() {
+            let previous = placed(object(input.previous, "data"), map: true)
+            let target = placed(object(input.target, "data"), map: false)
+            for (key, value) in object(input.source, "data") {
+                guard let source = address(key), let item = value as? [String: Any],
+                      let name = item["name"] as? String else { continue }
+                guard let at = places.place(source) else { unplaced("datum \(name)", source); continue }
+                let label = places.inBody(source)
+                let place = hex(at)
+                offer(label ? "label" : "datum", place: place, source: item, previous: previous[at], target: target[at]) {
+                    if label {
+                        return Write(path: "rename/label", body: ["address": place, "name": name], what: "label", place: place)
+                    }
+                    var body: [String: Any] = ["address": place, "name": name]
+                    if let type = item["type"] as? String { body["type"] = type }
+                    return Write(path: "set/data", body: body, what: "datum", place: place)
+                }
+            }
+        }
+
+        mutating func equates() {
+            let previous = placed(object(input.previous, "equates"), map: true)
+            let target = placed(object(input.target, "equates"), map: false)
+            for (key, value) in object(input.source, "equates") {
+                guard let source = address(key), let operands = value as? [String: Any] else { continue }
+                guard let at = places.place(source) else { unplaced("equate", source); continue }
+                let place = hex(at)
+                for (operand, equate) in operands {
+                    guard let item = equate as? [String: Any], let index = Int(operand),
+                          let name = item["name"] as? String else { continue }
+                    offer("equate", place: "\(place)/\(operand)", source: item,
+                          previous: (previous[at] as? [String: Any])?[operand],
+                          target: (target[at] as? [String: Any])?[operand]) {
+                        var body: [String: Any] = ["address": place, "operand": index, "name": name]
+                        if let owner = item["enum"] as? String { body["enum"] = owner }
+                        if let number = item["value"] as? String { body["value"] = number }
+                        return Write(path: "set/equate", body: body, what: "equate", place: "\(place)/\(operand)")
+                    }
+                }
+            }
+        }
+
+        /// The note a changed function's plate starts with.
+        var changedNote: String {
+            input.carriedFrom + ". The function changed in this build: check it."
+        }
+
+        mutating func comments() {
+            func keyed(_ list: [[String: Any]], map: Bool) -> [String: String] {
+                var out: [String: String] = [:]
+                for item in list {
+                    guard let at = address(item["address"]), let kind = item["kind"] as? String,
+                          let text = item["text"] as? String else { continue }
+                    guard let place = map ? places.place(at) : at else { continue }
+                    out[hex(place) + "/" + kind] = text
+                }
+                return out
+            }
+            let previous = keyed(array(input.previous, "comments"), map: true)
+            let target = keyed(array(input.target, "comments"), map: false)
+            let changedSources = Set(input.match.pairs.filter { $0.status == .changed }.map(\.source))
+            var platesWritten = Set<Int>()
+            for item in array(input.source, "comments") {
+                guard let source = address(item["address"]), let kind = item["kind"] as? String,
+                      var text = item["text"] as? String else { continue }
+                guard let at = places.place(source) else { unplaced("\(kind) comment", source); continue }
+                if changedSources.contains(source) && kind == "plate" {
+                    text = changedNote + "\n\n" + text
+                    platesWritten.insert(source)
+                }
+                let place = hex(at)
+                let key = place + "/" + kind
+                var previousText = previous[key]
+                if changedSources.contains(source), kind == "plate", let earlier = previousText {
+                    previousText = changedNote + "\n\n" + earlier
+                }
+                let written = plan.writes.count
+                offer("\(kind) comment", place: place, source: text, previous: previousText, target: target[key]) {
+                    Write(path: "set/comment", body: ["address": place, "kind": kind, "text": text],
+                          what: "\(kind) comment", place: place)
+                }
+                if plan.writes.count > written, namesMovedAddress(text) { plan.addressComments.append(place) }
+            }
+            // A changed function with no plate of the review's own gets the note alone.
+            for pair in input.match.pairs where pair.status == .changed && !platesWritten.contains(pair.source) {
+                guard let at = pair.target else { continue }
+                let place = hex(at)
+                let note = changedNote
+                offer("plate comment", place: place, source: note, previous: nil, target: target[place + "/plate"]) {
+                    Write(path: "set/comment", body: ["address": place, "kind": "plate", "text": note],
+                          what: "plate comment", place: place)
+                }
+            }
+        }
+
+        /// Whether the text names an address of the image the shift moved.
+        func namesMovedAddress(_ text: String) -> Bool {
+            var found = false
+            let pattern = try? NSRegularExpression(pattern: "0[xX]([0-9A-Fa-f]{4,8})\\b")
+            let range = NSRange(text.startIndex..., in: text)
+            pattern?.enumerateMatches(in: text, range: range) { match, _, stop in
+                guard let match, let digits = Range(match.range(at: 1), in: text),
+                      let value = Int(text[digits], radix: 16), value >= 0x1000, value < input.imageSize else { return }
+                if places.place(value) != value { found = true; stop.pointee = true }
+            }
+            return found
+        }
+
+        /// Each address in `values` placed; nil when one cannot be.
+        func placedList(_ values: Any?) -> [String]? {
+            guard let list = values as? [Any] else { return [] }
+            var out: [String] = []
+            for value in list {
+                guard let at = address(value), let place = places.place(at) else { return nil }
+                out.append(hex(place))
+            }
+            return out
+        }
+
+        mutating func groups() {
+            func mapped(_ group: [String: Any], what: String) -> [String: Any]? {
+                var out = group
+                for kind in ["functions", "variables"] where group[kind] != nil {
+                    guard let list = placedList(group[kind]) else { return nil }
+                    out[kind] = list
+                }
+                return out
+            }
+            let target = Dictionary(array(input.target, "groups").compactMap { g in (g["name"] as? String).map { ($0, g) } },
+                                    uniquingKeysWith: { a, _ in a })
+            let previous = Dictionary(array(input.previous, "groups").compactMap { g in
+                (g["name"] as? String).flatMap { name in mapped(g, what: name).map { (name, $0) } }
+            }, uniquingKeysWith: { a, _ in a })
+            for group in array(input.source, "groups") {
+                guard let name = group["name"] as? String else { continue }
+                guard let value = mapped(group, what: name) else {
+                    plan.unplaced.append(Unplaced(what: "group \(name)", source: name))
+                    continue
+                }
+                offer("group", place: name, source: value, previous: previous[name], target: target[name]) {
+                    var body: [String: Any] = ["name": name]
+                    for key in ["description", "functions", "variables", "types"] {
+                        if let field = value[key] { body[key] = field }
+                    }
+                    return Write(path: "set/group", body: body, what: "group", place: name)
+                }
+            }
+        }
+
+        /// A record's rows with their addresses placed; nil when one cannot be.
+        func mappedRows(_ rows: Any?, columns: Set<String>) -> [Any]? {
+            guard let rows = rows as? [Any] else { return [] }
+            var out: [Any] = []
+            for row in rows {
+                guard let row = row as? [String: Any] else { out.append(row); continue }
+                var placed = row
+                for (key, value) in row {
+                    if columns.contains(key) {
+                        if value is [Any] {
+                            guard let list = placedList(value) else { return nil }
+                            placed[key] = list
+                        } else if let at = address(value) {
+                            guard let place = places.place(at) else { return nil }
+                            placed[key] = value is String ? hex(place) : place as Any
+                        }
+                    } else if value is [[String: Any]] {
+                        guard let inner = mappedRows(value, columns: columns) else { return nil }
+                        placed[key] = inner
+                    }
+                }
+                out.append(placed)
+            }
+            return out
+        }
+
+        mutating func records() {
+            func mapped(_ id: String, _ record: Any?) -> [String: Any]? {
+                guard var record = record as? [String: Any] else { return nil }
+                guard let rows = mappedRows(record["rows"], columns: input.addressColumns[id] ?? []) else { return nil }
+                if record["rows"] != nil { record["rows"] = rows }
+                return record
+            }
+            let source = object(input.source, "records")
+            let previous = object(input.previous, "records")
+            let target = object(input.target, "records")
+            for id in source.keys.sorted() {
+                guard let value = mapped(id, source[id]) else {
+                    plan.unplaced.append(Unplaced(what: "record \(id)", source: id))
+                    continue
+                }
+                let before = mapped(id, previous[id])
+                offer("record", place: id, source: value, previous: before, target: target[id]) {
+                    var body: [String: Any] = ["record": id]
+                    for key in ["status", "note", "not_checked", "branch_notes", "rows"] {
+                        if let field = value[key], !(field is NSNull) { body[key] = field }
+                    }
+                    return Write(path: "set/record", body: body, what: "record", place: id)
+                }
+            }
+        }
+
+        mutating func interfaces() {
+            func mapped(_ record: Any?) -> [String: Any]? {
+                guard let record = record as? [String: Any] else { return nil }
+                var out: [String: Any] = [:]
+                for (list, entries) in record {
+                    var placedEntries: [Any] = []
+                    for entry in entries as? [Any] ?? [] {
+                        guard var item = entry as? [String: Any] else { placedEntries.append(entry); continue }
+                        for key in ["address", "callback"] {
+                            guard let value = item[key], let at = address(value) else { continue }
+                            guard let place = places.place(at) else { return nil }
+                            item[key] = hex(place)
+                        }
+                        placedEntries.append(item)
+                    }
+                    out[list] = placedEntries
+                }
+                return out
+            }
+            guard let source = input.source["interfaces"] else { return }
+            guard let value = mapped(source) else {
+                plan.unplaced.append(Unplaced(what: "interfaces", source: "module"))
+                return
+            }
+            let before = mapped(input.previous?["interfaces"])
+            offer("interfaces", place: "module", source: value, previous: before,
+                  target: input.target["interfaces"]) {
+                Write(path: "set/interfaces", body: value, what: "interfaces", place: "module")
+            }
+        }
+
+        mutating func origin() {
+            guard let source = input.source["origin"] else { return }
+            offer("origin", place: "module", source: source, previous: input.previous?["origin"],
+                  target: input.target["origin"]) {
+                Write(path: "set/description", body: ["origin": source], what: "origin", place: "module")
+            }
+        }
+
+        /// The description's links into the code, `[Name](0x…)`, placed;
+        /// a link that cannot be placed is left as it was.
+        func placedLinks(_ text: String) -> String {
+            guard let pattern = try? NSRegularExpression(pattern: "\\]\\((0[xX][0-9A-Fa-f]+)\\)") else { return text }
+            var out = text
+            let matches = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            for match in matches.reversed() {
+                guard let range = Range(match.range(at: 1), in: out), let at = address(String(out[range])),
+                      let place = places.place(at) else { continue }
+                out.replaceSubrange(range, with: hex(place))
+            }
+            return out
+        }
+
+        mutating func description() {
+            let line = input.carriedFrom + "."
+            if let source = input.sourceDescription, !source.isEmpty {
+                let placed = SiblingTransfer.withStatusLine(placedLinks(source), line)
+                let previous = input.previousDescription.map { SiblingTransfer.withStatusLine(placedLinks($0), line) }
+                let target = input.targetDescription.flatMap { $0.isEmpty ? nil : $0 }
+                if target == nil || input.previous == nil || !SiblingTransfer.equal(previous, placed) {
+                    let before = plan.writes.count
+                    offer("description", place: "module", source: placed, previous: previous, target: target) {
+                        Write(path: "set/description", body: ["text": placed], what: "description", place: "module")
+                    }
+                    if plan.writes.count > before { return }
+                }
+            }
+            // The target keeps its own description: it says where the review came from.
+            if let target = input.targetDescription, !target.isEmpty, !target.contains(line) {
+                plan.writes.append(Write(path: "set/description",
+                                         body: ["text": SiblingTransfer.withStatusLine(target, line)],
+                                         what: "description: review status", place: "module"))
+            }
+        }
+    }
+
+    /// The text with `line` in its `## Review status` section — a section
+    /// added at the end when it has none; a line it already holds once.
+    public static func withStatusLine(_ text: String, _ line: String) -> String {
+        if text.contains(line) { return text }
+        var lines = text.components(separatedBy: "\n")
+        guard let heading = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## Review status" }) else {
+            var out = text
+            while out.hasSuffix("\n") { out.removeLast() }
+            return out + "\n\n## Review status\n\n" + line + "\n"
+        }
+        var end = lines[(heading + 1)...].firstIndex { $0.hasPrefix("## ") } ?? lines.count
+        while end > heading + 1, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty { end -= 1 }
+        lines.insert(contentsOf: ["", line], at: end)
+        return lines.joined(separator: "\n")
+    }
+}

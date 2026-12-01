@@ -83,6 +83,8 @@ public enum SiblingMatch {
         public let targetOnly: [Int]
         public let relocatedData: [DataWord]
         public let changedData: [DataWord]
+        /// Where the shift stops: at and past it nothing moved.
+        public let extent: Int
 
         public func count(_ status: Status) -> Int { pairs.filter { $0.status == status }.count }
     }
@@ -136,7 +138,7 @@ public enum SiblingMatch {
         let (relocated, changed) = data(outside: covered, source: source, target: target, map: map,
                                         decoder: decoder, extent: extent)
         return Result(pairs: pairs, shifts: map.shifts, unsettled: map.unsettled, targetOnly: targetOnly,
-                      relocatedData: relocated, changedData: changed)
+                      relocatedData: relocated, changedData: changed, extent: extent)
     }
 
     // MARK: - The shift
