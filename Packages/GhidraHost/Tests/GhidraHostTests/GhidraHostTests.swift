@@ -43,19 +43,42 @@ final class GhidraHostUnitTests: XCTestCase {
     }
 
     /// Only a publish that would take a patch away is refused.
-    func testAStockPublishMayNotFollowAPatchedOne() {
+    func testAPublishMayNotTakeAPatchAway() {
         let patched = "code-v10-types2-ghidra-12.2-lang-descriptor-tables-1"
         let stock = "code-v10-types2-ghidra-12.2"
-        XCTAssertNotNil(GhidraHost.languagePatchRefusal(publishing: stock, over: patched))
-        XCTAssertNil(GhidraHost.languagePatchRefusal(publishing: patched, over: stock))
-        XCTAssertNil(GhidraHost.languagePatchRefusal(publishing: patched, over: patched))
-        XCTAssertNil(GhidraHost.languagePatchRefusal(publishing: stock, over: stock))
-        XCTAssertNil(GhidraHost.languagePatchRefusal(publishing: stock, over: nil))
+        func refused(_ language: String?, _ decompiler: String? = nil, over last: String?) -> Bool {
+            GhidraHost.languagePatchRefusal(language: language, decompiler: decompiler, over: last) != nil
+        }
+        XCTAssertTrue(refused(nil, over: patched))
+        XCTAssertFalse(refused("descriptor-tables-1", over: stock))
+        XCTAssertFalse(refused("descriptor-tables-1", over: patched))
+        XCTAssertFalse(refused(nil, over: stock))
+        XCTAssertFalse(refused(nil, over: nil))
         // The decompiler's patch is held to the same rule.
         let both = patched + "-decomp-stack-params-1"
-        XCTAssertNotNil(GhidraHost.languagePatchRefusal(publishing: patched, over: both))
-        XCTAssertNotNil(GhidraHost.languagePatchRefusal(publishing: stock, over: both))
-        XCTAssertNil(GhidraHost.languagePatchRefusal(publishing: both, over: patched))
+        XCTAssertTrue(refused("descriptor-tables-1", over: both))
+        XCTAssertTrue(refused(nil, over: both))
+        XCTAssertFalse(refused("descriptor-tables-1", "stack-params-1", over: patched))
+        XCTAssertFalse(refused("descriptor-tables-1", "stack-params-1", over: both))
+        // A patch of several: each one the last publish had must be here,
+        // and one more here is no reason to refuse.
+        let ec = "code-v11-ec-ghidra-12.2-lang-nds32-standby-1-nds32-bmski33-1"
+            + "-decomp-stack-params-1-equates-1-split-store-1-ram-bitfields-1"
+        let ecDecompiler = "stack-params-1+equates-1+split-store-1+ram-bitfields-1"
+        XCTAssertFalse(refused("nds32-standby-1+nds32-bmski33-1", ecDecompiler, over: ec))
+        XCTAssertTrue(refused("nds32-standby-1", ecDecompiler, over: ec))
+        XCTAssertTrue(refused("nds32-standby-1+nds32-bmski33-1", "stack-params-1+equates-1+split-store-1", over: ec))
+        XCTAssertFalse(refused("nds32-standby-1+nds32-bmski33-1", ecDecompiler + "+brace-else-1", over: ec))
+        let older = "code-v11-ec-ghidra-12.2-lang-nds32-standby-1-decomp-stack-params-1-equates-1-split-store-1"
+        XCTAssertFalse(refused("nds32-standby-1+nds32-bmski33-1", ecDecompiler, over: older))
+        // A patch that replaced one stands for it.
+        let renamed = "code-v10-types5-ghidra-12.2-lang-descriptor-tables-1-decomp-stack-params-1-equates-1-enum-complement-1"
+        XCTAssertFalse(refused("descriptor-tables-1", "stack-params-1+equates-1+enum-values-2", over: renamed))
+        XCTAssertTrue(refused("descriptor-tables-1", "stack-params-1+equates-1", over: renamed))
+        XCTAssertTrue(GhidraHost.languagePatchRefusal(language: nil, decompiler: nil, over: both)?
+            .contains("this Ghidra has no language patch") == true)
+        // A name that only starts like a patch here is not that patch.
+        XCTAssertTrue(refused("nds32-standby-1", ecDecompiler, over: "code-v11-ec-ghidra-12.2-lang-nds32-standby-12"))
     }
 
     func testTheRecipeIsTheOnePythonNames() {

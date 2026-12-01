@@ -642,7 +642,9 @@ public actor GhidraHost {
         let origins = Self.typeOrigins(headers["x-owner-type-origins"])
         let last = state.published
         let recipe = Self.recipe(for: artifact, types: state.madeWith.types, passes: state.madeWith.passes)
-        if let refusal = Self.languagePatchRefusal(publishing: recipe.id, over: last?.recipe) {
+        if let refusal = Self.languagePatchRefusal(language: artifact["language_patch"] as? String,
+                                                   decompiler: artifact["decompiler_patch"] as? String,
+                                                   over: last?.recipe) {
             throw GhidraHostError(.refused, refusal, status: 409)
         }
         let offer = try Self.libraryOffer(try await Self.call(record.port, "GET", "/v1/library").data, artifact: exported,
@@ -1498,7 +1500,7 @@ public actor GhidraHost {
         var id = "code-v\(exporter)-ghidra-\(safeRecipe(ghidra ?? "unknown"))"
         // A patched language prints other C from the same Ghidra.
         if let patch = artifact["language_patch"] as? String { id += "-lang-\(safeRecipe(patch))" }
-        // So does a patched decompiler (stack-params-1, equates-1, enum-values-2, volatile-bitfields-1, volatile-reads-1, brace-else-1, split-store-1).
+        // So does a patched decompiler (stack-params-1, equates-1, enum-values-2, volatile-bitfields-1, volatile-reads-1, brace-else-1, split-store-1, ram-bitfields-1).
         if let patch = artifact["decompiler_patch"] as? String { id += "-decomp-\(safeRecipe(patch))" }
         if let types {
             if let dash = types.range(of: "-r", options: .backwards),
@@ -1518,17 +1520,57 @@ public actor GhidraHost {
                               types: types, passes: types == nil ? nil : (passes.isEmpty ? ["ApplyUefi.java"] : passes))
     }
 
-    /// Why a publish from a stock Ghidra may not follow one from a patched
-    /// language: the module's C would go back to what the patch corrected. nil
-    /// when it may.
-    static func languagePatchRefusal(publishing recipe: String, over last: String?) -> String? {
+    /// Why a publish may not follow the module's last one: that one was made
+    /// with a language or decompiler patch this Ghidra lacks, so the module's
+    /// C would go back to what the patch corrected. nil when it may. This
+    /// Ghidra's patches are `language` and `decompiler` as the artifact names
+    /// them (`a+b`); the last publish is known only by its recipe, where each
+    /// patch line follows `-lang-` or `-decomp-` with `+` made `-`, so that
+    /// part must be made up entirely of this Ghidra's patch names.
+    static func languagePatchRefusal(language: String?, decompiler: String?, over last: String?) -> String? {
         guard let last else { return nil }
-        for (mark, what) in [("-lang-", "language"), ("-decomp-", "decompiler")]
-        where last.contains(mark) && !recipe.contains(mark) {
-            return "this module was published as \(last), from a Ghidra with a patched \(what), and this Ghidra has none: "
-                + "name the patched copy in `ghidraHome` (Scripts/make-patched-ghidra.sh)"
+        let decomp = last.range(of: "-decomp-")
+        let lang = last.range(of: "-lang-")
+        let parts: [(what: String, made: Substring?, here: String?)] = [
+            ("language", lang.map { last[$0.upperBound..<(decomp?.lowerBound ?? last.endIndex)] }, language),
+            ("decompiler", decomp.map { last[$0.upperBound...] }, decompiler),
+        ]
+        for part in parts {
+            guard let made = part.made else { continue }
+            let present = (part.here ?? "").split(separator: "+").map(String.init)
+            let names = (present + present.flatMap { supersededPatches[$0] ?? [] }).map(safeRecipe)
+            guard !made.isEmpty, !Self.isMadeOf(String(made), names: names) else { continue }
+            let here = part.here.map { "this Ghidra's is \($0)" } ?? "this Ghidra has no \(part.what) patch"
+            return "this module was published as \(last), from a Ghidra with the \(part.what) patch \(made), and "
+                + "\(here): name a copy with every patch the module was published with in `ghidraHome` "
+                + "(Scripts/make-patched-ghidra.sh)"
         }
         return nil
+    }
+
+    /// The patches a patch replaced, by its name: a module published with
+    /// one of them may be published from a Ghidra with the patch that
+    /// replaced it. A patch that is renamed or gets a new version adds its
+    /// line here, or every module published with the old one is refused.
+    static let supersededPatches: [String: [String]] = [
+        "enum-values-2": ["enum-complement-1"],
+    ]
+
+    /// Whether `text` is one or more of `names` joined by `-`, in any order.
+    static func isMadeOf(_ text: String, names: [String]) -> Bool {
+        let chars = Array(text)
+        var reach = [Bool](repeating: false, count: chars.count + 1)
+        reach[0] = true
+        for start in 0..<chars.count where reach[start] {
+            // After the first name a `-` joins the next.
+            if start > 0 && chars[start] != "-" { continue }
+            let from = start == 0 ? 0 : start + 1
+            for name in names where !name.isEmpty {
+                let end = from + name.count
+                if end <= chars.count, String(chars[from..<end]) == name { reach[end] = true }
+            }
+        }
+        return reach[chars.count]
     }
 
     /// `cas._safe_recipe`: runs of anything but letters, digits, `.`, `_`

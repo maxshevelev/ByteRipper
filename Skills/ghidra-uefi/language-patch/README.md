@@ -3,6 +3,12 @@
 Eleven patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
+A module may be published only from a Ghidra with every patch its last
+publish had. A patch that replaces another under a new name or version
+(`enum-values-2` replaced `enum-complement-1`) is listed in
+`GhidraHost.supersededPatches`, or every module published with the old one
+is refused.
+
 `descriptor-tables-1.patch` changes Ghidra 12.2's
 `Ghidra/Processors/x86/data/languages/ia.sinc`. `Scripts/make-patched-ghidra.sh`
 applies it to a copy of a stock install and compiles `x86.sla` and
