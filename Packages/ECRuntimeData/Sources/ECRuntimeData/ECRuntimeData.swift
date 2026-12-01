@@ -121,6 +121,18 @@ public struct ECRuntimeData: Equatable, Sendable {
         "d90396971052e6980b3e0baad9e2473fe1ad323e8e95feb4069380d4636f4a5c"
     ]
 
+    /// The run-time data of `slice` when it is an EC image read off its chip
+    /// — the image, then its run-time data — and of firmware `module` (its
+    /// SHA-256); nil for anything else: a BIOS copy, another module, another
+    /// firmware, bytes past the chip that are not this layout.
+    public static func read(slice: Data, module: String) -> ECRuntimeData? {
+        let slice = slice.prefix(Layout.chipSize)
+        guard let firmware = try? ECFirmware(slice: slice), firmware.chipRead,
+              firmware.sha256.lowercased() == module.lowercased()
+        else { return nil }
+        return ECRuntimeData(chipRead: Data(slice), firmware: firmware.sha256)
+    }
+
     /// The run-time data of a chip read of `firmware` (the module's SHA-256,
     /// `ECFirmware.sha256`). Nil for a firmware not in `firmwares`, and when
     /// the bytes are not a whole chip read of this layout: the wrong size,

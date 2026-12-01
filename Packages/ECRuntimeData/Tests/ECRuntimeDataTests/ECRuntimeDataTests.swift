@@ -152,6 +152,23 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
         XCTAssertEqual(read.events[1].code, 0x20)
     }
 
+    /// What a Code panel reads: the bytes from where the module starts in its
+    /// dump, read only as a chip read of that very module.
+    func testASliceIsReadOnlyAsAChipReadOfItsModule() throws {
+        guard let folder = ProcessInfo.processInfo.environment["EC_CHIP_READS"] else {
+            throw XCTSkip("EC_CHIP_READS names no folder")
+        }
+        let url = URL(fileURLWithPath: folder).appendingPathComponent("ITE_I2C_822702_192KB_CRC32_0x48A9B982.orig.bin")
+        guard let data = try? Data(contentsOf: url) else { throw XCTSkip("no read") }
+        XCTAssertEqual(ECRuntimeData.read(slice: data, module: ECEventTable.legionNMD562)?.bootRetries, 3)
+        XCTAssertEqual(ECRuntimeData.read(slice: data + Data(repeating: 0x5A, count: 0x100),
+                                          module: ECEventTable.legionNMD562)?.bootRetries, 3, "a dump going on")
+        XCTAssertNil(ECRuntimeData.read(slice: data, module: String(repeating: "0", count: 64)), "another module")
+        var copy = data
+        copy.replaceSubrange(0x2A000..<0x30000, with: Data(repeating: 0xFF, count: 0x6000))
+        XCTAssertNil(ECRuntimeData.read(slice: copy, module: ECEventTable.legionNMD562), "a BIOS copy")
+    }
+
     func testNMD711KeepsItsCodesAsNumbers() throws {
         for name in ["ITE_I2C_822702_192KB.orig.bin", "ITE_I2C_822702_192KB.BAD.orig.bin"] {
             let read = try XCTUnwrap(try reading(name).1, name)

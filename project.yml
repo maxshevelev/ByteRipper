@@ -276,6 +276,9 @@ targets:
       # puts beside the module's bytes when one is opened.
       - package: CodeAnalysis
       - package: CodeView
+      # A Code panel's Data tab reads an EC chip read's run-time data from the
+      # dump the panel was taken out of.
+      - package: ECRuntimeData
     # No entitlements, and so no entitlements file: the app is not sandboxed
     # (issue #30). It is not going to the App Store, and the sandbox took away
     # what a workshop tool needs — reading a dump by path that nobody picked in

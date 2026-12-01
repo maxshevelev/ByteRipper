@@ -242,6 +242,7 @@ import ToolModuleKit
             codePane = CodePaneView(manifest: code.manifest, artifact: code.artifact,
                                     moduleBytes: code.bytes, hexView: paneView)
             codePane?.dependencies = code.dependencies
+            codePane?.readChipRead(of: pane)
             if code.dependencies == nil, let codePane, let parent = pane.origin?.parent {
                 readDependencies(of: codePane, manifest: code.manifest, from: parent)
             }

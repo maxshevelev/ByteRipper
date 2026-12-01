@@ -23,9 +23,6 @@ public struct UEFICodeOpening: Sendable {
     public let bytes: [UInt8]
     public let manifest: AnalysisManifest
     public let artifact: CodeArtifact
-    /// The whole chip read an EC module was opened from — past the image, its
-    /// run-time data — for the Code panel's Data tab. Nil for anything else.
-    public var chipRead: Data?
     /// The dependency expression of the FFS file holding the image, for the
     /// panel's Interfaces tab: every route to a Code panel shows it, not only
     /// the tree's. Nil where the image sits in no file.
@@ -102,13 +99,11 @@ public struct UEFICodeOpening: Sendable {
             // buffer it links to the section the buffer came out of, whole.
             let start = open.source.lowerBound
             let source = open.space == .file ? start..<(start + UInt64(ec.extent)) : open.source
-            var opening = UEFICodeOpening(partName: ecPartName(module: loaded.manifest.module.name, version: ec.version,
+            return UEFICodeOpening(partName: ecPartName(module: loaded.manifest.module.name, version: ec.version,
                                                                node: node.displayName(in: .english)),
                                           source: source, bytes: moduleBytes,
                                           manifest: loaded.manifest, artifact: artifact,
                                           dependencies: nil)
-            if ec.chipRead { opening.chipRead = Data(bytes) }
-            return opening
         }
         return UEFICodeOpening(partName: UEFIPresenter.codePartName(of: id, in: image, bytes: bytes) ?? open.partName,
                                source: open.source, bytes: bytes,

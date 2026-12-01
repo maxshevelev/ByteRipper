@@ -218,16 +218,6 @@ extension PaneToolHost: CodePartOpening {
     }
 }
 
-extension PaneToolHost: CodeChipReadShowing {
-    /// The Code panel of the module, open over this pane, reads the chip
-    /// read's run-time data.
-    func showChipRead(_ bytes: Data, ofModule module: String) {
-        guard let pane, let owner, let digest = SHA256Digest(hex: module),
-              let panel = owner.fragments.codePanel(module: digest, over: pane) else { return }
-        owner.fragments.codePane(panel)?.setChipRead(bytes)
-    }
-}
-
 extension PaneToolHost: UEFIPartOpening {
     /// The same, told what a UEFI panel opened on the part reads it as — and
     /// opened with the tool that asked, its tree's first level open: a node

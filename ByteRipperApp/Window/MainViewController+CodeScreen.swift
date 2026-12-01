@@ -319,6 +319,7 @@ extension MainViewController {
                                     hexView: pane)
         codeScreenView = codePane
         codePane.loadModuleDescription(for: screen)
+        codePane.readChipRead(of: paneModel)
         followCodeStore()
         // Before the place is restored: a function on screen is open, and
         // its New mark goes with the selection the restore makes.
