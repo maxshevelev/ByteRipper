@@ -65,7 +65,8 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(plate?["text"] as? String,
                        "Carried from A rev 7. The function changed in this build: check it. Its comments were not copied.")
         XCTAssertEqual(writes(plan, "set/comment").count, 1, "its own comments, the plate's too, stay behind")
-        XCTAssertEqual(plan.unplaced.map(\.what), ["locals of a changed function", "plate comment", "pre comment"])
+        XCTAssertEqual(plan.unplaced.map(\.what), ["locals", "plate comment", "pre comment"])
+        XCTAssertEqual(Set(plan.unplaced.map(\.reason)), ["changed"])
         XCTAssertEqual(plan.changed, [0x488])
     }
 
@@ -153,5 +154,11 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(plan.conflicts, [])
         XCTAssertEqual(writes(plan, "set/description").map { $0["text"] as? String },
                        ["# A\n\nNew.\n\n## Review status\n\nCarried from A rev 8.\n"])
+    }
+
+    func testATextHoldingBothLinesKeepsTheNewOne() {
+        let text = "# A\n\n## Review status\n\nCarried from A rev 7.\nCarried from A rev 8.\n"
+        XCTAssertEqual(SiblingTransfer.withStatusLine(text, "Carried from A rev 8.", replacing: "Carried from A rev 7."),
+                       "# A\n\n## Review status\n\nCarried from A rev 8.\n")
     }
 }

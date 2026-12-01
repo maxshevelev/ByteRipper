@@ -37,6 +37,9 @@ public enum SiblingTransfer {
     public struct Unplaced: Encodable, Equatable, Sendable {
         public let what: String
         public let source: String
+        /// `changed`: left behind on purpose, in a function that changed;
+        /// `no_place`: no single place in the target.
+        public var reason: String = "no_place"
     }
 
     public struct Plan: @unchecked Sendable {
@@ -140,6 +143,11 @@ public enum SiblingTransfer {
             return candidates.count == 1 ? candidates[0] : nil
         }
 
+        /// Whether the source address lies inside a function that changed.
+        func inChangedBody(_ address: Int) -> Bool {
+            bodies.contains { $0.changed && $0.start <= address && address < $0.end }
+        }
+
         /// Whether the source address lies inside a function's body.
         func inBody(_ address: Int) -> Bool {
             bodies.contains { $0.start <= address && address < $0.end }
@@ -219,8 +227,9 @@ public enum SiblingTransfer {
                                            target: SiblingTransfer.text(target)))
         }
 
-        mutating func unplaced(_ what: String, _ source: Int) {
-            plan.unplaced.append(Unplaced(what: what, source: hex(source)))
+        mutating func unplaced(_ what: String, _ source: Int, changed: Bool = false) {
+            let reason = changed || places.inChangedBody(source) ? "changed" : "no_place"
+            plan.unplaced.append(Unplaced(what: what, source: hex(source), reason: reason))
         }
 
         func object(_ document: [String: Any]?, _ key: String) -> [String: Any] {
@@ -305,7 +314,7 @@ public enum SiblingTransfer {
                     }
                 }
                 guard pair.status != .changed else {
-                    if item["locals"] != nil { unplaced("locals of a changed function", entry) }
+                    if item["locals"] != nil { unplaced("locals", entry, changed: true) }
                     continue
                 }
                 // Parameters named without a signature of the review's own.
@@ -434,7 +443,7 @@ public enum SiblingTransfer {
                 guard let source = address(item["address"]), let kind = item["kind"] as? String,
                       let text = item["text"] as? String else { continue }
                 // A changed function's comments, its entry's too, stay behind.
-                if changedSources.contains(source) { unplaced("\(kind) comment", source); continue }
+                if changedSources.contains(source) { unplaced("\(kind) comment", source, changed: true); continue }
                 guard let at = places.place(source) else { unplaced("\(kind) comment", source); continue }
                 let place = hex(at)
                 let key = place + "/" + kind
@@ -651,7 +660,11 @@ public enum SiblingTransfer {
     /// added at the end when it has none; a line it already holds once; in
     /// place of `replacing`, the line an earlier carry wrote, when it is there.
     public static func withStatusLine(_ text: String, _ line: String, replacing earlier: String? = nil) -> String {
-        if text.contains(line) { return text }
+        if text.contains(line) {
+            guard let earlier, text.contains(earlier) else { return text }
+            return text.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces) != earlier }
+                .joined(separator: "\n")
+        }
         if let earlier, text.contains(earlier) { return text.replacingOccurrences(of: earlier, with: line) }
         var lines = text.components(separatedBy: "\n")
         guard let heading = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "## Review status" }) else {

@@ -245,7 +245,7 @@ extension GhidraHost {
             "source": source.hex, "source_revision": revision, "dry_run": dryRun, "carried_from": carriedFrom,
             "writes": byWhat, "already_there": plan.alreadyThere,
             "conflicts": plan.conflicts.map { ["what": $0.what, "place": $0.place, "source": $0.source, "target": $0.target] },
-            "unplaced": plan.unplaced.map { ["what": $0.what, "source": $0.source] },
+            "unplaced": plan.unplaced.map { ["what": $0.what, "source": $0.source, "reason": $0.reason] },
             "created_functions": plan.created.map(hex),
             "changed_functions": plan.changed.map(hex),
             "unpaired_functions": plan.unpaired.map(hex),
