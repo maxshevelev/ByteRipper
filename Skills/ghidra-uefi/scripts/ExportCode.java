@@ -1568,6 +1568,7 @@ public class ExportCode extends GhidraScript {
     // The types the C names, as C: the declaration with every field's
     // offset and comment, the type's description, where it lives.
     private void appendTypes(StringBuilder json) {
+        addFieldTypes();
         List<String> entries = new ArrayList<>();
         for (DataType type : namedTypes.values()) {
             String description = type.getDescription();
@@ -1583,6 +1584,33 @@ public class ExportCode extends GhidraScript {
                 + ", \"c\": " + quote(typeC(type)) + "}");
         }
         json.append("  \"types\": [").append(String.join(", ", entries)).append("],\n");
+    }
+
+    // A type a field of an exported structure is declared with is exported
+    // too, so its name in the structure's C leads somewhere: the enum of a
+    // field or a bit field, and a structure or union held by value. One
+    // reached through a pointer is not: a UEFI module's tables would bring
+    // in the whole of EDK2.
+    private void addFieldTypes() {
+        java.util.ArrayDeque<DataType> work = new java.util.ArrayDeque<>(namedTypes.values());
+        while (!work.isEmpty()) {
+            DataType type = work.pop();
+            DataType body = type instanceof TypeDef def ? def.getBaseDataType() : type;
+            if (!(body instanceof Composite composite)) continue;
+            for (DataTypeComponent component : composite.getDefinedComponents()) {
+                DataType field = fieldType(component.getDataType());
+                if (field != null && namedTypes.putIfAbsent(field.getName(), field) == null) work.push(field);
+            }
+        }
+    }
+
+    private static DataType fieldType(DataType type) {
+        while (type instanceof Array array) type = array.getDataType();
+        if (type instanceof BitFieldDataType bits) type = bits.getBaseDataType();
+        if (type instanceof Pointer) return null;
+        DataType body = type instanceof TypeDef def ? def.getBaseDataType() : type;
+        if (!(body instanceof Composite || body instanceof Enum)) return null;
+        return named(type);
     }
 
     // MARK: - A type as C
