@@ -61,6 +61,8 @@ import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighSymbol;
+import ghidra.program.model.pcode.HighVariable;
+import ghidra.program.model.pcode.HighGlobal;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import ghidra.program.model.symbol.Equate;
@@ -1732,11 +1734,30 @@ public class ExportCode extends GhidraScript {
         } catch (Exception ignored) {
             // A token whose symbol cannot be read has no target.
         }
-        Varnode varnode = token.getVarnode();
-        if (varnode != null && varnode.isAddress() && varnode.getAddress().isMemoryAddress()) {
-            return hex(varnode.getAddress());
-        }
+        String address = memoryGlobal(token.getVarnode());
+        if (address != null) return address;
+        // A part of a global, `gFlags._0_1_`: the token prints the SUBPIECE
+        // that takes the part, and the global is that operation's input.
+        PcodeOp op = token.getPcodeOp();
+        if (op != null && op.getOpcode() == PcodeOp.SUBPIECE) return memoryGlobal(op.getInput(0));
         return null;
+    }
+
+    // The global a memory varnode is, or a piece of: its symbol's address —
+    // a piece of `gX` (`gX._1_1_ = …`) starts inside it, and the usages know
+    // `gX` by where it starts; the varnode's own address only where no
+    // symbol says more.
+    private String memoryGlobal(Varnode varnode) {
+        if (varnode == null || !varnode.isAddress() || !varnode.getAddress().isMemoryAddress()) return null;
+        HighVariable high = varnode.getHigh();
+        if (high instanceof HighGlobal) {
+            HighSymbol symbol = high.getSymbol();
+            if (symbol != null && symbol.getStorage() != null) {
+                Address start = symbol.getStorage().getMinAddress();
+                if (start != null && start.isMemoryAddress()) return hex(start);
+            }
+        }
+        return hex(varnode.getAddress());
     }
 
     /** The calls Ghidra's own call graph leaves out: `MOV reg,imm` then `CALL reg`. */
