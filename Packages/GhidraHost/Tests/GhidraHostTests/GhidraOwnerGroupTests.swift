@@ -171,6 +171,22 @@ final class GhidraOwnerGroupTests: XCTestCase {
         XCTAssertEqual(none.count, 0)
     }
 
+    /// An enum only a global is declared with — its members printed where
+    /// the global is written — is exported with the artifact, so it has its
+    /// node and its members lead to it.
+    func testAnEnumOnlyAGlobalCarriesIsExported() async throws {
+        let store = try await open()
+        let first = try await published(store)
+        let global = try await globals(first)[0]
+        _ = try await post("/v1/type", ["c": "typedef enum _TEST_GLOBAL_CAUSE { TestCauseA = 0xEC, TestCauseB = 0xFD } TEST_GLOBAL_CAUSE;"])
+        _ = try await post("/v1/set/data", ["address": global, "name": "gTestGlobalCause", "type": "TEST_GLOBAL_CAUSE"])
+        let artifact = try await published(store)
+        XCTAssertTrue(artifact.types.contains { $0.name == "TEST_GLOBAL_CAUSE" }, "exported for the global")
+        let node = try XCTUnwrap(CodeNodes(artifact: artifact).nodes.first { $0.name == "TEST_GLOBAL_CAUSE" })
+        XCTAssertEqual(node.kind, .constant)
+        XCTAssertTrue(node.c.contains("TestCauseB"))
+    }
+
     func testWhatIsNotAGroupIsRefused() async throws {
         let store = try await open()
         let a = try await globals(try await published(store))[0]

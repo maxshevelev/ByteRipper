@@ -193,6 +193,8 @@ public class ExportCode extends GhidraScript {
         // Named data: the GUIDs, service tables and interfaces the UEFI pass
         // named, and whatever the image's own symbols named.
         List<String> symbols = new ArrayList<>();
+        // The types named globals are declared with, noted after the C's.
+        List<DataType> globalTypes = new ArrayList<>();
         SymbolIterator named = currentProgram.getSymbolTable().getPrimarySymbolIterator(true);
         while (named.hasNext() && !monitor.isCancelled()) {
             Symbol symbol = named.next();
@@ -201,6 +203,7 @@ public class ExportCode extends GhidraScript {
             Data item = listing.getDataAt(symbol.getAddress());
             String why = reasons == null ? null : reasons.getString(symbol.getAddress());
             String said = dataComment(listing, symbol.getAddress());
+            if (item != null) globalTypes.add(item.getDataType());
             symbols.add("{\"address\": " + quote(hex(symbol.getAddress()))
                 + ", \"name\": " + quote(symbol.getName())
                 + ", \"type\": " + quote(item == null ? null : item.getDataType().getDisplayName())
@@ -346,6 +349,19 @@ public class ExportCode extends GhidraScript {
             json.append("\n");
         }
         json.append("  ],\n");
+        // The type a global is declared with is the module's as much as one
+        // a function's C names: an enum only a global carries (its members
+        // printed where the global is written) is otherwise left out of
+        // `types`, and its members lead nowhere. Noted after the C, so a name
+        // the C and a global share stays the C's type. The loader's typing of
+        // the PE headers is not the module's.
+        for (DataType type : globalTypes) {
+            DataType base = named(type);
+            if (base == null) continue;
+            String category = base.getCategoryPath().getPath();
+            if (category.equals("/PE") || category.startsWith("/PE/")) continue;
+            note(base);
+        }
         appendEquates(json);
         appendTypes(json);
         appendGroups(json);
