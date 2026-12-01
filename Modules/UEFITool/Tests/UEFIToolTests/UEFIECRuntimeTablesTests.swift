@@ -26,6 +26,7 @@ final class UEFIECRuntimeTablesTests: XCTestCase {
         XCTAssertEqual(tables.count, 2)
         XCTAssertEqual(tables[0].rows.map { $0.map(\.text) }, [
             ["EC started", "Yes", "The EC has started from this flash"],
+            ["Board", "Lenovo Legion, NM-D562 or NM-D563", "A known build of the firmware"],
             ["Boot retry counter", "3", "The BIOS did not confirm the last power-ons"],
             ["Host flags", "0x00", "Settings change from the OS: not allowed"],
             ["Auto power-on", "0xFF (erased)", "Not armed"]])
@@ -47,12 +48,19 @@ final class UEFIECRuntimeTablesTests: XCTestCase {
         XCTAssertEqual(tables[0].rowInfo[0]?.links, [link])
     }
 
-    func testAnotherFirmwaresCodesAreNumbers() throws {
-        let read = try runtime(firmware: "4cd959a439cda27b076e895a83e2ba91df960889832c578f2dc1d358bf1eef37") { bytes in
-            bytes[Layout.eventLog...(Layout.eventLog + 3)] = [0, 0x66, 0, 0][...]
+    /// NM-D711: its own codes, the pair as one event, the boot watchdog
+    /// instead of the counter.
+    func testNMD711() throws {
+        let read = try runtime(firmware: ECEventTable.legionNMD711) { bytes in
+            bytes[Layout.eventLog...(Layout.eventLog + 7)] = [0, 0x66, 0, 0, 4, 0x01, 0, 0][...]
+            bytes[Layout.bootWatchdog] = 0x01
         }
-        let log = UEFIECRuntimeTables.tables(read, started: nil, only: .eventLog, in: .english)[0]
-        XCTAssertEqual(log.rows[0].map(\.text), ["1.", "0x66", "unknown", ""])
-        XCTAssertEqual(log.note, "1 of 32 records written. The event codes of this firmware are not known: they are shown as numbers.")
+        let tables = UEFIECRuntimeTables.tables(read, started: nil, in: .english)
+        XCTAssertEqual(tables[0].rows.map { $0[0].text }, ["Board", "Host flags", "Boot watchdog", "Auto power-on"])
+        XCTAssertEqual(tables[0].rows[2].map(\.text), ["Boot watchdog", "0x01", "Armed by the host"])
+        XCTAssertEqual(tables[1].rows.map { $0[1].text }, ["0x66 + 0x01"])
+        XCTAssertEqual(tables[1].note, "2 of 28 records written")
+        let watchdog = UEFIECRuntimeTables.tables(read, started: nil, only: .bootWatchdog, in: .english)
+        XCTAssertEqual(watchdog.map { $0.rows.count }, [1])
     }
 }

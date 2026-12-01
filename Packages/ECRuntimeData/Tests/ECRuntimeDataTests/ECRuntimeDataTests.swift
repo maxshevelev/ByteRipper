@@ -40,6 +40,8 @@ final class ECRuntimeDataTests: XCTestCase {
         XCTAssertEqual(runtime.events[1].meaning?.action, .reset)
         XCTAssertNil(runtime.events[2].meaning, "a code the firmware never logs")
         XCTAssertTrue(runtime.knowsEventCodes)
+        XCTAssertEqual(runtime.board, .legionNMD562)
+        XCTAssertNil(runtime.bootWatchdogRaw)
         XCTAssertEqual(runtime.areas.map(\.kind), [.bootRetries, .hostFlags, .eventLog, .autoPowerOn])
         XCTAssertEqual(runtime.areas.map(\.erased), [false, false, false, true])
         XCTAssertEqual(runtime.start, Layout.bootRetries)
@@ -55,11 +57,76 @@ final class ECRuntimeDataTests: XCTestCase {
                        .some(nil), "a value the firmware never writes")
     }
 
-    func testAFirmwareWithUnknownCodesKeepsThemAsNumbers() throws {
-        let nmD711 = "4cd959a439cda27b076e895a83e2ba91df960889832c578f2dc1d358bf1eef37"
-        let runtime = try XCTUnwrap(ECRuntimeData(chipRead: read { log([[0x66, 0, 0]], into: &$0) }, firmware: nmD711))
+    /// NM-D711: no boot-retry counter, 28 records and the overflow slot, the
+    /// boot-watchdog flags past the log, codes of its own.
+    func testANMD711Read() throws {
+        let data = read { bytes in
+            bytes[Layout.bootRetries] = 3
+            log([[0x66, 0x30, 0x40], [0x01, 0, 0], [0xAA, 0, 0]], into: &bytes)
+            bytes[Layout.bootWatchdog] = 0x03
+        }
+        let runtime = try XCTUnwrap(ECRuntimeData(chipRead: data, firmware: ECEventTable.legionNMD711))
+        XCTAssertEqual(runtime.board, .legionNMD711)
+        XCTAssertEqual(runtime.identification, .knownBuild)
+        XCTAssertNil(runtime.bootRetriesRaw, "0x2A600 is not used there")
+        XCTAssertTrue(runtime.bootWatchdogArmed)
+        XCTAssertTrue(runtime.topSwapRequested)
+        XCTAssertEqual(runtime.events[0].meaning?.action, .toS5)
+        XCTAssertEqual(runtime.events[2].meaning?.action, .resetThenPowerOnWithTopSwap, "not NM-D562's 0xAA")
+        XCTAssertEqual(runtime.areas.map(\.kind), [.unknown, .hostFlags, .eventLog, .bootWatchdog, .autoPowerOn],
+                       "a written 0x2A600 is data no area explains")
+        XCTAssertEqual(runtime.board.logRecords, 28)
+
+        // The last record's GPU byte FF sends the next to the overflow slot.
+        let overflow = try XCTUnwrap(ECRuntimeData(chipRead: read { bytes in
+            log(Array(repeating: [0x01, 0, 0], count: 27) + [[0x11, 0x64, 0xFF]], into: &bytes)
+            let at = Layout.overflowSlot
+            bytes[at] = 0x70; bytes[at + 1] = 0x12; bytes[at + 2] = 0x40; bytes[at + 3] = 0x62
+        }, firmware: ECEventTable.legionNMD711))
+        XCTAssertEqual(overflow.events.count, 29)
+        XCTAssertTrue(try XCTUnwrap(overflow.events.last).isOverflow)
+        XCTAssertTrue(overflow.eventLogOverflows)
+        XCTAssertFalse(overflow.eventLogStopsRecording, "NM-D562's defect")
+        XCTAssertNil(ECRuntimeData(chipRead: read { bytes in
+            log([[0x01, 0, 0]], into: &bytes)
+            bytes[Layout.overflowSlot] = 0x10
+        }, firmware: ECEventTable.legionNMD711), "the overflow slot numbers itself 0x70")
+    }
+
+    /// A build no review has seen is read as NM-D711 when its code holds
+    /// that board's log routine, its codes then only probable.
+    func testAnUnknownBuildWithNMD711sLogRoutineIsReadAsNMD711() throws {
+        let unknown = String(repeating: "1", count: 64)
+        let data = read { bytes in
+            bytes.replaceSubrange(0x11436..<(0x11436 + ECRuntimeData.nmD711LogPush.count),
+                                  with: ECRuntimeData.nmD711LogPush)
+            log([[0x66, 0, 0]], into: &bytes)
+        }
+        let runtime = try XCTUnwrap(ECRuntimeData(chipRead: data, firmware: unknown))
+        XCTAssertEqual(runtime.board, .legionNMD711)
+        XCTAssertEqual(runtime.identification, .logRoutine)
         XCTAssertFalse(runtime.knowsEventCodes)
-        XCTAssertNil(runtime.events[0].meaning)
+        let report = ECRuntimeReport(runtime, started: nil, in: .english)
+        XCTAssertTrue(report.events[0].meaning.hasSuffix("(probably)"), report.events[0].meaning)
+        XCTAssertTrue(report.eventLogNote.contains("unknown build"), report.eventLogNote)
+        XCTAssertEqual(report.values.first?.meaning, "An unknown build, told by its event log code")
+    }
+
+    /// NM-D711's 0x66 is always followed by 0x01 for the same power-off:
+    /// one event.
+    func testAPairIsOneEvent() throws {
+        let runtime = try XCTUnwrap(ECRuntimeData(chipRead: read {
+            log([[0x66, 0, 0], [0x01, 0, 0], [0x01, 0, 0]], into: &$0)
+        }, firmware: ECEventTable.legionNMD711))
+        let report = ECRuntimeReport(runtime, started: nil, in: .english)
+        XCTAssertEqual(report.events.map(\.code), ["0x66 + 0x01", "0x01"])
+        XCTAssertEqual(report.events.map(\.number), [1, 2])
+        XCTAssertEqual(report.recordsWritten, 3)
+        XCTAssertTrue(report.eventLogNote.hasPrefix("3 of 28"), report.eventLogNote)
+        let d562 = ECRuntimeReport(try XCTUnwrap(ECRuntimeData(chipRead: read {
+            log([[0x66, 0, 0], [0x01, 0, 0]], into: &$0)
+        }, firmware: d562)), started: nil, in: .english)
+        XCTAssertEqual(d562.events.map(\.code), ["0x66", "0x01"], "NM-D562 has no such pair")
     }
 
     /// A firmware nobody checked may keep other things at these addresses.
@@ -114,12 +181,17 @@ final class ECRuntimeDataTests: XCTestCase {
 /// The chip reads at hand, from the folder `EC_CHIP_READS` names: the five
 /// Legion reads, NM-D562 twice, NM-D563, NM-D711 twice.
 final class ECRuntimeDataRealReadTests: XCTestCase {
-    func reading(_ name: String) throws -> (ECFirmware, ECRuntimeData?) {
+    func data(_ name: String) throws -> Data {
         guard let folder = ProcessInfo.processInfo.environment["EC_CHIP_READS"] else {
             throw XCTSkip("EC_CHIP_READS names no folder")
         }
         let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
         guard let data = try? Data(contentsOf: url) else { throw XCTSkip("no \(name)") }
+        return data
+    }
+
+    func reading(_ name: String) throws -> (ECFirmware, ECRuntimeData?) {
+        let data = try data(name)
         let firmware = try ECFirmware(slice: data)
         return (firmware, ECRuntimeData(chipRead: data, firmware: firmware.sha256))
     }
@@ -173,11 +245,19 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
         XCTAssertNil(ECRuntimeData.read(slice: copy, module: ECEventTable.legionNMD562), "a copy in an SPI dump")
     }
 
-    func testNMD711KeepsItsCodesAsNumbers() throws {
+    /// Both NM-D711 builds are known, and both hold the log routine that
+    /// tells an unknown build; NM-D562's does not.
+    func testNMD711sTwoBuilds() throws {
         for name in ["ITE_I2C_822702_192KB.orig.bin", "ITE_I2C_822702_192KB.BAD.orig.bin"] {
             let read = try XCTUnwrap(try reading(name).1, name)
-            XCTAssertFalse(read.knowsEventCodes)
+            XCTAssertEqual(read.board, .legionNMD711, name)
+            XCTAssertTrue(read.knowsEventCodes)
             XCTAssertFalse(read.events.isEmpty)
+            XCTAssertTrue(read.events.allSatisfy { $0.meaning != nil }, "\(name): \(read.events.map(\.code))")
+            let bytes = try data(name)
+            XCTAssertEqual(ECRuntimeData.board(of: [UInt8](bytes), firmware: "")?.0, .legionNMD711, name)
         }
+        let d562 = try data("ITE_I2C_822702_192KB_CRC32_0x48A9B982.orig.bin")
+        XCTAssertNil(ECRuntimeData.board(of: [UInt8](d562), firmware: ""), "no NM-D711 routine")
     }
 }
