@@ -184,6 +184,29 @@ final class CodeRecordSectionViewTests: XCTestCase {
         XCTAssertTrue(panel.shownEvents[1].hasPrefix("2. 0x20 The GPU stopped answering"), panel.shownEvents[1])
     }
 
+    /// An EC RAM field's code is its Show Usages in the row's menu, at its
+    /// address in the EC; its details do not list it. No other record has it.
+    func testAnEcRamFieldShowsItsUsagesFromTheMenu() throws {
+        let panel = try panel(["ec_ram": ram, "host_commands": commands], show: "ec_ram")
+        var asked: [(CodeAddress, String)] = []
+        panel.onShowUsages = { asked.append(($0, $1)) }
+        let fan = try row(panel, "0x2A–0x2B  Fan speed")
+        try select(panel, "0x2A–0x2B  Fan speed")
+        XCTAssertFalse(panel.shownDetails.contains { $0.name == CodeRecordSection.columnTitle("Accessed by") })
+        let menu = try XCTUnwrap(panel.table.menu)
+        panel.menuNeedsUpdate(menu)
+        XCTAssertFalse(panel.usagesItem.isHidden)
+        XCTAssertEqual(panel.usageTarget(row: fan)?.address, CodeAddress(0x8042A))
+        XCTAssertEqual(panel.usageTarget(row: fan)?.name, "FAN")
+        _ = menu.performActionForItem(at: menu.index(of: panel.usagesItem))
+        XCTAssertEqual(asked.map(\.0), [CodeAddress(0x8042A)])
+
+        panel.show(id: "host_commands", fallbackTitle: "", font: .systemFont(ofSize: 11))
+        panel.table.selectRowIndexes(IndexSet(integer: try row(panel, "0x80  read EC RAM")), byExtendingSelection: false)
+        panel.menuNeedsUpdate(menu)
+        XCTAssertTrue(panel.usagesItem.isHidden, "a host command has no Show Usages")
+    }
+
     func testALabelIsTheWholeFirstSentenceAndTheListCutsIt() {
         XCTAssertEqual(CodeRecordSection.firstSentence("Reads one byte. Then more."), "Reads one byte")
         let long = String(repeating: "word ", count: 20).trimmingCharacters(in: .whitespaces)
@@ -301,11 +324,13 @@ final class CodeRecordSectionViewTests: XCTestCase {
     /// An address of code in the details reads as its function: the name,
     /// then the address; the link opens it.
     func testACodeAddressReadsAsItsFunction() throws {
-        let panel = try self.panel(["ec_ram": ram], show: "ec_ram")
+        let panel = try self.panel(["gpio": ["status": "complete", "rows": [
+            ["pin": "GPA3", "direction": "out", "function": "Power LED.", "accessed_by": ["0x1200", "0x1300"],
+             "confidence": "established"]]]], show: "gpio")
         panel.placeText = { address in address.value == 0x1200 ? "PwrRead (\(address))" : "PwrPoll + 0x4 (\(address))" }
         var opened: [CodeAddress] = []
         panel.onOpenAddress = { opened.append($0) }
-        try select(panel, "0x10  Power state")
+        panel.table.selectRowIndexes(IndexSet(integer: panel.table.numberOfRows - 1), byExtendingSelection: false)
         let accessed = try XCTUnwrap(panel.shownDetails.first { $0.name == CodeRecordSection.columnTitle("Accessed by") })
         XCTAssertEqual(accessed.value, "PwrRead (0x1200), PwrPoll + 0x4 (0x1300)")
     }

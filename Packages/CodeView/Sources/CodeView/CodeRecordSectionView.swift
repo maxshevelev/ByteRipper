@@ -61,6 +61,9 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     /// How an address of code reads: the function's name and the address;
     /// the address alone without it.
     var placeText: ((CodeAddress) -> String)?
+    /// Lists the code that uses an EC RAM field: its address in the EC and
+    /// its name.
+    var onShowUsages: ((CodeAddress, String) -> Void)?
 
     private var profile: AnalysisProfile?
     private var records = ModuleRecords()
@@ -128,6 +131,12 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         let menu = NSMenu()
         // help: panel.code.record-sections
         menu.addItem(withTitle: L("Copy Row as TSV"), action: #selector(copyRows), keyEquivalent: "").target = self
+        // help: panel.code.usages
+        usagesItem.title = L("Show Usages")
+        usagesItem.action = #selector(showUsagesChosen)
+        usagesItem.target = self
+        menu.insertItem(usagesItem, at: 0)
+        menu.delegate = self
         table.menu = menu
         tableScroll.hasHorizontalScroller = false
         tableScroll.autohidesScrollers = true
@@ -684,6 +693,8 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
             }
         }
         for column in shown where CodeRecordSection.isLink(column) {
+            // An EC RAM field's code is its Show Usages, in the row's menu.
+            if column.id == Self.ecRamUsersColumn, record?.id == Self.ecRamRecord { continue }
             let places = places(values, column)
             guard !places.isEmpty else { continue }
             add(CodeRecordSection.columnTitle(column.title), linked(places, separator: ", "))
@@ -899,6 +910,31 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         table.scrollRowToVisible(row)
     }
 
+    // MARK: - Usages
+
+    static let ecRamRecord = "ec_ram"
+    static let ecRamUsersColumn = "accessed_by"
+    /// The row menu's Show Usages, there on an EC RAM field alone.
+    let usagesItem = NSMenuItem()
+
+    /// An EC RAM row's address in the EC and its field's name; nil for any
+    /// other row.
+    func usageTarget(row: Int) -> (address: CodeAddress, name: String)? {
+        guard record?.id == Self.ecRamRecord, let values = values(atRow: row),
+              let column = section.columns.first(where: { $0.compute == "ec_ram_address" }),
+              let address = section.computed(values, column).flatMap(CodeAddress.init(hex:))
+        else { return nil }
+        return (address, values["name"]?.string ?? section.keyText(values))
+    }
+
+    /// The row the menu was opened on: the clicked one, or the selection.
+    private var menuRow: Int { table.clickedRow >= 0 ? table.clickedRow : table.selectedRow }
+
+    @objc private func showUsagesChosen() {
+        guard let target = usageTarget(row: menuRow) else { return }
+        onShowUsages?(target.address, target.name)
+    }
+
     // MARK: - Copy
 
     @objc private func copyRows() {
@@ -1007,5 +1043,11 @@ final class RecordRowCell: CodeNavigatorCell {
 
     private func redraw() {
         textField?.attributedStringValue = draw?(backgroundStyle == .emphasized) ?? NSAttributedString()
+    }
+}
+
+extension CodeRecordSectionView: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        usagesItem.isHidden = usageTarget(row: menuRow) == nil || onShowUsages == nil
     }
 }

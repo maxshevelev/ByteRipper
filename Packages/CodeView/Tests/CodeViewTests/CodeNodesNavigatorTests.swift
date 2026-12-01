@@ -269,6 +269,39 @@ final class CodeNodesNavigatorTests: XCTestCase {
 /// it, under a `usage` token that, taken away, gives the search back.
 @MainActor
 final class CodeUsagesTabTests: XCTestCase {
+    /// Data at an address is a field of the structure a global there is
+    /// typed with — an EC RAM field — or the global itself.
+    func testTheUsagesOfDataAtAnAddressAreItsFieldsOrItsGlobals() throws {
+        let json: [String: Any] = [
+            "script_version": 13, "ghidra": "12.2",
+            "symbols": [["address": "0x80400", "name": "gEcRam", "type": "EC_RAM", "source": "USER_DEFINED"],
+                        ["address": "0x80000", "name": "gPowerState", "type": "UINT8", "source": "USER_DEFINED"]],
+            "types": [["name": "EC_RAM", "kind": "struct", "size": 0x100,
+                       "c": "typedef struct _EC_RAM {\n    UINT8 Fan;\n} EC_RAM;"]],
+            "functions": [["entry": "0x220", "name": "F", "c": "void F(void)\n{\n}\n",
+                           "instructions": [["address": "0x220", "bytes": "C3", "text": "RET"]]]]]
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        let bytes = Data(count: 0x1000)
+        let manifest = AnalysisManifest(
+            module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Ec", kind: "EC",
+                                   language: "x86:LE:32:default", imageBase: "0x0"),
+            recipe: AnalysisRecipe(id: "code-v13", exporter: 13, ghidra: "12.2", script: "ExportCode.java"),
+            artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("a".utf8)), size: 1, mediaType: "application/json"),
+            analyzedAt: "2026-11-30T00:00:00+00:00",
+            stats: AnalysisStats(functions: 1, instructions: 1))
+        let view = CodePaneView(manifest: manifest, artifact: artifact, moduleBytes: bytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 900, height: 500)
+        view.layoutSubtreeIfNeeded()
+        view.indexNowForTests()
+        view.showUsages(ofDataAt: CodeAddress(0x8042A), name: "Fan")
+        XCTAssertEqual(view.shownUsages?.subject, .field(type: "EC_RAM", offset: 0x2A))
+        XCTAssertEqual(view.shownUsages?.name, "EC_RAM.Fan")
+        view.showUsages(ofDataAt: CodeAddress(0x80400), name: "HostCmd")
+        XCTAssertEqual(view.shownUsages?.subject, .field(type: "EC_RAM", offset: 0), "the first field too")
+        view.showUsages(ofDataAt: CodeAddress(0x80000), name: "gPowerState")
+        XCTAssertEqual(view.shownUsages?.subject, .global(CodeAddress(0x80000)))
+    }
+
     func testTheUsagesOfAGlobalAreListedByCategoryUnderAToken() throws {
         let c = "void ReadLid(void)\n{\n  gPowerState = 1;\n  if (gPowerState != 0) Off();\n}\n"
         let text = c as NSString
