@@ -2028,9 +2028,9 @@
 "%1$@ results in 1 function and the description" = "Treffer: %1$@, Funktionen: 1, dazu in der Beschreibung";
 "1 result in 1 function" = "Treffer: 1, Funktionen: 1";
 "%1$@ results in 1 function" = "Treffer: %1$@, Funktionen: 1";
-"Everywhere" = "Überall";
-"In the Description" = "In der Beschreibung";
-"Search Scope" = "Suchbereich";
+"In Description" = "In der Beschreibung";
+"In Comments" = "In Kommentaren";
+"Tick where to search" = "Ankreuzen, wo gesucht werden soll";
 
 /* Intel CPUID Lookup window */
 "Intel CPUID Lookup" = "Intel-CPUID-Suche";
@@ -2268,7 +2268,9 @@
 "Usages:" = "Verwendungen:";
 "Used by" = "Verwendet von";
 "Variables in no group." = "Variablen, die zu keiner Gruppe gehören.";
-"Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Wo gesucht wird: im Code (Funktionen, Typen, Tabellen und Variablen), in der Modulbeschreibung oder in beiden";
+"Search the module description" = "In der Modulbeschreibung suchen";
+"Search the C of functions, types, tables and variables, outside its comments" = "Im C-Code der Funktionen, Typen, Tabellen und Variablen außerhalb der Kommentare suchen";
+"Search the comments in the C of functions, types, tables and variables" = "In den Kommentaren des C-Codes der Funktionen, Typen, Tabellen und Variablen suchen";
 "Written by" = "Geschrieben von";
 "Loading index…" = "Index wird geladen…";
 "No code index: the analysis server and this app are of different versions. Update the older of the two." = "Kein Code-Index: Analyseserver und App haben unterschiedliche Versionen. Aktualisieren Sie die ältere der beiden.";

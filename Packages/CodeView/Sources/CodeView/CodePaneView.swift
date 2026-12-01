@@ -2792,16 +2792,18 @@ import ToolModuleKit
         emptyListLabel.isHidden = showsTab || state.rowCount > 0
     }
 
-    /// What the Search tab searches in its scope: the description as the
-    /// pane shows it, then every function's C by its place in the artifact.
-    /// A function whose code is not here yet is not in it.
+    /// What the Search tab searches in the places ticked: the description
+    /// as the pane shows it, then every function's C by its place in the
+    /// artifact — whole, for the code and its comments alike: which of its
+    /// matches count is the search's (`keeping`). A function whose code is
+    /// not here yet is not in it.
     var searchCorpus: [(id: CodeSearchPanel.Target, text: String)] {
-        let scope = searchPanel.scope
+        let places = searchPanel.places
         var corpus: [(id: CodeSearchPanel.Target, text: String)] = []
-        if scope != .functions, descriptionView.hasDescription {
+        if places.contains(.description), descriptionView.hasDescription {
             corpus.append((.description, descriptionView.shownText))
         }
-        guard scope != .description else { return corpus }
+        guard !places.isDisjoint(with: [.code, .comments]) else { return corpus }
         // The nodes' C — a type, a table, the variables — is code too.
         corpus += state.nodes.nodes.indices.map { (.node($0), state.nodes.nodes[$0].c) }
         return corpus + model.functions.indices.compactMap { index in
@@ -3128,7 +3130,8 @@ import ToolModuleKit
         searchPanel.translatesAutoresizingMaskIntoConstraints = false
         searchPanel.isHidden = true
         searchPanel.onChoose = { [weak self] target, hit in self?.openSearchHit(target, hit: hit) }
-        searchPanel.onScopeChanged = { [weak self] _ in
+        // A place ticked or cleared applies at once to the result.
+        searchPanel.onPlacesChanged = { [weak self] _ in
             guard let self, let query = self.searchedAll else { return }
             self.searchAllFunctions(query)
         }

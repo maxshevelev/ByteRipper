@@ -2028,9 +2028,9 @@
 "%1$@ results in 1 function and the description" = "Совпадений: %1$@, функций: 1, а также в описании";
 "1 result in 1 function" = "Совпадений: 1, функций: 1";
 "%1$@ results in 1 function" = "Совпадений: %1$@, функций: 1";
-"Everywhere" = "Везде";
-"In the Description" = "В описании";
-"Search Scope" = "Область поиска";
+"In Description" = "В описании";
+"In Comments" = "В комментариях";
+"Tick where to search" = "Отметьте, где искать";
 
 /* Intel CPUID Lookup window */
 "Intel CPUID Lookup" = "Справочник Intel CPUID";
@@ -2268,7 +2268,9 @@
 "Usages:" = "Использование:";
 "Used by" = "Используется в";
 "Variables in no group." = "Переменные, не вошедшие ни в одну группу.";
-"Where the search looks: the code — functions, types, tables and variables — the module description, or both" = "Где выполняется поиск: в коде (функции, типы, таблицы и переменные), в описании модуля или в обоих";
+"Search the module description" = "Искать в описании модуля";
+"Search the C of functions, types, tables and variables, outside its comments" = "Искать в C-коде функций, типов, таблиц и переменных, кроме комментариев";
+"Search the comments in the C of functions, types, tables and variables" = "Искать в комментариях C-кода функций, типов, таблиц и переменных";
 "Written by" = "Записывается в";
 "Loading index…" = "Загрузка индекса…";
 "No code index: the analysis server and this app are of different versions. Update the older of the two." = "Индекса кода нет: версии сервера анализа и приложения различаются. Обновите то из них, у которого версия более ранняя.";

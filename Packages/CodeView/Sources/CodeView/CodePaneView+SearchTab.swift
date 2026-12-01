@@ -1,4 +1,5 @@
 import AppKit
+import CodeAnalysis
 import Find
 import Localization
 import ToolModuleKit
@@ -31,7 +32,7 @@ extension CodePaneView {
         drawListSwitch()
     }
 
-    /// Searches what the tab's scope takes in — every function's C, the
+    /// Searches what the tab's places take in — every function's C, the
     /// description — for `query` and lists what it finds. The functions whose
     /// code has not been read yet are read first.
     public func searchAllFunctions(_ query: TextQuery) {
@@ -51,7 +52,7 @@ extension CodePaneView {
             return
         }
         searchedAll = query
-        guard hasCodeToRead, searchPanel.scope != .description else { return runSearchAll(query) }
+        guard hasCodeToRead, !searchPanel.places.isDisjoint(with: [.code, .comments]) else { return runSearchAll(query) }
         searchPanel.show(status: L("Reading all functions…"))
         // A read that fails leaves those functions out; the rest is searched.
         whenRead(nil, quietly: true, otherwise: { [weak self] in
@@ -64,12 +65,22 @@ extension CodePaneView {
     }
 
     private func runSearchAll(_ query: TextQuery) {
+        // Nothing ticked: no search, and the line says so, not that the
+        // pattern was not found.
+        guard !searchPanel.places.isEmpty else {
+            searchPanel.show([], truncated: false)
+            searchPanel.show(status: L("Tick where to search"))
+            paintFindMatches()
+            return
+        }
         searchedDescription = descriptionView.hasDescription ? descriptionView.textView.string : nil
         let corpus = searchCorpus
+        let places = searchPanel.places
         searchPanel.show(status: L("Searching…"))
         searchAllTask = Task { @MainActor [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
-                try? TextCorpusSearch.search(query, in: corpus, shouldCancel: { Task.isCancelled })
+                try? TextCorpusSearch.search(query, in: corpus, shouldCancel: { Task.isCancelled },
+                                             keeping: Self.keeping(places))
             }.value
             guard let self, !Task.isCancelled, self.searchedAll == query, let result else { return }
             let items = result.groups.map { group -> CodeSearchPanel.GroupItem in
@@ -93,6 +104,32 @@ extension CodePaneView {
             self.paintFindMatches()
             self.searchAllTask = nil
             self.onSearchAllFinished?(query, !items.isEmpty)
+        }
+    }
+
+    /// Which matches of a text of the code count when the search looks in
+    /// the code or in its comments only: those outside the comments, or
+    /// those in them. Nil — every one — when it looks in both.
+    nonisolated static func keeping(_ places: CodeSearchPlaces)
+        -> ((CodeSearchPanel.Target, String) -> ((Range<UInt64>) -> Bool)?)? {
+        guard places.contains(.code) != places.contains(.comments) else { return nil }
+        return { target, text in
+            if case .description = target { return nil }
+            return codeMatchFilter(places, in: text)
+        }
+    }
+
+    /// Which matches in a text of C count for the places ticked: those
+    /// outside its comments for the code alone, those in them for the
+    /// comments alone, nil — every one — for both. A match is where it
+    /// starts.
+    nonisolated static func codeMatchFilter(_ places: CodeSearchPlaces, in text: String)
+        -> ((Range<UInt64>) -> Bool)? {
+        let comments = places.contains(.comments)
+        guard places.contains(.code) != comments else { return nil }
+        let ranges = CodeUsages.commentRanges(in: text as NSString)
+        return { match in
+            ranges.contains { NSLocationInRange(Int(match.lowerBound), $0) } == comments
         }
     }
 
@@ -170,37 +207,25 @@ extension CodePaneView {
     /// carried by a screen that moves to another container, and kept in the
     /// workspace. The search is run again when it is put back.
     public struct SearchTabState: Equatable, Sendable {
-        public enum Scope: String, Sendable {
-            case everywhere, functions, description
-        }
         public var query: TextQuery?
-        public var scope: Scope
+        public var places: CodeSearchPlaces
 
-        public init(query: TextQuery?, scope: Scope) {
+        public init(query: TextQuery?, places: CodeSearchPlaces) {
             self.query = query
-            self.scope = scope
+            self.places = places
         }
     }
 
     /// The Search tab as it stands; nil while the lists are in front.
     public var searchTabState: SearchTabState? {
         guard showsSearchTab else { return nil }
-        let scope: SearchTabState.Scope = switch searchPanel.scope {
-        case .everywhere: .everywhere
-        case .functions: .functions
-        case .description: .description
-        }
-        return SearchTabState(query: searchedAll, scope: scope)
+        return SearchTabState(query: searchedAll, places: searchPanel.places)
     }
 
-    /// Puts the Search tab back in front, with its scope, and runs its search
+    /// Puts the Search tab back in front, with its places, and runs its search
     /// again: the result is the module's as it is now.
     public func restoreSearchTab(_ state: SearchTabState) {
-        searchPanel.scope = switch state.scope {
-        case .everywhere: .everywhere
-        case .functions: .functions
-        case .description: .description
-        }
+        searchPanel.places = state.places
         guard let query = state.query, !query.text.isEmpty else { return showSearchTab(true) }
         searchAllFunctions(query)
         onSearchRestored?(query)
@@ -209,7 +234,7 @@ extension CodePaneView {
     /// The description arrived, or changed, while a search stands: it is
     /// searched again so the description's occurrences are in the result.
     func searchDescriptionAgainIfChanged(_ markdown: String?) {
-        guard let query = searchedAll, searchPanel.scope != .functions else { return }
+        guard let query = searchedAll, searchPanel.places.contains(.description) else { return }
         let text = descriptionView.hasDescription ? descriptionView.textView.string : nil
         guard text != searchedDescription else { return }
         startSearchAll(query)
@@ -230,10 +255,10 @@ extension CodePaneView {
     /// Whether a search of every function is still running.
     public var isSearchingAllForTests: Bool { searchAllTask != nil }
 
-    /// The tab's scope, as the reader would choose it.
-    public func setSearchScopeForTests(everywhere: Bool, functions: Bool) {
-        searchPanel.scope = everywhere ? .everywhere : functions ? .functions : .description
-        searchPanel.onScopeChanged?(searchPanel.scope)
+    /// The places the tab looks in, ticked as the reader would tick them.
+    public func setSearchPlacesForTests(_ places: CodeSearchPlaces) {
+        searchPanel.places = places
+        searchPanel.onPlacesChanged?(places)
     }
 
     /// Chooses the row at `row` of the tree, as a click would.

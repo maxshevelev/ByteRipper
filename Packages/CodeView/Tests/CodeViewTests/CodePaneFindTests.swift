@@ -361,10 +361,10 @@ final class CodePaneFindTests: XCTestCase {
         let view = pane.descriptionView.textView
         XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "Status")
 
-        pane.setSearchScopeForTests(everywhere: false, functions: true)
+        pane.setSearchPlacesForTests([.code, .comments])
         try await waitForSearch(pane)
         XCTAssertEqual(pane.searchResultsForTests.map(\.function), ["First", "Second"])
-        pane.setSearchScopeForTests(everywhere: false, functions: false)
+        pane.setSearchPlacesForTests([.description])
         try await waitForSearch(pane)
         XCTAssertEqual(pane.searchResultsForTests.map(\.function), ["CpuPei"])
         XCTAssertEqual(pane.searchSummaryForTests, L("1 result in the description"))
@@ -376,12 +376,12 @@ final class CodePaneFindTests: XCTestCase {
     func testTheSearchTabComesBackOnAnotherPane() async throws {
         let (pane, _) = try paneInWindow()
         XCTAssertNil(pane.searchTabState, "the lists in front")
-        pane.setSearchScopeForTests(everywhere: false, functions: true)
+        pane.setSearchPlacesForTests([.code, .comments])
         let query = TextQuery(text: "Status", caseSensitive: true, wholeWord: true)
         pane.searchAllFunctions(query)
         try await waitForSearch(pane)
         let state = try XCTUnwrap(pane.searchTabState)
-        XCTAssertEqual(state, CodePaneView.SearchTabState(query: query, scope: .functions))
+        XCTAssertEqual(state, CodePaneView.SearchTabState(query: query, places: [.code, .comments]))
 
         let (next, _) = try paneInWindow()
         var told: TextQuery?
@@ -394,9 +394,9 @@ final class CodePaneFindTests: XCTestCase {
         XCTAssertEqual(next.searchResultsForTests.map(\.function), pane.searchResultsForTests.map(\.function))
 
         let (empty, _) = try paneInWindow()
-        empty.restoreSearchTab(.init(query: nil, scope: .description))
+        empty.restoreSearchTab(.init(query: nil, places: [.description]))
         XCTAssertTrue(empty.showsSearchTab, "a tab in front with no search")
-        XCTAssertEqual(empty.searchTabState, .init(query: nil, scope: .description))
+        XCTAssertEqual(empty.searchTabState, .init(query: nil, places: [.description]))
         pane.showSearchTab(false)
         XCTAssertNil(pane.searchTabState)
     }
@@ -413,13 +413,79 @@ final class CodePaneFindTests: XCTestCase {
         XCTAssertEqual(pane.searchResultsForTests.first?.function, "CpuPei")
 
         let (narrow, _) = try paneInWindow()
-        narrow.setSearchScopeForTests(everywhere: false, functions: true)
+        narrow.setSearchPlacesForTests([.code, .comments])
         narrow.searchAllFunctions(TextQuery(text: "Status", caseSensitive: true, wholeWord: true))
         try await waitForSearch(narrow)
         let before = narrow.searchResultsForTests.map(\.function)
         narrow.setModuleDescription("# CpuPei\n\nReads the Status of the CPU.")
         try await waitForSearch(narrow)
         XCTAssertEqual(narrow.searchResultsForTests.map(\.function), before)
+    }
+
+    /// In Code finds the C outside its comments, In Comments the comments,
+    /// both every match; a box ticked or cleared applies at once, and none
+    /// ticked finds nothing.
+    func testCodeAndCommentsAreSearchedApart() async throws {
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data("""
+        {"script_version":2,"ghidra":"12.1.2","program":{"image_base":"0x0"},
+         "functions":[
+          {"entry":"0x220","name":"First","c":"/* Reads the Status */\\nStatus = Read();\\n",
+           "instructions":[{"address":"0x220","bytes":"56","mnemonic":"PUSH","text":"PUSH ESI"}]},
+          {"entry":"0x355","name":"Second","c":"return 0; // Status unchanged\\n",
+           "instructions":[{"address":"0x355","bytes":"57","mnemonic":"PUSH","text":"PUSH EDI"}]}
+         ]}
+        """.utf8))
+        let pane = CodePaneView(manifest: manifest(), artifact: artifact, moduleBytes: moduleBytes, hexView: NSView())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = pane
+        pane.searchAllFunctions(TextQuery(text: "Status", caseSensitive: true, wholeWord: true))
+        try await waitForSearch(pane)
+        XCTAssertEqual(pane.searchResultsForTests.map(\.lines), [["/* Reads the Status */", "Status = Read();"],
+                                                                 ["return 0; // Status unchanged"]])
+        pane.setSearchPlacesForTests([.code])
+        try await waitForSearch(pane)
+        XCTAssertEqual(pane.searchResultsForTests.map(\.function), ["First"])
+        XCTAssertEqual(pane.searchResultsForTests.map(\.lines), [["Status = Read();"]])
+        pane.setSearchPlacesForTests([.comments])
+        try await waitForSearch(pane)
+        XCTAssertEqual(pane.searchResultsForTests.map(\.lines), [["/* Reads the Status */"],
+                                                                 ["return 0; // Status unchanged"]])
+        pane.setSearchPlacesForTests([])
+        try await waitForSearch(pane)
+        XCTAssertTrue(pane.searchResultsForTests.isEmpty)
+        XCTAssertEqual(pane.searchSummaryForTests, L("Tick where to search"))
+    }
+
+    /// The grey over the occurrences on screen is the result's: with the
+    /// comments alone ticked, a match in the code is not filled.
+    func testTheGreyFillFollowsThePlacesTicked() async throws {
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: Data("""
+        {"script_version":2,"ghidra":"12.1.2","program":{"image_base":"0x0"},
+         "functions":[
+          {"entry":"0x220","name":"First","c":"/* Reads the Status */\\nStatus = Read();\\n",
+           "instructions":[{"address":"0x220","bytes":"56","mnemonic":"PUSH","text":"PUSH ESI"}]}
+         ]}
+        """.utf8))
+        let pane = CodePaneView(manifest: manifest(), artifact: artifact, moduleBytes: moduleBytes, hexView: NSView())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = pane
+        pane.selectFunction(at: 0)
+        pane.showDecompiledC(true)
+        pane.searchAllFunctions(TextQuery(text: "Status", caseSensitive: true, wholeWord: true))
+        try await waitForSearch(pane)
+        XCTAssertEqual(pane.paintedFindRanges(.c).count, 2)
+        pane.setSearchPlacesForTests([.comments])
+        try await waitForSearch(pane)
+        let painted = pane.paintedFindRanges(.c)
+        XCTAssertEqual(painted.count, 1)
+        let text = pane.cTextViewForTests.string as NSString
+        XCTAssertTrue(text.substring(with: NSRange(location: 0, length: NSMaxRange(painted[0]))).contains("/*"),
+                      "the match in the comment")
+        pane.setSearchPlacesForTests([.description])
+        try await waitForSearch(pane)
+        XCTAssertTrue(pane.paintedFindRanges(.c).isEmpty)
     }
 
     /// One result, or one function, is said in the singular.

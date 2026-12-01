@@ -873,11 +873,12 @@ final class WorkspaceRestoreTests: XCTestCase {
         field.text = "Status"
         field.caseRule = true
         field.wholeWordRule = true
-        code.setSearchScopeForTests(everywhere: false, functions: true)
+        code.setSearchPlacesForTests([.code])
         field.onSubmit?()
         let tab = source.workspaceTab()
         let saved = try XCTUnwrap(tab.code?.search)
-        XCTAssertEqual(saved, .init(pattern: "Status", caseSensitive: true, wholeWord: true, scope: "functions"))
+        XCTAssertEqual(saved, .init(pattern: "Status", caseSensitive: true, wholeWord: true, scope: "functions",
+                                    places: ["code"]))
         XCTAssertEqual(tab.surface.findPattern?.text, "Status",
                        "the bar over the code, as any bar — holding the pattern searched last, as every field does")
 
@@ -890,7 +891,7 @@ final class WorkspaceRestoreTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(5))
         }
         XCTAssertEqual(restored.searchResultsForTests.map(\.function), ["entry"], "the search ran again")
-        XCTAssertEqual(restored.searchTabState?.scope, .functions)
+        XCTAssertEqual(restored.searchTabState?.places, [.code])
         let restoredField = target.frontFind.navigatorQuery
         XCTAssertEqual(restoredField.text, "Status")
         XCTAssertTrue(restoredField.caseRule)

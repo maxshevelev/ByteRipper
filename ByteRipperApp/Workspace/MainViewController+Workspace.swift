@@ -140,8 +140,41 @@ extension MainViewController {
                                    CodeScreenState.Search(pattern: $0.query?.text,
                                                           caseSensitive: $0.query?.caseSensitive ?? false,
                                                           wholeWord: $0.query?.wholeWord ?? false,
-                                                          scope: $0.scope.rawValue)
+                                                          scope: Self.searchScope($0.places),
+                                                          places: Self.searchPlaceNames($0.places))
                                })
+    }
+
+    /// The places the Search tab looks in, by name, as the workspace keeps them.
+    static func searchPlaceNames(_ places: CodeSearchPlaces) -> [String] {
+        [(CodeSearchPlaces.description, "description"), (.code, "code"), (.comments, "comments")]
+            .filter { places.contains($0.0) }.map(\.1)
+    }
+
+    /// The places as a build before them reads them: the scope nearest that
+    /// leaves none of them out — the description with anything else is
+    /// everywhere.
+    static func searchScope(_ places: CodeSearchPlaces) -> String {
+        if places == .description { return "description" }
+        if places.contains(.description) || places.isEmpty { return "everywhere" }
+        return "functions"
+    }
+
+    /// The places a kept search looks in: its names, or the scope of a
+    /// screen written before them.
+    static func searchPlaces(_ search: CodeScreenState.Search) -> CodeSearchPlaces {
+        guard let names = search.places else {
+            switch search.scope {
+            case "functions": return [.code, .comments]
+            case "description": return .description
+            default: return .all
+            }
+        }
+        var places: CodeSearchPlaces = []
+        if names.contains("description") { places.insert(.description) }
+        if names.contains("code") { places.insert(.code) }
+        if names.contains("comments") { places.insert(.comments) }
+        return places
     }
 
     /// The analysis a code screen was drawn from, read back from the store
@@ -215,7 +248,7 @@ extension MainViewController {
                                    TextQuery(text: $0, caseSensitive: state.search?.caseSensitive ?? false,
                                              wholeWord: state.search?.wholeWord ?? false)
                                },
-                               scope: .init(rawValue: $0.scope) ?? .everywhere)
+                               places: Self.searchPlaces($0))
                        })
         }
     }

@@ -345,15 +345,21 @@ public struct CodeScreenState: Codable, Equatable, Sendable {
         public var caseSensitive: Bool
         public var wholeWord: Bool
         /// `everywhere`, `functions` or `description`; anything else reads
-        /// as `everywhere`.
+        /// as `everywhere`. What a screen written before `places` says, and
+        /// what a build that does not know `places` reads.
         public var scope: String
+        /// The places ticked: `description`, `code`, `comments`; none for a
+        /// search that looks nowhere. Nil in a screen written before they
+        /// were kept: `scope` says where it looked.
+        public var places: [String]?
 
         public init(pattern: String?, caseSensitive: Bool = false, wholeWord: Bool = false,
-                    scope: String = "everywhere") {
+                    scope: String = "everywhere", places: [String]? = nil) {
             self.pattern = pattern
             self.caseSensitive = caseSensitive
             self.wholeWord = wholeWord
             self.scope = scope
+            self.places = places
         }
     }
 

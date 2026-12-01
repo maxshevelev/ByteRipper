@@ -5,12 +5,23 @@ import Localization
 import ToolModuleKit
 
 /// The navigator's Search tab (#41), laid out as Xcode's Find navigator: the
-/// app's query controls across the top, the scope under them, a line between
+/// app's query controls across the top, the places to look in under them, a line between
 /// rules saying what was found, and the occurrences as a tree — a function or
 /// the description, and under it the lines that hold the pattern.
 ///
 /// It shows what it is given and says what is chosen; the search itself is
 /// the pane's.
+/// Where the Search tab looks: the module description, the code outside
+/// its comments, the comments in the code.
+public struct CodeSearchPlaces: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let description = CodeSearchPlaces(rawValue: 1)
+    public static let code = CodeSearchPlaces(rawValue: 2)
+    public static let comments = CodeSearchPlaces(rawValue: 4)
+    public static let all: CodeSearchPlaces = [.description, .code, .comments]
+}
+
 final class CodeSearchPanel: CodeNavigatorTreePanel {
     /// What a group of occurrences is in.
     enum Target: Hashable, Sendable {
@@ -33,19 +44,6 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
             children = groups
         }
         var treeChildren: [AnyObject] { children }
-    }
-
-    /// Where the tab looks.
-    enum Scope: Int, CaseIterable {
-        case everywhere, functions, description
-
-        var title: String {
-            switch self {
-            case .everywhere: L("Everywhere")
-            case .functions: L("In Code")
-            case .description: L("In the Description")
-            }
-        }
     }
 
     /// A function or the description with matches: a row of the first level.
@@ -100,7 +98,10 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
     var onUsagesCancelled: (() -> Void)?
     /// Whether usages stand in place of a search.
     private(set) var showsUsages = false
-    let scopePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    let descriptionBox = NSButton(checkboxWithTitle: L("In Description"), target: nil, action: nil)
+    let codeBox = NSButton(checkboxWithTitle: L("In Code"), target: nil, action: nil)
+    let commentsBox = NSButton(checkboxWithTitle: L("In Comments"), target: nil, action: nil)
+    private let placesRow = NSStackView()
     let summaryLabel = NSTextField(labelWithString: "")
     private(set) var items: [GroupItem] = [] {
         didSet { roots = items }
@@ -108,12 +109,23 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
     /// A row was chosen: what it is in, and the occurrence when it is one.
     var onChoose: ((_ target: Target, _ hit: TextSearchHit?) -> Void)?
-    /// The reader chose another scope.
-    var onScopeChanged: ((Scope) -> Void)?
+    /// The reader ticked or cleared a place to look in.
+    var onPlacesChanged: ((CodeSearchPlaces) -> Void)?
 
-    var scope: Scope {
-        get { Scope(rawValue: scopePopup.indexOfSelectedItem) ?? .everywhere }
-        set { scopePopup.selectItem(at: newValue.rawValue) }
+    /// Where the tab looks: the boxes ticked.
+    var places: CodeSearchPlaces {
+        get {
+            var places: CodeSearchPlaces = []
+            if descriptionBox.state == .on { places.insert(.description) }
+            if codeBox.state == .on { places.insert(.code) }
+            if commentsBox.state == .on { places.insert(.comments) }
+            return places
+        }
+        set {
+            descriptionBox.state = newValue.contains(.description) ? .on : .off
+            codeBox.state = newValue.contains(.code) ? .on : .off
+            commentsBox.state = newValue.contains(.comments) ? .on : .off
+        }
     }
 
     override init(frame: NSRect) {
@@ -135,17 +147,26 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         querySlot.translatesAutoresizingMaskIntoConstraints = false
         buildUsageRow()
 
-        // A scope that reads as text with the popup's arrows, as Xcode's
-        // "In Project" does.
-        scopePopup.isBordered = false
-        scopePopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        scopePopup.controlSize = .small
-        scopePopup.addItems(withTitles: Scope.allCases.map(\.title))
-        scopePopup.target = self
-        scopePopup.action = #selector(scopeChosen)
-        scopePopup.translatesAutoresizingMaskIntoConstraints = false
-        ControlHelp.describe(scopePopup, name: L("Search Scope"),
-                             tooltip: L("Where the search looks: the code — functions, types, tables and variables — the module description, or both"))
+        // help: panel.code.search-all
+        // The places to look in, each a box of its own: any of them, all of
+        // them, ticked by default.
+        for box in [descriptionBox, codeBox, commentsBox] {
+            box.controlSize = .small
+            box.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            box.state = .on
+            box.target = self
+            box.action = #selector(placesChosen)
+            placesRow.addArrangedSubview(box)
+        }
+        ControlHelp.describe(descriptionBox, name: L("In Description"),
+                             tooltip: L("Search the module description"))
+        ControlHelp.describe(codeBox, name: L("In Code"),
+                             tooltip: L("Search the C of functions, types, tables and variables, outside its comments"))
+        ControlHelp.describe(commentsBox, name: L("In Comments"),
+                             tooltip: L("Search the comments in the C of functions, types, tables and variables"))
+        placesRow.orientation = .horizontal
+        placesRow.spacing = 10
+        placesRow.translatesAutoresizingMaskIntoConstraints = false
 
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
         summaryLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -159,15 +180,15 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
 
         let above = rule()
         let below = rule()
-        for view in [querySlot, scopePopup, above, summaryLabel, below, scroll] { addSubview(view) }
+        for view in [querySlot, placesRow, above, summaryLabel, below, scroll] { addSubview(view) }
         NSLayoutConstraint.activate([
             querySlot.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             querySlot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             querySlot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            scopePopup.topAnchor.constraint(equalTo: querySlot.bottomAnchor, constant: 4),
-            scopePopup.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            scopePopup.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
-            above.topAnchor.constraint(equalTo: scopePopup.bottomAnchor, constant: 4),
+            placesRow.topAnchor.constraint(equalTo: querySlot.bottomAnchor, constant: 5),
+            placesRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            placesRow.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+            above.topAnchor.constraint(equalTo: placesRow.bottomAnchor, constant: 5),
             above.leadingAnchor.constraint(equalTo: leadingAnchor),
             above.trailingAnchor.constraint(equalTo: trailingAnchor),
             summaryLabel.topAnchor.constraint(equalTo: above.bottomAnchor, constant: 5),
@@ -235,7 +256,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         showsUsages = false
         usageRow.isHidden = true
         queryView?.isHidden = false
-        scopePopup.isHidden = false
+        placesRow.isHidden = false
         clear()
     }
 
@@ -252,8 +273,8 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         if let field = field(in: queryView) { window.makeFirstResponder(field) }
     }
 
-    @objc private func scopeChosen() {
-        onScopeChanged?(scope)
+    @objc private func placesChosen() {
+        onPlacesChanged?(places)
     }
 
     /// The app's controls, laid across the top.
@@ -279,7 +300,7 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
     func show(usagesOf name: String, categories: [CategoryItem]) {
         showsUsages = true
         queryView?.isHidden = true
-        scopePopup.isHidden = true
+        placesRow.isHidden = true
         usageRow.isHidden = false
         usageName.stringValue = name
         roots = categories

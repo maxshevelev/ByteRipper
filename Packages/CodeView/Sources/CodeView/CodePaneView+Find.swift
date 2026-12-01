@@ -204,12 +204,18 @@ extension CodePaneView {
     /// heading, the description as shown. None while no result stands.
     private func searchTabMatches(_ side: FindSide) -> [NSRange] {
         guard let query = searchedAll else { return [] }
+        // Only what the tab looks in: the places ticked agree with the list.
+        let places = searchPanel.places
+        if side == .description, !places.contains(.description) { return [] }
+        if side == .c, places.isDisjoint(with: [.code, .comments]) { return [] }
         let view = findTextView(side)
         let whole = view.string as NSString
         let start = side == .c ? min(max(cShift, 0), whole.length) : 0
         if side == .description, !descriptionView.hasDescription { return [] }
         let text = whole.substring(from: start)
-        return TextFindContent(text: text).allMatches(of: query).map {
+        var matches = TextFindContent(text: text).allMatches(of: query)
+        if side == .c, let keep = Self.codeMatchFilter(places, in: text) { matches = matches.filter(keep) }
+        return matches.map {
             NSRange(location: start + Int($0.lowerBound), length: Int($0.upperBound - $0.lowerBound))
         }
     }

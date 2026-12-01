@@ -55,15 +55,20 @@ public enum TextCorpusSearch {
     /// is too general to read through, and the count says so.
     public static let defaultLimit = 5000
 
+    /// `keeping`, when given, is asked once for each text with matches and
+    /// answers which of them count: the parts of a text a search leaves out.
+    /// The limit counts only the matches kept.
     public static func search<ID: Hashable & Sendable>(
         _ query: TextQuery, in texts: [(id: ID, text: String)],
-        limit: Int = defaultLimit, shouldCancel: () -> Bool = { false }
+        limit: Int = defaultLimit, shouldCancel: () -> Bool = { false },
+        keeping: ((ID, String) -> ((Range<UInt64>) -> Bool)?)? = nil
     ) throws -> TextCorpusResult<ID> {
         var groups: [TextSearchGroup<ID>] = []
         var total = 0
         for (id, text) in texts {
             if shouldCancel() { throw CancellationError() }
-            let ranges = TextFindContent(text: text).allMatches(of: query)
+            var ranges = TextFindContent(text: text).allMatches(of: query)
+            if !ranges.isEmpty, let keep = keeping?(id, text) { ranges = ranges.filter(keep) }
             guard !ranges.isEmpty else { continue }
             if total >= limit { return TextCorpusResult(groups: groups, isTruncated: true) }
             let kept = Array(ranges.prefix(limit - total))

@@ -132,4 +132,20 @@ final class TextCorpusSearchTests: XCTestCase {
         let more = try TextCorpusSearch.search(TextQuery(text: "a"), in: texts, limit: 3)
         XCTAssertTrue(more.isTruncated, "the last text's match did not fit")
     }
+
+    /// A text's matches a search leaves out are not listed, and the limit
+    /// counts only those kept; a text whose matches are all left out has no
+    /// group.
+    func testMatchesLeftOutAreNotListedNorCounted() throws {
+        let texts: [(id: Int, text: String)] = [(0, "a // a\na"), (1, "// a"), (2, "a")]
+        let result = try TextCorpusSearch.search(TextQuery(text: "a"), in: texts, limit: 3) { id, text in
+            guard id != 2 else { return nil }
+            let comment = (text as NSString).range(of: "// a")
+            return { !NSLocationInRange(Int($0.lowerBound), comment) }
+        }
+        XCTAssertEqual(result.groups.map(\.id), [0, 2])
+        XCTAssertEqual(result.groups[0].hits.map(\.range), [0..<1, 7..<8])
+        XCTAssertEqual(result.hitCount, 3)
+        XCTAssertFalse(result.isTruncated)
+    }
 }
