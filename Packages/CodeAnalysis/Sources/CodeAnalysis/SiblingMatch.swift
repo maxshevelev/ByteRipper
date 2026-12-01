@@ -54,8 +54,13 @@ public enum SiblingMatch {
         /// The target's analysis has a function there.
         public let existsInTarget: Bool
         /// The source addresses of the instructions or bytes that differ for
-        /// real, in a changed function; at most `differenceLimit`.
+        /// real, in a changed function: every one when it is `inStep`, at
+        /// most `differenceLimit` otherwise.
         public let differences: [Int]
+        /// A changed function compared in step: its body is as long in both
+        /// builds and every instruction but the `differences` is at the same
+        /// offset from the entry. Not so for one that grew or shrank.
+        public var inStep: Bool = false
     }
 
     /// A stretch of the source moved by one amount; `end` is open.
@@ -99,6 +104,8 @@ public enum SiblingMatch {
         case nds32
     }
 
+    /// `extent` is in the source's addresses: where its image ends, past
+    /// which nothing moved.
     public static func match(source: [UInt8], functions: [Function], target: [UInt8], targetEntries: Set<Int>,
                              extent: Int, architecture: Architecture = .nds32) -> Result {
         let map = ShiftMap.read(source: source, functions: functions, target: target, extent: extent)
@@ -131,7 +138,7 @@ public enum SiblingMatch {
                 : best.verdict.sameBytes ? .identical : .relocated
             pairs.append(Pair(source: function.entry, target: best.entry, status: status,
                               existsInTarget: targetEntries.contains(best.entry),
-                              differences: Array(best.verdict.differences.prefix(differenceLimit))))
+                              differences: best.verdict.differences, inStep: status == .changed))
         }
         let paired = Set(pairs.compactMap(\.target))
         let targetOnly = targetEntries.filter { !paired.contains($0) && $0 < extent }.sorted()

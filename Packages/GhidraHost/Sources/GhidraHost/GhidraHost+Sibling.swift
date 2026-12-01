@@ -62,7 +62,10 @@ extension GhidraHost {
         let listed = try await Self.call(record.port, "GET", "/v1/functions?limit=5000").data
         let rows = ((try JSONSerialization.jsonObject(with: listed)) as? [String: Any])?["functions"] as? [[String: Any]] ?? []
         let entries = Set(rows.compactMap { ($0["entry"] as? String).flatMap { SiblingTransfer.address($0) } })
-        let extent = min(sourceFacts.extent, targetFacts.extent)
+        // The shift is read in the source's addresses: where the source's
+        // image ends, not the shorter of the two (NM-D711's B ends 0x3C
+        // before A, and an address in A's last 0x3C bytes moved with the rest).
+        let extent = sourceFacts.extent
         let result = SiblingMatch.match(source: [UInt8](sourceBytes), functions: functions, target: [UInt8](targetBytes),
                                         targetEntries: entries, extent: extent)
         return SiblingPairing(result: result, sizes: sizes, revision: revision, sourceName: sourceState.module.name,

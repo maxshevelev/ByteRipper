@@ -115,6 +115,8 @@ public enum SiblingTransfer {
             let end: Int
             let target: Int?
             let changed: Bool
+            /// In a changed function compared in step, the instructions that differ.
+            let differences: Set<Int>?
         }
         let bodies: [Body]
         let map: SiblingMatch.ShiftMap
@@ -122,9 +124,30 @@ public enum SiblingTransfer {
         public init(_ result: SiblingMatch.Result, sizes: [Int: Int]) {
             bodies = result.pairs.map { pair in
                 Body(start: pair.source, end: pair.source + max(sizes[pair.source] ?? 1, 1), target: pair.target,
-                     changed: pair.status == .changed)
+                     changed: pair.status == .changed, differences: pair.inStep ? Set(pair.differences) : nil)
             }.sorted { $0.start < $1.start }
             map = SiblingMatch.ShiftMap(shifts: result.shifts, unsettled: result.unsettled, extent: result.extent)
+        }
+
+        /// Where an address a record, a group or the interfaces name is: as
+        /// `place`, and also an instruction of a changed function compared in
+        /// step that is itself the same in both builds — a reader or a writer
+        /// of a table is that instruction, whatever else in its function changed.
+        public func placeReference(_ address: Int) -> Int? {
+            if let body = body(at: address), body.changed, let target = body.target, let differences = body.differences,
+               !differences.contains(address) {
+                return target + (address - body.start)
+            }
+            return place(address)
+        }
+
+        func body(at address: Int) -> Body? {
+            var low = 0, high = bodies.count
+            while low < high {
+                let middle = (low + high) / 2
+                if bodies[middle].start <= address { low = middle + 1 } else { high = middle }
+            }
+            return low > 0 && address < bodies[low - 1].end ? bodies[low - 1] : nil
         }
 
         public func place(_ address: Int) -> Int? {
@@ -486,7 +509,7 @@ public enum SiblingTransfer {
             guard let list = values as? [Any] else { return [] }
             var out: [String] = []
             for value in list {
-                guard let at = address(value), let place = places.place(at) else { return nil }
+                guard let at = address(value), let place = places.placeReference(at) else { return nil }
                 out.append(hex(place))
             }
             return out
@@ -535,7 +558,7 @@ public enum SiblingTransfer {
                             guard let list = placedList(value) else { return nil }
                             placed[key] = list
                         } else if let at = address(value) {
-                            guard let place = places.place(at) else { return nil }
+                            guard let place = places.placeReference(at) else { return nil }
                             placed[key] = value is String ? hex(place) : place as Any
                         }
                     } else if value is [[String: Any]] {
@@ -584,7 +607,7 @@ public enum SiblingTransfer {
                         guard var item = entry as? [String: Any] else { placedEntries.append(entry); continue }
                         for key in ["address", "callback"] {
                             guard let value = item[key], let at = address(value) else { continue }
-                            guard let place = places.place(at) else { return nil }
+                            guard let place = places.placeReference(at) else { return nil }
                             item[key] = hex(place)
                         }
                         placedEntries.append(item)

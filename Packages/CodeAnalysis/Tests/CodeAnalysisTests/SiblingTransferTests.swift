@@ -8,7 +8,7 @@ final class SiblingTransferTests: XCTestCase {
     let match = SiblingMatch.Result(
         pairs: [.init(source: 0x100, target: 0x100, status: .identical, existsInTarget: false, differences: []),
                 .init(source: 0x400, target: 0x408, status: .relocated, existsInTarget: true, differences: []),
-                .init(source: 0x480, target: 0x488, status: .changed, existsInTarget: true, differences: [0x484]),
+                .init(source: 0x480, target: 0x488, status: .changed, existsInTarget: true, differences: [0x484], inStep: true),
                 .init(source: 0x500, target: nil, status: .unpaired, existsInTarget: false, differences: [])],
         shifts: [.init(start: 0, end: 0x400, delta: 0), .init(start: 0x400, end: 0x2000, delta: 8)],
         unsettled: [], targetOnly: [], relocatedData: [], changedData: [], extent: 0x2000)
@@ -160,5 +160,19 @@ final class SiblingTransferTests: XCTestCase {
         let text = "# A\n\n## Review status\n\nCarried from A rev 7.\nCarried from A rev 8.\n"
         XCTAssertEqual(SiblingTransfer.withStatusLine(text, "Carried from A rev 8.", replacing: "Carried from A rev 7."),
                        "# A\n\n## Review status\n\nCarried from A rev 8.\n")
+    }
+
+    /// A record's reader inside a changed function, at an instruction that is
+    /// the same in both builds, is placed; one at the instruction that changed
+    /// is not, and the record stays behind.
+    func testARecordReachesIntoAChangedFunction() {
+        let row: (String) -> [String: Any] = { ["irq": 3, "handler": $0, "confidence": "established"] }
+        let placed = SiblingTransfer.plan(input(source: ["records": ["isr": ["status": "partial", "rows": [row("0x490")]]]]))
+        XCTAssertEqual((writes(placed, "set/record").first?["rows"] as? [[String: Any]])?.first?["handler"] as? String, "0x498")
+        let left = SiblingTransfer.plan(input(source: ["records": ["isr": ["status": "partial", "rows": [row("0x484")]]]]))
+        XCTAssertEqual(left.unplaced.map(\.what), ["record isr"])
+        // A comment there is still left behind.
+        let comment = SiblingTransfer.plan(input(source: ["comments": [["address": "0x490", "kind": "eol", "text": "x"]]]))
+        XCTAssertEqual(writes(comment, "set/comment").count, 1, "only the changed function's note plate")
     }
 }

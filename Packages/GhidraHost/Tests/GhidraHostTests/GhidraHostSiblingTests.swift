@@ -64,6 +64,10 @@ final class GhidraHostSiblingTests: XCTestCase {
         let match = try json(try await host.read(target, "/v1/sibling/match?source=\(source.hex)"))
         let shifts = (match["shifts"] as? [[String: Any]] ?? []).compactMap { $0["delta"] as? Int }
         XCTAssertEqual(shifts, [0, 8, -0x3C], "\(match["shifts"] ?? "")")
+        // ResetEntry loads 0x26EE8, in A's last bytes: it moved with the rest.
+        XCTAssertEqual((match["shifts"] as? [[String: Any]])?.last?["end"] as? String, "0x26EF0")
+        let changedSources = (match["changed"] as? [[String: Any]] ?? []).compactMap { $0["source"] as? String }
+        XCTAssertFalse(changedSources.contains("0x3800"), "\(changedSources)")
         let relocatedList = (match["relocated"] as? [[String: Any]] ?? []).filter { $0["target"] is String }
         XCTAssertGreaterThan(relocatedList.count, 1)
         let relocated = relocatedList[0]
