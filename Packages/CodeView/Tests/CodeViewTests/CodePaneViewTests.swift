@@ -3530,6 +3530,42 @@ final class CodePaneViewTests: XCTestCase {
         }
     }
 
+    /// A `// …` comment is in the comments' font, in the C and in the diff,
+    /// as a `/* … */` one is.
+    func testALineCommentIsInTheCommentFont() throws {
+        func artifact(_ value: String) throws -> CodeArtifact {
+            let c = "void F(void)\n{\n  /* step */\n  Use(\(value)); // why\n}\n"
+            let text = c as NSString
+            let spans: [[Any]] = [[0, 4, "keyword"], [text.range(of: "/* step */").location, 10, "comment"],
+                                  [text.range(of: "// why").location, 6, "comment"]]
+            let json: [String: Any] = [
+                "script_version": 5, "program": ["image_base": "0x0"],
+                "functions": [["entry": "0x220", "name": "F", "c": c, "c_spans": spans,
+                               "instructions": [["address": "0x220", "bytes": "C3",
+                                                 "mnemonic": "RET", "text": "RET"]]]]
+            ]
+            return try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let view = CodePaneView(manifest: manifest(), artifact: try artifact("1"),
+                                moduleBytes: teModule(), hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 800, height: 480)
+        view.layoutSubtreeIfNeeded()
+        view.restore(function: 0, instruction: nil, showsC: true)
+        let comment = ToolPanelFont.comment(codeSize: CodePaneView.codeFont().pointSize)
+        func font(_ text: NSAttributedString, _ word: String) -> NSFont? {
+            let at = (text.string as NSString).range(of: word)
+            return text.attribute(.font, at: at.location + 3, effectiveRange: nil) as? NSFont
+        }
+        let c = try XCTUnwrap(view.cTextViewForTests.textStorage)
+        XCTAssertEqual(font(c, "// why"), comment, "a line comment in the C")
+        XCTAssertEqual(font(c, "/* step */"), comment)
+        view.setComparisonRevision(54, artifact: try artifact("2"))
+        XCTAssertTrue(view.showsRevisionDiff)
+        let diff = try XCTUnwrap(view.diffView.textView.textStorage)
+        XCTAssertEqual(font(diff, "// why"), comment, "a line comment in the diff")
+        XCTAssertEqual(font(diff, "/* step */"), comment)
+    }
+
     /// A field of a structure has no token of its own in the C: the diff finds
     /// it by its place, on either side, and marks it as the C does.
     func testAFieldInTheDiffExplainsItself() throws {

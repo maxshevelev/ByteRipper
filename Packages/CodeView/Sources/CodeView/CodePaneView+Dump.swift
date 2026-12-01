@@ -249,7 +249,9 @@ extension CodePaneView {
         cTextView.layoutManager?.delegate = cCommentReflow
         cTextView.commentReflow = cCommentReflow
         PlateLayoutManager.install(in: descriptionView.textView)
-        cTextView.font = Self.codeFont()
+        // The text view's own font only for text not drawn yet: set over a C
+        // already drawn, it would take the comments' font off its comments.
+        if cTextView.string.isEmpty { cTextView.font = Self.codeFont() }
         cTextView.textContainerInset = NSSize(width: 8, height: 8)
         cTextView.isVerticallyResizable = true
         cTextView.isHorizontallyResizable = false

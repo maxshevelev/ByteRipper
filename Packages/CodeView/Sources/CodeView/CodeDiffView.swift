@@ -12,6 +12,9 @@ struct CodeDiffLine {
     let tokens: [CodeToken]
     let lineStart: Int
     let currentSide: Bool
+    /// The comments on the line, in its function's C: set in the comments'
+    /// font, as in the C.
+    var comments: [NSRange] = []
 }
 
 /// A token of the diff as drawn: where it is in the view's text, the token in
@@ -144,6 +147,7 @@ struct CodeDiffCode {
         rowStarts = []
         let origin = scroll.contentView.bounds.origin
         let shown = NSMutableAttributedString()
+        let commentFont = ToolPanelFont.comment(codeSize: font.pointSize)
         var tints: [(range: NSRange, color: NSColor)] = []
         shownTokens = []
         shownLinks = []
@@ -196,8 +200,15 @@ struct CodeDiffCode {
                     linkIndices.append(nil)
                 }
             }
-            shown.append(CodeColors.attributed(lineText, tokens: shifted, font: font,
-                                               links: &shownLinks, asTextLinks: true, spacedCommas: true))
+            let lineShown = NSMutableAttributedString(attributedString: CodeColors.attributed(
+                lineText, tokens: shifted, font: font, links: &shownLinks, asTextLinks: true, spacedCommas: true))
+            // A comment is in the comments' font, as in the C.
+            for comment in line.comments {
+                let range = NSRange(location: comment.location - line.lineStart, length: comment.length)
+                guard range.location >= 0, NSMaxRange(range) <= lineShown.length else { continue }
+                lineShown.addAttribute(.font, value: commentFont, range: range)
+            }
+            shown.append(lineShown)
             shownCode.append(CodeDiffCode(range: NSRange(location: codeStart, length: shown.length - codeStart),
                                           lineStart: line.lineStart, currentSide: line.currentSide))
             let added = if case .added = line.row { true } else { false }

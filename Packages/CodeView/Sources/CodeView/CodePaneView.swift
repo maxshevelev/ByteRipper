@@ -3811,18 +3811,26 @@ import ToolModuleKit
         onSelectRange?(range)
     }
 
-    /// A `/* … */` comment of the C — one on a single line too — as one paragraph of
+    /// A `// …` comment of the C is set in the comment font. A `/* … */`
+    /// comment — one on a single line too — is set as one paragraph of
     /// the comment font Settings names (`ToolPanelFont.comment`), as wide as the code
     /// at most and no wider than the view, its lines starting where its `/*`
     /// starts. The text is not changed (`CodeCommentReflow`).
     private func reflowComments(_ text: NSMutableAttributedString, line paragraph: NSParagraphStyle) {
         let string = text.string as NSString
-        let plan = CodeCommentReflow.plan(string, comments: Self.commentRanges(in: string))
+        let ranges = Self.commentRanges(in: string)
+        let plan = CodeCommentReflow.plan(string, comments: ranges)
         cCommentReflow.plan = plan
-        guard !plan.comments.isEmpty else { return }
         let code = Self.codeFont()
-        let column = ("M" as NSString).size(withAttributes: [.font: code]).width
         let font = ToolPanelFont.comment(codeSize: code.pointSize)
+        // A `// …` comment is in the comments' font too; it stays on its line
+        // and is not reflowed.
+        for range in ranges where string.length >= NSMaxRange(range) && range.length >= 2
+                && string.substring(with: NSRange(location: range.location, length: 2)) == "//" {
+            text.addAttribute(.font, value: font, range: range)
+        }
+        guard !plan.comments.isEmpty else { return }
+        let column = ("M" as NSString).size(withAttributes: [.font: code]).width
         cCommentReflow.spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
         for comment in plan.comments {
             text.addAttribute(.font, value: font, range: comment.range)
@@ -4024,17 +4032,36 @@ import ToolModuleKit
             Self.tokensByLine(tokens: baselineModel.cTokens(ofFunction: $0), starts: baselineLines,
                               text: baselineC)
         } ?? []
+        // Each side's comments, `/* … */` over several lines too, cut by line.
+        func commentsByLine(_ c: String, starts: [Int]) -> [[NSRange]] {
+            let text = c as NSString
+            var byLine = Array(repeating: [NSRange](), count: starts.count)
+            // The comments come in order: one walk down the lines.
+            var number = 0
+            for comment in Self.commentRanges(in: text) {
+                while number + 1 < starts.count, starts[number + 1] <= comment.location { number += 1 }
+                var line = number
+                while line < starts.count, starts[line] < NSMaxRange(comment) {
+                    let end = line + 1 < starts.count ? starts[line + 1] : text.length
+                    let piece = NSIntersectionRange(comment, NSRange(location: starts[line], length: end - starts[line]))
+                    if piece.length > 0 { byLine[line].append(piece) }
+                    line += 1
+                }
+            }
+            return byLine
+        }
+        let currentComments = commentsByLine(currentC, starts: currentLines)
+        let baselineComments = commentsByLine(baselineC, starts: baselineLines)
         let lines: [CodeDiffLine] = diff.rows.map { row in
             switch row {
-            case let .same(_, new, _):
+            case let .same(_, new, _), let .added(new, _):
                 return CodeDiffLine(row: row, tokens: currentTokens[new - 1],
-                                    lineStart: currentLines[new - 1], currentSide: true)
-            case let .added(new, _):
-                return CodeDiffLine(row: row, tokens: currentTokens[new - 1],
-                                    lineStart: currentLines[new - 1], currentSide: true)
+                                    lineStart: currentLines[new - 1], currentSide: true,
+                                    comments: currentComments[new - 1])
             case let .removed(old, _):
                 return CodeDiffLine(row: row, tokens: baselineTokens[old - 1],
-                                    lineStart: baselineLines[old - 1], currentSide: false)
+                                    lineStart: baselineLines[old - 1], currentSide: false,
+                                    comments: baselineComments[old - 1])
             }
         }
         diffView.show(diff, lines: lines, font: Self.codeFont(), lineHeight: Self.codeLineHeight,
