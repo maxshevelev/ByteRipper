@@ -2527,6 +2527,9 @@ private struct ChecksumPass: Sendable {
                         manifest: opening.manifest, artifact: opening.artifact,
                         codec: opening.codec,
                         dependencies: dependencies, at: location)
+        if let chipRead = opening.chipRead {
+            (host as? any CodeChipReadShowing)?.showChipRead(chipRead, ofModule: opening.manifest.module.sha256.hex)
+        }
     }
 
     /// Opens a node of the tree — or its body alone — as a panel of its own, so

@@ -218,6 +218,14 @@ public extension ToolReadHost {
                   dependencies: DependencyOutline?, at location: CodeLocation?)
 }
 
+/// A host whose Code panel of an EC module shows the chip read it was opened
+/// from: the panel reads the controller's run-time data out of it.
+@MainActor public protocol CodeChipReadShowing: AnyObject {
+    /// Hands `bytes`, the whole chip read, to the Code panel of module
+    /// `module` (its SHA-256 in hex) open over this host's dump.
+    func showChipRead(_ bytes: Data, ofModule module: String)
+}
+
 /// Bytes that do not change under the reader, from any thread.
 ///
 /// `Sendable` is the whole point: this is what crosses to a detached task so a

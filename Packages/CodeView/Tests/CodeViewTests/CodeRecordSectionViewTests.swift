@@ -1,6 +1,7 @@
 import AnalysisProfiles
 import AppKit
 import CodeAnalysis
+import ECRuntimeData
 import ToolModuleKit
 import XCTest
 @testable import CodeView
@@ -156,6 +157,31 @@ final class CodeRecordSectionViewTests: XCTestCase {
         let flashPanel = try panel(["eflash_area": flash], show: "eflash_area")
         XCTAssertEqual(lines(flashPanel), ["0x2A600  Shipping flag"])
         XCTAssertTrue(flashPanel.shownGroups.isEmpty)
+    }
+
+    /// A chip read's values stand after the flash area rows' keys, and the
+    /// details say what they mean; the log lists its records.
+    func testAChipReadsValuesStandInTheFlashAreaRows() throws {
+        var bytes = [UInt8](repeating: 0xFF, count: ECRuntimeData.Layout.chipSize)
+        bytes[ECRuntimeData.Layout.bootRetries] = 3
+        bytes.replaceSubrange(0x2B800..<0x2B808, with: [0, 0xFC, 0, 0, 4, 0x20, 0x41, 0])
+        let runtime = try XCTUnwrap(ECRuntimeData(chipRead: Data(bytes), firmware: ECEventTable.legionNMD562))
+        let rows: [String: Any] = ["status": "complete", "rows": [
+            ["address": "0x2A600", "size": "0x1", "format": "UINT8", "writers": ["0x5000"], "label": "Boot retries",
+             "meaning": "Retry counter.", "confidence": "established"],
+            ["address": "0x2B800", "size": "0x80", "format": "EFLASH_EVENT_LOG_RECORD[32]", "writers": ["0x5000"],
+             "label": "Event log", "meaning": "The log.", "confidence": "established"]]]
+        let panel = try panel(["eflash_area": rows], show: "eflash_area", width: 340)
+        XCTAssertEqual(lines(panel), ["0x2A600  Boot retries", "0x2B800  Event log"], "no chip read, no values")
+        panel.setRuntime(ECRuntimeReport(runtime, started: true, in: .english))
+        XCTAssertEqual(lines(panel), ["0x2A600  3  Boot retries", "0x2B800  2 of 32 records written  Event log"])
+        try select(panel, "0x2A600  3  Boot retries")
+        XCTAssertEqual(panel.shownDetails.first?.name, "In this dump")
+        XCTAssertEqual(panel.shownDetails.first?.value, "3")
+        XCTAssertTrue(panel.shownDetails[1].value.hasPrefix("The BIOS did not confirm the last power-ons."))
+        try select(panel, "0x2B800  2 of 32 records written  Event log")
+        XCTAssertEqual(panel.shownEvents.count, 2)
+        XCTAssertTrue(panel.shownEvents[1].hasPrefix("2. 0x20 The GPU stopped answering"), panel.shownEvents[1])
     }
 
     func testALabelIsTheWholeFirstSentenceAndTheListCutsIt() {

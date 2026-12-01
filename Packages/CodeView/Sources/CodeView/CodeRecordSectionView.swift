@@ -2,6 +2,7 @@ import AnalysisProfiles
 import ALSplitView
 import AppKit
 import CodeAnalysis
+import ECRuntimeData
 import HelpUI
 import Localization
 import ToolModuleKit
@@ -193,6 +194,30 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         if let recordID { show(id: recordID, fallbackTitle: fallbackTitle, font: emptyLabel.font ?? .systemFont(ofSize: 11)) }
     }
 
+    /// What a chip read of the module holds in its flash data area, read by
+    /// the built-in parser: a flash area row shows its value after its key,
+    /// and its details what the value means — the event log its records.
+    /// Nil where the dump is not a chip read this build can read.
+    private(set) var runtime: ECRuntimeReport?
+    func setRuntime(_ report: ECRuntimeReport?) {
+        guard report != runtime else { return }
+        runtime = report
+        if let recordID { show(id: recordID, fallbackTitle: fallbackTitle, font: emptyLabel.font ?? .systemFont(ofSize: 11)) }
+    }
+
+    /// The dump's value for a flash area row, by the row's address; the
+    /// event log's is how full it is.
+    func runtimeValue(_ row: [String: RecordValue]) -> (contents: String, value: ECRuntimeReport.Value?)? {
+        guard record?.id == "eflash_area", let runtime,
+              let address = row["address"].flatMap(CodeRecordSection.number) else { return nil }
+        if address == ECRuntimeData.Layout.eventLog {
+            return (String(format: L("%1$@ of %2$@ records written"), String(runtime.events.count),
+                           String(ECRuntimeData.Layout.eventLogRecords)), nil)
+        }
+        guard let value = runtime.values.first(where: { $0.address == address }) else { return nil }
+        return (value.contents, value)
+    }
+
     /// The chip's package pins, by bit name: a GPIO row's key shows its pin.
     func setPins(_ pins: [String: ECRegisterPin]) {
         guard pins != self.pins else { return }
@@ -302,10 +327,13 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         guard let column = section.columns.first(where: { $0.id == id }), let values = values(atRow: row) else { return "" }
         return section.text(of: values, column)
     }
-    /// The list's line of the data row at `row`: its key and its label.
+    /// The list's line of the data row at `row`: its key, a chip read's
+    /// value, and its label.
     func listText(row: Int) -> String {
         guard let values = values(atRow: row) else { return "" }
-        return CodeRecordSection.line(key: section.keyDisplay(values), label: section.label(values))
+        let label = [runtimeValue(values)?.contents, section.label(values)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ")
+        return CodeRecordSection.line(key: section.keyDisplay(values), label: label)
     }
     /// The row view's cell at `row`, as the outline makes it.
     func cell(row: Int) -> NSTableCellView? {
@@ -397,6 +425,7 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         // The line for a row on the selection's fill (`on`) or off it: on it
         // every colour — the tag's orange, the mark's grey — takes the
         // selection's text colour, as a function's name does.
+        let dumped = runtimeValue(values)?.contents
         let draw: (Bool) -> NSAttributedString = { on in
         let ink = on ? NSColor.alternateSelectedControlTextColor : ink
         let line = NSMutableAttributedString(string: key, attributes: [
@@ -421,8 +450,15 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
             line.append(NSAttributedString(string: " "))
             line.append(NSAttributedString(attachment: attachment))
         }
+        // A chip read's value stands first after the key, in bold: the
+        // label after it may be cut at the list's width, the value not.
+        if let dumped {
+            line.append(NSAttributedString(string: "\t" + dumped, attributes: [
+                .font: NSFontManager.shared.convert(body, toHaveTrait: .boldFontMask), .foregroundColor: ink]))
+        }
         if !label.isEmpty {
-            line.append(NSAttributedString(string: "\t" + label, attributes: [.font: body, .foregroundColor: ink]))
+            line.append(NSAttributedString(string: (dumped == nil ? "\t" : "  ") + label,
+                                           attributes: [.font: body, .foregroundColor: ink]))
             // A pin's signal name, the board's, stands out from what it is.
             if let net, label.hasPrefix(net) {
                 let start = line.length - (label as NSString).length
@@ -586,6 +622,7 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     /// starts, no field for the branch the row stands in.
     private func showDetails() {
         shownDetails = []
+        shownEvents = []
         shownDetailTitle = ""
         shownDetailSentence = ""
         linkActions = []
@@ -614,6 +651,16 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
 
         let label = values["label"]?.string ?? ""
         shownDetailTitle = label.isEmpty ? section.keyDisplay(values) : "\(section.keyDisplay(values)) · \(label)"
+        // First what the dump holds there, as the UEFI tree's detail says it.
+        if let dumped = runtimeValue(values) {
+            add(Self.inThisDumpTitle, plain(dumped.contents))
+            if let value = dumped.value {
+                add(Self.dumpMeaningTitle, plain(([value.meaning + "."] + value.explanation).joined(separator: "\n\n")))
+            } else if let runtime {
+                add(Self.dumpMeaningTitle, plain(runtime.eventLogNote))
+                if !runtime.events.isEmpty { extras.append(eventsGrid(runtime.events)) }
+            }
+        }
         let titled = Set((record?.key ?? []).filter { $0 != record?.groupBy && $0 != "mode" })
         let shown = section.columns.filter { column in
             // The branch the row stands in says its value already.
@@ -655,6 +702,33 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         }
         for view in extras { details.content.addArrangedSubview(view) }
     }
+
+    static var inThisDumpTitle: String { L("In this dump") }
+    static var dumpMeaningTitle: String { L("What it means") }
+
+    /// A chip read's event log under a flash area row's details: a line per
+    /// record, oldest first — its number, its code, what it means and the
+    /// temperatures recorded with it.
+    private func eventsGrid(_ events: [ECRuntimeReport.Event]) -> NSView {
+        func cell(_ text: String, bold: Bool = false, quiet: Bool = false) -> NSTextField {
+            let field = NSTextField(wrappingLabelWithString: text)
+            field.font = bold ? NSFontManager.shared.convert(ToolPanelFont.body(), toHaveTrait: .boldFontMask)
+                : ToolPanelFont.body()
+            field.textColor = quiet ? .secondaryLabelColor : .labelColor
+            field.toolTip = nil
+            return field
+        }
+        let grid = NSGridView(views: events.map { event in
+            [cell("\(event.number)."), cell(event.code, bold: true),
+             cell([event.meaning, event.data].filter { !$0.isEmpty }.joined(separator: " · "), quiet: true)]
+        })
+        grid.rowSpacing = 3
+        grid.columnSpacing = 8
+        shownEvents = events.map { "\($0.number). \($0.code) \($0.meaning)" }
+        return grid
+    }
+    /// The event log's lines in the details, for the tests.
+    private(set) var shownEvents: [String] = []
 
     /// What each link of the details does, by the index its run carries.
     private var linkActions: [() -> Void] = []

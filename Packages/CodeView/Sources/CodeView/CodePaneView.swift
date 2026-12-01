@@ -3,6 +3,7 @@ import AnalysisProfiles
 import AppKit
 import AppPalette
 import CodeAnalysis
+import ECRuntimeData
 import Find
 import HelpBook
 import HelpUI
@@ -244,6 +245,9 @@ import ToolModuleKit
     public private(set) var navigatorTabs: [CodeNavigatorTab]
     /// A record section's tab: the records of one kind the profile declares.
     let recordPanel = CodeRecordSectionView()
+    /// The dump's run-time data, when the module was opened from a chip read
+    /// this build can read: the Data tab shows its values.
+    public internal(set) var chipReadRuntime: ECRuntimeData?
     /// The C's layout of its long comments (`CodeCommentReflow`).
     let cCommentReflow = CodeCommentReflowLayout()
     /// The record section in front of the lists, nil when none is.
