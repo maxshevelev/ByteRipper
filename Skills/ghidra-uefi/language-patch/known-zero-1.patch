@@ -1,0 +1,110 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc	2026-12-01 14:29:47
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc	2026-12-01 14:29:47
+@@ -1742,6 +1742,57 @@
+   oplist.push_back(CPUI_INT_NOTEQUAL);
+ }
+ 
++/// \brief Is the masked value read where a branch has shown it is zero (ByteRipper known-zero-1)
++///
++/// The comparison \b op tests `V & c` against zero, and a CBRANCH takes its result, directly or
++/// negated.  A compiler that knows the value is zero down one branch may use it there in place
++/// of a constant 0.  ActionConditionalConst puts the 0 in, but only while the comparison still
++/// reads `V & c`.
++/// \param andvn is the masked value
++/// \param op is the INT_EQUAL or INT_NOTEQUAL comparing it with zero
++/// \return \b true if some other reader of \b andvn lies down a branch where it is zero
++static bool readWhereKnownZero(Varnode *andvn,PcodeOp *op)
++
++{
++  vector<pair<PcodeOp *,bool> > branches;	// Each CBRANCH taking the result, and whether it is negated
++  list<PcodeOp *>::const_iterator iter,iter2;
++  for(iter=op->getOut()->beginDescend();iter!=op->getOut()->endDescend();++iter) {
++    PcodeOp *readOp = *iter;
++    if (readOp->code() == CPUI_CBRANCH)
++      branches.push_back(pair<PcodeOp *,bool>(readOp,false));
++    else if (readOp->code() == CPUI_BOOL_NEGATE) {
++      Varnode *negVn = readOp->getOut();
++      for(iter2=negVn->beginDescend();iter2!=negVn->endDescend();++iter2) {
++	if ((*iter2)->code() == CPUI_CBRANCH)
++	  branches.push_back(pair<PcodeOp *,bool>(*iter2,true));
++      }
++    }
++  }
++  for(int4 i=0;i<branches.size();++i) {
++    PcodeOp *branch = branches[i].first;
++    bool flip = branches[i].second;
++    if (branch->isBooleanFlip()) flip = !flip;
++    BlockBasic *bl = branch->getParent();
++    if (bl->sizeOut() != 2) continue;
++    int4 zeroEdge = (op->code() == CPUI_INT_EQUAL) ? 1 : 0;
++    if (flip) zeroEdge = 1 - zeroEdge;
++    FlowBlock *zeroBlock = bl->getOut(zeroEdge);
++    if (!zeroBlock->restrictedByConditional(bl)) continue;
++    for(iter=andvn->beginDescend();iter!=andvn->endDescend();++iter) {
++      PcodeOp *readOp = *iter;
++      if (readOp == op) continue;
++      OpCode opc = readOp->code();
++      if (opc == CPUI_MULTIEQUAL || opc == CPUI_INDIRECT) continue;	// ActionConditionalConst leaves these
++      if (opc == CPUI_COPY) {
++	PcodeOp *followOp = readOp->getOut()->loneDescend();
++	if (followOp == (PcodeOp *)0 || followOp->isMarker() || followOp->code() == CPUI_COPY) continue;
++      }
++      if (zeroBlock->dominates(readOp->getParent())) return true;
++    }
++  }
++  return false;
++}
++
+ int4 RuleAndCompare::applyOp(PcodeOp *op,Funcdata &data)
+ 
+ {
+@@ -1756,6 +1807,9 @@
+   if (!andvn->isWritten()) return 0;
+   andop = andvn->getDef();
+   if (andop->code() != CPUI_INT_AND) return 0;
++  // ByteRipper known-zero-1: keep the comparison on the masked value while a branch it decides
++  // still reads that value as zero
++  if (readWhereKnownZero(andvn,op)) return 0;
+   if (!andop->getIn(1)->isConstant()) return 0;
+   subvn = andop->getIn(0);
+   if (!subvn->isWritten()) return 0;
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/datatests/knownzero.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/knownzero.xml
+--- a/Ghidra/Features/Decompiler/src/decompile/datatests/knownzero.xml	1970-01-01 01:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/knownzero.xml	2026-12-01 14:29:47
+@@ -0,0 +1,35 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   The low byte of a word masked with 0x80 decides a branch, and the masked
++   byte is then passed on in the branch where it is zero, as a compiler that
++   reuses the register in place of a constant 0 does: the call is given 0.
++   The same byte passed on in the branch where it is not zero stays the masked
++   value.
++-->
++<bytechunk space="ram" offset="0x1000">
++a100003000 2480 750a 0fb6c0 50 e81e000000 58 c3
++a100003000 2480 740a 0fb6c0 50 e80a000000 58 c3
++9090909090909090
++c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="zeroedge"/>
++<symbol space="ram" offset="0x1014" name="setedge"/>
++<symbol space="ram" offset="0x1030" name="sink"/>
++</binaryimage>
++<script>
++  <com>parse line extern void zeroedge(void);</com>
++  <com>parse line extern void setedge(void);</com>
++  <com>parse line extern void sink(int4 a);</com>
++  <com>map addr r0x300000 uint4 WORD</com>
++  <com>lo fu zeroedge</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu setedge</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Known zero #1" min="1" max="1">sink\(0\);</stringmatch>
++<stringmatch name="Known zero #2" min="1" max="1">sink\(\(uint4\)\(\(uint1\)WORD &amp; 0x80\)\);</stringmatch>
++</decompilertest>

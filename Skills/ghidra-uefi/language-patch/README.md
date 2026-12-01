@@ -1,6 +1,6 @@
 # The language patches and the decompiler patch
 
-Eleven patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
+Twelve patches, applied together by `Scripts/make-patched-ghidra.sh` to a copy of
 a stock install. The stock install is not touched.
 
 A module may be published only from a Ghidra with every patch its last
@@ -346,6 +346,49 @@ something else stays a whole write.
 - About 40 whole-byte writes on that module stay as they were: the rule above
   does not take them, or stock leaves them whole without any branch
   (`AcpiEcPm1_ClearSciEvt`). Each is a case of its own to look at.
+
+# The decompiler patch: a masked value a branch has shown to be zero (known-zero-1)
+
+`known-zero-1.patch` is applied after `ram-bitfields-1`. It changes
+`RuleAndCompare` (`ruleaction.cc`) and adds the test `datatests/knownzero.xml`.
+
+## What it corrects
+
+A compiler that tests one bit with `x & mask`, and branches when the result is
+zero, knows the register holds 0 down that branch and uses it there in place of
+a constant 0: an EC firmware stores it, passes it to a call, clears a counter
+with it. Ghidra has the rule that puts the 0 in (`ActionConditionalConst`), but
+`RuleAndCompare` first moves the comparison from `SUB(x) & mask` to `x & mask`,
+and the rule no longer sees that the branch tested this value. Stock then
+prints the register as the masked value:
+
+| stock | patched |
+|---|---|
+| `SessionBit = gHostCmd47Flags._0_1_ & 0x80;` … `gKbdMcuCmd04Data = SessionBit;` | `gKbdMcuCmd04Data = 0x0;` |
+| `SMFI_ECINDAR2 = StatusBusy & 1;` after `while ((StatusBusy & 1) != 0)` | `SMFI_ECINDAR2 = 0;` |
+| `PmcSendByte(Port,gBattCmd3FFlags & 8);` in `if ((gBattCmd3FFlags & 8) == 0)` | `PmcSendByte(Port,0x0);` |
+| `(ulonglong)((RadixOrFlags & 0x2000) + 0x30)` (BasePrintLib's pad character) | `0x30` |
+
+The patch keeps the comparison on the masked value while another reader of it
+lies down the branch where it is zero, and `ActionConditionalConst` could put
+the 0 there: not a join, and not a copy that goes nowhere else. Once the 0 is
+in, the comparison is simplified as before. A value used where the bit is set,
+or reaching only a join after the branch, stays as it was.
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` names it last on its first line.
+  The decompiler's output changes, so a module's recipe changes and the next
+  publish writes a new artifact; no redecode and no reapply is needed.
+- On ItEcNmD562 (889159a7) 44 functions change. Where the masked value was
+  a named local it is gone (it is 0 now); a few other locals merge
+  differently and come back with generated names (`bVar1`), to be named again
+  in the review. Stores of the 0 to RAM globals may print in another order
+  than before: in GpuTempPoll the patched order is the machine's and stock's
+  was not. Of five UEFI projects only EcFlashSmm changes, in one function
+  (BasePrintLib's padding: `0x30`, `0x20` and `1` in place of the masked
+  flag), so its next publish is a new revision for that alone. Every stock
+  datatest still passes.
 
 # The NDS32 language patch: standby
 
