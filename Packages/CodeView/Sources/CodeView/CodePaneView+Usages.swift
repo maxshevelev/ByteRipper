@@ -34,7 +34,7 @@ extension CodePaneView {
             guard let type = structures[name] else { return false }
             switch type.kind {
             case "struct", "union": return true
-            case "typedef": return type.c.contains("{")
+            case "typedef": return type.c.contains("struct") || type.c.contains("union")
                 || type.c.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" })
                     .contains { $0 != Substring(name) && structures[String($0)].map { ["struct", "union"].contains($0.kind) } == true }
             default: return false
