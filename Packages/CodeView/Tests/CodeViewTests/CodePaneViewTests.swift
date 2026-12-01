@@ -3566,6 +3566,35 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(font(diff, "/* step */"), comment)
     }
 
+    /// A plate comment over several lines is in the comment font on every
+    /// line of the diff, the ones it shares with the other revision too.
+    func testEveryLineOfALongCommentIsInTheCommentFontInTheDiff() throws {
+        func artifact(_ tail: String) throws -> CodeArtifact {
+            let c = "\n/* Line one of the plate.\n   Line two of the plate.\n   \(tail) */\n\nvoid F(void) {\n  return;\n}\n"
+            let json: [String: Any] = [
+                "script_version": 5, "program": ["image_base": "0x0"],
+                "functions": [["entry": "0x220", "name": "F", "c": c,
+                               "instructions": [["address": "0x220", "bytes": "C3",
+                                                 "mnemonic": "RET", "text": "RET"]]]]
+            ]
+            return try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let view = CodePaneView(manifest: manifest(), artifact: try artifact("The new end."),
+                                moduleBytes: teModule(), hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 800, height: 480)
+        view.layoutSubtreeIfNeeded()
+        view.restore(function: 0, instruction: nil, showsC: true)
+        view.setComparisonRevision(54, artifact: try artifact("The old end."))
+        XCTAssertTrue(view.showsRevisionDiff)
+        let comment = ToolPanelFont.comment(codeSize: CodePaneView.codeFont().pointSize)
+        let diff = try XCTUnwrap(view.diffView.textView.textStorage)
+        for words in ["Line one", "Line two", "The new end", "The old end"] {
+            let at = (diff.string as NSString).range(of: words)
+            XCTAssertNotEqual(at.location, NSNotFound, words)
+            XCTAssertEqual(diff.attribute(.font, at: at.location + 2, effectiveRange: nil) as? NSFont, comment, words)
+        }
+    }
+
     /// A field of a structure has no token of its own in the C: the diff finds
     /// it by its place, on either side, and marks it as the C does.
     func testAFieldInTheDiffExplainsItself() throws {

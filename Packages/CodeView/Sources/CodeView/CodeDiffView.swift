@@ -203,9 +203,13 @@ struct CodeDiffCode {
             let lineShown = NSMutableAttributedString(attributedString: CodeColors.attributed(
                 lineText, tokens: shifted, font: font, links: &shownLinks, asTextLinks: true, spacedCommas: true))
             // A comment is in the comments' font, as in the C.
+            // A comment over several lines comes cut by line with each
+            // line's newline in it: the line here has none, and the piece is
+            // cut to it, not dropped.
             for comment in line.comments {
-                let range = NSRange(location: comment.location - line.lineStart, length: comment.length)
-                guard range.location >= 0, NSMaxRange(range) <= lineShown.length else { continue }
+                let location = comment.location - line.lineStart
+                let range = NSRange(location: location, length: min(comment.length, lineShown.length - location))
+                guard range.location >= 0, range.length > 0 else { continue }
                 lineShown.addAttribute(.font, value: commentFont, range: range)
             }
             shown.append(lineShown)
