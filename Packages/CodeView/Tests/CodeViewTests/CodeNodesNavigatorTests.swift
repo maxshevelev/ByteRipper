@@ -181,6 +181,23 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertTrue(view.showsRevisionDiff, "the function's comparison is back")
     }
 
+    /// A review group's variables are shown as Variables: the group around
+    /// them names them; the node keeps the group's name to be known by.
+    func testAGroupsVariablesAreCalledVariables() {
+        var grouped = CodeNodes.Node(kind: .variable, name: "TickJobDue", c: "UINT8 gTickJobDue;", level: .full,
+                                     gaps: [], address: nil)
+        grouped.grouping = .review
+        grouped.group = "TickJobDue"
+        XCTAssertEqual(CodePaneView.shownName(of: grouped), "Variables")
+        XCTAssertEqual(CodePaneView.nodeKey(grouped), "variable:TickJobDue")
+        var rest = grouped
+        rest = CodeNodes.Node(kind: .variable, name: "Other variables", c: "", level: .full, gaps: [], address: nil)
+        rest.grouping = .rest
+        XCTAssertEqual(CodePaneView.shownName(of: rest), "Other variables")
+        let type = CodeNodes.Node(kind: .type, name: "HOST_CMD", c: "", level: .full, gaps: [], address: nil)
+        XCTAssertEqual(CodePaneView.shownName(of: type), "HOST_CMD")
+    }
+
     /// A node a revision added or changed wears New and has no comparison:
     /// the plate says why, and goes once the node has been left.
     func testANewNodeHasThePlateThatSaysWhy() throws {

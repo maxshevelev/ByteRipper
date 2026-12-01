@@ -652,6 +652,10 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
     /// no group took is named in the reader's language, with the number
     /// that keeps it apart from a review's group of the same name.
     static func shownName(of node: CodeNodes.Node) -> String {
+        // A review group's variables are shown under the group, which names
+        // them already: the node is its group's variables. The node keeps
+        // the group's name, which is what it is known by across revisions.
+        if node.grouping == .review, node.kind == .variable { return L("Variables") }
         guard node.grouping == .rest else { return node.name }
         for (base, words) in [("Other variables", L("Other variables")), ("Variables", L("Variables"))] {
             if node.name == base { return words }
