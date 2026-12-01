@@ -42,6 +42,12 @@ struct CodeNavigationHistory<Place> {
         return places[index]
     }
 
+    /// Every place made over by `change`: what a place names by a number
+    /// another numbering has replaced is named by the new one.
+    mutating func renumber(_ change: (Place) -> Place) {
+        places = places.map(change)
+    }
+
     /// A history of these places, `index` the current one.
     init(places: [Place] = [], index: Int? = nil) {
         self.places = places

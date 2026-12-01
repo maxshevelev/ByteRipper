@@ -13,6 +13,7 @@ extension CodePaneView {
     /// Gives the search field back in place of the usages — a search of the
     /// module (⇧⌘F) starts from it.
     public func endUsages() {
+        shownUsages = nil
         searchPanel.endUsages()
     }
 
@@ -23,6 +24,7 @@ extension CodePaneView {
         searchAllTask?.cancel()
         searchAllTask = nil
         searchedAll = nil
+        shownUsages = (subject, name)
         showSearchTab(true)
         searchPanel.show(usagesOf: name, categories: [])
         if indexed == nil, isIndexing {
@@ -45,7 +47,7 @@ extension CodePaneView {
         indexed?.names ?? CodeNames(artifact: model.artifact, nodes: state.nodes)
     }
 
-    private func listUsages(of subject: CodeUsages.Subject, name: String) {
+    func listUsages(of subject: CodeUsages.Subject, name: String) {
         guard searchPanel.showsUsages else { return }
         let found = usageIndex().usages(of: subject)
         var categories: [CodeSearchPanel.CategoryItem] = []

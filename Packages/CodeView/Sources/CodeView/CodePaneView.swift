@@ -250,6 +250,9 @@ import ToolModuleKit
     public internal(set) var shownRecordSection: String?
     /// The search of every function in flight.
     var searchAllTask: Task<Void, Never>?
+    /// What the Search tab lists the usages of, while it does: listed again
+    /// from each index taken in, whose numbering of the places may differ.
+    var shownUsages: (subject: CodeUsages.Subject, name: String)?
     /// The query the Search tab last ran, while its result stands.
     public internal(set) var searchedAll: TextQuery?
     /// A search of every function finished: whether it found anything.
@@ -611,6 +614,12 @@ import ToolModuleKit
         waitingForIndex = []
         nodesBeforeRevision = nil
         revisionDownloads = [:]
+        // Usages on screen name the old reading's functions and nodes: they
+        // wait for the new index, which lists them again (`takeIndex`).
+        if searchPanel.showsUsages, let shown = shownUsages {
+            searchPanel.show(usagesOf: shown.name, categories: [])
+            searchPanel.show(status: L("Loading index…"))
+        }
         updateWorkLine()
 
         drawReadingHeader()

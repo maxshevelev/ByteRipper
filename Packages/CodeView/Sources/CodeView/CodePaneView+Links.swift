@@ -194,6 +194,12 @@ extension CodePaneView {
         guard current >= 0, var here = currentPlace else { return }
         // The place on screen stays scrolled as it was in the other pane.
         if here.function == adopted[current].function {
+            // A reader on a node stays on it: the place by address gives
+            // the function only.
+            if let node = adopted[current].node, here.node == nil {
+                selectNode(node)
+                here.node = node
+            }
             here.view = adopted[current].view
             show(here.view)
             if let origin = here.view.description {

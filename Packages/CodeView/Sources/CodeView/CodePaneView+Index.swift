@@ -92,6 +92,9 @@ extension CodePaneView {
                 self.indexing = nil
                 self.indexProblem = Self.indexProblemWords(error)
                 self.updateProblemLine()
+                if self.searchPanel.showsUsages, let problem = self.indexProblem {
+                    self.searchPanel.show(status: problem)
+                }
                 let waiting = self.waitingForIndex
                 self.waitingForIndex = []
                 // A move that waited has nothing to go by: it says so.
@@ -117,7 +120,19 @@ extension CodePaneView {
         let before = nodesBeforeRevision
         nodesBeforeRevision = nil
         let wasOnNode = state.node != nil
+        // Back and Forward name a node by its number in the list it was
+        // chosen from: the new list may number it otherwise.
+        let numbered = state.nodes.nodes
         state.setNodes(nodes)
+        navigation.renumber { place in
+            var place = place
+            place.node = place.node.flatMap { old in
+                numbered.indices.contains(old) ? nodes.nodes.firstIndex {
+                    Self.nodeKey($0) == Self.nodeKey(numbered[old])
+                } : nil
+            }
+            return place
+        }
         chosenHeading = nil
         // The groups come with the nodes: the function on screen may have
         // gone into one or out of one.
@@ -132,6 +147,8 @@ extension CodePaneView {
             drawSelection()
             updateReferences()
         }
+        // Usages listed from the index before were numbered by it.
+        if searchPanel.showsUsages, let shown = shownUsages { listUsages(of: shown.subject, name: shown.name) }
         let waiting = waitingForIndex
         waitingForIndex = []
         for move in waiting { move() }

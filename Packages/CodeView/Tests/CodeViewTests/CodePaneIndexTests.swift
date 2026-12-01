@@ -178,4 +178,86 @@ final class CodePaneIndexTests: XCTestCase {
         XCTAssertNil(view.state.node)
         XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"), view.cTextViewForTests.string)
     }
+    /// A new index may number the nodes otherwise — a type the exporter now
+    /// exports comes in before them — and a place Back returns to is the
+    /// same node, by kind and name, not the one at its old number.
+    func testBackReturnsToTheSameNodeAfterANewIndexRenumbersThem() throws {
+        let view = pane(try artifact())
+        view.indexNowForTests()
+        let nodes = view.state.nodes
+        let variables = try XCTUnwrap(nodes.nodes.firstIndex { $0.kind == .variable })
+        view.selectFunction(at: 0)
+        view.jump { view.selectNode(variables) }
+        view.jump { view.selectFunction(at: 1) }
+        let added = CodeNodes.Node(kind: .type, name: "AAA_NEW", c: "typedef UINT8 AAA_NEW;", level: .full,
+                                   gaps: [], address: nil)
+        view.indexNowForTests(nodes: CodeNodes(nodes: [added] + nodes.nodes, registerNames: nodes.registerNames,
+                                               groups: nodes.groups))
+        view.goBack()
+        let node = try XCTUnwrap(view.state.node)
+        XCTAssertEqual(view.state.nodes.nodes[node].name, nodes.nodes[variables].name)
+    }
+
+    /// Usages listed before a new index came open the places they name in
+    /// the new one.
+    func testUsagesListedBeforeANewIndexOpenTheSameNode() throws {
+        let view = pane(try artifact())
+        view.indexNowForTests()
+        let nodes = view.state.nodes
+        view.showUsages(of: .global(CodeAddress(0x80000)), name: "gPowerState")
+        let added = CodeNodes.Node(kind: .type, name: "AAA_NEW", c: "typedef UINT8 AAA_NEW;", level: .full,
+                                   gaps: [], address: nil)
+        view.indexNowForTests(nodes: CodeNodes(nodes: [added] + nodes.nodes, registerNames: nodes.registerNames,
+                                               groups: nodes.groups))
+        let defined = try XCTUnwrap(view.searchPanel.roots.compactMap { $0 as? CodeSearchPanel.CategoryItem }.first)
+        view.searchPanel.choose(defined.children[0])
+        let node = try XCTUnwrap(view.state.node)
+        XCTAssertEqual(view.state.nodes.nodes[node].kind, .variable)
+    }
+    /// A reader on a node when another reading of the module comes — a
+    /// publish, a new recipe — stays on that node, and Back still leads
+    /// where it led.
+    func testAReaderOnANodeStaysOnItInTheNextReading() throws {
+        let first = try artifact()
+        let view = pane(first)
+        view.indexNowForTests()
+        let nodes = view.state.nodes
+        let variables = try XCTUnwrap(nodes.nodes.firstIndex { $0.kind == .variable })
+        view.selectFunction(at: 1)
+        view.jump { view.selectFunction(at: 0) }
+        view.jump { view.selectNode(variables) }
+        let history = view.carriedHistory
+        let second = try artifact(offC: "void Off(void)\n{\n  return;\n}\n")
+        view.adoptReading(manifest: manifest("b"), model: CodeModel(artifact: second, moduleBytes: nil))
+        view.selectFunction(at: 0)
+        view.adoptHistory(history)
+        let added = CodeNodes.Node(kind: .type, name: "AAA_NEW", c: "typedef UINT8 AAA_NEW;", level: .full,
+                                   gaps: [], address: nil)
+        view.indexNowForTests(nodes: CodeNodes(nodes: [added] + nodes.nodes, registerNames: nodes.registerNames,
+                                               groups: nodes.groups))
+        let node = try XCTUnwrap(view.state.node, "still on the node")
+        XCTAssertEqual(view.state.nodes.nodes[node].name, nodes.nodes[variables].name)
+        view.goBack()
+        XCTAssertNil(view.state.node)
+        XCTAssertEqual(view.state.function, 0)
+    }
+    /// Usages on screen when another reading comes are not opened by the
+    /// old numbering: the list waits for the new index and is listed from it.
+    func testUsagesOnScreenWaitForTheNextReadingsIndex() async throws {
+        let first = try artifact()
+        let view = pane(first)
+        let gate = Gate()
+        await gate.release()
+        view.indexSource = source(first, gate: gate)
+        try await settled(view)
+        view.showUsages(of: .global(CodeAddress(0x80000)), name: "gPowerState")
+        XCTAssertFalse(view.usageResultsForTests.isEmpty)
+        let second = try artifact(offC: "void Off(void)\n{\n  return;\n}\n")
+        view.adoptReading(manifest: manifest("b"), model: CodeModel(artifact: second, moduleBytes: nil))
+        XCTAssertTrue(view.usageResultsForTests.isEmpty, "nothing listed by the old numbering")
+        XCTAssertEqual(view.usageTokenForTests, "Usages: gPowerState")
+        view.indexSource = source(second, gate: gate)
+        try await settled(view)
+        XCTAssertEqual(view.usageResultsForTests.map(\.category), ["Defined", "Written by", "Read by"])
+    }
 }
