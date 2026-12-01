@@ -144,6 +144,23 @@ final class CodeUsagesTests: XCTestCase {
         XCTAssertEqual(table.first?.place, .node(3))
     }
 
+    /// Two subjects read as one: one subject's order, a shared place once.
+    func testSeveralSubjectsAreOneList() {
+        let nodes = CodeNodes(nodes: [
+            .init(kind: .variable, name: "Variables", c: "UINT8 gA; /* at 0x80000 */\nUINT8 gB; /* at 0x80001 */",
+                  level: .full, gaps: [], address: nil),
+            .init(kind: .constant, name: "Table", c: "const STEP Table[2] = {\n    { gB, 1 },\n    { gA, 0 }\n};",
+                  level: .full, gaps: [], address: nil)], registerNames: [])
+        var usages = CodeUsages()
+        usages.add(nodes: nodes, names: .init(globals: ["gA": CodeAddress(0x80000), "gB": CodeAddress(0x80001)]))
+        let both = usages.usages(of: [.global(CodeAddress(0x80000)), .global(CodeAddress(0x80001))])
+        XCTAssertEqual(both.map(\.kind), [.definition, .definition, .read, .read])
+        XCTAssertEqual(both.filter { $0.kind == .read }.map(\.lineText), ["    { gB, 1 },", "    { gA, 0 }"],
+                       "in the order of the C, not one subject after the other")
+        XCTAssertEqual(usages.usages(of: [.global(CodeAddress(0x80000)), .global(CodeAddress(0x80000))]).count, 2,
+                       "a subject twice is listed once")
+    }
+
     func testAFieldIsDefinedOnItsTypesLine() {
         let nodes = CodeNodes(nodes: [
             .init(kind: .type, name: "STEP",

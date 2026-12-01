@@ -67,6 +67,19 @@ public struct CodeUsages: Equatable, Sendable {
         }
     }
 
+    /// The usages of several subjects as one list, in the order one
+    /// subject's come in; a place noted for two of them is listed once.
+    public func usages(of subjects: [Subject]) -> [Usage] {
+        var seen = Set<String>()
+        return subjects.flatMap { bySubject[$0] ?? [] }
+            .filter { seen.insert("\($0.kind.rawValue) \($0.place) \($0.range.location) \($0.range.length)").inserted }
+            .sorted { left, right in
+                if left.kind != right.kind { return left.kind < right.kind }
+                if left.place != right.place { return Self.precedes(left.place, right.place) }
+                return left.range.location < right.range.location
+            }
+    }
+
     /// What stands at `location` of a place's C: the narrowest usage there,
     /// a field before the global it is a field of.
     public func subject(at location: Int, in place: Place) -> Subject? {

@@ -88,8 +88,7 @@ extension CodePaneView {
 
     func listUsages(of subjects: [CodeUsages.Subject], name: String) {
         guard searchPanel.showsUsages, let subject = subjects.first else { return }
-        let index = usageIndex()
-        let found = subjects.flatMap { index.usages(of: $0) }
+        let found = usageIndex().usages(of: subjects)
         var categories: [CodeSearchPanel.CategoryItem] = []
         for kind in CodeUsages.Kind.allCases {
             let ofKind = found.filter { $0.kind == kind }
@@ -97,9 +96,7 @@ extension CodePaneView {
             var places: [CodeUsages.Place] = []
             for usage in ofKind where !places.contains(usage.place) { places.append(usage.place) }
             let groups = places.compactMap { place -> CodeSearchPanel.GroupItem? in
-                // Several subjects' hits in one place read in the order of its C.
-                let hits = ofKind.filter { $0.place == place }
-                    .sorted { $0.range.location < $1.range.location }.map(Self.hit)
+                let hits = ofKind.filter { $0.place == place }.map(Self.hit)
                 switch place {
                 case .function(let entry):
                     // A place whose function the model does not hold is left out.
