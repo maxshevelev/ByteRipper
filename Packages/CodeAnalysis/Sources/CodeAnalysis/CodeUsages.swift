@@ -60,24 +60,24 @@ public struct CodeUsages: Equatable, Sendable {
     /// Every usage of `subject`: by kind, then by place — the nodes first,
     /// the functions by entry — then by where in it.
     public func usages(of subject: Subject) -> [Usage] {
-        (bySubject[subject] ?? []).sorted { left, right in
-            if left.kind != right.kind { return left.kind < right.kind }
-            if left.place != right.place { return Self.precedes(left.place, right.place) }
-            return left.range.location < right.range.location
-        }
+        (bySubject[subject] ?? []).sorted(by: Self.ordered)
+    }
+
+    /// The order usages are listed in: by kind, then by place, then where
+    /// they stand in the place's C.
+    private static func ordered(_ left: Usage, _ right: Usage) -> Bool {
+        if left.kind != right.kind { return left.kind < right.kind }
+        if left.place != right.place { return precedes(left.place, right.place) }
+        return left.range.location < right.range.location
     }
 
     /// The usages of several subjects as one list, in the order one
-    /// subject's come in; a place noted for two of them is listed once.
+    /// subject's come in; the same usage noted for two of them is listed once.
     public func usages(of subjects: [Subject]) -> [Usage] {
         var seen = Set<String>()
         return subjects.flatMap { bySubject[$0] ?? [] }
             .filter { seen.insert("\($0.kind.rawValue) \($0.place) \($0.range.location) \($0.range.length)").inserted }
-            .sorted { left, right in
-                if left.kind != right.kind { return left.kind < right.kind }
-                if left.place != right.place { return Self.precedes(left.place, right.place) }
-                return left.range.location < right.range.location
-            }
+            .sorted(by: Self.ordered)
     }
 
     /// What stands at `location` of a place's C: the narrowest usage there,
