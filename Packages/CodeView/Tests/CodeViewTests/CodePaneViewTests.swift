@@ -598,10 +598,10 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertFalse(view.clickC(at: at("Count", after: "Total ="), event: try click(count: 1)))
         XCTAssertEqual(highlighted(), ["Count", "Count"], "the parameter and its one use")
 
-        // ⌘-click or a double click on a variable selects its definition.
+        // ⌘-click on a variable selects its definition.
         XCTAssertTrue(view.clickC(at: at("Total", after: "return"), event: try click(count: 1, flags: .command)))
         XCTAssertEqual(textView.selectedRange(), c.range(of: "Total"), "the local's declaration at the top")
-        XCTAssertTrue(view.clickC(at: at("Count", after: "Total ="), event: try click(count: 2)))
+        XCTAssertTrue(view.clickC(at: at("Count", after: "Total ="), event: try click(count: 1, flags: .command)))
         XCTAssertEqual(textView.selectedRange(), c.range(of: "Count"), "the parameter in the signature")
         XCTAssertEqual(highlighted(), ["Count", "Count"], "the occurrences stay highlighted")
         XCTAssertEqual(view.selectedFunction?.name, "FUN_00000220")
@@ -622,11 +622,10 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(call.line.highlighted.map { (call.line.string as NSString).substring(with: $0) }, ["0x6A"],
                        "the listing highlights the instruction that calls it")
 
-        // ⌘-click goes there; a double click too.
+        // ⌘-click goes there; a double click goes nowhere.
+        XCTAssertFalse(view.clickC(at: at("entry", after: "gValue"), event: try click(count: 2)))
+        XCTAssertEqual(view.selectedFunction?.name, "FUN_00000220", "a double click stays")
         XCTAssertTrue(view.clickC(at: at("entry", after: "gValue"), event: try click(count: 1, flags: .command)))
-        XCTAssertEqual(view.selectedFunction?.name, "entry")
-        view.goBack()
-        XCTAssertTrue(view.clickC(at: at("entry", after: "gValue"), event: try click(count: 2)))
         XCTAssertEqual(view.selectedFunction?.name, "entry")
         XCTAssertEqual(view.highlightedSymbol, .target(.function(1)), "a function stays highlighted across a jump")
 
@@ -3292,16 +3291,21 @@ final class CodePaneViewTests: XCTestCase {
         view.restore(function: 0, instruction: nil, showsC: true)
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
-        func wait() { RunLoop.main.run(until: Date().addingTimeInterval(CodePaneView.functionPopoverDelay + 0.2)) }
+        func wait() { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
 
-        // The second click of a double arrives within the wait, and goes.
+        // A double click goes nowhere: it is two clicks, and the popover opens.
         _ = view.clickC(at: 22, event: try click(count: 1))
-        XCTAssertTrue(view.clickC(at: 22, event: try click(count: 2)))
+        XCTAssertFalse(view.clickC(at: 22, event: try click(count: 2)))
         wait()
-        XCTAssertNil(view.functionPopover, "a double click shows nothing on the way")
-        XCTAssertEqual(view.selectedFunctionIndex, 1)
+        XCTAssertEqual(view.selectedFunctionIndex, 0, "a double click stays")
+        // Its second click, over the popover the first opened, leaves it open.
+        let opened = try XCTUnwrap(view.functionPopover)
+        XCTAssertFalse(view.clickC(at: 22, event: try click(count: 2)))
+        wait()
+        XCTAssertTrue(view.functionPopover === opened, "kept, not opened again")
+        view.functionPopover?.close()
+        view.functionPopover = nil
 
-        view.selectFunction(at: 0)
         XCTAssertFalse(view.clickC(at: 22, event: try click(count: 1)))
         wait()
         let popover = try XCTUnwrap(view.functionPopover)
@@ -3411,7 +3415,7 @@ final class CodePaneViewTests: XCTestCase {
         // The C alone.
         let code = try XCTUnwrap(first(CodeTextView.self, in: view) { $0.string.contains("First") })
         let use = (code.string as NSString).range(of: "Use(value)").location + 5
-        XCTAssertTrue(view.clickC(at: use, event: try click(count: 2)))
+        XCTAssertTrue(view.clickC(at: use, event: try click(count: 1, flags: .command)))
         XCTAssertGreaterThan(code.selectedRange().length, 0)
         XCTAssertFalse(code.highlightedRanges.isEmpty)
         view.selectFunction(at: 1)
@@ -3424,7 +3428,7 @@ final class CodePaneViewTests: XCTestCase {
         view.setComparisonRevision(54, artifact: try artifact("2"), pinned: true)
         XCTAssertTrue(view.showsRevisionDiff)
         let at = (view.diffText as NSString).range(of: "Use(value)").location + 5
-        XCTAssertTrue(view.clickDiff(at: at, event: try click(count: 2)))
+        XCTAssertTrue(view.clickDiff(at: at, event: try click(count: 1, flags: .command)))
         XCTAssertGreaterThan(view.diffSelectedRange.length, 0)
         XCTAssertFalse(view.diffHighlightedRanges.isEmpty)
         view.selectFunction(at: 1)
@@ -3473,6 +3477,57 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(view.diffText, shown)
         XCTAssertEqual(view.diffSelectedRange.length, 0, "the selection First was left with came back")
 
+    }
+
+    /// ⌘-click on a type, a constant or a global in the diff goes to where
+    /// it is defined, as in the C: on a line both
+    /// revisions share, on one only this revision has, and on one only the
+    /// earlier revision had, by its name.
+    func testANameInTheDiffGoesToItsDefinitionAsInTheC() throws {
+        func artifact(_ value: String) throws -> CodeArtifact {
+            let c = "void F(void)\n{\n  gFlags = (FLAGS)\(value);\n  gFlags = (FLAGS)7;\n}\n"
+            let text = c as NSString
+            var spans: [[Any]] = []
+            var from = 0
+            while true {
+                let found = text.range(of: "FLAGS", range: NSRange(location: from, length: text.length - from))
+                guard found.location != NSNotFound else { break }
+                spans.append([found.location, found.length, "type"])
+                from = found.location + found.length
+            }
+            let flagsC = "typedef struct _FLAGS {\n    UINT8 On : 1; // on\n} /* size 0x1 */ FLAGS;"
+            let json: [String: Any] = [
+                "script_version": 5, "program": ["image_base": "0x0"],
+                "functions": [["entry": "0x220", "name": "F", "c": c, "c_spans": spans,
+                               "instructions": [["address": "0x220", "bytes": "C3",
+                                                 "mnemonic": "RET", "text": "RET"]]]],
+                "types": [["name": "FLAGS", "path": "/FLAGS", "kind": "typedef", "size": 1, "c": flagsC]]
+            ]
+            return try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let view = CodePaneView(manifest: manifest(), artifact: try artifact("1"),
+                                moduleBytes: teModule(), hexView: NSView())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        view.indexNowForTests()
+        let typeNode = try XCTUnwrap(view.state.nodes.nodes.firstIndex { $0.name == "FLAGS" })
+        let shownBefore = (view.cTextViewForTests.string as NSString).range(of: "(FLAGS)1")
+        XCTAssertNotNil(view.definition(at: shownBefore.location + 1), "the C goes there")
+
+        for (line, count, flags) in [("(FLAGS)7", 1, NSEvent.ModifierFlags.command), ("(FLAGS)1", 1, .command),
+                                     ("(FLAGS)2", 1, .command)] {
+            view.selectFunction(at: 0)
+            view.setComparisonRevision(54, artifact: try artifact("2"))
+            XCTAssertTrue(view.showsRevisionDiff)
+            let at = (view.diffText as NSString).range(of: line)
+            XCTAssertNotEqual(at.location, NSNotFound, line)
+            XCTAssertTrue(view.clickDiff(at: at.location + 2, event: try click(count: count, flags: flags)), line)
+            XCTAssertEqual(view.state.node, typeNode, "\(line): the type's node")
+        }
     }
 
     /// A field of a structure has no token of its own in the C: the diff finds
@@ -3580,10 +3635,11 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertTrue(view.clickDiff(at: use + 1, event: try click(count: 1, flags: .command)))
         XCTAssertEqual(view.diffSelectedRange, newDeclaration,
                        "a line both revisions share reads the current one: not the removed line above")
-        XCTAssertTrue(view.clickDiff(at: parameterUse + 1, event: try click(count: 2)))
+        XCTAssertFalse(view.clickDiff(at: parameterUse + 1, event: try click(count: 2)), "a double click goes nowhere")
+        XCTAssertTrue(view.clickDiff(at: parameterUse + 1, event: try click(count: 1, flags: .command)))
         XCTAssertEqual(shown.substring(with: view.diffSelectedRange), "Count")
         XCTAssertEqual(view.diffSelectedRange.location, shown.range(of: "int Count").location + 4,
-                       "a double click goes to the parameter in the signature")
+                       "⌘-click goes to the parameter in the signature")
         XCTAssertFalse(view.clickDiff(at: use + 1, event: try click(count: 1)),
                        "a plain click still only highlights")
     }
@@ -4968,7 +5024,7 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(textView.selectedRange(), gotoLab, "Back returns to the goto, as to a call")
 
         let done = text.range(of: "Done;")
-        XCTAssertTrue(view.clickC(at: done.location, event: try click(count: 2)))
+        XCTAssertTrue(view.clickC(at: done.location, event: try click(count: 1, flags: .command)))
         XCTAssertEqual(textView.selectedRange(), NSRange(location: text.range(of: "Done:").location, length: 4),
                        "a label the review named, without an address, by name")
         XCTAssertTrue(view.canGoBack)
@@ -5151,7 +5207,7 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(CodeExplanationPopover(explanation: constant, model: CodeModel(artifact: artifact, layout: nil))
                         .factsText(), "0xCF8 = 3320 · enum FCH_IO_PORT")
         XCTAssertEqual(try clickOn("SEC_SERIAL_DEVICE_INFO")?.c?.hasPrefix("struct SEC_SERIAL_DEVICE_INFO"), true)
-        // A double click on a type goes to its definition, as on a call:
+        // ⌘-click on a type goes to its definition, as on a call:
         // the type's node, its name selected; Back returns.
         view.shownExplanationClose()
         let typeName = try XCTUnwrap(textView.explainable.first { shown.substring(with: $0) == "SEC_SERIAL_DEVICE_INFO" })
@@ -5160,11 +5216,9 @@ final class CodePaneViewTests: XCTestCase {
             in: textView.textContainer!)
         let inWindow = textView.convert(NSPoint(x: typeBox.minX + 3 + textView.textContainerOrigin.x,
                                                 y: typeBox.midY + textView.textContainerOrigin.y), to: nil)
-        for count in 1...2 {
-            textView.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(
-                with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)))
-        }
+        textView.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: inWindow, modifierFlags: .command, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
         XCTAssertNotNil(view.state.node, "the type's node is on screen")
         XCTAssertEqual((textView.string as NSString).substring(with: textView.selectedRange()), "SEC_SERIAL_DEVICE_INFO")
         view.goBack()

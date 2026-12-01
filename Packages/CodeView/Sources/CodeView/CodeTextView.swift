@@ -142,7 +142,7 @@ final class CodeTextView: NSTextView, FindBoxHost {
         }
         let character = characterIndex(atViewPoint: point)
         if onClick?(character, event) == true { return }
-        // A link is followed by the pane, on ⌘-click or a double click; the
+        // A link is followed by the pane, on ⌘-click; the
         // text view's own handling of a plain click would follow it too.
         // A control-click is the right-click menu: the pane's, as below.
         if event.modifierFlags.contains(.control), onMenu != nil {
@@ -153,7 +153,7 @@ final class CodeTextView: NSTextView, FindBoxHost {
         // exception: the selection it had goes under any plain click — on a
         // name that explains itself, on a link, or on plain code alike. The
         // two branches below leave before the text view would run that, so it
-        // is done here; a drag still selects, and a ⌘-click or a double click
+        // is done here; a drag still selects, and a ⌘-click
         // was taken by the pane above.
         if let character { setSelectedRange(NSRange(location: character, length: 0)) }
         // A name that explains itself asks about it on a click — the

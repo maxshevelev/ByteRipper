@@ -205,19 +205,20 @@ extension CodePaneView {
         occurrenceBar?.isHidden == false ? occurrenceLabel.stringValue : nil
     }
 
-    /// Whether a click jumps to what it is on: ⌘-click, or a double click.
-    /// A plain click highlights, as in Xcode.
+    /// Whether a click jumps to what it is on: ⌘-click. A plain click
+    /// highlights, as in Xcode; a double click is two plain clicks and goes
+    /// nowhere.
     static func isJump(_ event: NSEvent) -> Bool {
-        event.modifierFlags.contains(.command) || event.clickCount >= 2
+        event.modifierFlags.contains(.command)
     }
 
     // help: panel.code.highlight
     /// A click in the C: on a name, it highlights the name's every
-    /// occurrence; ⌘-click or a double click on a call goes there, and on the
-    /// function's own name in its signature shows its callers. A name the
-    /// question-mark pointer marks explains itself: a double click asks it,
-    /// where ⌘-click still goes to its bytes.
+    /// occurrence; ⌘-click on a call goes there, and on the function's own
+    /// name in its signature shows its callers. A name the question-mark
+    /// pointer marks explains itself on a click, where ⌘-click goes to it.
     func clickC(at character: Int?, event: NSEvent) -> Bool {
+        if secondClickKeepsPopover(event) { return false }
         pendingFunctionPopover?.cancel()
         clicksInCode += 1
         lastCPressSelectsWord = event.clickCount == 2 && !event.modifierFlags.contains(.command)
@@ -225,16 +226,9 @@ extension CodePaneView {
             shownCTokens.filter { $0.start <= index && index < $0.start + $0.length }
                 .min { $0.length < $1.length }
         }
-        // A name the pointer marks with a question mark explains itself on any
-        // plain click, a double click included: that is the mark's promise, and
-        // a double click that went to the name's bytes instead left the reader
-        // somewhere they never asked to be. ⌘ is how those bytes are reached.
-        let explained = token.map { token in
-            cTextView.explainable.contains(NSRange(location: token.start, length: token.length))
-        } ?? false
         // help: panel.code.highlight
-        // A variable, a type, a constant or a field: ⌘-click or a double
-        // click goes to where it is defined — a node, a declaration. The
+        // A variable, a type, a constant or a field: ⌘-click goes to where it
+        // is defined — a node, a declaration. The
         // index says where; while it is being read the click waits for it,
         // and is made then if the reader is still on the same code. A call
         // and a local need no index.
@@ -250,18 +244,10 @@ extension CodePaneView {
         if Self.isJump(event), let character, let definition = definition(at: character) {
             // As a call's: Back returns to the name clicked, and flashes it.
             leavingCMark = token.map { NSRange(location: $0.start, length: $0.length) }
-            jump {
-                switch definition.place {
-                case .function(let entry):
-                    guard let index = model.function(at: entry) else { return }
-                    openSearchHit(.function(index), hit: Self.hit(definition))
-                case .node(let index): openSearchHit(.node(index), hit: Self.hit(definition))
-                }
-            }
+            go(toDefinition: definition)
             return true
         }
-        let question = explained && event.clickCount >= 2 && !event.modifierFlags.contains(.command)
-        if let token, let link = token.link, Self.isJump(event), !question {
+        if let token, let link = token.link, Self.isJump(event) {
             let range = NSRange(location: token.start, length: token.length)
             if case .function(let index) = link {
                 // ⌘-click on the function's own name in its signature lists
@@ -311,7 +297,7 @@ extension CodePaneView {
             }
             return false
         }
-        if let character, question || !Self.isJump(event) { explainC(at: character, token: token) }
+        if let character, !Self.isJump(event) { explainC(at: character, token: token) }
         return false
     }
 
@@ -341,20 +327,39 @@ extension CodePaneView {
         } else {
             return nil
         }
-        let index = usageIndex()
-        guard location >= 0, let subject = index.subject(at: location, in: place) else { return nil }
+        guard location >= 0 else { return nil }
+        return definition(of: usageIndex().subject(at: location, in: place), from: place, at: location)
+    }
+
+    /// Where a variable, a type, a constant or a field is defined, unless
+    /// that is the place clicked itself. A function and a local have moves
+    /// of their own.
+    func definition(of subject: CodeUsages.Subject?, from place: CodeUsages.Place?, at location: Int) -> CodeUsages.Usage? {
+        guard let subject else { return nil }
         switch subject {
         case .function, .local: return nil
         case .global, .type, .constant, .field: break
         }
-        guard let found = index.usages(of: subject).first(where: { $0.kind == .definition }) else { return nil }
+        guard let found = usageIndex().usages(of: subject).first(where: { $0.kind == .definition }) else { return nil }
         if found.place == place, NSLocationInRange(location, found.range) { return nil }
         return found
     }
 
+    /// Goes to a definition the index gave: a node, or a place in a function.
+    func go(toDefinition definition: CodeUsages.Usage) {
+        jump {
+            switch definition.place {
+            case .function(let entry):
+                guard let index = model.function(at: entry) else { return }
+                openSearchHit(.function(index), hit: Self.hit(definition))
+            case .node(let index): openSearchHit(.node(index), hit: Self.hit(definition))
+            }
+        }
+    }
+
     // help: panel.code.function-popover
-    /// Opens what a called function is, once the time for a second click has
-    /// passed. The place is asked for then: the code may have moved.
+    /// Opens what a called function is, once the click is done. The place is
+    /// asked for then: the code may have moved.
     func offerFunctionPopover(_ index: Int, at place: @escaping () -> (NSRect, NSView)?,
                                       go: @escaping () -> Void) {
         guard model.functions.indices.contains(index) else { return }
@@ -375,7 +380,7 @@ extension CodePaneView {
             }
         }
         pendingFunctionPopover = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.functionPopoverDelay, execute: work)
+        DispatchQueue.main.async(execute: work)
     }
 
     /// A function's mark as the list draws it.
@@ -399,8 +404,12 @@ extension CodePaneView {
         }
     }
 
-    /// How long a click waits to be sure it is not half of a double click.
-    static var functionPopoverDelay: TimeInterval { NSEvent.doubleClickInterval }
+    /// The second click of a double click on the name whose popover the
+    /// first opened leaves it open: closed and opened again, it would blink.
+    func secondClickKeepsPopover(_ event: NSEvent) -> Bool {
+        event.clickCount >= 2 && !Self.isJump(event)
+            && (functionPopover?.isShown == true || explanationPopover?.isShown == true)
+    }
 
     // MARK: - What a name stands for
 
@@ -657,7 +666,7 @@ extension CodePaneView {
         follow(.function(index))
     }
 
-    /// ⌘-click or a double click on a parameter or a local selects where it
+    /// ⌘-click on a parameter or a local selects where it
     /// is defined: its first occurrence, since Ghidra writes the parameters in
     /// the signature and declares every local at the top of the body.
     private func selectDefinition(of symbol: CodeSymbol) {
@@ -671,7 +680,7 @@ extension CodePaneView {
     }
 
     /// A click in the listing: on a reference, it highlights the instructions
-    /// that refer to the same place; ⌘-click or a double click goes there.
+    /// that refer to the same place; ⌘-click goes there.
     /// Anywhere else it clears the highlight. The row is selected either way.
     func clickListing(on link: CodeLink?, event: NSEvent, line: Int? = nil) -> Bool {
         if let link, Self.isJump(event) {

@@ -106,7 +106,7 @@ extension CodePaneView: NSMenuDelegate {
 
     /// The menu of a function's name — in the header, in the C: Show Usages.
     /// `call` is the name's range in the C when the name is a call: then
-    /// Jump to Definition, what ⌘-click and a double click on it do, comes
+    /// Jump to Definition, what ⌘-click on it does, comes
     /// first.
     func functionMenu(for index: Int?, call: NSRange? = nil, name: NSRange? = nil) -> NSMenu? {
         guard let index, model.functions.indices.contains(index) else { return nil }

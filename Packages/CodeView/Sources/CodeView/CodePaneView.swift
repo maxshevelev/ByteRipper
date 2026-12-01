@@ -128,8 +128,7 @@ import ToolModuleKit
     /// The explanation open over the code, if one is.
     var explanationPopover: CodeExplanationPopover?
     var functionPopover: CodeFunctionPopover?
-    /// A plain click's popover, waiting to see that no second click follows:
-    /// a double click goes to the function and shows nothing on the way.
+    /// A plain click's popover, until it opens; a later click lets it go.
     var pendingFunctionPopover: DispatchWorkItem?
     var clicksInCode = 0
     /// The reading's code index, as the store made it (`CodePaneView+Index`).
@@ -441,7 +440,7 @@ import ToolModuleKit
     /// the hex view.
     public var onSelectRange: ((Range<UInt64>) -> Void)?
     /// The bytes a name in the C stands for — a global, a string, a GUID —
-    /// reached by ⌘-click, a double click or Show in Dump. The app selects
+    /// reached by ⌘-click or Show in Dump. The app selects
     /// them and marks them as it marks a search's current match. Without it,
     /// `onSelectRange` selects them.
     public var onPointBytes: ((Range<UInt64>) -> Void)?
@@ -4099,18 +4098,40 @@ import ToolModuleKit
     }
 
     /// A click in the diff, as in the C: a name highlights its every
-    /// occurrence in the diff, ⌘-click or a double click follows what it
-    /// names or, on a variable, selects where it is defined, and a click on a
-    /// name that explains itself opens its popover. A field of a structure is
-    /// found by its place in the C, and a double click asks about it too:
-    /// there is nowhere else for one to go.
+    /// occurrence in the diff, ⌘-click goes to what it names or where it is
+    /// defined, and a click on a name that explains itself opens its popover.
+    /// A field of a structure is found by its place in the C.
     func clickDiff(at character: Int?, event: NSEvent) -> Bool {
+        if secondClickKeepsPopover(event) { return false }
         pendingFunctionPopover?.cancel()
         guard let character else {
             clearDiffHighlight()
             return false
         }
         let token = diffView.token(at: character)
+        // help: panel.code.highlight
+        // A variable, a type, a constant or a field goes to where it is
+        // defined, as in the C — waiting for the index while it is read.
+        if Self.isJump(event), indexed == nil, isIndexing,
+           !Self.needsNoIndex(token.flatMap { diffCodeSymbol($0) }, link: token?.linkIndex.flatMap { index in
+               diffView.shownLinks.indices.contains(index) ? diffView.shownLinks[index] : nil
+           }) {
+            let function = state.function
+            let revision = comparisonRevision
+            whenIndexed { [weak self] in
+                guard let self, self.state.function == function, self.showsRevisionDiff,
+                      self.comparisonRevision == revision else { return }
+                _ = self.clickDiff(at: character, event: event)
+            }
+            return true
+        }
+        if Self.isJump(event), let definition = definitionInDiff(at: character, token: token) {
+            if let token, let symbol = diffSymbol(token) {
+                diffView.highlight(diffView.shownTokens.filter { diffSymbol($0) == symbol }.map(\.range))
+            }
+            go(toDefinition: definition)
+            return true
+        }
         if let token {
             if let symbol = diffSymbol(token) {
                 diffView.highlight(diffView.shownTokens.filter { diffSymbol($0) == symbol }.map(\.range))
@@ -4147,6 +4168,39 @@ import ToolModuleKit
             explainInDiff(field.explained, range: field.range, currentSide: field.currentSide)
         }
         return false
+    }
+
+    /// What a name of the diff stands for, as the C's rules read it.
+    private func diffCodeSymbol(_ token: CodeDiffToken) -> CodeSymbol? {
+        let string = diffView.shownText as NSString
+        guard token.range.location + token.range.length <= string.length else { return nil }
+        let local = CodeToken(start: 0, length: token.range.length, kind: token.token.kind, link: token.token.link)
+        return symbol(of: local, in: string.substring(with: token.range))
+    }
+
+    /// Where the name clicked in the diff is defined, from this revision's
+    /// index: a line this revision has is read by its place in the C, as a
+    /// click in the C is; a line only the earlier revision has, by its name —
+    /// a type, a constant or a global as this revision names it, so one
+    /// renamed since leads nowhere, and a field on such a line too.
+    private func definitionInDiff(at character: Int, token: CodeDiffToken?) -> CodeUsages.Usage? {
+        guard let function = state.function, model.functions.indices.contains(function) else { return nil }
+        let place = CodeUsages.Place.function(model.functions[function].entry)
+        if let inC = diffView.placeInC(at: character), inC.currentSide {
+            return definition(of: usageIndex().subject(at: inC.offset, in: place), from: place, at: inC.offset)
+        }
+        guard let token, let names = indexed?.names else { return nil }
+        let string = diffView.shownText as NSString
+        guard token.range.location + token.range.length <= string.length else { return nil }
+        let word = string.substring(with: token.range)
+        let subject: CodeUsages.Subject?
+        switch token.token.kind {
+        case .type: subject = names.types.contains(word) ? .type(word) : nil
+        case .constant: subject = names.constants.contains(word) ? .constant(word) : nil
+        case .global: subject = names.globals[word].map { .global($0) }
+        default: subject = nil
+        }
+        return definition(of: subject, from: nil, at: 0)
     }
 
     /// A function a line of the diff names, in this revision: one the earlier

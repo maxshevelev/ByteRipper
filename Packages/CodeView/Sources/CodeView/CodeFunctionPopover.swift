@@ -7,7 +7,7 @@ import ToolModuleKit
 /// What a called function is, in a popover off the call: its name, its
 /// signature, how far its review has got, the review's description of it and
 /// a way there. The reader asks this without leaving the function they read;
-/// ⌘-click and a double click still go there at once.
+/// ⌘-click still goes there at once.
 @MainActor final class CodeFunctionPopover: NSViewController {
     let function: CodeArtifact.Function
     /// The function's mark, as the list draws it: how far its review has got.
