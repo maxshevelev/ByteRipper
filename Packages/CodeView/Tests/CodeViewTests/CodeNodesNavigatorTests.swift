@@ -181,6 +181,56 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertTrue(view.showsRevisionDiff, "the function's comparison is back")
     }
 
+    /// A node a revision added or changed wears New and has no comparison:
+    /// the plate says why, and goes once the node has been left.
+    func testANewNodeHasThePlateThatSaysWhy() throws {
+        let view = try pane(try artifact())
+        view.indexNowForTests()
+        let nodes = view.state.nodes
+        view.markRevisionChange(from: try artifact(), revision: 7)
+        let added = CodeNodes.Node(kind: .type, name: "HostCmd", c: "typedef UINT8 HostCmd;", level: .full,
+                                   gaps: [], address: nil)
+        let first = nodes.nodes[0]
+        var changed = CodeNodes.Node(kind: first.kind, name: first.name, c: first.c + "\n/* changed */",
+                                     level: first.level, gaps: first.gaps, address: first.address)
+        changed.group = first.group
+        view.indexNowForTests(nodes: CodeNodes(nodes: [added, changed] + nodes.nodes.dropFirst(),
+                                               registerNames: nodes.registerNames, groups: nodes.groups))
+        view.selectFunction(at: 0)
+        view.selectNode(0)
+        XCTAssertTrue(view.newBannerIsShown)
+        XCTAssertEqual(view.newBannerTitle, "New entry against r7")
+        XCTAssertEqual(view.newBannerBullets, ["The entry is not in r7: this revision added it."])
+        view.selectNode(1)
+        XCTAssertEqual(view.newBannerBullets,
+                       ["Its C reads otherwise than in r7. A comparison is drawn for functions only."])
+        view.selectNode(0)
+        XCTAssertFalse(view.newBannerIsShown, "left once, seen")
+        view.selectFunction(at: 0)
+        XCTAssertFalse(view.newBannerIsShown)
+    }
+
+    /// A revision that changes the node on screen puts its plate up there
+    /// and then, without the node chosen again.
+    func testAMarkUnderTheNodeOnScreenPutsThePlateUp() throws {
+        let view = try pane(try artifact())
+        view.indexNowForTests()
+        let nodes = view.state.nodes
+        view.selectFunction(at: 0)
+        view.selectNode(0)
+        XCTAssertFalse(view.newBannerIsShown)
+        view.markRevisionChange(from: try artifact(), revision: 7)
+        let first = nodes.nodes[0]
+        var changed = CodeNodes.Node(kind: first.kind, name: first.name, c: first.c + "\n/* changed */",
+                                     level: first.level, gaps: first.gaps, address: first.address)
+        changed.group = first.group
+        view.indexNowForTests(nodes: CodeNodes(nodes: [changed] + nodes.nodes.dropFirst(),
+                                               registerNames: nodes.registerNames, groups: nodes.groups))
+        XCTAssertEqual(view.state.node, 0)
+        XCTAssertTrue(view.newBannerIsShown)
+        XCTAssertEqual(view.newBannerTitle, "New entry against r7")
+    }
+
     /// Leaving a New node for another chooses the other's row, and folding
     /// a group keeps it.
     func testTheChosenNodeKeepsItsRowWhenANewMarkGoesAndWhenAGroupFolds() throws {

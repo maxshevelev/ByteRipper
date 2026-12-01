@@ -470,6 +470,12 @@
 "the review" = "разбор";
 "library function" = "библиотечная функция";
 "The function is not in %1$@: this revision added it." = "Функции нет в %1$@: её добавила эта ревизия.";
+"New entry against %1$@" = "Новая запись по сравнению с %1$@";
+"New entry against the revision before" = "Новая запись по сравнению с предыдущей ревизией";
+"The entry is not in %1$@: this revision added it." = "В %1$@ этой записи нет: её добавила эта ревизия.";
+"The entry is not in the revision before: this revision added it." = "В предыдущей ревизии этой записи нет: её добавила эта ревизия.";
+"Its C reads otherwise than in %1$@. A comparison is drawn for functions only." = "C этой записи отличается от %1$@. Сравнение строится только для функций.";
+"Its C reads otherwise than in the revision before. A comparison is drawn for functions only." = "C этой записи отличается от предыдущей ревизии. Сравнение строится только для функций.";
 "The code reads the same in both revisions, so the comparison has nothing to show." = "Код в обеих ревизиях читается одинаково — сравнению нечего показать.";
 "Neither revision has decompiled code for this function." = "Ни в одной из ревизий нет декомпилированного кода этой функции.";
 "Directories and packages are not supported." = "Папки и пакеты не поддерживаются.";

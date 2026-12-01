@@ -4,6 +4,14 @@ import Localization
 
 // The module's other code in the Code tab — types, peripherals, variables,
 // constants: choosing one, its C, and its New mark.
+
+/// Why a node wears New: the revision added it, or changed its C; and the
+/// revision it is New against, when that is known.
+struct NodeNewMark: Equatable {
+    var added: Bool
+    var revision: Int?
+}
+
 extension CodePaneView {
     /// What a node's record is kept under among the functions' records.
     static func nodeSeenKey(_ node: CodeNodes.Node) -> String {
@@ -39,6 +47,7 @@ extension CodePaneView {
         // build wrote them as it does: they seed, and mark nothing.
         guard !state.nodes.nodes.isEmpty else { return }
         let knewNodes = records[Self.nodeFormatKey]?.fingerprint == Self.nodeFormat
+        let lastSeen = records[Self.nodeFormatKey]?.revision
         seen[Self.nodeFormatKey] = SeenRecord(revision: revision, fingerprint: Self.nodeFormat)
         var marked: Set<String> = []
         for node in state.nodes.nodes {
@@ -48,10 +57,12 @@ extension CodePaneView {
                     seen[key] = SeenRecord(revision: revision, fingerprint: fingerprint)
                 } else {
                     marked.insert(Self.nodeKey(node))
+                    nodeNewMarks[Self.nodeKey(node)] = NodeNewMark(added: false, revision: record.revision)
                 }
             } else if knewNodes, records.keys.contains(where: { $0.hasPrefix("node:") && $0 != Self.nodeFormatKey }) {
                 // Added since: unseen until the reader leaves it.
                 marked.insert(Self.nodeKey(node))
+                nodeNewMarks[Self.nodeKey(node)] = NodeNewMark(added: true, revision: lastSeen)
             } else {
                 seen[key] = SeenRecord(revision: revision, fingerprint: fingerprint)
             }
@@ -68,6 +79,10 @@ extension CodePaneView {
         for node in before.nodes { old[Self.nodeKey(node)] = node.c }
         let marked = state.nodes.nodes.filter { old[Self.nodeKey($0)] != $0.c }.map(Self.nodeKey)
         guard !marked.isEmpty else { return }
+        let known = Set(before.nodes.map(Self.nodeKey))
+        for key in marked {
+            nodeNewMarks[key] = NodeNewMark(added: !known.contains(key), revision: nodesBeforeRevisionNumber)
+        }
         setUnopenedNodes(unopenedNodes.union(marked))
     }
 
@@ -79,6 +94,9 @@ extension CodePaneView {
         syncingSelection = false
         drawSelection()
         marksChanged()
+        // A mark that comes or goes under the node on screen puts its plate
+        // up or takes it down.
+        updateNewMarkBanner()
     }
 
     /// The node in front has been read: leaving it takes its mark, and the

@@ -1679,6 +1679,7 @@ import ToolModuleKit
         // The nodes on screen are still the revision before's: the new
         // index is compared with them when it comes.
         nodesBeforeRevision = state.nodes.nodes.isEmpty ? nil : state.nodes
+        nodesBeforeRevisionNumber = revision
         revisionBaseline = code
         revisionCount += 1
         drawnDiff = nil
@@ -1903,6 +1904,7 @@ import ToolModuleKit
                 || descriptionChoice != nil || comparisonRevision != nil else { return }
         unopenedChanges.removeAll()
         unopenedNodes.removeAll()
+        nodeNewMarks.removeAll()
         functionComparisons.removeAll()
         descriptionMark = nil
         descriptionChoice = nil
@@ -1956,6 +1958,12 @@ import ToolModuleKit
     /// The nodes of the module's other code a revision changed or added and
     /// the reader has not yet left, by kind and name.
     var unopenedNodes: Set<String> = []
+    /// Why each of those nodes is New: added, or changed, against which
+    /// revision — what the plate over a node says, since no comparison is
+    /// drawn for a node.
+    var nodeNewMarks: [String: NodeNewMark] = [:]
+    /// The revision `nodesBeforeRevision` is of, when the app named it.
+    var nodesBeforeRevisionNumber: Int?
     /// The node whose C is on screen, nil while a function's is.
     var drawnNode: Int?
 
@@ -2319,6 +2327,9 @@ import ToolModuleKit
     /// draw. A change the C shows — a rename, a type in a declaration — is
     /// the comparison's: a function with only such changes needs no plate.
     func updateNewMarkBanner() {
+        if mode != Self.descriptionSegment, let node = state.node {
+            return updateNodeNewMarkBanner(node)
+        }
         guard mode != Self.descriptionSegment, state.node == nil,
               let index = state.function, model.functions.indices.contains(index),
               let mark = unopenedChanges[index] else {
@@ -2365,6 +2376,33 @@ import ToolModuleKit
         newMarkBanner.show(title: mark.revision.map { L("New against %1$@", "r\($0)") }
                                 ?? L("New against the revision before"),
                            lines: bullets)
+    }
+
+    /// The plate over a node that wears New: a node has no comparison, so
+    /// the plate always says why — the revision added it, or its C reads
+    /// otherwise than it did.
+    private func updateNodeNewMarkBanner(_ index: Int) {
+        guard state.nodes.nodes.indices.contains(index) else { return }
+        let key = Self.nodeKey(state.nodes.nodes[index])
+        guard unopenedNodes.contains(key) else {
+            newMarkBanner.hide()
+            layOutBanner(false)
+            return
+        }
+        let mark = nodeNewMarks[key] ?? NodeNewMark(added: false, revision: nil)
+        let before = mark.revision.map { "r\($0)" }
+        let line: String
+        if mark.added {
+            line = before.map { L("The entry is not in %1$@: this revision added it.", $0) }
+                ?? L("The entry is not in the revision before: this revision added it.")
+        } else {
+            line = before.map { L("Its C reads otherwise than in %1$@. A comparison is drawn for functions only.", $0) }
+                ?? L("Its C reads otherwise than in the revision before. A comparison is drawn for functions only.")
+        }
+        layOutBanner(true)
+        newMarkBanner.show(title: before.map { L("New entry against %1$@", $0) }
+                                ?? L("New entry against the revision before"),
+                           lines: [line])
     }
 
     /// Whether the plate over the code is up: why the selected function
