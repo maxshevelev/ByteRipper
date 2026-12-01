@@ -245,9 +245,12 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         ])
     }
 
+    /// The cross: the search controls come back with the keyboard in the
+    /// query's field, ready for a search of the module.
     @objc private func cancelUsages() {
         endUsages()
         onUsagesCancelled?()
+        focusQuery()
     }
 
     /// The search controls back in place of the usages.

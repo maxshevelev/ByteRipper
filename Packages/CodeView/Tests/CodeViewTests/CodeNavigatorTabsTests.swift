@@ -235,4 +235,20 @@ final class CodeNavigatorTabsTests: XCTestCase {
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "the field is being edited")
         XCTAssertTrue(editor.delegate === field)
     }
+
+    /// The cross that ends Show Usages gives the keyboard to the search field.
+    func testEndingTheUsagesFocusesTheSearchField() throws {
+        let pane = try self.pane(kind: nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 400),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = pane
+        let field = NSSearchField()
+        pane.setSearchQueryView(NSStackView(views: [field]))
+        pane.layoutSubtreeIfNeeded()
+        pane.showUsages(of: .type("T"), name: "T")
+        window.makeFirstResponder(nil)
+        pane.cancelUsagesForTests()
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "the field is being edited")
+        XCTAssertTrue(editor.delegate === field)
+    }
 }
