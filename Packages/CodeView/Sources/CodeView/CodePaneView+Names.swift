@@ -576,6 +576,9 @@ extension CodePaneView {
         if read == nil, let subject = Self.usageSubject(of: explained.subject) {
             let name = explained.name
             popover.onShowUsages = { [weak self] in self?.showUsages(of: subject, name: name) }
+            if let definition = definition(of: subject, from: nil, at: -1) {
+                popover.onGoToDefinition = { [weak self] in self?.go(toDefinition: definition) }
+            }
         }
         popover.show(relativeTo: rect, of: view)
         explanationPopover = popover

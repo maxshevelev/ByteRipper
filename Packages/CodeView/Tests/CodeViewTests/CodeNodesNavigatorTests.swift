@@ -423,6 +423,19 @@ final class CodeNodeNavigationTests: XCTestCase {
                        "the table wears its kind's sign")
         view.selectFunction(at: 0)
         XCTAssertEqual(view.functionLabel.stringValue, "GpioEnableSyson")
+
+        // The table's popover leads to where it is defined, beside its usages.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 500),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let explained = try XCTUnwrap(view.currentModelForTest.explanation(ofGlobal: CodeAddress(0x800)))
+        view.showExplanation(explained, relativeTo: NSRect(x: 10, y: 10, width: 10, height: 10), of: view)
+        let popover = try XCTUnwrap(view.explanationPopover)
+        XCTAssertEqual(popover.footButtons, ["Jump to Definition", "Show Usages"])
+        try XCTUnwrap(popover.onGoToDefinition)()
+        XCTAssertEqual(view.state.node, table, "the table's node, where its first line defines it")
     }
 }
 

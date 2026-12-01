@@ -25,6 +25,11 @@ import ToolModuleKit
     /// Lists where the name is used in the Search tab; nil when it has no
     /// usages to list.
     var onShowUsages: (() -> Void)?
+    /// Goes to where the name is defined; nil when the index knows no
+    /// definition for it.
+    var onGoToDefinition: (() -> Void)?
+    /// The titles of the buttons at the foot, in order — for the tests.
+    private(set) var footButtons: [String] = []
 
     /// More uses than this scroll inside the popover.
     private static let mostUses = 12
@@ -100,15 +105,36 @@ import ToolModuleKit
             stack.addArrangedSubview(button)
         }
 
-        // help: panel.code.usages
-        if onShowUsages != nil {
-            let button = NSButton(title: L("Show Usages"), target: self, action: #selector(showUsages))
+        // The ways on from the name, side by side at the foot: its
+        // definition, and every place it is used.
+        var foot: [NSButton] = []
+        func link(_ title: String, _ action: Selector) -> NSButton {
+            let button = NSButton(title: title, target: self, action: action)
             button.isBordered = false
             button.font = .systemFont(ofSize: size)
             button.contentTintColor = .linkColor
+            return button
+        }
+        // help: panel.code.highlight
+        if onGoToDefinition != nil {
+            let button = link(L("Jump to Definition"), #selector(goToDefinition))
+            ControlHelp.describe(button, name: L("Jump to Definition"),
+                                 tooltip: L("Opens the place where this is defined"))
+            foot.append(button)
+        }
+        // help: panel.code.usages
+        if onShowUsages != nil {
+            let button = link(L("Show Usages"), #selector(showUsages))
             ControlHelp.describe(button, name: L("Show Usages"),
                                  tooltip: L("Lists where this is defined, read, written or used, in the Search tab"))
-            stack.addArrangedSubview(button)
+            foot.append(button)
+        }
+        footButtons = foot.map(\.title)
+        if !foot.isEmpty {
+            let row = NSStackView(views: foot)
+            row.orientation = .horizontal
+            row.spacing = size * 1.5
+            stack.addArrangedSubview(row)
         }
 
         // The removed blocks: the places the decompiler left out, each a
@@ -149,6 +175,11 @@ import ToolModuleKit
             stack.addArrangedSubview(reference)
         }
         view = ToolPanelPopover.content(stack)
+    }
+
+    @objc private func goToDefinition() {
+        close()
+        onGoToDefinition?()
     }
 
     @objc private func showUsages() {
