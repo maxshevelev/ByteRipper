@@ -420,10 +420,9 @@ import ToolModuleKit
     /// After the function's name, a library function's badge as the
     /// navigator draws it, with what the library registry says of it.
     let functionMark = CodeBaselineImageView()
-    /// Before the mark, the review's group the function or the node is in:
-    /// its folder and its name, the group's description on hover. Hidden for
-    /// what no group holds.
-    let groupMark = CodeBaselineImageView()
+    /// After the mark, the review's group the function or the node is in,
+    /// before its name — `Fan ›` — with the group's description on hover.
+    /// Hidden for what no group holds.
     let groupLabel = NSTextField(labelWithString: "")
     private var zoomObserver: NSObjectProtocol?
     /// Settings ▸ Code Analysis switching the New marks on or off.
@@ -2842,29 +2841,30 @@ import ToolModuleKit
     /// the group listing the function. A library function and a stub stand
     /// under their own headings in the list, and in no group here either.
     func updateGroupInHeader() {
-        let name: String?
-        if let node = state.node {
-            name = state.nodes.nodes[node].group
-        } else {
-            name = state.function.flatMap { state.reviewGroup(of: $0) }.map { state.nodes.groups[$0].name }
-        }
+        let name = state.node.map { groupName(ofNode: $0) } ?? state.function.flatMap { groupName(ofFunction: $0) }
         guard let name else {
-            groupMark.isHidden = true
             groupLabel.isHidden = true
             return
         }
         let description = state.nodes.groups.first { $0.name == name }?.description
-        let mark = CodeNavigatorIcon.reviewGroup
-        let side = CodeNavigatorIcon.side(forFontSize: ToolPanelFont.title().pointSize)
-        groupMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
-        groupMark.lineFont = ToolPanelFont.title()
         groupLabel.font = ToolPanelFont.title()
-        groupLabel.stringValue = name + " \u{203A}"
+        groupLabel.stringValue = name + Self.groupSeparator
         let words = description.flatMap { $0.isEmpty ? nil : $0 } ?? L("The review has not described this group.")
-        ControlHelp.describe(groupMark, words)
         ControlHelp.describe(groupLabel, words)
-        groupMark.isHidden = false
         groupLabel.isHidden = false
+    }
+
+    /// What stands between a group and a name: `Fan › FanSet`.
+    static let groupSeparator = " \u{203A}"
+
+    /// The review's group a function is in, as the list has it.
+    func groupName(ofFunction index: Int) -> String? {
+        state.reviewGroup(of: index).map { state.nodes.groups[$0].name }
+    }
+
+    /// The review's group a node is in.
+    func groupName(ofNode index: Int) -> String? {
+        state.nodes.nodes.indices.contains(index) ? state.nodes.nodes[index].group : nil
     }
 
     // help: panel.code.registry
@@ -3265,10 +3265,6 @@ import ToolModuleKit
         functionMark.imageScaling = .scaleNone
         functionMark.setContentHuggingPriority(.required, for: .horizontal)
         functionMark.setContentCompressionResistancePriority(.required, for: .horizontal)
-        groupMark.isHidden = true
-        groupMark.imageScaling = .scaleNone
-        groupMark.setContentHuggingPriority(.required, for: .horizontal)
-        groupMark.setContentCompressionResistancePriority(.required, for: .horizontal)
         groupLabel.isHidden = true
         groupLabel.font = ToolPanelFont.title()
         groupLabel.textColor = .secondaryLabelColor
@@ -3276,9 +3272,8 @@ import ToolModuleKit
         groupLabel.maximumNumberOfLines = 1
         // The group gives way before the name does.
         groupLabel.setContentCompressionResistancePriority(.init(498), for: .horizontal)
-        functionLine.addArrangedSubview(groupMark)
-        functionLine.addArrangedSubview(groupLabel)
         functionLine.addArrangedSubview(functionMark)
+        functionLine.addArrangedSubview(groupLabel)
         functionLine.addArrangedSubview(functionLabel)
         functionLine.orientation = .horizontal
         functionLine.alignment = .firstBaseline

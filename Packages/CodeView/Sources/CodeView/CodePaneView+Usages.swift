@@ -61,10 +61,11 @@ extension CodePaneView {
                     // A place whose function the model does not hold is left out.
                     guard let index = model.function(at: entry) else { return nil }
                     return CodeSearchPanel.GroupItem(target: .function(index), name: navigatorName(of: index),
-                                                     mark: navigatorMark(of: index), hits: hits)
+                                                     mark: navigatorMark(of: index), group: groupName(ofFunction: index),
+                                                     hits: hits)
                 case .node(let index):
                     return CodeSearchPanel.GroupItem(target: .node(index), name: Self.shownName(of: state.nodes.nodes[index]),
-                                                     mark: nodeMark(of: index), hits: hits)
+                                                     mark: nodeMark(of: index), group: groupName(ofNode: index), hits: hits)
                 }
             }
             guard !groups.isEmpty else { continue }

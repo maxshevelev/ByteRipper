@@ -61,11 +61,15 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
         /// A mark inside the name, before it: the description's module wears
         /// its origin, as the navigator's head draws it.
         let nameMark: NSImage?
+        /// Grey before the name: the review's group the function or the node
+        /// is in — `Fan ›` — as the code's header writes it.
+        let group: String?
         let children: [HitItem]
         init(target: Target, name: String, detail: String = "", mark: String? = nil,
-             nameMark: NSImage? = nil, hits: [TextSearchHit]) {
+             nameMark: NSImage? = nil, group: String? = nil, hits: [TextSearchHit]) {
             self.target = target
             self.name = name
+            self.group = group
             self.detail = detail
             self.mark = mark
             self.nameMark = nameMark
@@ -367,6 +371,11 @@ final class CodeSearchPanel: CodeNavigatorTreePanel {
                                            width: image.size.width, height: image.size.height)
                 line.append(NSAttributedString(attachment: attachment))
                 line.append(NSAttributedString(string: " ", attributes: [.font: font]))
+            }
+            if let name = group.group {
+                line.append(NSAttributedString(string: name + CodePaneView.groupSeparator + " ", attributes: [
+                    .font: CodePaneView.navigatorFont(), .foregroundColor: NSColor.secondaryLabelColor
+                ]))
             }
             line.append(NSAttributedString(string: group.name, attributes: [
                 .font: CodePaneView.navigatorBoldFont(), .foregroundColor: NSColor.labelColor

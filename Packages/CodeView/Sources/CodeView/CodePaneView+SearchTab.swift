@@ -81,11 +81,12 @@ extension CodePaneView {
                 case .function(let index):
                     return CodeSearchPanel.GroupItem(
                         target: group.id, name: self.navigatorName(of: index),
-                        mark: self.navigatorMark(of: index), hits: group.hits)
+                        mark: self.navigatorMark(of: index), group: self.groupName(ofFunction: index), hits: group.hits)
                 case .node(let index):
                     // The text search reads the functions and the description only.
                     return CodeSearchPanel.GroupItem(target: group.id, name: Self.shownName(of: self.state.nodes.nodes[index]),
-                                                     mark: self.nodeMark(of: index), hits: group.hits)
+                                                     mark: self.nodeMark(of: index), group: self.groupName(ofNode: index),
+                                                     hits: group.hits)
                 }
             }
             self.searchPanel.show(items, truncated: result.isTruncated)
