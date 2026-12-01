@@ -365,6 +365,11 @@ public actor GhidraHost {
             noteActivity(module, holder: holder, call: "profile", kind: .read)
             return data
         }
+        // Two builds paired: the host's to answer, from the store and both programs.
+        if path == Self.siblingMatchPath || path.hasPrefix(Self.siblingMatchPath + "?") {
+            try tellClosed(module, holder: holder)
+            return try await siblingMatch(module, query: String(path.dropFirst(Self.siblingMatchPath.count + 1)), holder: holder)
+        }
         let record = try await owner(of: module)
         // A review's records: the owner's rows, with what the profile says of them.
         if path == Self.recordsPath || path.hasPrefix(Self.recordsPath + "?") {
@@ -433,6 +438,7 @@ public actor GhidraHost {
                       byHost: Bool = false) async throws -> Data {
         // The EC step works out its body itself, from the module's image.
         if path == Self.ecReapplyPath, !byHost { return try await ecReapply(module, holder: holder) }
+        if path == Self.siblingTransferPath, !byHost { return try await siblingTransfer(module, body: body, holder: holder) }
         if !byHost { try requireLease(module, holder: holder) }
         // A record write carries its schema from the profile, put in here.
         var body = body

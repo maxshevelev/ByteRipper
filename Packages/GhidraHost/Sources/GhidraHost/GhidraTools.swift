@@ -605,6 +605,33 @@ public enum GhidraTools {
         }
         return [
             AgentTool(
+                name: "ghidra_sibling_match",
+                title: "Pair two builds of a firmware",
+                description: """
+                    Two builds of one EC firmware, function by function: `source` is the build whose \
+                    review was published, `module` the other. The shift between them is read from the \
+                    bytes — `shifts` (`start`, `end` half-open, `delta`), and `unsettled`, where the bytes \
+                    do not say exactly where it changes. Each of the source's functions, compared at its \
+                    own instructions with branches and image addresses taken through the shift, is \
+                    `identical`, `relocated` (only what the shift moves moved), `changed` (`differences`: \
+                    the source addresses that differ for real) or `unpaired`; `counts` counts them. \
+                    `missing_in_target` lists the places of paired functions the target's analysis has no \
+                    function at, `target_only` the target's functions nothing was paired with. `data`: \
+                    the words outside every function that are pointers the shift moved, and those that \
+                    changed. Reads the source's last published revision and both programs; writes \
+                    nothing. What `ghidra_sibling_transfer` carries stands on this.
+                    """,
+                inputSchema: AgentSchema.object([
+                    "module": moduleProperty,
+                    "source": AgentSchema.string("The SHA-256 of the build whose published review is compared.")
+                ], required: ["module", "source"])
+            ) { call_ in
+                let arguments = call_.arguments
+                let module = try module(arguments)
+                let source = try arguments.string("source")
+                return try await answer { try await backend.readCall(module, "sibling/match", query: ["source": source]) }
+            },
+            AgentTool(
                 name: "ghidra_type_uses",
                 title: "Find where the modules name a type",
                 description: """
@@ -1560,6 +1587,28 @@ public enum GhidraTools {
                 if let after = try arguments.optionalString("after") { body["after"] = .string(after) }
                 if try arguments.bool("delete", default: false) { body["delete"] = .bool(true) }
                 if let section = try arguments.optionalString("section") { body["section"] = .string(section) }
+                return body
+            },
+            write("ghidra_sibling_transfer", "sibling/transfer", "Carry a review to another build",
+                  "Carries the last published review of `source`, another build of the same EC firmware, into "
+                  + "this module at the places `ghidra_sibling_match` pairs: it creates the functions this "
+                  + "module's analysis lacks, then writes the review's types, function names, signatures, "
+                  + "parameters and locals, data and labels, equates, comments, groups, records (their address "
+                  + "columns placed, each row's confidence kept), interfaces, origin and description (its links "
+                  + "placed, and a Review status line saying where it came from). A changed function gets only "
+                  + "its name, its signature and a plate saying it changed: check it. Nothing this module already "
+                  + "holds is overwritten — it is listed in `conflicts`; what it holds as the source has it counts "
+                  + "in `already_there`. `unplaced` lists what has no single place here (inside a changed function, "
+                  + "where the shift is unsettled); `comments_naming_moved_addresses` the comments carried whose "
+                  + "text names an address the shift moved, still the source's. The module remembers which "
+                  + "revision it carried: a later run carries only what the source changed since. Functions only "
+                  + "this module has are listed by ghidra_sibling_match, never deleted. `dry_run` answers what "
+                  + "would be written and writes nothing. Nothing is published: publish when it reads right.",
+                  ["source": AgentSchema.string("The SHA-256 of the build whose published review is carried."),
+                   "dry_run": AgentSchema.boolean("Answer what would be written, and write nothing.")],
+                  required: ["source"]) { arguments in
+                var body: [String: JSONValue] = ["source": .string(try arguments.string("source"))]
+                if try arguments.bool("dry_run", default: false) { body["dry_run"] = .bool(true) }
                 return body
             },
             write("ghidra_ec_reapply", "ec/reapply", "Bring an older EC module up to the EC pass",

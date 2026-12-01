@@ -68,9 +68,19 @@ public struct ProjectState: Codable, Equatable, Sendable {
     public var createdAt: String
     public var reviewed: Bool
     public var published: Published?
+    /// The reviews carried into this program from another build of the
+    /// firmware (`ghidra_sibling_transfer`), oldest first.
+    public var carried: [Carried]?
+
+    /// One carry: the module it came from and the revision it took.
+    public struct Carried: Codable, Equatable, Sendable {
+        public var from: String
+        public var rev: Int
+        public var at: String
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case schema, project, module, program, source, archive, reviewed, published
+        case schema, project, module, program, source, archive, reviewed, published, carried
         case madeWith = "made_with"
         case createdAt = "created_at"
     }
@@ -154,6 +164,8 @@ public protocol AnalysisWriter: Sendable {
     /// The revision recorded, numbered by the store: `reading.rev` is not read.
     func writeRevision(module: SHA256Digest, reading: AnalysisReading, artifact: SHA256Digest,
                        by: String?) async throws -> Int
+    /// The module's revisions, oldest first; nil before the first.
+    func reviewHistory(module: SHA256Digest) async throws -> ReviewHistory?
     /// The module's last recorded revision; nil before the first.
     func latestRevision(module: SHA256Digest) async throws -> ReviewRevision?
     func storedAnalysis(module: SHA256Digest, recipe: String) async throws -> AnalysisManifest?

@@ -151,9 +151,9 @@ public enum SiblingTransfer {
         return planner.plan
     }
 
-    static func hex(_ value: Int) -> String { String(format: "0x%X", value) }
+    public static func hex(_ value: Int) -> String { String(format: "0x%X", value) }
 
-    static func address(_ value: Any?) -> Int? {
+    public static func address(_ value: Any?) -> Int? {
         if let text = value as? String {
             let digits = text.hasPrefix("0x") || text.hasPrefix("0X") ? String(text.dropFirst(2)) : text
             return Int(digits, radix: 16)

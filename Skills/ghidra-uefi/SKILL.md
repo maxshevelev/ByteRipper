@@ -90,6 +90,26 @@ the owner out.
 - **G6.** Send a shell command in a response of its own, never beside MCP calls. Two large answers in one batch can share one saved file: re-read the lost one alone.
   Why: the harness refuses a mixed batch whole, and saved answers can overwrite each other.
 
+### Another build of a reviewed firmware
+
+Two builds of one EC firmware share most of their code at shifted addresses.
+Do not review the second from scratch: `ghidra_sibling_match` (`module` the
+new build, `source` the reviewed one) pairs the source's last published
+revision with the new program function by function — `identical`,
+`relocated`, `changed`, `unpaired` — and `ghidra_sibling_transfer` carries the
+review there: the functions the new build's analysis lacks, then names,
+signatures, locals, data, equates, comments, groups, records, interfaces,
+origin and the description, each at its paired place.
+
+- **G7.** Run `ghidra_sibling_transfer` with `dry_run: true` first, then under the lease; publish only after the follow-up below.
+  Why: the answer lists what was carried and what was not; the review is the source's until someone reads it in the new build.
+- **G8.** After a carry, review every function in `changed_functions` as new work, re-read each place in `comments_naming_moved_addresses`, settle every `conflicts` row by hand, and remove the plate line "The function changed in this build" once a function is checked.
+  Why: a changed function gets only its name, signature and that plate; a comment that names an address still names the source's.
+- **G9.** Leave a function only the new build has (`target_only` in the pairing) to a normal review; never delete it to match the source.
+  Why: the carry never deletes, and a function only one build has is a real difference between them.
+- **G10.** Re-run `ghidra_sibling_transfer` after the source publishes again, instead of copying its changes by hand.
+  Why: the new build remembers the revision it carried, and a re-run carries only what changed since, over what it wrote before, never over the new build's own edits.
+
 ## 3. What a review makes of the code
 
 The aim is C that reads like the module's source: a person who never saw the

@@ -125,3 +125,11 @@ An EC image is one module of about 1000 functions. It is reviewed in batches, an
 - **E14.** Types and enums (equate enums included), `ram` globals and the description are written only by the batch whose task says it owns them. Other batches propose in their report. Running `ghidra_xrefs` on every RAM byte a batch touches costs more than it gives. A batch names a RAM global only when its task names that address as owned; otherwise it proposes. The same holds for groups (`ghidra_group`, ghidra-uefi rule 3): the owning batch puts its subsystem's functions, globals, types and enums in a group with a description, each as it is named (`group` on the naming call). EC Manager applies the proposals at the checkpoint. A constant that the C prints as a nearby label (`SmbChanPinsInAltFunc` in place of 15000) is a pointer-typed parameter of the callee. Report it; the callee's batch types the parameter.
 - **E15.** A batch never calls `ghidra_publish`, `ghidra_done`, `ghidra_forget` or `ghidra_function_locals_reset`. The coordinator takes the lease, publishes at checkpoints and closes the module.
   Why: a publish takes in the other batch's half-done work, and `done` ends the lease for everyone.
+
+## 8. Another build of the same firmware
+
+Two boards often carry two builds of one EC firmware: the same SDK and the same code, shifted where one build added or dropped a few bytes. When one build is reviewed, the other starts from its review: `ghidra_sibling_match`, then `ghidra_sibling_transfer` (ghidra-uefi §2, "Another build of a reviewed firmware", G7–G10).
+- **E16.** Pair two builds only when `ghidra_sibling_match` finds the shifts in runs and leaves few functions `unpaired`. A firmware for another board is not another build, even of the same chip.
+  Why: the carry places every name by the pairing; two firmwares that only share an SDK pair their library functions, and the board's own code gets names from a different machine.
+- **E17.** After a carry, the coordinator assigns `changed_functions` and the `target_only` functions as batches of their own (E13). They are the only new review work in the build.
+  Why: everything else is the source's code at a new address, and the carry has already placed its review.

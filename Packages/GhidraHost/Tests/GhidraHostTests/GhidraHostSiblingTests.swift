@@ -1,0 +1,119 @@
+import CodeAnalysis
+import Foundation
+import XCTest
+@testable import GhidraHost
+
+/// `sibling/match` and `sibling/transfer` on two builds of one EC firmware:
+/// `SIBLING_EC_SOURCE` and `SIBLING_EC_TARGET` name the images (NM-D711's
+/// two chip reads). The source's published review reaches the target at the
+/// places the pairing gives: a relocated function's name, plate and a link in
+/// the description, an identical one's name, a changed one's name with the
+/// plate that says it changed. A name the target already gave is a conflict
+/// and stays; a dry run writes nothing; a second run writes nothing either.
+final class GhidraHostSiblingTests: XCTestCase {
+    private var directory: URL?
+
+    override func tearDown() {
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+        super.tearDown()
+    }
+
+    func testAReviewReachesTheOtherBuild() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let sourcePath = environment["SIBLING_EC_SOURCE"], let targetPath = environment["SIBLING_EC_TARGET"] else {
+            throw XCTSkip("SIBLING_EC_SOURCE and SIBLING_EC_TARGET name no images")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostSiblingTests-\(UUID().uuidString)", isDirectory: true)
+        self.directory = directory
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: "GhidraHostSiblingTests"), writer: store)
+        let a = try await host.create(module: try Data(contentsOf: URL(fileURLWithPath: sourcePath)), name: "Build A",
+                                      source: .init(document: "a", node: "0"))
+        let b = try await host.create(module: try Data(contentsOf: URL(fileURLWithPath: targetPath)), name: "Build B",
+                                      source: .init(document: "b", node: "0"))
+        let source = try XCTUnwrap(SHA256Digest(hex: a.module.sha256))
+        let target = try XCTUnwrap(SHA256Digest(hex: b.module.sha256))
+        defer { Task { await host.stop(source); await host.stop(target) } }
+
+        func json(_ data: Data) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        func post(_ module: SHA256Digest, _ call: String, _ body: [String: Any]) async throws -> [String: Any] {
+            try json(try await host.write(module, call, body: try JSONSerialization.data(withJSONObject: body)))
+        }
+        func name(_ module: SHA256Digest, _ entry: String) async throws -> String? {
+            let answer = try json(try await host.read(module, "/v1/functions?address_from=\(entry)&address_to=\(entry)"))
+            return (answer["functions"] as? [[String: Any]])?.first?["name"] as? String
+        }
+
+        // Nothing published yet: no pairing.
+        do {
+            _ = try await host.read(target, "/v1/sibling/match?source=\(source.hex)")
+            XCTFail("a pairing with no published source was made")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 409, "\(error)")
+        }
+        try await host.take(source)
+        // A publish with nothing written makes no revision.
+        _ = try await post(source, "/v1/set/description", ["text": "# A\n"])
+        _ = try await host.publish(source, by: "agent")
+
+        let match = try json(try await host.read(target, "/v1/sibling/match?source=\(source.hex)"))
+        let shifts = (match["shifts"] as? [[String: Any]] ?? []).compactMap { $0["delta"] as? Int }
+        XCTAssertEqual(shifts, [0, 8, -0x3C], "\(match["shifts"] ?? "")")
+        let relocatedList = (match["relocated"] as? [[String: Any]] ?? []).filter { $0["target"] is String }
+        XCTAssertGreaterThan(relocatedList.count, 1)
+        let relocated = relocatedList[0]
+        let ownSource = try XCTUnwrap(relocatedList[1]["source"] as? String)
+        let ownTarget = try XCTUnwrap(relocatedList[1]["target"] as? String)
+        let changed = try XCTUnwrap((match["changed"] as? [[String: Any]])?.first { $0["target"] is String })
+        let relocatedSource = try XCTUnwrap(relocated["source"] as? String)
+        let relocatedTarget = try XCTUnwrap(relocated["target"] as? String)
+        let changedSource = try XCTUnwrap(changed["source"] as? String)
+        let changedTarget = try XCTUnwrap(changed["target"] as? String)
+
+        // The review in A.
+        _ = try await post(source, "/v1/rename/function", ["address": relocatedSource, "name": "CarriedRelocated"])
+        _ = try await post(source, "/v1/set/comment", ["address": relocatedSource, "kind": "plate", "text": "Moved with the shift."])
+        _ = try await post(source, "/v1/rename/function", ["address": changedSource, "name": "CarriedChanged"])
+        _ = try await post(source, "/v1/rename/function", ["address": ownSource, "name": "TheTargetNamesIt"])
+        _ = try await post(source, "/v1/set/description", ["text": "# A\n\nSee [CarriedRelocated](\(relocatedSource)).\n"])
+        _ = try await host.publish(source, by: "agent")
+
+        // B names one place itself.
+        try await host.take(target)
+        _ = try await post(target, "/v1/rename/function", ["address": ownTarget, "name": "BsOwnName"])
+
+        let preview = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex, "dry_run": true])))
+        XCTAssertEqual(preview["dry_run"] as? Bool, true)
+        let previewName = try await name(target, relocatedTarget)
+        XCTAssertNotEqual(previewName, "CarriedRelocated", "a dry run wrote")
+
+        let carried = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex])))
+        XCTAssertEqual((carried["failed"] as? [Any])?.count, 0, "\(carried["failed"] ?? "")")
+        let relocatedName = try await name(target, relocatedTarget)
+        let changedName = try await name(target, changedTarget)
+        let ownName = try await name(target, ownTarget)
+        XCTAssertEqual(relocatedName, "CarriedRelocated")
+        XCTAssertEqual(changedName, "CarriedChanged")
+        XCTAssertEqual(ownName, "BsOwnName", "what the target holds is never overwritten")
+        let conflicts = carried["conflicts"] as? [[String: Any]] ?? []
+        XCTAssertTrue(conflicts.contains { $0["place"] as? String == ownTarget }, "\(conflicts)")
+        let plate = try json(try await host.read(target, "/v1/function/\(changedTarget)"))
+        XCTAssertTrue("\(plate)".contains("The function changed in this build"), "\(plate)")
+        let description = try json(try await host.read(target, "/v1/description"))["text"] as? String ?? ""
+        XCTAssertTrue(description.contains("(\(relocatedTarget))"), description)
+        XCTAssertTrue(description.contains("Carried from Build A"), description)
+
+        // Again: the source has not changed since.
+        let again = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex])))
+        XCTAssertEqual(again["written"] as? Int, 0, "\(again)")
+        XCTAssertEqual(again["previous_revision"] as? Int, carried["source_revision"] as? Int)
+    }
+}
