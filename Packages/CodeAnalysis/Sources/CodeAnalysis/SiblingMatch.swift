@@ -151,7 +151,7 @@ public enum SiblingMatch {
         func candidates(_ address: Int) -> [Int] {
             if address >= extent || shifts.isEmpty { return [address] }
             for gap in unsettled where gap.start <= address && address < gap.end {
-                let before = shifts.last { $0.end <= gap.start }?.delta ?? gap.delta
+                let before = shifts.last { $0.start <= gap.start }?.delta ?? gap.delta
                 return Array(Set([address + before, address + gap.delta])).sorted()
             }
             let shift = shifts.last { $0.start <= address } ?? shifts[0]
@@ -162,11 +162,24 @@ public enum SiblingMatch {
         func maps(_ address: Int, to target: Int) -> Bool { candidates(address).contains(target) }
 
         static func read(source: [UInt8], functions: [Function], target: [UInt8], extent: Int) -> ShiftMap {
-            // Anchors: a body that occurs once in the target.
+            // Anchors: a body that occurs once in the target, found through an
+            // index of the target's 4-byte prefixes.
+            var index: [UInt32: [Int]] = [:]
+            if target.count >= 4 {
+                for at in 0...(target.count - 4) {
+                    let key = UInt32(target[at]) << 24 | UInt32(target[at + 1]) << 16
+                        | UInt32(target[at + 2]) << 8 | UInt32(target[at + 3])
+                    index[key, default: []].append(at)
+                }
+            }
             var anchors: [(entry: Int, end: Int, delta: Int)] = []
             for function in functions where function.size >= anchorSize && function.entry + function.size <= source.count {
-                let body = Array(source[function.entry..<(function.entry + function.size)])
-                let found = occurrences(of: body, in: target, limit: 2)
+                let body = source[function.entry..<(function.entry + function.size)]
+                let key = UInt32(body[body.startIndex]) << 24 | UInt32(body[body.startIndex + 1]) << 16
+                    | UInt32(body[body.startIndex + 2]) << 8 | UInt32(body[body.startIndex + 3])
+                let found = (index[key] ?? []).filter {
+                    $0 + body.count <= target.count && target[$0..<($0 + body.count)].elementsEqual(body)
+                }
                 if found.count == 1 { anchors.append((function.entry, function.entry + function.size, found[0] - function.entry)) }
             }
             anchors.sort { $0.entry < $1.entry }
@@ -179,10 +192,17 @@ public enum SiblingMatch {
                     runs.append((anchor.entry, anchor.end, anchor.delta, 1))
                 }
             }
+            // A lone anchor is not trusted to start a run of its own, but the
+            // stretch it stands in is not trusted to the runs around it either.
+            let lone = runs.filter { $0.count < 2 }
             runs = runs.filter { $0.count >= 2 }
             var merged: [(start: Int, end: Int, delta: Int)] = []
+            var doubtful: [Shift] = []
             for run in runs {
                 if let last = merged.last, last.delta == run.delta {
+                    for other in lone where other.start >= last.end && other.end <= run.start && other.delta != run.delta {
+                        doubtful.append(Shift(start: last.end, end: run.start, delta: other.delta))
+                    }
                     merged[merged.count - 1] = (last.start, run.end, last.delta)
                 } else {
                     merged.append((run.start, run.end, run.delta))
@@ -200,22 +220,8 @@ public enum SiblingMatch {
                                            delta: merged[index + 1].delta))
                 }
             }
-            return ShiftMap(shifts: shifts, unsettled: unsettled, extent: extent)
-        }
-
-        static func occurrences(of needle: [UInt8], in haystack: [UInt8], limit: Int) -> [Int] {
-            guard let first = needle.first, needle.count <= haystack.count else { return [] }
-            var found: [Int] = []
-            var at = 0
-            let last = haystack.count - needle.count
-            while at <= last {
-                if haystack[at] == first, haystack[at..<(at + needle.count)].elementsEqual(needle) {
-                    found.append(at)
-                    if found.count >= limit { break }
-                }
-                at += 1
-            }
-            return found
+            return ShiftMap(shifts: shifts, unsettled: (unsettled + doubtful).sorted { $0.start < $1.start },
+                            extent: extent)
         }
     }
 
@@ -302,19 +308,23 @@ public enum SiblingMatch {
             let places = map.candidates(byte).filter { $0 >= 0 && $0 < target.count }
             if places.contains(where: { target[$0] == source[byte] }) { byte += 1; continue }
             let word = byte & ~3
-            let delta = (places.first ?? byte) - byte
-            if pointerMoved(word, delta: delta, source: source, target: target, map: map, decoder: decoder) {
+            let deltas = places.isEmpty ? [0] : places.map { $0 - byte }
+            if let delta = deltas.first(where: {
+                pointerMoved(word, delta: $0, source: source, target: target, map: map, decoder: decoder)
+            }) {
                 relocated.append(DataWord(source: word, target: word + delta, relocated: true))
                 byte = word + 4
                 continue
             }
             // Code outside every function: an instruction whose branch or
             // address moved.
-            if let end = decoder.movedInstruction(covering: byte, delta: delta, source: source, target: target, map: map) {
+            if let end = deltas.lazy.compactMap({
+                decoder.movedInstruction(covering: byte, delta: $0, source: source, target: target, map: map)
+            }).first {
                 byte = end
                 continue
             }
-            changed.append(DataWord(source: word, target: word + delta, relocated: false))
+            changed.append(DataWord(source: word, target: word + deltas[0], relocated: false))
             byte = word + 4
         }
         return (relocated, changed)
@@ -332,6 +342,13 @@ public enum SiblingMatch {
             case relative(target: Int, mask: UInt32)
             /// An address inside the image, whole or completed by a pair.
             case absolute(address: Int, mask: UInt32)
+            /// A `movi` value that may be an address inside the image or a
+            /// number that only looks like one (0xFFFF, 150000): the same
+            /// value, or the value moved.
+            case value(Int, mask: UInt32)
+            /// A `sethi` into the image whose low part is not found: the page
+            /// of an address.
+            case page(high: Int, mask: UInt32)
         }
 
         struct Instruction: Equatable {
@@ -374,7 +391,7 @@ public enum SiblingMatch {
             case 0x5A, 0x5B: kind = .relative(target: pc + Self.signed(word & 0xFF, 8) * 2, mask: 0xFFFF_FF00)
             case 0x44, 0x45:
                 let value = Self.signed(word & 0xFFFFF, 20)
-                if value >= 0x1000 && value < imageSize { kind = .absolute(address: value, mask: 0xFFF0_0000) }
+                if value >= 0x1000 && value < imageSize { kind = .value(value, mask: 0xFFF0_0000) }
             default: break
             }
             return Instruction(address: pc, length: 4, word: word, kind: kind)
@@ -391,7 +408,7 @@ public enum SiblingMatch {
                 let high = Int(word & 0xFFFFF) << 12
                 guard high < imageSize else { continue }
                 let register = (word >> 20) & 0x1F
-                code[index].kind = .absolute(address: high, mask: 0xFFF0_0000)
+                code[index].kind = .page(high: high, mask: 0xFFF0_0000)
                 for next in (index + 1)..<min(index + 7, code.count) where code[next].length == 4 {
                     let low = code[next].word
                     let op = UInt8(low >> 24)
@@ -421,7 +438,14 @@ public enum SiblingMatch {
             case let (.relative(x, mask), .relative(y, _)):
                 return a.word & mask == b.word & mask && map.maps(x, to: y)
             case let (.absolute(x, mask), .absolute(y, _)):
+                // The same value where the shift moves the address is the old
+                // place: a change. Below 0x1000 a value is no address.
+                return a.word & mask == b.word & mask && (map.maps(x, to: y) || (x == y && x < 0x1000))
+            case let (.value(x, mask), .value(y, _)):
                 return a.word & mask == b.word & mask && (x == y || map.maps(x, to: y))
+            case let (.page(x, mask), .page(y, _)):
+                return a.word & mask == b.word & mask
+                    && (x == y || map.candidates(x).contains { $0 & ~0xFFF == y })
             default:
                 return a.word == b.word
             }

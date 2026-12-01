@@ -36,7 +36,9 @@ final class SiblingMatchRealTests: XCTestCase {
         XCTAssertEqual(result.targetOnly, [])
         // Straight through, the tables inside four bodies read as branches;
         // the analysis's starts, which the tool reads, do not.
-        XCTAssertEqual(result.count(.relocated) + result.count(.changed), 208 + 4)
+        XCTAssertEqual(result.count(.relocated), 204)
+        XCTAssertEqual(result.count(.changed), 8)
+        XCTAssertEqual(result.pairs.count, 1054)
         print("shifts", result.shifts.map { (String($0.start, radix: 16), String($0.end, radix: 16), $0.delta) })
         print("unsettled", result.unsettled.map { (String($0.start, radix: 16), String($0.end, radix: 16), $0.delta) })
         for status in SiblingMatch.Status.allCases { print(status, result.count(status)) }

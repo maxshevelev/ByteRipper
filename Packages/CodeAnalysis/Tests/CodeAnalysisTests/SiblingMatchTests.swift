@@ -82,4 +82,34 @@ final class SiblingMatchTests: XCTestCase {
         let r = decoder.decode(ram, starts: [0, 4]), s = decoder.decode(moved, starts: [0, 4])
         XCTAssertFalse(decoder.same(r[1], s[1], map: map))
     }
+
+    /// The same address in a stretch the shift moves points at the old
+    /// place: a change, not a move.
+    func testAnAddressTheTargetDidNotMoveIsAChange() {
+        let decoder = SiblingMatch.NDS32(imageSize: 0x30000)
+        let map = SiblingMatch.ShiftMap(shifts: [.init(start: 0, end: 0x400, delta: 0), .init(start: 0x400, end: 0x800, delta: 8)],
+                                        unsettled: [], extent: 0x800)
+        let a: [UInt8] = [0x46, 0x00, 0x00, 0x00, 0x58, 0x00, 0x04, 0x40]
+        let x = decoder.decode(a, starts: [0, 4])
+        XCTAssertFalse(decoder.same(x[1], x[1], map: map))
+        // In a stretch that does not move, the same address is the same.
+        let b: [UInt8] = [0x46, 0x00, 0x00, 0x00, 0x58, 0x00, 0x02, 0x40]
+        let y = decoder.decode(b, starts: [0, 4])
+        XCTAssertTrue(decoder.same(y[1], y[1], map: map))
+    }
+
+    /// Where the shift changes and the bytes do not say where, a pointer
+    /// moved by either amount is a move.
+    func testAPointerInAnUnsettledStretchTakesEitherShift() {
+        let map = SiblingMatch.ShiftMap(shifts: [.init(start: 0, end: 0x300, delta: 0), .init(start: 0x380, end: 0x800, delta: 8)],
+                                        unsettled: [.init(start: 0x300, end: 0x380, delta: 8)], extent: 0x800)
+        var source = [UInt8](repeating: 0xFF, count: 0x800), target = source
+        // At 0x340 a pointer to 0x400: the target holds it 8 further on.
+        source.replaceSubrange(0x340..<0x344, with: [0x00, 0x04, 0, 0])
+        target.replaceSubrange(0x348..<0x34C, with: [0x08, 0x04, 0, 0])
+        let (relocated, changed) = SiblingMatch.data(outside: [], source: source, target: target, map: map,
+                                                     decoder: .init(imageSize: 0x800), extent: 0x800)
+        XCTAssertEqual(relocated, [.init(source: 0x340, target: 0x348, relocated: true)])
+        XCTAssertEqual(changed, [])
+    }
 }
