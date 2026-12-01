@@ -2379,5 +2379,5 @@
 "The power-off countdown the host set ran out in S0" = "Истёк отсчёт до выключения, заданный хостом, в S0";
 "The record lies in the overflow slot, past the log: every record written after it overwrites it there." = "Запись лежит в слоте переполнения за журналом: каждая запись после неё перезаписывает её там же.";
 "The temperature sensor at SMBus address 0x4D failed 69 reads in a row in S0" = "Датчик температуры по адресу SMBus 0x4D не ответил на 69 чтений подряд в S0";
-"Top Swap forced: every power-on boots from the backup boot block" = "Top Swap принудительно: каждое включение идёт с резервного загрузочного блока";
+"Top Swap forced: every power-on boots from the backup boot block" = "Top Swap задан принудительно: машина каждый раз загружается с резервного загрузочного блока";
 "Top Swap requested; the watchdog is not armed" = "Запрошен Top Swap; таймер не взведён";
