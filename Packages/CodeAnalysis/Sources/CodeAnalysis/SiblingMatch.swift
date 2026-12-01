@@ -346,10 +346,11 @@ public enum SiblingMatch {
             case absolute(address: Int, mask: UInt32)
             /// A `movi` value that may be an address inside the image or a
             /// number that only looks like one (0xFFFF, 150000): the same
-            /// value, or the value moved.
+            /// value, or the value moved. The same value passes, so an
+            /// address the target failed to move reads as moved here.
             case value(Int, mask: UInt32)
             /// A `sethi` into the image whose low part is not found: the page
-            /// of an address.
+            /// of an address. The same page passes, as a `value` does.
             case page(high: Int, mask: UInt32)
         }
 
