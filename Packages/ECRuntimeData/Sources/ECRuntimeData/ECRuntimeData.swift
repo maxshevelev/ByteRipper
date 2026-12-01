@@ -286,6 +286,16 @@ public struct ECRuntimeData: Equatable, Sendable {
                                 meaning: table[record[1]], raw: record))
         }
 
+        // A build told only by its log routine whose log NM-D711 could not
+        // have written — a start or reset-cause code, or bytes between the
+        // overflow slot and the flags — is another board's: not read.
+        if identification == .logRoutine {
+            let foreign: Set<UInt8> = [0x03, 0x22, 0xEC, 0xFC, 0xFD, 0xFE, 0xFF]
+            let gap = (Layout.overflowSlot + Layout.eventRecordSize)..<Layout.bootWatchdog
+            guard !events.contains(where: { foreign.contains($0.code) }),
+                  bytes[gap].allSatisfy({ $0 == 0xFF }) else { return nil }
+        }
+
         // Written bytes outside the areas, a stretch per sector, from where
         // the family keeps run-time data: an image never reaches there.
         let first = known.map(\.1.lowerBound).min() ?? Layout.eventLog

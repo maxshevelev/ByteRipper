@@ -110,6 +110,23 @@ final class ECRuntimeDataTests: XCTestCase {
         XCTAssertTrue(report.events[0].meaning.hasSuffix("(probably)"), report.events[0].meaning)
         XCTAssertTrue(report.eventLogNote.contains("unknown build"), report.eventLogNote)
         XCTAssertEqual(report.values.first?.meaning, "An unknown build, told by its event log code")
+
+        // A log NM-D711 could not have written belongs to another board.
+        func withRoutine(_ edit: (inout [UInt8]) -> Void) -> Data {
+            read { bytes in
+                bytes.replaceSubrange(0x11436..<(0x11436 + ECRuntimeData.nmD711LogPush.count),
+                                      with: ECRuntimeData.nmD711LogPush)
+                edit(&bytes)
+            }
+        }
+        XCTAssertNil(ECRuntimeData(chipRead: withRoutine { log([[0x01, 0, 0], [0xFC, 0, 0]], into: &$0) },
+                                   firmware: unknown), "a start record")
+        XCTAssertNil(ECRuntimeData(chipRead: withRoutine { bytes in
+            log([[0x01, 0, 0]], into: &bytes)
+            bytes[Layout.overflowSlot + 6] = 0
+        }, firmware: unknown), "bytes between the overflow slot and the flags")
+        XCTAssertNotNil(ECRuntimeData(chipRead: withRoutine { log([[0xFC, 0, 0]], into: &$0) },
+                                      firmware: ECEventTable.legionNMD711), "a known build is not second-guessed")
     }
 
     /// NM-D711's 0x66 is always followed by 0x01 for the same power-off:

@@ -89,13 +89,13 @@ public struct ECRuntimeReport: Equatable, Sendable {
             case (false, false): L("Not armed", in: language)
             case (true, false): L("Armed by the host", in: language)
             case (false, true): L("Top Swap requested; the watchdog is not armed", in: language)
-            case (true, true): L("Top Swap forced at every power-on", in: language)
+            case (true, true): L("Top Swap forced: every power-on boots from the backup boot block", in: language)
             }
             values.append(Value(
                 kind: .bootWatchdog, address: Layout.bootWatchdog,
                 name: ECRuntimeData.AreaKind.bootWatchdog.name.text(in: language),
                 contents: byte(raw) + erased(raw), meaning: meaning,
-                explanation: [L("Bit 0: the host armed the boot watchdog. While it is set, every power-on starts a count of about 45 seconds, which the host stops once the BIOS is running. Bit 1: the count reached 40 seconds without a stop, and Top Swap was requested. While both bits are set, the EC drives TOP_SWAP_EN high at every power-on, so the chipset boots from the backup boot block. When the count runs out the EC logs event 0xAA, resets itself and powers the machine on again. Only the host clears bit 1. An erased byte reads as 0. The reading as a BIOS boot watchdog with Top Swap recovery is an inference; the bits and what they do are established.", in: language),
+                explanation: [L("Bit 0: the host armed the boot watchdog. While it is set, every power-on starts a count of about 45 seconds, which the host stops once the BIOS is running. Bit 1: the count ran on for about 40 seconds without a stop, and Top Swap was requested. While both bits are set, the EC drives TOP_SWAP_EN high at every power-on, so the chipset boots from the backup boot block. When the count runs out the EC logs event 0xAA, resets itself and powers the machine on again. Only the host clears bit 1. An erased byte reads as 0. The reading as a BIOS boot watchdog with Top Swap recovery is an inference; the bits and what they do are established.", in: language),
                               address(Layout.bootWatchdog)]))
         }
         values.append(Value(
