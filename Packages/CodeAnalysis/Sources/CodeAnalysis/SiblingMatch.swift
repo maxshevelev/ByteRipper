@@ -306,9 +306,11 @@ public enum SiblingMatch {
         while byte < inBody.count {
             if inBody[byte] { byte += 1; continue }
             let places = map.candidates(byte).filter { $0 >= 0 && $0 < target.count }
+            // Its place is past the target's end: nothing there to differ.
+            if places.isEmpty { byte += 1; continue }
             if places.contains(where: { target[$0] == source[byte] }) { byte += 1; continue }
             let word = byte & ~3
-            let deltas = places.isEmpty ? [0] : places.map { $0 - byte }
+            let deltas = places.map { $0 - byte }
             if let delta = deltas.first(where: {
                 pointerMoved(word, delta: $0, source: source, target: target, map: map, decoder: decoder)
             }) {

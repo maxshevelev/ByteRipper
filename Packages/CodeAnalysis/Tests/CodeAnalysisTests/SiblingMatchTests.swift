@@ -87,13 +87,15 @@ final class SiblingMatchTests: XCTestCase {
     /// place: a change, not a move.
     func testAnAddressTheTargetDidNotMoveIsAChange() {
         let decoder = SiblingMatch.NDS32(imageSize: 0x30000)
-        let map = SiblingMatch.ShiftMap(shifts: [.init(start: 0, end: 0x400, delta: 0), .init(start: 0x400, end: 0x800, delta: 8)],
-                                        unsettled: [], extent: 0x800)
-        let a: [UInt8] = [0x46, 0x00, 0x00, 0x00, 0x58, 0x00, 0x04, 0x40]
+        let map = SiblingMatch.ShiftMap(shifts: [.init(start: 0, end: 0x4000, delta: 0),
+                                                 .init(start: 0x4000, end: 0x8000, delta: 8)],
+                                        unsettled: [], extent: 0x8000)
+        // sethi $r0, 0 ; ori $r0, $r0, 0x4040: the shift moves 0x4040.
+        let a: [UInt8] = [0x46, 0x00, 0x00, 0x00, 0x58, 0x00, 0x40, 0x40]
         let x = decoder.decode(a, starts: [0, 4])
         XCTAssertFalse(decoder.same(x[1], x[1], map: map))
-        // In a stretch that does not move, the same address is the same.
-        let b: [UInt8] = [0x46, 0x00, 0x00, 0x00, 0x58, 0x00, 0x02, 0x40]
+        // 0x2040, in a stretch that does not move, is the same.
+        let b: [UInt8] = [0x46, 0x00, 0x00, 0x00, 0x58, 0x00, 0x20, 0x40]
         let y = decoder.decode(b, starts: [0, 4])
         XCTAssertTrue(decoder.same(y[1], y[1], map: map))
     }
