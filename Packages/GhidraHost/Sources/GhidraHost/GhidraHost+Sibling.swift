@@ -1,5 +1,6 @@
 import AnalysisProfiles
 import CodeAnalysis
+import ECImage
 import Foundation
 
 /// Two builds of one EC firmware: the source's published review paired with
@@ -119,7 +120,20 @@ extension GhidraHost {
         let dryRun = object["dry_run"] as? Bool ?? false
         try tellClosed(target, holder: holder)
         if !dryRun { try requireLease(target, holder: holder) }
-        let pairing = try await siblingPairing(target: target, source: source)
+        // Between two firmwares a pair list places everything, in place of
+        // the shift read from the bytes.
+        var pairList: (pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String)?
+        let pairing: SiblingPairing
+        if let given = object["pairs"] {
+            guard let list = given as? [String: Any] else {
+                throw GhidraHostError(.refused, "`pairs` is an object: functions, data, instructions", status: 400)
+            }
+            let made = try await pairsPairing(target: target, source: source, list: list)
+            pairing = made.pairing
+            pairList = (made.pairs, made.downgrades, made.digest)
+        } else {
+            pairing = try await siblingPairing(target: target, source: source)
+        }
         let project = self.project(target)
         let state = try project.state()
 
@@ -127,7 +141,7 @@ extension GhidraHost {
         let revision = pairing.revision
         let sourceDocument = try await jsonObject(revision.review)
         let sourceDescription = try await text(revision.description)
-        let earlier = state.carried?.last { $0.from == source.hex }
+        let earlier = state.carried?.last { $0.from == source.hex && ($0.pairs != nil) == (pairList != nil) }
         var previous: [String: Any]?
         var previousDescription: String?
         if let earlier, let before = try await writer.reviewHistory(module: source)?.revisions.first(where: { $0.rev == earlier.rev }) {
@@ -157,7 +171,8 @@ extension GhidraHost {
             previousDescription: previousDescription, target: targetDocument, targetDescription: targetDescription,
             match: pairing.result, sizes: pairing.sizes, addressColumns: try addressColumns(target),
             carriedFrom: carriedFrom, previousCarriedFrom: previous == nil ? nil : earlier.map { carried($0.rev) },
-            imageSize: pairing.imageSize, targetHeld: targetHeld, types: types))
+            imageSize: pairing.imageSize, targetHeld: targetHeld, types: types, pairs: pairList?.pairs,
+            recordShapes: pairList == nil ? [:] : recordShapes(target)))
 
         var failures: [[String: Any]] = []
         var written = 0
@@ -165,14 +180,35 @@ extension GhidraHost {
             (written, failures) = try await carry(plan.writes, into: target, holder: holder)
             var after = try project.state()
             var carried = after.carried ?? []
-            carried.append(.init(from: source.hex, rev: revision.rev, at: ISO8601DateFormatter().string(from: Date())))
+            carried.append(.init(from: source.hex, rev: revision.rev, at: ISO8601DateFormatter().string(from: Date()),
+                                 pairs: pairList?.digest))
             after.carried = carried
             try project.write(after)
             noteActivity(target, holder: holder, call: "sibling/transfer", kind: .write)
         }
-        return try JSONSerialization.data(withJSONObject: Self.transferAnswer(
+        var answer = Self.transferAnswer(
             plan, dryRun: dryRun, written: written, failures: failures, source: source, revision: revision.rev,
-            previousRevision: earlier?.rev, carriedFrom: carriedFrom, heldRead: targetHeld != nil), options: [.sortedKeys])
+            previousRevision: earlier?.rev, carriedFrom: carriedFrom, heldRead: targetHeld != nil)
+        if let pairList {
+            // Between firmwares: what the list asked for, what the bodies bore
+            // out, and the text field under the name that says what it lists.
+            var levels: [String: Int] = [:]
+            for function in pairList.pairs.functions { levels[function.level.rawValue, default: 0] += 1 }
+            answer["levels"] = levels
+            answer["downgraded"] = pairList.downgrades.map {
+                ["source": SiblingTransfer.hex($0.source), "from": $0.from.rawValue, "reason": $0.reason]
+            }
+            answer["pairs_digest"] = pairList.digest
+            answer["not_in_pairs"] = plan.outsidePairs
+            answer["row_items_left_out"] = plan.droppedListItems
+            answer["data_size_mismatches"] = pairList.pairs.sizeMismatches.map {
+                ["source": SiblingTransfer.hex($0.source), "target": SiblingTransfer.hex($0.target),
+                 "source_size": SiblingTransfer.hex($0.sourceSize), "target_size": SiblingTransfer.hex($0.targetSize)]
+            }
+            answer["comments_naming_unmapped_addresses"] = answer.removeValue(forKey: "comments_naming_moved_addresses")
+            answer.removeValue(forKey: "unpaired_functions")
+        }
+        return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
     }
 
     /// What the source review's types need beyond their C, from the source's
@@ -230,6 +266,127 @@ extension GhidraHost {
             }
         }
         return facts
+    }
+
+    /// The pairing a pair list gives, checked against both programs: each
+    /// pair's level against the two bodies' lengths and the RAM the source's
+    /// body names.
+    func pairsPairing(target: SHA256Digest, source: SHA256Digest, list: [String: Any]) async throws
+        -> (pairing: SiblingPairing, pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String) {
+        let targetProject = project(target), sourceProject = project(source)
+        guard targetProject.exists else { throw GhidraHostError(.project, "\(target.hex) has no project", status: 404) }
+        guard sourceProject.exists else { throw GhidraHostError(.project, "\(source.hex) has no project", status: 404) }
+        let targetState = try targetProject.state(), sourceState = try sourceProject.state()
+        guard targetState.module.kind == "EC", sourceState.module.kind == "EC",
+              let familyID = sourceState.module.ec?.family, targetState.module.ec?.family == familyID,
+              let family = ECChipFamily.all.first(where: { $0.id == familyID }) else {
+            throw GhidraHostError(.refused, "a pair list carries between EC modules of one chip family only", status: 422)
+        }
+        guard let revision = try await writer.reviewHistory(module: source)?.revisions.last,
+              let artifactDigest = revision.artifact else {
+            throw GhidraHostError(.refused, "\(sourceState.module.name) has no published revision with its code: "
+                                  + "publish its review first", status: 409)
+        }
+        var pairs: SiblingPairs
+        do { pairs = try SiblingPairs.parse(list) } catch let refused as SiblingPairs.Refused {
+            throw GhidraHostError(.refused, "pairs: \(refused.description)", status: 400)
+        }
+        pairs.identity = [Int(family.registers.lowerBound)..<Int(family.registers.upperBound)]
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(artifactDigest))
+        let ram = Int(family.ram.lowerBound)..<Int(family.ram.upperBound)
+        var sizes: [Int: Int] = [:], references: [Int: [Int]] = [:]
+        for function in artifact.functions where !function.external {
+            let entry = Int(function.entry.value)
+            if let size = function.size { sizes[entry] = size }
+            // A reference into another space (the stack's) has no place in
+            // memory, and may not fit an Int.
+            references[entry] = function.instructions.flatMap { $0.references.compactMap { Int(exactly: $0.to.value) } }
+                .filter { ram.contains($0) }
+        }
+        // The target's bodies, measured as the artifact measures the
+        // source's: Ghidra's body, every address in it. A page at a time.
+        let record = try await owner(of: target)
+        var targetSizes: [Int: Int] = [:], targetEntries = Set<Int>()
+        var offset: Int? = 0
+        while let from = offset {
+            let listed = try await Self.call(record.port, "GET", "/v1/functions?limit=5000&offset=\(from)").data
+            let answer = (try JSONSerialization.jsonObject(with: listed)) as? [String: Any] ?? [:]
+            for row in answer["functions"] as? [[String: Any]] ?? [] {
+                guard let entry = (row["entry"] as? String).flatMap({ SiblingTransfer.address($0) }) else { continue }
+                targetEntries.insert(entry)
+                if let size = (row["size"] as? NSNumber)?.intValue { targetSizes[entry] = size }
+            }
+            offset = (answer["next"] as? NSNumber)?.intValue
+        }
+        for function in pairs.functions where sizes[function.source] == nil {
+            throw GhidraHostError(.refused, "pairs: \(SiblingTransfer.hex(function.source)) is no function of "
+                                  + "\(sourceState.module.name)'s published revision", status: 400)
+        }
+        // A datum's size, so a field or an element inside one has a place.
+        var named: [String: Int] = [:]
+        for type in artifact.types { named[type.name] = type.size }
+        for symbol in artifact.symbols {
+            let at = Int(exactly: symbol.address.value) ?? -1
+            guard pairs.data[at] != nil, let type = symbol.type,
+                  let size = SiblingPairs.size(of: type, named: named), size > 1 else { continue }
+            pairs.dataSizes[at] = size
+        }
+        // The target's own review types some of its data: a pair whose two
+        // sizes differ places no field inside it.
+        if let held = try? await Self.call(record.port, "GET", "/v1/held").data,
+           let data = ((try? JSONSerialization.jsonObject(with: held)) as? [String: Any])?["data"] as? [String: Any] {
+            for (key, value) in data {
+                guard let at = SiblingTransfer.address(key), pairs.data.values.contains(at),
+                      let type = (value as? [String: Any])?["type"] as? String,
+                      let size = SiblingPairs.size(of: type, named: named) else { continue }
+                pairs.targetDataSizes[at] = size
+            }
+        }
+        let checked: SiblingPairs, downgrades: [SiblingPairs.Downgrade]
+        do {
+            (checked, downgrades) = try pairs.checked(sourceSizes: sizes, targetSizes: targetSizes,
+                                                      ramReferences: references, ram: ram)
+        } catch let refused as SiblingPairs.Refused {
+            throw GhidraHostError(.refused, "pairs: \(refused.description)", status: 400)
+        }
+        let canonical = try JSONSerialization.data(withJSONObject: list, options: [.sortedKeys])
+        let digest = SHA256Digest(data: canonical).hex
+        let pairing = SiblingPairing(result: checked.result(targetEntries: targetEntries), sizes: sizes,
+                                     revision: revision, sourceName: sourceState.module.name,
+                                     imageSize: max(sourceState.module.ec?.extent ?? 0, targetState.module.ec?.extent ?? 0))
+        return (pairing, checked, downgrades, digest)
+    }
+
+    /// Records that hold the board's wiring — which pin is which net,
+    /// which device sits on which bus — not the firmware's: another board's
+    /// review says nothing of them.
+    static let boardRecords: Set<String> = ["gpio", "smbus_peers"]
+
+    /// Per record of the target's profile, its shape as a carry between
+    /// firmwares reads it.
+    func recordShapes(_ module: SHA256Digest) -> [String: SiblingTransfer.RecordShape] {
+        guard let profile = try? recordProfile(module) else { return [:] }
+        let addresses = (try? addressColumns(module)) ?? [:]
+        var out: [String: SiblingTransfer.RecordShape] = [:]
+        for record in profile.records {
+            var shape = SiblingTransfer.RecordShape(key: record.key, addresses: addresses[record.id] ?? [],
+                                                    board: Self.boardRecords.contains(record.id))
+            for column in record.columns {
+                if column.kind == .computed {
+                    shape.computed.insert(column.id)
+                    // EC RAM's address is its base plus the row's offset: the
+                    // offset is placed as that address.
+                    if column.compute == "ec_ram_address", let base = record.parameters["ec_ram_base"]
+                        .flatMap({ SiblingTransfer.address($0) }) {
+                        shape.offsets["offset"] = base
+                        if let max = record.column("offset")?.max { shape.offsetLimits["offset"] = max }
+                    }
+                }
+                if let referred = column.ref { shape.refs[column.id] = referred }
+            }
+            out[record.id] = shape
+        }
+        return out
     }
 
     func jsonObject(_ digest: SHA256Digest) async throws -> [String: Any] {

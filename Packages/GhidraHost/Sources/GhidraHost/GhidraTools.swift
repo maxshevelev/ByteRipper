@@ -1606,12 +1606,42 @@ public enum GhidraTools {
                   + "as an address. The module remembers which "
                   + "revision it carried: a later run carries only what the source changed since. Functions only "
                   + "this module has are listed by ghidra_sibling_match, never deleted. `dry_run` answers what "
-                  + "would be written and writes nothing. Nothing is published: publish when it reads right.",
+                  + "would be written and writes nothing. Nothing is published: publish when it reads right. "
+                  + "Between two firmwares of one chip that are not builds of one another, `pairs` places "
+                  + "everything in place of the shift: `functions` rows {source_entry, target_entry, level: "
+                  + "exact|ram|similar}, `data` rows {source_address, target_address} (RAM and image alike; the "
+                  + "chip's registers stay where they are), and `instructions` by source entry, a list of "
+                  + "[source, target] instruction addresses. exact and ram pairs carry whole — one whose bodies "
+                  + "differ in length, or whose RAM `data` does not map, carries as similar (`downgraded`); a "
+                  + "similar pair carries its name, signature and plate with a line saying to check it, and its "
+                  + "comments only where `instructions` places them. Only the types the carried items name come "
+                  + "with them; a datum's field or element is placed at the same distance from its datum's place, "
+                  + "unless the two data differ in size (`data_size_mismatches`). "
+                  + "A record carries row by row, each row an inference, its code lists without the items that "
+                  + "have no place (`row_items_left_out`), an EC RAM offset placed through `data`; gpio and "
+                  + "smbus_peers are the board's wiring and do not carry. The description and origin stay the "
+                  + "module's own. The answer adds `levels`, `downgraded`, `not_in_pairs` (the source's items no "
+                  + "pair reaches) and `comments_naming_unmapped_addresses`. A re-run with a grown list carries "
+                  + "what is new; a pair given another target leaves what an earlier run wrote at the old one, "
+                  + "and a pair whose level changed finds its earlier plate a conflict.",
                   ["source": AgentSchema.string("The SHA-256 of the build whose published review is carried."),
-                   "dry_run": AgentSchema.boolean("Answer what would be written, and write nothing.")],
+                   "dry_run": AgentSchema.boolean("Answer what would be written, and write nothing."),
+                   "pairs": [
+                       "type": "object",
+                       "description": "Between two firmwares: functions, data and instructions, as above."
+                   ]],
                   required: ["source"]) { arguments in
                 var body: [String: JSONValue] = ["source": .string(try arguments.string("source"))]
                 if try arguments.bool("dry_run", default: false) { body["dry_run"] = .bool(true) }
+                if let pairs = arguments.values["pairs"] {
+                    // An object a client sent as its JSON text is the object it spells.
+                    if case let .string(text) = pairs,
+                       let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), case .object = parsed {
+                        body["pairs"] = parsed
+                    } else {
+                        body["pairs"] = pairs
+                    }
+                }
                 return body
             },
             write("ghidra_ec_reapply", "ec/reapply", "Bring an older EC module up to the EC pass",

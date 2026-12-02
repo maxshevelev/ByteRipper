@@ -62,6 +62,11 @@ public enum SiblingTransfer {
         /// The comments carried with addresses written as their places here:
         /// the place and each change, `0x1800 → 0x1808`.
         public var placedAddresses: [(place: String, changes: [String])] = []
+        /// Between firmwares: the source's items the pairs do not reach.
+        public var outsidePairs = 0
+        /// Between firmwares: the code a carried row lists (a writer, a
+        /// caller) that has no place here, left out of the row.
+        public var droppedListItems = 0
     }
 
     /// A type as the source's program holds it.
@@ -100,6 +105,12 @@ public enum SiblingTransfer {
         /// does not say — an enum's width, the description — and, for one the
         /// review never defined itself, its C. Read from the source's program.
         public var types: [String: TypeFacts] = [:]
+        /// Between two firmwares: the pairs that place everything, in place
+        /// of the shift. Only what they name carries.
+        public var pairs: SiblingPairs?
+        /// Per record, its shape as the profile gives it: between firmwares a
+        /// record carries row by row.
+        public var recordShapes: [String: RecordShape] = [:]
         public var match: SiblingMatch.Result
         /// The source functions' sizes by entry.
         public var sizes: [Int: Int]
@@ -118,9 +129,12 @@ public enum SiblingTransfer {
                     previousDescription: String?, target: [String: Any], targetDescription: String?,
                     match: SiblingMatch.Result, sizes: [Int: Int], addressColumns: [String: Set<String>],
                     carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int,
-                    targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:]) {
+                    targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:], pairs: SiblingPairs? = nil,
+                    recordShapes: [String: RecordShape] = [:]) {
             self.targetHeld = targetHeld
             self.types = types
+            self.pairs = pairs
+            self.recordShapes = recordShapes
             self.source = source
             self.sourceDescription = sourceDescription
             self.previous = previous
@@ -152,13 +166,27 @@ public enum SiblingTransfer {
         }
         let bodies: [Body]
         let map: SiblingMatch.ShiftMap
+        /// Between two firmwares: the places a pair list gives, and the
+        /// ranges the same in both; nothing else has a place.
+        let points: [Int: Int]?
+        let identity: [Range<Int>]
+        let pairList: SiblingPairs?
 
-        public init(_ result: SiblingMatch.Result, sizes: [Int: Int]) {
+        public init(_ result: SiblingMatch.Result, sizes: [Int: Int], pairs: SiblingPairs? = nil) {
             bodies = result.pairs.map { pair in
                 Body(start: pair.source, end: pair.source + max(sizes[pair.source] ?? 1, 1), target: pair.target,
                      changed: pair.status == .changed, differences: pair.inStep ? Set(pair.differences) : nil)
             }.sorted { $0.start < $1.start }
             map = SiblingMatch.ShiftMap(shifts: result.shifts, unsettled: result.unsettled, extent: result.extent)
+            points = pairs?.points
+            identity = pairs?.identity ?? []
+            pairList = pairs
+        }
+
+        /// Whether the address may be somewhere else in the target.
+        func moved(_ address: Int) -> Bool {
+            if points != nil { return !identity.contains { $0.contains(address) } }
+            return map.candidates(address) != [address]
         }
 
         /// Where an address a record, a group or the interfaces name is: as
@@ -166,6 +194,7 @@ public enum SiblingTransfer {
         /// step that is itself the same in both builds — a reader or a writer
         /// of a table is that instruction, whatever else in its function changed.
         public func placeReference(_ address: Int) -> Int? {
+            if points != nil { return place(address) }
             if let body = body(at: address), body.changed, let target = body.target, let differences = body.differences,
                !differences.contains(address) {
                 return target + (address - body.start)
@@ -191,8 +220,12 @@ public enum SiblingTransfer {
             if low > 0, address < bodies[low - 1].end {
                 let body = bodies[low - 1]
                 guard let target = body.target else { return nil }
-                if body.changed { return address == body.start ? target : nil }
+                if body.changed { return address == body.start ? target : (points?[address] ?? pairList?.dataPlace(address)) }
                 return target + (address - body.start)
+            }
+            if let points {
+                if let place = points[address] ?? pairList?.dataPlace(address) { return place }
+                return identity.contains { $0.contains(address) } ? address : nil
             }
             let candidates = map.candidates(address)
             return candidates.count == 1 ? candidates[0] : nil
@@ -227,6 +260,60 @@ public enum SiblingTransfer {
         if let number = value as? NSNumber, !(value is Bool) { return number.intValue }
         if let number = value as? Int { return number }
         return nil
+    }
+
+    /// A record's shape, from the module's profile, as a carry between
+    /// firmwares reads it.
+    public struct RecordShape: Sendable, Equatable {
+        public var key: [String]
+        /// Columns of code or data addresses, lists of them included.
+        public var addresses: Set<String> = []
+        /// Columns the owner works out itself: never written.
+        public var computed: Set<String> = []
+        /// Columns that are an offset into a base address (EC RAM's).
+        public var offsets: [String: Int] = [:]
+        /// The largest value an offset column takes: a place past it is
+        /// outside the window.
+        public var offsetLimits: [String: Int] = [:]
+        /// Columns that list another record's keys.
+        public var refs: [String: String] = [:]
+        /// The board's wiring, not the firmware's: not carried between boards.
+        public var board = false
+
+        public init(key: [String], addresses: Set<String> = [], computed: Set<String> = [],
+                    offsets: [String: Int] = [:], refs: [String: String] = [:], board: Bool = false) {
+            self.key = key
+            self.addresses = addresses
+            self.computed = computed
+            self.offsets = offsets
+            self.refs = refs
+            self.board = board
+        }
+
+        /// The row without what the owner computes.
+        func bare(_ row: [String: Any]) -> [String: Any] {
+            row.filter { !computed.contains($0.key) }
+        }
+
+        /// What a row says, without how sure it is and a remark on it: a
+        /// target row that says the same is already there.
+        static func said(_ row: [String: Any]?) -> [String: Any]? {
+            row?.filter { $0.key != "confidence" && $0.key != "note" }
+        }
+    }
+
+    /// Records in an order where one a column refers to comes first.
+    static func recordOrder(_ shapes: [String: RecordShape], ids: [String]) -> [String] {
+        var out: [String] = [], seen = Set<String>()
+        func visit(_ id: String, _ path: Set<String>) {
+            guard !seen.contains(id), !path.contains(id) else { return }
+            for referred in (shapes[id]?.refs.values.sorted() ?? []) where ids.contains(referred) {
+                visit(referred, path.union([id]))
+            }
+            if seen.insert(id).inserted { out.append(id) }
+        }
+        for id in ids.sorted() { visit(id, []) }
+        return out
     }
 
     /// The types in an order where each comes after every other one its C
@@ -344,7 +431,7 @@ public enum SiblingTransfer {
 
         init(_ input: Input) {
             self.input = input
-            places = Places(input.match, sizes: input.sizes)
+            places = Places(input.match, sizes: input.sizes, pairs: input.pairs)
             pairs = Dictionary(input.match.pairs.map { ($0.source, $0) }, uniquingKeysWith: { a, _ in a })
             var known = Set(input.match.pairs.map(\.source))
             for key in ["functions", "data", "equates"] {
@@ -382,6 +469,12 @@ public enum SiblingTransfer {
         }
 
         mutating func unplaced(_ what: String, _ source: Int, changed: Bool = false) {
+            // Between firmwares, what the pairs do not name is not asked for.
+            if let points = places.points, !places.inBody(source), points[source] == nil,
+               places.pairList?.dataPlace(source) == nil {
+                plan.outsidePairs += 1
+                return
+            }
             let reason = changed || places.inChangedBody(source) ? "changed" : "no_place"
             plan.unplaced.append(Unplaced(what: what, source: hex(source), reason: reason))
         }
@@ -406,15 +499,26 @@ public enum SiblingTransfer {
         }
 
         mutating func run() {
-            types()
+            // Between firmwares the types go last: only those the carried
+            // items name are wanted, and they are known once those are.
+            if input.pairs == nil { types() }
             functions()
             data()
             equates()
             comments()
-            groups()
-            records()
-            interfaces()
-            origin()
+            if input.pairs == nil {
+                groups()
+                records()
+                interfaces()
+                origin()
+            } else {
+                recordRows()
+                let carried = plan.writes
+                types()
+                // What they stand on is written before them.
+                let typeWrites = plan.writes.filter { $0.path == "type" }
+                plan.writes = typeWrites + carried
+            }
             description()
             // The functions the target lacks first: everything else may stand on them.
             let creates = plan.created.map {
@@ -442,6 +546,7 @@ public enum SiblingTransfer {
             for (name, facts) in input.types where texts[name] == nil {
                 if let c = facts.c { texts[name] = c }
             }
+            if input.pairs != nil { texts = neededTypes(texts) }
             for name in SiblingTransfer.dependencyOrder(texts) {
                 guard let c = texts[name] else { continue }
                 let facts = input.types[name]
@@ -457,6 +562,25 @@ public enum SiblingTransfer {
             }
         }
 
+        /// Between firmwares, the types the carried writes name, and the
+        /// ones those name in turn.
+        func neededTypes(_ texts: [String: String]) -> [String: String] {
+            var wanted = Set<String>()
+            for write in plan.writes {
+                for key in ["signature", "type", "enum"] {
+                    if let text = write.body[key] as? String { wanted.formUnion(SiblingTransfer.identifiers(in: text)) }
+                }
+            }
+            var work = Array(wanted.intersection(texts.keys))
+            var kept = Set(work)
+            while let name = work.popLast() {
+                for word in SiblingTransfer.typeNames(in: texts[name] ?? "") where texts[word] != nil && kept.insert(word).inserted {
+                    work.append(word)
+                }
+            }
+            return texts.filter { kept.contains($0.key) }
+        }
+
         mutating func functions() {
             let source = object(input.source, "functions")
             let previous = placed(object(input.previous, "functions"), map: true)
@@ -465,6 +589,7 @@ public enum SiblingTransfer {
             for (key, value) in source.sorted(by: { (address($0.key) ?? 0) < (address($1.key) ?? 0) }) {
                 guard let entry = address(key), let item = value as? [String: Any] else { continue }
                 guard let pair = pairs[entry], let at = pair.target else {
+                    if input.pairs != nil { plan.outsidePairs += 1; continue }
                     if !plan.unpaired.contains(entry) { plan.unpaired.append(entry) }
                     continue
                 }
@@ -615,6 +740,10 @@ public enum SiblingTransfer {
             carriedFrom + ". The function changed in this build: check it. Its comments were not copied."
         }
 
+        static func similarNote(_ carriedFrom: String) -> String {
+            carriedFrom + " as a similar function: check it."
+        }
+
         mutating func comments() {
             func keyed(_ list: [[String: Any]], map: Bool) -> [String: String] {
                 var out: [String: String] = [:]
@@ -658,12 +787,25 @@ public enum SiblingTransfer {
                     plan.placedAddresses.append((place, placed.changes))
                 }
             }
-            // Its plate is the note alone.
-            let note = Self.changedNote(input.carriedFrom)
-            let earlier = input.previousCarriedFrom.map(Self.changedNote)
+            // Its plate is the note alone; between firmwares, the note and
+            // then the source's plate.
+            func plate(_ document: [String: Any]?, _ at: Int) -> String? {
+                array(document, "comments").first {
+                    address($0["address"]) == at && $0["kind"] as? String == "plate"
+                }?["text"] as? String
+            }
             for pair in changed {
                 guard let at = pair.target else { continue }
                 let place = hex(at)
+                var note = Self.changedNote(input.carriedFrom)
+                var earlier = input.previousCarriedFrom.map(Self.changedNote)
+                if input.pairs != nil {
+                    note = Self.similarNote(input.carriedFrom)
+                    if let text = plate(input.source, pair.source) { note += "\n\n" + placedText(text).text }
+                    earlier = input.previousCarriedFrom.map { from in
+                        Self.similarNote(from) + (plate(input.previous, pair.source).map { "\n\n" + placedText($0).text } ?? "")
+                    }
+                }
                 offer("plate comment", place: place, source: note, previous: earlier,
                       target: target[place + "/plate"]) {
                     Write(path: "set/comment", body: ["address": place, "kind": "plate", "text": note],
@@ -689,9 +831,14 @@ public enum SiblingTransfer {
             for match in matches.reversed() {
                 guard let whole = Range(match.range, in: out), let prefix = Range(match.range(at: 1), in: out),
                       let digits = Range(match.range(at: 2), in: out),
-                      let value = Int(out[digits], radix: 16), value >= 0x1000, value < input.imageSize else { continue }
-                let moved = places.map.candidates(value) != [value]
-                guard knownAddresses.contains(value), let place = places.placeReference(value) else {
+                      let value = Int(out[digits], radix: 16), value >= 0x1000,
+                      input.pairs != nil || value < input.imageSize else { continue }
+                let moved = places.moved(value)
+                // Between firmwares a place inside a paired datum is known
+                // as an address too: the list says what is there.
+                let known = knownAddresses.contains(value)
+                    || (places.pairList?.dataPlace(value) != nil && places.pairList?.data[value] == nil)
+                guard known, let place = places.placeReference(value) else {
                     if moved { left = true }
                     continue
                 }
@@ -776,6 +923,106 @@ public enum SiblingTransfer {
             return out
         }
 
+        /// Between firmwares a record carries row by row: a row whose key has
+        /// a place here is added by its key, as an inference; one the target
+        /// holds otherwise is a conflict. A record of the board's wiring
+        /// (`board`) is not carried, and the record's own words — status,
+        /// note — stay the target's. Records a column refers to go first.
+        mutating func recordRows() {
+            let source = object(input.source, "records")
+            let previous = object(input.previous, "records")
+            let target = object(input.target, "records")
+            for id in SiblingTransfer.recordOrder(input.recordShapes, ids: Array(source.keys)) {
+                guard let shape = input.recordShapes[id], !shape.board, !shape.key.isEmpty else { continue }
+                func rows(_ record: Any?) -> [[String: Any]] {
+                    (record as? [String: Any])?["rows"] as? [[String: Any]] ?? []
+                }
+                var before: [String: [String: Any]] = [:]
+                for row in rows(previous[id]) {
+                    var ignored = 0
+                    if let placed = placedPairRow(row, shape, dropped: &ignored) { before[key(placed, shape.key)] = placed }
+                }
+                var now: [String: [String: Any]] = [:]
+                for row in rows(target[id]) { now[key(row, shape.key)] = shape.bare(row) }
+                for row in rows(source[id]) {
+                    var dropped = 0
+                    guard let placed = placedPairRow(row, shape, dropped: &dropped) else {
+                        plan.unplaced.append(Unplaced(what: "record \(id) row \(key(row, shape.key))", source: id))
+                        continue
+                    }
+                    let name = key(placed, shape.key)
+                    let written = plan.writes.count
+                    offer("record row", place: "\(id)/\(name)", source: RecordShape.said(placed)!,
+                          previous: RecordShape.said(before[name]), target: RecordShape.said(now[name])) {
+                        Write(path: "set/record", body: ["record": id, "upsert": [placed]], what: "record row",
+                              place: "\(id)/\(name)")
+                    }
+                    if plan.writes.count > written { plan.droppedListItems += dropped }
+                }
+            }
+        }
+
+        /// A row's key, its numbers written one way whether the row holds
+        /// them as numbers or as hex text.
+        func key(_ row: [String: Any], _ keys: [String]) -> String {
+            keys.map { column -> String in
+                let value = row[column]
+                if let text = value as? String {
+                    guard text.hasPrefix("0x") || text.hasPrefix("0X"), let number = SiblingTransfer.address(text) else { return text }
+                    return hex(number)
+                }
+                if value is Bool { return SiblingTransfer.text(value) }
+                if let number = SiblingTransfer.address(value) { return hex(number) }
+                return SiblingTransfer.text(value)
+            }.joined(separator: "/")
+        }
+
+        /// A row placed here: its computed columns left for the owner to
+        /// work out, an offset into a base placed as the address it is, its
+        /// code and data placed, a list's items without a place left out
+        /// (counted in `dropped`), a reference to another record's offset
+        /// placed the same way, its words' addresses written as here, and
+        /// its confidence an inference. Nil when the key, or a single
+        /// address, has no place.
+        func placedPairRow(_ row: [String: Any], _ shape: RecordShape, dropped: inout Int) -> [String: Any]? {
+            var placed = shape.bare(row)
+            for (column, value) in placed {
+                if let base = shape.offsets[column] {
+                    guard let offset = SiblingTransfer.address(value), let at = places.place(base + offset), at >= base,
+                          at - base <= shape.offsetLimits[column, default: Int.max] else { return nil }
+                    placed[column] = value is String ? hex(at - base) : (at - base) as Any
+                } else if let referred = shape.refs[column] {
+                    guard let base = input.recordShapes[referred]?.offsets.values.first, let list = value as? [Any] else { continue }
+                    var kept: [Any] = []
+                    for item in list {
+                        let limit = input.recordShapes[referred]?.offsetLimits.values.first ?? Int.max
+                        if let offset = SiblingTransfer.address(item), let at = places.place(base + offset), at >= base,
+                           at - base <= limit {
+                            kept.append(item is String ? hex(at - base) : (at - base) as Any)
+                        } else { dropped += 1 }
+                    }
+                    placed[column] = kept
+                } else if shape.addresses.contains(column) {
+                    if let list = value as? [Any] {
+                        var kept: [Any] = []
+                        for item in list {
+                            if let at = address(item), let place = places.placeReference(at) {
+                                kept.append(item is String ? hex(place) : place as Any)
+                            } else { dropped += 1 }
+                        }
+                        placed[column] = kept
+                    } else if let at = address(value) {
+                        guard let place = places.placeReference(at) else { return nil }
+                        placed[column] = value is String ? hex(place) : place as Any
+                    }
+                } else if let text = value as? String {
+                    placed[column] = placedText(text).text
+                }
+            }
+            placed["confidence"] = "inference"
+            return placed
+        }
+
         mutating func records() {
             func mapped(_ id: String, _ record: Any?) -> [String: Any]? {
                 guard var record = record as? [String: Any] else { return nil }
@@ -858,7 +1105,7 @@ public enum SiblingTransfer {
         mutating func description() {
             let line = input.carriedFrom + "."
             let earlierLine = input.previousCarriedFrom.map { $0 + "." }
-            if let source = input.sourceDescription, !source.isEmpty {
+            if input.pairs == nil, let source = input.sourceDescription, !source.isEmpty {
                 let placed = SiblingTransfer.withStatusLine(placedLinks(source), line)
                 let previous = input.previousDescription.flatMap { text in
                     earlierLine.map { SiblingTransfer.withStatusLine(placedLinks(text), $0) }

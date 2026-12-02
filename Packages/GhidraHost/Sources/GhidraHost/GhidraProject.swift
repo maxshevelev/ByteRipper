@@ -77,6 +77,16 @@ public struct ProjectState: Codable, Equatable, Sendable {
         public var from: String
         public var rev: Int
         public var at: String
+        /// The digest of the pair list a carry between firmwares placed by;
+        /// nil for one between builds.
+        public var pairs: String?
+
+        public init(from: String, rev: Int, at: String, pairs: String? = nil) {
+            self.from = from
+            self.rev = rev
+            self.at = at
+            self.pairs = pairs
+        }
     }
 
     private enum CodingKeys: String, CodingKey {

@@ -146,5 +146,68 @@ final class GhidraHostSiblingTests: XCTestCase {
         XCTAssertFalse(movedOn.contains("rev \(newerRevision - 1)."), movedOn)
         let newerPlate = try json(try await host.read(target, "/v1/function/\(changedTarget)"))
         XCTAssertTrue("\(newerPlate)".contains("rev \(newerRevision). The function changed"), "\(newerPlate)")
+
+        // By a pair list, as between two firmwares: an exact pair whose RAM
+        // `data` does not map carries as similar, one claimed exact against a
+        // body of another length too; only what the pairs name carries.
+        let third = try XCTUnwrap(relocatedList.dropFirst(2).first)
+        let fourth = try XCTUnwrap(relocatedList.dropFirst(3).first)
+        let thirdSource = try XCTUnwrap(third["source"] as? String), thirdTarget = try XCTUnwrap(third["target"] as? String)
+        let fourthSource = try XCTUnwrap(fourth["source"] as? String)
+        _ = try await post(source, "/v1/rename/function", ["address": thirdSource, "name": "ByThePairs"])
+        // Records of the real profile: EC RAM by its offset, and a host
+        // command that refers to it.
+        _ = try await post(source, "/v1/set/record", ["record": "ec_ram", "upsert": [
+            ["offset": "0x10", "width": 1, "name": "PairState", "writer": "EC", "meaning": "a state",
+             "accessed_by": [thirdSource], "confidence": "established"]]])
+        _ = try await post(source, "/v1/set/record", ["record": "host_commands", "upsert": [
+            ["ports": "62/66", "mode": "normal", "cmd": "0x40", "handler": thirdSource, "effect": "reads PairState",
+             "ec_ram": ["0x10"], "confidence": "established"]]])
+        _ = try await host.publish(source, by: "agent")
+        let pairs: [String: Any] = ["functions": [
+            ["source_entry": thirdSource, "target_entry": thirdTarget, "level": "exact"],
+            ["source_entry": fourthSource, "target_entry": relocatedTarget, "level": "exact"]],
+            "data": [["source_address": "0x80410", "target_address": "0x80418"]]]
+        let listed = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex, "pairs": pairs, "dry_run": true])))
+        XCTAssertNotNil(listed["levels"], "\(listed)")
+        XCTAssertNotNil(listed["pairs_digest"])
+        XCTAssertNil(listed["unpaired_functions"])
+        let downgraded = (listed["downgraded"] as? [[String: Any]] ?? []).compactMap { $0["source"] as? String }
+        XCTAssertTrue(downgraded.contains(fourthSource) || (listed["conflicts"] as? [[String: Any]] ?? []).contains {
+            $0["place"] as? String == relocatedTarget }, "\(listed)")
+        let byPairs = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex, "pairs": pairs])))
+        XCTAssertEqual((byPairs["failed"] as? [Any])?.count, 0, "\(byPairs["failed"] ?? "")")
+        let pairedName = try await name(target, thirdTarget)
+        XCTAssertEqual(pairedName, "ByThePairs")
+        func rows(_ id: String) async throws -> [[String: Any]] {
+            let answer = try json(try await host.read(target, "/v1/records?record=\(id)"))
+            let records = answer["records"] as? [[String: Any]] ?? []
+            return records.first { $0["id"] as? String == id }?["rows"] as? [[String: Any]] ?? []
+        }
+        let ramRows = try await rows("ec_ram"), commandRows = try await rows("host_commands")
+        let recordsText = "\(ramRows) \(commandRows)"
+        let ram = ramRows.first { ($0["name"] as? String) == "PairState" }
+        XCTAssertEqual(ram?["offset"] as? String, "0x18", recordsText)
+        XCTAssertEqual(ram?["address"] as? String, "0x80418", "the owner works the address out")
+        XCTAssertEqual(ram?["confidence"] as? String, "inference")
+        let command = commandRows.first { ($0["effect"] as? String) == "reads PairState" }
+        XCTAssertEqual(command?["ec_ram"] as? [String], ["0x18"], recordsText)
+        XCTAssertEqual(SiblingTransfer.address(command?["handler"]), SiblingTransfer.address(thirdTarget))
+        // Run again: nothing more to write.
+        let pairsAgain = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex, "pairs": pairs, "dry_run": true])))
+        XCTAssertNil((pairsAgain["writes"] as? [String: Any])?["record row"], "\(pairsAgain)")
+        // A refused list names its row.
+        do {
+            _ = try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(withJSONObject: [
+                "source": source.hex, "dry_run": true, "pairs": ["functions": [
+                    ["source_entry": thirdSource, "target_entry": thirdTarget, "level": "exact"],
+                    ["source_entry": fourthSource, "target_entry": thirdTarget, "level": "exact"]]]]))
+            XCTFail("two sources for one target were taken")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 400, "\(error)")
+        }
     }
 }
