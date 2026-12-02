@@ -124,7 +124,10 @@ extension GhidraHost {
         // the shift read from the bytes.
         var pairList: (pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String)?
         let pairing: SiblingPairing
-        if let given = object["pairs"] {
+        if object["pairs"] != nil && object["pairs_file"] != nil {
+            throw GhidraHostError(.refused, "give `pairs` or `pairs_file`, not both", status: 400)
+        }
+        if let given = try object["pairs"] ?? (object["pairs_file"].map { try pairsFile($0) }) {
             guard let list = given as? [String: Any] else {
                 throw GhidraHostError(.refused, "`pairs` is an object: functions, data, instructions", status: 400)
             }
@@ -355,6 +358,35 @@ extension GhidraHost {
                                      revision: revision, sourceName: sourceState.module.name,
                                      imageSize: max(sourceState.module.ec?.extent ?? 0, targetState.module.ec?.extent ?? 0))
         return (pairing, checked, downgrades, digest)
+    }
+
+    /// The folder a pair list too long to send is put in, beside the
+    /// projects; a call names a file there, never a path.
+    nonisolated var pairsFolder: URL {
+        configuration.projectsRoot.deletingLastPathComponent().appendingPathComponent("SiblingPairs", isDirectory: true)
+    }
+
+    /// The pair list `pairs_file` names: a JSON file in `pairsFolder`. A
+    /// name with a folder in it is refused, so a call reads nothing else on
+    /// this machine.
+    func pairsFile(_ given: Any) throws -> Any {
+        guard let name = given as? String, name.hasSuffix(".json"), !name.hasPrefix("."),
+              name.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else {
+            throw GhidraHostError(.refused, "`pairs_file` is the name of a .json file in the server's SiblingPairs "
+                                  + "folder, no folder in it", status: 400)
+        }
+        // The answer goes to remote clients too: it names the folder, not
+        // where it is on this machine. A link that leads out of it is not
+        // followed.
+        let folder = pairsFolder.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let file = pairsFolder.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
+        guard file.path.hasPrefix(folder), let data = try? Data(contentsOf: file) else {
+            throw GhidraHostError(.refused, "no \(name) in the server's SiblingPairs folder", status: 404)
+        }
+        guard let list = try? JSONSerialization.jsonObject(with: data) else {
+            throw GhidraHostError(.refused, "\(name) is not JSON", status: 400)
+        }
+        return list
     }
 
     /// Records that hold the board's wiring — which pin is which net,

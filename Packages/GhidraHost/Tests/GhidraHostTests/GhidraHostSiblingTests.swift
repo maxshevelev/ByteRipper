@@ -199,6 +199,31 @@ final class GhidraHostSiblingTests: XCTestCase {
         let pairsAgain = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
             withJSONObject: ["source": source.hex, "pairs": pairs, "dry_run": true])))
         XCTAssertNil((pairsAgain["writes"] as? [String: Any])?["record row"], "\(pairsAgain)")
+        // The same list from a file in the pairs folder; a path is refused.
+        try FileManager.default.createDirectory(at: host.pairsFolder, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: pairs).write(to: host.pairsFolder.appendingPathComponent("list.json"))
+        let fromFile = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+            withJSONObject: ["source": source.hex, "pairs_file": "list.json", "dry_run": true])))
+        XCTAssertEqual(fromFile["pairs_digest"] as? String, byPairs["pairs_digest"] as? String)
+        try FileManager.default.createSymbolicLink(at: host.pairsFolder.appendingPathComponent("out.json"),
+                                                   withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        do {
+            _ = try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+                withJSONObject: ["source": source.hex, "pairs_file": "out.json", "dry_run": true]))
+            XCTFail("a link out of the folder was followed")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 404, "\(error)")
+            XCTAssertFalse("\(error)".contains(NSHomeDirectory()), "\(error)")
+        }
+        for name in ["../list.json", "/etc/hosts", "list.txt"] {
+            do {
+                _ = try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
+                    withJSONObject: ["source": source.hex, "pairs_file": name, "dry_run": true]))
+                XCTFail("\(name) was read")
+            } catch let error as GhidraHostError {
+                XCTAssertEqual(error.status, 400, "\(name): \(error)")
+            }
+        }
         // A refused list names its row.
         do {
             _ = try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(withJSONObject: [

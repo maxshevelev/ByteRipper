@@ -1629,10 +1629,15 @@ public enum GhidraTools {
                    "pairs": [
                        "type": "object",
                        "description": "Between two firmwares: functions, data and instructions, as above."
-                   ]],
+                   ],
+                   "pairs_file": AgentSchema.string(
+                       "In place of `pairs`, for a list too long to send: the name of a .json file holding it "
+                       + "in the server's SiblingPairs folder, beside GhidraProjects. A name, no folder. Only an "
+                       + "agent on the server's machine can put a file there; a remote client sends `pairs`.")],
                   required: ["source"]) { arguments in
                 var body: [String: JSONValue] = ["source": .string(try arguments.string("source"))]
                 if try arguments.bool("dry_run", default: false) { body["dry_run"] = .bool(true) }
+                if let file = arguments.values["pairs_file"] { body["pairs_file"] = file }
                 if let pairs = arguments.values["pairs"] {
                     // An object a client sent as its JSON text is the object it spells.
                     if case let .string(text) = pairs,
