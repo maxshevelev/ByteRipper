@@ -639,9 +639,9 @@ public enum GhidraTools {
                     compilers): which of `source`'s functions and data are which of `module`'s. Found \
                     from what the code does — the registers and RAM a function touches, its constants, \
                     its place among calls and in tables of function pointers — never from a name. Both \
-                    sides are read from their last published revisions — a module nobody has reviewed \
-                    from what its first `ghidra_publish` stored, with `*_revision` null; nothing is \
-                    written. The answer \
+                    sides are read from their last published revisions — a `module` nobody has reviewed \
+                    from what its first `ghidra_publish` stored, with `target_revision` null; the \
+                    `source` needs a published review. Nothing is written. The answer \
                     is the pair list `ghidra_sibling_transfer` takes: `functions` (`source_entry`, \
                     `target_entry`, `level`, with `score` 0–1, `found_by` and `evidence`, each feature's \
                     likeness), `data` (`source_address`, `target_address`, `votes`: the paired functions \

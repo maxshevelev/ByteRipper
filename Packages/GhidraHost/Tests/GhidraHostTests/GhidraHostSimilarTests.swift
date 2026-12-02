@@ -80,6 +80,19 @@ final class GhidraHostSimilarTests: XCTestCase {
         XCTAssertGreaterThan((unreviewed["counts"] as? [String: Any])?["functions"] as? Int ?? 0, 100, "\(unreviewed)")
         XCTAssertTrue(unreviewed["target_revision"] is NSNull, "\(unreviewed)")
         XCTAssertNotNil(unreviewed["source_revision"] as? Int)
+        // A hint reads the same first publish: an address inside a function
+        // finds its entry.
+        _ = try await match("&pairs_file=unreviewed.json")
+        let early = try json(try await host.read(target, "/v1/sibling/hint?address=0x3802&pairs_file=unreviewed.json"))
+        XCTAssertEqual(early["target_entry"] as? String, "0x3800", "\(early)")
+        // An unreviewed source has no review to carry.
+        do {
+            _ = try await host.read(source, "/v1/similar/match?source=\(target.hex)")
+            XCTFail("an unreviewed source was matched")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 409, "\(error)")
+            XCTAssertTrue(error.message.contains("no review to carry"), "\(error)")
+        }
         try await publish(target)
 
         let answer = try await list("")

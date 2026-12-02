@@ -50,7 +50,7 @@ extension GhidraHost {
             rows.first { SiblingTransfer.address($0["target_entry"]) == entry }
         }
         // An address inside a function: its entry, from the target's last
-        // published code.
+        // published code — an unreviewed target's first publish included.
         var entry = address
         if row(address) == nil, let artifact = try await publishedArtifact(target) {
             // The function holding that instruction, or — between two —
@@ -98,9 +98,9 @@ extension GhidraHost {
         return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
     }
 
-    /// The code of a module's last published revision, if it has one.
+    /// The code a module last published (`publishedCode`), if it has any.
     func publishedArtifact(_ module: SHA256Digest) async throws -> CodeArtifact? {
-        guard let digest = try await writer.reviewHistory(module: module)?.revisions.last?.artifact else { return nil }
+        guard let digest = try await publishedCode(module)?.artifact else { return nil }
         return try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(digest))
     }
 }

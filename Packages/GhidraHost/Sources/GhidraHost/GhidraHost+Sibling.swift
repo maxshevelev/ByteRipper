@@ -448,13 +448,14 @@ extension GhidraHost {
                 pairs.targetDataSizes[at] = size
             }
         }
-        // The target's bodies as its last published revision holds them: a
-        // body need not be one stretch. With none published, not checked
-        // (`target_bodies_unchecked`); with writes not yet published, the
-        // answer says the bodies may be older than the program.
+        // The target's bodies as its last published code holds them
+        // (`publishedCode`: a revision, or an unreviewed module's first
+        // publish): a body need not be one stretch. A target never published
+        // is not checked (`target_bodies_unchecked`); with writes not yet
+        // published, the answer says the bodies may be older than the program.
         let targetUnpublished = (try? await ownerHasUnpublishedWrites(target)) ?? nil ?? false
         var targetBodies: [Int: Set<Int>] = [:]
-        if !pairs.instructions.isEmpty, let published = try? await writer.reviewHistory(module: target)?.revisions.last?.artifact,
+        if !pairs.instructions.isEmpty, let published = try? await publishedCode(target)?.artifact,
            let data = try? await writer.readObject(published),
            let targetArtifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) {
             for function in targetArtifact.functions where !function.external && !function.instructions.isEmpty {
