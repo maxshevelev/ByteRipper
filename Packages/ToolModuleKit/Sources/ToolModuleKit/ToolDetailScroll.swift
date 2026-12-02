@@ -93,6 +93,10 @@ import Localization
     /// subject from the same one re-read. Nil while the placeholder is up.
     private var shownSubject: String?
 
+    /// Called whenever the list is emptied for rows or for the placeholder:
+    /// the pane around it folds away while there is nothing to show.
+    var onRowsChanged: (() -> Void)?
+
     /// The panel's rows are rebuilt by their own module when the zoom moves;
     /// the placeholder is this view's own text, so it re-reads the size here.
     private var zoomObserver: NSObjectProtocol?
@@ -352,6 +356,7 @@ import Localization
         placeholder.isHidden = false
         shownSubject = nil
         updateExpandButton()
+        onRowsChanged?()
     }
 
     /// Whether rows are on screen rather than the placeholder.
@@ -372,6 +377,7 @@ import Localization
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
         placeholder.isHidden = true
         updateExpandButton()
+        onRowsChanged?()
         guard subject != shownSubject else { return }
         shownSubject = subject
         documentView?.scroll(.zero)

@@ -127,8 +127,9 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         searchField.action = #selector(filterChanged)
 
         // One column and no header, as the Functions list.
+        // One row at a time: the details under the table are one row's.
         setUpOutline(column: "row")
-        table.allowsMultipleSelection = true
+        table.allowsMultipleSelection = false
         let menu = NSMenu()
         // help: panel.code.record-sections
         menu.addItem(withTitle: L("Copy Row as TSV"), action: #selector(copyRows), keyEquivalent: "").target = self
@@ -969,8 +970,10 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     // MARK: - Copy
 
     @objc private func copyRows() {
-        var rows = table.selectedRowIndexes
-        if table.clickedRow >= 0, !rows.contains(table.clickedRow) { rows = IndexSet(integer: table.clickedRow) }
+        // The row clicked for the menu, else the one selected.
+        let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+        guard row >= 0 else { return }
+        let rows = IndexSet(integer: row)
         let text = tsv(rows: rows)
         guard !text.isEmpty else { return }
         NSPasteboard.general.clearContents()

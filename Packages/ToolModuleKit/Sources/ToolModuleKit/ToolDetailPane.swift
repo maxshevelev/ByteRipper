@@ -121,6 +121,7 @@ extension Notification.Name {
         translatesAutoresizingMaskIntoConstraints = false
         Self.place(detail, in: self)
         detail.onExpand = { [weak self] in self?.toggleQuickLook() }
+        detail.onRowsChanged = { [weak self] in self?.foldWhileEmpty() }
     }
 
     @available(*, unavailable)
@@ -284,6 +285,8 @@ extension Notification.Name {
         layoutSubtreeIfNeeded()
         detail.display()
         keepSelectionInView()
+        // The row chosen while the card was out may have nothing to show.
+        foldWhileEmpty()
     }
 
     /// A landed card keeps its place as the window is resized.
@@ -405,6 +408,33 @@ extension Notification.Name {
         }
     }
 
+    /// The splitter's policy for the pane before it folded away for having
+    /// nothing to show, put back when rows come. Nil while it is not folded
+    /// so.
+    private var emptyLayout: ALSplitView.PaneLayout?
+
+    /// Folds the pane away while the list shows only its placeholder — no
+    /// row chosen, or a row with nothing to list — and opens it again, at the
+    /// policy it had, when rows come. At once, not animated: it follows the
+    /// selection. Left alone while the large view is out or flying, whose
+    /// own fold the pane is in then; looked at again when the list is back.
+    // help: panel.detail-quick-look
+    private func foldWhileEmpty() {
+        guard !isQuickLookShown, card == nil, let splitter else { return }
+        let index = splitter.panes.count - 1
+        if !detail.hasRows {
+            guard emptyLayout == nil else { return }
+            emptyLayout = splitter.paneLayouts[index]
+            splitter.setPaneLayout(.fixed(0), at: index)
+        } else if let layout = emptyLayout {
+            emptyLayout = nil
+            splitter.setPaneLayout(layout, at: index)
+        }
+    }
+
+    /// Whether the pane is folded away for having nothing to show.
+    public var isFoldedWhileEmpty: Bool { emptyLayout != nil }
+
     /// Ends whatever the pane and the card are doing, at once: the card
     /// landed or gone, the pane folded or open.
     private func settle() {
@@ -467,6 +497,9 @@ extension Notification.Name {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // The panel has set the pane's policy by now: a list that opens
+        // with nothing chosen starts folded.
+        if window != nil { foldWhileEmpty() }
         if window == nil {
             if let spaceMonitor { NSEvent.removeMonitor(spaceMonitor) }
             spaceMonitor = nil

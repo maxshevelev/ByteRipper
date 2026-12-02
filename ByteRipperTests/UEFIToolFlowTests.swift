@@ -197,10 +197,11 @@ final class UEFIToolFlowTests: XCTestCase {
         }
         let panel = try XCTUnwrap(controller?.tools.panel)
         let splitter = try XCTUnwrap(descendants(of: panel, ALSplitView.self).first)
-        splitter.setDividerPosition(56, at: 0)
-        window?.layoutIfNeeded()
+        // Selected first: the details under the tree open only for a row.
         tree.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         followUEFISelection(controller)
+        window?.layoutIfNeeded()
+        splitter.setDividerPosition(56, at: 0)
         window?.layoutIfNeeded()
         let selected = try node(atRow: 0).id
         // The shows the selection started have had their turn.
@@ -219,9 +220,12 @@ final class UEFIToolFlowTests: XCTestCase {
         vc.openMERegion(selected)
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
 
-        // A show that only redraws, with the focus where it was.
+        // A show that only redraws, with the focus where it was and its
+        // details: empty ones would fold the details away and give the tree
+        // their height.
         let lazyTree = try XCTUnwrap(controller?.windowModel.pane1.uefiState.tree)
-        vc.show(image: nil, tree: lazyTree, focus: selected, detail: .empty, catalogue: .empty,
+        let shown = UEFINodeDetail(title: "Node", fields: [UEFIDetailField("Size", "0x100")])
+        vc.show(image: nil, tree: lazyTree, focus: selected, detail: shown, catalogue: .empty,
                 badChecksums: [:], canWrite: false, isBuilding: false, rowsChanged: false)
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
         XCTAssertEqual(clip.contentView.bounds.origin.y, away, accuracy: 0.5,
@@ -238,13 +242,13 @@ final class UEFIToolFlowTests: XCTestCase {
 
         // A short tree pane, so four rows are more than fit. Without that the
         // scroll below is a no-op and nothing could be observed either way.
+        // Selected first: the details under the tree open only for a row.
         let panel = try XCTUnwrap(controller?.tools.panel)
         let splitter = try XCTUnwrap(descendants(of: panel, ALSplitView.self).first)
-        splitter.setDividerPosition(56, at: 0)
-        window?.layoutIfNeeded()
-
         tree.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         followUEFISelection(controller)
+        window?.layoutIfNeeded()
+        splitter.setDividerPosition(56, at: 0)
         window?.layoutIfNeeded()
         let clip = try XCTUnwrap(tree.enclosingScrollView)
         clip.contentView.scroll(to: NSPoint(x: 0, y: 40))
@@ -405,6 +409,11 @@ final class UEFIToolFlowTests: XCTestCase {
         let tree = try outline()
         let panel = try XCTUnwrap(controller?.tools.panel)
         let splitter = try XCTUnwrap(descendants(of: panel, ALSplitView.self).first)
+        // A row selected, so the details under the tree are open and the
+        // divider set below stays where it is put.
+        tree.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        followUEFISelection(controller)
+        window?.layoutIfNeeded()
         // Room under the column header — which lies over the clip's top —
         // for three rows: the two volumes fit, the second one's three rows do
         // not.
@@ -1761,6 +1770,8 @@ final class UEFIToolFlowTests: XCTestCase {
     /// right-hand edge, which is a panel with no detail at all.
     func testTheDetailPanelIsTheLowerPaneAtFullWidth() throws {
         _ = try open(UEFITestImage.make())
+        try outline().selectRowIndexes([0], byExtendingSelection: false)
+        followUEFISelection(controller)
         window?.layoutIfNeeded()
 
         let panel = try XCTUnwrap(controller?.tools.panel)
@@ -1780,29 +1791,22 @@ final class UEFIToolFlowTests: XCTestCase {
                                     "the detail sits below the tree, not beside it")
     }
 
-    /// A first open shows the placeholder where the user is looking. A scroll
-    /// view's document is not flipped by default, so it shows the *bottom* of
-    /// anything taller than itself: the text used to land below the fold,
-    /// clipped, and the panel read as empty until the user scrolled up.
-    func testTheDetailPlaceholderIsInsideTheVisibleAreaOnAFirstOpen() throws {
+    /// A first open selects nothing, so there are no details: the tree takes
+    /// the panel's whole height, and the details open with the first row
+    /// selected.
+    func testTheDetailIsFoldedUntilARowIsSelected() throws {
         _ = try open(UEFITestImage.make())
+        window?.layoutIfNeeded()
         let panel = try XCTUnwrap(controller?.tools.panel)
-
-        let placeholder = try XCTUnwrap(
-            descendants(of: panel, NSTextField.self)
-                .first { $0.stringValue.contains("to see what it is") },
-            "nothing selected yet, so the detail says what to do"
-        )
-        let scroll = try XCTUnwrap(
-            descendants(of: panel, ToolDetailScroll.self).first,
-            "the placeholder lives in the detail scroll"
-        )
-        let document = try XCTUnwrap(scroll.documentView)
-        let text = placeholder.convert(placeholder.bounds, to: document)
-
-        XCTAssertTrue(scroll.documentVisibleRect.contains(text),
-                      "the placeholder is on screen, not below the fold: "
-                      + "\(text) is not inside \(scroll.documentVisibleRect)")
+        let splitter = try XCTUnwrap(descendants(of: panel, ALSplitView.self).first)
+        let detail = try XCTUnwrap(splitter.panes.last as? ToolDetailPane)
+        XCTAssertTrue(detail.isFoldedWhileEmpty)
+        XCTAssertEqual(detail.frame.height, 0, accuracy: 0.5)
+        try outline().selectRowIndexes([0], byExtendingSelection: false)
+        followUEFISelection(controller)
+        window?.layoutIfNeeded()
+        XCTAssertFalse(detail.isFoldedWhileEmpty)
+        XCTAssertGreaterThan(detail.frame.height, 60)
         XCTAssertFalse(anyAmbiguousLayout(under: panel),
                        "no view in the panel is left without a size the engine can solve: "
                        + "\(ambiguousViews(under: panel))")

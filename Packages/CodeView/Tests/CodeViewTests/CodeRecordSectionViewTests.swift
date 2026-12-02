@@ -656,6 +656,12 @@ final class CodeRecordSectionViewTests: XCTestCase {
         XCTAssertTrue(tsv.contains("0x09"))
         XCTAssertTrue(tsv.contains("0x80409"))
     }
+
+    /// A record's table selects one row at a time: its details are one row's.
+    func testARecordTableSelectsOneRow() throws {
+        let panel = try self.panel(["ec_ram": ram], show: "ec_ram")
+        XCTAssertFalse(panel.table.allowsMultipleSelection)
+    }
 }
 
 private extension NSView {

@@ -108,7 +108,7 @@ The line over the list gives the section's name and how far the review has got w
 - **Complete.** Every row the code gives; the note, when there is one, says what is outside the list, such as "all other IRQs: empty stub".
 - **None** with the reason: the firmware has nothing of this kind.
 
-The **Filter** field at the foot of the panel, where the Functions list has its own, filters the rows by their key and short name, and in a tree hides a branch with no matching row. **Copy Row as TSV** in the right-click menu copies the selected rows with all their fields, tab-separated, for a spreadsheet or a report.
+The **Filter** field at the foot of the panel, where the Functions list has its own, filters the rows by their key and short name, and in a tree hides a branch with no matching row. **Copy Row as TSV** in the right-click menu copies the selected row with all its fields, tab-separated, for a spreadsheet or a report.
 ## Copying a name
 
 The module's name at the top of the code panel can be selected and copied, and so can a function's name in the list of functions: **Copy Name** in the row's right-click menu, or **Edit ▸ Copy** (**⌘C**) while the list has the keyboard.

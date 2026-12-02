@@ -399,30 +399,20 @@ final class FITToolFlowTests: XCTestCase {
                                     "the detail sits below the table, not beside it")
     }
 
-    /// A first open shows the placeholder where the user is looking. The
-    /// detail's document view is not flipped by default, so a scroll view
-    /// shows the *bottom* of anything taller than itself: without the
-    /// document being pinned to the visible area the text landed below the
-    /// fold, clipped, and the panel read as empty until the user scrolled up.
-    func testTheDetailPlaceholderIsInsideTheVisibleAreaOnAFirstOpen() throws {
+    /// A first open selects nothing, so there are no details: the table takes
+    /// the panel's whole height, and the details open with a row selected.
+    func testTheDetailIsFoldedUntilARowIsSelected() throws {
         _ = try open(FITTestImage.make())
+        window?.layoutIfNeeded()
         let panel = try XCTUnwrap(controller?.tools.panel)
-
-        let placeholder = try XCTUnwrap(
-            descendants(of: panel, NSTextField.self)
-                .first { $0.stringValue.contains("to see what it is") },
-            "nothing selected yet, so the detail says what to do"
-        )
-        let scroll = try XCTUnwrap(
-            descendants(of: panel, ToolDetailScroll.self).first,
-            "the placeholder lives in the detail scroll"
-        )
-        let document = try XCTUnwrap(scroll.documentView)
-        let text = placeholder.convert(placeholder.bounds, to: document)
-
-        XCTAssertTrue(scroll.documentVisibleRect.contains(text),
-                      "the placeholder is on screen, not below the fold: "
-                      + "\(text) is not inside \(scroll.documentVisibleRect)")
+        let splitter = try XCTUnwrap(descendants(of: panel, ALSplitView.self).first)
+        let detail = try XCTUnwrap(splitter.panes.last as? ToolDetailPane)
+        XCTAssertTrue(detail.isFoldedWhileEmpty)
+        XCTAssertEqual(detail.frame.height, 0, accuracy: 0.5)
+        try entriesTable().selectRowIndexes([1], byExtendingSelection: false)
+        window?.layoutIfNeeded()
+        XCTAssertFalse(detail.isFoldedWhileEmpty)
+        XCTAssertGreaterThan(detail.frame.height, 60)
         XCTAssertFalse(anyAmbiguousLayout(under: panel),
                        "no view in the panel is left without a size the engine can solve")
     }

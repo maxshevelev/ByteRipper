@@ -405,6 +405,56 @@ final class ToolDetailPaneTests: XCTestCase {
         XCTAssertTrue(pane.detail.superview === pane)
     }
 
+    /// In a splitter, a list with nothing to show — no row chosen, or a row
+    /// with nothing to list — folds its pane away, the table above taking
+    /// the whole height; rows open it again at the share it had. A pane
+    /// outside a splitter stays as it is.
+    func testThePaneFoldsAwayWhileItHasNothingToShow() throws {
+        let root = try XCTUnwrap(window.contentView)
+        pane.removeFromSuperview()
+        let split = ALSplitView(frame: root.bounds)
+        split.isVertical = false
+        let above = NSView()
+        split.addPane(above)
+        split.addPane(pane)
+        split.setPaneLayout(.fill, at: 0)
+        split.setPaneLayout(.proportional(1.0 / 3), at: 1)
+        root.addSubview(split)
+        split.layoutSubtreeIfNeeded()
+        XCTAssertTrue(pane.isFoldedWhileEmpty, "nothing chosen: the pane starts folded")
+        XCTAssertEqual(pane.frame.height, 0, accuracy: 0.5)
+        XCTAssertEqual(above.frame.height, split.bounds.height, accuracy: 0.5, "the table has the whole height")
+
+        fill()
+        split.layoutSubtreeIfNeeded()
+        XCTAssertFalse(pane.isFoldedWhileEmpty)
+        XCTAssertGreaterThan(pane.frame.height, 150, "rows open it")
+        XCTAssertEqual(split.paneLayouts[1], .proportional(1.0 / 3), "at its share")
+
+        pane.detail.showPlaceholder("Nothing more to show for this row.")
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(pane.frame.height, 0, accuracy: 0.5, "a row with nothing to list folds it again")
+        fill()
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(split.paneLayouts[1], .proportional(1.0 / 3))
+
+        // The large view is not opened on nothing, and its own fold is left alone.
+        XCTAssertTrue(pane.showQuickLook())
+        pane.finishTransitionForTesting()
+        pane.detail.showPlaceholder("Select a row to see what it is.")
+        XCTAssertFalse(pane.isFoldedWhileEmpty, "the card's fold, not this one")
+        pane.closeQuickLook()
+        pane.finishTransitionForTesting()
+        XCTAssertTrue(pane.isFoldedWhileEmpty, "back from the card with nothing to show, it folds")
+        XCTAssertEqual(pane.frame.height, 0, accuracy: 0.5)
+    }
+
+    /// Outside a splitter there is nothing to fold in.
+    func testABarePaneStaysWhileEmpty() {
+        XCTAssertFalse(pane.isFoldedWhileEmpty)
+        XCTAssertEqual(pane.frame.height, 200, accuracy: 0.5)
+    }
+
     /// In a splitter, the pane folds away while the card is out — the table
     /// above takes the whole height — and opens to the size it had when the
     /// card is back.
@@ -418,12 +468,12 @@ final class ToolDetailPaneTests: XCTestCase {
         split.addPane(pane)
         split.setPaneLayout(.fill, at: 0)
         split.setPaneLayout(.proportional(1.0 / 3), at: 1)
+        fill()
         root.addSubview(split)
         split.layoutSubtreeIfNeeded()
         let open = pane.frame.height
         XCTAssertGreaterThan(open, 150)
 
-        fill()
         XCTAssertTrue(pane.showQuickLook())
         pane.finishTransitionForTesting()
         XCTAssertEqual(pane.frame.height, 0, accuracy: 0.5, "the pane is folded")
@@ -446,11 +496,11 @@ final class ToolDetailPaneTests: XCTestCase {
         split.addPane(NSView())
         split.addPane(pane)
         split.setPaneLayout(.proportional(1.0 / 3), at: 1)
+        fill()
         root.addSubview(split)
         split.layoutSubtreeIfNeeded()
         let paneFrame = pane.convert(pane.bounds, to: nil)
 
-        fill()
         pane.showQuickLook()
         let card = try XCTUnwrap(pane.quickLookCardForTesting)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {

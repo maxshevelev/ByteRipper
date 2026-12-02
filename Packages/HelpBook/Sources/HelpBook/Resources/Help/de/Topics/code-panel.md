@@ -1,4 +1,4 @@
-@source-sha b976c7559f9dad904973c600a6eafa1a81432cdb336b5338bb50673bb8913504
+@source-sha e78c388384b8ce005e58d8a07298009ce38a1d3433b277e3aa770092bac3268d
 # Code-Bereich
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, der dekompilierte C und die Bytes, auf die eine Instruktion zeigt.
@@ -82,7 +82,7 @@ Die Zeile über der Liste nennt den Abschnitt und den Stand des Eintrags. Das (i
 - **Vollständig.** Alle Zeilen, die sich aus dem Code ergeben; der Hinweis gibt gegebenenfalls an, was außerhalb der Liste liegt, etwa „all other IRQs: empty stub“.
 - **Keine** mit Begründung: Die Firmware enthält nichts dieser Art.
 
-Das Feld **Filter** am Fuß des Bereichs, an derselben Stelle wie bei der Funktionsliste, filtert die Zeilen nach Schlüssel und Kurzname und blendet in einem Baum Zweige ohne passende Zeile aus. **Zeile als TSV kopieren** im Kontextmenü kopiert die ausgewählten Zeilen mit allen Feldern tabulatorgetrennt, etwa für eine Tabellenkalkulation oder einen Bericht.
+Das Feld **Filter** am Fuß des Bereichs, an derselben Stelle wie bei der Funktionsliste, filtert die Zeilen nach Schlüssel und Kurzname und blendet in einem Baum Zweige ohne passende Zeile aus. **Zeile als TSV kopieren** im Kontextmenü kopiert die ausgewählte Zeile mit allen Feldern tabulatorgetrennt, etwa für eine Tabellenkalkulation oder einen Bericht.
 ## Einen Namen kopieren
 
 Den Namen des Moduls oben im Code-Bereich kann man auswählen und kopieren, ebenso den Namen einer Funktion in der Funktionsliste: mit **Namen kopieren** im Kontextmenü der Zeile oder mit **Bearbeiten ▸ Kopieren** (**⌘C**), solange die Liste die Tastatur hat.
