@@ -672,6 +672,8 @@ public class ExportCode extends GhidraScript {
         List<String> indents = commentIndents(lines);
         StringBuilder text = new StringBuilder();
         for (int at = 0; at < lines.size(); at++) {
+            // As the artifact writes it: without the endless loop's note.
+            if (isDoNothingLoopWarning(lines.get(at))) continue;
             text.append(indents.get(at));
             for (ClangToken token : lines.get(at).getAllTokens()) text.append(token.getText());
             text.append('\n');
@@ -742,6 +744,10 @@ public class ExportCode extends GhidraScript {
         List<String> indents = commentIndents(lines);
         for (int at = 0; at < lines.size(); at++) {
             ClangLine line = lines.get(at);
+            // The decompiler's note over an endless loop says nothing the
+            // loop below it does not show: that one line is left out, and
+            // every other warning stays.
+            if (isDoNothingLoopWarning(line)) continue;
             if (fold && unreachableBlock(line) != null) {
                 if (folded == null) {
                     text.append(indents.get(at));
@@ -1458,6 +1464,14 @@ public class ExportCode extends GhidraScript {
 
     // The block's address, quoted, when the line is the decompiler's
     // `/* WARNING: Removing unreachable block (ram,0x09dff3f0) */`.
+    // Whether the line is only the decompiler's note over an endless loop,
+    // "WARNING: Do nothing block with infinite loop" in a comment.
+    private static boolean isDoNothingLoopWarning(ClangLine line) {
+        StringBuilder text = new StringBuilder();
+        for (ClangToken token : line.getAllTokens()) text.append(token.getText());
+        return text.toString().trim().equals("/* WARNING: Do nothing block with infinite loop */");
+    }
+
     private static String unreachableBlock(ClangLine line) {
         StringBuilder text = new StringBuilder();
         for (ClangToken token : line.getAllTokens()) text.append(token.getText());
