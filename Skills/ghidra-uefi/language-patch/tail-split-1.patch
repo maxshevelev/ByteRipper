@@ -1,0 +1,132 @@
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
+@@ -2253,19 +2253,30 @@
+   list<PcodeOp *>::const_iterator iter;
+   PcodeOp *op;
+ 
++  // A short tail (byteripper tail-split): a few operations that compute and
++  // store, ending in the RETURN, are copied into each goto that reaches them,
++  // as a lone RETURN is. A call, an INDIRECT or a branch keeps it shared.
++  int4 work = 0;
+   for(iter=b->beginOp();iter!=b->endOp();++iter) {
+     op = *iter;
+     OpCode opc = op->code();
+     if (opc == CPUI_MULTIEQUAL) continue;
+-    if ((opc == CPUI_COPY)||(opc == CPUI_RETURN)) {
+-      for(int4 i=0;i<op->numInput();++i) {
+-	if (op->getIn(i)->isConstant()) continue;
+-	if (op->getIn(i)->isAnnotation()) continue;
+-	if (op->getIn(i)->isFree()) return false;
+-      }
++    // An INDIRECT a store in the block makes is copied with it.
++    if (opc == CPUI_INDIRECT) {
++      PcodeOp *iop = PcodeOp::getOpFromConst(op->getIn(1)->getAddr());
++      if (iop == (PcodeOp *)0 || iop->getParent() != b || iop->code() != CPUI_STORE) return false;
++      if (op->getIn(0)->isFree()) return false;
+       continue;
+     }
+-    return false;
++    if (op->isCall() || opc == CPUI_CBRANCH || opc == CPUI_BRANCHIND)
++      return false;
++    for(int4 i=0;i<op->numInput();++i) {
++      if (op->getIn(i)->isConstant()) continue;
++      if (op->getIn(i)->isAnnotation()) continue;
++      if (op->getIn(i)->isFree()) return false;
++    }
++    if (opc != CPUI_COPY && opc != CPUI_RETURN && opc != CPUI_BRANCH) work += 1;
++    if (work > 6) return false;
+   }
+   return true;
+ }
+@@ -2321,6 +2332,7 @@
+     }
+   }
+ 
++  if (!splitedge.empty()) data.addSplitTypePass();	// byteripper tail-split
+   for(int4 i=0;i<splitedge.size();++i) {
+     data.nodeSplit(retnode[i],splitedge[i]);
+     count += 1;
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-12-02 15:22:21
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-12-02 15:22:21
+@@ -5780,8 +5780,11 @@
+     data.getArch()->printDebug(s.str());
+   }
+ #endif
+-  if (localcount >= 7) {       // This constant arrived at empirically
+-    if (localcount == 7) {
++  // byteripper tail-split: a split block's copies are new varnodes to type,
++  // one pass more for each round of splits.
++  int4 limit = 7 + data.getSplitTypePasses();
++  if (localcount >= limit) {       // This constant arrived at empirically
++    if (localcount == limit) {
+       data.warningHeader("Type propagation algorithm not settling");
+       data.setTypeRecoveryExceeded();
+       localcount += 1;
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc	2026-12-02 15:22:21
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc	2026-12-02 15:22:21
+@@ -44,6 +44,7 @@
+   flags = 0;
+   clean_up_index = 0;
+   high_level_index = 0;
++  splitTypePasses = 0;
+   cast_phase_index = 0;
+   glb = scope->getArch();
+   minLanedSize = glb->getMinimumLanedRegisterSize();
+@@ -89,6 +90,7 @@
+       double_precis_on|restart_pending|normalization_on);
+   clean_up_index = 0;
+   high_level_index = 0;
++  splitTypePasses = 0;
+   cast_phase_index = 0;
+   minLanedSize = glb->getMinimumLanedRegisterSize();
+ 
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh	2026-12-02 15:22:21
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh	2026-12-02 15:22:21
+@@ -73,6 +73,7 @@
+     normalization_on = 0x8000	///< Set if normalization will be performed
+   };
+   uint4 flags;			///< Boolean properties associated with \b this function
++  int4 splitTypePasses;		///< byteripper tail-split: type passes the tail splits added
+   uint4 clean_up_index;		///< Creation index of first Varnode created after start of cleanup
+   uint4 high_level_index;	///< Creation index of first Varnode created after HighVariables are created
+   uint4 cast_phase_index;	///< Creation index of first Varnode created after ActionSetCasts
+@@ -181,6 +182,8 @@
+   /// \param val is \b true if data-type analysis is enabled
+   void setTypeRecovery(bool val) { flags = val ? (flags | typerecovery_on) : (flags & ~typerecovery_on); }
+   void setTypeRecoveryExceeded(void) { flags |= typerecovery_exceeded; }	///< Mark propagation passes have reached maximum
++  void addSplitTypePass(void) { if (splitTypePasses < 8) splitTypePasses += 1; }	///< byteripper tail-split: one more type pass allowed
++  int4 getSplitTypePasses(void) const { return splitTypePasses; }	///< byteripper tail-split: the type passes splits added
+ 
+   /// \brief Toggle whether normalization transforms will be performed on \b this function
+   ///
+diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata_block.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata_block.cc
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata_block.cc	2026-12-02 15:22:21
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata_block.cc	2026-12-02 15:22:21
+@@ -1078,7 +1078,22 @@
+ 	data.opSetOpcode(origOp,CPUI_COPY);
+     }
+     else if (origOp->code() == CPUI_INDIRECT) {
+-      throw LowlevelError("Can't clone INDIRECTs");
++      // byteripper tail-split: an INDIRECT caused by a store cloned in the
++      // same block follows the clone of that store.
++      PcodeOp *iop = PcodeOp::getOpFromConst(origOp->getIn(1)->getAddr());
++      map<PcodeOp *,PcodeOp *>::const_iterator found = origToClone.find(iop);
++      if (iop == (PcodeOp *)0 || found == origToClone.end())
++	throw LowlevelError("Can't clone INDIRECTs");
++      Varnode *origVn = origOp->getIn(0);
++      Varnode *cloneVn = origVn;
++      if (origVn->isFree())
++	throw LowlevelError("Can't clone free varnode");
++      if (origVn->isWritten()) {
++	map<PcodeOp *,PcodeOp *>::const_iterator iter = origToClone.find(origVn->getDef());
++	if (iter != origToClone.end()) cloneVn = (*iter).second->getOut();
++      }
++      data.opSetInput(cloneOp,cloneVn,0);
++      data.opSetInput(cloneOp,data.newVarnodeIop((*found).second),1);
+     }
+     else if (origOp->isCall()) {
+       throw LowlevelError("Can't clone CALLs");

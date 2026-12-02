@@ -1,0 +1,535 @@
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/block.hh c/Ghidra/Features/Decompiler/src/decompile/cpp/block.hh
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/block.hh	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/block.hh	2026-12-02 15:22:21
+@@ -478,9 +478,12 @@
+ /// PcodeOps my migrate away from this original range.
+ class BlockBasic: public FlowBlock {
+   friend class Funcdata;				// Only uses private functions
++  friend class ActionCompareSwitch;		// byteripper compare-switch: a folded compare's addresses
+   list<PcodeOp *> op;					///< The sequence of p-code operations
+   Funcdata *data;					///< The function of which this block is a part
+   RangeList cover;					///< Original range of addresses covered by this basic block
++  RangeList foldedHead;					///< byteripper compare-switch: folded compares whose comments open this block
++  RangeList foldedTail;					///< byteripper compare-switch: folded compares whose comments close this block
+   void insert(list<PcodeOp *>::iterator iter,PcodeOp *inst);	///< Insert p-code operation at a given position
+   void setInitialRange(const Address &beg,const Address &end);	///< Set the initial address range of the block
+   void copyRange(const BlockBasic *bb) { cover = bb->cover; }	///< Copy address ranges from another basic block
+@@ -492,6 +495,10 @@
+   Funcdata *getFuncdata(void) { return data; }		///< Return the underlying Funcdata object
+   const Funcdata *getFuncdata(void) const { return (const Funcdata *)data; }	///< Return the underlying Funcdata object
+   bool contains(const Address &addr) const { return cover.inRange(addr, 1); }	///< Determine if the given address is contained in the original range
++  int4 foldedComment(const Address &addr) const {	///< byteripper compare-switch: 1 opens, 2 closes, 0 not folded here
++    if (foldedHead.inRange(addr, 1)) return 1;
++    if (foldedTail.inRange(addr, 1)) return 2;
++    return 0; }
+   Address getEntryAddr(void) const;			///< Get the address of the (original) first operation to execute
+   virtual Address getStart(void) const;
+   virtual Address getStop(void) const;
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
+@@ -1669,6 +1669,9 @@
+       break;
+     }
+     if (curbl->sizeOut() > 1) {
++      // byteripper compare-switch: a case only the switch reaches that still
++      // branches is a case not collapsed yet, not the exit: wait for it.
++      if (curbl->sizeIn() == 1) return false;
+       exitblock = curbl;
+       break;
+     }
+@@ -2340,6 +2343,332 @@
+     if (!data.getBasicBlocks().isConsistent())
+       data.getArch()->printWarning("Block structure is not consistent");
+ #endif
++  }
++  return 0;
++}
++
++/// \brief Evaluate a value computed from the switch variable
++///
++/// \param vn is the value to compute
++/// \param root is the switch variable
++/// \param val is the switch variable's value
++/// \param res receives the result
++/// \param depth limits the recursion
++/// \return \b true if \b vn is a function of \b root and constants alone
++bool ActionCompareSwitch::evaluate(Varnode *vn,Varnode *root,uintb val,uintb &res,int4 depth)
++
++{
++  if (vn == root) { res = val; return true; }
++  if (vn->isConstant()) { res = vn->getOffset(); return true; }
++  if (depth > 8 || !vn->isWritten()) return false;
++  PcodeOp *op = vn->getDef();
++  switch(op->code()) {
++    case CPUI_COPY: case CPUI_INT_ZEXT: case CPUI_INT_SEXT: case CPUI_BOOL_NEGATE: case CPUI_INT_NEGATE:
++    {
++      uintb in;
++      if (!evaluate(op->getIn(0),root,val,in,depth+1)) return false;
++      res = op->getOpcode()->evaluateUnary(vn->getSize(),op->getIn(0)->getSize(),in);
++      return true;
++    }
++    case CPUI_SUBPIECE: case CPUI_INT_ADD: case CPUI_INT_SUB: case CPUI_INT_AND: case CPUI_INT_OR:
++    case CPUI_INT_XOR: case CPUI_INT_LEFT: case CPUI_INT_RIGHT:
++    case CPUI_INT_EQUAL: case CPUI_INT_NOTEQUAL: case CPUI_INT_LESS: case CPUI_INT_LESSEQUAL:
++    case CPUI_INT_SLESS: case CPUI_INT_SLESSEQUAL: case CPUI_BOOL_AND: case CPUI_BOOL_OR:
++    {
++      uintb in1,in2;
++      if (!evaluate(op->getIn(0),root,val,in1,depth+1)) return false;
++      if (!evaluate(op->getIn(1),root,val,in2,depth+1)) return false;
++      res = op->getOpcode()->evaluateBinary(vn->getSize(),op->getIn(0)->getSize(),in1,in2);
++      return true;
++    }
++    default:
++      break;
++  }
++  return false;
++}
++
++/// \brief Find the one variable a condition is computed from
++///
++/// \param vn is the condition (or a value under it)
++/// \param depth limits the recursion
++/// \return the variable, or null when there is none or more than one
++Varnode *ActionCompareSwitch::findRoot(Varnode *vn,int4 depth)
++
++{
++  if (vn->isConstant()) return (Varnode *)0;
++  if (depth > 8) return (Varnode *)0;
++  if (vn->isWritten()) {
++    PcodeOp *op = vn->getDef();
++    switch(op->code()) {
++      // A switch compares the value, or the value moved by a constant, with
++      // constants. Masks and shifts are bit tests, not cases.
++      case CPUI_COPY: case CPUI_INT_ZEXT: case CPUI_INT_SEXT: case CPUI_BOOL_NEGATE:
++	return findRoot(op->getIn(0),depth+1);
++      case CPUI_INT_ADD: case CPUI_INT_SUB:
++	if (!op->getIn(1)->isConstant()) return (Varnode *)0;
++	return findRoot(op->getIn(0),depth+1);
++      case CPUI_INT_EQUAL: case CPUI_INT_NOTEQUAL: case CPUI_INT_LESS: case CPUI_INT_LESSEQUAL:
++      case CPUI_INT_SLESS: case CPUI_INT_SLESSEQUAL: case CPUI_BOOL_AND: case CPUI_BOOL_OR:
++      {
++	Varnode *a = op->getIn(0)->isConstant() ? (Varnode *)0 : findRoot(op->getIn(0),depth+1);
++	Varnode *b = op->getIn(1)->isConstant() ? (Varnode *)0 : findRoot(op->getIn(1),depth+1);
++	if (!op->getIn(0)->isConstant() && a == (Varnode *)0) return (Varnode *)0;
++	if (!op->getIn(1)->isConstant() && b == (Varnode *)0) return (Varnode *)0;
++	if (a != (Varnode *)0 && b != (Varnode *)0 && a != b) return (Varnode *)0;
++	return (a != (Varnode *)0) ? a : b;
++      }
++      default:
++	break;
++    }
++  }
++  // A value of at most two bytes: every value of it is tried.
++  if (vn->getSize() > 2) return (Varnode *)0;
++  return vn;
++}
++
++/// \return the CBRANCH that ends the block, or null
++PcodeOp *ActionCompareSwitch::branchCondition(BlockBasic *bl)
++
++{
++  PcodeOp *op = bl->lastOp();
++  if (op == (PcodeOp *)0 || op->code() != CPUI_CBRANCH || bl->sizeOut() != 2) return (PcodeOp *)0;
++  if (bl->getOut(0) == bl->getOut(1)) return (PcodeOp *)0;
++  return op;
++}
++
++/// A block inside the tree only computes its condition from the switch
++/// variable and branches; nothing it computes is read anywhere else.
++bool ActionCompareSwitch::isTreeNode(BlockBasic *bl,BlockBasic *top,Varnode *root)
++
++{
++  if (bl == top || bl->sizeIn() != 1) return false;
++  PcodeOp *cbranch = branchCondition(bl);
++  if (cbranch == (PcodeOp *)0) return false;
++  if (findRoot(cbranch->getIn(1),0) != root) return false;
++  list<PcodeOp *>::const_iterator iter;
++  for(iter=bl->beginOp();iter!=bl->endOp();++iter) {
++    PcodeOp *op = *iter;
++    if (op == cbranch) continue;
++    if (op->getOut() == (Varnode *)0) return false;
++    switch(op->code()) {
++      case CPUI_COPY: case CPUI_INT_ZEXT: case CPUI_INT_SEXT: case CPUI_BOOL_NEGATE:
++      case CPUI_INT_ADD: case CPUI_INT_SUB:
++      case CPUI_INT_EQUAL: case CPUI_INT_NOTEQUAL: case CPUI_INT_LESS: case CPUI_INT_LESSEQUAL:
++      case CPUI_INT_SLESS: case CPUI_INT_SLESSEQUAL: case CPUI_BOOL_AND: case CPUI_BOOL_OR:
++	break;
++      default:
++	return false;
++    }
++    Varnode *out = op->getOut();
++    if (out->isAddrTied() || out->isPersist()) return false;
++    list<PcodeOp *>::const_iterator d;
++    for(d=out->beginDescend();d!=out->endDescend();++d)
++      if ((*d)->getParent() != bl) return false;
++  }
++  return true;
++}
++
++bool ActionCompareSwitch::tryRoot(Funcdata &data,BlockBasic *top)
++
++{
++  PcodeOp *topBranch = branchCondition(top);
++  if (topBranch == (PcodeOp *)0) return false;
++  Varnode *root = findRoot(topBranch->getIn(1),0);
++  if (root == (Varnode *)0) return false;
++  int4 domain = 1 << (8 * root->getSize());
++  // The value sets: walk the tree from the top with the values still possible.
++  vector<BlockBasic *> nodes;
++  vector<BlockBasic *> commentHome;	// per node: the case its instructions' comments go to
++  vector<Leaf> leaves;
++  vector<pair<BlockBasic *,vector<bool> > > work;
++  work.push_back(pair<BlockBasic *,vector<bool> >(top,vector<bool>(domain,true)));
++  while(!work.empty()) {
++    BlockBasic *bl = work.back().first;
++    vector<bool> possible = work.back().second;
++    work.pop_back();
++    nodes.push_back(bl);
++    if (nodes.size() > 64) return false;
++    PcodeOp *cbranch = bl->lastOp();
++    int4 trueSlot = cbranch->isBooleanFlip() ? 0 : 1;
++    vector<bool> sets[2] = { vector<bool>(domain,false), vector<bool>(domain,false) };
++    for(int4 v=0;v<domain;++v) {
++      if (!possible[v]) continue;
++      uintb cond;
++      if (!evaluate(cbranch->getIn(1),root,(uintb)v,cond,0)) return false;
++      sets[(cond != 0) ? trueSlot : 1 - trueSlot][v] = true;
++    }
++    // A comment on a compare speaks of the case it picks out: the leaf it
++    // reaches directly with the fewest values, or the switch itself.
++    BlockBasic *home = top;
++    int4 homeCount = domain + 1;
++    for(int4 slot=0;slot<2;++slot) {
++      BlockBasic *next = (BlockBasic *)bl->getOut(slot);
++      if (isTreeNode(next,top,root)) continue;
++      int4 c = 0;
++      for(int4 v=0;v<domain;++v) if (sets[slot][v]) c += 1;
++      if (c < homeCount) { homeCount = c; home = next; }
++    }
++    commentHome.push_back(home);
++    for(int4 slot=0;slot<2;++slot) {
++      BlockBasic *next = (BlockBasic *)bl->getOut(slot);
++      if (isTreeNode(next,top,root)) {
++	work.push_back(pair<BlockBasic *,vector<bool> >(next,sets[slot]));
++	continue;
++      }
++      int4 edge = bl->getOutRevIndex(slot);
++      int4 found = -1;
++      for(int4 i=0;i<leaves.size();++i) if (leaves[i].block == next) found = i;
++      if (found < 0) {
++	leaves.emplace_back();
++	leaves.back().block = next;
++	leaves.back().values = vector<bool>(domain,false);
++	leaves.back().count = 0;
++	found = leaves.size() - 1;
++      }
++      Leaf &leaf(leaves[found]);
++      leaf.edges.push_back(edge);
++      for(int4 v=0;v<domain;++v)
++	if (sets[slot][v] && !leaf.values[v]) { leaf.values[v] = true; leaf.count += 1; }
++    }
++  }
++  // A switch: three compares at least, four cases, one default at most.
++  if (nodes.size() < 3 || leaves.size() < 4) return false;
++  int4 defaultLeaf = -1;
++  for(int4 i=0;i<leaves.size();++i) {
++    if (leaves[i].count == 0) return false;
++    if (leaves[i].count > 16) {
++      if (defaultLeaf >= 0) return false;
++      defaultLeaf = i;
++    }
++  }
++  // A case reached by several compares takes one value on each path: the
++  // data flowing into it must be the same along all of them.
++  for(int4 i=0;i<leaves.size();++i) {
++    Leaf &leaf(leaves[i]);
++    if (leaf.edges.size() < 2) continue;
++    list<PcodeOp *>::const_iterator iter;
++    for(iter=leaf.block->beginOp();iter!=leaf.block->endOp();++iter) {
++      PcodeOp *op = *iter;
++      if (op->code() != CPUI_MULTIEQUAL) break;
++      for(int4 j=1;j<leaf.edges.size();++j)
++	if (op->getIn(leaf.edges[j]) != op->getIn(leaf.edges[0])) return false;
++    }
++  }
++
++  // Fold: every compare's out-edges move up to the top block, the compares go.
++  BlockGraph &graph((BlockGraph &)data.getBasicBlocks());
++  for(int4 n=1;n<nodes.size();++n) {
++    BlockBasic *bl = nodes[n];
++    while(bl->sizeOut() > 0)
++      graph.moveOutEdge(bl,0,top);
++  }
++  for(int4 n=1;n<nodes.size();++n) {
++    BlockBasic *bl = nodes[n];
++    // Its addresses, so its comments still print.
++    if (commentHome[n] == top) top->foldedTail.merge(bl->cover);
++    else commentHome[n]->foldedHead.merge(bl->cover);
++    // Its ops read only one another: destroy from the end.
++    while(!bl->emptyOp()) {
++      PcodeOp *op = bl->lastOp();
++      data.opDestroy(op);
++    }
++    graph.removeBlock(bl);
++  }
++  // One edge per case: the extra edges into a case go, with their MULTIEQUAL
++  // slots (the same value on each, as checked).
++  for(int4 i=0;i<leaves.size();++i) {
++    BlockBasic *leaf = leaves[i].block;
++    for(;;) {
++      int4 count = 0, first = -1;
++      for(int4 k=0;k<leaf->sizeIn();++k)
++	if (leaf->getIn(k) == top) { if (first < 0) first = k; count += 1; }
++      if (count < 2) break;
++      list<PcodeOp *>::const_iterator iter;
++      for(iter=leaf->beginOp();iter!=leaf->endOp();++iter) {
++	PcodeOp *op = *iter;
++	if (op->code() != CPUI_MULTIEQUAL) break;
++	data.opRemoveInput(op,first);
++      }
++      graph.removeEdge(top,leaf);	// the first edge from top, the one at \b first
++    }
++  }
++  // The top block branches on the value itself; what computed its condition
++  // and nothing else goes with the CBRANCH (dead code does not run again).
++  Address at = topBranch->getAddr();
++  Varnode *cond = topBranch->getIn(1);
++  data.opDestroy(topBranch);
++  while(cond != (Varnode *)0 && cond->isWritten() && cond->hasNoDescend() && cond != root
++	&& cond->getDef()->getParent() == top && !cond->isAddrTied() && !cond->isPersist()) {
++    PcodeOp *def = cond->getDef();
++    Varnode *next = (Varnode *)0;
++    for(int4 k=0;k<def->numInput();++k)
++      if (!def->getIn(k)->isConstant()) { if (next != (Varnode *)0) { next = (Varnode *)0; break; } next = def->getIn(k); }
++    if (def->code() == CPUI_MULTIEQUAL || def->code() == CPUI_INDIRECT || def->isCall()) break;
++    data.opDestroy(def);
++    cond = next;
++  }
++  PcodeOp *ind = data.newOp(1,at);
++  data.opSetOpcode(ind,CPUI_BRANCHIND);
++  data.opSetInput(ind,root,0);
++  data.opInsertEnd(ind,top);
++  vector<pair<int4,uintb> > cases;
++  int4 defaultPos = -1;
++  for(int4 i=0;i<leaves.size();++i) {
++    int4 pos = -1;
++    for(int4 k=0;k<top->sizeOut();++k) if (top->getOut(k) == leaves[i].block) pos = k;
++    if (pos < 0) throw LowlevelError("compare-switch: a case lost its edge");
++    bool first = true;
++    for(int4 v=0;v<domain;++v) {
++      if (!leaves[i].values[v]) continue;
++      if (i == defaultLeaf && !first) break;	// the default needs one entry
++      cases.push_back(pair<int4,uintb>(pos,(uintb)v));
++      first = false;
++    }
++    if (i == defaultLeaf) defaultPos = pos;
++  }
++  JumpTable *jt = new JumpTable(at);
++  jt->synthesize(ind,cases,defaultPos);
++  data.addJumpTable(jt);
++  if (defaultPos >= 0) top->setDefaultSwitch(defaultPos);
++  // A case that is a short return other code also reaches gets its own copy:
++  // shared, it is a goto out of the switch. The out-edge keeps its index, so
++  // the table stays right.
++  for(int4 k=0;k<top->sizeOut();++k) {
++    BlockBasic *leaf = (BlockBasic *)top->getOut(k);
++    if (leaf->sizeIn() <= 1 || leaf->sizeOut() != 0) continue;
++    if (!ActionReturnSplit::isSplittable(leaf)) continue;
++    bool redundant = false;
++    for(int4 a=0;a<leaf->sizeIn();++a)
++      for(int4 b=a+1;b<leaf->sizeIn();++b)
++	if (leaf->getIn(a) == leaf->getIn(b)) redundant = true;
++    if (redundant) continue;
++    data.nodeSplit(leaf,top->getOutRevIndex(k));
++  }
++  data.blockStructureReset();
++  return true;
++}
++
++int4 ActionCompareSwitch::apply(Funcdata &data)
++
++{
++  const BlockGraph &graph(data.getBasicBlocks());
++  for(int4 i=0;i<graph.getSize();++i) {
++    BlockBasic *bl = (BlockBasic *)graph.getBlock(i);
++    PcodeOp *cbranch = branchCondition(bl);
++    if (cbranch == (PcodeOp *)0) continue;
++    Varnode *root = findRoot(cbranch->getIn(1),0);
++    if (root == (Varnode *)0) continue;
++    // Only the top of a tree: not a compare its parent's tree goes through.
++    if (bl->sizeIn() == 1) {
++      BlockBasic *parent = (BlockBasic *)bl->getIn(0);
++      PcodeOp *pbranch = branchCondition(parent);
++      if (pbranch != (PcodeOp *)0 && findRoot(pbranch->getIn(1),0) == root && isTreeNode(bl,parent,root))
++	continue;
++    }
++    if (tryRoot(data,bl)) {
++      count += 1;
++      i = -1;		// The graph changed: look again from the start
++    }
+   }
+   return 0;
+ }
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.hh c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.hh
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.hh	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.hh	2026-12-02 15:22:21
+@@ -339,11 +339,40 @@
+ class ActionReturnSplit : public Action {
+   static void gatherReturnGotos(FlowBlock *parent,vector<FlowBlock *> &vec);
+   static bool isSplittable(BlockBasic *b);		///< Determine if a RETURN block can be split
++  friend class ActionCompareSwitch;			// byteripper compare-switch: a case's own return
+ public:
+   ActionReturnSplit(const string &g) : Action(0,"returnsplit",g) {}		///< Constructor
+   virtual Action *clone(const ActionGroupList &grouplist) const {
+     if (!grouplist.contains(getGroup())) return (Action *)0;
+     return new ActionReturnSplit(getGroup());
++  }
++  virtual int4 apply(Funcdata &data);
++};
++
++/// \brief Rebuild a binary search over one value as a switch (byteripper compare-switch)
++///
++/// A compiler with no jump tables makes a switch into a tree of compares of
++/// one value against constants. Each node of the tree is a block that only
++/// compares and branches; every leaf is a case. The tree is folded into one
++/// BRANCHIND on the value with a jump table whose labels are the values
++/// reaching each leaf, so the structurer sees a switch.
++class ActionCompareSwitch : public Action {
++  struct Leaf {
++    BlockBasic *block;			///< The case block
++    vector<int4> edges;			///< In-edge indices from the tree
++    vector<bool> values;		///< The values of the switch variable reaching it
++    int4 count;				///< How many values
++  };
++  static bool evaluate(Varnode *vn,Varnode *root,uintb val,uintb &res,int4 depth);
++  static Varnode *findRoot(Varnode *vn,int4 depth);
++  static bool isTreeNode(BlockBasic *bl,BlockBasic *top,Varnode *root);
++  static PcodeOp *branchCondition(BlockBasic *bl);
++  bool tryRoot(Funcdata &data,BlockBasic *top);
++public:
++  ActionCompareSwitch(const string &g) : Action(0,"compareswitch",g) {}	///< Constructor
++  virtual Action *clone(const ActionGroupList &grouplist) const {
++    if (!grouplist.contains(getGroup())) return (Action *)0;
++    return new ActionCompareSwitch(getGroup());
+   }
+   virtual int4 apply(Funcdata &data);
+ };
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/comment.cc c/Ghidra/Features/Decompiler/src/decompile/cpp/comment.cc
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/comment.cc	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/comment.cc	2026-12-02 15:22:21
+@@ -313,6 +313,16 @@
+     subsort.setBlock(backupOp->getParent()->getIndex(),(uint4)backupOp->getSeqNum().getOrder());
+     return true;
+   }
++  // byteripper compare-switch: a compare folded into a switch left no op;
++  // its comment goes to the case it picked out, or closes the switch's block.
++  const BlockGraph &graph(fd->getBasicBlocks());
++  for(int4 i=0;i<graph.getSize();++i) {
++    const BlockBasic *bb = (const BlockBasic *)graph.getBlock(i);
++    int4 where = bb->foldedComment(comm->getAddr());
++    if (where == 0) continue;
++    subsort.setBlock(bb->getIndex(), where == 1 ? 0 : 0xffffffff);
++    return true;
++  }
+   if (fd->beginOpAll() == fd->endOpAll()) {	// If there are no ops at all
+     subsort.setBlock(0,0);	// Put comment at the beginning of the first block
+     return true;
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc c/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc	2026-12-02 15:22:21
+@@ -6085,6 +6085,8 @@
+     actfullloop->addAction( new ActionActiveReturn("protorecovery") );
+   }
+   act->addAction( actfullloop );
++  // byteripper compare-switch: after the tails are split, so each case keeps its own.
++  act->addAction( new ActionCompareSwitch("returnsplit") );
+   act->addAction( new ActionMappedLocalSync("localrecovery") );
+   act->addAction( new ActionStartCleanUp("cleanup") );
+   {
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh c/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh	2026-12-02 15:22:21
+@@ -560,6 +560,8 @@
+   JumpTable *recoverJumpTable(Funcdata &partial,PcodeOp *op,FlowInfo *flow,JumpTable::RecoveryMode &mode);
+   JumpTable::RecoveryMode earlyJumpTableFail(PcodeOp *op);	///< Try to determine, early, if jump-table analysis will fail
+   int4 numJumpTables(void) const { return jumpvec.size(); }	///< Get the number of jump-tables for \b this function
++  void addJumpTable(JumpTable *jt) { jumpvec.push_back(jt); }	///< byteripper compare-switch: own a table made after flow
++  void blockStructureReset(void) { structureReset(); }	///< byteripper compare-switch: recompute the structure after a fold
+   JumpTable *getJumpTable(int4 i) { return jumpvec[i]; }	///< Get the i-th jump-table
+   void removeJumpTable(JumpTable *jt);			///< Remove/delete the given jump-table
+ 
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc c/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc	2026-12-02 15:22:21
+@@ -2439,6 +2439,7 @@
+   partialTable = false;
+   collectloads = false;
+   defaultIsFolded = false;
++  synthesized = false;
+ }
+ 
+ /// This is a partial clone of another jump-table. Objects that are specific
+@@ -2458,6 +2459,7 @@
+   partialTable = op2->partialTable;
+   collectloads = op2->collectloads;
+   defaultIsFolded = false;
++  synthesized = false;
+ 				// We just clone the addresses themselves
+   addresstable = op2->addresstable;
+   loadpoints = op2->loadpoints;
+@@ -2486,6 +2488,34 @@
+   pair<vector<IndexPair>::const_iterator,vector<IndexPair>::const_iterator> range;
+   range = equal_range(block2addr.begin(),block2addr.end(),val,IndexPair::compareByPosition);
+   return range.second - range.first;
++}
++
++/// byteripper compare-switch: the table of a switch the compiler made into a
++/// tree of compares. Each case is an out-edge of the BRANCHIND's block and the
++/// value of the switch variable that takes it; the address of a case is its
++/// block's start, the trivial model stands in for a recovery that never ran.
++/// \param ind is the BRANCHIND
++/// \param cases are (out-edge, label) pairs
++/// \param defaultPos is the out-edge of the default case, or -1
++void JumpTable::synthesize(PcodeOp *ind,const vector<pair<int4,uintb> > &cases,int4 defaultPos)
++
++{
++  setIndirectOp(ind);
++  BlockBasic *parent = ind->getParent();
++  addresstable.clear();
++  block2addr.clear();
++  label.clear();
++  for(int4 i=0;i<cases.size();++i) {
++    addresstable.push_back(parent->getOut(cases[i].first)->getStart());
++    block2addr.push_back(IndexPair(cases[i].first,i));
++    label.push_back(cases[i].second);
++  }
++  sort(block2addr.begin(),block2addr.end());
++  defaultBlock = defaultPos;
++  lastBlock = cases.empty() ? -1 : cases.back().first;
++  if (jmodel != (JumpModel *)0) delete jmodel;
++  jmodel = new JumpModelTrivial(this);
++  synthesized = true;
+ }
+ 
+ bool JumpTable::isOverride(void) const
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh c/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh	2026-12-02 15:22:21
+@@ -577,6 +577,7 @@
+   bool partialTable;		///< Set to \b true if \b this table is incomplete and needs additional recovery steps
+   bool collectloads;		///< Set to \b true if information about in-memory model data is/should be collected
+   bool defaultIsFolded;		///< The \e default block is the target of a folded CBRANCH (and cannot have a label)
++  bool synthesized;		///< byteripper compare-switch: made from a compare tree, no table in memory
+   void saveModel(void);		///< Save off current model (if any) and prepare for instantiating a new model
+   void restoreSavedModel(void);	///< Restore any saved model as the current model
+   void clearSavedModel(void);	///< Clear any saved model
+@@ -615,6 +616,8 @@
+   void setFoldedDefault(void) { defaultIsFolded = true; }	///< Mark that the \e default block is a folded CBRANCH target
+   bool hasFoldedDefault(void) const { return defaultIsFolded; }	///< Return \b true if the \e default block is a folded CBRANCH target
+   void addBlockToSwitch(BlockBasic *bl,uintb lab);		///< Force a given basic-block to be a switch destination
++  void synthesize(PcodeOp *ind,const vector<pair<int4,uintb> > &cases,int4 defaultPos);	///< byteripper compare-switch: a table made from a compare tree
++  bool isSynthesized(void) const { return synthesized; }	///< Was \b this table made from a compare tree
+   void switchOver(const FlowInfo &flow);				///< Convert absolute addresses to block indices
+   uintb getLabelByIndex(int4 index) const { return label[index]; }	///< Given a \e case index, get its label
+   void foldInNormalization(Funcdata *fd);		///< Hide the normalization code for the switch

@@ -5,8 +5,10 @@
 # that are no member and of a bitfield written to and read from volatile memory corrected,
 # `} else` on one line, a store shared by branches split back into them,
 # a bit field of a RAM byte written in one branch printed as that field,
-# a masked value a branch has shown to be zero printed as 0, and a field of
-# several bits written with a constant printed as that field; and
+# a masked value a branch has shown to be zero printed as 0, a field of
+# several bits written with a constant printed as that field, a short tail
+# that ends in a return copied into each branch that jumps to it, and a tree
+# of compares of one value folded into a switch; and
 # rebuilt; the
 # stock install left as it was.
 #
@@ -43,6 +45,8 @@ split_id=split-store-1
 ramfields_id=ram-bitfields-1
 zero_id=known-zero-1
 multibit_id=multibit-fields-1
+tail_id=tail-split-1
+switch_id=compare-switch-1
 languages=Ghidra/Processors/x86/data/languages
 nds32=Ghidra/Processors/NDS32/data/languages
 cpp=Ghidra/Features/Decompiler/src/decompile/cpp
@@ -89,6 +93,18 @@ for pair in "bitfield.cc:$bitfield_sha" "printc.cc:$printc_sha"; do
         exit 1
     fi
 done
+# The decompiler's files the tail and switch patches were made against, and
+# no earlier patch changes.
+for pair in "blockaction.cc:f0712134d141d6e456c1783cc372777bf1b773ce83c4ab15b3506e4f3f0ef53c" \
+            "funcdata_block.cc:31b139cb7d7a929b98d674732576521e138a0d5c5ce96d146cdf1f1076358c30" \
+            "comment.cc:5983ec37f7048cdb30d0ddef9cb4ff74fce35d887d3a75be4c852f70dd4fafcb" \
+            "jumptable.cc:01149da3073a055005062fd6b81c177cdaa9ca5f4765c4b7994435c5267a5537"; do
+    have="$(shasum -a 256 "$stock/$cpp/${pair%%:*}" | cut -d' ' -f1)"
+    if [ "$have" != "${pair#*:}" ]; then
+        echo "$stock/$cpp/${pair%%:*} is not the file $tail_id and $switch_id were made against: read the patches against it first" >&2
+        exit 1
+    fi
+done
 # The NDS32 nds32.sinc the fourth patch was made against.
 nds32_sha=b045960a0ca508dd2162bf577e0e3727a5e4933d6c9684acd7b02cdae33fff63
 have="$(shasum -a 256 "$stock/$nds32/nds32.sinc" | cut -d' ' -f1)"
@@ -122,6 +138,8 @@ patch -s -p1 -d "$copy" < "$patches/$split_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$ramfields_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$zero_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$multibit_id.patch"
+patch -s -p1 -d "$copy" < "$patches/$tail_id.patch"
+patch -s -p1 -d "$copy" < "$patches/$switch_id.patch"
 build="$(mktemp -d)"
 cp -R "$copy/$cpp/" "$build/"
 make -s -C "$build" -j8 ghidra_opt CXX="clang++ -std=c++11" >/dev/null
@@ -135,7 +153,7 @@ classes="$(mktemp -d)"
 (cd "$classes" && "$JAVA_HOME/bin/jar" uf "$copy/$modeling" ghidra/program/model/lang/ParamEntry*.class)
 rm -rf "$classes"
 {
-    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id+$ramfields_id+$zero_id+$multibit_id"
+    echo "$decompiler_id+$equates_id+$enum_id+$volatile_id+$reads_id+$brace_id+$split_id+$ramfields_id+$zero_id+$multibit_id+$tail_id+$switch_id"
     (cd "$copy" && shasum -a 256 "Ghidra/Features/Decompiler/os/$os/decompile" "$modeling")
 } > "$copy/byteripper-decompiler-patch"
 for spec in x86.slaspec x86-64.slaspec; do
@@ -148,6 +166,6 @@ done
     echo "x86:$id+NDS32:$nds32_id+NDS32:$bmski_id"
     (cd "$copy" && shasum -a 256 "$languages/x86.sla" "$languages/x86-64.sla" "$nds32/nds32le.sla" "$nds32/nds32be.sla")
 } > "$copy/byteripper-language-patch"
-echo "made $copy: $id, $nds32_id, $bmski_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id"
+echo "made $copy: $id, $nds32_id, $bmski_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id, $tail_id, $switch_id"
 sed -n '2,$p' "$copy/byteripper-language-patch"
 sed -n '2,$p' "$copy/byteripper-decompiler-patch"

@@ -436,6 +436,98 @@ they did not.
   KbdMcuSyncReg3FromHostMode's `gKbdMcuReg3Sync` and
   `gEcRam.HostFeatureFlags` around its calls. Why they do is not examined.
 
+# The decompiler patch: a short return tail in each branch (tail-split-1)
+
+`tail-split-1.patch` is applied after `multibit-fields-1`. It changes
+`ActionReturnSplit::isSplittable` and `ActionInferTypes::apply`
+(`blockaction.cc`, `coreaction.cc`), `CloneBlockOps::patchInputs`
+(`funcdata_block.cc`) and adds a counter to `Funcdata` (`funcdata.hh`,
+`funcdata.cc`).
+
+## What it corrects
+
+A compiler that saves space ends many branches with a jump to one short tail:
+a store or two and the return. Stock copies such a tail into the branches only
+when it holds nothing but the return, so every other branch prints as
+`goto LAB_…` to it. The patch copies a tail of up to six operations into each
+branch that jumps to it, a store included: the tail holds no call and no branch,
+and reads only what its block computes or receives.
+
+Each round of copies adds varnodes to type. Stock stops type propagation after
+seven passes and prints `Type propagation algorithm not settling`; the patch
+allows one pass more for each round of copies, at most eight.
+
+## What depends on it
+
+- The marker `byteripper-decompiler-patch` names it, so a module's recipe
+  changes and the next publish writes a new artifact.
+- ItEcNmD562 (889159a7): `goto` from 628 to 400, functions with a `goto` from
+  86 to 74. ItEcNmD711 (d9039697): 391 to 335, 85 to 77. The C grows by about
+  250 and 130 lines.
+- For every function of both modules the instruction graph between conditional
+  branches and calls, and the calls, stores and global writes, are the same as
+  stock's.
+- A local whose name was given where branches joined can lose it when the join
+  is copied away, because Ghidra keeps a local's name at the place the variable
+  starts. With both patches, ItEcNmD562 has eight such locals in seven
+  functions and ItEcNmD711 three in two named functions (and six in one
+  function no review has named); they print as `bVar`/`uVar` until named again.
+
+# The decompiler patch: a tree of compares as a switch (compare-switch-1)
+
+`compare-switch-1.patch` is applied after `tail-split-1`. It adds
+`ActionCompareSwitch` (`blockaction.cc`, `blockaction.hh`), run once after the
+main loop, and `JumpTable::synthesize` (`jumptable.cc`, `jumptable.hh`); it
+changes `CollapseStructure::ruleBlockSwitch` (`blockaction.cc`), the comment
+placement in `CommentSorter::findPosition` (`comment.cc`), and gives
+`BlockBasic` the address ranges of folded compares (`block.hh`) and `Funcdata`
+the jump table it owns after flow (`funcdata.hh`).
+
+## What it corrects
+
+An EC compiler with no jump tables makes a `switch` into a binary search of
+compares against constants. Stock prints that search as nested `if`s, and the
+cases the search reaches from several places as `goto`s.
+
+| stock | patched |
+|---|---|
+| `if (gEcRam.HostCmd == 0x10) { … } else if (gEcRam.HostCmd < 0x11) { … goto LAB_ram_00013e5c; …` | `switch(gEcRam.HostCmd) { case VpcCmd_R_Vpc1_10: … case VpcCmd_R_BlMax_11: … }` |
+
+A tree is folded when every compare in it tests one value of at most two bytes,
+or that value moved by a constant, against constants; when it has three compares
+or more and four cases or more; when at most one case takes more than sixteen
+values (the `default`); and when a case reached from several compares gets the
+same data along each of them. Masks and shifts are bit tests and are left as
+`if`s. The value set of each case comes from evaluating the compares for every
+value of the variable.
+
+A case that is a short return other code also reaches gets its own copy, and a
+switch waits for a case that still branches to collapse before it collapses
+itself; otherwise both come out as `goto`s.
+
+A comment on a folded compare prints at the top of the case that compare picks
+out, or after the switch's own block when it picks out none.
+
+## What depends on it
+
+- The marker names it after `tail-split-1`.
+- ItEcNmD562: `goto` from 400 to 361 (628 stock), switches from 2 to 96;
+  AcpiEc_RunEcRamCommand from 29 `goto`s to 0, ChgPdcPort0AlertStep 24 to 1,
+  ChgPdcPort1AlertStep 23 to 1, ChgUcsiControlWrite 32 to 7. ItEcNmD711: 335 to
+  325 (391 stock), switches from 26 to 84. The C stays the same length.
+- Each of the 156 folded trees of the two modules was checked against Ghidra's
+  emulator running the original instructions, every value of the variable
+  (all 256 for a byte): 155 agree on every value, one could not be emulated.
+  Functions with no fold have the same instruction graph and effects as with
+  `tail-split-1` alone.
+- What remains are mostly cases that share code with a call in it, which is not
+  copied, and a few functions where the new structure trades one `goto` for
+  another (SmbMailboxRunSelectable, GpioDebounceInput: +2 each).
+- Case labels print as numbers where the switch variable has no enum type,
+  though the compares had names for the constants.
+- Every stock datatest passes as before, and the unit tests fail the same 23 as
+  without the patch.
+
 # The NDS32 language patch: standby
 
 `nds32-standby-1.patch` changes one constructor of Ghidra 12.2's
