@@ -1253,6 +1253,61 @@
       "openWorldHint" : false,
       "readOnlyHint" : true
     },
+    "description" : "Two EC firmwares for one chip that are not builds of one another (two boards, two compilers): which of `source`'s functions and data are which of `module`'s. Found from what the code does — the registers and RAM a function touches, its constants, its place among calls and in tables of function pointers — never from a name. Both sides are read from their last published revisions; nothing is written. The answer is the pair list `ghidra_sibling_transfer` takes: `functions` (`source_entry`, `target_entry`, `level`, with `score` 0–1, `found_by` and `evidence`, each feature's likeness), `data` (`source_address`, `target_address`, `votes`: the paired functions that use the two alike; 0 for a datum placed between two neighbours that moved alike), and `counts`, `source_unpaired`, `target_unpaired`; `confirmed_ignored` lists a confirmed pair that could not be taken, and why. `same_instructions` pairs are `exact` or `ram`; every other pair is `similar` and is a proposal: read both functions before carrying more than its name. `found_by`: `same_instructions`, `features` (the best both ways, clear of the next), `callee`, `caller`, `table`, `table_rows` (twin bodies told apart by the table rows they point at), `confirmed`. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "inputSchema" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "confirmed" : {
+          "description" : "Pairs a reviewer confirmed, as \"source:target\" entries (\"0x2C00:0x2C00\"): fixed before anything is matched, and the matching grows from them.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "module" : {
+          "description" : "The module: the SHA-256 of its bytes, as `ghidra_modules` lists it.",
+          "type" : "string"
+        },
+        "pairs_file" : {
+          "description" : "Also keep the list as this .json file in the server's SiblingPairs folder, for `ghidra_sibling_transfer`'s `pairs_file`. A name, no folder; a name already there is refused. The answer is then the counts and the 20 weakest proposals, not the list.",
+          "type" : "string"
+        },
+        "rejected" : {
+          "description" : "Pairs a reviewer rejected, as \"source:target\": never proposed.",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "source" : {
+          "description" : "The SHA-256 of the firmware whose functions are looked for in `module`.",
+          "type" : "string"
+        },
+        "summary" : {
+          "description" : "Answer the counts and the 20 weakest proposals, not the list: the list of two whole firmwares runs past what one answer carries.",
+          "type" : "boolean"
+        },
+        "verbose" : {
+          "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
+          "type" : "boolean"
+        }
+      },
+      "required" : [
+        "module",
+        "source"
+      ],
+      "type" : "object"
+    },
+    "name" : "ghidra_similar_match",
+    "title" : "Match two firmwares for one chip"
+  },
+  {
+    "annotations" : {
+      "destructiveHint" : false,
+      "idempotentHint" : true,
+      "openWorldHint" : false,
+      "readOnlyHint" : true
+    },
     "description" : "Where every module's last published analysis names a type, whole identifiers only, by its name and its tag together: `modules`, each with `module`, `name`, `revision` and `uses` — `functions` (`entry`, `name`, `in_signature`, `line_count` and the first `lines` of C, comments included), `data` typed with it or whose comment names it, the module's other `types` that name it, and `holds_the_type`. For correcting a name across the modules, before or after `ghidra_type` withdraws it. It reads the store: a module with no project here is found, and writes not yet published are not seen. `functions` counts them all; `limit` bounds how many are listed, and `truncated` says some were left out. Slow on a large store: it reads every module. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
     "inputSchema" : {
       "additionalProperties" : false,

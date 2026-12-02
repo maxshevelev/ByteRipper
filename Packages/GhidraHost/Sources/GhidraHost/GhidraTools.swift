@@ -632,6 +632,54 @@ public enum GhidraTools {
                 return try await answer { try await backend.readCall(module, "sibling/match", query: ["source": source]) }
             },
             AgentTool(
+                name: "ghidra_similar_match",
+                title: "Match two firmwares for one chip",
+                description: """
+                    Two EC firmwares for one chip that are not builds of one another (two boards, two \
+                    compilers): which of `source`'s functions and data are which of `module`'s. Found \
+                    from what the code does — the registers and RAM a function touches, its constants, \
+                    its place among calls and in tables of function pointers — never from a name. Both \
+                    sides are read from their last published revisions; nothing is written. The answer \
+                    is the pair list `ghidra_sibling_transfer` takes: `functions` (`source_entry`, \
+                    `target_entry`, `level`, with `score` 0–1, `found_by` and `evidence`, each feature's \
+                    likeness), `data` (`source_address`, `target_address`, `votes`: the paired functions \
+                    that use the two alike; 0 for a datum placed between two neighbours that moved \
+                    alike), and `counts`, `source_unpaired`, `target_unpaired`; `confirmed_ignored` lists \
+                    a confirmed pair that could not be taken, and why. `same_instructions` \
+                    pairs are `exact` or `ram`; every other pair is `similar` and is a proposal: read \
+                    both functions before carrying more than its name. `found_by`: \
+                    `same_instructions`, `features` (the best both ways, clear of the next), `callee`, \
+                    `caller`, `table`, `table_rows` (twin bodies told apart by the table rows they \
+                    point at), `confirmed`.
+                    """,
+                inputSchema: AgentSchema.object([
+                    "module": moduleProperty,
+                    "source": AgentSchema.string("The SHA-256 of the firmware whose functions are looked for in `module`."),
+                    "confirmed": AgentSchema.strings(
+                        "Pairs a reviewer confirmed, as \"source:target\" entries (\"0x2C00:0x2C00\"): fixed "
+                        + "before anything is matched, and the matching grows from them."),
+                    "rejected": AgentSchema.strings(
+                        "Pairs a reviewer rejected, as \"source:target\": never proposed."),
+                    "pairs_file": AgentSchema.string(
+                        "Also keep the list as this .json file in the server's SiblingPairs folder, for "
+                        + "`ghidra_sibling_transfer`'s `pairs_file`. A name, no folder; a name already there is refused. "
+                        + "The answer is then the counts and the 20 weakest proposals, not the list."),
+                    "summary": AgentSchema.boolean(
+                        "Answer the counts and the 20 weakest proposals, not the list: the list of two whole "
+                        + "firmwares runs past what one answer carries.")
+                ], required: ["module", "source"])
+            ) { call_ in
+                let arguments = call_.arguments
+                let module = try module(arguments)
+                var query: [String: String] = ["source": try arguments.string("source")]
+                for name in ["confirmed", "rejected"] where arguments.has(name) {
+                    query[name] = try arguments.strings(name).joined(separator: ",")
+                }
+                if let file = try arguments.optionalString("pairs_file") { query["pairs_file"] = file }
+                if try arguments.bool("summary", default: false) { query["summary"] = "true" }
+                return try await answer { try await backend.readCall(module, "similar/match", query: query) }
+            },
+            AgentTool(
                 name: "ghidra_type_uses",
                 title: "Find where the modules name a type",
                 description: """

@@ -112,6 +112,19 @@ origin and the description, each at its paired place.
 - **G11.** To keep a name or comment the analysis gave the new build against the source's, change it to a word of your own; setting it back to the analysis's value does not keep it.
   Why: the carry treats what the analysis gave as no one's decision and writes the source's over it. A value equal to the analysis's is not part of the review, so a later carry overwrites it too.
 
+### Another board's firmware for the same chip
+
+Two boards' EC firmwares for one chip share subsystems, not builds: no shift
+places them. `ghidra_similar_match` (`module` the new firmware, `source` the
+reviewed one) proposes the pairs from what the code does — registers, RAM,
+constants, calls, pointer tables — with a `score`, `found_by` and `evidence`
+each, and the data map; it reads both last published revisions and names
+neither. Its answer is the pair list `ghidra_sibling_transfer` takes
+(`pairs_file` keeps it on the server).
+
+- **G12.** Read both functions of a `similar` pair before carrying more than its name, and give every pair you settled back as `confirmed` or `rejected` on the next `ghidra_similar_match`.
+  Why: a `similar` pair is a proposal from features; a confirmed pair anchors the matching and grows it along the calls, a rejected one is never proposed again.
+
 ## 3. What a review makes of the code
 
 The aim is C that reads like the module's source: a person who never saw the

@@ -46,6 +46,7 @@ CAS, and its project lock keeps the owner off the project.
 | read a type: program, shared archive, EDK2 | `ghidra_type_definition` |
 | define a type | `ghidra_type` |
 | another build of a reviewed EC firmware: which functions are the same, moved or changed | `ghidra_sibling_match` with `source`, the reviewed build |
+| another board's EC firmware for the same chip: which functions and data are which | `ghidra_similar_match` with `source`, the reviewed firmware; `confirmed` / `rejected` for pairs already read |
 | carry that review into the other build | `ghidra_sibling_transfer` with `source` — `dry_run: true` first; then check `changed_functions`, `conflicts` and `comments_naming_moved_addresses` |
 | take the module into work, before the first write | `ghidra_take` |
 | make the review visible, give the module back | `ghidra_publish`, `ghidra_done` |

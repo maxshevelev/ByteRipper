@@ -370,6 +370,10 @@ public actor GhidraHost {
             try tellClosed(module, holder: holder)
             return try await siblingMatch(module, query: String(path.dropFirst(Self.siblingMatchPath.count + 1)), holder: holder)
         }
+        // Two firmwares matched: the host's to answer, from the store and both programs.
+        if path == Self.similarMatchPath || path.hasPrefix(Self.similarMatchPath + "?") {
+            return try await similarMatch(module, query: String(path.dropFirst(Self.similarMatchPath.count + 1)), holder: holder)
+        }
         let record = try await owner(of: module)
         // A review's records: the owner's rows, with what the profile says of them.
         if path == Self.recordsPath || path.hasPrefix(Self.recordsPath + "?") {

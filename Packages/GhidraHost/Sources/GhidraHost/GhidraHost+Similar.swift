@@ -1,0 +1,169 @@
+import CodeAnalysis
+import ECImage
+import Foundation
+
+/// Two firmwares for one chip that are not builds of one another, paired
+/// function by function and datum by datum (`SimilarMatch`): the pair list
+/// `sibling/transfer` takes, proposed with a score and evidence per pair.
+extension GhidraHost {
+    static let similarMatchPath = "/v1/similar/match"
+
+    /// `GET /v1/similar/match?source=[&confirmed=s:t,…][&rejected=s:t,…][&pairs_file=name.json]`:
+    /// both sides from their last published revisions, so a review going on
+    /// in either changes nothing until it publishes. Writes no module; with
+    /// `pairs_file`, the list is also kept in the server's SiblingPairs folder.
+    func similarMatch(_ target: SHA256Digest, query: String, holder: String?) async throws -> Data {
+        let items = URLComponents(string: "x?" + query)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 } }
+        let source = try Self.source(in: value("source"))
+        guard target != source else {
+            throw GhidraHostError(.refused, "the source and the target are the same module", status: 400)
+        }
+        let confirmed = try Self.pairList(value("confirmed"), "confirmed")
+        let rejected = try Self.pairList(value("rejected"), "rejected")
+        let fileName = value("pairs_file")
+        let summary = value("summary") == "true"
+        if let fileName { _ = try newPairsFile(fileName) }
+
+        let targetProject = project(target), sourceProject = project(source)
+        guard targetProject.exists else { throw GhidraHostError(.project, "\(target.hex) has no project", status: 404) }
+        guard sourceProject.exists else { throw GhidraHostError(.project, "\(source.hex) has no project", status: 404) }
+        let targetState = try targetProject.state(), sourceState = try sourceProject.state()
+        guard targetState.module.kind == "EC", sourceState.module.kind == "EC",
+              let familyID = sourceState.module.ec?.family, targetState.module.ec?.family == familyID,
+              let family = ECChipFamily.all.first(where: { $0.id == familyID }) else {
+            throw GhidraHostError(.refused, "functions are matched between EC modules of one chip family only: "
+                                  + "\(sourceState.module.name) is \(sourceState.module.kind) \(sourceState.module.ec?.family ?? ""), "
+                                  + "\(targetState.module.name) is \(targetState.module.kind) \(targetState.module.ec?.family ?? "")",
+                                  status: 422)
+        }
+        func side(_ module: SHA256Digest, _ state: ProjectState) async throws -> (SimilarMatch.Side, ReviewRevision) {
+            guard let revision = try await writer.reviewHistory(module: module)?.revisions.last,
+                  let digest = revision.artifact else {
+                throw GhidraHostError(.refused, "\(state.module.name) has no published revision with its code: "
+                                      + "publish its review first", status: 409)
+            }
+            let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(digest))
+            guard let bytes = try await programModuleBytes(module) else {
+                throw GhidraHostError(.project, "\(state.module.name)'s program does not read back as the module", status: 409)
+            }
+            let functions = artifact.functions.filter { !$0.external }.compactMap { function -> SimilarMatch.Function? in
+                guard let entry = Int(exactly: function.entry.value) else { return nil }
+                return SimilarMatch.Function(entry: entry, instructions: function.instructions.compactMap { instruction in
+                    guard let address = Int(exactly: instruction.address.value) else { return nil }
+                    // A reference into another space (the stack's) has no
+                    // place in memory, and may not fit an Int.
+                    return SimilarMatch.Instruction(address: address, text: instruction.text, references:
+                        instruction.references.compactMap { reference in
+                            Int(exactly: reference.to.value).map { SimilarMatch.Reference(to: $0, type: reference.type) }
+                        })
+                })
+            }
+            return (SimilarMatch.Side(functions: functions, image: [UInt8](bytes), extent: state.module.ec?.extent ?? bytes.count),
+                    revision)
+        }
+        let (sourceSide, sourceRevision) = try await side(source, sourceState)
+        let (targetSide, targetRevision) = try await side(target, targetState)
+        let spaces = SimilarMatch.Spaces(ram: Int(family.ram.lowerBound)..<Int(family.ram.upperBound),
+                                         registers: Int(family.registers.lowerBound)..<Int(family.registers.upperBound))
+        let started = Date()
+        // The matching is CPU work of seconds: off the host's actor.
+        let result = await Task.detached(priority: .userInitiated) {
+            SimilarMatch.match(source: sourceSide, target: targetSide, spaces: spaces,
+                               options: .init(confirmed: confirmed.map { ($0[0], $0[1]) }, rejected: Set(rejected)))
+        }.value
+        noteActivity(target, holder: holder, call: "similar/match", kind: .read)
+
+        let hex: (Int) -> String = { SiblingTransfer.hex($0) }
+        var list = result.pairsObject
+        list["instructions"] = [String: Any]()
+        // The whole list is long: kept in a file, asked for as a summary, or
+        // too long to carry, the answer is its counts.
+        var byWay: [String: Int] = [:], byLevel: [String: Int] = [:]
+        for pair in result.functions {
+            byWay[pair.foundBy.rawValue, default: 0] += 1
+            byLevel[pair.level.rawValue, default: 0] += 1
+        }
+        let seconds = (Date().timeIntervalSince(started) * 10).rounded() / 10
+        func answer(whole: Bool) -> [String: Any] {
+            var answer: [String: Any] = whole ? list : [:]
+            answer["source"] = source.hex
+            answer["source_name"] = sourceState.module.name
+            answer["source_revision"] = sourceRevision.rev
+            answer["target_revision"] = targetRevision.rev
+            answer["counts"] = ["functions": result.functions.count, "data": result.data.count,
+                                "source_functions": sourceSide.functions.count, "target_functions": targetSide.functions.count,
+                                "found_by": byWay, "levels": byLevel]
+            if whole {
+                answer["source_unpaired"] = result.sourceUnpaired.map(hex)
+                answer["target_unpaired"] = result.targetUnpaired.map(hex)
+            } else {
+                // What to read first: the weakest proposals.
+                let proposals: [SimilarMatch.Pair] = result.functions.filter {
+                    $0.foundBy != .confirmed && $0.foundBy != .sameInstructions
+                }
+                let weakest = proposals.sorted { ($0.score, $0.source) < ($1.score, $1.source) }.prefix(20)
+                answer["weakest"] = weakest.map { pair -> [String: Any] in
+                    ["source_entry": hex(pair.source), "target_entry": hex(pair.target),
+                     "score": SimilarMatch.rounded(pair.score, 3), "found_by": pair.foundBy.rawValue]
+                }
+            }
+            if !result.confirmedIgnored.isEmpty {
+                answer["confirmed_ignored"] = result.confirmedIgnored.map {
+                    ["source_entry": hex($0.source), "target_entry": hex($0.target), "reason": $0.reason]
+                }
+            }
+            answer["seconds"] = seconds
+            return answer
+        }
+        if let fileName {
+            let data = try JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: try newPairsFile(fileName), options: .withoutOverwriting)
+            var kept = answer(whole: false)
+            kept["pairs_file"] = fileName
+            return try JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])
+        }
+        if !summary {
+            // The list of two whole firmwares runs past what one answer
+            // carries (NM-D562 → NM-D711: 94 KB): past this, the counts.
+            let whole = try JSONSerialization.data(withJSONObject: answer(whole: true), options: [.sortedKeys])
+            if whole.count <= Self.similarAnswerLimit { return whole }
+        }
+        var short = answer(whole: false)
+        if !summary { short["note"] = "the list is too long to answer: give `pairs_file` to keep it on the server" }
+        return try JSONSerialization.data(withJSONObject: short, options: [.sortedKeys])
+    }
+
+    /// The longest whole list an answer carries.
+    static let similarAnswerLimit = 80_000
+
+    /// `s:t,s:t` → `[[s, t]]`.
+    static func pairList(_ text: String?, _ what: String) throws -> [[Int]] {
+        guard let text else { return [] }
+        return try text.split(separator: ",").map { item in
+            let parts = item.split(separator: ":")
+            guard parts.count == 2, let s = SiblingTransfer.address(String(parts[0])),
+                  let t = SiblingTransfer.address(String(parts[1])) else {
+                throw GhidraHostError(.refused, "`\(what)`: pairs as source:target, comma between them (0x2C00:0x2C00)",
+                                      status: 400)
+            }
+            return [s, t]
+        }
+    }
+
+    /// Where a new pairs file goes: a plain name in the SiblingPairs folder
+    /// that is not taken.
+    func newPairsFile(_ name: String) throws -> URL {
+        guard name.hasSuffix(".json"), !name.hasSuffix(".result.json"), !name.hasPrefix("."),
+              name.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else {
+            throw GhidraHostError(.refused, "`pairs_file` is the name of a .json file in the server's SiblingPairs "
+                                  + "folder, no folder in it", status: 400)
+        }
+        try FileManager.default.createDirectory(at: pairsFolder, withIntermediateDirectories: true)
+        let file = pairsFolder.appendingPathComponent(name)
+        guard !FileManager.default.fileExists(atPath: file.path) else {
+            throw GhidraHostError(.refused, "\(name) is in the SiblingPairs folder already: give another name", status: 409)
+        }
+        return file
+    }
+}
