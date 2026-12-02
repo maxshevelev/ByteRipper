@@ -434,6 +434,8 @@ import ToolModuleKit
     /// before its name — `Fan ›` — with the group's description on hover.
     /// Hidden for what no group holds.
     let groupLabel = NSTextField(labelWithString: "")
+    /// The popover a review group's (i) opens in the grouped order.
+    let groupInfoPopover = NSPopover()
     private var zoomObserver: NSObjectProtocol?
     /// Settings ▸ Code Analysis switching the New marks on or off.
     private var newMarkTrackingObserver: NSObjectProtocol?

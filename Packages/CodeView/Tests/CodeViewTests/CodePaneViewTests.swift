@@ -1302,6 +1302,48 @@ final class CodePaneViewTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
     }
 
+    /// A review group's heading carries an (i) after its name when the
+    /// review described the group, and the (i) opens the description; a group
+    /// with none has no (i) and says so on hover.
+    func testAReviewGroupsInfoOpensItsDescription() throws {
+        let view = CodePaneView(manifest: manifest(), artifact: try artifact(),
+                                moduleBytes: moduleBytes, hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 400)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer { window.close() }
+        view.layoutSubtreeIfNeeded()
+        let entry = view.model.functions[0].entry
+        view.indexNowForTests(nodes: CodeNodes(nodes: [], registerNames: [], groups: [
+            .init(name: "Fan", description: "The fan's speed by temperature.", functions: [entry]),
+            .init(name: "Power", description: nil, functions: [view.model.functions[1].entry])]))
+        view.setFunctionOrder(.groups)
+        defer { view.setFunctionOrder(.address) }
+        view.layoutSubtreeIfNeeded()
+        let table = view.functionTableForTests
+        func cell(_ group: Int) throws -> ReviewGroupCell {
+            let row = try XCTUnwrap((0..<view.state.rowCount).first { view.state.functionRow(at: $0) == .reviewGroup(group) })
+            return try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? ReviewGroupCell)
+        }
+        let fan = try cell(0)
+        XCTAssertFalse(fan.info.isHidden)
+        XCTAssertNil(fan.toolTip, "the description is the (i)'s, not the hover's")
+        XCTAssertEqual(fan.info.target as? CodePaneView, view)
+        let power = try cell(1)
+        XCTAssertTrue(power.info.isHidden)
+        XCTAssertEqual(power.toolTip, "The review has not described this group.")
+
+        fan.info.performClick(nil)
+        XCTAssertTrue(view.groupInfoPopover.isShown)
+        let words = all(NSTextField.self, in: try XCTUnwrap(view.groupInfoPopover.contentViewController?.view))
+            .map(\.stringValue)
+        XCTAssertTrue(words.contains("Fan"), "\(words)")
+        XCTAssertTrue(words.contains("The fan's speed by temperature."), "\(words)")
+        view.groupInfoPopover.close()
+    }
+
     /// The header names the review's group before the function or the node,
     /// with the group's description on hover, and nothing for what no group
     /// holds.

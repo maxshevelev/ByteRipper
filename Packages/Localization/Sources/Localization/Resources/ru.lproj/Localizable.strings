@@ -2150,6 +2150,7 @@
 "OEM channel" = "Канал OEM";
 "flash" = "прошивка";
 "What these ports are" = "Назначение этих портов";
+"What this group does" = "Назначение этой группы";
 "Select a row to see its details." = "Выберите строку, чтобы увидеть подробности.";
 "Confidence" = "Достоверность";
 "Established" = "Установлено";

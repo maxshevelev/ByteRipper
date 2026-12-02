@@ -425,11 +425,18 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
 
     // help: panel.code.function-view
     /// A group the review made: its name and how many things it holds, its
-    /// mark, what the subsystem does in the hover, and the chevron that
-    /// opens and closes its members.
+    /// mark, an (i) after the name for what the subsystem does, and the
+    /// chevron that opens and closes its members.
     private func reviewGroupCell(in tableView: NSTableView, group: Int, row: Int) -> NSView {
         let listed = state.nodes.groups[group]
-        let cell = cell(in: tableView, identifier: .init("code-review-group"), monospaced: false)
+        let id = NSUserInterfaceItemIdentifier("code-review-group")
+        let cell: ReviewGroupCell
+        if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? ReviewGroupCell {
+            cell = reused
+            cell.onToggle = nil
+        } else {
+            cell = ReviewGroupCell(identifier: id)
+        }
         cell.textField?.font = .systemFont(ofSize: Self.navigatorSize, weight: .semibold)
         cell.textField?.textColor = .secondaryLabelColor
         cell.textField?.stringValue = listed.name + " (\(state.groupCount(at: row) ?? 0))"
@@ -440,9 +447,29 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         let expanded = state.isReviewGroupExpanded(group)
         cell.showsCalls(expandable: true, expanded: expanded)
         ControlHelp.describe(cell.disclosure, expanded ? L("Hide items") : L("Show items"))
-        cell.toolTip = listed.description ?? L("The review has not described this group.")
+        let described = listed.description.flatMap { $0.isEmpty ? nil : $0 } != nil
+        cell.showsAccessory(described ? cell.info : nil)
+        cell.info.isHidden = !described
+        cell.info.tag = group
+        cell.info.target = self
+        cell.info.action = #selector(reviewGroupInfoClicked(_:))
+        // The description is the (i)'s; a group with none says so on hover.
+        cell.toolTip = described ? nil : L("The review has not described this group.")
         cell.onToggle = { [weak self] in self?.toggleReviewGroup(group) }
         return cell
+    }
+
+    /// The (i) of a review group: its name and the review's description of
+    /// it, in a popover from the (i).
+    @objc func reviewGroupInfoClicked(_ sender: NSButton) {
+        guard state.nodes.groups.indices.contains(sender.tag),
+              let text = state.nodes.groups[sender.tag].description, !text.isEmpty, sender.window != nil else { return }
+        let stack = ToolPanelPopover.stack()
+        stack.addArrangedSubview(ToolPanelPopover.title(state.nodes.groups[sender.tag].name))
+        stack.addArrangedSubview(ToolPanelPopover.prose(text))
+        let controller = NSViewController()
+        controller.view = ToolPanelPopover.content(stack)
+        ToolPanelPopover.show(groupInfoPopover, with: controller, relativeTo: sender.bounds, of: sender, edge: .maxX)
     }
 
     /// By groups, the heading of what no group holds.
@@ -707,4 +734,23 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 
+}
+
+/// A review group's heading in the grouped order: the navigator's heading,
+/// with an (i) after the name for the group's description.
+final class ReviewGroupCell: CodeNavigatorCell {
+    let info = ToolPanelInfoButton()
+
+    override init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(identifier: identifier)
+        textField?.font = CodePaneView.navigatorFont()
+        ControlHelp.describe(info, L("What this group does"))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { info.backgroundStyle = backgroundStyle }
+    }
 }

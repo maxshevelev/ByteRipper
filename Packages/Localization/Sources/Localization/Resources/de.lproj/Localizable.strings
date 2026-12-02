@@ -2150,6 +2150,7 @@
 "OEM channel" = "OEM-Kanal";
 "flash" = "Flash";
 "What these ports are" = "Wozu diese Ports dienen";
+"What this group does" = "Wozu diese Gruppe dient";
 "Select a row to see its details." = "Wählen Sie eine Zeile, um ihre Details zu sehen.";
 "Confidence" = "Sicherheit";
 "Established" = "Belegt";
