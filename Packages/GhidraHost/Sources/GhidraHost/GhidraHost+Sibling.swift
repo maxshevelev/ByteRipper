@@ -175,7 +175,9 @@ extension GhidraHost {
             match: pairing.result, sizes: pairing.sizes, addressColumns: try addressColumns(target),
             carriedFrom: carriedFrom, previousCarriedFrom: previous == nil ? nil : earlier.map { carried($0.rev) },
             imageSize: pairing.imageSize, targetHeld: targetHeld, types: types, pairs: pairList?.pairs,
-            recordShapes: pairList == nil ? [:] : recordShapes(target)))
+            recordShapes: pairList == nil ? [:] : recordShapes(target),
+            sourceLabel: pairList == nil ? nil : Self.boardLabel(pairing.sourceName),
+            sourceSpaces: pairList?.pairs.sourceSpaces ?? []))
 
         var failures: [[String: Any]] = []
         var written = 0
@@ -209,6 +211,15 @@ extension GhidraHost {
                  "source_size": SiblingTransfer.hex($0.sourceSize), "target_size": SiblingTransfer.hex($0.targetSize)]
             }
             answer["comments_naming_unmapped_addresses"] = answer.removeValue(forKey: "comments_naming_moved_addresses")
+            // Each write, so a list can be read through before a real run.
+            answer["planned"] = plan.writes.map { write -> [String: Any] in
+                var value = write.body
+                for key in ["address", "record"] { value.removeValue(forKey: key) }
+                var text = (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]))
+                    .map { String(decoding: $0, as: UTF8.self) } ?? ""
+                if text.count > 400 { text = String(text.prefix(400)) + "…" }
+                return ["what": write.what, "place": write.place, "value": text]
+            }
             answer.removeValue(forKey: "unpaired_functions")
         }
         // A long answer: the whole of it beside the list it came from, and
@@ -314,6 +325,7 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "pairs: \(refused.description)", status: 400)
         }
         pairs.identity = [Int(family.registers.lowerBound)..<Int(family.registers.upperBound)]
+        pairs.sourceSpaces = [0..<(sourceState.module.ec?.extent ?? 0), Int(family.ram.lowerBound)..<Int(family.ram.upperBound)]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(artifactDigest))
         let ram = Int(family.ram.lowerBound)..<Int(family.ram.upperBound)
         var sizes: [Int: Int] = [:], references: [Int: [Int]] = [:]
@@ -407,6 +419,19 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "\(name) is not JSON", status: 400)
         }
         return list
+    }
+
+    /// A module's board as one word: the last word of the last bracket in
+    /// its name ("IT8227E EC (Legion 5 NM-D562).bin" → "NM-D562"), or the
+    /// name without its extension.
+    static func boardLabel(_ name: String) -> String {
+        let stem = (name as NSString).deletingPathExtension
+        if let open = stem.range(of: "(", options: .backwards), let close = stem.range(of: ")", options: .backwards),
+           open.upperBound < close.lowerBound,
+           let word = stem[open.upperBound..<close.lowerBound].split(separator: " ").last {
+            return String(word)
+        }
+        return stem
     }
 
     /// Records that hold the board's wiring — which pin is which net,

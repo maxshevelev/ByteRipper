@@ -1620,7 +1620,9 @@ public enum GhidraTools {
                   + "A record carries row by row, each row an inference, its code lists without the items that "
                   + "have no place (`row_items_left_out`), an EC RAM offset placed through `data`; gpio and "
                   + "smbus_peers are the board's wiring and do not carry. The description and origin stay the "
-                  + "module's own. The answer adds `levels`, `downgraded`, `not_in_pairs` (the source's items no "
+                  + "module's own. A source address the pairs give no place is written with the source's board "
+                  + "after it (\"0x23644 (NM-D562)\"). The answer adds `planned` (each write: what, place, its "
+                  + "value), `levels`, `downgraded`, `not_in_pairs` (the source's items no "
                   + "pair reaches) and `comments_naming_unmapped_addresses`. A re-run with a grown list carries "
                   + "what is new; a pair given another target leaves what an earlier run wrote at the old one, "
                   + "and a pair whose level changed finds its earlier plate a conflict.",

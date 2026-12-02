@@ -111,6 +111,13 @@ public enum SiblingTransfer {
         /// Per record, its shape as the profile gives it: between firmwares a
         /// record carries row by row.
         public var recordShapes: [String: RecordShape] = [:]
+        /// Between firmwares: the source's board as a word ("NM-D562"), put
+        /// after a source address the pairs give no place, so it does not
+        /// read as this module's.
+        public var sourceLabel: String?
+        /// Where the source's addresses lie — its image, its RAM: a number
+        /// the review does not know is labelled only inside them.
+        public var sourceSpaces: [Range<Int>] = []
         public var match: SiblingMatch.Result
         /// The source functions' sizes by entry.
         public var sizes: [Int: Int]
@@ -130,7 +137,10 @@ public enum SiblingTransfer {
                     match: SiblingMatch.Result, sizes: [Int: Int], addressColumns: [String: Set<String>],
                     carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int,
                     targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:], pairs: SiblingPairs? = nil,
-                    recordShapes: [String: RecordShape] = [:]) {
+                    recordShapes: [String: RecordShape] = [:], sourceLabel: String? = nil,
+                    sourceSpaces: [Range<Int>] = []) {
+            self.sourceLabel = sourceLabel
+            self.sourceSpaces = sourceSpaces
             self.targetHeld = targetHeld
             self.types = types
             self.pairs = pairs
@@ -837,9 +847,29 @@ public enum SiblingTransfer {
                 // Between firmwares a place inside a paired datum is known
                 // as an address too: the list says what is there.
                 let known = knownAddresses.contains(value)
-                    || (places.pairList?.dataPlace(value) != nil && places.pairList?.data[value] == nil)
+                    || places.pairList?.dataPlace(value) != nil || places.points?[value] != nil
                 guard known, let place = places.placeReference(value) else {
                     if moved { left = true }
+                    // Between firmwares the source's address says whose it
+                    // is: one the review knows, or a number of five significant
+                    // digits in the source's image or RAM (a shorter one, or one
+                    // outside them, may be a mask or a magic), unless the board
+                    // is named beside it.
+                    if moved, let label = input.sourceLabel, out[prefix].hasPrefix("0"),
+                       known || (value >= 0x10000 && input.sourceSpaces.contains { $0.contains(value) }) {
+                        // The board named right beside it in the text as written.
+                        let original = Range(match.range, in: text)!
+                        let from: String.Index = text.index(original.lowerBound, offsetBy: -16, limitedBy: text.startIndex)
+                            ?? text.startIndex
+                        let to: String.Index = text.index(original.upperBound, offsetBy: 16, limitedBy: text.endIndex)
+                            ?? text.endIndex
+                        let near = String(text[from..<to])
+                        if !near.contains(label) {
+                            let before = String(out[whole])
+                            out.replaceSubrange(whole, with: before + " (" + label + ")")
+                            changes.insert("\(before) → \(before) (\(label))", at: 0)
+                        }
+                    }
                     continue
                 }
                 guard place != value else { continue }

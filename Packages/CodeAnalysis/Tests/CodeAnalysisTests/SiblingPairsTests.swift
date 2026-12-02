@@ -33,6 +33,8 @@ final class SiblingPairsTests: XCTestCase {
             "host_commands": .init(key: ["cmd"], addresses: ["handler"], refs: ["ec_ram": "ec_ram"]),
             "gpio": .init(key: ["pin"], addresses: ["accessed_by"], board: true)]
         given.types = ["STATE": .init(enumSize: 1)]
+        given.sourceLabel = "NM-D562"
+        given.sourceSpaces = [0..<0x30000, 0x80000..<0x83000]
         return given
     }
 
@@ -129,6 +131,20 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertEqual(SiblingPairs.size(of: "UINT16[4][2]", named: [:]), 16)
         XCTAssertEqual(SiblingPairs.size(of: "T_REC *", named: [:]), 4)
         XCTAssertEqual(SiblingPairs.size(of: "T_REC", named: ["T_REC": 12]), 12)
+    }
+
+    func testASourceAddressWithNoPlaceSaysWhoseItIs() throws {
+        let source: [String: Any] = [
+            "functions": ["0x100": ["name": "PwrTick"]],
+            "data": ["0x23644": ["name": "gTable"]],
+            "comments": [["address": "0x104", "kind": "pre",
+                          "text": "table 0x23644, raw 0x2366C, mask 0x8000, D562's 0x23700 (NM-D562), 0x80010, error 0xFFFFFFFF, 0x0000FFFF"]]]
+        let plan = SiblingTransfer.plan(try input(source))
+        let text = writes(plan, "set/comment").first?["text"] as? String
+        XCTAssertEqual(text, "table 0x23644 (NM-D562), raw 0x2366C (NM-D562), mask 0x8000, D562's 0x23700 (NM-D562), 0x80020, error 0xFFFFFFFF, 0x0000FFFF")
+        let held: [String: Any] = ["comments": [["address": "0x304", "kind": "pre", "text": text ?? ""]]]
+        let again = SiblingTransfer.plan(try input(source, target: held, previous: source)).writes.filter { $0.path == "set/comment" && $0.place == "0x304" }
+        XCTAssertTrue(again.isEmpty, "a re-run finds it there: \(again.map(\.body))")
     }
 
     func testAListIsRefusedWhereItIsAmbiguous() {

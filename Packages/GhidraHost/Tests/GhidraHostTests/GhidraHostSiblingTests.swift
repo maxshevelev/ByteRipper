@@ -172,6 +172,8 @@ final class GhidraHostSiblingTests: XCTestCase {
             withJSONObject: ["source": source.hex, "pairs": pairs, "dry_run": true])))
         XCTAssertNotNil(listed["levels"], "\(listed)")
         XCTAssertNotNil(listed["pairs_digest"])
+        XCTAssertTrue((listed["planned"] as? [[String: Any]] ?? []).contains { $0["what"] as? String == "function name" },
+                      "\(listed["planned"] ?? "")")
         XCTAssertNil(listed["unpaired_functions"])
         let downgraded = (listed["downgraded"] as? [[String: Any]] ?? []).compactMap { $0["source"] as? String }
         XCTAssertTrue(downgraded.contains(fourthSource) || (listed["conflicts"] as? [[String: Any]] ?? []).contains {
@@ -211,6 +213,13 @@ final class GhidraHostSiblingTests: XCTestCase {
         let whole = try json(try Data(contentsOf: host.pairsFolder.appendingPathComponent("list.dry-run.result.json")))
         XCTAssertEqual((whole["conflicts"] as? [Any])?.count, fromFile["conflicts"] as? Int)
         XCTAssertEqual(whole["pairs_digest"] as? String, byPairs["pairs_digest"] as? String)
+        let planned = whole["planned"] as? [[String: Any]] ?? []
+        // The real run before wrote what this list carries: each planned
+        // write is counted, and says what and where.
+        XCTAssertEqual(planned.count, (fromFile["writes"] as? [String: Int])?.values.reduce(0, +) ?? 0, "\(fromFile)")
+        XCTAssertTrue(planned.allSatisfy { $0["what"] is String && $0["place"] is String && $0["value"] is String })
+        XCTAssertEqual(GhidraHost.boardLabel("IT8227E EC (Legion 5 NM-D562).bin"), "NM-D562")
+        XCTAssertEqual(GhidraHost.boardLabel("ec.bin"), "ec")
         try FileManager.default.createSymbolicLink(at: host.pairsFolder.appendingPathComponent("out.json"),
                                                    withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
         do {
