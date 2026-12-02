@@ -4,7 +4,7 @@
 # datasheet. confidence: found = from the source named; inference = the reviews' reading.
 kind	name	full	plain	confidence	source
 block	ADC	Analog to Digital Converter	Measures voltages, for example battery temperature, adapter type and system power, and turns them into numbers.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
-block	DAC	Digital to Analog Converter	Turns a number into a voltage on a pin. Neither reviewed module uses it in its stored C.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
+block	DAC	Digital to Analog Converter	Turns a number into a voltage on a pin.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	EC2I	EC Access to the Host Controlled Modules (EC to I-Bus bridge)	Lets the EC set up the chip's host-side settings itself, such as which I/O ports answer the PC.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	ECPM	Clock and Power Management	Switches and changes the clocks of the EC chip.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	ESPI	Enhanced Serial Peripheral Interface	The modern link between the PC chipset and the EC. It replaces LPC and carries some signals without their own wire.	found	Chrome EC docs/ec_terms.md
@@ -14,7 +14,7 @@ block	GPIO	General Purpose Input/Output	Single pins that the firmware reads as o
 block	GPIO2	Battery-powered pin control, and the second GPIO register area (inference)	Pin settings that stay powered from the small battery supply. One register area holds both names.	inference	not found
 block	INTC	Interrupt Controller	Collects interrupt requests from all blocks and tells the processor which one to serve.	found	Zephyr soc/ite/ec/it8xxx2/chip_chipregs.h (a related ITE EC)
 block	KBC	Keyboard Controller	The old PC keyboard interface at ports 60/64. It also takes many maker commands.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
-block	KBS	Keyboard Matrix Scan control	Block meant to read the key matrix. These boards use its pins (KSO, KSI) as ordinary inputs and outputs.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
+block	KBS	Keyboard Matrix Scan control	Reads the key matrix of a keyboard through the KSO and KSI pins. The pins can also work as ordinary inputs and outputs.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	PECI	Platform Environment Control Interface	One-wire link that lets the EC read the temperature of an Intel processor.	found	Zephyr soc/ite/ec/it8xxx2/chip_chipregs.h (a related ITE EC)
 block	PMC	Power Management Channel	The block at ports 62/66 and 68/6C through which the PC and the EC exchange commands and data.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	PWM	Pulse Width Modulation	Switches a pin on and off quickly. The share of on-time sets fan speed or brightness. The block also counts fan pulses.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
@@ -24,7 +24,7 @@ block	SPI	Serial Peripheral Interface	Serial bus used for flash chips and other 
 block	SSPI	Serial Peripheral Interface	The EC's own SPI master for outside parts. Open sources do not say what the first S means; "synchronous" is a guess.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	SWUC	System Wake-Up Control	Wakes the PC from sleep when chosen events happen.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 block	TMR	Timer	A set of 8-bit timers in the chip.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
-block	USB	Universal Serial Bus	The chip's own USB device port block. In texts, usually the laptop's USB ports.	found	Dasharo/System76 EC doc/controllers.md
+block	USB	Universal Serial Bus	The chip's own USB device port block.	found	Dasharo/System76 EC doc/controllers.md
 block	WUC	Wake-Up Control	Notices edges on pins and wakes the EC from standby.	found	Chrome EC chip/it83xx/registers.h (a related ITE EC)
 register	ADC_ADCCFG	ADC Configuration	Main switch and settings of the voltage measurement.	found	ITE IT8502E/F/G Preliminary Specification 0.7.7 (an older ITE EC)
 register	ADC_VCH0CTL	Voltage Channel n Control	Selects and starts one voltage input. Channels 0 to 3.	found	ITE IT8502E/F/G Preliminary Specification 0.7.7 (an older ITE EC)

@@ -1462,8 +1462,6 @@ public class ExportCode extends GhidraScript {
     private static final Pattern UNREACHABLE =
         Pattern.compile("/\\* WARNING: Removing unreachable block \\([^,()]*,0x([0-9a-fA-F]+)\\) \\*/");
 
-    // The block's address, quoted, when the line is the decompiler's
-    // `/* WARNING: Removing unreachable block (ram,0x09dff3f0) */`.
     // Whether the line is only the decompiler's note over an endless loop,
     // "WARNING: Do nothing block with infinite loop" in a comment.
     private static boolean isDoNothingLoopWarning(ClangLine line) {
@@ -1472,6 +1470,8 @@ public class ExportCode extends GhidraScript {
         return text.toString().trim().equals("/* WARNING: Do nothing block with infinite loop */");
     }
 
+    // The block's address, quoted, when the line is the decompiler's
+    // `/* WARNING: Removing unreachable block (ram,0x09dff3f0) */`.
     private static String unreachableBlock(ClangLine line) {
         StringBuilder text = new StringBuilder();
         for (ClangToken token : line.getAllTokens()) text.append(token.getText());

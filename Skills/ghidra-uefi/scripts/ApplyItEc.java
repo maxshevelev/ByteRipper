@@ -264,6 +264,16 @@ public class ApplyItEc extends GhidraScript {
         return note.toString();
     }
 
+    /** The names, each quoted, as alternatives of a pattern. */
+    static String nameAlternatives(java.util.Collection<String> names) {
+        StringBuilder alternatives = new StringBuilder();
+        for (String name : new java.util.TreeSet<>(names)) {
+            if (alternatives.length() > 0) alternatives.append('|');
+            alternatives.append(java.util.regex.Pattern.quote(name));
+        }
+        return alternatives.toString();
+    }
+
     /** `text` ending in a full stop. */
     static String sentence(String text) {
         String trimmed = text.trim();
@@ -340,8 +350,11 @@ public class ApplyItEc extends GhidraScript {
      *   lines); it is renamed to the first name the map gives the address
      *   now. An address with no symbol gets the label, its data and note.
      *   The EOL note is rewritten when it is empty or one the pass wrote
-     *   for any of those names (`registerNote`, with or without a status),
-     *   or any `<block>[: …] (from the firmware: …)`.
+     *   for any of those names (`registerNote`, with or without a status,
+     *   in the glossary's form or the one before it), any
+     *   `<block>[: …] (from the firmware: …)`, or the glossary's form under
+     *   earlier glossary words: `<block> (…)` then `<name>: …` for one of
+     *   those names, the status's ending, or both.
      * - an ISR plate is the pass's when it is one line and that line is
      *   (`isPassIrqLine`); it is replaced. A plate a review added lines to
      *   is the review's, its first line included: a review writes in the
@@ -456,9 +469,15 @@ public class ApplyItEc extends GhidraScript {
                 boolean passNote = eol == null || passNotes.contains(eol)
                     || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
                         + "(: .*)? \\(from the firmware: .*\\)")
-                    // The glossary's form under any earlier glossary words.
+                    // The glossary's form under any earlier glossary words:
+                    // the block spelled out, then the register's words under
+                    // a name the map gives or gave this address, or the
+                    // status's ending, or both.
                     || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
-                        + " \\(.*\\)(: .*|\\.)( .*)?( IT8320 name, not verified for IT8227E\\.| From the firmware: .*\\.)");
+                        + " \\(.*\\)(: .*|\\.)( (" + nameAlternatives(names) + "): .*)?"
+                        + "( IT8320 name, not verified for IT8227E\\.| From the firmware: .*\\.)")
+                    || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
+                        + " \\(.*\\)(: .*|\\.) (" + nameAlternatives(names) + "): .*\\.");
                 if (!note.equals(eol) && passNote) {
                     listing.setComment(at, CommentType.EOL, note);
                     notes++;
