@@ -462,10 +462,11 @@ public enum SiblingTransfer {
                 let held = heldAll[at] as? [String: Any]
                 let place = hex(at)
                 if let name = item["name"] as? String {
+                    let reason = (item["reason"] as? String).map { placedText($0).text }
                     offer("function name", place: place, source: name, previous: before?["name"], target: now?["name"],
                           held: held?["name"]) {
                         var body: [String: Any] = ["address": place, "name": name]
-                        if let reason = item["reason"] as? String { body["reason"] = reason }
+                        if let reason { body["reason"] = reason }
                         return Write(path: "rename/function", body: body, what: "function name", place: place)
                     }
                 }
@@ -615,13 +616,20 @@ public enum SiblingTransfer {
                 let place = hex(at)
                 let key = place + "/" + kind
                 let conflicts = plan.conflicts.count
-                offer("\(kind) comment", place: place, source: text, previous: previous[key], target: target[key],
+                // The addresses it names are written as they are here; the
+                // previous run's text is compared the same way, and a text an
+                // earlier run wrote before addresses were placed is its own.
+                let placed = placedText(text)
+                let before = previous[key].map { placedText($0).text }
+                let earlier = target[key] != nil && target[key] == previous[key] ? previous[key] : before
+                offer("\(kind) comment", place: place, source: placed.text, previous: earlier, target: target[key],
                       held: held[key]) {
-                    Write(path: "set/comment", body: ["address": place, "kind": kind, "text": text],
+                    Write(path: "set/comment", body: ["address": place, "kind": kind, "text": placed.text],
                           what: "\(kind) comment", place: place)
                 }
-                // Carried now or before, it still names the source's address.
-                if plan.conflicts.count == conflicts, namesMovedAddress(text) { plan.addressComments.append(place) }
+                // Carried now or before, it still names an address of the
+                // source's that has no single place here.
+                if plan.conflicts.count == conflicts, placed.left { plan.addressComments.append(place) }
             }
             // Its plate is the note alone.
             let note = Self.changedNote(input.carriedFrom)
@@ -638,16 +646,29 @@ public enum SiblingTransfer {
         }
 
         /// Whether the text names an address of the image the shift moved.
-        func namesMovedAddress(_ text: String) -> Bool {
-            var found = false
-            let pattern = try? NSRegularExpression(pattern: "0[xX]([0-9A-Fa-f]{4,8})\\b")
-            let range = NSRange(text.startIndex..., in: text)
-            pattern?.enumerateMatches(in: text, range: range) { match, _, stop in
-                guard let match, let digits = Range(match.range(at: 1), in: text),
-                      let value = Int(text[digits], radix: 16), value >= 0x1000, value < input.imageSize else { return }
-                if places.place(value) != value { found = true; stop.pointee = true }
+        /// The text with every image address the shift moved written as its
+        /// place here, where it has one; `left` says one moved address had no
+        /// single place and still reads as the source's.
+        func placedText(_ text: String) -> (text: String, left: Bool) {
+            guard let pattern = try? NSRegularExpression(pattern: "(0[xX])([0-9A-Fa-f]{4,8})\\b") else { return (text, false) }
+            var out = text, left = false
+            let matches = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            for match in matches.reversed() {
+                guard let whole = Range(match.range, in: out), let prefix = Range(match.range(at: 1), in: out),
+                      let digits = Range(match.range(at: 2), in: out),
+                      let value = Int(out[digits], radix: 16), value >= 0x1000, value < input.imageSize else { continue }
+                guard let place = places.placeReference(value) else {
+                    if places.map.candidates(value) != [value] { left = true }
+                    continue
+                }
+                guard place != value else { continue }
+                let lower = out[digits].contains { $0.isLowercase }
+                var written = String(place, radix: 16)
+                written = lower ? written : written.uppercased()
+                if written.count < out[digits].count { written = String(repeating: "0", count: out[digits].count - written.count) + written }
+                out.replaceSubrange(whole, with: String(out[prefix]) + written)
             }
-            return found
+            return (out, left)
         }
 
         /// Each address in `values` placed; nil when one cannot be.

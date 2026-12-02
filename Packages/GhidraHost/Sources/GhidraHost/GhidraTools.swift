@@ -1599,8 +1599,9 @@ public enum GhidraTools {
                   + "its name, its signature and a plate saying it changed: check it. Nothing this module already "
                   + "holds is overwritten — it is listed in `conflicts`; what it holds as the source has it counts "
                   + "in `already_there`. `unplaced` lists what has no single place here (inside a changed function, "
-                  + "where the shift is unsettled); `comments_naming_moved_addresses` the comments carried whose "
-                  + "text names an address the shift moved, still the source's. The module remembers which "
+                  + "where the shift is unsettled). An address of the image a carried comment or a name's reason "
+                  + "names is written as its place here; `comments_naming_moved_addresses` lists the comments "
+                  + "naming one that has no single place, still the source's. The module remembers which "
                   + "revision it carried: a later run carries only what the source changed since. Functions only "
                   + "this module has are listed by ghidra_sibling_match, never deleted. `dry_run` answers what "
                   + "would be written and writes nothing. Nothing is published: publish when it reads right.",
