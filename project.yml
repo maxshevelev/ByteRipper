@@ -145,6 +145,10 @@ packages:
   # analysis: the UEFI tree cuts the run-time data by it.
   ECRuntimeData:
     path: Packages/ECRuntimeData
+  # The run-time data as the tables the UEFI tree's node and the Code
+  # panel's Data tab both draw.
+  ECRuntimeTables:
+    path: Packages/ECRuntimeTables
   # The server's HTTP listener (`Design/SERVER_PLAN.md`). Only
   # `byteripper-server` links it, never the app; listed so Xcode sees it.
   HTTPService:
@@ -279,6 +283,7 @@ targets:
       # A Code panel's Data tab reads an EC chip read's run-time data from the
       # dump the panel was taken out of.
       - package: ECRuntimeData
+      - package: ECRuntimeTables
     # No entitlements, and so no entitlements file: the app is not sandboxed
     # (issue #30). It is not going to the App Store, and the sandbox took away
     # what a workshop tool needs — reading a dump by path that nobody picked in

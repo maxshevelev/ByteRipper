@@ -3,6 +3,7 @@ import AppKit
 import CodeAnalysis
 import ECImage
 import ECRuntimeData
+import ECRuntimeTables
 import HelpBook
 import LenovoDMI
 import Localization
@@ -2458,8 +2459,8 @@ private struct ChecksumPass: Sendable {
             }
             let only = isPart ? nil : node.subtype.flatMap(ECRuntimeData.AreaKind.init(rawValue:))
             let at = isPart ? nil : Int(node.body.lowerBound - image.body.lowerBound)
-            return UEFIECRuntimeTables.tables(runtime, started: ECRuntimeData.hasStarted(image: bytes),
-                                              only: only, at: at, links: links, in: language)
+            return ECRuntimeTables.tables(runtime, started: ECRuntimeData.hasStarted(image: bytes),
+                                          only: only, at: at, links: links, in: language)
         }
         guard isPart, let state else { return [] }
         return UEFIECRuntimeDetail.tables(state, image: imageID, in: language)

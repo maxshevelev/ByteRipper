@@ -20,6 +20,7 @@ let package = Package(
         // An EC chip read's run-time data, shown beside the flash data area
         // rows of the Data tab.
         .package(path: "../ECRuntimeData"),
+        .package(path: "../ECRuntimeTables"),
         .package(path: "../Find"),
         .package(path: "../HelpBook"),
         .package(path: "../HelpUI"),
@@ -36,6 +37,7 @@ let package = Package(
             .product(name: "AppPalette", package: "AppPalette"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "ECRuntimeData", package: "ECRuntimeData"),
+            .product(name: "ECRuntimeTables", package: "ECRuntimeTables"),
             .product(name: "Find", package: "Find"),
             .product(name: "HelpBook", package: "HelpBook"),
             .product(name: "HelpUI", package: "HelpUI"),

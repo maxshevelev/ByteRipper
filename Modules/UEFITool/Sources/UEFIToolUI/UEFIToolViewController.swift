@@ -1333,7 +1333,7 @@ import UEFITool
 
     /// Rebuilds the detail list from the fields the pure target decided.
     /// The popover a row's (i) opened, so the next one closes it.
-    private weak var fieldHelpPopover: UEFIFieldHelpPopover?
+    private weak var fieldHelpPopover: FieldHelpPopover?
 
     private func renderDetail(_ node: UEFINodeDetail, subject: String) {
         detailShown = node
@@ -1365,7 +1365,7 @@ import UEFITool
         rows.onHelp = { [weak self] help, anchor in
             self?.fieldHelpPopover?.close()
             let links = fields.first { $0.help == help }?.links ?? []
-            self?.fieldHelpPopover = UEFIFieldHelpPopover.show(help, links: links, from: anchor) { target in
+            self?.fieldHelpPopover = FieldHelpPopover.show(help, links: links, from: anchor) { target in
                 self?.follow(target)
             }
         }
@@ -1432,24 +1432,8 @@ import UEFITool
     /// them rather than fixed-width text pretending to be a table
     /// (`DetailTableView`).
     private func addTable(_ table: UEFIDetailTable) {
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: table.symbol,
-                             accessibilityDescription: table.title)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(
-                pointSize: ToolPanelFont.size, weight: .regular))
-        icon.contentTintColor = .secondaryLabelColor
-        icon.isHidden = icon.image == nil
-        icon.translatesAutoresizingMaskIntoConstraints = false
-
-        let title = NSTextField(labelWithString: table.title)
-        title.font = ToolPanelFont.body(weight: .semibold)
-        title.translatesAutoresizingMaskIntoConstraints = false
-
-        let heading = NSStackView(views: [icon, title])
-        heading.orientation = .horizontal
-        heading.alignment = .firstBaseline
-        heading.spacing = 5
-        heading.translatesAutoresizingMaskIntoConstraints = false
+        let parts = DetailTableBlock.heading(title: table.title, symbol: table.symbol)
+        let heading = parts.view, icon = parts.icon, title = parts.title
 
         // A table that folds wears a disclosure triangle after its heading's
         // words, and the icon and the words are the switch too: the triangle
@@ -1480,10 +1464,10 @@ import UEFITool
         // first one is as clear of the rows above it as the next is of the
         // table above it.
         if let above = detail.content.arrangedSubviews.last {
-            detail.content.setCustomSpacing(12, after: above)
+            detail.content.setCustomSpacing(DetailTableBlock.spacingAbove, after: above)
         }
         detail.content.addArrangedSubview(heading)
-        detail.content.setCustomSpacing(8, after: heading)
+        detail.content.setCustomSpacing(DetailTableBlock.spacingUnderHeading, after: heading)
 
         guard let disclosure else {
             install(makeTableBody(table), after: heading)
@@ -1502,36 +1486,17 @@ import UEFITool
         let list = detail.content
         let index = (list.arrangedSubviews.firstIndex(of: heading) ?? list.arrangedSubviews.count - 1) + 1
         list.insertArrangedSubview(grid, at: index)
-        list.setCustomSpacing(8, after: heading)
+        list.setCustomSpacing(DetailTableBlock.spacingUnderHeading, after: heading)
         // A table under it is as clear of this one as of any other.
-        if index + 1 < list.arrangedSubviews.count { list.setCustomSpacing(12, after: grid) }
+        if index + 1 < list.arrangedSubviews.count { list.setCustomSpacing(DetailTableBlock.spacingAbove, after: grid) }
         // Inside the list, never past it: a table wider than the panel is
         // clipped at the edge rather than drawn over the dump.
         grid.trailingAnchor.constraint(lessThanOrEqualTo: list.trailingAnchor).isActive = true
     }
 
-    /// The table and, where it has one, the line that sums it up under it —
-    /// one view, so a folding table shows and hides both together. The line
-    /// wraps inside the list and is not selectable: it is a reading of the
-    /// rows, not a value to copy. It is drawn in the ordinary colour
-    /// (`UEFIDetailTable.note`): it says what the rows show, and neither a
-    /// tone nor a quieter grey of its own.
+    /// The table and the line that sums it up (`DetailTableBlock.body`).
     private func makeTableBody(_ table: UEFIDetailTable) -> NSView {
-        let grid = makeGrid(table)
-        guard let note = table.note, !note.isEmpty else { return grid }
-        let label = ToolWrappingLabel(string: note)
-        label.font = ToolPanelFont.body()
-        label.textColor = .labelColor
-        let body = NSStackView(views: [grid, label])
-        body.orientation = .vertical
-        body.alignment = .leading
-        body.spacing = 4
-        body.translatesAutoresizingMaskIntoConstraints = false
-        // Against the body, not the list: the body is not in the list yet, and
-        // a constraint across two hierarchies throws. `install` keeps the
-        // body inside the list, and so the line with it.
-        label.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor).isActive = true
-        return body
+        DetailTableBlock.body(makeGrid(table), note: table.note)
     }
 
     /// The table's header line and rows, one view per row
@@ -1549,8 +1514,8 @@ import UEFITool
             },
             onInfo: { [weak self] info, anchor, zone in
                 self?.fieldHelpPopover?.close()
-                self?.fieldHelpPopover = UEFIFieldHelpPopover.show(info.help, links: info.links, from: anchor,
-                                                                   rect: zone) { target in
+                self?.fieldHelpPopover = FieldHelpPopover.show(info.help, links: info.links, from: anchor,
+                                                               rect: zone) { target in
                     self?.follow(target)
                 }
             })

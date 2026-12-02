@@ -3,6 +3,7 @@ import ALSplitView
 import AppKit
 import CodeAnalysis
 import ECRuntimeData
+import ECRuntimeTables
 import HelpUI
 import Localization
 import ToolModuleKit
@@ -632,6 +633,7 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
     private func showDetails() {
         shownDetails = []
         shownEvents = []
+        shownEventLog = nil
         shownDetailTitle = ""
         shownDetailSentence = ""
         linkActions = []
@@ -661,15 +663,19 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         let label = values["label"]?.string ?? ""
         shownDetailTitle = label.isEmpty ? section.keyDisplay(values) : "\(section.keyDisplay(values)) · \(label)"
         // First what the dump holds there, as the UEFI tree's detail says it.
+        // The event log is its table, after the fields, and its note says how
+        // full it is.
+        var eventLog: ECRuntimeReport?
         if let dumped = runtimeValue(values) {
-            add(Self.inThisDumpTitle, plain(dumped.contents))
             if let value = dumped.value {
+                add(Self.inThisDumpTitle, plain(dumped.contents))
                 add(Self.dumpMeaningTitle, plain(([value.meaning + "."] + value.explanation).joined(separator: "\n\n")))
-            } else if let runtime {
-                add(Self.dumpMeaningTitle, plain(runtime.eventLogNote))
-                if !runtime.events.isEmpty { extras.append(eventsGrid(runtime.events)) }
+            } else {
+                eventLog = runtime
             }
         }
+        // The code that writes and reads the log, under each event's (i).
+        var logLinks: [DetailTable<DetailsLink>.Link] = []
         let titled = Set((record?.key ?? []).filter { $0 != record?.groupBy && $0 != "mode" })
         let shown = section.columns.filter { column in
             // The branch the row stands in says its value already.
@@ -698,6 +704,13 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
             let places = places(values, column)
             guard !places.isEmpty else { continue }
             add(CodeRecordSection.columnTitle(column.title), linked(places, separator: ", "))
+            if eventLog != nil {
+                for (title, action) in places {
+                    linkActions.append(action)
+                    logLinks.append(.init(CodeRecordSection.columnTitle(column.title) + ": " + title,
+                                          target: DetailsLink(index: linkActions.count - 1)))
+                }
+            }
         }
         for (name, places) in backReferences(values) where !places.isEmpty {
             add(name, linked(places, separator: "\n"))
@@ -712,32 +725,48 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
             self.linkActions[index]()
         }
         for view in extras { details.content.addArrangedSubview(view) }
+        if let eventLog { addEventLog(eventLog, links: logLinks) }
     }
 
     static var inThisDumpTitle: String { L("In this dump") }
     static var dumpMeaningTitle: String { L("What it means") }
 
-    /// A chip read's event log under a flash area row's details: a line per
-    /// record, oldest first — its number, its code, what it means and the
-    /// temperatures recorded with it.
-    private func eventsGrid(_ events: [ECRuntimeReport.Event]) -> NSView {
-        func cell(_ text: String, bold: Bool = false, quiet: Bool = false) -> NSTextField {
-            let field = NSTextField(wrappingLabelWithString: text)
-            field.font = bold ? NSFontManager.shared.convert(ToolPanelFont.body(), toHaveTrait: .boldFontMask)
-                : ToolPanelFont.body()
-            field.textColor = quiet ? .secondaryLabelColor : .labelColor
-            field.toolTip = nil
-            return field
-        }
-        let grid = NSGridView(views: events.map { event in
-            [cell("\(event.number)."), cell(event.code, bold: true),
-             cell([event.meaning, event.data].filter { !$0.isEmpty }.joined(separator: " · "), quiet: true)]
+    /// A chip read's event log under a flash area row's details: the table
+    /// the UEFI tree's EC run-time data node shows (`ECRuntimeTables`), drawn
+    /// as that node draws it — a heading, a row per record with its (i), and
+    /// the line that says how full the log is.
+    private func addEventLog(_ report: ECRuntimeReport, links: [DetailTable<DetailsLink>.Link]) {
+        let table = ECRuntimeTables.logTable(report, links: links, in: Localization.appLanguage)
+        let list = details.content
+        let heading = DetailTableBlock.heading(title: table.title, symbol: table.symbol).view
+        if let above = list.arrangedSubviews.last { list.setCustomSpacing(DetailTableBlock.spacingAbove, after: above) }
+        list.addArrangedSubview(heading)
+        list.setCustomSpacing(DetailTableBlock.spacingUnderHeading, after: heading)
+        let grid = DetailTableView(table: table, onFollow: { [weak self] in self?.followLink($0) },
+                                   onInfo: { [weak self] info, anchor, zone in
+            self?.fieldHelpPopover?.close()
+            self?.fieldHelpPopover = FieldHelpPopover.show(info.help, links: info.links, from: anchor, rect: zone) {
+                self?.followLink($0)
+            }
         })
-        grid.rowSpacing = 3
-        grid.columnSpacing = 8
-        shownEvents = events.map { "\($0.number). \($0.code) \($0.meaning)" }
-        return grid
+        let body = DetailTableBlock.body(grid, note: table.note)
+        list.addArrangedSubview(body)
+        // Inside the list, never past it: a narrow column cuts the last
+        // column short rather than drawing past the edge.
+        body.trailingAnchor.constraint(lessThanOrEqualTo: list.trailingAnchor).isActive = true
+        shownEventLog = table
+        shownEvents = report.events.map { "\($0.number). \($0.code) \($0.meaning)" }
     }
+
+    private func followLink(_ link: DetailsLink) {
+        guard linkActions.indices.contains(link.index) else { return }
+        linkActions[link.index]()
+    }
+
+    /// The popover an event's (i) opened, so the next one closes it.
+    private weak var fieldHelpPopover: FieldHelpPopover?
+    /// The event log's table in the details, for the tests.
+    private(set) var shownEventLog: DetailTable<DetailsLink>?
     /// The event log's lines in the details, for the tests.
     private(set) var shownEvents: [String] = []
 
@@ -1051,4 +1080,11 @@ extension CodeRecordSectionView: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         usagesItem.isHidden = usageTarget(row: menuRow) == nil || onShowUsages == nil
     }
+}
+
+/// A place a table in the details links to: one of the details' links, by
+/// its index in `linkActions`.
+struct DetailsLink: DetailTableTarget {
+    let index: Int
+    func followHint(in language: AppLanguage) -> String { L("Open this address in the code", in: language) }
 }

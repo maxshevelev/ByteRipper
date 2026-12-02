@@ -1,9 +1,6 @@
 import AppKit
 import AppPalette
-import HelpUI
 import Localization
-import ToolModuleKit
-import UEFITool
 
 /// A table in the detail list: its header line and its rows, **one view per
 /// row** (`DetailTableRow`), each drawing its own cells.
@@ -27,7 +24,7 @@ import UEFITool
 /// across cells and rows, and copied with a tab between cells and a line per
 /// row.
 ///
-/// A table with sections (`UEFIDetailTable.Section`) draws each under a line
+/// A table with sections (`DetailTable.Section`) draws each under a line
 /// of its own with a disclosure triangle, folded until the reader opens it;
 /// the rows of every section line up in the same columns, open or folded, so
 /// opening one never moves another. Such a table has no header line of its
@@ -36,8 +33,13 @@ import UEFITool
 /// column is held to `firstColumnLimit`, and a name longer than that wraps
 /// onto a further line: one long name in seventy words would otherwise push
 /// every value of the table to the right.
-@MainActor final class DetailTableView: ToolSelectableRows {
-    let table: UEFIDetailTable
+///
+/// Every panel that draws a table draws it with this — the UEFI tree's
+/// detail and the Code panel's Data tab — so a table reads, selects and
+/// copies the same in both.
+@MainActor public final class DetailTableView: ToolSelectableRows {
+    /// The sections' titles, in order: what `openSections` holds.
+    private let sectionTitles: [String]
     /// The header line, then the table's rows — under a section's line each,
     /// where the table has sections — in the order they are drawn.
     private(set) var rows: [DetailTableRow] = []
@@ -62,15 +64,20 @@ import UEFITool
     /// long tail (`CSME_CSE_SSS_EMUL_HVM_OVR_SOC_DEV_REUSE_PROHIBITED`) that
     /// would otherwise set the width of all seventy words. 256 at the design
     /// size is 303 at the default one.
-    static var firstColumnLimit: CGFloat { ToolPanelFont.scaled(256) }
+    public static var firstColumnLimit: CGFloat { ToolPanelFont.scaled(256) }
 
     /// `openSections` are the sections drawn open; `onToggleSection` hears a
     /// section opened or folded, for the panel to keep it so.
-    init(table: UEFIDetailTable, openSections: Set<String> = [],
-         onFollow: @escaping (UEFIDetailTable.Target) -> Void,
-         onToggleSection: @escaping (String, Bool) -> Void = { _, _ in },
-         onInfo: @escaping (UEFIDetailTable.RowInfo, NSView, NSRect) -> Void = { _, _, _ in }) {
-        self.table = table
+    public init<Target>(table: DetailTable<Target>, openSections: Set<String> = [],
+                        onFollow: @escaping (Target) -> Void,
+                        onToggleSection: @escaping (String, Bool) -> Void = { _, _ in },
+                        onInfo: @escaping (DetailTable<Target>.RowInfo, NSView, NSRect) -> Void = { _, _, _ in }) {
+        sectionTitles = table.sections.map(\.title)
+        // A row holds its target as the protocol: the rows are one kind of
+        // view whatever panel's places they lead to.
+        let onFollow: (any DetailTableTarget) -> Void = { target in
+            if let target = target as? Target { onFollow(target) }
+        }
         self.openSections = openSections
         self.onToggleSection = onToggleSection
         let body = ToolPanelFont.body()
@@ -138,7 +145,7 @@ import UEFITool
         }
 
         if !table.sections.isEmpty {
-            buildSections(fieldRows: fieldRows, indent: indent, body: body, bold: bold,
+            buildSections(table.sections, fieldRows: fieldRows, indent: indent, body: body, bold: bold,
                           offsets: offsets, onFollow: onFollow)
         }
         rows.forEach(addSubview)
@@ -158,13 +165,13 @@ import UEFITool
     /// The rows in order with a section's line before its rows, and the
     /// section lines' own columns: the title, what the rows share, and the
     /// address, each as wide as its widest so the addresses line up.
-    private func buildSections(fieldRows: [DetailTableRow], indent: CGFloat,
-                               body: NSFont, bold: NSFont, offsets: [CGFloat],
-                               onFollow: @escaping (UEFIDetailTable.Target) -> Void) {
+    private func buildSections<Target>(_ sections: [DetailTable<Target>.Section], fieldRows: [DetailTableRow],
+                                       indent: CGFloat, body: NSFont, bold: NSFont, offsets: [CGFloat],
+                                       onFollow: @escaping (any DetailTableTarget) -> Void) {
         let header = rows[0]
         var ordered: [DetailTableRow] = []
         var owners: [Int?] = []
-        for (index, section) in table.sections.enumerated() {
+        for (index, section) in sections.enumerated() {
             let line = DetailTableRow(
                 cells: [.init(text: section.title, font: bold, color: .labelColor),
                         .init(text: section.subtitle ?? "", font: body, color: .secondaryLabelColor),
@@ -211,10 +218,10 @@ import UEFITool
 
     /// Shows the rows of the open sections and hides the rest.
     private func applyOpenSections() {
-        guard !table.sections.isEmpty else { return }
+        guard !sectionTitles.isEmpty else { return }
         for (index, row) in rows.enumerated() {
             guard let section = sectionOfRow[index] else { continue }
-            let title = table.sections[section].title
+            let title = sectionTitles[section]
             if row === sectionRows[section] {
                 row.disclosure = openSections.contains(title)
             } else {
@@ -226,9 +233,9 @@ import UEFITool
     }
 
     /// Opens a folded section or folds an open one.
-    func toggle(section index: Int) {
-        guard table.sections.indices.contains(index) else { return }
-        let title = table.sections[index].title
+    public func toggle(section index: Int) {
+        guard sectionTitles.indices.contains(index) else { return }
+        let title = sectionTitles[index]
         let open = !openSections.contains(title)
         if open { openSections.insert(title) } else { openSections.remove(title) }
         // The selection is kept by row number, and the rows have just changed.
@@ -240,9 +247,9 @@ import UEFITool
     /// The rows on screen: a folded section's are not.
     private var visibleRows: [DetailTableRow] { rows.filter { !$0.isHidden } }
 
-    override var selectableRows: [any ToolSelectableRow] { visibleRows }
+    override public var selectableRows: [any ToolSelectableRow] { visibleRows }
 
-    override var intrinsicContentSize: NSSize {
+    override public var intrinsicContentSize: NSSize {
         let width = widths.reduce(0, +) + Self.columnSpacing * CGFloat(max(0, widths.count - 1))
         let shown = visibleRows
         let height = shown.map { $0.height(atLeast: rowHeight) }.reduce(0, +)
@@ -264,7 +271,7 @@ import UEFITool
         return Self.rowSpacing + (closesSection ? Self.sectionGap : 0)
     }
 
-    override func layout() {
+    override public func layout() {
         super.layout()
         // A row takes the spacing under it, so that a selection running
         // through several rows is one band rather than stripes.
@@ -286,7 +293,7 @@ import UEFITool
 /// follows it, under a pointing hand and with what it does under the pointer;
 /// a click anywhere else on the row selects text, which the table does. A
 /// right click copies the selection, or with none, the cell under the pointer.
-@MainActor final class DetailTableRow: NSView, ToolSelectableRow {
+@MainActor public final class DetailTableRow: NSView, ToolSelectableRow {
     struct Cell {
         var text: String
         var font: NSFont
@@ -294,15 +301,16 @@ import UEFITool
     }
 
     /// A place in the row: a column, and an offset into that cell's text.
-    typealias Mark = ToolTextMark
+    public typealias Mark = ToolTextMark
 
     /// The part of the table's selection in this row.
-    var selectedRange: Range<Mark>? {
+    public var selectedRange: Range<Mark>? {
         didSet { if selectedRange != oldValue { needsDisplay = true } }
     }
 
     let cells: [Cell]
-    let target: UEFIDetailTable.Target?
+    /// Where the row leads; nil for a row that is text only.
+    public let target: (any DetailTableTarget)?
 
     /// On a section's line, whether the section is open — the triangle drawn
     /// before the line's words. Nil on any other row.
@@ -324,7 +332,7 @@ import UEFITool
         ceil(font.pointSize * 1.1)
     }
     /// The column the link is drawn in. Nil for a row that leads nowhere.
-    let linkColumn: Int?
+    public let linkColumn: Int?
     /// The column whose text an (i) follows, and what a click on it does
     /// with the (i)'s rect. Nil on a row without one.
     var infoColumn: Int?
@@ -347,7 +355,7 @@ import UEFITool
         let height = bounds.height - Self.spacing
         return NSRect(x: x, y: (height - image.size.height) / 2, width: image.size.width, height: image.size.height)
     }
-    private let onFollow: (UEFIDetailTable.Target) -> Void
+    private let onFollow: (any DetailTableTarget) -> Void
     private var offsets: [CGFloat] = []
     private var widths: [CGFloat] = []
     /// The width the first cell wraps in, where it is wider than its
@@ -380,8 +388,8 @@ import UEFITool
         max(line, wrapped?.height ?? 0)
     }
 
-    init(cells: [Cell], target: UEFIDetailTable.Target?, linkColumn: Int?,
-         onFollow: @escaping (UEFIDetailTable.Target) -> Void) {
+    init(cells: [Cell], target: (any DetailTableTarget)?, linkColumn: Int?,
+         onFollow: @escaping (any DetailTableTarget) -> Void) {
         self.cells = cells
         self.target = target
         self.linkColumn = linkColumn
@@ -394,12 +402,12 @@ import UEFITool
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override var isFlipped: Bool { true }
+    override public var isFlipped: Bool { true }
 
     /// The cells' words, in order — what a reader, VoiceOver and the tests read.
-    var texts: [String] { cells.map(\.text) }
+    public var texts: [String] { cells.map(\.text) }
 
-    func naturalWidth(of column: Int) -> CGFloat {
+    public func naturalWidth(of column: Int) -> CGFloat {
         guard column < cells.count else { return 0 }
         return ceil(strings[column].size().width)
     }
@@ -450,7 +458,7 @@ import UEFITool
         return zone.isEmpty ? nil : zone
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    override public func draw(_ dirtyRect: NSRect) {
         drawSelection()
         drawDisclosure()
         if let zone = infoZone { infoImage?.draw(in: zone) }
@@ -523,15 +531,15 @@ import UEFITool
 
     // MARK: - Places in the text
 
-    var startMark: Mark { Mark(part: 0, index: 0) }
+    public var startMark: Mark { Mark(part: 0, index: 0) }
 
-    var endMark: Mark {
+    public var endMark: Mark {
         cells.isEmpty ? startMark : Mark(part: cells.count - 1, index: length(cells.count - 1))
     }
 
     /// The place nearest `point`: in the cell it falls on, or at the end of
     /// the cell whose gap it falls in.
-    func mark(at point: NSPoint) -> Mark {
+    public func mark(at point: NSPoint) -> Mark {
         let x = point.x
         guard !cells.isEmpty, !offsets.isEmpty else { return startMark }
         let column = cells.indices.last { $0 < offsets.count && x >= offsets[$0] } ?? 0
@@ -546,7 +554,7 @@ import UEFITool
     }
 
     /// The word around `mark`, within its cell.
-    func word(at mark: Mark) -> Range<Mark> {
+    public func word(at mark: Mark) -> Range<Mark> {
         let count = length(mark.part)
         guard count > 0 else { return mark..<mark }
         let word = strings[mark.part].doubleClick(at: min(mark.index, count - 1))
@@ -554,7 +562,7 @@ import UEFITool
     }
 
     /// The text between two places, a tab between cells.
-    func text(in range: Range<Mark>) -> String {
+    public func text(in range: Range<Mark>) -> String {
         let last = min(range.upperBound.part, cells.count - 1)
         guard range.lowerBound.part <= last else { return "" }
         return (range.lowerBound.part...last).map { column in
@@ -567,7 +575,7 @@ import UEFITool
 
     // MARK: - The link
 
-    override func mouseDown(with event: NSEvent) {
+    override public func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let zone = infoZone, zone.insetBy(dx: -2, dy: -2).contains(point), let onInfo {
             onInfo(zone)
@@ -594,7 +602,7 @@ import UEFITool
 
     /// A pointing hand over the link, a text cursor over the rest of the row
     /// — an arrow over a section's line, which is a switch, not text.
-    override func resetCursorRects() {
+    override public func resetCursorRects() {
         let rest: NSCursor = onToggle == nil ? .iBeam : .arrow
         if let zone = infoZone { addCursorRect(zone, cursor: .arrow) }
         guard let zone = linkZone else { return addCursorRect(bounds, cursor: rest) }
@@ -605,13 +613,13 @@ import UEFITool
                       cursor: rest)
     }
 
-    override func layout() {
+    override public func layout() {
         super.layout()
         updateToolTips()
         window?.invalidateCursorRects(for: self)
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    override public func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateToolTips()
     }
@@ -630,7 +638,7 @@ import UEFITool
     // MARK: - Copying
 
     // help: panel.uefi.table-copy
-    override func menu(for event: NSEvent) -> NSMenu? {
+    override public func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
         let column = cells.indices.first { rect(of: $0).insetBy(dx: -7, dy: 0).contains(point) }
         return NSMenu.copyMenu(selection: (superview as? ToolSelectableRows)?.selectedText,
@@ -639,23 +647,23 @@ import UEFITool
 
     // MARK: - Accessibility
 
-    override func isAccessibilityElement() -> Bool { true }
+    override public func isAccessibilityElement() -> Bool { true }
 
-    override func accessibilityRole() -> NSAccessibility.Role? {
+    override public func accessibilityRole() -> NSAccessibility.Role? {
         if disclosure != nil { return .disclosureTriangle }
         return target == nil ? .staticText : .link
     }
 
-    override func accessibilityLabel() -> String? {
+    override public func accessibilityLabel() -> String? {
         texts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    override func accessibilityValue() -> Any? {
+    override public func accessibilityValue() -> Any? {
         disclosure.map { $0 ? 1 : 0 }
     }
 
     // help: panel.uefi.folding-table
-    override func accessibilityPerformPress() -> Bool {
+    override public func accessibilityPerformPress() -> Bool {
         if let onToggle {
             onToggle()
             return true
@@ -750,16 +758,10 @@ import UEFITool
 }
 
 extension DetailTableRow: NSViewToolTipOwner {
-    nonisolated func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag,
+    nonisolated public func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag,
                           point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
         MainActor.assumeIsolated {
-            if let zone = linkZone, zone.contains(point), let target {
-                switch target {
-                case .node: return L("Show this copy")
-                case .range: return L("Show this region in the dump")
-                case .code: return L("Open this address in the code")
-                }
-            }
+            if let zone = linkZone, zone.contains(point), let target { return target.followHint(in: Localization.appLanguage) }
             return cells.last?.text ?? ""
         }
     }

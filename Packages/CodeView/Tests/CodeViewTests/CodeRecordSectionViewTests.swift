@@ -182,6 +182,19 @@ final class CodeRecordSectionViewTests: XCTestCase {
         try select(panel, "0x2B800  2 of 32 records written  Event log")
         XCTAssertEqual(panel.shownEvents.count, 2)
         XCTAssertTrue(panel.shownEvents[1].hasPrefix("2. 0x20 The GPU stopped answering"), panel.shownEvents[1])
+        // The UEFI tree's table: its columns, its rows, its note, and each
+        // event's (i) linking to the code that writes the log.
+        let log = try XCTUnwrap(panel.shownEventLog)
+        XCTAssertEqual(log.columns, ["#", "Event", "Meaning", "Data"])
+        XCTAssertEqual(log.rows[1].map(\.text), ["2.", "0x20", "The GPU stopped answering temperature reads in S0",
+                                                 "Processor 65 °C"])
+        XCTAssertEqual(log.note, "2 of 32 records written")
+        XCTAssertEqual(log.rowInfo[0]?.links.count, 1)
+        XCTAssertFalse(panel.shownDetails.contains { $0.name == "What it means" }, "the note says it once")
+        let drawn = descendants(of: panel, DetailTableRow.self).map(\.texts)
+        XCTAssertTrue(drawn.contains(["1.", "0xFC",
+                                      "EC start after power reached the EC, or the second record of one start (probably)", ""]),
+                      "\(drawn)")
     }
 
     /// An EC RAM field's code is its Show Usages in the row's menu, at its
@@ -647,4 +660,9 @@ final class CodeRecordSectionViewTests: XCTestCase {
 
 private extension NSView {
     var subviewsDeep: [NSView] { subviews + subviews.flatMap(\.subviewsDeep) }
+}
+
+/// Every view of `type` under `view`.
+private func descendants<T: NSView>(of view: NSView, _ type: T.Type) -> [T] {
+    view.subviews.flatMap { ($0 as? T).map { [$0] } ?? [] + descendants(of: $0, type) }
 }

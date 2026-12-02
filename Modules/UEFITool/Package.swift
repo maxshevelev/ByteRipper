@@ -69,6 +69,7 @@ let package = Package(
         // image row's popover: the same rules the analysis server opens it by.
         .package(path: "../../Packages/ECImage"),
         .package(path: "../../Packages/ECRuntimeData"),
+        .package(path: "../../Packages/ECRuntimeTables"),
         // Only for the tests, to build a compressed section byte by byte.
         .package(path: "../../Packages/FirmwareCompression")
     ],
@@ -84,7 +85,8 @@ let package = Package(
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "ECImage", package: "ECImage"),
-            .product(name: "ECRuntimeData", package: "ECRuntimeData")
+            .product(name: "ECRuntimeData", package: "ECRuntimeData"),
+            .product(name: "ECRuntimeTables", package: "ECRuntimeTables")
         ]),
         .target(name: "UEFIToolUI", dependencies: [
             .product(name: "HexText", package: "HexText"),
@@ -107,7 +109,8 @@ let package = Package(
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "ECImage", package: "ECImage"),
-            .product(name: "ECRuntimeData", package: "ECRuntimeData")
+            .product(name: "ECRuntimeData", package: "ECRuntimeData"),
+            .product(name: "ECRuntimeTables", package: "ECRuntimeTables")
         ]),
         .testTarget(name: "UEFIToolTests", dependencies: [
             "UEFITool",

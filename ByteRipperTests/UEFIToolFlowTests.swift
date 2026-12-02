@@ -843,11 +843,15 @@ final class UEFIToolFlowTests: XCTestCase {
 
         let link = try XCTUnwrap(descendants(of: panel, DetailTableRow.self).first { $0.target != nil },
                                  "Entries in use links its entries")
-        guard case .node(let target)? = link.target else { return XCTFail("a link to a node") }
+        // By its words: the row holds the panel's own target, and the app's
+        // copy of UEFITool is not this bundle's, so a cast to it fails.
+        let target = String(describing: try XCTUnwrap(link.target))
+        XCTAssertTrue(target.hasPrefix("node("), target)
         let zone = try XCTUnwrap(link.linkZone)
         XCTAssertTrue(link.follow(at: NSPoint(x: zone.midX, y: zone.midY)))
         XCTAssertTrue(pumpUntil(5) {
-            tree.selectedRow >= 0 && (try? self.node(atRow: tree.selectedRow))?.id == target
+            tree.selectedRow >= 0
+                && (try? self.node(atRow: tree.selectedRow)).map { "node(\($0.id))" } == target
         }, "the linked entry's row is selected in the tree")
         let entry = try node(atRow: tree.selectedRow)
         XCTAssertEqual(entry.kind, .lenvEntry)

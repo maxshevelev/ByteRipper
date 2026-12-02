@@ -1,35 +1,37 @@
 import AppKit
 import HelpUI
-import ToolModuleKit
-import UEFITool
 
-// help: panel.uefi.ec-runtime-data
 /// What a detail row's (i) opens: the row's name as the title and the words
-/// the panel put behind it — for the EC run-time data, what the module's
-/// review says of the value. The shape is the help popovers' own
-/// (`HelpPopoverLayout`), as a setting's in the ME panel.
-@MainActor final class UEFIFieldHelpPopover: HelpPopoverController {
-    let help: FieldHelp
+/// the panel put behind it — for the EC run-time data, what the value or the
+/// event means. The shape is the help popovers' own (`HelpPopoverLayout`), as
+/// a setting's in the ME panel; every panel's (i) opens this one.
+@MainActor public final class FieldHelpPopover: HelpPopoverController {
+    public let help: FieldHelp
     /// The places it links to, under the words: a button each.
-    let links: [UEFIDetailField.Link]
-    private let onFollow: (UEFIDetailTable.Target) -> Void
+    public let links: [String]
+    private let onLink: (Int) -> Void
 
-    init(help: FieldHelp, links: [UEFIDetailField.Link], onFollow: @escaping (UEFIDetailTable.Target) -> Void) {
+    init(help: FieldHelp, links: [String], onLink: @escaping (Int) -> Void) {
         self.help = help
         self.links = links
-        self.onFollow = onFollow
+        self.onLink = onLink
         super.init()
     }
 
+    /// Shows `help` from `anchor`, with a button per link; a click on one
+    /// closes the popover and follows it.
     @discardableResult
-    static func show(_ help: FieldHelp, links: [UEFIDetailField.Link] = [], from anchor: NSView,
-                     rect: NSRect? = nil, onFollow: @escaping (UEFIDetailTable.Target) -> Void = { _ in }) -> UEFIFieldHelpPopover {
-        let controller = UEFIFieldHelpPopover(help: help, links: links, onFollow: onFollow)
+    public static func show<Target>(_ help: FieldHelp, links: [DetailTable<Target>.Link] = [], from anchor: NSView,
+                                    rect: NSRect? = nil,
+                                    onFollow: @escaping (Target) -> Void = { _ in }) -> FieldHelpPopover {
+        let controller = FieldHelpPopover(help: help, links: links.map(\.text)) { index in
+            onFollow(links[index].target)
+        }
         controller.present(from: anchor, rect: rect)
         return controller
     }
 
-    override func makeContent() -> NSView {
+    override public func makeContent() -> NSView {
         let body = HelpBodyView()
         body.show(HelpPopoverLayout.prose(help.text))
         return HelpPopoverLayout.build(title: HelpPopoverLayout.title(help.identifier), body: body,
@@ -39,12 +41,12 @@ import UEFITool
     /// A link per place, in a wrapping row under the words.
     private func footer() -> NSView? {
         guard !links.isEmpty else { return nil }
-        let buttons = links.enumerated().map { index, link -> NSButton in
-            let button = NSButton(title: link.text, target: self, action: #selector(linkClicked(_:)))
+        let buttons = links.enumerated().map { index, text -> NSButton in
+            let button = NSButton(title: text, target: self, action: #selector(linkClicked(_:)))
             button.isBordered = false
             button.tag = index
             button.contentTintColor = .linkColor
-            button.attributedTitle = NSAttributedString(string: link.text, attributes: [
+            button.attributedTitle = NSAttributedString(string: text, attributes: [
                 .foregroundColor: NSColor.linkColor, .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)])
             return button
         }
@@ -59,8 +61,7 @@ import UEFITool
 
     @objc private func linkClicked(_ sender: NSButton) {
         guard links.indices.contains(sender.tag) else { return }
-        let target = links[sender.tag].target
         close()
-        onFollow(target)
+        onLink(sender.tag)
     }
 }
