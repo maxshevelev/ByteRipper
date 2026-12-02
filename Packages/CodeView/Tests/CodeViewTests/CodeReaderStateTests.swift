@@ -103,45 +103,64 @@ final class CodeReaderStateTests: XCTestCase {
         return CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil))
     }
 
-    /// By groups, what no review group holds is under Other, closed at
-    /// first; open, its functions read alphabetically, and a search narrows
-    /// them and opens it.
-    func testTheGroupedOrderListsTheFunctionsInNoGroupUnderOther() throws {
+    /// By groups, a module the review did not divide is one group under no
+    /// heading: its functions alphabetically, at the top level, and a search
+    /// narrows them.
+    func testTheGroupedOrderListsAnUndividedModuleAsOneGroup() throws {
         var state = try state()
         XCTAssertTrue(state.show(.groups))
-        XCTAssertEqual(state.functionRows, [.other], "Other starts closed")
-        XCTAssertEqual(state.groupCount(at: 0), 3, "a closed heading still says how many it holds")
-        XCTAssertFalse(state.isOtherExpanded)
-        state.toggleOtherExpanded()
+        XCTAssertTrue(state.listsOneGroup)
         XCTAssertEqual(state.functionRows, [
-            .other, .function(1, level: 1), .function(0, level: 1), .function(2, level: 1)
-        ], "entry reads before FUN_00000220 and FUN_00000240")
-        XCTAssertNil(state.function(atRow: 0), "a heading is not a function")
-        XCTAssertEqual(state.function(atRow: 1), 1)
-        XCTAssertEqual(state.row(ofFunction: 2), 3)
+            .function(1, level: 0), .function(0, level: 0), .function(2, level: 0)
+        ], "entry reads before FUN_00000220 and FUN_00000240, and no Other heads them")
+        XCTAssertEqual(state.function(atRow: 0), 1)
+        XCTAssertEqual(state.row(ofFunction: 2), 2)
         XCTAssertFalse(state.show(.groups), "the same order twice changes nothing")
-        XCTAssertNil(state.groupCount(at: 1), "a function row is not a heading")
+        XCTAssertNil(state.groupCount(at: 0), "a function row is not a heading")
+        XCTAssertFalse(state.reveal(function: 2), "listed already: nothing to open")
+        XCTAssertFalse(state.isOtherExpanded, "no Other to open")
 
-        state.toggleOtherExpanded()
         state.search("entry")
-        XCTAssertEqual(state.functionRows, [.other, .function(1, level: 1)], "a search opens it")
-        XCTAssertEqual(state.groupCount(at: 0), 1, "the count follows the search")
+        XCTAssertEqual(state.functionRows, [.function(1, level: 0)])
+        state.search("")
+        state.show(.address)
+        XCTAssertFalse(state.listsOneGroup, "only the grouped order")
     }
 
-    /// Revealing a function in no group opens Other.
-    func testRevealingAFunctionInNoGroupOpensOther() throws {
-        var state = try state()
+    /// An undivided module's types, constants and variables lead its
+    /// functions as a group's do; the peripherals keep their heading, the
+    /// stubs and the library theirs after them; choosing a node opens nothing.
+    func testAnUndividedModulesNodesLeadItsFunctions() throws {
+        let artifact = try throughARegistry("""
+        {"script_version":7,
+         "functions":[
+          {"entry":"0x100","name":"Main","review_level":"full","instructions":[]},
+          {"entry":"0x400","name":"CopyMem","review_level":"library","instructions":[]},
+          {"entry":"0x500","name":"Empty","review_level":"stub","instructions":[]}]}
+        """)
+        func node(_ kind: CodeNodes.Kind, _ name: String) -> CodeNodes.Node {
+            CodeNodes.Node(kind: kind, name: name, c: name, level: .full, gaps: [], address: nil)
+        }
+        let nodes = CodeNodes(nodes: [node(.variable, "Variables"), node(.type, "MAIN_T"),
+                                      node(.peripheral, "GPIO"), node(.constant, "MODE")],
+                              registerNames: [], groups: [])
+        var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil), nodes: nodes)
         state.show(.groups)
-        XCTAssertTrue(state.reveal(function: 2))
-        XCTAssertTrue(state.isOtherExpanded)
-        XCTAssertEqual(state.row(ofFunction: 2), 3)
+        XCTAssertEqual(state.functionRows, [
+            .nodeKind(.peripheral),
+            .node(1), .node(3), .node(0), .function(0, level: 0),
+            .group(.stub),
+            .group(.library), .section(.unrecorded), .function(1, level: 2)
+        ], "the type, the constant, the variables, then Main; the stubs, and the library last")
+        XCTAssertFalse(state.selectNode(0), "nothing to open for it")
+        XCTAssertNotNil(state.row(ofNode: 0))
     }
 
     /// A group the review made holds its functions, then its variables,
     /// types and constants; the groups read by name and start closed; a
     /// library function and a stub stay under their own headings whatever
     /// group names them; the peripherals head the list; what no group holds
-    /// is one flat list under Other, the stubs last; revealing a function or
+    /// is one flat list under Other, then the stubs, the library last; revealing a function or
     /// choosing a node opens its group.
     func testAReviewGroupHoldsItsFunctionsAndItsNodes() throws {
         let artifact = try throughARegistry("""
@@ -169,13 +188,13 @@ final class CodeReaderStateTests: XCTestCase {
         XCTAssertEqual(state.functionRows, [
             .nodeKind(.peripheral),
             .reviewGroup(1), .reviewGroup(0),
-            .group(.library), .section(.unrecorded), .function(3, level: 2),
             .other,
-            .group(.stub)
-        ], "the peripherals first; Fan before Power; CopyMem under the library heading though Fan names it; the stubs last")
+            .group(.stub),
+            .group(.library), .section(.unrecorded), .function(3, level: 2)
+        ], "the peripherals first; Fan before Power; the stubs, then CopyMem under the library heading, last, though Fan names it")
         XCTAssertEqual(state.groupCount(at: 0), 1)
         XCTAssertEqual(state.groupCount(at: 1), 5, "two functions and three nodes")
-        XCTAssertEqual(state.groupCount(at: 6), 3, "the type, the variable and the function in no group")
+        XCTAssertEqual(state.groupCount(at: 3), 3, "the type, the variable and the function in no group")
         XCTAssertNil(state.reviewGroup(of: 3), "a library function is in no review group")
 
         state.toggleReviewGroupExpanded(1)
@@ -185,7 +204,7 @@ final class CodeReaderStateTests: XCTestCase {
         ], "the types, the constants, the variables, then FanGet and FanSet")
 
         state.toggleOtherExpanded()
-        XCTAssertEqual(Array(state.functionRows.suffix(5)), [
+        XCTAssertEqual(Array(state.functionRows[8...12]), [
             .other, .node(2), .node(4), .function(5, level: 1), .group(.stub)
         ], "a flat list: the type, the variable, then the function")
         state.toggleOtherExpanded()
@@ -222,21 +241,21 @@ final class CodeReaderStateTests: XCTestCase {
         var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil))
         state.show(.groups)
         XCTAssertEqual(state.functionRows, [
+            .function(4, level: 0),
             .group(.library),
             .section(.edk2), .function(2, level: 2), .function(1, level: 2),
             .section(.amd), .function(0, level: 2),
-            .section(.unrecorded), .function(3, level: 2),
-            .other
-        ], "no Intel heading without an Intel function")
-        XCTAssertEqual(state.groupCount(at: 0), 4, "the heading holds every kind")
-        XCTAssertEqual(state.groupCount(at: 1), 2)
+            .section(.unrecorded), .function(3, level: 2)
+        ], "the module's own function first, as no group divides it; no Intel heading without an Intel function")
+        XCTAssertEqual(state.groupCount(at: 1), 4, "the heading holds every kind")
+        XCTAssertEqual(state.groupCount(at: 2), 2)
         XCTAssertEqual(state.librarySection(of: 0), .amd)
         XCTAssertNil(state.librarySection(of: 4))
 
         state.toggleSectionExpanded(.edk2)
         XCTAssertFalse(state.isSectionExpanded(.edk2))
-        XCTAssertEqual(state.functionRows[1...2], [.section(.edk2), .section(.amd)])
-        XCTAssertEqual(state.groupCount(at: 1), 2, "a closed kind still says how many it holds")
+        XCTAssertEqual(state.functionRows[2...3], [.section(.edk2), .section(.amd)])
+        XCTAssertEqual(state.groupCount(at: 2), 2, "a closed kind still says how many it holds")
         XCTAssertTrue(state.reveal(function: 1))
         XCTAssertTrue(state.isSectionExpanded(.edk2), "revealing a hidden function opens its kind")
     }
@@ -350,13 +369,11 @@ final class CodeReaderStateTests: XCTestCase {
         var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil))
 
         state.show(.groups)
-        state.toggleOtherExpanded()
         XCTAssertEqual(state.functionRows, [
-            .other,
-            .function(1, level: 1),
-            .function(2, level: 1),
-            .function(0, level: 1),
-            .function(3, level: 1)
+            .function(1, level: 0),
+            .function(2, level: 0),
+            .function(0, level: 0),
+            .function(3, level: 0)
         ], "Alpha, Middle, Zebra, Zulu")
 
         state.show(.calls)

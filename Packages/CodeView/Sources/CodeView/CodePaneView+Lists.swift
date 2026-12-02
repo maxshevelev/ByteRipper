@@ -531,8 +531,11 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.showsIcon("node.\(node.kind).\(node.level)")
         // By groups a node stands where the functions beside it do: under its
         // group, under Other, or a peripheral under its kind's heading, past
-        // the heading's chevron as each of them is.
-        if state.functionOrder == .groups {
+        // the heading's chevron as each of them is; in a module listed as one
+        // group, in line with its functions.
+        if state.listsOneGroup, node.kind != .peripheral {
+            cell.indent = CodeNavigatorCell.disclosureRoom
+        } else if state.functionOrder == .groups {
             cell.indent = CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent
         } else {
             cell.indent = Self.navigatorIndent

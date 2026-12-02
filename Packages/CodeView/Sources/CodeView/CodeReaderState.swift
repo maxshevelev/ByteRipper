@@ -453,7 +453,7 @@ public struct CodeReaderState: Sendable {
             guard collapsedKinds.contains(.peripheral) else { return false }
             collapsedKinds.remove(.peripheral)
         } else {
-            guard otherCollapsed else { return false }
+            guard otherCollapsed, !nodes.groups.isEmpty else { return false }
             otherCollapsed = false
         }
         refilter()
@@ -470,8 +470,9 @@ public struct CodeReaderState: Sendable {
     }
 
     /// The grouped order: the review's groups by name, each with its
-    /// functions, then its variables, types and constants; the library
-    /// functions under their kinds; the stubs; and the functions in no group.
+    /// types, constants, variables and functions; what no group holds —
+    /// with no review group at all, the same under no heading, first; the
+    /// stubs; and the library functions under their kinds.
     /// A heading with nothing the search finds is not shown, and a search
     /// opens every review group it finds in.
     private mutating func groupRows(_ matching: [Int], searching: Bool) -> [FunctionRow] {
@@ -506,10 +507,15 @@ public struct CodeReaderState: Sendable {
             rows.append(contentsOf: members.map(FunctionRow.node))
             rows.append(contentsOf: functions.map { FunctionRow.function($0, level: 1) })
         }
-        for group in [FunctionGroup.library, .stub] {
-            // What no group holds comes between the library and the stubs,
-            // which close the list.
-            if group == .stub { rows += otherRows(other, needle: needle, searching: searching, kindOrder: kindOrder) }
+        // A module the review did not divide is one group: its types,
+        // constants, variables and functions head the list with no heading
+        // of their own, the stubs and the library after them.
+        if nodes.groups.isEmpty { rows += oneGroupRows(other, needle: needle, kindOrder: kindOrder) }
+        // What no group holds follows the groups; the stubs come after it,
+        // and the library functions, which are not the module's own work,
+        // close the list.
+        if !nodes.groups.isEmpty { rows += otherRows(other, needle: needle, searching: searching, kindOrder: kindOrder) }
+        for group in [FunctionGroup.stub, .library] {
             let members = matching.filter { self.group(of: $0) == group }.sorted(by: byName)
             guard !members.isEmpty else { continue }
             groupCounts[group] = members.count
@@ -541,6 +547,19 @@ public struct CodeReaderState: Sendable {
         guard l == r else { return l < r }
         return left.name.localizedStandardCompare(right.name) == .orderedAscending
     }
+
+    /// A module with no review groups, by groups: its nodes, then its
+    /// functions, as one group lists them, under no heading.
+    private func oneGroupRows(_ functions: [Int], needle: String, kindOrder: [CodeNodes.Kind]) -> [FunctionRow] {
+        let members = nodes.nodes.indices.filter {
+            nodes.nodes[$0].kind != .peripheral && nodeMatches($0, needle)
+        }.sorted { byKindAndName($0, $1, kindOrder) }
+        return members.map(FunctionRow.node) + functions.sorted(by: byName).map { FunctionRow.function($0, level: 0) }
+    }
+
+    /// Whether the grouped order lists the module as one group, under no
+    /// heading: the review made none.
+    public var listsOneGroup: Bool { functionOrder == .groups && nodes.groups.isEmpty }
 
     /// Other: what no group of the review holds, one flat list as a group's
     /// — its types, constants and variables, then its functions. A search
@@ -1002,7 +1021,7 @@ public struct CodeReaderState: Sendable {
                 refilter()
                 changed = true
             }
-            if functionOrder == .groups, otherCollapsed, reviewGroup(of: index) == nil,
+            if functionOrder == .groups, !nodes.groups.isEmpty, otherCollapsed, reviewGroup(of: index) == nil,
                group(of: index) != .library, group(of: index) != .stub {
                 otherCollapsed = false
                 refilter()

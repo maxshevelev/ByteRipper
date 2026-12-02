@@ -1216,6 +1216,10 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(view.functionOrder, .groups)
         XCTAssertEqual(suite.integer(forKey: CodePaneView.navigatorOrderKey),
                        CodeReaderState.FunctionOrder.groups.rawValue, "the choice is kept")
+        XCTAssertEqual(list.numberOfRows, 2, "a module the review did not divide: its functions, no heading")
+        XCTAssertNil(view.state.groupCount(at: 0))
+        // Divided, what no group holds is under Other.
+        divide(view)
         XCTAssertEqual(list.numberOfRows, 1, "Other starts closed")
         XCTAssertTrue(view.tableView(list, shouldSelectRow: 0), "a heading is chosen as a row is")
         XCTAssertEqual((list.view(atColumn: 0, row: 0, makeIfNecessary: true)
@@ -1278,8 +1282,20 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(next.functionOrder, .groups, "the next panel opens in it")
     }
 
+    /// Gives the module a review group that holds none of its functions:
+    /// what no group holds is then under Other.
+    private func divide(_ view: CodePaneView) {
+        let nodes = view.state.nodes
+        view.indexNowForTests(nodes: CodeNodes(nodes: nodes.nodes, registerNames: nodes.registerNames,
+                                               groups: [.init(name: "Elsewhere", description: nil, functions: [])]))
+        view.layoutSubtreeIfNeeded()
+    }
+
     /// Opens Other in the grouped list, as the reader does: chosen, then →.
+    /// A module the review did not divide has no Other, so the module is
+    /// given a review group that holds none of its functions first.
     private func openOther(_ view: CodePaneView, _ list: NSTableView) throws {
+        if view.state.nodes.groups.isEmpty { divide(view) }
         let row = try XCTUnwrap((0..<view.state.rowCount).first { view.state.functionRow(at: $0) == .other })
         list.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         XCTAssertTrue(view.navigatorSideArrow(right: true))
@@ -1427,13 +1443,12 @@ final class CodePaneViewTests: XCTestCase {
         func tooltip(_ row: Int) throws -> String? {
             try XCTUnwrap(list.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView).toolTip
         }
-        // The library functions read before the functions in no group; a
+        // The module's own function first, the library functions last; a
         // library function sits under its kind's heading and says whose
         // library it is.
-        try openOther(view, list)
-        XCTAssertEqual(try tooltip(4), "Review: partly reviewed — missing plate comment, unnamed locals")
-        XCTAssertNil(try tooltip(1), "the kind's heading")
-        let shared = try tooltip(2) ?? ""
+        XCTAssertEqual(try tooltip(0), "Review: partly reviewed — missing plate comment, unnamed locals")
+        XCTAssertNil(try tooltip(2), "the kind's heading")
+        let shared = try tooltip(3) ?? ""
         XCTAssertTrue(shared.contains("Shared library function. Stored in the library registry"), shared)
     }
 
@@ -1715,19 +1730,18 @@ final class CodePaneViewTests: XCTestCase {
         func cell(_ row: Int) throws -> CodeNavigatorCell {
             try XCTUnwrap(list.view(atColumn: 0, row: row, makeIfNecessary: true) as? CodeNavigatorCell)
         }
-        // The library functions — EDK2, then AMD — then the module's own one,
-        // in no group.
-        try openOther(view, list)
-        XCTAssertEqual(try cell(1).textField?.stringValue, "EDK2 (2)")
-        XCTAssertEqual(try cell(1).iconName, "library.edk2.entry")
+        // The module's own function, then the library functions — EDK2,
+        // then AMD — at the end.
+        XCTAssertEqual(try cell(0).textField?.stringValue, "OwnWork")
+        XCTAssertEqual(try cell(2).textField?.stringValue, "EDK2 (2)")
         XCTAssertEqual(try cell(2).iconName, "library.edk2.entry")
         XCTAssertEqual(try cell(3).iconName, "library.edk2.entry")
-        XCTAssertEqual(try cell(4).textField?.stringValue, "AMD AGESA (1)")
-        XCTAssertEqual(try cell(7).textField?.stringValue, "OwnWork")
+        XCTAssertEqual(try cell(4).iconName, "library.edk2.entry")
+        XCTAssertEqual(try cell(5).textField?.stringValue, "AMD AGESA (1)")
         let shared = "Shared library function. Stored in the library registry, entry version 1"
-        XCTAssertTrue(try cell(2).toolTip?.contains(shared) == true)
-        XCTAssertTrue(try cell(5).toolTip?.contains("A variant: assert codes 0x10199") == true)
-        XCTAssertFalse(try cell(7).toolTip?.contains("registry") == true, "a function of the module says nothing of it")
+        XCTAssertTrue(try cell(3).toolTip?.contains(shared) == true)
+        XCTAssertTrue(try cell(6).toolTip?.contains("A variant: assert codes 0x10199") == true)
+        XCTAssertFalse(try cell(0).toolTip?.contains("registry") == true, "a function of the module says nothing of it")
 
         view.selectFunction(at: 0)
         view.layoutSubtreeIfNeeded()

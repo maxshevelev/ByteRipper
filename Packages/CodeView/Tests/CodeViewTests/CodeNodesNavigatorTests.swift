@@ -268,7 +268,8 @@ final class CodeNodesNavigatorTests: XCTestCase {
 }
 
 /// By groups a peripheral stands in under its kind's heading as far as a
-/// variable under Other does: both headings carry a chevron.
+/// variable under Other does: both headings carry a chevron. In a module
+/// the review did not divide, a variable stands in line with the functions.
 @MainActor
 final class CodeNodesGroupIndentTests: XCTestCase {
     func testAPeripheralUnderItsHeadingIsSetInAsANodeUnderOther() throws {
@@ -280,17 +281,27 @@ final class CodeNodesGroupIndentTests: XCTestCase {
         let peripheral = try XCTUnwrap(nodes.firstIndex { $0.kind == .peripheral })
         let variable = try XCTUnwrap(nodes.firstIndex { $0.kind == .variable })
         if !view.state.isKindExpanded(.peripheral) { view.state.toggleKindExpanded(.peripheral) }
-        if !view.state.isOtherExpanded { view.state.toggleOtherExpanded() }
-        view.functionTableForTests.reloadData()
         let table = view.functionTableForTests
         let column = try XCTUnwrap(table.tableColumns.firstIndex { $0.identifier.rawValue == "function" })
-        func indent(_ node: Int) throws -> CGFloat {
-            let row = try XCTUnwrap(view.state.row(ofNode: node), "node \(node) listed")
+        func indent(_ row: Int?) throws -> CGFloat {
+            let row = try XCTUnwrap(row, "listed")
             let cell = try XCTUnwrap(table.view(atColumn: column, row: row, makeIfNecessary: true) as? CodeNavigatorCell)
             return cell.indent
         }
-        XCTAssertEqual(try indent(peripheral), try indent(variable))
-        XCTAssertGreaterThan(try indent(peripheral), CodeNavigatorCell.disclosureRoom)
+        // A module the review did not divide: a variable stands in line with
+        // the functions, under no heading.
+        XCTAssertTrue(view.state.nodes.groups.isEmpty, "the fixture has no review group")
+        table.reloadData()
+        XCTAssertEqual(try indent(view.state.row(ofNode: variable)), try indent(view.state.row(ofFunction: 0)))
+        XCTAssertEqual(try indent(view.state.row(ofNode: variable)), CodeNavigatorCell.disclosureRoom)
+        // Divided: the variable is under Other, as far in as the peripheral.
+        let current = view.state.nodes
+        view.indexNowForTests(nodes: CodeNodes(nodes: current.nodes, registerNames: current.registerNames,
+                                               groups: [.init(name: "Elsewhere", description: nil, functions: [])]))
+        if !view.state.isOtherExpanded { view.state.toggleOtherExpanded() }
+        table.reloadData()
+        XCTAssertEqual(try indent(view.state.row(ofNode: peripheral)), try indent(view.state.row(ofNode: variable)))
+        XCTAssertGreaterThan(try indent(view.state.row(ofNode: peripheral)), CodeNavigatorCell.disclosureRoom)
     }
 }
 
