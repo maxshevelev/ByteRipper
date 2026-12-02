@@ -844,7 +844,8 @@ final class UEFIToolFlowTests: XCTestCase {
         let link = try XCTUnwrap(descendants(of: panel, DetailTableRow.self).first { $0.target != nil },
                                  "Entries in use links its entries")
         // By its words: the row holds the panel's own target, and the app's
-        // copy of UEFITool is not this bundle's, so a cast to it fails.
+        // copy of UEFITool is not this bundle's, so a cast to
+        // `UEFIDetailTarget` always fails here — do not put one back.
         let target = String(describing: try XCTUnwrap(link.target))
         XCTAssertTrue(target.hasPrefix("node("), target)
         let zone = try XCTUnwrap(link.linkZone)

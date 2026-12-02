@@ -703,12 +703,13 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
             if column.id == Self.ecRamUsersColumn, record?.id == Self.ecRamRecord { continue }
             let places = places(values, column)
             guard !places.isEmpty else { continue }
+            // The field's links are the event log's too, by the same indices.
+            let first = linkActions.count
             add(CodeRecordSection.columnTitle(column.title), linked(places, separator: ", "))
             if eventLog != nil {
-                for (title, action) in places {
-                    linkActions.append(action)
+                for (offset, (title, _)) in places.enumerated() {
                     logLinks.append(.init(CodeRecordSection.columnTitle(column.title) + ": " + title,
-                                          target: DetailsLink(index: linkActions.count - 1)))
+                                          target: DetailsLink(index: first + offset)))
                 }
             }
         }
