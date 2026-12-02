@@ -7962,7 +7962,8 @@ public class Owner {
                               + (value == null ? "" : asAddress != null
                                  ? ", and the C holds it only as an address (" + asAddress + "): no constant of "
                                    + valueText + " is left to name; nothing was changed"
-                                 : ", and the decompiled C holds no constant " + valueText + " either"));
+                                 : ", and the decompiled C holds no constant " + valueText + " either")
+                              + equatesHeldAt(program.getEquateTable(), at));
         }
         long held = scalar.getUnsignedValue();
         long signed = scalar.getSignedValue();
@@ -7982,8 +7983,15 @@ public class Owner {
         answer.addProperty("operand", operand);
         answer.addProperty("value", "0x" + Long.toHexString(held).toUpperCase());
         if (name.isEmpty()) {
+            // Said only when there was one: a removal that finds none must
+            // not read as one that took something away.
+            boolean present = !table.getEquates(at, operand).isEmpty();
             dropEquates(table, at, operand);
-            answer.addProperty("removed", true);
+            answer.addProperty("removed", present);
+            if (!present) {
+                answer.addProperty("note", "no equate on operand " + operand + " at " + hex(at) + ": nothing removed"
+                    + equatesHeldAt(table, at));
+            }
             return answer;
         }
 
@@ -8301,6 +8309,23 @@ public class Owner {
                 break;
             }
         }
+    }
+
+    /**
+     * What equates the address does hold, as a clause for a call that
+     * missed: the usual reason is another operand, or the C's constant (a
+     * dynamic hash, not an operand). Empty when it holds none.
+     */
+    private static String equatesHeldAt(ghidra.program.model.symbol.EquateTable table, Address at) {
+        StringBuilder others = new StringBuilder();
+        for (ghidra.program.model.symbol.Equate other : table.getEquates(at)) {
+            for (ghidra.program.model.symbol.EquateReference use : other.getReferences(at)) {
+                if (others.length() > 0) others.append(", ");
+                others.append(other.getDisplayName()).append(use.getOpIndex() >= 0
+                    ? " on operand " + use.getOpIndex() : " on the C constant");
+            }
+        }
+        return others.length() > 0 ? "; this address holds " + others : "";
     }
 
     private static void dropEquates(ghidra.program.model.symbol.EquateTable table, Address at, int operand)

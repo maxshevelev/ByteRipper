@@ -63,6 +63,21 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
         let again = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1, "value": "-0x80",
                                                       "name": "KbhisrMuxPort2", "enum": "KBC_KBHISR_VALUE"])
         XCTAssertEqual(again["value"] as? String, "0x80", "\(again)")
+        // Removed once; a second removal finds none and says so.
+        let removed = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1, "name": ""])
+        XCTAssertEqual(removed["removed"] as? Bool, true, "\(removed)")
+        let none = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1, "name": ""])
+        XCTAssertEqual(none["removed"] as? Bool, false, "\(none)")
+        _ = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1,
+                                              "name": "KbhisrMuxPort2", "enum": "KBC_KBHISR_VALUE"])
+        // A removal aimed at the register operand: refused, naming what the
+        // address does hold.
+        do {
+            _ = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 0, "name": ""])
+            XCTFail("a removal on an operand with no constant was taken")
+        } catch {
+            XCTAssertTrue("\(error)".contains("KbhisrMuxPort2 on operand 1"), "\(error)")
+        }
 
         // Four bytes wide, every member in a byte: still 0x80.
         _ = try await post("/v1/type", ["c": """
