@@ -84,6 +84,7 @@ extension GhidraHost {
         list["instructions"] = [String: Any]()
         // The list says which firmware it pairs this one with: a hint reads it.
         list["source"] = source.hex
+        list["target"] = target.hex
         // The whole list is long: kept in a file, asked for as a summary, or
         // too long to carry, the answer is its counts.
         var byWay: [String: Int] = [:], byLevel: [String: Int] = [:]
@@ -135,8 +136,14 @@ extension GhidraHost {
             if current {
                 let pointer = try JSONSerialization.data(withJSONObject: ["pairs_file": fileName, "source": source.hex],
                                                          options: [.sortedKeys])
-                try pointer.write(to: currentPairsPointer(target), options: .atomic)
-                kept["current"] = true
+                // The list is kept either way: a pointer that could not be
+                // written is said, not thrown, so the name is not lost to a retry.
+                do {
+                    try pointer.write(to: currentPairsPointer(target), options: .atomic)
+                    kept["current"] = true
+                } catch {
+                    kept["current_error"] = "the list is kept, but could not be made current: \(error.localizedDescription)"
+                }
             }
             return try JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])
         }

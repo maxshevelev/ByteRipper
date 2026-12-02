@@ -125,7 +125,7 @@ neither. Its answer is the pair list `ghidra_sibling_transfer` takes
 
 - **G12.** Read both functions of a `similar` pair before carrying more than its name, and give every pair you settled back as `confirmed` or `rejected` on the next `ghidra_similar_match`.
   Why: a `similar` pair is a proposal from features; a confirmed pair anchors the matching and grows it along the calls, a rejected one is never proposed again.
-- **G13.** Carry `similar` pairs with `similar: "names"`, and read each one's partner with `ghidra_sibling_hint` (`c: true` for its C) while you review it.
+- **G13.** Carry `similar` pairs with `similar: "names"`, and read each one's partner with `ghidra_sibling_hint` (`c: true` for its C) while you review it. A plate an earlier full carry wrote is the source's: replace it with the target's own.
   Why: the source's plate and comments describe the source's board — its nets, values and callers — and cleaning them out of the target costs more than writing the target's own; the name and signature are what carry true.
 
 ## 3. What a review makes of the code

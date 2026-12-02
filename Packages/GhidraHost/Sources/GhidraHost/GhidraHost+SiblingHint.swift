@@ -40,6 +40,11 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "\(fileName) does not say its source: it was kept before lists named "
                                   + "it; match again with `pairs_file`", status: 422)
         }
+        // A list kept for another module pairs other addresses.
+        if let pairsTarget = list["target"] as? String, pairsTarget != target.hex {
+            throw GhidraHostError(.refused, "\(fileName) pairs \(pairsTarget.prefix(12)) with its source, not this module",
+                                  status: 422)
+        }
         let rows = list["functions"] as? [[String: Any]] ?? []
         func row(_ entry: Int) -> [String: Any]? {
             rows.first { SiblingTransfer.address($0["target_entry"]) == entry }

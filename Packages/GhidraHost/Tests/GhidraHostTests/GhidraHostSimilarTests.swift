@@ -162,5 +162,13 @@ final class GhidraHostSimilarTests: XCTestCase {
         let inside = try json(try await host.read(target, "/v1/sibling/hint?address=0x3802"))
         XCTAssertEqual(inside["target_entry"] as? String, "0x3800")
         XCTAssertNil((inside["sibling"] as? [String: Any])?["c"])
+        // A list kept for the other module is refused here.
+        _ = try json(try await host.read(source, "/v1/similar/match?source=\(target.hex)&pairs_file=reverse.json"))
+        do {
+            _ = try await host.read(target, "/v1/sibling/hint?address=0x3800&pairs_file=reverse.json")
+            XCTFail("another module's list answered")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 422, "\(error)")
+        }
     }
 }

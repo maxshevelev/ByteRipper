@@ -347,6 +347,32 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertEqual(reasons["names_only"], ["eol comment", "equate", "plate comment"])
         XCTAssertEqual(reasons["storage_differs"], ["local Count", "local Gone"])
 
+        // A first use the list places must be the target's; two source
+        // locals on one target local are neither; a storage the source uses
+        // twice takes no lone candidate.
+        given.source = source.merging(["functions": [
+            "0x100": ["name": "PwrTick"],
+            "0x400": ["name": "GpioInit",
+                      "locals": [["name": "Elsewhere", "storage": "a3:4", "first_use": "0x410"],
+                                 ["name": "One", "storage": "a1:4", "first_use": "0x410"],
+                                 ["name": "Two", "storage": "a1:4", "first_use": "0x410"],
+                                 ["name": "Twice1", "storage": "a4:4"], ["name": "Twice2", "storage": "a4:4"]]]]]) { $1 }
+        given.targetLocals = [0x700: [["storage": "a3:4", "first_use": "0x720"],
+                                      ["storage": "a1:4", "first_use": "0x714"],
+                                      ["storage": "a4:4", "first_use": "0x704"]]]
+        let strict = SiblingTransfer.plan(given)
+        XCTAssertEqual(writes(strict, "rename/variable").compactMap { $0["name"] as? String }, [])
+        let why = Dictionary(strict.unplaced.filter { $0.what.hasPrefix("local ") }.map { ($0.what, $0.reason) }) { a, _ in a }
+        XCTAssertEqual(why["local Elsewhere"], "storage_differs")
+        XCTAssertEqual(why["local One"], "ambiguous_local")
+        XCTAssertEqual(why["local Two"], "ambiguous_local")
+        XCTAssertEqual(why["local Twice1"], "storage_differs")
+        // Locals that could not be read are said so.
+        given.targetLocalsUnread = [0x700]
+        XCTAssertTrue(SiblingTransfer.plan(given).unplaced.contains { $0.reason == "locals_unread" })
+        given.targetLocalsUnread = []
+        given.source = source
+
         // Full, the same list carries the plate and the placed comment.
         given.similar = .full
         let full = SiblingTransfer.plan(given)

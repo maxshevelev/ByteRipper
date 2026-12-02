@@ -44,8 +44,20 @@ public enum SiblingTransfer {
         /// (`source` is then the place here); `names_only`: a similar pair
         /// carried by its names alone leaves it; `storage_differs`: a local
         /// of a similar pair the target holds in no single place of that
-        /// storage.
+        /// storage; `not_taken`: a local the target's owner refused, its
+        /// function holding none there (`detail` is its answer);
+        /// `ambiguous_local`: two of a similar pair's locals claim one local
+        /// of the target; `locals_unread`: the target's locals could not be
+        /// read.
         public var reason: String = "no_place"
+        public var detail: String?
+
+        public init(what: String, source: String, reason: String = "no_place", detail: String? = nil) {
+            self.what = what
+            self.source = source
+            self.reason = reason
+            self.detail = detail
+        }
     }
 
     public struct Plan: @unchecked Sendable {
@@ -76,6 +88,8 @@ public enum SiblingTransfer {
         /// Between firmwares: the code a carried row lists (a writer, a
         /// caller) that has no place here, left out of the row.
         public var droppedListItems = 0
+
+        public init() {}
     }
 
     /// A type as the source's program holds it.
@@ -160,6 +174,8 @@ public enum SiblingTransfer {
         /// locals its function holds now, as the owner lists them: a
         /// source's local carries to the one of the same storage.
         public var targetLocals: [Int: [[String: Any]]] = [:]
+        /// The target entries whose locals could not be read.
+        public var targetLocalsUnread: Set<Int> = []
 
         public init(source: [String: Any], sourceDescription: String?, previous: [String: Any]?,
                     previousDescription: String?, target: [String: Any], targetDescription: String?,
@@ -168,9 +184,11 @@ public enum SiblingTransfer {
                     targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:], pairs: SiblingPairs? = nil,
                     recordShapes: [String: RecordShape] = [:], sourceLabel: String? = nil,
                     sourceSpaces: [Range<Int>] = [], boardRegisters: [Range<Int>] = [],
-                    similar: SimilarCarry = .full, targetLocals: [Int: [[String: Any]]] = [:]) {
+                    similar: SimilarCarry = .full, targetLocals: [Int: [[String: Any]]] = [:],
+                    targetLocalsUnread: Set<Int> = []) {
             self.similar = similar
             self.targetLocals = targetLocals
+            self.targetLocalsUnread = targetLocalsUnread
             self.boardRegisters = boardRegisters
             self.sourceLabel = sourceLabel
             self.sourceSpaces = sourceSpaces
@@ -716,6 +734,9 @@ public enum SiblingTransfer {
         var plan = Plan()
         /// A similar pair carries its names alone.
         var namesOnly: Bool { input.pairs != nil && input.similar == .names }
+        /// Carried by names: the target local each source local went to,
+        /// by its place, so two never write one.
+        var localClaims: [String: String] = [:]
 
         init(_ input: Input) {
             self.input = input
@@ -954,6 +975,7 @@ public enum SiblingTransfer {
                     guard let name = local["name"] as? String, let storage = local["storage"] as? String else { continue }
                     if similar {
                         similarLocal(local, name: name, storage: storage, entry: entry, at: at,
+                                     sourceLocals: item["locals"] as? [[String: Any]] ?? [],
                                      now: now, held: held, before: before)
                         continue
                     }
@@ -1000,25 +1022,44 @@ public enum SiblingTransfer {
         }
 
         /// A local of a similar pair, carried by its names alone: to the
-        /// target's local of the same storage — the one first used where the
-        /// list places the source's first use, or the only one there is.
+        /// target's local of the same storage. Where the list places the
+        /// source's first use, the target's must be first used there — a
+        /// first use elsewhere is another variable; where it does not, only
+        /// a storage the source and the target each use for one local.
         mutating func similarLocal(_ local: [String: Any], name: String, storage: String, entry: Int, at: Int,
+                                   sourceLocals: [[String: Any]],
                                    now: [String: Any]?, held: [String: Any]?, before: [String: Any]?) {
             let place = hex(at)
+            if input.targetLocalsUnread.contains(at) {
+                plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "locals_unread"))
+                return
+            }
             let candidates = (input.targetLocals[at] ?? []).filter {
                 $0["storage"] as? String == storage && $0["nameable"] as? Bool != false
             }
             let mapped = address(local["first_use"]).flatMap { places.place($0) }
             let uses = candidates.map { address($0["first_use"]) }
+            let alone = sourceLocals.filter { $0["storage"] as? String == storage }.count == 1
             let chosen: Int??
-            if let mapped, uses.contains(mapped) { chosen = .some(mapped) }
-            else if uses.count == 1 { chosen = .some(uses[0]) }
+            if let mapped { chosen = uses.contains(mapped) ? .some(mapped) : nil }
+            else if uses.count == 1, alone { chosen = .some(uses[0]) }
             else { chosen = nil }
             guard let firstUse = chosen else {
                 plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "storage_differs"))
                 return
             }
             let key = storage + "@" + (firstUse.map(hex) ?? "")
+            // Two source locals on one target local: neither is the one.
+            if let other = localClaims["\(place):\(key)"] {
+                if other != "" {
+                    plan.writes.removeAll { $0.path == "rename/variable" && $0.place == "\(place):\(key)" }
+                    plan.unplaced.append(Unplaced(what: "local \(other)", source: hex(entry), reason: "ambiguous_local"))
+                    localClaims["\(place):\(key)"] = ""
+                }
+                plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "ambiguous_local"))
+                return
+            }
+            localClaims["\(place):\(key)"] = name
             // The type is the source board's guess at the target's value:
             // a name alone.
             let value: [String: Any] = ["name": name]

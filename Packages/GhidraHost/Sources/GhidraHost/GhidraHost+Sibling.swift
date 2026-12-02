@@ -181,6 +181,7 @@ extension GhidraHost {
         // Carried by names, a similar pair's locals go to the target's of the
         // same storage: its function's locals, read as the owner lists them.
         var targetLocals: [Int: [[String: Any]]] = [:]
+        var targetLocalsUnread: Set<Int> = []
         if similar == .names, let pairs = pairList?.pairs {
             let functions = sourceDocument["functions"] as? [String: Any] ?? [:]
             for pair in pairs.functions where pair.level == .similar {
@@ -188,7 +189,10 @@ extension GhidraHost {
                         as? [String: Any], item["locals"] != nil else { continue }
                 let hex = SiblingTransfer.hex(pair.target)
                 guard let data = try? await Self.call(record.port, "GET", "/v1/function/\(hex)", timeout: 600).data,
-                      let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                      let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                    targetLocalsUnread.insert(pair.target)
+                    continue
+                }
                 targetLocals[pair.target] = answer["locals"] as? [[String: Any]] ?? []
             }
         }
@@ -204,7 +208,7 @@ extension GhidraHost {
             recordShapes: pairList == nil ? [:] : recordShapes(target),
             sourceLabel: pairList == nil ? nil : Self.boardLabel(pairing.sourceName),
             sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: pairList?.pairs.boardRegisters ?? [],
-            similar: similar, targetLocals: targetLocals))
+            similar: similar, targetLocals: targetLocals, targetLocalsUnread: targetLocalsUnread))
         // Between firmwares an equate is the source's member only where the
         // target's operand holds the same number: read each from the live
         // program, one instruction at a time.
@@ -227,6 +231,7 @@ extension GhidraHost {
         var written = 0
         if !dryRun {
             (written, failures) = try await carry(plan.writes, into: target, holder: holder)
+            Self.listRefusedLocals(&failures, in: &plan)
             var after = try project.state()
             var carried = after.carried ?? []
             carried.append(.init(from: source.hex, rev: revision.rev, at: ISO8601DateFormatter().string(from: Date()),
@@ -252,8 +257,9 @@ extension GhidraHost {
             if similar == .names {
                 // What carrying by names left of the similar pairs, by kind.
                 var left: [String: Int] = [:]
-                for item in plan.unplaced where item.reason == "names_only" || item.reason == "storage_differs" {
-                    let kind = item.reason == "storage_differs" ? "local" : item.what
+                let localReasons: Set<String> = ["storage_differs", "ambiguous_local", "locals_unread"]
+                for item in plan.unplaced where item.reason == "names_only" || localReasons.contains(item.reason) {
+                    let kind = localReasons.contains(item.reason) ? "local" : item.what
                     left[kind, default: 0] += 1
                 }
                 answer["left_by_names"] = left
@@ -637,6 +643,18 @@ extension GhidraHost {
         return out
     }
 
+    /// A local the target's function does not hold where the source's was
+    /// is not a failure of the carry: its decompiler made other locals. It
+    /// goes with what is left (`not_taken`), the owner's answer beside it.
+    static func listRefusedLocals(_ failures: inout [[String: Any]], in plan: inout SiblingTransfer.Plan) {
+        failures.removeAll { failure in
+            guard failure["what"] as? String == "local" else { return false }
+            plan.unplaced.append(.init(what: "local", source: failure["place"] as? String ?? "", reason: "not_taken",
+                                       detail: failure["error"] as? String))
+            return true
+        }
+    }
+
     static func transferAnswer(_ plan: SiblingTransfer.Plan, dryRun: Bool, written: Int, failures: [[String: Any]],
                                source: SHA256Digest, revision: Int, previousRevision: Int?,
                                carriedFrom: String, heldRead: Bool = true) -> [String: Any] {
@@ -647,7 +665,11 @@ extension GhidraHost {
             "source": source.hex, "source_revision": revision, "dry_run": dryRun, "carried_from": carriedFrom,
             "writes": byWhat, "already_there": plan.alreadyThere,
             "conflicts": plan.conflicts.map { ["what": $0.what, "place": $0.place, "source": $0.source, "target": $0.target] },
-            "unplaced": plan.unplaced.map { ["what": $0.what, "source": $0.source, "reason": $0.reason] },
+            "unplaced": plan.unplaced.map { item -> [String: Any] in
+                var row: [String: Any] = ["what": item.what, "source": item.source, "reason": item.reason]
+                if let detail = item.detail { row["detail"] = detail }
+                return row
+            },
             "created_functions": plan.created.map(hex),
             "changed_functions": plan.changed.map(hex),
             "unpaired_functions": plan.unpaired.map(hex),
