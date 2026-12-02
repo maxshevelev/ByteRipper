@@ -147,6 +147,58 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertTrue(again.isEmpty, "a re-run finds it there: \(again.map(\.body))")
     }
 
+    func testTheSourceBoardsOwnStaysBehind() throws {
+        let source: [String: Any] = [
+            "functions": ["0x100": ["name": "PwrTick", "params": [["ordinal": 0, "name": "Flags", "type": "HOST_STATE *"]]]],
+            "data": ["0xF01601": ["name": "GPIO_GPDRA", "type": "GPDRA_NM_D562"],
+                     "0x80010": ["name": "gHostFlags", "type": "HOST_STATE"],
+                     "0xF02000": ["name": "Reg_F02000", "type": "UINT8"]],
+            "equates": ["0x104": ["0": ["name": "NET_PWRBTN", "enum": "NETS_NM_D562", "value": "0x1"],
+                                  "1": ["name": "CHIP_BIT", "enum": "CHIP_BITS", "value": "0x2"]]],
+            "comments": [["address": "0xF01601", "kind": "plate", "text": "PA0 = PWRBTN#"],
+                         ["address": "0xF02000", "kind": "plate", "text": "a chip register"]],
+            "types": [["name": "GPDRA_NM_D562", "c": "typedef struct _GPDRA_NM_D562 {\n    UINT8 PwrBtn : 1;\n} GPDRA_NM_D562;"],
+                      ["name": "NETS_NM_D562", "c": "typedef enum _NETS_NM_D562 {\n    NET_PWRBTN = 1\n} NETS_NM_D562;"],
+                      ["name": "CHIP_BITS", "c": "typedef enum _CHIP_BITS {\n    CHIP_BIT = 2\n} CHIP_BITS;"],
+                      ["name": "HostCtlFlags_NM_D562", "c": "typedef struct _HostCtlFlags_NM_D562 {\n    UINT8 A : 1;\n} HostCtlFlags_NM_D562;"],
+                      ["name": "HOST_STATE", "c": "typedef struct _HOST_STATE {\n    HostCtlFlags_NM_D562 Flags;\n} HOST_STATE;"]]]
+        var given = try input(source)
+        given.boardRegisters = [0xF01600..<0xF01700]
+        let plan = SiblingTransfer.plan(given)
+        let data = Dictionary(uniqueKeysWithValues: writes(plan, "set/data").map { ($0["address"] as? String ?? "", $0) })
+        XCTAssertEqual(data["0xF01601"]?["name"] as? String, "GPIO_GPDRA")
+        XCTAssertNil(data["0xF01601"]?["type"], "a GPIO port's type is the board's")
+        XCTAssertNil(data["0x80020"]?["type"], "a type holding a board type is the board's")
+        XCTAssertEqual(data["0x80020"]?["name"] as? String, "gHostFlags")
+        XCTAssertEqual(data["0xF02000"]?["type"] as? String, "UINT8")
+        let places = writes(plan, "set/comment").compactMap { $0["address"] as? String }
+        XCTAssertFalse(places.contains("0xF01601"))
+        XCTAssertTrue(places.contains("0xF02000"))
+        XCTAssertEqual(Set(plan.unplaced.filter { $0.reason == "board_type" }.map(\.what)), ["datum type", "parameter type", "equate"])
+        XCTAssertEqual(writes(plan, "set/equate").compactMap { $0["name"] as? String }, ["CHIP_BIT"])
+        XCTAssertEqual(writes(plan, "type").compactMap { $0["name"] as? String }, ["CHIP_BITS"])
+        XCTAssertEqual(plan.unplaced.filter { $0.reason == "board_wiring" }.count, 2, "\(plan.unplaced)")
+        let parameter = writes(plan, "rename/variable").first
+        XCTAssertEqual(parameter?["name"] as? String, "Flags", "a parameter keeps its name")
+        XCTAssertNil(parameter?["type"])
+
+        // After a real run the target holds what carried, its own types
+        // beside: a re-run writes nothing and finds no conflict.
+        let held: [String: Any] = [
+            "functions": ["0x300": ["name": "PwrTick", "params": [["ordinal": 0, "name": "Flags", "type": "uint"]]]],
+            "data": ["0xF01601": ["name": "GPIO_GPDRA"], "0x80020": ["name": "gHostFlags"],
+                     "0xF02000": ["name": "Reg_F02000", "type": "UINT8"]],
+            "comments": [["address": "0xF02000", "kind": "plate", "text": "a chip register"]],
+            "equates": ["0x304": ["1": ["name": "CHIP_BIT", "enum": "CHIP_BITS", "value": "0x2"]]],
+            "types": [["name": "CHIP_BITS", "c": "typedef enum _CHIP_BITS {\n    CHIP_BIT = 2\n} CHIP_BITS;"]]]
+        var again = try input(source, target: held, previous: source)
+        again.boardRegisters = [0xF01600..<0xF01700]
+        let rerun = SiblingTransfer.plan(again)
+        let mine = rerun.writes.filter { !["0x700", "0x800"].contains($0.place) && $0.path != "set/description" && $0.path != "create/function" }
+        XCTAssertTrue(mine.isEmpty, "\(mine.map { ($0.path, $0.body) })")
+        XCTAssertTrue(rerun.conflicts.isEmpty, "\(rerun.conflicts)")
+    }
+
     func testAListIsRefusedWhereItIsAmbiguous() {
         XCTAssertThrowsError(try SiblingPairs.parse(["functions": [
             ["source_entry": "0x100", "target_entry": "0x300", "level": "exact"],

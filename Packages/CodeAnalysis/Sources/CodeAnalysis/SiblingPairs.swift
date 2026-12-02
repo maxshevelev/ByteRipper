@@ -44,6 +44,9 @@ public struct SiblingPairs: Sendable, Equatable {
     public var identity: [Range<Int>] = []
     /// The source's own address spaces: its image and its RAM.
     public var sourceSpaces: [Range<Int>] = []
+    /// Registers whose meaning is the board's wiring: their name carries,
+    /// not their type or comments.
+    public var boardRegisters: [Range<Int>] = []
     /// The size of each source datum `data` places, where its type tells
     /// it: a field or an element inside keeps its distance from the start.
     public var dataSizes: [Int: Int] = [:] { didSet { dataStarts = dataSizes.keys.filter { data[$0] != nil }.sorted() } }

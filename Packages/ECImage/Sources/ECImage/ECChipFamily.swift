@@ -52,6 +52,10 @@ public struct ECChipFamily: Equatable, Sendable {
     /// stands for: interrupt number = value - `ivctBias`.
     public let ivctRegister: UInt64
     public let ivctBias: Int
+    /// The registers whose meaning is the board's wiring, not the chip's:
+    /// which net each bit of a GPIO port carries. Another board's review
+    /// says nothing of them.
+    public var boardRegisters: [Range<UInt64>] = []
 
     /// ITE IT83xx (IT8227E, the `ITE8380` firmware) on the Andes N801 core.
     public static let iteNDS32 = ECChipFamily(
@@ -80,7 +84,10 @@ public struct ECChipFamily: Equatable, Sendable {
         exceptionVectors: [1: "TlbFill", 2: "PteNotPresent", 3: "TlbMisc", 4: "TlbVlptMiss",
                            5: "MachineError", 6: "Debug", 7: "General", 8: "Syscall"],
         ivctRegister: 0xF01110,
-        ivctBias: 0x10)
+        ivctBias: 0x10,
+        // GPIO port data, control, mirror and output-type registers (GPDRx,
+        // GPCRxN, GPDMRx, GPOTx): the GPIO block at 0xF01600.
+        boardRegisters: [0xF01600..<0xF01700])
 
     public static let all: [ECChipFamily] = [.iteNDS32]
 

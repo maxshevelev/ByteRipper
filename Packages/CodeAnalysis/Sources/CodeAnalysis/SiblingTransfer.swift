@@ -38,7 +38,10 @@ public enum SiblingTransfer {
         public let what: String
         public let source: String
         /// `changed`: left behind on purpose, in a function that changed;
-        /// `no_place`: no single place in the target.
+        /// `no_place`: no single place in the target; `board_type`: between
+        /// boards, its type is the source board's own; `board_wiring`: the
+        /// type or comment of a register that carries the board's nets
+        /// (`source` is then the place here).
         public var reason: String = "no_place"
     }
 
@@ -118,6 +121,9 @@ public enum SiblingTransfer {
         /// Where the source's addresses lie — its image, its RAM: a number
         /// the review does not know is labelled only inside them.
         public var sourceSpaces: [Range<Int>] = []
+        /// Registers whose meaning is the board's wiring (GPIO ports):
+        /// between boards they carry their name only.
+        public var boardRegisters: [Range<Int>] = []
         public var match: SiblingMatch.Result
         /// The source functions' sizes by entry.
         public var sizes: [Int: Int]
@@ -138,7 +144,8 @@ public enum SiblingTransfer {
                     carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int,
                     targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:], pairs: SiblingPairs? = nil,
                     recordShapes: [String: RecordShape] = [:], sourceLabel: String? = nil,
-                    sourceSpaces: [Range<Int>] = []) {
+                    sourceSpaces: [Range<Int>] = [], boardRegisters: [Range<Int>] = []) {
+            self.boardRegisters = boardRegisters
             self.sourceLabel = sourceLabel
             self.sourceSpaces = sourceSpaces
             self.targetHeld = targetHeld
@@ -255,9 +262,124 @@ public enum SiblingTransfer {
     // MARK: - The plan
 
     public static func plan(_ input: Input) -> Plan {
-        var planner = Planner(input)
+        var given = input
+        var behind: [Unplaced] = []
+        if input.pairs != nil { (given, behind) = withoutTheBoard(input) }
+        var planner = Planner(given)
         planner.run()
+        planner.plan.unplaced += behind
         return planner.plan
+    }
+
+    /// Between boards, what is the source board's own stays behind, taken
+    /// out of the source's review and the previous one before anything is
+    /// compared, so a re-run finds what the first run wrote: a type named
+    /// for the board (`…_NM_D562`) or holding one — a datum, a parameter, a
+    /// local keeps its name, a signature naming one is left whole — and the
+    /// type and comments of a register of the board's wiring.
+    static func withoutTheBoard(_ input: Input) -> (Input, [Unplaced]) {
+        let board = boardTypes(input)
+        func named(_ text: Any?) -> Bool {
+            guard let text = text as? String, !board.isEmpty else { return false }
+            return !Set(identifiers(in: text)).isDisjoint(with: board)
+        }
+        func wiring(_ key: Any?) -> Bool {
+            guard let at = address(key) else { return false }
+            return input.boardRegisters.contains { $0.contains(at) }
+        }
+        var behind: [Unplaced] = []
+        func clean(_ document: [String: Any]?, list: Bool) -> [String: Any]? {
+            guard var document else { return nil }
+            func note(_ what: String, _ at: String, _ reason: String) {
+                if list { behind.append(Unplaced(what: what, source: at, reason: reason)) }
+            }
+            if var data = document["data"] as? [String: Any] {
+                for (at, value) in data {
+                    guard var item = value as? [String: Any] else { continue }
+                    if wiring(at) {
+                        if item["type"] != nil { note("datum type", at, "board_wiring") }
+                        if item["comment"] != nil { note("datum comment", at, "board_wiring") }
+                        item.removeValue(forKey: "type")
+                        item.removeValue(forKey: "comment")
+                    } else if named(item["type"]) {
+                        note("datum type", at, "board_type")
+                        item.removeValue(forKey: "type")
+                    }
+                    data[at] = item
+                }
+                document["data"] = data
+            }
+            if let comments = document["comments"] as? [[String: Any]] {
+                document["comments"] = comments.filter { comment in
+                    guard wiring(comment["address"]) else { return true }
+                    note("\(comment["kind"] as? String ?? "") comment", comment["address"] as? String ?? "", "board_wiring")
+                    return false
+                }
+            }
+            if var functions = document["functions"] as? [String: Any] {
+                for (at, value) in functions {
+                    guard var item = value as? [String: Any] else { continue }
+                    if named(item["signature"]) {
+                        note("signature", at, "board_type")
+                        item.removeValue(forKey: "signature")
+                    }
+                    for key in ["params", "locals"] {
+                        guard var list = item[key] as? [[String: Any]] else { continue }
+                        for index in list.indices where named(list[index]["type"]) {
+                            note(key == "params" ? "parameter type" : "local type", at, "board_type")
+                            list[index].removeValue(forKey: "type")
+                        }
+                        item[key] = list
+                    }
+                    functions[at] = item
+                }
+                document["functions"] = functions
+            }
+            // An equate is a member of its enum: one of a board enum stays
+            // behind whole.
+            if var equates = document["equates"] as? [String: Any] {
+                for (at, value) in equates {
+                    guard var operands = value as? [String: Any] else { continue }
+                    for (operand, equate) in operands where named((equate as? [String: Any])?["enum"]) {
+                        note("equate", at, "board_type")
+                        operands.removeValue(forKey: operand)
+                    }
+                    equates[at] = operands.isEmpty ? nil : operands
+                }
+                document["equates"] = equates
+            }
+            if let types = document["types"] as? [[String: Any]] {
+                document["types"] = types.filter { !board.contains($0["name"] as? String ?? "") }
+            }
+            return document
+        }
+        var out = input
+        out.source = clean(input.source, list: true) ?? [:]
+        out.previous = clean(input.previous, list: false)
+        out.types = input.types.filter { !board.contains($0.key) }
+        return (out, behind)
+    }
+
+    /// The types named for the source's board, and every type that holds one.
+    static func boardTypes(_ input: Input) -> Set<String> {
+        guard let label = input.sourceLabel else { return [] }
+        let suffix = "_" + label.replacingOccurrences(of: "-", with: "_")
+        var texts: [String: String] = [:]
+        for type in input.source["types"] as? [[String: Any]] ?? [] {
+            if let name = type["name"] as? String, let c = type["c"] as? String { texts[name] = c }
+        }
+        for (name, facts) in input.types where texts[name] == nil { if let c = facts.c { texts[name] = c } }
+        var board = Set(texts.keys.filter { $0.hasSuffix(suffix) })
+        var grew = true
+        while grew {
+            grew = false
+            for (name, c) in texts where !board.contains(name)
+                && !Set(typeNames(in: withoutComments(c))).isDisjoint(with: board) {
+                board.insert(name)
+                grew = true
+            }
+        }
+        return board
     }
 
     public static func hex(_ value: Int) -> String { String(format: "0x%X", value) }
@@ -644,10 +766,12 @@ public enum SiblingTransfer {
                 if item["signature"] == nil {
                     for param in item["params"] as? [[String: Any]] ?? [] {
                         guard let ordinal = param["ordinal"] as? Int, let name = param["name"] as? String else { continue }
-                        let value: [String: Any] = ["name": name, "type": param["type"] as Any]
+                        // A type left behind (the source board's) is not compared.
+                        let typed = param["type"] != nil
+                        let value: [String: Any] = typed ? ["name": name, "type": param["type"] as Any] : ["name": name]
                         let find = { (list: Any?) -> Any? in
                             (list as? [[String: Any]])?.first { $0["ordinal"] as? Int == ordinal }
-                                .map { ["name": $0["name"] as Any, "type": $0["type"] as Any] }
+                                .map { typed ? ["name": $0["name"] as Any, "type": $0["type"] as Any] : ["name": $0["name"] as Any] }
                         }
                         offer("parameter", place: "\(place)#\(ordinal)", source: value, previous: find(before?["params"]),
                               target: find(now?["params"]), held: find(held?["params"])) {
@@ -668,14 +792,15 @@ public enum SiblingTransfer {
                         firstUse = hex(mapped)
                     }
                     let key = storage + "@" + (firstUse ?? "")
-                    let value: [String: Any] = ["name": name, "type": local["type"] as Any]
+                    let typed = local["type"] != nil
+                    let value: [String: Any] = typed ? ["name": name, "type": local["type"] as Any] : ["name": name]
                     let places = self.places
                     let find = { (list: Any?, mapped: Bool) -> Any? in
                         (list as? [[String: Any]])?.first { other in
                             guard other["storage"] as? String == storage else { return false }
                             let use = address(other["first_use"]).flatMap { mapped ? places.place($0) : $0 }
                             return use.map(hex) == firstUse
-                        }.map { ["name": $0["name"] as Any, "type": $0["type"] as Any] }
+                        }.map { typed ? ["name": $0["name"] as Any, "type": $0["type"] as Any] : ["name": $0["name"] as Any] }
                     }
                     offer("local", place: "\(place):\(key)", source: value, previous: find(before?["locals"], true),
                           target: find(now?["locals"], false), held: find(held?["locals"], false)) {

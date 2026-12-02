@@ -177,7 +177,7 @@ extension GhidraHost {
             imageSize: pairing.imageSize, targetHeld: targetHeld, types: types, pairs: pairList?.pairs,
             recordShapes: pairList == nil ? [:] : recordShapes(target),
             sourceLabel: pairList == nil ? nil : Self.boardLabel(pairing.sourceName),
-            sourceSpaces: pairList?.pairs.sourceSpaces ?? []))
+            sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: pairList?.pairs.boardRegisters ?? []))
 
         var failures: [[String: Any]] = []
         var written = 0
@@ -325,6 +325,7 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "pairs: \(refused.description)", status: 400)
         }
         pairs.identity = [Int(family.registers.lowerBound)..<Int(family.registers.upperBound)]
+        pairs.boardRegisters = family.boardRegisters.map { Int($0.lowerBound)..<Int($0.upperBound) }
         pairs.sourceSpaces = [0..<(sourceState.module.ec?.extent ?? 0), Int(family.ram.lowerBound)..<Int(family.ram.upperBound)]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(artifactDigest))
         let ram = Int(family.ram.lowerBound)..<Int(family.ram.upperBound)
