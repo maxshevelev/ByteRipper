@@ -116,8 +116,9 @@ final class SiblingTransferTests: XCTestCase {
             "comments": [["address": "0x404", "kind": "eol", "text": "jumps to 0x1800, see 0x0100"],
                          ["address": "0x408", "kind": "eol", "text": "RAM 0x80010"],
                          ["address": "0x410", "kind": "eol", "text": "back to 0x484"],
-                         ["address": "0x414", "kind": "eol", "text": "mask 0x1900, then DAT_ram_00001800"]],
-            "data": ["0x1800": ["name": "gTable"]],
+                         ["address": "0x414", "kind": "eol", "text": "mask 0x1900, then DAT_ram_00001800"],
+                         ["address": "0x418", "kind": "eol", "text": "see LAB_00001802 and 0x1802"]],
+            "data": ["0x1800": ["name": "gTable"], "0x1802": ["name": "Next"]],
             "functions": ["0x100": ["name": "Init", "reason": "called from 0x1800"]]]
         let plan = SiblingTransfer.plan(input(source: source))
         let texts = Dictionary(uniqueKeysWithValues: writes(plan, "set/comment").compactMap { body -> (String, String)? in
@@ -129,8 +130,9 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(texts["0x418"], "back to 0x484", "below 0x1000 a number is not taken for an address")
         // A number the review does not know as an address may be a mask: left, and listed.
         XCTAssertEqual(texts["0x41C"], "mask 0x1900, then DAT_ram_00001808")
+        XCTAssertEqual(texts["0x420"], "see LAB_0000180a and 0x180A", "Ghidra's names in lower case")
         XCTAssertEqual(plan.addressComments, ["0x41C"])
-        XCTAssertEqual(plan.placedAddresses.map(\.place), ["0x40C", "0x41C"])
+        XCTAssertEqual(plan.placedAddresses.map(\.place), ["0x100 reason", "0x40C", "0x41C", "0x420"])
         XCTAssertEqual(plan.placedAddresses.first?.changes, ["0x1800 → 0x1808"])
         // Where the shift is not settled a moved address has no single place.
         var unsettled = input(source: ["comments": [["address": "0x404", "kind": "eol", "text": "to 0x1800"]],

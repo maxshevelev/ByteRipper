@@ -475,7 +475,11 @@ public enum SiblingTransfer {
                 let held = heldAll[at] as? [String: Any]
                 let place = hex(at)
                 if let name = item["name"] as? String {
-                    let reason = (item["reason"] as? String).map { placedText($0).text }
+                    let placedReason = (item["reason"] as? String).map { placedText($0) }
+                    let reason = placedReason?.text
+                    if let changes = placedReason?.changes, !changes.isEmpty {
+                        plan.placedAddresses.append((place + " reason", changes))
+                    }
                     // A name an earlier run carried with the reason's raw
                     // addresses: the reason is written again, placed.
                     if let reason, let raw = item["reason"] as? String, reason != raw,
@@ -692,7 +696,8 @@ public enum SiblingTransfer {
                     continue
                 }
                 guard place != value else { continue }
-                let lower = out[digits].contains { $0.isLowercase }
+                // Ghidra writes its names' hex in lower case; a 0x number keeps its own.
+                let lower = !out[prefix].hasPrefix("0") || out[digits].contains { $0.isLowercase }
                 var written = String(place, radix: 16)
                 written = lower ? written : written.uppercased()
                 if written.count < out[digits].count { written = String(repeating: "0", count: out[digits].count - written.count) + written }
