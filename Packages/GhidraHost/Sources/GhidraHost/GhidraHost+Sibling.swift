@@ -143,9 +143,11 @@ extension GhidraHost {
         let described = (try JSONSerialization.jsonObject(with: try await Self.call(record.port, "GET", "/v1/description").data))
             as? [String: Any]
         let targetDescription = described?["text"] as? String
-        // And all it holds, its analysis's names and comments included.
-        let targetHeld = (try JSONSerialization.jsonObject(with: try await Self.call(record.port, "GET", "/v1/held").data))
-            as? [String: Any]
+        // And all it holds, its analysis's names and comments included. An
+        // owner started before the build that answers it has no such call:
+        // the carry goes on without, and says so.
+        let targetHeld = (try? await Self.call(record.port, "GET", "/v1/held").data)
+            .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         let types = try await typeFacts(sourceDocument, source: source, target: record.port)
 
         let carried = { (rev: Int) in "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(rev)" }
@@ -170,7 +172,7 @@ extension GhidraHost {
         }
         return try JSONSerialization.data(withJSONObject: Self.transferAnswer(
             plan, dryRun: dryRun, written: written, failures: failures, source: source, revision: revision.rev,
-            previousRevision: earlier?.rev, carriedFrom: carriedFrom), options: [.sortedKeys])
+            previousRevision: earlier?.rev, carriedFrom: carriedFrom, heldRead: targetHeld != nil), options: [.sortedKeys])
     }
 
     /// What the source review's types need beyond their C, from the source's
@@ -205,7 +207,7 @@ extension GhidraHost {
                 }
                 facts[name] = fact
             }
-            for word in SiblingTransfer.identifiers(in: SiblingTransfer.withoutComments(c)) where asked.insert(word).inserted {
+            for word in SiblingTransfer.typeNames(in: c) where asked.insert(word).inserted {
                 named.append(word)
             }
         }
@@ -223,7 +225,7 @@ extension GhidraHost {
             if program["values"] != nil { fact.enumSize = program["size"] as? Int }
             fact.targetC = (try await definition(port, name)?["program"] as? [String: Any])?["c"] as? String
             facts[name] = fact
-            for word in SiblingTransfer.identifiers(in: SiblingTransfer.withoutComments(c)) where asked.insert(word).inserted {
+            for word in SiblingTransfer.typeNames(in: c) where asked.insert(word).inserted {
                 named.append(word)
             }
         }
@@ -301,7 +303,7 @@ extension GhidraHost {
 
     static func transferAnswer(_ plan: SiblingTransfer.Plan, dryRun: Bool, written: Int, failures: [[String: Any]],
                                source: SHA256Digest, revision: Int, previousRevision: Int?,
-                               carriedFrom: String) -> [String: Any] {
+                               carriedFrom: String, heldRead: Bool = true) -> [String: Any] {
         let hex: (Int) -> String = { SiblingTransfer.hex($0) }
         var byWhat: [String: Int] = [:]
         for write in plan.writes { byWhat[write.what, default: 0] += 1 }
@@ -318,6 +320,10 @@ extension GhidraHost {
         if let previousRevision {
             answer["previous_revision"] = previousRevision
             answer["unchanged_since_previous"] = plan.unchangedSincePrevious
+        }
+        if !heldRead {
+            answer["held_unread"] = "The target's owner predates the server: what its analysis named or commented cannot be told "
+                + "from what is missing, and is written again, the same. Stop its owner for a clean count."
         }
         if dryRun {
             answer["note"] = "What the target holds was read now: a writer working in it meanwhile changes what a carry would do."

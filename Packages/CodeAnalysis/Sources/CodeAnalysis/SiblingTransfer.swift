@@ -265,6 +265,28 @@ public enum SiblingTransfer {
         return out
     }
 
+    /// The names a type's C may use as types: its identifiers, comments
+    /// out, less the names it declares — the last name before `;`, `[`,
+    /// `:`, `,` or `)`, which is a field's, a parameter's or the type's own.
+    public static func typeNames(in c: String) -> [String] {
+        let text = withoutComments(c)
+        var out: [String] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            guard character.isLetter || character == "_" else { index = text.index(after: index); continue }
+            var end = index
+            while end < text.endIndex, text[end].isLetter || text[end].isNumber || text[end] == "_" { end = text.index(after: end) }
+            let word = String(text[index..<end])
+            var next = end
+            while next < text.endIndex, text[next] == " " || text[next] == "\t" { next = text.index(after: next) }
+            let follower = next < text.endIndex ? text[next] : " "
+            if !";[:,)".contains(follower) { out.append(word) }
+            index = end
+        }
+        return out
+    }
+
     /// The C identifiers a text holds.
     public static func identifiers(in text: String) -> [String] {
         var out: [String] = [], word = ""

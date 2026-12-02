@@ -109,6 +109,8 @@ origin and the description, each at its paired place.
   Why: the carry never deletes, and a function only one build has is a real difference between them.
 - **G10.** Re-run `ghidra_sibling_transfer` after the source publishes again, instead of copying its changes by hand.
   Why: the new build remembers the revision it carried, and a re-run carries only what changed since, over what it wrote before, never over the new build's own edits.
+- **G11.** To keep a name or comment the analysis gave the new build against the source's, change it to a word of your own; setting it back to the analysis's value does not keep it.
+  Why: the carry treats what the analysis gave as no one's decision and writes the source's over it. A value equal to the analysis's is not part of the review, so a later carry overwrites it too.
 
 ## 3. What a review makes of the code
 
