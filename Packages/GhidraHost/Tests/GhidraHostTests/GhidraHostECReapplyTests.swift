@@ -125,7 +125,10 @@ final class GhidraHostECReapplyTests: XCTestCase {
         // The names: the old map's register labels renamed, the new
         // IT8227E ones added, the ISR plates rewritten; a reviewer's kept.
         XCTAssertEqual(first["registers_renamed"] as? Int, 9, "\(first)")
-        XCTAssertEqual(first["registers_added"] as? Int, 47, "\(first)")
+        XCTAssertEqual(first["registers_added"] as? Int, 53, "\(first)")
+        // The notes of the older form, made before the glossary, are the
+        // pass's own: every one is brought to the glossary's form.
+        XCTAssertGreaterThan(first["register_notes_refreshed"] as? Int ?? 0, 400, "\(first)")
         XCTAssertGreaterThan(first["isr_plates_refreshed"] as? Int ?? 0, 100, "\(first)")
         let renames = first["register_renames"] as? [[String: Any]] ?? []
         XCTAssertTrue(renames.contains { $0["was"] as? String == "SMB_4P7USL" && $0["name"] as? String == "SMB_HOSTA_A" },
@@ -134,12 +137,17 @@ final class GhidraHostECReapplyTests: XCTestCase {
         XCTAssertTrue(namesKept.contains { $0["address"] as? String == "0xF01C01" && $0["name"] as? String == "ReviewerHostCtl" },
                       "\(namesKept)")
         XCTAssertTrue(namesKept.contains { $0["address"] as? String == "0x5A28" && $0["irq"] as? Int == 27 }, "\(namesKept)")
+        // A plate a review added a line to is the review's, its first line
+        // in the pass's form included: kept whole and listed.
         let platesRefreshed = first["isr_plates"] as? [[String: Any]] ?? []
-        XCTAssertTrue(platesRefreshed.contains { $0["irq"] as? Int == 160 }, "\(platesRefreshed)")
+        XCTAssertFalse(platesRefreshed.contains { $0["irq"] as? Int == 160 }, "\(platesRefreshed)")
+        XCTAssertTrue(namesKept.contains { $0["address"] as? String == "0x53E8" && $0["irq"] as? Int == 160 }, "\(namesKept)")
         let isr160 = "\(try await read("/v1/function/0x53E8"))"
-        XCTAssertTrue(isr160.contains("source SMB_E") && isr160.contains("from the firmware: IT8227E fw"), isr160)
-        XCTAssertTrue(isr160.contains("Reviewer line kept"), isr160)
-        XCTAssertFalse(isr160.contains("IT83XX_IRQ_PECI"), isr160)
+        XCTAssertTrue(isr160.contains("IT83XX_IRQ_PECI") && isr160.contains("Reviewer line kept"), isr160)
+        // A one-line plate of the pass's is brought to the IRQ list.
+        let isr084 = "\(try await read("/v1/function/0x53C4"))"
+        XCTAssertTrue(platesRefreshed.contains { $0["irq"] as? Int == 84 }, "\(platesRefreshed)")
+        XCTAssertFalse(isr084.contains("the register map's IT83XX_IRQ_"), isr084)
         let isr027 = "\(try await read("/v1/function/0x5A28"))"
         XCTAssertTrue(isr027.contains("Reviewer: PM2 input."), isr027)
         let isr152 = "\(try await read("/v1/function/0x53C8"))"

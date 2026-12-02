@@ -26,6 +26,8 @@ fi
 [ -f "$dir/skills/ghidra-ec/SKILL.md" ] && ok "EC skill" || no "skills/ghidra-ec/SKILL.md is missing"
 [ -f "$dir/skills/ghidra-ec/reference/it83xx-registers.tsv" ] && ok "EC register map" \
     || no "skills/ghidra-ec/reference/it83xx-registers.tsv is missing"
+[ -f "$dir/skills/ghidra-ec/reference/it83xx-glossary.tsv" ] && ok "EC glossary" \
+    || no "skills/ghidra-ec/reference/it83xx-glossary.tsv is missing"
 [ -f "$dir/CLAUDE.md" ] && ok "agent instructions" || note "CLAUDE.md is missing"
 
 ghidra="${GHIDRA_HOME:-}"

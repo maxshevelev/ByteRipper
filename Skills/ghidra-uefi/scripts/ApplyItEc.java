@@ -225,17 +225,57 @@ public class ApplyItEc extends GhidraScript {
     }
 
     /**
-     * A register's EOL note: its block, its description, and where the name
-     * comes from — `(IT8320 name, not verified for IT8227E)` or
-     * `(from the firmware: <source>)` by the map's status.
+     * A register's EOL note. With the glossary's words (`block_full`,
+     * `block_plain`, `full` from `it83xx-glossary.tsv`) it spells the block
+     * out for a reader who does not know the chip, then the register:
+     * `ETWD (External Timer and Watchdog): timers outside the processor core,
+     * … . ETWD_EWDKEYR: External WDT Key Register. IT8320 name, not verified
+     * for IT8227E.` Without them, the form before the glossary: its block, its
+     * description, and where the name comes from — `(IT8320 name, not
+     * verified for IT8227E)` or `(from the firmware: <source>)` by the map's
+     * status.
      */
     public static String registerNote(JsonObject register) {
-        String note = register.get("block").getAsString()
-            + (has(register, "description") ? ": " + register.get("description").getAsString() : "");
+        String block = register.get("block").getAsString();
         String status = has(register, "status") ? register.get("status").getAsString() : "";
-        if (status.equals("unverified")) note += " (IT8320 name, not verified for IT8227E)";
-        else if (status.equals("firmware")) note += " (from the firmware: " + register.get("source").getAsString() + ")";
-        return note;
+        if (!has(register, "block_full") && !has(register, "full")) {
+            String note = block + (has(register, "description") ? ": " + register.get("description").getAsString() : "");
+            if (status.equals("unverified")) note += " (IT8320 name, not verified for IT8227E)";
+            else if (status.equals("firmware")) note += " (from the firmware: " + register.get("source").getAsString() + ")";
+            return note;
+        }
+        StringBuilder note = new StringBuilder(block);
+        if (has(register, "block_full")) {
+            note.append(" (").append(register.get("block_full").getAsString()).append(")");
+            if (has(register, "block_plain")) note.append(": ").append(sentence(lowerFirst(register.get("block_plain").getAsString())));
+            else note.append(".");
+        } else {
+            note.append(".");
+        }
+        String own = has(register, "full") ? register.get("full").getAsString() : null;
+        String description = has(register, "description") ? register.get("description").getAsString() : null;
+        if (own != null || description != null) {
+            note.append(" ").append(register.get("name").getAsString()).append(": ");
+            String words = own != null && description != null ? own + "; " + description : own != null ? own : description;
+            note.append(sentence(words));
+        }
+        if (status.equals("unverified")) note.append(" IT8320 name, not verified for IT8227E.");
+        else if (status.equals("firmware")) note.append(" From the firmware: ").append(sentence(register.get("source").getAsString()));
+        return note.toString();
+    }
+
+    /** `text` ending in a full stop. */
+    static String sentence(String text) {
+        String trimmed = text.trim();
+        return trimmed.endsWith(".") ? trimmed : trimmed + ".";
+    }
+
+    /** `text` with its first letter lowered, unless the first word is an abbreviation (`EC's`, `PC`). */
+    static String lowerFirst(String text) {
+        if (text.isEmpty() || !Character.isUpperCase(text.charAt(0))) return text;
+        String first = text.split("[ ,:;.]", 2)[0];
+        if (first.length() > 1 && Character.isUpperCase(first.charAt(1))) return text;
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 
     /**
@@ -348,11 +388,20 @@ public class ApplyItEc extends GhidraScript {
                 java.util.Set<String> passNotes = new java.util.HashSet<>();
                 for (JsonObject was : ever.get(entry.getKey())) {
                     names.add(was.get("name").getAsString());
-                    for (String status : new String[] {null, "unverified", "published", "firmware"}) {
-                        JsonObject variant = was.deepCopy();
-                        variant.remove("status");
-                        if (status != null) variant.addProperty("status", status);
-                        passNotes.add(registerNote(variant));
+                    // The notes the pass wrote for this name by any status, in
+                    // the glossary's form and in the form before it.
+                    for (boolean glossary : new boolean[] {true, false}) {
+                        for (String status : new String[] {null, "unverified", "published", "firmware"}) {
+                            JsonObject variant = was.deepCopy();
+                            variant.remove("status");
+                            if (!glossary) {
+                                variant.remove("block_full");
+                                variant.remove("block_plain");
+                                variant.remove("full");
+                            }
+                            if (status != null) variant.addProperty("status", status);
+                            passNotes.add(registerNote(variant));
+                        }
                     }
                 }
                 ghidra.program.model.symbol.Symbol primary = symbols.getPrimarySymbol(at);
@@ -406,7 +455,10 @@ public class ApplyItEc extends GhidraScript {
                 String eol = listing.getComment(CommentType.EOL, at);
                 boolean passNote = eol == null || passNotes.contains(eol)
                     || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
-                        + "(: .*)? \\(from the firmware: .*\\)");
+                        + "(: .*)? \\(from the firmware: .*\\)")
+                    // The glossary's form under any earlier glossary words.
+                    || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
+                        + " \\(.*\\)(: .*|\\.)( .*)?( IT8320 name, not verified for IT8227E\\.| From the firmware: .*\\.)");
                 if (!note.equals(eol) && passNote) {
                     listing.setComment(at, CommentType.EOL, note);
                     notes++;

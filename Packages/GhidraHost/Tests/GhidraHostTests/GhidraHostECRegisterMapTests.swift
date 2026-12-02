@@ -30,6 +30,40 @@ final class GhidraHostECRegisterMapTests: XCTestCase {
         XCTAssertNil(map.register(at: 0xF01602)?.status)
     }
 
+    /// The pass's input carries the glossary's words for a register's block
+    /// and for the register itself, where the glossary has them; a build
+    /// before the overlays gets none, so its notes keep the older form.
+    func testTheMapInputSpellsBlocksAndRegistersOut() throws {
+        let reference = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostECGlossary-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: reference, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: reference) }
+        try """
+            name\taddress\twidth\tblock\tdescription\tsource\tstatus
+            ETWD_EWDKEYR\t0x00F01F07\t1\tETWD\t-\tregisters.h:1036\tunverified
+            PMC_PM1STS\t0x00F01500\t1\tPMC\t-\tregisters.h:1240\tunverified
+            ESPI_VW_IDX02\t0x00F03202\t1\tESPI_VW\t-\tregisters.h:9\tunverified
+            """.write(to: reference.appendingPathComponent("it83xx-registers.tsv"), atomically: true, encoding: .utf8)
+        try """
+            # header
+            kind\tname\tfull\tplain\tconfidence\tsource
+            block\tETWD\tExternal Timer and Watchdog\tTimers outside the processor core.\tfound\tChrome EC
+            block\tPMC\tPower Management Channel\tThe block at ports 62/66.\tfound\tChrome EC
+            register\tETWD_EWDKEYR\tExternal WDT Key Register\tThe key.\tfound\tIT8502E
+            """.write(to: reference.appendingPathComponent("it83xx-glossary.tsv"), atomically: true, encoding: .utf8)
+        let input = try GhidraHost.ecMapInput(reference: reference)
+        let rows = try XCTUnwrap(input["registers"] as? [[String: Any]])
+        func row(_ name: String) throws -> [String: Any] { try XCTUnwrap(rows.first { $0["name"] as? String == name }) }
+        XCTAssertEqual(try row("ETWD_EWDKEYR")["block_full"] as? String, "External Timer and Watchdog")
+        XCTAssertEqual(try row("ETWD_EWDKEYR")["block_plain"] as? String, "Timers outside the processor core.")
+        XCTAssertEqual(try row("ETWD_EWDKEYR")["full"] as? String, "External WDT Key Register")
+        XCTAssertEqual(try row("PMC_PM1STS")["block_full"] as? String, "Power Management Channel")
+        XCTAssertNil(try row("PMC_PM1STS")["full"], "the glossary has no words of the register's own")
+        XCTAssertNil(try row("ESPI_VW_IDX02")["block_full"], "a block the glossary does not explain")
+        let before = GhidraHost.ecMapInputBeforeOverlays(input)["registers"] as? [[String: Any]] ?? []
+        XCTAssertFalse(before.contains { $0["block_full"] != nil || $0["full"] != nil }, "\(before)")
+    }
+
     func testSMBusNamesComeFromTheFirmwareAndTheRestAreMarkedUnverified() async throws {
         guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_MODULE"], !path.isEmpty else {
             throw XCTSkip("GHIDRA_EC_MODULE names no EC image")
@@ -81,5 +115,7 @@ final class GhidraHostECRegisterMapTests: XCTestCase {
             }
         }
         XCTAssertNotNil(said, "no register read in C carries the unverified note")
+        // The note spells the block out: `GPIO (General Purpose Input/Output): …`.
+        XCTAssertTrue(said?.range(of: #"[A-Z0-9_]+ \([A-Z][^)]*\)"#, options: .regularExpression) != nil, said ?? "")
     }
 }

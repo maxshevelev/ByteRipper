@@ -312,11 +312,19 @@ extension GhidraHost {
             throw GhidraHostError(.install, "\(registers.path): the EC register map is missing")
         }
         let map = try ECRegisterMap(tsv: String(contentsOf: registers, encoding: .utf8))
+        let glossaryFile = reference.appendingPathComponent("it83xx-glossary.tsv")
+        let glossary = FileManager.default.fileExists(atPath: glossaryFile.path)
+            ? ecGlossary(tsv: try String(contentsOf: glossaryFile, encoding: .utf8)) : [:]
         func row(_ register: ECRegisterMap.Register) -> [String: Any] {
             var row: [String: Any] = ["name": register.name, "address": register.address, "width": register.width,
                                       "block": register.block, "source": register.source]
             if let note = register.description { row["description"] = note }
             if let status = register.status { row["status"] = status }
+            if let block = glossary["block\t" + register.block] {
+                row["block_full"] = block.full
+                if !block.plain.isEmpty { row["block_plain"] = block.plain }
+            }
+            if let own = glossary["register\t" + register.name] { row["full"] = own.full }
             return row
         }
         input["registers"] = map.registers.map(row)
@@ -340,6 +348,21 @@ extension GhidraHost {
         return input
     }
 
+    /// The glossary the register notes spell blocks and registers out with
+    /// (`it83xx-glossary.tsv`, built by `build_glossary.py`): `kind<TAB>name`
+    /// to the expansion and, for a block, what it does.
+    static func ecGlossary(tsv text: String) -> [String: (full: String, plain: String)] {
+        var entries: [String: (full: String, plain: String)] = [:]
+        var header = true
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true) where !line.hasPrefix("#") {
+            if header { header = false; continue }
+            let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard columns.count >= 4, !columns[2].isEmpty else { continue }
+            entries[columns[0] + "\t" + columns[1]] = (columns[2], columns[3])
+        }
+        return entries
+    }
+
     /// The maps as a build before the IT8227E overlays gave them, for a
     /// test's project (`ecCreatesAsBefore866`): every register the IT8320
     /// header names, no status; every interrupt its IT8320 name, no note.
@@ -353,6 +376,7 @@ extension GhidraHost {
         registers = registers.map { row in
             var row = row
             row["status"] = nil
+            for key in ["block_full", "block_plain", "full"] { row[key] = nil }
             return row
         }.sorted { ($0["address"] as? UInt64 ?? 0, $0["name"] as? String ?? "") < ($1["address"] as? UInt64 ?? 0, $1["name"] as? String ?? "") }
         input["registers"] = registers
