@@ -41,7 +41,10 @@ final class GhidraHostECTests: XCTestCase {
         XCTAssertEqual(state.module.ec?.extentSource, "crt0")
         XCTAssertEqual(state.module.ec?.sliceSize, 0x30000)
         XCTAssertEqual(state.module.ec?.hostUpdateSize, 0x2C000)
-        XCTAssertEqual(state.module.ec?.masked, [.init(offset: 0x8D, actual: 0xAF, normalised: 0)])
+        // The byte the EC rewrites in its own flash at run time: masked for
+        // the identity, and its actual value is whatever this read caught
+        // (0xAF in one chip read of this firmware, 0 in another).
+        XCTAssertEqual(state.module.ec?.masked, [.init(offset: 0x8D, actual: Int(image[0x8D]), normalised: 0)])
         let past = try XCTUnwrap(state.module.ec?.refsPastExtent)
         XCTAssertEqual(past.count, 11, "\(past)")
         XCTAssertTrue(past.contains(.init(address: 0x2A600, from: 0x718C)), "\(past)")
