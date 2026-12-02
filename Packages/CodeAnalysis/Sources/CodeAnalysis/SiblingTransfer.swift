@@ -67,6 +67,9 @@ public enum SiblingTransfer {
         public var placedAddresses: [(place: String, changes: [String])] = []
         /// Between firmwares: the source's items the pairs do not reach.
         public var outsidePairs = 0
+        /// Functions whose name was a conflict: their signature carried
+        /// with the target's own name.
+        public var namesKeptInSignatures: [String] = []
         /// Between firmwares: the code a carried row lists (a writer, a
         /// caller) that has no place here, left out of the row.
         public var droppedListItems = 0
@@ -630,6 +633,25 @@ public enum SiblingTransfer {
         return numbers[0]
     }
 
+    /// The signature with its function named `name`: the identifier before
+    /// the parameter list.
+    public static func signature(_ signature: String, named name: String) -> String {
+        guard let open = signature.firstIndex(of: "(") else { return signature }
+        var start = open
+        while start > signature.startIndex {
+            let before = signature.index(before: start)
+            guard signature[before].isLetter || signature[before].isNumber || signature[before] == "_" else { break }
+            start = before
+        }
+        guard start < open else { return signature }
+        return signature.replacingCharacters(in: start..<open, with: name)
+    }
+
+    static func isIdentifier(_ text: String) -> Bool {
+        guard let first = text.first, first.isLetter || first == "_" else { return false }
+        return text.allSatisfy { ($0.isLetter || $0.isNumber || $0 == "_") && $0.isASCII }
+    }
+
     public static func identifiers(in text: String) -> [String] {
         var out: [String] = [], word = ""
         for scalar in text.unicodeScalars {
@@ -860,12 +882,24 @@ public enum SiblingTransfer {
                         return Write(path: "rename/function", body: body, what: "function name", place: place)
                     }
                 }
-                if let signature = item["signature"] as? String {
-                    offer("signature", place: place, source: signature, previous: before?["signature"],
+                // A name the target holds of its own is a conflict, and the
+                // signature, which names the function too, keeps that name:
+                // its types carry, the target's name stays.
+                let conflicted = plan.conflicts.last.map { $0.what == "function name" && $0.place == place } ?? false
+                let kept = conflicted ? now?["name"] as? String : nil
+                if var signature = item["signature"] as? String {
+                    var earlier = before?["signature"]
+                    if let kept {
+                        signature = SiblingTransfer.signature(signature, named: kept)
+                        earlier = (earlier as? String).map { SiblingTransfer.signature($0, named: kept) }
+                    }
+                    let before = plan.writes.count
+                    offer("signature", place: place, source: signature, previous: earlier,
                           target: now?["signature"], held: held?["signature"]) {
                         Write(path: "set/signature", body: ["address": place, "signature": signature],
                               what: "signature", place: place)
                     }
+                    if kept != nil, plan.writes.count > before { plan.namesKeptInSignatures.append(place) }
                 }
                 guard pair.status != .changed else {
                     if item["locals"] != nil { unplaced("locals", entry, changed: true) }
@@ -944,8 +978,14 @@ public enum SiblingTransfer {
                 guard let at = places.place(source) else { unplaced("datum \(name)", source); continue }
                 let label = places.inBody(source)
                 let place = hex(at)
-                offer(label ? "label" : "datum", place: place, source: item, previous: previous[at], target: target[at],
-                      held: held[at]) {
+                // A datum the source names without a type is compared on its
+                // name: the target's type, its own or Ghidra's, is no difference.
+                let named = { (value: Any?) -> Any? in
+                    guard item["type"] == nil, let other = value as? [String: Any] else { return value }
+                    return ["name": other["name"] as Any]
+                }
+                offer(label ? "label" : "datum", place: place, source: named(item) as Any, previous: named(previous[at]),
+                      target: named(target[at]), held: named(held[at])) {
                     if label {
                         return Write(path: "rename/label", body: ["address": place, "name": name], what: "label", place: place)
                     }
@@ -967,9 +1007,25 @@ public enum SiblingTransfer {
                 for (operand, equate) in operands {
                     guard let item = equate as? [String: Any], let index = Int(operand),
                           let name = item["name"] as? String else { continue }
+                    // A name that is no C identifier (`<BAD EQUATE>`) is the
+                    // source's defect: nothing to write, nothing to retry.
+                    guard SiblingTransfer.isIdentifier(name) else {
+                        plan.unplaced.append(Unplaced(what: "equate \(name)", source: "\(place)/\(operand)", reason: "source_invalid"))
+                        continue
+                    }
+                    // A name on the C's constant (operand -1) is listed by the
+                    // operand that holds it once written: looked up by name.
+                    // In the target, an equate of another name on that
+                    // instruction is its own: a conflict, never written over.
+                    let find = { (list: Any?, own: Bool) -> Any? in
+                        guard let list = list as? [String: Any] else { return nil }
+                        if let exact = list[operand] { return exact }
+                        guard index < 0 else { return nil }
+                        let sorted = list.keys.sorted().compactMap { list[$0] }
+                        return sorted.first { ($0 as? [String: Any])?["name"] as? String == name } ?? (own ? sorted.first : nil)
+                    }
                     offer("equate", place: "\(place)/\(operand)", source: item,
-                          previous: (previous[at] as? [String: Any])?[operand],
-                          target: (target[at] as? [String: Any])?[operand], held: (held[at] as? [String: Any])?[operand]) {
+                          previous: find(previous[at], false), target: find(target[at], true), held: find(held[at], true)) {
                         var body: [String: Any] = ["address": place, "operand": index, "name": name]
                         if let owner = item["enum"] as? String { body["enum"] = owner }
                         if let number = item["value"] as? String { body["value"] = number }

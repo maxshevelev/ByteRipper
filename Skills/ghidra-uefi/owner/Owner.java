@@ -10643,7 +10643,12 @@ public class Owner {
                     + ": a function is renamed with ghidra_rename; nothing was changed");
             }
             try {
-                if (primary != null && !primary.isDynamic()) primary.setName(name, SourceType.USER_DEFINED);
+                // The name the analysis gave, given again, is the review's
+                // now: setName with an equal name leaves the source as it was,
+                // and the review would not list it.
+                if (primary != null && !primary.isDynamic() && primary.getName().equals(name)) {
+                    if (primary.getSource() != SourceType.USER_DEFINED) primary.setSource(SourceType.USER_DEFINED);
+                } else if (primary != null && !primary.isDynamic()) primary.setName(name, SourceType.USER_DEFINED);
                 else program.getSymbolTable().createLabel(address, name, SourceType.USER_DEFINED);
             } catch (Exception error) {
                 throw new Failure(400, error.getMessage());

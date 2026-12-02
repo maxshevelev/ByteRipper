@@ -224,6 +224,44 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertEqual(plan.unplaced.map { [$0.source, $0.reason] }, [["0x300/1", "value_differs"]])
     }
 
+    func testATargetsOwnNameStaysThroughItsSignature() throws {
+        let source: [String: Any] = ["functions": ["0x100": ["name": "TaskBattPoll", "signature": "void TaskBattPoll(uint Tick)"]]]
+        let held: [String: Any] = ["functions": ["0x300": ["name": "TaskSensorPollHostOffTimer"]]]
+        let plan = SiblingTransfer.plan(try input(source, target: held))
+        XCTAssertTrue(writes(plan, "rename/function").isEmpty)
+        XCTAssertEqual(writes(plan, "set/signature").first?["signature"] as? String,
+                       "void TaskSensorPollHostOffTimer(uint Tick)")
+        XCTAssertEqual(plan.namesKeptInSignatures, ["0x300"])
+        // Written so, the next run finds it there.
+        var after = held
+        after["functions"] = ["0x300": ["name": "TaskSensorPollHostOffTimer",
+                                        "signature": "void TaskSensorPollHostOffTimer(uint Tick)"]]
+        let again = SiblingTransfer.plan(try input(source, target: after, previous: source))
+        XCTAssertTrue(writes(again, "set/signature").isEmpty, "\(again.writes.map(\.body))")
+        XCTAssertTrue(again.namesKeptInSignatures.isEmpty, "listed only where it writes")
+        XCTAssertEqual(SiblingTransfer.signature("BOOLEAN * __stdcall Foo_1(void)", named: "Bar"), "BOOLEAN * __stdcall Bar(void)")
+    }
+
+    func testANameOnlyDatumAndAConstantOfTheCAreFoundAgain() throws {
+        let source: [String: Any] = [
+            "data": ["0x80010": ["name": "gHostCtlFlags"]],
+            "equates": ["0x104": ["-1": ["name": "WdtStop", "enum": "WDT_BIT", "value": "0x20"],
+                                  "1": ["name": "<BAD EQUATE>", "value": "0x10"]]]]
+        let held: [String: Any] = [
+            "data": ["0x80020": ["name": "gHostCtlFlags", "type": "undefined1"]],
+            "equates": ["0x304": ["2": ["name": "WdtStop", "enum": "WDT_BIT", "value": "0x20"]]]]
+        let plan = SiblingTransfer.plan(try input(source, target: held))
+        XCTAssertTrue(plan.writes.filter { ["set/data", "set/equate"].contains($0.path) }.isEmpty, "\(plan.writes.map(\.body))")
+        XCTAssertTrue(plan.conflicts.isEmpty, "\(plan.conflicts)")
+        XCTAssertEqual(plan.unplaced.filter { $0.reason == "source_invalid" }.count, 1)
+        // An equate of the target's own on that instruction: a conflict.
+        var own = held
+        own["equates"] = ["0x304": ["1": ["name": "TargetOwn", "value": "0x20"]]]
+        let other = SiblingTransfer.plan(try input(source, target: own))
+        XCTAssertTrue(writes(other, "set/equate").isEmpty)
+        XCTAssertEqual(other.conflicts.map(\.what), ["equate"])
+    }
+
     func testAListIsRefusedWhereItIsAmbiguous() {
         XCTAssertThrowsError(try SiblingPairs.parse(["functions": [
             ["source_entry": "0x100", "target_entry": "0x300", "level": "exact"],
