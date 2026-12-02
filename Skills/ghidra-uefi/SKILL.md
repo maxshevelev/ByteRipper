@@ -119,8 +119,7 @@ places them. `ghidra_similar_match` (`module` the new firmware, `source` the
 reviewed one) proposes the pairs from what the code does — registers, RAM,
 constants, calls, pointer tables — with a `score`, `found_by` and `evidence`
 each, and the data map; it reads both last published revisions and names
-neither. A new firmware nobody has reviewed is read from what its first
-`ghidra_publish` stored: publish it once, with no write before. Its answer is the pair list `ghidra_sibling_transfer` takes
+neither. Its answer is the pair list `ghidra_sibling_transfer` takes
 (`pairs_file` keeps it on the server; `current: true` makes that list the one
 `ghidra_sibling_hint` reads for the module).
 

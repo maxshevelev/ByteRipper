@@ -129,6 +129,7 @@ An EC image is one module of about 1000 functions. It is reviewed in batches, an
 ## 8. Another build of the same firmware
 
 Two boards often carry two builds of one EC firmware: the same SDK and the same code, shifted where one build added or dropped a few bytes. When one build is reviewed, the other starts from its review: `ghidra_sibling_match`, then `ghidra_sibling_transfer` (ghidra-uefi §2, "Another build of a reviewed firmware", G7–G10).
+A firmware for another board is matched with `ghidra_similar_match` (ghidra-uefi §2). A new firmware nobody has reviewed is read from what its first `ghidra_publish` stored: publish it once, with no write before.
 - **E16.** Pair two builds only when `ghidra_sibling_match` finds the shifts in runs and leaves few functions `unpaired`. A firmware for another board is not another build, even of the same chip.
   Why: the carry places every name by the pairing; two firmwares that only share an SDK pair their library functions, and the board's own code gets names from a different machine.
 - **E17.** After a carry, the coordinator assigns `changed_functions` and the `target_only` functions as batches of their own (E13). They are the only new review work in the build.
