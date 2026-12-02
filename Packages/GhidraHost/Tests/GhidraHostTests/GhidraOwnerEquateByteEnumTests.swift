@@ -58,6 +58,11 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
         let byteType = try await type("KBC_KBHISR_VALUE")
         XCTAssertTrue(byteType.contains("KbhisrMuxPort2 = 0x80"), byteType)
         XCTAssertFalse(byteType.contains("FF80"), byteType)
+        // The member asked for again with the operand's own number, as a
+        // carry between firmwares asks for it: the same byte member.
+        let again = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1, "value": "-0x80",
+                                                      "name": "KbhisrMuxPort2", "enum": "KBC_KBHISR_VALUE"])
+        XCTAssertEqual(again["value"] as? String, "0x80", "\(again)")
 
         // Four bytes wide, every member in a byte: still 0x80.
         _ = try await post("/v1/type", ["c": """

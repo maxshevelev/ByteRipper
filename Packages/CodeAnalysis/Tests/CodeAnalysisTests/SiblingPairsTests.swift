@@ -213,9 +213,14 @@ final class SiblingPairsTests: XCTestCase {
             SiblingTransfer.Write(path: "set/equate", body: ["address": "0x300", "operand": 1, "name": "Limit6", "value": "0x222"],
                                   what: "equate", place: "0x300/1"),
             SiblingTransfer.Write(path: "set/equate", body: ["address": "0x304", "operand": 1, "name": "Duty2", "value": "0x2"],
-                                  what: "equate", place: "0x304/1")]
-        SiblingTransfer.withoutOtherValues(&plan, instructions: [0x300: "movi a1,0x230", 0x304: "movi a1,0x2"])
-        XCTAssertEqual(plan.writes.map(\.place), ["0x304/1"])
+                                  what: "equate", place: "0x304/1"),
+            SiblingTransfer.Write(path: "set/equate", body: ["address": "0x308", "operand": 1, "name": "Mark", "value": "0xA5"],
+                                  what: "equate", place: "0x308/1")]
+        SiblingTransfer.withoutOtherValues(&plan, instructions: [0x300: "movi a1,0x230", 0x304: "movi a1,0x2",
+                                                                 0x308: "movi a1,-0x5b"])
+        XCTAssertEqual(plan.writes.map(\.place), ["0x304/1", "0x308/1"])
+        XCTAssertEqual(plan.writes[0].body["value"] as? String, "0x2")
+        XCTAssertEqual(plan.writes[1].body["value"] as? String, "-0x5b", "asked for as the operand holds it")
         XCTAssertEqual(plan.unplaced.map { [$0.source, $0.reason] }, [["0x300/1", "value_differs"]])
     }
 
