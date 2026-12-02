@@ -137,6 +137,44 @@ final class GhidraOwnerRecordsTests: XCTestCase {
         await refused(["record": "ec_ram", "branch_notes": ["a": "x"]], saying: "has no branches")
     }
 
+    /// A long record is read in parts: by branch, and a page at a time.
+    func testARecordIsReadByBranchAndInPages() async throws {
+        try await open()
+        let (code, other) = try await entries()
+        var off = irq(5, other)
+        off["enabled_by_firmware"] = false
+        try await set(["record": "irq_map", "status": "partial", "note": "others not read",
+                       "upsert": [irq(4, code), irq(6, code), off]])
+        func rows(_ query: String) async throws -> [String: Any] {
+            try record(try object(try await host.read(module, "/v1/records?record=irq_map" + query, holder: "a reader")),
+                       "irq_map")
+        }
+        let first = try await rows("&limit=2")
+        XCTAssertEqual((first["rows"] as? [[String: Any]])?.compactMap { $0["irq"] as? Int }, [4, 5])
+        XCTAssertEqual(first["row_count"] as? Int, 3)
+        XCTAssertEqual(first["next"] as? String, "2")
+        let last = try await rows("&limit=2&after=2")
+        XCTAssertEqual((last["rows"] as? [[String: Any]])?.compactMap { $0["irq"] as? Int }, [6])
+        XCTAssertTrue(last["next"] is NSNull, "\(last)")
+        let enabled = try await rows("&branch=true")
+        XCTAssertEqual((enabled["rows"] as? [[String: Any]])?.compactMap { $0["irq"] as? Int }, [4, 6])
+        XCTAssertEqual(enabled["row_count"] as? Int, 2)
+        let whole = try await rows("")
+        XCTAssertEqual((whole["rows"] as? [Any])?.count, 3, "no limit is every row")
+        do {
+            _ = try await host.read(module, "/v1/records?limit=2", holder: "a reader")
+            XCTFail("paging without a record")
+        } catch let error as GhidraHostError {
+            XCTAssertTrue(error.message.contains("one `record`"), error.message)
+        }
+        do {
+            _ = try await host.read(module, "/v1/records?record=ec_ram&branch=a", holder: "a reader")
+            XCTFail("a branch of a record with none")
+        } catch let error as GhidraHostError {
+            XCTAssertTrue(error.message.contains("no branches"), error.message)
+        }
+    }
+
     /// `not_checked` stands beside `note`, and a partial record takes it in
     /// place of a note; null clears it.
     func testWhatIsNotCheckedIsAFieldOfItsOwn() async throws {

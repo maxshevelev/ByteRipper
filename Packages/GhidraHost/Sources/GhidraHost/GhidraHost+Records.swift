@@ -78,7 +78,18 @@ extension GhidraHost {
     /// gated records neither complete nor none; `warnings`, the refs no row
     /// answers. With `only`, also the record's `key`, `columns` and
     /// `parameters`.
-    func recordsAnswer(_ module: SHA256Digest, owner data: Data, only: String?) throws -> Data {
+    /// With `record`: which of its rows an answer holds. `branch` keeps the
+    /// rows whose grouping column (the profile's `group_by`) has that value;
+    /// `after` and `limit` page what is left, in key order, as every list of
+    /// the server pages (`next` back as `after`). Nil `limit` is every row.
+    struct RecordRows: Equatable {
+        var branch: String?
+        var after: Int = 0
+        var limit: Int?
+    }
+
+    func recordsAnswer(_ module: SHA256Digest, owner data: Data, only: String?,
+                       rows page: RecordRows = RecordRows()) throws -> Data {
         let profile = try recordProfile(module)
         guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return data }
         // The owner answers every record it holds, so a ref's target is
@@ -102,7 +113,33 @@ extension GhidraHost {
             // All records with their rows outgrow one answer (103 KB on the
             // EC module): without `record` only how many rows each has.
             let rows = set?["rows"] as? [Any] ?? []
-            if only != nil { entry["rows"] = rows } else { entry["row_count"] = rows.count }
+            if only != nil {
+                var chosen = rows
+                if let branch = page.branch {
+                    guard let group = record.groupBy else {
+                        throw GhidraHostError(.refused, "`\(record.id)` has no branches to choose from", status: 400)
+                    }
+                    // A branch is the column's value as text: `62/66`, `power`, `true`.
+                    func text(_ value: Any?) -> String? {
+                        switch value {
+                        case let text as String: text
+                        case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID():
+                            number.boolValue ? "true" : "false"
+                        case let number as NSNumber: number.stringValue
+                        default: nil
+                        }
+                    }
+                    chosen = rows.filter { text(($0 as? [String: Any])?[group]) == branch }
+                    entry["branch"] = branch
+                }
+                let start = min(page.after, chosen.count)
+                let end = page.limit.map { min(chosen.count, start + $0) } ?? chosen.count
+                entry["rows"] = Array(chosen[start..<end])
+                entry["row_count"] = chosen.count
+                entry["next"] = end < chosen.count ? String(end) as Any : NSNull()
+            } else {
+                entry["row_count"] = rows.count
+            }
             if let note = set?["note"] { entry["note"] = note }
             if let notes = set?["branch_notes"] { entry["branch_notes"] = notes }
             if let open = set?["not_checked"] { entry["not_checked"] = open }

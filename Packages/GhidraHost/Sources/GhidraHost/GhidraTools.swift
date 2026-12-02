@@ -1013,16 +1013,25 @@ public enum GhidraTools {
                     not listed, only `row_count` (all six would not fit in one answer). With `record`, only \
                     that one, its rows in full, with \
                     its `key`, `columns` (each `id`, `kind`, `required`, and its `values`, `min`, `max`, \
-                    `pattern`, `of`, `columns`, `ref`, `compute`) and `parameters`.
+                    `pattern`, `of`, `columns`, `ref`, `compute`) and `parameters`. A long record is read in \
+                    parts: `branch` keeps the rows of one branch (a value of the column the list groups by), \
+                    `limit` and `after` page the rows; `row_count` is how many rows match, and `next`, when not \
+                    null, goes back as `after`.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
-                    "record": AgentSchema.string("One record's id: only it, with its columns.")
+                    "record": AgentSchema.string("One record's id: only it, with its columns."),
+                    "branch": AgentSchema.string("With `record`: only the rows of this branch."),
+                    "after": AgentSchema.string("With `record`: the `next` of the previous page."),
+                    "limit": AgentSchema.integer("With `record`: at most this many rows (all when not given).")
                 ], required: ["module"])
             ) { call in
                 let module = try module(call.arguments)
                 var query: [String: String] = [:]
                 if let record = try call.arguments.optionalString("record") { query["record"] = record }
+                if let branch = try call.arguments.optionalString("branch") { query["branch"] = branch }
+                if let after = try call.arguments.optionalString("after") { query["after"] = after }
+                if call.arguments.has("limit") { query["limit"] = String(try call.arguments.integer("limit")) }
                 let asked = query
                 return try await answer { try await backend.readCall(module, "records", query: asked) }
             },

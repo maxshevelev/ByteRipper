@@ -381,10 +381,28 @@ public actor GhidraHost {
         let record = try await owner(of: module)
         // A review's records: the owner's rows, with what the profile says of them.
         if path == Self.recordsPath || path.hasPrefix(Self.recordsPath + "?") {
-            let only = URLComponents(string: path)?.queryItems?.first { $0.name == "record" }?.value
+            let items = URLComponents(string: path)?.queryItems ?? []
+            func value(_ name: String) -> String? { items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 } }
+            let only = value("record")
+            var page = RecordRows(branch: value("branch"))
+            if let after = value("after") {
+                guard let start = Int(after), start >= 0 else {
+                    throw GhidraHostError(.refused, "`after` is a row's place in the list, as `next` gave it", status: 400)
+                }
+                page.after = start
+            }
+            if let limit = value("limit") {
+                guard let count = Int(limit), count > 0 else {
+                    throw GhidraHostError(.refused, "`limit` is a number of rows, at least 1", status: 400)
+                }
+                page.limit = count
+            }
+            if only == nil, page != RecordRows() {
+                throw GhidraHostError(.refused, "`branch`, `after` and `limit` choose rows of one `record`", status: 400)
+            }
             let rows = try await Self.call(record.port, "GET", Self.recordsPath).data
             noteActivity(module, holder: holder, call: "records", kind: .read)
-            return try recordsAnswer(module, owner: rows, only: only.flatMap { $0.isEmpty ? nil : $0 })
+            return try recordsAnswer(module, owner: rows, only: only, rows: page)
         }
         let data = try await Self.call(record.port, "GET", path).data
         noteActivity(module, holder: holder, call: Self.callName(path), kind: .read)
