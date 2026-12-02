@@ -103,7 +103,7 @@ origin and the description, each at its paired place.
 
 - **G7.** Run `ghidra_sibling_transfer` with `dry_run: true` first, then under the lease; publish only after the follow-up below.
   Why: the answer lists what was carried and what was not; the review is the source's until someone reads it in the new build.
-- **G8.** After a carry, review every function in `changed_functions` as new work, re-read each place in `comments_naming_moved_addresses`, settle every `conflicts` row by hand, and remove the plate line "The function changed in this build" once a function is checked.
+- **G8.** After a carry, review every function in `changed_functions` as new work, re-read each place in `comments_naming_moved_addresses` and glance over `comments_with_placed_addresses`, settle every `conflicts` row by hand, and remove the plate line "The function changed in this build" once a function is checked.
   Why: a changed function gets only its name, signature and that plate; a comment that names an address still names the source's.
 - **G9.** Leave a function only the new build has (`target_only` in the pairing) to a normal review; never delete it to match the source.
   Why: the carry never deletes, and a function only one build has is a real difference between them.

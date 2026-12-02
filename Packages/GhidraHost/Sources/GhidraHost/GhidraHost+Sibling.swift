@@ -315,7 +315,8 @@ extension GhidraHost {
             "created_functions": plan.created.map(hex),
             "changed_functions": plan.changed.map(hex),
             "unpaired_functions": plan.unpaired.map(hex),
-            "comments_naming_moved_addresses": plan.addressComments
+            "comments_naming_moved_addresses": plan.addressComments,
+            "comments_with_placed_addresses": plan.placedAddresses.map { ["place": $0.place, "changes": $0.changes] }
         ]
         if let previousRevision {
             answer["previous_revision"] = previousRevision

@@ -59,6 +59,9 @@ public enum SiblingTransfer {
         /// The target places of the comments carried — by this run or one
         /// before — whose text names an address the shift moved.
         public var addressComments: [String] = []
+        /// The comments carried with addresses written as their places here:
+        /// the place and each change, `0x1800 → 0x1808`.
+        public var placedAddresses: [(place: String, changes: [String])] = []
     }
 
     /// A type as the source's program holds it.
@@ -335,12 +338,22 @@ public enum SiblingTransfer {
         let input: Input
         let places: Places
         let pairs: [Int: SiblingMatch.Pair]
+        /// What the source's review knows as an address of the image.
+        let knownAddresses: Set<Int>
         var plan = Plan()
 
         init(_ input: Input) {
             self.input = input
             places = Places(input.match, sizes: input.sizes)
             pairs = Dictionary(input.match.pairs.map { ($0.source, $0) }, uniquingKeysWith: { a, _ in a })
+            var known = Set(input.match.pairs.map(\.source))
+            for key in ["functions", "data", "equates"] {
+                for at in (input.source[key] as? [String: Any] ?? [:]).keys { if let value = address(at) { known.insert(value) } }
+            }
+            for item in input.source["comments"] as? [[String: Any]] ?? [] {
+                if let value = address(item["address"]) { known.insert(value) }
+            }
+            knownAddresses = known
         }
 
         /// One item: written, already there, unchanged since the previous
@@ -463,6 +476,13 @@ public enum SiblingTransfer {
                 let place = hex(at)
                 if let name = item["name"] as? String {
                     let reason = (item["reason"] as? String).map { placedText($0).text }
+                    // A name an earlier run carried with the reason's raw
+                    // addresses: the reason is written again, placed.
+                    if let reason, let raw = item["reason"] as? String, reason != raw,
+                       now?["name"] as? String == name, now?["reason"] as? String == raw {
+                        plan.writes.append(Write(path: "rename/function", body: ["address": place, "name": name, "reason": reason],
+                                                 what: "function name", place: place))
+                    }
                     offer("function name", place: place, source: name, previous: before?["name"], target: now?["name"],
                           held: held?["name"]) {
                         var body: [String: Any] = ["address": place, "name": name]
@@ -630,6 +650,9 @@ public enum SiblingTransfer {
                 // Carried now or before, it still names an address of the
                 // source's that has no single place here.
                 if plan.conflicts.count == conflicts, placed.left { plan.addressComments.append(place) }
+                if plan.conflicts.count == conflicts, !placed.changes.isEmpty {
+                    plan.placedAddresses.append((place, placed.changes))
+                }
             }
             // Its plate is the note alone.
             let note = Self.changedNote(input.carriedFrom)
@@ -646,19 +669,26 @@ public enum SiblingTransfer {
         }
 
         /// Whether the text names an address of the image the shift moved.
-        /// The text with every image address the shift moved written as its
-        /// place here, where it has one; `left` says one moved address had no
-        /// single place and still reads as the source's.
-        func placedText(_ text: String) -> (text: String, left: Bool) {
-            guard let pattern = try? NSRegularExpression(pattern: "(0[xX])([0-9A-Fa-f]{4,8})\\b") else { return (text, false) }
+        /// The text with every address the shift moved written as its place
+        /// here — `0x…`, and Ghidra's `FUN_…`/`DAT_…`/`LAB_…` names — when
+        /// the source's review knows it as an address: a function, a datum, a
+        /// label, a commented or equated instruction. Any other number in the
+        /// image's range may be a mask or a size, and is left. `changes` says
+        /// what was written; `left` that a known address had no single place,
+        /// or a number may have been one, and still reads as the source's.
+        func placedText(_ text: String) -> (text: String, left: Bool, changes: [String]) {
+            guard let pattern = try? NSRegularExpression(
+                pattern: "(0[xX]|\\b(?:FUN|DAT|LAB|PTR|SUB)_(?:ram_)?)([0-9A-Fa-f]{4,8})\\b") else { return (text, false, []) }
             var out = text, left = false
+            var changes: [String] = []
             let matches = pattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
             for match in matches.reversed() {
                 guard let whole = Range(match.range, in: out), let prefix = Range(match.range(at: 1), in: out),
                       let digits = Range(match.range(at: 2), in: out),
                       let value = Int(out[digits], radix: 16), value >= 0x1000, value < input.imageSize else { continue }
-                guard let place = places.placeReference(value) else {
-                    if places.map.candidates(value) != [value] { left = true }
+                let moved = places.map.candidates(value) != [value]
+                guard knownAddresses.contains(value), let place = places.placeReference(value) else {
+                    if moved { left = true }
                     continue
                 }
                 guard place != value else { continue }
@@ -666,9 +696,12 @@ public enum SiblingTransfer {
                 var written = String(place, radix: 16)
                 written = lower ? written : written.uppercased()
                 if written.count < out[digits].count { written = String(repeating: "0", count: out[digits].count - written.count) + written }
-                out.replaceSubrange(whole, with: String(out[prefix]) + written)
+                let before = String(out[whole])
+                let after = String(out[prefix]) + written
+                out.replaceSubrange(whole, with: after)
+                changes.insert("\(before) → \(after)", at: 0)
             }
-            return (out, left)
+            return (out, left, changes)
         }
 
         /// Each address in `values` placed; nil when one cannot be.

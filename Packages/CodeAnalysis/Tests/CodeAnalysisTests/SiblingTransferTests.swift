@@ -115,7 +115,9 @@ final class SiblingTransferTests: XCTestCase {
         let source: [String: Any] = [
             "comments": [["address": "0x404", "kind": "eol", "text": "jumps to 0x1800, see 0x0100"],
                          ["address": "0x408", "kind": "eol", "text": "RAM 0x80010"],
-                         ["address": "0x410", "kind": "eol", "text": "back to 0x484"]],
+                         ["address": "0x410", "kind": "eol", "text": "back to 0x484"],
+                         ["address": "0x414", "kind": "eol", "text": "mask 0x1900, then DAT_ram_00001800"]],
+            "data": ["0x1800": ["name": "gTable"]],
             "functions": ["0x100": ["name": "Init", "reason": "called from 0x1800"]]]
         let plan = SiblingTransfer.plan(input(source: source))
         let texts = Dictionary(uniqueKeysWithValues: writes(plan, "set/comment").compactMap { body -> (String, String)? in
@@ -125,9 +127,14 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(texts["0x40C"], "jumps to 0x1808, see 0x0100")
         XCTAssertEqual(texts["0x410"], "RAM 0x80010")
         XCTAssertEqual(texts["0x418"], "back to 0x484", "below 0x1000 a number is not taken for an address")
-        XCTAssertEqual(plan.addressComments, [])
+        // A number the review does not know as an address may be a mask: left, and listed.
+        XCTAssertEqual(texts["0x41C"], "mask 0x1900, then DAT_ram_00001808")
+        XCTAssertEqual(plan.addressComments, ["0x41C"])
+        XCTAssertEqual(plan.placedAddresses.map(\.place), ["0x40C", "0x41C"])
+        XCTAssertEqual(plan.placedAddresses.first?.changes, ["0x1800 → 0x1808"])
         // Where the shift is not settled a moved address has no single place.
-        var unsettled = input(source: ["comments": [["address": "0x404", "kind": "eol", "text": "to 0x1800"]]])
+        var unsettled = input(source: ["comments": [["address": "0x404", "kind": "eol", "text": "to 0x1800"]],
+                                       "data": ["0x1800": ["name": "gTable"]]])
         unsettled.match = SiblingMatch.Result(pairs: unsettled.match.pairs, shifts: unsettled.match.shifts,
                                               unsettled: [.init(start: 0x1700, end: 0x1900, delta: 0)], targetOnly: [],
                                               relocatedData: [], changedData: [], extent: 0x2000)
@@ -143,6 +150,9 @@ final class SiblingTransferTests: XCTestCase {
         again.target = ["comments": [["address": "0x40C", "kind": "eol", "text": "jumps to 0x1800, see 0x0100"]]]
         XCTAssertEqual(writes(SiblingTransfer.plan(again), "set/comment").first { $0["address"] as? String == "0x40C" }?["text"] as? String,
                        "jumps to 0x1808, see 0x0100")
+        // And a reason it carried raw.
+        again.target = ["functions": ["0x100": ["name": "Init", "reason": "called from 0x1800"]]]
+        XCTAssertEqual(writes(SiblingTransfer.plan(again), "rename/function").first?["reason"] as? String, "called from 0x1808")
     }
 
     /// What a previous run failed to write, or found in conflict, is looked at again.
