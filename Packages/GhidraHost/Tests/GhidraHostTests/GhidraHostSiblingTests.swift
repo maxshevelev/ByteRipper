@@ -205,6 +205,12 @@ final class GhidraHostSiblingTests: XCTestCase {
         let fromFile = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
             withJSONObject: ["source": source.hex, "pairs_file": "list.json", "dry_run": true])))
         XCTAssertEqual(fromFile["pairs_digest"] as? String, byPairs["pairs_digest"] as? String)
+        // The whole answer is beside the list; the call answers its counts.
+        XCTAssertEqual(fromFile["result_file"] as? String, "list.dry-run.result.json")
+        XCTAssertTrue(fromFile["conflicts"] is Int, "\(fromFile)")
+        let whole = try json(try Data(contentsOf: host.pairsFolder.appendingPathComponent("list.dry-run.result.json")))
+        XCTAssertEqual((whole["conflicts"] as? [Any])?.count, fromFile["conflicts"] as? Int)
+        XCTAssertEqual(whole["pairs_digest"] as? String, byPairs["pairs_digest"] as? String)
         try FileManager.default.createSymbolicLink(at: host.pairsFolder.appendingPathComponent("out.json"),
                                                    withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
         do {
@@ -215,7 +221,7 @@ final class GhidraHostSiblingTests: XCTestCase {
             XCTAssertEqual(error.status, 404, "\(error)")
             XCTAssertFalse("\(error)".contains(NSHomeDirectory()), "\(error)")
         }
-        for name in ["../list.json", "/etc/hosts", "list.txt"] {
+        for name in ["../list.json", "/etc/hosts", "list.txt", "list.dry-run.result.json"] {
             do {
                 _ = try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
                     withJSONObject: ["source": source.hex, "pairs_file": name, "dry_run": true]))

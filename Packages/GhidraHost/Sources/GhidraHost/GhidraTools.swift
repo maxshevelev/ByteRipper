@@ -1633,11 +1633,16 @@ public enum GhidraTools {
                    "pairs_file": AgentSchema.string(
                        "In place of `pairs`, for a list too long to send: the name of a .json file holding it "
                        + "in the server's SiblingPairs folder, beside GhidraProjects. A name, no folder. Only an "
-                       + "agent on the server's machine can put a file there; a remote client sends `pairs`.")],
+                       + "agent on the server's machine can put a file there; a remote client sends `pairs`. The "
+                       + "whole answer is written beside it as <name>.result.json (<name>.dry-run.result.json for a "
+                       + "dry run), and the call answers its counts: each list as its length, the reasons tallied."),
+                   "summary": AgentSchema.boolean(
+                       "Answer the counts only: each list as its length, the reasons tallied.")],
                   required: ["source"]) { arguments in
                 var body: [String: JSONValue] = ["source": .string(try arguments.string("source"))]
                 if try arguments.bool("dry_run", default: false) { body["dry_run"] = .bool(true) }
                 if let file = arguments.values["pairs_file"] { body["pairs_file"] = file }
+                if try arguments.bool("summary", default: false) { body["summary"] = .bool(true) }
                 if let pairs = arguments.values["pairs"] {
                     // An object a client sent as its JSON text is the object it spells.
                     if case let .string(text) = pairs,

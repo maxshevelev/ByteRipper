@@ -2835,12 +2835,16 @@
           "type" : "object"
         },
         "pairs_file" : {
-          "description" : "In place of `pairs`, for a list too long to send: the name of a .json file holding it in the server's SiblingPairs folder, beside GhidraProjects. A name, no folder. Only an agent on the server's machine can put a file there; a remote client sends `pairs`.",
+          "description" : "In place of `pairs`, for a list too long to send: the name of a .json file holding it in the server's SiblingPairs folder, beside GhidraProjects. A name, no folder. Only an agent on the server's machine can put a file there; a remote client sends `pairs`. The whole answer is written beside it as <name>.result.json (<name>.dry-run.result.json for a dry run), and the call answers its counts: each list as its length, the reasons tallied.",
           "type" : "string"
         },
         "source" : {
           "description" : "The SHA-256 of the build whose published review is carried.",
           "type" : "string"
+        },
+        "summary" : {
+          "description" : "Answer the counts only: each list as its length, the reasons tallied.",
+          "type" : "boolean"
         },
         "verbose" : {
           "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",

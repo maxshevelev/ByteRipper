@@ -211,6 +211,25 @@ extension GhidraHost {
             answer["comments_naming_unmapped_addresses"] = answer.removeValue(forKey: "comments_naming_moved_addresses")
             answer.removeValue(forKey: "unpaired_functions")
         }
+        // A long answer: the whole of it beside the list it came from, and
+        // its counts in the call's answer.
+        if let name = object["pairs_file"] as? String {
+            let stem = String(name.dropLast(".json".count))
+            let resultName = stem + (dryRun ? ".dry-run" : "") + ".result.json"
+            var summary = Self.transferSummary(answer)
+            // The carry is done whether or not its account can be kept.
+            do {
+                try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys, .prettyPrinted])
+                    .write(to: pairsFolder.appendingPathComponent(resultName), options: .atomic)
+                summary["result_file"] = resultName
+            } catch {
+                summary["result_file_error"] = "\(resultName) could not be written: \(error.localizedDescription)"
+            }
+            return try JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys])
+        }
+        if object["summary"] as? Bool == true {
+            return try JSONSerialization.data(withJSONObject: Self.transferSummary(answer), options: [.sortedKeys])
+        }
         return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
     }
 
@@ -370,7 +389,8 @@ extension GhidraHost {
     /// name with a folder in it is refused, so a call reads nothing else on
     /// this machine.
     func pairsFile(_ given: Any) throws -> Any {
-        guard let name = given as? String, name.hasSuffix(".json"), !name.hasPrefix("."),
+        // A result file is not a list: a list named so would be written over.
+        guard let name = given as? String, name.hasSuffix(".json"), !name.hasSuffix(".result.json"), !name.hasPrefix("."),
               name.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else {
             throw GhidraHostError(.refused, "`pairs_file` is the name of a .json file in the server's SiblingPairs "
                                   + "folder, no folder in it", status: 400)
@@ -488,6 +508,29 @@ extension GhidraHost {
             index += 1
         }
         return (written, failures)
+    }
+
+    /// The answer with each list given as its count, and the reasons a
+    /// list gives tallied — `downgraded`'s, `unplaced`'s — with their
+    /// addresses taken out.
+    static func transferSummary(_ answer: [String: Any]) -> [String: Any] {
+        var out: [String: Any] = [:]
+        for (key, value) in answer {
+            guard let list = value as? [Any] else { out[key] = value; continue }
+            out[key] = list.count
+            var reasons: [String: Int] = [:]
+            for item in list {
+                guard let row = item as? [String: Any] else { continue }
+                // A failure says why in `error`, with what it was.
+                let reason = (row["error"] as? String).map { (row["what"] as? String ?? "") + ": " + $0 }
+                    ?? (row["reason"] as? String) ?? (row["what"] as? String)
+                guard let reason, !reason.isEmpty else { continue }
+                let general = reason.replacingOccurrences(of: "0[xX][0-9A-Fa-f]+", with: "…", options: .regularExpression)
+                reasons[general, default: 0] += 1
+            }
+            if !reasons.isEmpty { out[key + "_by_reason"] = reasons }
+        }
+        return out
     }
 
     static func transferAnswer(_ plan: SiblingTransfer.Plan, dryRun: Bool, written: Int, failures: [[String: Any]],
