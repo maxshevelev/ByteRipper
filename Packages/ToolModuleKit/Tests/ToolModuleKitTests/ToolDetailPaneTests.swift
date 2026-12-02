@@ -449,6 +449,39 @@ final class ToolDetailPaneTests: XCTestCase {
         XCTAssertEqual(pane.frame.height, 0, accuracy: 0.5)
     }
 
+    /// The card flown back, not settled at once, onto a row with nothing to
+    /// show: the pane folds once the flight has put its share back, and rows
+    /// later open it at that share.
+    func testAFlightBackOntoNothingFoldsThePane() throws {
+        let root = try XCTUnwrap(window.contentView)
+        pane.removeFromSuperview()
+        let split = ALSplitView(frame: root.bounds)
+        split.isVertical = false
+        split.addPane(NSView())
+        split.addPane(pane)
+        split.setPaneLayout(.fill, at: 0)
+        split.setPaneLayout(.proportional(1.0 / 3), at: 1)
+        fill()
+        root.addSubview(split)
+        split.layoutSubtreeIfNeeded()
+
+        XCTAssertTrue(pane.showQuickLook())
+        pane.finishTransitionForTesting()
+        pane.detail.showPlaceholder("Nothing more to show for this row.")
+        pane.closeQuickLook()
+        let deadline = Date().addingTimeInterval(3)
+        while !pane.isFoldedWhileEmpty || pane.quickLookCardForTesting != nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(pane.isFoldedWhileEmpty)
+        split.layoutSubtreeIfNeeded()
+        XCTAssertEqual(pane.frame.height, 0, accuracy: 0.5)
+        fill()
+        XCTAssertEqual(split.paneLayouts[1], .proportional(1.0 / 3), "the panel's share, not the flight's")
+        XCTAssertGreaterThan(pane.frame.height, 150)
+    }
+
     /// Outside a splitter there is nothing to fold in.
     func testABarePaneStaysWhileEmpty() {
         XCTAssertFalse(pane.isFoldedWhileEmpty)

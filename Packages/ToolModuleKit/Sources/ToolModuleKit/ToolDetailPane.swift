@@ -403,6 +403,9 @@ extension Notification.Name {
                     guard let self, self.generation == flight else { return }
                     splitter.setPaneLayout(unfolded, at: index)
                     self.unfoldedLayout = nil
+                    // Back on a row with nothing to show: folded now that
+                    // the pane's own policy is in place to keep.
+                    self.foldWhileEmpty()
                 }
             }
         }
@@ -417,10 +420,13 @@ extension Notification.Name {
     /// row chosen, or a row with nothing to list — and opens it again, at the
     /// policy it had, when rows come. At once, not animated: it follows the
     /// selection. Left alone while the large view is out or flying, whose
-    /// own fold the pane is in then; looked at again when the list is back.
+    /// own fold the pane is in then; looked at again once the pane has its
+    /// policy back.
     // help: panel.detail-quick-look
     private func foldWhileEmpty() {
-        guard !isQuickLookShown, card == nil, let splitter else { return }
+        // While `unfoldedLayout` is set the card's own fold or unfold is not
+        // finished: its policy is not the panel's yet.
+        guard !isQuickLookShown, card == nil, unfoldedLayout == nil, let splitter else { return }
         let index = splitter.panes.count - 1
         if !detail.hasRows {
             guard emptyLayout == nil else { return }
