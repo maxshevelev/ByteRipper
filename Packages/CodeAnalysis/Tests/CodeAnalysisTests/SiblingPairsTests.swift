@@ -253,7 +253,7 @@ final class SiblingPairsTests: XCTestCase {
         let plan = SiblingTransfer.plan(try input(source, target: held))
         XCTAssertTrue(plan.writes.filter { ["set/data", "set/equate"].contains($0.path) }.isEmpty, "\(plan.writes.map(\.body))")
         XCTAssertTrue(plan.conflicts.isEmpty, "\(plan.conflicts)")
-        XCTAssertEqual(plan.unplaced.filter { $0.reason == "source_invalid" }.count, 1)
+        XCTAssertEqual(plan.unplaced.filter { $0.reason == "source_invalid" }.map(\.source), ["0x104/1"], "the source's place")
         // An equate of the target's own on that instruction: a conflict.
         var own = held
         own["equates"] = ["0x304": ["1": ["name": "TargetOwn", "value": "0x20"]]]

@@ -1001,18 +1001,23 @@ public enum SiblingTransfer {
             let target = placed(object(input.target, "equates"), map: false)
             let held = placed(object(input.targetHeld, "equates"), map: false)
             for (key, value) in object(input.source, "equates") {
-                guard let source = address(key), let operands = value as? [String: Any] else { continue }
+                guard let source = address(key), var operands = value as? [String: Any] else { continue }
+                // A name that is no C identifier (`<BAD EQUATE>`) is the
+                // source's defect, placed or not: nothing to write, nothing to
+                // retry, and named where it is to be fixed.
+                for operand in operands.keys.sorted() {
+                    guard let name = (operands[operand] as? [String: Any])?["name"] as? String,
+                          !SiblingTransfer.isIdentifier(name) else { continue }
+                    plan.unplaced.append(Unplaced(what: "equate \(name)", source: "\(hex(source))/\(operand)",
+                                                  reason: "source_invalid"))
+                    operands[operand] = nil
+                }
+                guard !operands.isEmpty else { continue }
                 guard let at = places.place(source) else { unplaced("equate", source); continue }
                 let place = hex(at)
                 for (operand, equate) in operands {
                     guard let item = equate as? [String: Any], let index = Int(operand),
                           let name = item["name"] as? String else { continue }
-                    // A name that is no C identifier (`<BAD EQUATE>`) is the
-                    // source's defect: nothing to write, nothing to retry.
-                    guard SiblingTransfer.isIdentifier(name) else {
-                        plan.unplaced.append(Unplaced(what: "equate \(name)", source: "\(place)/\(operand)", reason: "source_invalid"))
-                        continue
-                    }
                     // A name on the C's constant (operand -1) is listed by the
                     // operand that holds it once written: looked up by name.
                     // In the target, an equate of another name on that
