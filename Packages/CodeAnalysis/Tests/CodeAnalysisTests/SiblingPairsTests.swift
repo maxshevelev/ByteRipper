@@ -321,6 +321,7 @@ final class SiblingPairsTests: XCTestCase {
             "records": ["ec_ram": ["rows": [["offset": "0x10", "address": "0x80410", "meaning": "D562 words"]]]],
             "comments": [["address": "0x104", "kind": "pre", "text": "exact body"],
                          ["address": "0x80010", "kind": "eol", "text": "D562 net"],
+                         ["address": "0x904", "kind": "eol", "text": "outside the pairs, no datum"],
                          ["address": "0x400", "kind": "plate", "text": "Sets up the pins of NM-D562."],
                          ["address": "0x410", "kind": "eol", "text": "net PWRBTN#"]],
             "equates": ["0x104": ["0": ["name": "S0", "enum": "STATE", "value": "0x10"]],
@@ -352,7 +353,8 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertNil(local?["type"], "a name alone")
         XCTAssertFalse(variables.contains { $0["name"] as? String == "Count" || $0["name"] as? String == "Gone" })
         let reasons = Dictionary(grouping: plan.unplaced, by: \.reason).mapValues { $0.map(\.what).sorted() }
-        XCTAssertEqual(reasons["names_only"], ["data eol comment", "eol comment", "equate", "plate comment", "record row"])
+        XCTAssertEqual(reasons["names_only"], ["data eol comment", "eol comment", "equate", "plate comment", "record rows"])
+        XCTAssertEqual(plan.unplaced.first { $0.what == "record rows" }?.detail, "1")
         XCTAssertEqual(reasons["storage_differs"], ["local Count", "local Gone"])
 
         // A first use the list places must be the target's; two source

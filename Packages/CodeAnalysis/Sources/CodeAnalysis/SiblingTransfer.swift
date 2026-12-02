@@ -824,10 +824,13 @@ public enum SiblingTransfer {
                 if namesOnly {
                     // A record's rows are the source's findings, in its words:
                     // the target's reviewers write its own.
-                    for (id, record) in object(input.source, "records") {
-                        for _ in (record as? [String: Any])?["rows"] as? [[String: Any]] ?? [] {
-                            plan.unplaced.append(Unplaced(what: "record row", source: id, reason: "names_only"))
-                        }
+                    // One line per record, its rows counted (`detail`).
+                    let records = object(input.source, "records")
+                    for id in records.keys.sorted() where input.recordShapes[id]?.board != true {
+                        let rows = (records[id] as? [String: Any])?["rows"] as? [[String: Any]] ?? []
+                        guard !rows.isEmpty else { continue }
+                        plan.unplaced.append(Unplaced(what: "record rows", source: id, reason: "names_only",
+                                                      detail: String(rows.count)))
                     }
                 } else {
                     recordRows()
@@ -1034,6 +1037,13 @@ public enum SiblingTransfer {
             plan.changed.sort()
         }
 
+        /// Whether a source address is a datum's, or inside one: the
+        /// review's data, or a place the list's data pairs give.
+        func isDatum(_ source: Int) -> Bool {
+            if object(input.source, "data").keys.contains(where: { address($0) == source }) { return true }
+            return places.pairList?.dataPlace(source) != nil
+        }
+
         /// A local of a similar pair, carried by its names alone: to the
         /// target's local of the same storage. Where the list places the
         /// source's first use, the target's must be first used there — a
@@ -1205,7 +1215,7 @@ public enum SiblingTransfer {
                 }
                 // A datum's comment says what it is on the source's board: by
                 // names, a datum carries its name and type alone.
-                if namesOnly, !places.inBody(source) {
+                if namesOnly, !places.inBody(source), isDatum(source) {
                     plan.unplaced.append(Unplaced(what: "data \(kind) comment", source: hex(source), reason: "names_only"))
                     continue
                 }

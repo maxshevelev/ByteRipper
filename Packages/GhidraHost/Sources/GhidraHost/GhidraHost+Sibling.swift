@@ -260,7 +260,8 @@ extension GhidraHost {
                 let localReasons: Set<String> = ["storage_differs", "ambiguous_local", "locals_unread"]
                 for item in plan.unplaced where item.reason == "names_only" || localReasons.contains(item.reason) {
                     let kind = localReasons.contains(item.reason) ? "local" : item.what
-                    left[kind, default: 0] += 1
+                    // A record's rows come as one line with their count.
+                    left[kind, default: 0] += item.what == "record rows" ? Int(item.detail ?? "") ?? 1 : 1
                 }
                 answer["left_by_names"] = left
             }
