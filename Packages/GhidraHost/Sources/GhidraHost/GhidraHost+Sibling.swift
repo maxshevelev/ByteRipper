@@ -169,7 +169,7 @@ extension GhidraHost {
 
         let carried = { (rev: Int) in "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(rev)" }
         let carriedFrom = carried(revision.rev)
-        let plan = SiblingTransfer.plan(.init(
+        var plan = SiblingTransfer.plan(.init(
             source: sourceDocument, sourceDescription: sourceDescription, previous: previous,
             previousDescription: previousDescription, target: targetDocument, targetDescription: targetDescription,
             match: pairing.result, sizes: pairing.sizes, addressColumns: try addressColumns(target),
@@ -178,6 +178,23 @@ extension GhidraHost {
             recordShapes: pairList == nil ? [:] : recordShapes(target),
             sourceLabel: pairList == nil ? nil : Self.boardLabel(pairing.sourceName),
             sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: pairList?.pairs.boardRegisters ?? []))
+        // Between firmwares an equate is the source's member only where the
+        // target's operand holds the same number: read each from the live
+        // program, one instruction at a time.
+        if pairList != nil {
+            let record = try await owner(of: target)
+            var texts: [Int: String] = [:]
+            for write in plan.writes where write.path == "set/equate" {
+                guard let at = SiblingTransfer.address(write.body["address"]), texts[at] == nil else { continue }
+                let hex = SiblingTransfer.hex(at)
+                guard let data = try? await Self.call(record.port, "GET", "/v1/disassembly/\(hex)?from=\(hex)&limit=1").data,
+                      let first = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["instructions"]
+                                   as? [[String: Any]])?.first,
+                      SiblingTransfer.address(first["address"]) == at, let text = first["text"] as? String else { continue }
+                texts[at] = text
+            }
+            SiblingTransfer.withoutOtherValues(&plan, instructions: texts)
+        }
 
         var failures: [[String: Any]] = []
         var written = 0

@@ -199,6 +199,26 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertTrue(rerun.conflicts.isEmpty, "\(rerun.conflicts)")
     }
 
+    func testAnEquateOfAnotherValueIsNotWritten() {
+        XCTAssertEqual(SiblingTransfer.operandHolds("movi a1,0x222", operand: 1, value: 0x222), true)
+        XCTAssertEqual(SiblingTransfer.operandHolds("movi a1,0x230", operand: 1, value: 0x222), false)
+        XCTAssertEqual(SiblingTransfer.operandHolds("movi a1,0x230", operand: 1, value: 0x30), false, "0x30 is not 0x230's byte")
+        XCTAssertNil(SiblingTransfer.operandHolds("lwi a0,[a1 + (0x10 << 2)]", operand: 1, value: 0x40), "an expression is not judged")
+        XCTAssertEqual(SiblingTransfer.operandHolds("movi a1,-0x80", operand: 1, value: 0x80), true, "a byte's 0x80")
+        XCTAssertEqual(SiblingTransfer.operandHolds("slti a0,a1,6", operand: 2, value: 6), true)
+        XCTAssertEqual(SiblingTransfer.operandHolds("lwi a0,[a1 + 0x4]", operand: 1, value: 0x4), true)
+        XCTAssertNil(SiblingTransfer.operandHolds("mov a0,a1", operand: 1, value: 1), "a register holds no number")
+        var plan = SiblingTransfer.Plan()
+        plan.writes = [
+            SiblingTransfer.Write(path: "set/equate", body: ["address": "0x300", "operand": 1, "name": "Limit6", "value": "0x222"],
+                                  what: "equate", place: "0x300/1"),
+            SiblingTransfer.Write(path: "set/equate", body: ["address": "0x304", "operand": 1, "name": "Duty2", "value": "0x2"],
+                                  what: "equate", place: "0x304/1")]
+        SiblingTransfer.withoutOtherValues(&plan, instructions: [0x300: "movi a1,0x230", 0x304: "movi a1,0x2"])
+        XCTAssertEqual(plan.writes.map(\.place), ["0x304/1"])
+        XCTAssertEqual(plan.unplaced.map { [$0.source, $0.reason] }, [["0x300/1", "value_differs"]])
+    }
+
     func testAListIsRefusedWhereItIsAmbiguous() {
         XCTAssertThrowsError(try SiblingPairs.parse(["functions": [
             ["source_entry": "0x100", "target_entry": "0x300", "level": "exact"],

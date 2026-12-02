@@ -1616,6 +1616,8 @@ public enum GhidraTools {
                   + "`target_bodies_unchecked` when the target has no published bodies, `target_bodies_from` when "
                   + "it holds writes not yet published). Inside an exact or ram pair only the stretch from the "
                   + "entry is placed by its distance; a later piece of a body in pieces is placed by `instructions`. "
+                  + "An equate carries only where the target's operand holds the same number (`unplaced`: "
+                  + "value_differs). "
                   + "exact and ram pairs carry whole — one whose bodies "
                   + "differ in length, or whose RAM `data` does not map, carries as similar (`downgraded`); a "
                   + "similar pair carries its name, signature and plate with a line saying to check it, and its "

@@ -551,6 +551,63 @@ public enum SiblingTransfer {
     }
 
     /// The C identifiers a text holds.
+    /// Between firmwares an equate names a member of its enum; where the
+    /// target's instruction holds another number at that operand — another
+    /// threshold, another duty — the source's member is not its name. Each
+    /// such write leaves the plan and is listed (`value_differs`).
+    /// `instructions`: the target's instruction text by address, as Ghidra
+    /// writes it, operands raw.
+    public static func withoutOtherValues(_ plan: inout Plan, instructions: [Int: String]) {
+        plan.writes.removeAll { write in
+            guard write.path == "set/equate", let at = address(write.body["address"]),
+                  let operand = write.body["operand"] as? Int,
+                  let text = write.body["value"] as? String, let value = address(text),
+                  let instruction = instructions[at],
+                  operandHolds(instruction, operand: operand, value: UInt64(truncatingIfNeeded: value)) == false
+            else { return false }
+            plan.unplaced.append(Unplaced(what: "equate", source: write.place, reason: "value_differs"))
+            return true
+        }
+    }
+
+    /// Whether operand `operand` of an instruction's text holds `value`, as
+    /// a number of any width it fits (0xFF for -1 in a byte): nil when the
+    /// operand holds no number to compare.
+    static func operandHolds(_ instruction: String, operand: Int, value: UInt64) -> Bool? {
+        // The operands: after the mnemonic, split at the commas outside brackets.
+        guard let space = instruction.firstIndex(of: " ") else { return nil }
+        var operands: [String] = [], current = "", depth = 0
+        for character in instruction[space...] {
+            if character == "[" || character == "(" { depth += 1 }
+            if character == "]" || character == ")" { depth -= 1 }
+            if character == ",", depth == 0 { operands.append(current); current = ""; continue }
+            current.append(character)
+        }
+        operands.append(current)
+        guard operand >= 0, operand < operands.count else { return nil }
+        let text = operands[operand]
+        var numbers: [UInt64] = []
+        let pattern = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_$.])(-?)(0x[0-9A-Fa-f]+|[0-9]+)(?![A-Za-z0-9_])")
+        for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let sign = Range(match.range(at: 1), in: text), let digits = Range(match.range(at: 2), in: text) else { continue }
+            let body = text[digits]
+            let magnitude = body.hasPrefix("0x") ? UInt64(body.dropFirst(2), radix: 16) : UInt64(body)
+            guard let magnitude else { continue }
+            numbers.append(text[sign].isEmpty ? magnitude : 0 &- magnitude)
+        }
+        // One plain number, or nothing judged: a scaled or composite
+        // operand (`[a1 + (0x10 << 2)]`) prints parts of the scalar Ghidra
+        // holds, not the scalar.
+        guard numbers.count == 1, !text.contains("<<"), !text.contains("*"), let number = numbers.first else { return nil }
+        for bits in [8, 16, 32, 64] {
+            let mask: UInt64 = bits == 64 ? .max : (1 << UInt64(bits)) - 1
+            // Zero- or sign-extended from this width: both must fit it.
+            let fits = { (x: UInt64) in x & ~mask == 0 || (x | mask == .max && (x >> UInt64(bits - 1)) & 1 == 1) }
+            if fits(number), fits(value), number & mask == value & mask { return true }
+        }
+        return false
+    }
+
     public static func identifiers(in text: String) -> [String] {
         var out: [String] = [], word = ""
         for scalar in text.unicodeScalars {
