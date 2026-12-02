@@ -1053,6 +1053,7 @@ public enum SiblingTransfer {
             if let other = localClaims["\(place):\(key)"] {
                 if other != "" {
                     plan.writes.removeAll { $0.path == "rename/variable" && $0.place == "\(place):\(key)" }
+                    plan.conflicts.removeAll { $0.what == "local" && $0.place == "\(place):\(key)" }
                     plan.unplaced.append(Unplaced(what: "local \(other)", source: hex(entry), reason: "ambiguous_local"))
                     localClaims["\(place):\(key)"] = ""
                 }

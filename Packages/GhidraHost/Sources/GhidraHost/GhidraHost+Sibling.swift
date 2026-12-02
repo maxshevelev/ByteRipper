@@ -582,8 +582,12 @@ extension GhidraHost {
                holder: String?) async throws -> (Int, [[String: Any]]) {
         var written = 0
         var failures: [[String: Any]] = []
-        func fail(_ write: SiblingTransfer.Write, _ error: String) {
-            failures.append(["what": write.what, "place": write.place, "error": error])
+        /// `refused`: the owner answered for this item, not for the call.
+        func fail(_ write: SiblingTransfer.Write, _ error: String, refused: Bool = false) {
+            var failure: [String: Any] = ["what": write.what, "place": write.place, "error": error]
+            if refused { failure["refused"] = true }
+            if let name = write.body["name"] as? String { failure["name"] = name }
+            failures.append(failure)
         }
         var index = 0
         while index < writes.count {
@@ -601,7 +605,7 @@ extension GhidraHost {
                     let items = ((try JSONSerialization.jsonObject(with: answer)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
                     for (offset, item) in batch.enumerated() {
                         let result = offset < items.count ? items[offset] : nil
-                        if result?["ok"] as? Bool == false { fail(item, result?["error"] as? String ?? "refused") } else { written += 1 }
+                        if result?["ok"] as? Bool == false { fail(item, result?["error"] as? String ?? "refused", refused: true) } else { written += 1 }
                     }
                 } catch {
                     batch.forEach { fail($0, "\(error)") }
@@ -643,15 +647,22 @@ extension GhidraHost {
         return out
     }
 
-    /// A local the target's function does not hold where the source's was
-    /// is not a failure of the carry: its decompiler made other locals. It
-    /// goes with what is left (`not_taken`), the owner's answer beside it.
+    /// A local the target's function refused — it holds none where the
+    /// source's was — is not a failure of the carry: its decompiler made
+    /// other locals. It goes with what is left (`not_taken`), the owner's
+    /// answer beside it. A call that failed whole (a lease lost, an owner
+    /// down) stays a failure.
     static func listRefusedLocals(_ failures: inout [[String: Any]], in plan: inout SiblingTransfer.Plan) {
         failures.removeAll { failure in
-            guard failure["what"] as? String == "local" else { return false }
-            plan.unplaced.append(.init(what: "local", source: failure["place"] as? String ?? "", reason: "not_taken",
+            guard failure["what"] as? String == "local", failure["refused"] as? Bool == true else { return false }
+            let what = (failure["name"] as? String).map { "local " + $0 } ?? "local"
+            plan.unplaced.append(.init(what: what, source: failure["place"] as? String ?? "", reason: "not_taken",
                                        detail: failure["error"] as? String))
             return true
+        }
+        for index in failures.indices {
+            failures[index]["refused"] = nil
+            failures[index]["name"] = nil
         }
     }
 
