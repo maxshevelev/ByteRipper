@@ -208,11 +208,38 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertThrowsError(try SiblingPairs.parse(["functions": [
             ["source_entry": "0x100", "target_entry": "0x300", "level": "similar"]],
             "instructions": ["0x100": [["0x104", "0x304"], ["0x108", "0x304"]]]]))
-        let outside = try? SiblingPairs.parse(["functions": [
+    }
+
+    func testAnInstructionPairOutsideItsBodiesIsLeftOut() throws {
+        // Bodies need not be one stretch: 0x3A0 is past entry + size, yet
+        // the target's body holds it.
+        let pairs = try SiblingPairs.parse(["functions": [
             ["source_entry": "0x100", "target_entry": "0x300", "level": "similar"]],
-            "instructions": ["0x100": [["0x104", "0x404"]]]])
-        XCTAssertThrowsError(try outside?.checked(sourceSizes: [0x100: 0x10], targetSizes: [0x300: 0x10],
-                                                  ramReferences: [:], ram: 0..<0))
+            "instructions": ["0x100": [["0x104", "0x3A0"], ["0x108", "0x404"]]]])
+        let checked = try pairs.checked(sourceSizes: [0x100: 0x10], targetSizes: [0x300: 0x10], ramReferences: [:],
+                                        ram: 0..<0, sourceBodies: [0x100: [0x100, 0x104, 0x108]],
+                                        targetBodies: [0x300: [0x300, 0x3A0]]).0
+        XCTAssertEqual(checked.instructions[0x100], [0x104: 0x3A0])
+        XCTAssertEqual(checked.droppedInstructions.map { [$0.entry, $0.source, $0.target] }, [[0x100, 0x108, 0x404]])
+        XCTAssertFalse(checked.targetBodiesUnchecked)
+        let unknown = try pairs.checked(sourceSizes: [:], targetSizes: [:], ramReferences: [:], ram: 0..<0).0
+        XCTAssertTrue(unknown.targetBodiesUnchecked, "instructions given, the target's bodies unknown")
+    }
+
+    func testABodyInPiecesPlacesOnlyWhatItHolds() throws {
+        // An exact pair whose body is two pieces, 0x100..<0x108 and
+        // 0x140..<0x148: its size counts 0x10 addresses, yet 0x108..<0x110
+        // is not its, and 0x140 is placed only by `instructions`.
+        var pairs = try SiblingPairs.parse(["functions": [
+            ["source_entry": "0x100", "target_entry": "0x300", "level": "exact"]],
+            "instructions": ["0x100": [["0x140", "0x380"]]]])
+        pairs = try pairs.checked(sourceSizes: [0x100: 0x10], targetSizes: [0x300: 0x10], ramReferences: [:], ram: 0..<0,
+                                  sourceBodies: [0x100: [0x100, 0x104, 0x140, 0x144]]).0
+        let places = SiblingTransfer.Places(pairs.result(targetEntries: [0x300]), sizes: [0x100: 0x10], pairs: pairs)
+        XCTAssertEqual(places.place(0x104), 0x304)
+        XCTAssertNil(places.place(0x10C), "between the pieces: not the function's")
+        XCTAssertEqual(places.place(0x140), 0x380)
+        XCTAssertNil(places.place(0x144))
     }
 
     func testARerunWritesNothing() throws {

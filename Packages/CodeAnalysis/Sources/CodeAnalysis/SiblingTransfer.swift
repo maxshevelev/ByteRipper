@@ -180,6 +180,18 @@ public enum SiblingTransfer {
             let changed: Bool
             /// In a changed function compared in step, the instructions that differ.
             let differences: Set<Int>?
+            /// Between firmwares, where the source's body is known: the
+            /// instructions it holds. Its size counts addresses, so with the
+            /// body in pieces `start..<end` reaches past the first piece.
+            let holds: Set<Int>?
+            /// The end of the piece that starts at the entry: what lies in
+            /// it is at the same distance from the target's entry; a later
+            /// piece may sit elsewhere, so only `instructions` places it.
+            let linearEnd: Int
+
+            func contains(_ address: Int) -> Bool {
+                start <= address && address < end && (address < linearEnd || holds?.contains(address) == true)
+            }
         }
         let bodies: [Body]
         let map: SiblingMatch.ShiftMap
@@ -191,13 +203,29 @@ public enum SiblingTransfer {
 
         public init(_ result: SiblingMatch.Result, sizes: [Int: Int], pairs: SiblingPairs? = nil) {
             bodies = result.pairs.map { pair in
-                Body(start: pair.source, end: pair.source + max(sizes[pair.source] ?? 1, 1), target: pair.target,
-                     changed: pair.status == .changed, differences: pair.inStep ? Set(pair.differences) : nil)
+                // A body in pieces: from its entry to the end of its last
+                // instruction, and only what it holds counts.
+                let holds = pairs?.sourceBodies[pair.source]
+                let end = holds.flatMap { $0.max() }.map { $0 + 1 } ?? pair.source + max(sizes[pair.source] ?? 1, 1)
+                return Body(start: pair.source, end: max(end, pair.source + 1), target: pair.target,
+                            changed: pair.status == .changed, differences: pair.inStep ? Set(pair.differences) : nil,
+                            holds: holds, linearEnd: holds.map { Self.firstPieceEnd(pair.source, $0) } ?? max(end, pair.source + 1))
             }.sorted { $0.start < $1.start }
             map = SiblingMatch.ShiftMap(shifts: result.shifts, unsettled: result.unsettled, extent: result.extent)
             points = pairs?.points
             identity = pairs?.identity ?? []
             pairList = pairs
+        }
+
+        /// Where the run of instructions from the entry stops: the first gap
+        /// wider than an instruction (four bytes on the EC's core).
+        static func firstPieceEnd(_ entry: Int, _ holds: Set<Int>) -> Int {
+            var last = entry
+            for address in holds.sorted() where address > entry {
+                guard address - last <= 4 else { break }
+                last = address
+            }
+            return last + 4
         }
 
         /// Whether the address may be somewhere else in the target.
@@ -225,7 +253,7 @@ public enum SiblingTransfer {
                 let middle = (low + high) / 2
                 if bodies[middle].start <= address { low = middle + 1 } else { high = middle }
             }
-            return low > 0 && address < bodies[low - 1].end ? bodies[low - 1] : nil
+            return low > 0 && bodies[low - 1].contains(address) ? bodies[low - 1] : nil
         }
 
         public func place(_ address: Int) -> Int? {
@@ -234,10 +262,12 @@ public enum SiblingTransfer {
                 let middle = (low + high) / 2
                 if bodies[middle].start <= address { low = middle + 1 } else { high = middle }
             }
-            if low > 0, address < bodies[low - 1].end {
+            if low > 0, bodies[low - 1].contains(address) {
                 let body = bodies[low - 1]
                 guard let target = body.target else { return nil }
-                if body.changed { return address == body.start ? target : (points?[address] ?? pairList?.dataPlace(address)) }
+                if body.changed || address >= body.linearEnd {
+                    return address == body.start ? target : (points?[address] ?? pairList?.dataPlace(address))
+                }
                 return target + (address - body.start)
             }
             if let points {
@@ -250,12 +280,12 @@ public enum SiblingTransfer {
 
         /// Whether the source address lies inside a function that changed.
         func inChangedBody(_ address: Int) -> Bool {
-            bodies.contains { $0.changed && $0.start <= address && address < $0.end }
+            bodies.contains { $0.changed && $0.contains(address) }
         }
 
         /// Whether the source address lies inside a function's body.
         func inBody(_ address: Int) -> Bool {
-            bodies.contains { $0.start <= address && address < $0.end }
+            bodies.contains { $0.contains(address) }
         }
     }
 

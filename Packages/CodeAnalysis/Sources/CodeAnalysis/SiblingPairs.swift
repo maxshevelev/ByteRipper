@@ -40,6 +40,23 @@ public struct SiblingPairs: Sendable, Equatable {
     public var instructions: [Int: [Int: Int]]
     /// What `checked` found: data pairs whose sizes differ.
     public var sizeMismatches: [SizeMismatch] = []
+    /// What `checked` left out: instruction pairs not inside their two
+    /// functions' bodies.
+    public var droppedInstructions: [(entry: Int, source: Int, target: Int)] = []
+    /// The instructions each source function holds, by entry: a body need
+    /// not be one stretch, and an address between its pieces is not its.
+    public var sourceBodies: [Int: Set<Int>] = [:]
+    /// Instruction pairs were given but the target's bodies were not known,
+    /// so they were not checked against them.
+    public var targetBodiesUnchecked = false
+
+    public static func == (a: SiblingPairs, b: SiblingPairs) -> Bool {
+        a.functions == b.functions && a.data == b.data && a.instructions == b.instructions && a.identity == b.identity
+            && a.dataSizes == b.dataSizes && a.targetDataSizes == b.targetDataSizes && a.sizeMismatches == b.sizeMismatches
+            && a.droppedInstructions.map { [$0.entry, $0.source, $0.target] } == b.droppedInstructions.map { [$0.entry, $0.source, $0.target] }
+            && a.sourceSpaces == b.sourceSpaces && a.boardRegisters == b.boardRegisters
+            && a.sourceBodies == b.sourceBodies && a.targetBodiesUnchecked == b.targetBodiesUnchecked
+    }
     /// Addresses the same in both — the chip's registers.
     public var identity: [Range<Int>] = []
     /// The source's own address spaces: its image and its RAM.
@@ -147,10 +164,15 @@ public struct SiblingPairs: Sendable, Equatable {
     /// The levels the bodies bear out: an `exact` or `ram` pair whose bodies
     /// differ in length, or whose source names a RAM address `data` does not
     /// map, carries as `similar`.
-    /// An `instructions` pair outside its two functions is refused.
+    /// An `instructions` pair outside its two functions' bodies — the
+    /// instructions each holds, which need not lie in one stretch — is left
+    /// out and listed; a body not known is not checked.
     public func checked(sourceSizes: [Int: Int], targetSizes: [Int: Int], ramReferences: [Int: [Int]],
-                        ram: Range<Int>) throws -> (SiblingPairs, [Downgrade]) {
+                        ram: Range<Int>, sourceBodies: [Int: Set<Int>] = [:],
+                        targetBodies: [Int: Set<Int>] = [:]) throws -> (SiblingPairs, [Downgrade]) {
         var out = self
+        out.sourceBodies = sourceBodies
+        out.targetBodiesUnchecked = !instructions.isEmpty && targetBodies.isEmpty
         var downgrades: [Downgrade] = []
         // A datum whose two sizes differ: its start is placed, what is
         // inside it is not.
@@ -161,12 +183,13 @@ public struct SiblingPairs: Sendable, Equatable {
         }
         out.sizeMismatches.sort { $0.source < $1.source }
         for function in functions {
-            for (from, to) in instructions[function.source] ?? [:] {
-                let inSource = sourceSizes[function.source].map { from >= function.source && from < function.source + $0 } ?? true
-                let inTarget = targetSizes[function.target].map { to >= function.target && to < function.target + $0 } ?? true
+            for (from, to) in (instructions[function.source] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let inSource = sourceBodies[function.source].map { $0.contains(from) } ?? true
+                let inTarget = targetBodies[function.target].map { $0.contains(to) } ?? true
                 guard inSource, inTarget else {
-                    throw Refused(description: "instructions[\(SiblingTransfer.hex(function.source))]: "
-                                  + "\(SiblingTransfer.hex(from)) → \(SiblingTransfer.hex(to)) is outside the pair's functions")
+                    out.instructions[function.source]?[from] = nil
+                    out.droppedInstructions.append((function.source, from, to))
+                    continue
                 }
             }
         }

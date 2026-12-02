@@ -122,7 +122,7 @@ extension GhidraHost {
         if !dryRun { try requireLease(target, holder: holder) }
         // Between two firmwares a pair list places everything, in place of
         // the shift read from the bytes.
-        var pairList: (pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String)?
+        var pairList: (pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String, targetUnpublished: Bool)?
         let pairing: SiblingPairing
         if object["pairs"] != nil && object["pairs_file"] != nil {
             throw GhidraHostError(.refused, "give `pairs` or `pairs_file`, not both", status: 400)
@@ -133,7 +133,7 @@ extension GhidraHost {
             }
             let made = try await pairsPairing(target: target, source: source, list: list)
             pairing = made.pairing
-            pairList = (made.pairs, made.downgrades, made.digest)
+            pairList = (made.pairs, made.downgrades, made.digest, made.targetUnpublished)
         } else {
             pairing = try await siblingPairing(target: target, source: source)
         }
@@ -206,6 +206,12 @@ extension GhidraHost {
             answer["pairs_digest"] = pairList.digest
             answer["not_in_pairs"] = plan.outsidePairs
             answer["row_items_left_out"] = plan.droppedListItems
+            if pairList.pairs.targetBodiesUnchecked { answer["target_bodies_unchecked"] = true }
+            if pairList.targetUnpublished { answer["target_bodies_from"] = "its last published revision; the target holds unpublished writes" }
+            answer["instruction_pairs_left_out"] = pairList.pairs.droppedInstructions.map {
+                ["function": SiblingTransfer.hex($0.entry), "source": SiblingTransfer.hex($0.source),
+                 "target": SiblingTransfer.hex($0.target), "reason": "not in the pair's bodies"]
+            }
             answer["data_size_mismatches"] = pairList.pairs.sizeMismatches.map {
                 ["source": SiblingTransfer.hex($0.source), "target": SiblingTransfer.hex($0.target),
                  "source_size": SiblingTransfer.hex($0.sourceSize), "target_size": SiblingTransfer.hex($0.targetSize)]
@@ -305,7 +311,8 @@ extension GhidraHost {
     /// pair's level against the two bodies' lengths and the RAM the source's
     /// body names.
     func pairsPairing(target: SHA256Digest, source: SHA256Digest, list: [String: Any]) async throws
-        -> (pairing: SiblingPairing, pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String) {
+        -> (pairing: SiblingPairing, pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String,
+            targetUnpublished: Bool) {
         let targetProject = project(target), sourceProject = project(source)
         guard targetProject.exists else { throw GhidraHostError(.project, "\(target.hex) has no project", status: 404) }
         guard sourceProject.exists else { throw GhidraHostError(.project, "\(source.hex) has no project", status: 404) }
@@ -329,10 +336,13 @@ extension GhidraHost {
         pairs.sourceSpaces = [0..<(sourceState.module.ec?.extent ?? 0), Int(family.ram.lowerBound)..<Int(family.ram.upperBound)]
         let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(artifactDigest))
         let ram = Int(family.ram.lowerBound)..<Int(family.ram.upperBound)
-        var sizes: [Int: Int] = [:], references: [Int: [Int]] = [:]
+        var sizes: [Int: Int] = [:], references: [Int: [Int]] = [:], sourceBodies: [Int: Set<Int>] = [:]
         for function in artifact.functions where !function.external {
             let entry = Int(function.entry.value)
             if let size = function.size { sizes[entry] = size }
+            if !function.instructions.isEmpty {
+                sourceBodies[entry] = Set(function.instructions.compactMap { Int(exactly: $0.address.value) })
+            }
             // A reference into another space (the stack's) has no place in
             // memory, and may not fit an Int.
             references[entry] = function.instructions.flatMap { $0.references.compactMap { Int(exactly: $0.to.value) } }
@@ -377,10 +387,24 @@ extension GhidraHost {
                 pairs.targetDataSizes[at] = size
             }
         }
+        // The target's bodies as its last published revision holds them: a
+        // body need not be one stretch. With none published, not checked
+        // (`target_bodies_unchecked`); with writes not yet published, the
+        // answer says the bodies may be older than the program.
+        let targetUnpublished = (try? await ownerHasUnpublishedWrites(target)) ?? nil ?? false
+        var targetBodies: [Int: Set<Int>] = [:]
+        if !pairs.instructions.isEmpty, let published = try? await writer.reviewHistory(module: target)?.revisions.last?.artifact,
+           let data = try? await writer.readObject(published),
+           let targetArtifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) {
+            for function in targetArtifact.functions where !function.external && !function.instructions.isEmpty {
+                targetBodies[Int(function.entry.value)] = Set(function.instructions.compactMap { Int(exactly: $0.address.value) })
+            }
+        }
         let checked: SiblingPairs, downgrades: [SiblingPairs.Downgrade]
         do {
             (checked, downgrades) = try pairs.checked(sourceSizes: sizes, targetSizes: targetSizes,
-                                                      ramReferences: references, ram: ram)
+                                                      ramReferences: references, ram: ram, sourceBodies: sourceBodies,
+                                                      targetBodies: targetBodies)
         } catch let refused as SiblingPairs.Refused {
             throw GhidraHostError(.refused, "pairs: \(refused.description)", status: 400)
         }
@@ -389,7 +413,7 @@ extension GhidraHost {
         let pairing = SiblingPairing(result: checked.result(targetEntries: targetEntries), sizes: sizes,
                                      revision: revision, sourceName: sourceState.module.name,
                                      imageSize: max(sourceState.module.ec?.extent ?? 0, targetState.module.ec?.extent ?? 0))
-        return (pairing, checked, downgrades, digest)
+        return (pairing, checked, downgrades, digest, !pairs.instructions.isEmpty && targetUnpublished)
     }
 
     /// The folder a pair list too long to send is put in, beside the
