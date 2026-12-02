@@ -27,7 +27,7 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/block.hh c/Ghidra/Featu
    virtual Address getStop(void) const;
 diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc
 --- b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
-+++ c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:51:01
 @@ -1669,6 +1669,9 @@
        break;
      }
@@ -38,7 +38,7 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
        exitblock = curbl;
        break;
      }
-@@ -2340,6 +2343,332 @@
+@@ -2340,6 +2343,376 @@
      if (!data.getBasicBlocks().isConsistent())
        data.getArch()->printWarning("Block structure is not consistent");
  #endif
@@ -100,7 +100,8 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
 +    PcodeOp *op = vn->getDef();
 +    switch(op->code()) {
 +      // A switch compares the value, or the value moved by a constant, with
-+      // constants. Masks and shifts are bit tests, not cases.
++      // constants. Anything else computed — a mask, a shift — is the value
++      // itself: `switch(x & 0xF)`, never a switch on x through it.
 +      case CPUI_COPY: case CPUI_INT_ZEXT: case CPUI_INT_SEXT: case CPUI_BOOL_NEGATE:
 +	return findRoot(op->getIn(0),depth+1);
 +      case CPUI_INT_ADD: case CPUI_INT_SUB:
@@ -174,10 +175,26 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
 +  if (topBranch == (PcodeOp *)0) return false;
 +  Varnode *root = findRoot(topBranch->getIn(1),0);
 +  if (root == (Varnode *)0) return false;
++  // The shape first, cheaply: three compares at least, four cases.
++  {
++    vector<BlockBasic *> stack(1,top), seen, ends;
++    while(!stack.empty()) {
++      BlockBasic *bl = stack.back(); stack.pop_back();
++      seen.push_back(bl);
++      if (seen.size() > 64) return false;
++      for(int4 slot=0;slot<2;++slot) {
++	BlockBasic *next = (BlockBasic *)bl->getOut(slot);
++	if (isTreeNode(next,top,root)) stack.push_back(next);
++	else if (find(ends.begin(),ends.end(),next) == ends.end()) ends.push_back(next);
++      }
++    }
++    if (seen.size() < 3 || ends.size() < 4) return false;
++  }
 +  int4 domain = 1 << (8 * root->getSize());
 +  // The value sets: walk the tree from the top with the values still possible.
 +  vector<BlockBasic *> nodes;
 +  vector<BlockBasic *> commentHome;	// per node: the case its instructions' comments go to
++  vector<RangeList> nodeCover;		// per node: its addresses, kept past its removal
 +  vector<Leaf> leaves;
 +  vector<pair<BlockBasic *,vector<bool> > > work;
 +  work.push_back(pair<BlockBasic *,vector<bool> >(top,vector<bool>(domain,true)));
@@ -255,6 +272,7 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
 +  }
 +
 +  // Fold: every compare's out-edges move up to the top block, the compares go.
++  set<PcodeOp *> maybeDead;
 +  BlockGraph &graph((BlockGraph &)data.getBasicBlocks());
 +  for(int4 n=1;n<nodes.size();++n) {
 +    BlockBasic *bl = nodes[n];
@@ -263,12 +281,15 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
 +  }
 +  for(int4 n=1;n<nodes.size();++n) {
 +    BlockBasic *bl = nodes[n];
-+    // Its addresses, so its comments still print.
-+    if (commentHome[n] == top) top->foldedTail.merge(bl->cover);
-+    else commentHome[n]->foldedHead.merge(bl->cover);
-+    // Its ops read only one another: destroy from the end.
++    nodeCover.push_back(bl->cover);
++    // Its ops read only one another: destroy from the end. What they read
++    // from outside may be dead after them.
 +    while(!bl->emptyOp()) {
 +      PcodeOp *op = bl->lastOp();
++      for(int4 k=0;k<op->numInput();++k) {
++	Varnode *in = op->getIn(k);
++	if (in->isWritten() && in->getDef()->getParent() != bl) maybeDead.insert(in->getDef());
++      }
 +      data.opDestroy(op);
 +    }
 +    graph.removeBlock(bl);
@@ -290,32 +311,43 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
 +      }
 +      graph.removeEdge(top,leaf);	// the first edge from top, the one at \b first
 +    }
++    // A join left with one way in is a copy, as a split block's is.
++    list<PcodeOp *>::const_iterator iter;
++    for(iter=leaf->beginOp();iter!=leaf->endOp();++iter) {
++      PcodeOp *op = *iter;
++      if (op->code() != CPUI_MULTIEQUAL) break;
++      if (op->numInput() == 1) data.opSetOpcode(op,CPUI_COPY);
++    }
 +  }
 +  // The top block branches on the value itself; what computed its condition
 +  // and nothing else goes with the CBRANCH (dead code does not run again).
 +  Address at = topBranch->getAddr();
-+  Varnode *cond = topBranch->getIn(1);
++  if (topBranch->getIn(1)->isWritten()) maybeDead.insert(topBranch->getIn(1)->getDef());
 +  data.opDestroy(topBranch);
-+  while(cond != (Varnode *)0 && cond->isWritten() && cond->hasNoDescend() && cond != root
-+	&& cond->getDef()->getParent() == top && !cond->isAddrTied() && !cond->isPersist()) {
-+    PcodeOp *def = cond->getDef();
-+    Varnode *next = (Varnode *)0;
-+    for(int4 k=0;k<def->numInput();++k)
-+      if (!def->getIn(k)->isConstant()) { if (next != (Varnode *)0) { next = (Varnode *)0; break; } next = def->getIn(k); }
-+    if (def->code() == CPUI_MULTIEQUAL || def->code() == CPUI_INDIRECT || def->isCall()) break;
-+    data.opDestroy(def);
-+    cond = next;
-+  }
 +  PcodeOp *ind = data.newOp(1,at);
 +  data.opSetOpcode(ind,CPUI_BRANCHIND);
 +  data.opSetInput(ind,root,0);
 +  data.opInsertEnd(ind,top);
++  // What only the compares read goes with them: dead code does not run
++  // again after this action, and a value nobody reads prints as a statement.
++  while(!maybeDead.empty()) {
++    PcodeOp *op = *maybeDead.begin();
++    maybeDead.erase(maybeDead.begin());
++    Varnode *out = op->getOut();
++    if (out == (Varnode *)0 || !out->hasNoDescend() || out->isAddrTied() || out->isPersist() || out->isAutoLive()) continue;
++    if (op->code() == CPUI_MULTIEQUAL || op->code() == CPUI_INDIRECT || op->isCall() || op->isMarker()) continue;
++    for(int4 k=0;k<op->numInput();++k)
++      if (op->getIn(k)->isWritten()) maybeDead.insert(op->getIn(k)->getDef());
++    data.opDestroy(op);
++  }
 +  vector<pair<int4,uintb> > cases;
++  vector<int4> leafPos;
 +  int4 defaultPos = -1;
 +  for(int4 i=0;i<leaves.size();++i) {
 +    int4 pos = -1;
 +    for(int4 k=0;k<top->sizeOut();++k) if (top->getOut(k) == leaves[i].block) pos = k;
 +    if (pos < 0) throw LowlevelError("compare-switch: a case lost its edge");
++    leafPos.push_back(pos);
 +    bool first = true;
 +    for(int4 v=0;v<domain;++v) {
 +      if (!leaves[i].values[v]) continue;
@@ -342,6 +374,18 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc c/Ghidra
 +	if (leaf->getIn(a) == leaf->getIn(b)) redundant = true;
 +    if (redundant) continue;
 +    data.nodeSplit(leaf,top->getOutRevIndex(k));
++  }
++  // A compare's addresses go to its case as the switch reaches it, so its
++  // comment still prints there (after the splits: a copy is the case).
++  for(int4 n=1;n<nodes.size();++n) {
++    BlockBasic *home = commentHome[n];
++    if (home == top) { top->foldedTail.merge(nodeCover[n-1]); continue; }
++    // The case block the switch now reaches for this compare's leaf.
++    for(int4 i=0;i<leaves.size();++i) {
++      if (leaves[i].block != home) continue;
++      int4 pos = leafPos[i];
++      ((BlockBasic *)top->getOut(pos))->foldedHead.merge(nodeCover[n-1]);
++    }
 +  }
 +  data.blockStructureReset();
 +  return true;
@@ -447,6 +491,31 @@ diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc c/Ghidra/
    act->addAction( new ActionMappedLocalSync("localrecovery") );
    act->addAction( new ActionStartCleanUp("cleanup") );
    {
+diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc c/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc
+--- b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc	2026-12-02 15:22:21
++++ c/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.cc	2026-12-02 15:51:01
+@@ -627,12 +627,19 @@
+ void Funcdata::encodeJumpTable(Encoder &encoder) const
+ 
+ {
+-  if (jumpvec.empty()) return;
+   vector<JumpTable *>::const_iterator iter;
++  // byteripper compare-switch: a table made from compares has no table in
++  // memory; sent to Ghidra, its switch analysis would rewrite the compare's
++  // references as a computed jump's.
++  bool any = false;
++  for(iter=jumpvec.begin();iter!=jumpvec.end();++iter)
++    if (!(*iter)->isSynthesized()) any = true;
++  if (!any) return;
+ 
+   encoder.openElement(ELEM_JUMPTABLELIST);
+   for(iter=jumpvec.begin();iter!=jumpvec.end();++iter)
+-    (*iter)->encode(encoder);
++    if (!(*iter)->isSynthesized())
++      (*iter)->encode(encoder);
+   encoder.closeElement(ELEM_JUMPTABLELIST);
+ }
+ 
 diff -ruN b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh c/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh
 --- b/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh	2026-12-02 15:22:21
 +++ c/Ghidra/Features/Decompiler/src/decompile/cpp/funcdata.hh	2026-12-02 15:22:21

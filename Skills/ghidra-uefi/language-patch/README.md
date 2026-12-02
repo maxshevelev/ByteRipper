@@ -497,16 +497,22 @@ A tree is folded when every compare in it tests one value of at most two bytes,
 or that value moved by a constant, against constants; when it has three compares
 or more and four cases or more; when at most one case takes more than sixteen
 values (the `default`); and when a case reached from several compares gets the
-same data along each of them. Masks and shifts are bit tests and are left as
-`if`s. The value set of each case comes from evaluating the compares for every
-value of the variable.
+same data along each of them. A value computed in any other way — a mask, a
+shift — is itself the switch variable (`switch(x & 0xF)`). The value set of
+each case comes from evaluating the compares for every value of the variable.
 
 A case that is a short return other code also reaches gets its own copy, and a
 switch waits for a case that still branches to collapse before it collapses
 itself; otherwise both come out as `goto`s.
 
 A comment on a folded compare prints at the top of the case that compare picks
-out, or after the switch's own block when it picks out none.
+out, or after the switch's own block when it picks out none. What only the
+compares computed is removed with them, and a join a case is left with one way
+into becomes a plain copy.
+
+The table is the decompiler's own: it is never sent to Ghidra with the
+function, so Ghidra's switch analysis does not take the compares for a computed
+jump and rewrite their references.
 
 ## What depends on it
 
@@ -525,6 +531,14 @@ out, or after the switch's own block when it picks out none.
   another (SmbMailboxRunSelectable, GpioDebounceInput: +2 each).
 - Case labels print as numbers where the switch variable has no enum type,
   though the compares had names for the constants.
+- x86 modules change too, so their recipe changes as well. On five x64 and IA32
+  modules (PeiVariable, PeiCore, AmdSocFp6CznPei, AmdPspSmmV2, BdsDxe) both
+  patches together take `goto` from 606 to 566 and add 26 switches;
+  GetBootDevicePathType in BdsDxe becomes three nested switches with no
+  `goto`. RegisterNetworkBootOptions gains three `goto`s and UnescapeWideString
+  one, where a range compare inside an `&&` joins the tree. The 28 folds were
+  read against stock's C, and the emulator agrees on every value for those it
+  could place.
 - Every stock datatest passes as before, and the unit tests fail the same 23 as
   without the patch.
 
