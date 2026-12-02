@@ -1237,6 +1237,8 @@ public class Owner {
         String nameReason = nameReasons == null ? null : nameReasons.getString(function.getEntryPoint());
         if (nameReason != null) answer.addProperty("name_reason", nameReason);
         answer.addProperty("calling_convention", function.getCallingConventionName());
+        // A function that never returns: its callers' C stops at the call.
+        if (function.hasNoReturn()) answer.addProperty("no_return", true);
         // The bytes it takes off the stack as it returns, which every
         // caller's C is built from: said when there are any.
         if (function.getStackPurgeSize() != 0) answer.addProperty("stack_purge", function.getStackPurgeSize());
@@ -9938,7 +9940,16 @@ public class Owner {
         // names the target and its prototype before, so the change is not silent.
         Function target = function.isThunk() ? function.getThunkedFunction(true) : null;
         String targetBefore = target == null ? null : target.getPrototypeString(false, false);
-        String written = required(body, "signature");
+        String said = required(body, "signature");
+        // A function that never returns says so in C (`__noreturn`,
+        // `_Noreturn`, `noreturn`, `__attribute__((noreturn))`), or with
+        // `no_return`; Ghidra's parser takes none of the spellings, and the
+        // flag is the function's, not its prototype's. A signature that says
+        // nothing leaves the flag as it was.
+        java.util.regex.Matcher noReturnWord = NO_RETURN.matcher(said);
+        Boolean noReturn = noReturnWord.find() ? Boolean.TRUE : null;
+        String written = NO_RETURN.matcher(said).replaceAll(" ").trim();
+        if (body.has("no_return")) noReturn = body.get("no_return").getAsBoolean();
         String text = edk2(written);
         // Ghidra's signature parser misreads the pointers of the return type
         // when the function's name is already a symbol of the program (`T *`
@@ -9997,6 +10008,8 @@ public class Owner {
         if (body.has("storage") || body.has("return_storage")) applyStorage(function, body);
         String unsettled = settleConvention(function);
         if (body.has("unaffected")) keepRegisters(function, body.getAsJsonArray("unaffected"));
+        // Before the purge is settled: a function that never returns purges nothing.
+        if (noReturn != null && function.hasNoReturn() != noReturn) function.setNoReturn(noReturn);
         Integer purgeBefore = settlePurge(function);
         // Why the signature is what it is has a place of its own: the name's
         // reason says where the name came from, and a signature is not that. A
@@ -10014,6 +10027,7 @@ public class Owner {
         if (aligned.size() > 0) answer.add("aligned", aligned);
         if (unsettled != null) answer.addProperty("convention_stays_unknown", unsettled);
         answer.addProperty("calling_convention", function.getCallingConventionName());
+        answer.addProperty("no_return", function.hasNoReturn());
         if (purgeBefore != null) {
             answer.addProperty("stack_purge", function.getStackPurgeSize());
             answer.addProperty("stack_purge_was", purgeBefore);
@@ -10042,6 +10056,11 @@ public class Owner {
         }
         return answer;
     }
+
+    /** C's ways of saying a function never returns, as a signature may carry them. */
+    private static final java.util.regex.Pattern NO_RETURN = java.util.regex.Pattern.compile(
+        "__attribute__\\s*\\(\\(\\s*(?:__)?noreturn(?:__)?\\s*\\)\\)|__declspec\\s*\\(\\s*noreturn\\s*\\)"
+        + "|\\b(?:__noreturn|_Noreturn|noreturn|NORETURN)\\b");
 
     /** What a convention of the program's own adds to the one it is made from. */
     private static final String KEEPS = "_keeps_";

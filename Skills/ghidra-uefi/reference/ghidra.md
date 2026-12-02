@@ -42,6 +42,7 @@ CAS, and its project lock keeps the owner off the project.
 | 16- or 32-bit code in an X64 module (an AP's startup, S3 resume) | `ghidra_code_mode` with `bits: 16` or `32`; `64` goes back |
 | a linker's clone with arguments in other registers | `ghidra_signature` with `storage` / `return_storage` |
 | a helper that leaves a register its convention says a call destroys (EDX) — the caller's C shows `extraout_EDX` | `ghidra_signature` with `unaffected: ["EDX"]`, proved from every path of the helper and its callees; the program gets `<convention>_keeps_EDX`, `ghidra_function` lists `unaffected_kept`, and the callers' C reads the register across the call. `[]` undoes it |
+| a function that never returns (a reset, a halt, a wait for the watchdog) — its callers' C runs on past the call | `ghidra_signature` with `__noreturn` in the prototype or `no_return: true`, proved from the function's instructions; `false` takes it back |
 | signature, comment, datum | `ghidra_signature`, `ghidra_comment`, `ghidra_set_data` |
 | read a type: program, shared archive, EDK2 | `ghidra_type_definition` |
 | define a type | `ghidra_type` |

@@ -1380,7 +1380,11 @@ public enum GhidraTools {
                   + "across the call instead of an uninitialised one. The program gets a convention of its own, the "
                   + "function's one plus those registers (`__stdcall_keeps_EDX`), and `ghidra_function` lists them as "
                   + "`unaffected_kept`. Claim it only from the function's instructions — every path, and the helpers "
-                  + "it calls. `[]` goes back to the plain convention; leaving it out keeps what was set.",
+                  + "it calls. `[]` goes back to the plain convention; leaving it out keeps what was set. "
+                  + "A function that never returns — a reset, a halt, a loop that waits for the watchdog — says so "
+                  + "in the signature (`__noreturn`, `_Noreturn`, `__attribute__((noreturn))`) or with `no_return`; "
+                  + "its callers' C then stops at the call instead of running on into the code after it. "
+                  + "`no_return: false` takes it back; a signature that says neither keeps what was set.",
                   ["address": AgentSchema.string("The function's entry address."),
                    "signature": AgentSchema.string("The C prototype."),
                    "storage": .object(["type": "array", "items": .object(["type": "string"]),
@@ -1388,7 +1392,8 @@ public enum GhidraTools {
                    "return_storage": AgentSchema.string("Where the result is: \"EAX:4\", \"EDX:4,EAX:4\", \"void\"."),
                    "reason": AgentSchema.string("Why the signature is this one. Kept as `signature_reason`, apart from the name's reason."),
                    "unaffected": .object(["type": "array", "items": .object(["type": "string"]),
-                                          "description": "Registers the function leaves unchanged beyond its convention: [\"EDX\"]; [] for none."])],
+                                          "description": "Registers the function leaves unchanged beyond its convention: [\"EDX\"]; [] for none."]),
+                   "no_return": AgentSchema.boolean("The function never returns to its caller; false takes it back.")],
                   required: ["address", "signature"]) { arguments in
                 var body = try optional(arguments, ["address", "signature", "return_storage", "reason"])
                 if arguments.has("storage") {
@@ -1405,6 +1410,7 @@ public enum GhidraTools {
                     }
                     body["unaffected"] = .array(registers)
                 }
+                if arguments.has("no_return") { body["no_return"] = .bool(try arguments.bool("no_return", default: false)) }
                 body["by"] = "agent"
                 return body
             },
