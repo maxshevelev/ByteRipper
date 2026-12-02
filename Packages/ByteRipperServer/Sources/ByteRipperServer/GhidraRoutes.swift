@@ -215,6 +215,11 @@ enum GhidraRoutes {
             guard reads.contains(where: { $0.hasSuffix("/") ? call.hasPrefix($0) && call.count > $0.count : call == $0 }) else {
                 throw HTTPError(.notFound, "\(call) is not a read of the bridge")
             }
+            // A match kept as a file writes on the server: a token that may write.
+            if call == "similar/match", let principal = request.principal,
+               URLComponents(string: "x" + query(request))?.queryItems?.contains(where: { $0.name == "pairs_file" }) == true {
+                try principal.require(.casWrite)
+            }
             let data = try await answer {
                 await host.throughRegistry(try await host.read(module, "/v1/\(call)" + query(request),
                                                                holder: holder(request)),

@@ -118,6 +118,10 @@ extension GhidraHost {
         }
         if let fileName {
             let data = try JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted, .sortedKeys])
+            guard data.count <= Self.pairsFileLimit else {
+                throw GhidraHostError(.refused, "the list is \(data.count) bytes, past the \(Self.pairsFileLimit) a pairs file "
+                                      + "may hold", status: 413)
+            }
             try data.write(to: try newPairsFile(fileName), options: .withoutOverwriting)
             var kept = answer(whole: false)
             kept["pairs_file"] = fileName
@@ -133,6 +137,11 @@ extension GhidraHost {
         if !summary { short["note"] = "the list is too long to answer: give `pairs_file` to keep it on the server" }
         return try JSONSerialization.data(withJSONObject: short, options: [.sortedKeys])
     }
+
+    /// A pairs file's largest size, and how many the folder holds: one
+    /// caller cannot fill the disk.
+    static let pairsFileLimit = 4 << 20
+    static let pairsFilesLimit = 200
 
     /// The longest whole list an answer carries.
     static let similarAnswerLimit = 80_000
@@ -160,6 +169,11 @@ extension GhidraHost {
                                   + "folder, no folder in it", status: 400)
         }
         try FileManager.default.createDirectory(at: pairsFolder, withIntermediateDirectories: true)
+        let held = (try? FileManager.default.contentsOfDirectory(atPath: pairsFolder.path))?.filter { $0.hasSuffix(".json") } ?? []
+        guard held.count < Self.pairsFilesLimit else {
+            throw GhidraHostError(.refused, "the SiblingPairs folder holds \(held.count) files, as many as it may: "
+                                  + "the server's operator clears it", status: 507)
+        }
         let file = pairsFolder.appendingPathComponent(name)
         guard !FileManager.default.fileExists(atPath: file.path) else {
             throw GhidraHostError(.refused, "\(name) is in the SiblingPairs folder already: give another name", status: 409)

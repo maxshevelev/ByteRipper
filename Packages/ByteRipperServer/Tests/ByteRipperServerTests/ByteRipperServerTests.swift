@@ -642,6 +642,7 @@ final class ServerTests: XCTestCase {
         let (_, admin) = try tokens.add(name: "admin", rights: TokenPreset.admin.rights)
         let (_, reader) = try tokens.add(name: "reader", rights: TokenPreset.reader.rights)
         let (_, app) = try tokens.add(name: "app", rights: TokenPreset.app.rights)
+        let (_, ghidraReader) = try tokens.add(name: "ghidra-reader", rights: [.ghidraUse])
         var configuration = ServerConfiguration()
         configuration.roles = [.cas, .ghidra]
         configuration.port = 0
@@ -659,7 +660,8 @@ final class ServerTests: XCTestCase {
         let base = URL(string: "http://127.0.0.1:\(port)")!
 
         func call(_ method: String, _ path: String, _ token: String, body: Data? = nil) async throws -> (Int, String) {
-            var request = URLRequest(url: base.appendingPathComponent(path))
+            // A query is a query, not part of the path.
+            var request = URLRequest(url: URL(string: path, relativeTo: base)!)
             request.httpMethod = method
             request.httpBody = body
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -745,6 +747,15 @@ final class ServerTests: XCTestCase {
         let wait = try await call("GET", "ghidra/v1/leases/\(someModule)/wait", app)
         XCTAssertEqual(wait.0, 200, wait.1)
         XCTAssertTrue(wait.1.contains("not_held"), wait.1)
+        // A match kept as a file writes on the server: a token that may write.
+        let match = "ghidra/v1/modules/\(someModule)/similar/match?source=\(someModule)"
+        let kept = try await call("GET", match + "&pairs_file=a.json", ghidraReader)
+        XCTAssertEqual(kept.0, 403, kept.1)
+        XCTAssertTrue(kept.1.contains("cas.write"), kept.1)
+        let plain = try await call("GET", match, ghidraReader)
+        XCTAssertNotEqual(plain.0, 403, "a match alone is a read: \(plain.1)")
+        let byApp = try await call("GET", match + "&pairs_file=a.json", app)
+        XCTAssertNotEqual(byApp.0, 403, byApp.1)
     }
 
     /// This Mac's client token is said nothing about when it is one of the
