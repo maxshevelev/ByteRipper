@@ -103,7 +103,8 @@ extension SimilarMatch.Matcher {
     /// Source address → (target address, votes).
     func dataMap() -> [Int: (Int, Int)] {
         let votes = votes()
-        let sameInstructions = Set(found.filter { $0.value == .sameInstructions }.map(\.key))
+        // A pair with the same instructions, however it was found.
+        let sameInstructions = Set(pairs.filter { a[$0.key]!.tokens == b[$0.value]!.tokens }.map(\.key))
         var best: [Int: (Int, Int)] = [:], taken: [Int: Int] = [:]
         // The strongest claims first; a target once taken leaves every other list.
         while true {

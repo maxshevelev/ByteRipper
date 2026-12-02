@@ -719,8 +719,11 @@ extension SimilarMatch {
                 let y = pairs[x]!
                 let how = found[x]!
                 let (s, evidence) = score(x, y)
-                functions.append(Pair(source: x, target: y, level: level(x, y, how: how, data: data),
-                                      score: how == .sameInstructions ? 1 : s, foundBy: how, evidence: evidence))
+                // However a pair was found — a reviewer's confirmation too —
+                // the same instructions earn their level and a full score.
+                let same = a[x]!.tokens == b[y]!.tokens
+                functions.append(Pair(source: x, target: y, level: level(x, y, same: same, data: data),
+                                      score: same ? 1 : s, foundBy: how, evidence: evidence))
             }
             return Result(functions: functions, confirmedIgnored: ignored,
                           data: data.keys.sorted().map { DataPair(source: $0, target: data[$0]!.0, votes: data[$0]!.1) },
@@ -730,8 +733,8 @@ extension SimilarMatch {
 
         /// `exact`: the same instructions, RAM addresses too; `ram`: the same
         /// but for RAM, every RAM address mapped by the data; else `similar`.
-        func level(_ x: Int, _ y: Int, how: FoundBy, data: [Int: (Int, Int)]) -> SiblingPairs.Level {
-            guard how == .sameInstructions else { return .similar }
+        func level(_ x: Int, _ y: Int, same: Bool, data: [Int: (Int, Int)]) -> SiblingPairs.Level {
+            guard same else { return .similar }
             var moved = false
             for (p, q) in zip(a[x]!.instructions, b[y]!.instructions) {
                 guard p.references.count == q.references.count else { return .similar }

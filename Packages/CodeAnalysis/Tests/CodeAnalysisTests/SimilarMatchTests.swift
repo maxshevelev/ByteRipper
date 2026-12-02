@@ -112,6 +112,13 @@ final class SimilarMatchTests: XCTestCase {
         XCTAssertEqual(result.functions.map(\.foundBy), [.sameInstructions, .sameInstructions])
         XCTAssertEqual(result.data.map { [$0.source, $0.target, $0.votes] }, [[0x80100, 0x80200, 2]])
         XCTAssertEqual(result.functions.map(\.level), [.ram, .ram])
+        // Confirmed by a reviewer, the same bodies keep their level and score.
+        let confirmed = SimilarMatch.match(source: .init(functions: source, image: [], extent: 0),
+                                           target: .init(functions: target, image: [], extent: 0), spaces: spaces,
+                                           options: .init(confirmed: [(0x100, 0x100), (0x200, 0x200)]))
+        XCTAssertEqual(confirmed.functions.map(\.foundBy), [.confirmed, .confirmed])
+        XCTAssertEqual(confirmed.functions.map(\.level), [.ram, .ram])
+        XCTAssertEqual(confirmed.functions.map(\.score), [1, 1])
     }
 
     /// `PwrBootRetryInit` against `PmcPm2Cmd8A_SetProfileFlag`: store 1 to a
