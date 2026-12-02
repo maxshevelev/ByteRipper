@@ -356,6 +356,10 @@ public class Owner {
                 if (path.equals("/v1/data")) { json(exchange, 200, data(query, false)); return; }
                 if (path.equals("/v1/strings")) { json(exchange, 200, data(query, true)); return; }
                 if (path.equals("/v1/review")) { review(exchange); return; }
+                // What the program holds now, the analysis's own decisions
+                // included: a carry from another build tells an item it would
+                // write from one the program already has.
+                if (path.equals("/v1/held")) { json(exchange, 200, Harvest.held(program)); return; }
                 if (path.equals("/v1/library")) { json(exchange, 200, library()); return; }
                 if (path.equals("/v1/stale-links")) { json(exchange, 200, staleLinks()); return; }
                 if (path.equals("/v1/review/description")) { publishedDescription(exchange); return; }

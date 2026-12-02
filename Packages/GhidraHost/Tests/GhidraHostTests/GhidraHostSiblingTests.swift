@@ -84,6 +84,12 @@ final class GhidraHostSiblingTests: XCTestCase {
         _ = try await post(source, "/v1/set/comment", ["address": relocatedSource, "kind": "plate", "text": "Moved with the shift."])
         _ = try await post(source, "/v1/rename/function", ["address": changedSource, "name": "CarriedChanged"])
         _ = try await post(source, "/v1/rename/function", ["address": ownSource, "name": "TheTargetNamesIt"])
+        // A one-byte enum, and a structure over it with a function-pointer
+        // field: its function type is Ghidra's, not the review's.
+        _ = try await post(source, "/v1/type", ["c": "typedef enum _T_CODE {\n    TA = 0x1\n} T_CODE;", "size": 1,
+                                                "description": "A code."])
+        _ = try await post(source, "/v1/type", ["c": "typedef struct _T_REC {\n    UINT8 Slot;\n    T_CODE Code;\n"
+                                                + "    UINT8 Spare[2];\n    UINT32 (*Step)(void);\n} T_REC;"])
         _ = try await post(source, "/v1/set/description", ["text": "# A\n\nSee [CarriedRelocated](\(relocatedSource)).\n"])
         _ = try await host.publish(source, by: "agent")
 
@@ -100,6 +106,10 @@ final class GhidraHostSiblingTests: XCTestCase {
         let carried = try json(try await host.write(target, "/v1/sibling/transfer", body: try JSONSerialization.data(
             withJSONObject: ["source": source.hex])))
         XCTAssertEqual((carried["failed"] as? [Any])?.count, 0, "\(carried["failed"] ?? "")")
+        let record = try json(try await host.read(target, "/v1/type?name=T_REC"))["program"] as? [String: Any]
+        XCTAssertEqual(record?["size"] as? Int, 8, "the enum keeps its width: \(record ?? [:])")
+        let code = try json(try await host.read(target, "/v1/type?name=T_CODE"))["program"] as? [String: Any]
+        XCTAssertEqual(code?["description"] as? String, "A code.")
         let relocatedName = try await name(target, relocatedTarget)
         let changedName = try await name(target, changedTarget)
         let ownName = try await name(target, ownTarget)

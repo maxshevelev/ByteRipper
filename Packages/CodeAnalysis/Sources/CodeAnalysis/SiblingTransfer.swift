@@ -56,9 +56,26 @@ public enum SiblingTransfer {
         public var changed: [Int] = []
         /// The source entries of the functions not found in the target.
         public var unpaired: [Int] = []
-        /// The target places of the comments carried whose text names an
-        /// address the shift moved.
+        /// The target places of the comments carried — by this run or one
+        /// before — whose text names an address the shift moved.
         public var addressComments: [String] = []
+    }
+
+    /// A type as the source's program holds it.
+    public struct TypeFacts: Sendable, Equatable {
+        /// The width of an enum, or nil for any other type.
+        public var enumSize: Int?
+        public var description: String?
+        /// The C of a type the review did not define but its types name,
+        /// with the target's C of it, nil when the target has none.
+        public var c: String?
+        public var targetC: String?
+        public init(enumSize: Int? = nil, description: String? = nil, c: String? = nil, targetC: String? = nil) {
+            self.enumSize = enumSize
+            self.description = description
+            self.c = c
+            self.targetC = targetC
+        }
     }
 
     public struct Input: @unchecked Sendable {
@@ -71,6 +88,15 @@ public enum SiblingTransfer {
         /// The target's review as its program holds it now.
         public var target: [String: Any]
         public var targetDescription: String?
+        /// Everything the target's program holds now, its analysis's own
+        /// names and comments included (the review leaves those out): an item
+        /// the source has and this holds the same is already there. One that
+        /// differs is the analysis's, not a review's, and is written over.
+        public var targetHeld: [String: Any]?
+        /// Per type the source's review defines or its C names: what its C
+        /// does not say — an enum's width, the description — and, for one the
+        /// review never defined itself, its C. Read from the source's program.
+        public var types: [String: TypeFacts] = [:]
         public var match: SiblingMatch.Result
         /// The source functions' sizes by entry.
         public var sizes: [Int: Int]
@@ -88,7 +114,10 @@ public enum SiblingTransfer {
         public init(source: [String: Any], sourceDescription: String?, previous: [String: Any]?,
                     previousDescription: String?, target: [String: Any], targetDescription: String?,
                     match: SiblingMatch.Result, sizes: [Int: Int], addressColumns: [String: Set<String>],
-                    carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int) {
+                    carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int,
+                    targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:]) {
+            self.targetHeld = targetHeld
+            self.types = types
             self.source = source
             self.sourceDescription = sourceDescription
             self.previous = previous
@@ -197,6 +226,60 @@ public enum SiblingTransfer {
         return nil
     }
 
+    /// The types in an order where each comes after every other one its C
+    /// names: a field's enum has its width before a structure is laid out
+    /// over it. Names with no order between them stay in name order.
+    static func dependencyOrder(_ texts: [String: String]) -> [String] {
+        let names = texts.keys.sorted()
+        var needs: [String: Set<String>] = [:]
+        for name in names {
+            let words = Set(identifiers(in: withoutComments(texts[name] ?? "")))
+            needs[name] = Set(names.filter { $0 != name && words.contains($0) })
+        }
+        var done: [String] = [], placed = Set<String>()
+        func visit(_ name: String, _ path: Set<String>) {
+            guard !placed.contains(name), !path.contains(name) else { return }
+            for other in (needs[name] ?? []).sorted() { visit(other, path.union([name])) }
+            if placed.insert(name).inserted { done.append(name) }
+        }
+        for name in names { visit(name, []) }
+        return done
+    }
+
+    /// C with its comments taken out: a field's comment may name a type the
+    /// field does not use.
+    public static func withoutComments(_ c: String) -> String {
+        var out = "", index = c.startIndex
+        while index < c.endIndex {
+            let rest = c[index...]
+            if rest.hasPrefix("//") {
+                index = rest.firstIndex(of: "\n") ?? c.endIndex
+            } else if rest.hasPrefix("/*") {
+                index = rest.range(of: "*/").map(\.upperBound) ?? c.endIndex
+                out.append(" ")
+            } else {
+                out.append(c[index])
+                index = c.index(after: index)
+            }
+        }
+        return out
+    }
+
+    /// The C identifiers a text holds.
+    public static func identifiers(in text: String) -> [String] {
+        var out: [String] = [], word = ""
+        for scalar in text.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) || scalar == "_", scalar.isASCII {
+                word.unicodeScalars.append(scalar)
+            } else {
+                if let first = word.unicodeScalars.first, !CharacterSet.decimalDigits.contains(first) { out.append(word) }
+                word = ""
+            }
+        }
+        if let first = word.unicodeScalars.first, !CharacterSet.decimalDigits.contains(first) { out.append(word) }
+        return out
+    }
+
     static func equal(_ a: Any?, _ b: Any?) -> Bool {
         switch (a, b) {
         case (nil, nil): return true
@@ -230,7 +313,7 @@ public enum SiblingTransfer {
         /// One item: written, already there, unchanged since the previous
         /// run, or a conflict.
         mutating func offer(_ what: String, place: String, source: Any, previous: Any?, target: Any?,
-                            write: () -> Write) {
+                            held: Any? = nil, write: () -> Write) {
             // Unchanged since the previous run, and the target still holds
             // what it wrote: nothing to do. A write that failed then, or a
             // conflict, is looked at again.
@@ -238,7 +321,9 @@ public enum SiblingTransfer {
                 plan.unchangedSincePrevious += 1
                 return
             }
-            if SiblingTransfer.equal(target, source) {
+            // What the target's analysis gave it already is there; what it
+            // gave otherwise is not a review's, and is written over.
+            if SiblingTransfer.equal(target, source) || (target == nil && SiblingTransfer.equal(held, source)) {
                 plan.alreadyThere += 1
                 return
             }
@@ -299,10 +384,29 @@ public enum SiblingTransfer {
             let previous = Dictionary(array(input.previous, "types").compactMap { item in
                 (item["name"] as? String).map { ($0, item["c"] as Any) }
             }, uniquingKeysWith: { a, _ in a })
+            // The review's types, and the ones their C names that only the
+            // source's program defines (the function type of a structure's
+            // function-pointer field).
+            var texts: [String: String] = [:]
             for item in array(input.source, "types") {
                 guard let name = item["name"] as? String, let c = item["c"] as? String else { continue }
-                offer("type", place: name, source: c, previous: previous[name], target: target[name]) {
-                    Write(path: "type", body: ["name": name, "c": c], what: "type", place: name)
+                texts[name] = c
+            }
+            let reviewed = Set(texts.keys)
+            for (name, facts) in input.types where texts[name] == nil {
+                if let c = facts.c { texts[name] = c }
+            }
+            for name in SiblingTransfer.dependencyOrder(texts) {
+                guard let c = texts[name] else { continue }
+                let facts = input.types[name]
+                let held: Any? = reviewed.contains(name) ? target[name] : facts?.targetC
+                offer("type", place: name, source: c, previous: previous[name],
+                      target: reviewed.contains(name) ? target[name] : nil, held: held) {
+                    var body: [String: Any] = ["name": name, "c": c]
+                    // What the C does not say: an enum's width, the words.
+                    if let size = facts?.enumSize { body["size"] = size }
+                    if let description = facts?.description { body["description"] = description }
+                    return Write(path: "type", body: body, what: "type", place: name)
                 }
             }
         }
@@ -311,6 +415,7 @@ public enum SiblingTransfer {
             let source = object(input.source, "functions")
             let previous = placed(object(input.previous, "functions"), map: true)
             let target = placed(object(input.target, "functions"), map: false)
+            let heldAll = placed(object(input.targetHeld, "functions"), map: false)
             for (key, value) in source.sorted(by: { (address($0.key) ?? 0) < (address($1.key) ?? 0) }) {
                 guard let entry = address(key), let item = value as? [String: Any] else { continue }
                 guard let pair = pairs[entry], let at = pair.target else {
@@ -321,9 +426,11 @@ public enum SiblingTransfer {
                 if pair.status == .changed, !plan.changed.contains(at) { plan.changed.append(at) }
                 let before = previous[at] as? [String: Any]
                 let now = target[at] as? [String: Any]
+                let held = heldAll[at] as? [String: Any]
                 let place = hex(at)
                 if let name = item["name"] as? String {
-                    offer("function name", place: place, source: name, previous: before?["name"], target: now?["name"]) {
+                    offer("function name", place: place, source: name, previous: before?["name"], target: now?["name"],
+                          held: held?["name"]) {
                         var body: [String: Any] = ["address": place, "name": name]
                         if let reason = item["reason"] as? String { body["reason"] = reason }
                         return Write(path: "rename/function", body: body, what: "function name", place: place)
@@ -331,7 +438,7 @@ public enum SiblingTransfer {
                 }
                 if let signature = item["signature"] as? String {
                     offer("signature", place: place, source: signature, previous: before?["signature"],
-                          target: now?["signature"]) {
+                          target: now?["signature"], held: held?["signature"]) {
                         Write(path: "set/signature", body: ["address": place, "signature": signature],
                               what: "signature", place: place)
                     }
@@ -350,7 +457,7 @@ public enum SiblingTransfer {
                                 .map { ["name": $0["name"] as Any, "type": $0["type"] as Any] }
                         }
                         offer("parameter", place: "\(place)#\(ordinal)", source: value, previous: find(before?["params"]),
-                              target: find(now?["params"])) {
+                              target: find(now?["params"]), held: find(held?["params"])) {
                             var body: [String: Any] = ["function": place, "ordinal": ordinal, "name": name]
                             if let type = param["type"] as? String { body["type"] = type }
                             return Write(path: "rename/variable", body: body, what: "parameter", place: "\(place)#\(ordinal)")
@@ -378,7 +485,7 @@ public enum SiblingTransfer {
                         }.map { ["name": $0["name"] as Any, "type": $0["type"] as Any] }
                     }
                     offer("local", place: "\(place):\(key)", source: value, previous: find(before?["locals"], true),
-                          target: find(now?["locals"], false)) {
+                          target: find(now?["locals"], false), held: find(held?["locals"], false)) {
                         var body: [String: Any] = ["function": place, "storage": storage, "name": name]
                         if let firstUse { body["first_use"] = firstUse }
                         if let type = local["type"] as? String { body["type"] = type }
@@ -403,13 +510,15 @@ public enum SiblingTransfer {
         mutating func data() {
             let previous = placed(object(input.previous, "data"), map: true)
             let target = placed(object(input.target, "data"), map: false)
+            let held = placed(object(input.targetHeld, "data"), map: false)
             for (key, value) in object(input.source, "data") {
                 guard let source = address(key), let item = value as? [String: Any],
                       let name = item["name"] as? String else { continue }
                 guard let at = places.place(source) else { unplaced("datum \(name)", source); continue }
                 let label = places.inBody(source)
                 let place = hex(at)
-                offer(label ? "label" : "datum", place: place, source: item, previous: previous[at], target: target[at]) {
+                offer(label ? "label" : "datum", place: place, source: item, previous: previous[at], target: target[at],
+                      held: held[at]) {
                     if label {
                         return Write(path: "rename/label", body: ["address": place, "name": name], what: "label", place: place)
                     }
@@ -423,6 +532,7 @@ public enum SiblingTransfer {
         mutating func equates() {
             let previous = placed(object(input.previous, "equates"), map: true)
             let target = placed(object(input.target, "equates"), map: false)
+            let held = placed(object(input.targetHeld, "equates"), map: false)
             for (key, value) in object(input.source, "equates") {
                 guard let source = address(key), let operands = value as? [String: Any] else { continue }
                 guard let at = places.place(source) else { unplaced("equate", source); continue }
@@ -432,7 +542,7 @@ public enum SiblingTransfer {
                           let name = item["name"] as? String else { continue }
                     offer("equate", place: "\(place)/\(operand)", source: item,
                           previous: (previous[at] as? [String: Any])?[operand],
-                          target: (target[at] as? [String: Any])?[operand]) {
+                          target: (target[at] as? [String: Any])?[operand], held: (held[at] as? [String: Any])?[operand]) {
                         var body: [String: Any] = ["address": place, "operand": index, "name": name]
                         if let owner = item["enum"] as? String { body["enum"] = owner }
                         if let number = item["value"] as? String { body["value"] = number }
@@ -460,6 +570,7 @@ public enum SiblingTransfer {
             }
             let previous = keyed(array(input.previous, "comments"), map: true)
             let target = keyed(array(input.target, "comments"), map: false)
+            let held = keyed(array(input.targetHeld, "comments"), map: false)
             let changed = input.match.pairs.filter { $0.status == .changed }
             let changedSources = Set(changed.map(\.source))
             for item in array(input.source, "comments") {
@@ -470,12 +581,14 @@ public enum SiblingTransfer {
                 guard let at = places.place(source) else { unplaced("\(kind) comment", source); continue }
                 let place = hex(at)
                 let key = place + "/" + kind
-                let written = plan.writes.count
-                offer("\(kind) comment", place: place, source: text, previous: previous[key], target: target[key]) {
+                let conflicts = plan.conflicts.count
+                offer("\(kind) comment", place: place, source: text, previous: previous[key], target: target[key],
+                      held: held[key]) {
                     Write(path: "set/comment", body: ["address": place, "kind": kind, "text": text],
                           what: "\(kind) comment", place: place)
                 }
-                if plan.writes.count > written, namesMovedAddress(text) { plan.addressComments.append(place) }
+                // Carried now or before, it still names the source's address.
+                if plan.conflicts.count == conflicts, namesMovedAddress(text) { plan.addressComments.append(place) }
             }
             // Its plate is the note alone.
             let note = Self.changedNote(input.carriedFrom)

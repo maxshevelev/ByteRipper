@@ -175,4 +175,38 @@ final class SiblingTransferTests: XCTestCase {
         let comment = SiblingTransfer.plan(input(source: ["comments": [["address": "0x490", "kind": "eol", "text": "x"]]]))
         XCTAssertEqual(writes(comment, "set/comment").count, 1, "only the changed function's note plate")
     }
+
+    /// A type goes after the ones its C uses, with an enum's width and the
+    /// words; one the review never defined but its C names is written too.
+    /// A comment naming another type orders nothing.
+    func testTypesComeInOrderWithTheirWidth() {
+        let record = "typedef struct _REC {\n    /* 0x00 */ UINT8 Slot; // see LOG\n    /* 0x01 */ CODE Code;\n} REC;"
+        let log = "typedef struct _LOG {\n    /* 0x00 */ REC Records[2];\n    /* 0x08 */ STEP_Fn *Step;\n} LOG;"
+        let code = "typedef enum _CODE {\n    A = 0x1\n} CODE;"
+        var given = input(source: ["types": [["name": "LOG", "c": log], ["name": "REC", "c": record], ["name": "CODE", "c": code]]])
+        given.types = ["CODE": .init(enumSize: 1, description: "Codes."), "STEP_Fn": .init(c: "UINT32 STEP_Fn(void);")]
+        let plan = SiblingTransfer.plan(given)
+        let types = writes(plan, "type")
+        XCTAssertEqual(types.compactMap { $0["name"] as? String }, ["CODE", "REC", "STEP_Fn", "LOG"])
+        XCTAssertEqual(types.first?["size"] as? Int, 1)
+        XCTAssertEqual(types.first?["description"] as? String, "Codes.")
+        // The target's program has the function type already: not written.
+        given.types["STEP_Fn"]?.targetC = "UINT32 STEP_Fn(void);"
+        XCTAssertEqual(writes(SiblingTransfer.plan(given), "type").count, 3)
+    }
+
+    /// What the target's analysis named the same is already there; what it
+    /// named otherwise is written over, not a conflict.
+    func testTheTargetsAnalysisIsNotAReview() {
+        var given = input(source: ["functions": ["0x400": ["name": "Same"], "0x100": ["name": "Better"]],
+                                   "comments": [["address": "0x400", "kind": "plate", "text": "INTC 2."]]])
+        // Held at the target's places: 0x400 moved to 0x408.
+        given.targetHeld = ["functions": ["0x408": ["name": "Same"], "0x100": ["name": "Isr_Irq3"]],
+                            "comments": [["address": "0x408", "kind": "plate", "text": "INTC 2."]]]
+        let plan = SiblingTransfer.plan(given)
+        XCTAssertEqual(writes(plan, "rename/function").compactMap { $0["name"] as? String }, ["Better"])
+        XCTAssertEqual(writes(plan, "set/comment").filter { $0["address"] as? String == "0x408" }.count, 0)
+        XCTAssertEqual(plan.alreadyThere, 2)
+        XCTAssertEqual(plan.conflicts.count, 0, "\(plan.conflicts)")
+    }
 }

@@ -442,6 +442,14 @@ final class Harvest {
         }
     }
 
+    /**
+     * Every decision the program holds now, the baseline's too — functions,
+     * comments, data and equates in the review's form.
+     */
+    static JsonObject held(Program program) {
+        return decisions(program);
+    }
+
     /** Every decision the program holds, from whoever made it. */
     private static JsonObject decisions(Program program) {
         StringPropertyMap reasons = program.getUsrPropertyManager().getStringPropertyMap(REASON);

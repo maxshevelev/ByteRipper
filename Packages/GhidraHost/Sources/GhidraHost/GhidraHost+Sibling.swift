@@ -143,6 +143,10 @@ extension GhidraHost {
         let described = (try JSONSerialization.jsonObject(with: try await Self.call(record.port, "GET", "/v1/description").data))
             as? [String: Any]
         let targetDescription = described?["text"] as? String
+        // And all it holds, its analysis's names and comments included.
+        let targetHeld = (try JSONSerialization.jsonObject(with: try await Self.call(record.port, "GET", "/v1/held").data))
+            as? [String: Any]
+        let types = try await typeFacts(sourceDocument, source: source, target: record.port)
 
         let carried = { (rev: Int) in "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(rev)" }
         let carriedFrom = carried(revision.rev)
@@ -151,7 +155,7 @@ extension GhidraHost {
             previousDescription: previousDescription, target: targetDocument, targetDescription: targetDescription,
             match: pairing.result, sizes: pairing.sizes, addressColumns: try addressColumns(target),
             carriedFrom: carriedFrom, previousCarriedFrom: previous == nil ? nil : earlier.map { carried($0.rev) },
-            imageSize: pairing.imageSize))
+            imageSize: pairing.imageSize, targetHeld: targetHeld, types: types))
 
         var failures: [[String: Any]] = []
         var written = 0
@@ -167,6 +171,63 @@ extension GhidraHost {
         return try JSONSerialization.data(withJSONObject: Self.transferAnswer(
             plan, dryRun: dryRun, written: written, failures: failures, source: source, revision: revision.rev,
             previousRevision: earlier?.rev, carriedFrom: carriedFrom), options: [.sortedKeys])
+    }
+
+    /// What the source review's types need beyond their C, from the source's
+    /// program: an enum's width and a type's description, and every type
+    /// their C names that only that program defines — not EDK2, not the
+    /// shared review archive — with the target's C of it.
+    func typeFacts(_ review: [String: Any], source: SHA256Digest, target port: Int) async throws -> [String: SiblingTransfer.TypeFacts] {
+        let reviewed = (review["types"] as? [[String: Any]] ?? []).compactMap { item -> (String, String)? in
+            guard let name = item["name"] as? String, let c = item["c"] as? String else { return nil }
+            return (name, c)
+        }
+        guard !reviewed.isEmpty else { return [:] }
+        let sourcePort = try await owner(of: source).port
+        func definition(_ port: Int, _ name: String) async throws -> [String: Any]? {
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&=+")
+            let query = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
+            guard let answer = try? await Self.call(port, "GET", "/v1/type?name=\(query)").data,
+                  let object = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] else { return nil }
+            return object
+        }
+        var facts: [String: SiblingTransfer.TypeFacts] = [:]
+        let names = Set(reviewed.map(\.0))
+        var asked = names
+        var named: [String] = []
+        for (name, c) in reviewed {
+            if let program = try await definition(sourcePort, name)?["program"] as? [String: Any] {
+                var fact = SiblingTransfer.TypeFacts()
+                if program["values"] != nil { fact.enumSize = program["size"] as? Int }
+                if program["kind"] as? String != "function", let words = program["description"] as? String, !words.isEmpty {
+                    fact.description = words
+                }
+                facts[name] = fact
+            }
+            for word in SiblingTransfer.identifiers(in: SiblingTransfer.withoutComments(c)) where asked.insert(word).inserted {
+                named.append(word)
+            }
+        }
+        // A type found this way may name others in turn.
+        var index = 0
+        while index < named.count {
+            let name = named[index]
+            index += 1
+            guard let answer = try await definition(sourcePort, name),
+                  let program = answer["program"] as? [String: Any], let c = program["c"] as? String,
+                  answer["edk2"] == nil || answer["edk2"] is NSNull,
+                  answer["shared"] == nil || answer["shared"] is NSNull,
+                  (answer["resolved"] as? String ?? name) == name else { continue }
+            var fact = SiblingTransfer.TypeFacts(c: c)
+            if program["values"] != nil { fact.enumSize = program["size"] as? Int }
+            fact.targetC = (try await definition(port, name)?["program"] as? [String: Any])?["c"] as? String
+            facts[name] = fact
+            for word in SiblingTransfer.identifiers(in: SiblingTransfer.withoutComments(c)) where asked.insert(word).inserted {
+                named.append(word)
+            }
+        }
+        return facts
     }
 
     func jsonObject(_ digest: SHA256Digest) async throws -> [String: Any] {
