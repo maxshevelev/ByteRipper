@@ -213,9 +213,9 @@ final class SiblingTransferTests: XCTestCase {
     /// A type's C is asked about its types, not its fields.
     func testTypeNamesLeaveOutMembers() {
         let c = "typedef struct _REC {\n    /* 0x00 */ UINT8 Slot; // see LOG\n    CODE Code[2];\n    UINT32 Flag : 1;\n"
-            + "    UINT32 (*Step)(STEP_ARG Arg, UINT8);\n} REC;"
+            + "    UINT32 (*Step)(STEP_ARG Arg, UINT8);\n    void (*Done)(EC_CODE);\n} REC;"
         let names = Set(SiblingTransfer.typeNames(in: c))
-        XCTAssertTrue(names.isSuperset(of: ["UINT8", "CODE", "UINT32", "STEP_ARG"]), "\(names)")
+        XCTAssertTrue(names.isSuperset(of: ["UINT8", "CODE", "UINT32", "STEP_ARG", "EC_CODE"]), "\(names)")
         XCTAssertTrue(names.isDisjoint(with: ["Slot", "Code", "Flag", "Arg", "LOG"]), "\(names)")
     }
 }

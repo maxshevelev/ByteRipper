@@ -266,8 +266,9 @@ public enum SiblingTransfer {
     }
 
     /// The names a type's C may use as types: its identifiers, comments
-    /// out, less the names it declares — the last name before `;`, `[`,
-    /// `:`, `,` or `)`, which is a field's, a parameter's or the type's own.
+    /// out, less the names it declares: the last name before `;`, `[`, `:`
+    /// or `=` (a field's, the type's own, an enum member's), and before `,`
+    /// or `)` when a type stands before it (a parameter's).
     public static func typeNames(in c: String) -> [String] {
         let text = withoutComments(c)
         var out: [String] = []
@@ -281,7 +282,17 @@ public enum SiblingTransfer {
             var next = end
             while next < text.endIndex, text[next] == " " || text[next] == "\t" { next = text.index(after: next) }
             let follower = next < text.endIndex ? text[next] : " "
-            if !";[:,)".contains(follower) { out.append(word) }
+            // Before `,` or `)` a word is a parameter's name only when a type
+            // stands before it; alone after `(` or `,` it is the type.
+            var back = index
+            var before: Character = " "
+            while back > text.startIndex {
+                back = text.index(before: back)
+                if text[back] != " " && text[back] != "\t" && text[back] != "\n" { before = text[back]; break }
+            }
+            let named = before.isLetter || before.isNumber || before == "_" || before == "*"
+            let declared = ";[:=".contains(follower) || (",)".contains(follower) && named)
+            if !declared { out.append(word) }
             index = end
         }
         return out
