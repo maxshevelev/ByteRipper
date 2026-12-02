@@ -49,6 +49,9 @@ final class GhidraOwnerNoReturnTests: XCTestCase {
 
         let marked = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void __noreturn WdtForceReset(void)"])
         XCTAssertEqual(marked["no_return"] as? Bool, true, "\(marked)")
+        // The caller's body still goes on past the call: said, for a flow override.
+        XCTAssertTrue((marked["callers_running_on"] as? [[String: Any]] ?? []).contains { $0["entry"] as? String == caller },
+                      "\(marked)")
         let reset = try await function("0xF958")
         XCTAssertEqual(reset["no_return"] as? Bool, true, "\(reset.keys.sorted())")
         XCTAssertEqual(reset["name"] as? String, "WdtForceReset")
@@ -69,6 +72,14 @@ final class GhidraOwnerNoReturnTests: XCTestCase {
         let kept = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void WdtForceReset(void)"])
         XCTAssertEqual(kept["no_return"] as? Bool, true, "\(kept)")
 
+        // A word the parser does not know before the name is named as written.
+        do {
+            _ = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void SOME_MACRO WdtForceReset(void)"])
+            XCTFail("an unknown word was taken")
+        } catch {
+            XCTAssertTrue("\(error)".contains("SOME_MACRO"), "\(error)")
+            XCTAssertFalse("\(error)".contains("ttttt"), "\(error)")
+        }
         // A type the parser does not know is named as it is written.
         do {
             _ = try await post("/v1/set/signature", ["address": "0xF958", "signature": "NOT_A_TYPE WdtForceReset(void)"])

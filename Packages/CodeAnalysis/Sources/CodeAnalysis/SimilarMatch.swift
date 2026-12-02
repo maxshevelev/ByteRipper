@@ -722,8 +722,11 @@ extension SimilarMatch {
                 // However a pair was found — a reviewer's confirmation too —
                 // the same instructions earn their level and a full score.
                 let same = a[x]!.tokens == b[y]!.tokens
+                // A template's instructions alike say little: placed by a call
+                // or a table, it keeps its score and stays among the weakest.
+                let full = same && (how == .confirmed || how == .sameInstructions || !Self.template(a[x]!))
                 functions.append(Pair(source: x, target: y, level: level(x, y, same: same, data: data),
-                                      score: same ? 1 : s, foundBy: how, evidence: evidence))
+                                      score: full ? 1 : s, foundBy: how, evidence: evidence))
             }
             return Result(functions: functions, confirmedIgnored: ignored,
                           data: data.keys.sorted().map { DataPair(source: $0, target: data[$0]!.0, votes: data[$0]!.1) },

@@ -10028,6 +10028,14 @@ public class Owner {
         if (unsettled != null) answer.addProperty("convention_stays_unknown", unsettled);
         answer.addProperty("calling_convention", function.getCallingConventionName());
         answer.addProperty("no_return", function.hasNoReturn());
+        if (function.hasNoReturn()) {
+            JsonArray runOn = callersRunningOn(function);
+            if (runOn.size() > 0) {
+                answer.add("callers_running_on", runOn);
+                answer.addProperty("callers_note", "these callers' bodies still hold the instruction after the call: "
+                    + "their C stops at it, but the body ends there only after `ghidra_flow_override` or a body fix");
+            }
+        }
         if (purgeBefore != null) {
             answer.addProperty("stack_purge", function.getStackPurgeSize());
             answer.addProperty("stack_purge_was", purgeBefore);
@@ -10055,6 +10063,28 @@ public class Owner {
             }
         }
         return answer;
+    }
+
+    /** Call sites of `function` whose caller's body goes on past the call. */
+    private JsonArray callersRunningOn(Function function) {
+        JsonArray found = new JsonArray();
+        for (ghidra.program.model.symbol.Reference reference
+                : program.getReferenceManager().getReferencesTo(function.getEntryPoint())) {
+            if (!reference.getReferenceType().isCall()) continue;
+            Address site = reference.getFromAddress();
+            Function caller = program.getFunctionManager().getFunctionContaining(site);
+            ghidra.program.model.listing.Instruction call = program.getListing().getInstructionAt(site);
+            if (caller == null || call == null) continue;
+            Address next = call.getMaxAddress().next();
+            if (next != null && caller.getBody().contains(next)) {
+                JsonObject item = new JsonObject();
+                item.addProperty("caller", caller.getName());
+                item.addProperty("entry", hex(caller.getEntryPoint()));
+                item.addProperty("call", hex(site));
+                found.add(item);
+            }
+        }
+        return found;
     }
 
     /** C's ways of saying a function never returns, as a signature may carry them. */
@@ -11982,11 +12012,39 @@ public class Owner {
         return false;
     }
 
+    private static String maskedWord(String text, int length, String said, boolean unknown) {
+        java.util.regex.Matcher column = java.util.regex.Pattern.compile("column (\\d+)").matcher(said);
+        int at = column.find() ? Integer.parseInt(column.group(1)) - 1 : 0;
+        java.util.regex.Matcher identifier = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(text);
+        String found = null, before = null, previous = null;
+        int distance = Integer.MAX_VALUE;
+        while (identifier.find()) {
+            String candidate = identifier.group();
+            if (candidate.length() == length && Math.abs(identifier.start() - at) < distance) {
+                distance = Math.abs(identifier.start() - at);
+                found = candidate;
+                before = previous;
+            }
+            previous = candidate;
+        }
+        if (unknown && "__byteripper_signature".equals(found)) return before;
+        return found;
+    }
+
     private String parseRefusal(String message, String text) {
         String said = message == null ? "" : message.replaceAll("\\s+", " ").trim();
         java.util.regex.Matcher word = java.util.regex.Pattern
             .compile("<IDENTIFIER>\\W*\"\\s*([A-Za-z_][A-Za-z0-9_]*)").matcher(said);
         String name = word.find() ? word.group(1) : null;
+        // Ghidra's parser hides the token's text behind as many `t`s; the
+        // word of that length nearest the column is the one it met. Met at
+        // the function's name, it took the word before for a name: that word
+        // is what it does not know.
+        if (name != null && name.matches("t+")) {
+            String met = maskedWord(text, name.length(), said, false);
+            if (met != null) said = said.replace("\"" + name, "\"" + met.replace("__byteripper_signature", "<the function's name>"));
+            name = maskedWord(text, name.length(), said, true);
+        }
         // A type the parser does not know before a `*` reads to it as a
         // parameter's name, and it stops at the `*`: the words where a
         // type stands are looked up instead.
