@@ -140,5 +140,27 @@ final class GhidraHostSimilarTests: XCTestCase {
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.status, 409, "\(error)")
         }
+
+        // A hint reads the list marked current: the partner, its name and C.
+        do {
+            _ = try await host.read(target, "/v1/sibling/hint?address=0x3800")
+            XCTFail("a hint with no current list answered")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 404, "\(error)")
+        }
+        let marked = try await match("&pairs_file=current.json&current=true")
+        XCTAssertEqual(marked["current"] as? Bool, true)
+        let hint = try json(try await host.read(target, "/v1/sibling/hint?address=0x3800&c=true"))
+        let sibling = try XCTUnwrap(hint["sibling"] as? [String: Any], "\(hint)")
+        XCTAssertEqual(sibling["source_entry"] as? String, "0x3800")
+        XCTAssertNotNil(sibling["level"])
+        XCTAssertNotNil(sibling["name"])
+        XCTAssertTrue(sibling["plate"] is NSNull, "the source's review wrote no plate there")
+        XCTAssertFalse((sibling["c"] as? String ?? "").isEmpty, "\(sibling.keys.sorted())")
+        XCTAssertEqual(hint["source"] as? String, source.hex)
+        // An address inside the function finds its entry; without `c`, no C.
+        let inside = try json(try await host.read(target, "/v1/sibling/hint?address=0x3802"))
+        XCTAssertEqual(inside["target_entry"] as? String, "0x3800")
+        XCTAssertNil((inside["sibling"] as? [String: Any])?["c"])
     }
 }

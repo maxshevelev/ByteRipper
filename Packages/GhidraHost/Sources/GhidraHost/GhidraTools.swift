@@ -666,7 +666,9 @@ public enum GhidraTools {
                         + "The answer is then the counts and the 20 weakest proposals, not the list."),
                     "summary": AgentSchema.boolean(
                         "Answer the counts and the 20 weakest proposals, not the list: the list of two whole "
-                        + "firmwares runs past what one answer carries.")
+                        + "firmwares runs past what one answer carries."),
+                    "current": AgentSchema.boolean(
+                        "With `pairs_file`: make that list the one `ghidra_sibling_hint` reads for `module`.")
                 ], required: ["module", "source"])
             ) { call_ in
                 let arguments = call_.arguments
@@ -677,7 +679,29 @@ public enum GhidraTools {
                 }
                 if let file = try arguments.optionalString("pairs_file") { query["pairs_file"] = file }
                 if try arguments.bool("summary", default: false) { query["summary"] = "true" }
+                if try arguments.bool("current", default: false) { query["current"] = "true" }
                 return try await answer { try await backend.readCall(module, "similar/match", query: query) }
+            },
+            AgentTool(
+                name: "ghidra_sibling_hint",
+                title: "A function's partner in another firmware",
+                description: """
+                    The function of another firmware a match paired with this one, to read beside it:                     from the pairs file `ghidra_similar_match` kept and marked `current` for `module` (or                     the one named), the partner's `source_entry`, `level`, `score` and `found_by`, and                     from the source's last published revision its name, signature and plate — with `c`,                     its decompiled C. `address` is the function's entry or any address in it. A function                     no pair names answers `sibling: null`. Reads only; the partner's words describe the                     other board.
+                    """,
+                inputSchema: AgentSchema.object([
+                    "module": moduleProperty,
+                    "address": AgentSchema.string("The function's entry, or an address in it (\"0xA95E\")."),
+                    "pairs_file": AgentSchema.string(
+                        "A list in the server's SiblingPairs folder to read in place of the current one."),
+                    "c": AgentSchema.boolean("Also answer the partner's decompiled C.")
+                ], required: ["module", "address"])
+            ) { call_ in
+                let arguments = call_.arguments
+                let module = try module(arguments)
+                var query: [String: String] = ["address": try arguments.string("address")]
+                if let file = try arguments.optionalString("pairs_file") { query["pairs_file"] = file }
+                if try arguments.bool("c", default: false) { query["c"] = "true" }
+                return try await answer { try await backend.readCall(module, "sibling/hint", query: query) }
             },
             AgentTool(
                 name: "ghidra_type_uses",
@@ -1677,7 +1701,9 @@ public enum GhidraTools {
                   + "exact and ram pairs carry whole — one whose bodies "
                   + "differ in length, or whose RAM `data` does not map, carries as similar (`downgraded`); a "
                   + "similar pair carries its name, signature and plate with a line saying to check it, and its "
-                  + "comments only where `instructions` places them. Only the types the carried items name come "
+                  + "comments only where `instructions` places them; with `similar: \"names\"` it carries its "
+                  + "name, signature, parameters and the locals this module holds in the same storage, and no "
+                  + "plate, comment or equate (`unplaced`: names_only, storage_differs). Only the types the carried items name come "
                   + "with them; a datum's field or element is placed at the same distance from its datum's place, "
                   + "unless the two data differ in size (`data_size_mismatches`). "
                   + "A record carries row by row, each row an inference, its code lists without the items that "
@@ -1705,9 +1731,15 @@ public enum GhidraTools {
                        + "whole answer is written beside it as <name>.result.json (<name>.dry-run.result.json for a "
                        + "dry run), and the call answers its counts: each list as its length, the reasons tallied."),
                    "summary": AgentSchema.boolean(
-                       "Answer the counts only: each list as its length, the reasons tallied.")],
+                       "Answer the counts only: each list as its length, the reasons tallied."),
+                   "similar": AgentSchema.string(
+                       "Between firmwares, what a similar pair carries: `full` (the default) its name, signature, "
+                       + "plate and the comments `instructions` places; `names` its name, signature, parameters "
+                       + "and the locals this module holds in the same storage, and nothing of the source's words. "
+                       + "exact and ram pairs carry whole either way.")],
                   required: ["source"]) { arguments in
                 var body: [String: JSONValue] = ["source": .string(try arguments.string("source"))]
+                if let similar = try arguments.optionalString("similar") { body["similar"] = .string(similar) }
                 if try arguments.bool("dry_run", default: false) { body["dry_run"] = .bool(true) }
                 if let file = arguments.values["pairs_file"] { body["pairs_file"] = file }
                 if try arguments.bool("summary", default: false) { body["summary"] = .bool(true) }

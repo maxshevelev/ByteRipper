@@ -118,6 +118,17 @@ extension GhidraHost {
         let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
         let source = try Self.source(in: object["source"] as? String)
         let dryRun = object["dry_run"] as? Bool ?? false
+        var similar = SiblingTransfer.SimilarCarry.full
+        if let given = object["similar"] {
+            guard let text = given as? String, let carry = SiblingTransfer.SimilarCarry(rawValue: text) else {
+                throw GhidraHostError(.refused, "`similar` is full or names", status: 400)
+            }
+            guard object["pairs"] != nil || object["pairs_file"] != nil else {
+                throw GhidraHostError(.refused, "`similar` is what a similar pair of a pair list carries: give "
+                                      + "`pairs` or `pairs_file`", status: 400)
+            }
+            similar = carry
+        }
         try tellClosed(target, holder: holder)
         if !dryRun { try requireLease(target, holder: holder) }
         // Between two firmwares a pair list places everything, in place of
@@ -167,6 +178,21 @@ extension GhidraHost {
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         let types = try await typeFacts(sourceDocument, source: source, target: record.port)
 
+        // Carried by names, a similar pair's locals go to the target's of the
+        // same storage: its function's locals, read as the owner lists them.
+        var targetLocals: [Int: [[String: Any]]] = [:]
+        if similar == .names, let pairs = pairList?.pairs {
+            let functions = sourceDocument["functions"] as? [String: Any] ?? [:]
+            for pair in pairs.functions where pair.level == .similar {
+                guard let item = functions.first(where: { SiblingTransfer.address($0.key) == pair.source })?.value
+                        as? [String: Any], item["locals"] != nil else { continue }
+                let hex = SiblingTransfer.hex(pair.target)
+                guard let data = try? await Self.call(record.port, "GET", "/v1/function/\(hex)", timeout: 600).data,
+                      let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                targetLocals[pair.target] = answer["locals"] as? [[String: Any]] ?? []
+            }
+        }
+
         let carried = { (rev: Int) in "Carried from \(pairing.sourceName) (\(source.hex.prefix(12))) rev \(rev)" }
         let carriedFrom = carried(revision.rev)
         var plan = SiblingTransfer.plan(.init(
@@ -177,7 +203,8 @@ extension GhidraHost {
             imageSize: pairing.imageSize, targetHeld: targetHeld, types: types, pairs: pairList?.pairs,
             recordShapes: pairList == nil ? [:] : recordShapes(target),
             sourceLabel: pairList == nil ? nil : Self.boardLabel(pairing.sourceName),
-            sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: pairList?.pairs.boardRegisters ?? []))
+            sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: pairList?.pairs.boardRegisters ?? [],
+            similar: similar, targetLocals: targetLocals))
         // Between firmwares an equate is the source's member only where the
         // target's operand holds the same number: read each from the live
         // program, one instruction at a time.
@@ -221,6 +248,16 @@ extension GhidraHost {
                 ["source": SiblingTransfer.hex($0.source), "from": $0.from.rawValue, "reason": $0.reason]
             }
             answer["pairs_digest"] = pairList.digest
+            answer["similar"] = similar.rawValue
+            if similar == .names {
+                // What carrying by names left of the similar pairs, by kind.
+                var left: [String: Int] = [:]
+                for item in plan.unplaced where item.reason == "names_only" || item.reason == "storage_differs" {
+                    let kind = item.reason == "storage_differs" ? "local" : item.what
+                    left[kind, default: 0] += 1
+                }
+                answer["left_by_names"] = left
+            }
             answer["not_in_pairs"] = plan.outsidePairs
             answer["row_items_left_out"] = plan.droppedListItems
             if pairList.pairs.targetBodiesUnchecked { answer["target_bodies_unchecked"] = true }

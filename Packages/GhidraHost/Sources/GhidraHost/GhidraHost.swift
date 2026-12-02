@@ -370,6 +370,10 @@ public actor GhidraHost {
             try tellClosed(module, holder: holder)
             return try await siblingMatch(module, query: String(path.dropFirst(Self.siblingMatchPath.count + 1)), holder: holder)
         }
+        // A function's partner in another firmware: the host's, from a pairs file and the store.
+        if path == Self.siblingHintPath || path.hasPrefix(Self.siblingHintPath + "?") {
+            return try await siblingHint(module, query: String(path.dropFirst(Self.siblingHintPath.count + 1)), holder: holder)
+        }
         // Two firmwares matched: the host's to answer, from the store and both programs.
         if path == Self.similarMatchPath || path.hasPrefix(Self.similarMatchPath + "?") {
             return try await similarMatch(module, query: String(path.dropFirst(Self.similarMatchPath.count + 1)), holder: holder)

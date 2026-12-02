@@ -305,6 +305,55 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertNil(places.place(0x144))
     }
 
+    /// `similar: .names`: a similar pair carries its name, signature,
+    /// parameters and the locals the target holds in the same storage —
+    /// no plate, no comment, no equate; exact pairs carry whole as before.
+    func testASimilarPairCarriesItsNamesAlone() throws {
+        let source: [String: Any] = [
+            "functions": [
+                "0x100": ["name": "PwrTick", "signature": "void PwrTick(STATE State)"],
+                "0x400": ["name": "GpioInit", "params": [["ordinal": 0, "name": "Port", "type": "byte"]],
+                          "locals": [["name": "Mask", "storage": "a1:4", "first_use": "0x410", "type": "byte"],
+                                     ["name": "Count", "storage": "a2:4", "first_use": "0x408"],
+                                     ["name": "Gone", "storage": "a5:4", "first_use": "0x40C"]]]],
+            "comments": [["address": "0x104", "kind": "pre", "text": "exact body"],
+                         ["address": "0x400", "kind": "plate", "text": "Sets up the pins of NM-D562."],
+                         ["address": "0x410", "kind": "eol", "text": "net PWRBTN#"]],
+            "equates": ["0x104": ["0": ["name": "S0", "enum": "STATE", "value": "0x10"]],
+                        "0x410": ["0": ["name": "S0", "enum": "STATE", "value": "0x10"]]]]
+        var given = try input(source)
+        given.similar = .names
+        // The target's function: a1 first used where the list places 0x410,
+        // a2 twice (no single one), no a5.
+        given.targetLocals = [0x700: [["storage": "a1:4", "first_use": "0x714"],
+                                      ["storage": "a1:4", "first_use": "0x720"],
+                                      ["storage": "a2:4", "first_use": "0x708"],
+                                      ["storage": "a2:4", "first_use": "0x70C"]]]
+        let plan = SiblingTransfer.plan(given)
+
+        let comments = writes(plan, "set/comment").map { "\($0["address"]!)/\($0["kind"]!)" }
+        XCTAssertEqual(comments, ["0x304/pre"], "only the exact pair's comment")
+        XCTAssertEqual(writes(plan, "set/equate").map { $0["address"] as? String }, ["0x304"])
+        XCTAssertEqual(Set(writes(plan, "rename/function").compactMap { $0["name"] as? String }), ["PwrTick", "GpioInit"])
+        let variables = writes(plan, "rename/variable")
+        XCTAssertTrue(variables.contains { $0["function"] as? String == "0x700" && $0["ordinal"] as? Int == 0
+                                           && $0["name"] as? String == "Port" })
+        let local = variables.first { $0["name"] as? String == "Mask" }
+        XCTAssertEqual(local?["storage"] as? String, "a1:4")
+        XCTAssertEqual(local?["first_use"] as? String, "0x714", "the one first used where the list places the source's")
+        XCTAssertNil(local?["type"], "a name alone")
+        XCTAssertFalse(variables.contains { $0["name"] as? String == "Count" || $0["name"] as? String == "Gone" })
+        let reasons = Dictionary(grouping: plan.unplaced, by: \.reason).mapValues { $0.map(\.what).sorted() }
+        XCTAssertEqual(reasons["names_only"], ["eol comment", "equate", "plate comment"])
+        XCTAssertEqual(reasons["storage_differs"], ["local Count", "local Gone"])
+
+        // Full, the same list carries the plate and the placed comment.
+        given.similar = .full
+        let full = SiblingTransfer.plan(given)
+        let fullComments = Set(writes(full, "set/comment").map { "\($0["address"]!)/\($0["kind"]!)" })
+        XCTAssertTrue(fullComments.isSuperset(of: ["0x700/plate", "0x714/eol"]))
+    }
+
     func testARerunWritesNothing() throws {
         let source: [String: Any] = ["functions": ["0x100": ["name": "PwrTick"]],
                                      "comments": [["address": "0x104", "kind": "pre", "text": "store to 0x80010"]],

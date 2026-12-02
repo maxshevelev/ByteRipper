@@ -120,10 +120,13 @@ reviewed one) proposes the pairs from what the code does — registers, RAM,
 constants, calls, pointer tables — with a `score`, `found_by` and `evidence`
 each, and the data map; it reads both last published revisions and names
 neither. Its answer is the pair list `ghidra_sibling_transfer` takes
-(`pairs_file` keeps it on the server).
+(`pairs_file` keeps it on the server; `current: true` makes that list the one
+`ghidra_sibling_hint` reads for the module).
 
 - **G12.** Read both functions of a `similar` pair before carrying more than its name, and give every pair you settled back as `confirmed` or `rejected` on the next `ghidra_similar_match`.
   Why: a `similar` pair is a proposal from features; a confirmed pair anchors the matching and grows it along the calls, a rejected one is never proposed again.
+- **G13.** Carry `similar` pairs with `similar: "names"`, and read each one's partner with `ghidra_sibling_hint` (`c: true` for its C) while you review it.
+  Why: the source's plate and comments describe the source's board — its nets, values and callers — and cleaning them out of the target costs more than writing the target's own; the name and signature are what carry true.
 
 ## 3. What a review makes of the code
 

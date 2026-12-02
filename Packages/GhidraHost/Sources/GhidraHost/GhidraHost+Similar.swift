@@ -23,6 +23,11 @@ extension GhidraHost {
         let rejected = try Self.pairList(value("rejected"), "rejected")
         let fileName = value("pairs_file")
         let summary = value("summary") == "true"
+        let current = value("current") == "true"
+        if current && fileName == nil {
+            throw GhidraHostError(.refused, "`current` marks the list kept with `pairs_file` as this module's: give one",
+                                  status: 400)
+        }
         if let fileName { _ = try newPairsFile(fileName) }
 
         let targetProject = project(target), sourceProject = project(source)
@@ -77,6 +82,8 @@ extension GhidraHost {
         let hex: (Int) -> String = { SiblingTransfer.hex($0) }
         var list = result.pairsObject
         list["instructions"] = [String: Any]()
+        // The list says which firmware it pairs this one with: a hint reads it.
+        list["source"] = source.hex
         // The whole list is long: kept in a file, asked for as a summary, or
         // too long to carry, the answer is its counts.
         var byWay: [String: Int] = [:], byLevel: [String: Int] = [:]
@@ -125,6 +132,12 @@ extension GhidraHost {
             try data.write(to: try newPairsFile(fileName), options: .withoutOverwriting)
             var kept = answer(whole: false)
             kept["pairs_file"] = fileName
+            if current {
+                let pointer = try JSONSerialization.data(withJSONObject: ["pairs_file": fileName, "source": source.hex],
+                                                         options: [.sortedKeys])
+                try pointer.write(to: currentPairsPointer(target), options: .atomic)
+                kept["current"] = true
+            }
             return try JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])
         }
         if !summary {

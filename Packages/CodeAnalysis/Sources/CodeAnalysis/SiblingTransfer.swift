@@ -41,7 +41,10 @@ public enum SiblingTransfer {
         /// `no_place`: no single place in the target; `board_type`: between
         /// boards, its type is the source board's own; `board_wiring`: the
         /// type or comment of a register that carries the board's nets
-        /// (`source` is then the place here).
+        /// (`source` is then the place here); `names_only`: a similar pair
+        /// carried by its names alone leaves it; `storage_differs`: a local
+        /// of a similar pair the target holds in no single place of that
+        /// storage.
         public var reason: String = "no_place"
     }
 
@@ -92,6 +95,17 @@ public enum SiblingTransfer {
         }
     }
 
+    /// What a `similar` pair carries between firmwares.
+    public enum SimilarCarry: String, Sendable {
+        /// Its name, signature and plate, and the comments the list's
+        /// instruction pairs place.
+        case full
+        /// Its name, signature, parameters, and the locals the target holds
+        /// in the same storage: no plate, no comment, no equate — the
+        /// source's words describe the source's board.
+        case names
+    }
+
     public struct Input: @unchecked Sendable {
         /// The source's published review document, its description, and those
         /// of the revision a previous run carried from, if any.
@@ -140,6 +154,12 @@ public enum SiblingTransfer {
         /// Where an address of the image ends: a value past it is RAM or a
         /// register, and is the same in both builds.
         public var imageSize: Int
+        /// Between firmwares: what a `similar` pair carries.
+        public var similar: SimilarCarry = .full
+        /// With `similar: .names`, per target entry of a similar pair, the
+        /// locals its function holds now, as the owner lists them: a
+        /// source's local carries to the one of the same storage.
+        public var targetLocals: [Int: [[String: Any]]] = [:]
 
         public init(source: [String: Any], sourceDescription: String?, previous: [String: Any]?,
                     previousDescription: String?, target: [String: Any], targetDescription: String?,
@@ -147,7 +167,10 @@ public enum SiblingTransfer {
                     carriedFrom: String, previousCarriedFrom: String? = nil, imageSize: Int,
                     targetHeld: [String: Any]? = nil, types: [String: TypeFacts] = [:], pairs: SiblingPairs? = nil,
                     recordShapes: [String: RecordShape] = [:], sourceLabel: String? = nil,
-                    sourceSpaces: [Range<Int>] = [], boardRegisters: [Range<Int>] = []) {
+                    sourceSpaces: [Range<Int>] = [], boardRegisters: [Range<Int>] = [],
+                    similar: SimilarCarry = .full, targetLocals: [Int: [[String: Any]]] = [:]) {
+            self.similar = similar
+            self.targetLocals = targetLocals
             self.boardRegisters = boardRegisters
             self.sourceLabel = sourceLabel
             self.sourceSpaces = sourceSpaces
@@ -691,6 +714,8 @@ public enum SiblingTransfer {
         /// What the source's review knows as an address of the image.
         let knownAddresses: Set<Int>
         var plan = Plan()
+        /// A similar pair carries its names alone.
+        var namesOnly: Bool { input.pairs != nil && input.similar == .names }
 
         init(_ input: Input) {
             self.input = input
@@ -901,7 +926,8 @@ public enum SiblingTransfer {
                     }
                     if kept != nil, plan.writes.count > before { plan.namesKeptInSignatures.append(place) }
                 }
-                guard pair.status != .changed else {
+                let similar = pair.status == .changed
+                guard !similar || namesOnly else {
                     if item["locals"] != nil { unplaced("locals", entry, changed: true) }
                     continue
                 }
@@ -926,6 +952,11 @@ public enum SiblingTransfer {
                 }
                 for local in item["locals"] as? [[String: Any]] ?? [] {
                     guard let name = local["name"] as? String, let storage = local["storage"] as? String else { continue }
+                    if similar {
+                        similarLocal(local, name: name, storage: storage, entry: entry, at: at,
+                                     now: now, held: held, before: before)
+                        continue
+                    }
                     var firstUse: String?
                     if let use = local["first_use"] {
                         guard let source = address(use), let mapped = places.place(source) else {
@@ -966,6 +997,46 @@ public enum SiblingTransfer {
             plan.unpaired.sort()
             plan.created.sort()
             plan.changed.sort()
+        }
+
+        /// A local of a similar pair, carried by its names alone: to the
+        /// target's local of the same storage — the one first used where the
+        /// list places the source's first use, or the only one there is.
+        mutating func similarLocal(_ local: [String: Any], name: String, storage: String, entry: Int, at: Int,
+                                   now: [String: Any]?, held: [String: Any]?, before: [String: Any]?) {
+            let place = hex(at)
+            let candidates = (input.targetLocals[at] ?? []).filter {
+                $0["storage"] as? String == storage && $0["nameable"] as? Bool != false
+            }
+            let mapped = address(local["first_use"]).flatMap { places.place($0) }
+            let uses = candidates.map { address($0["first_use"]) }
+            let chosen: Int??
+            if let mapped, uses.contains(mapped) { chosen = .some(mapped) }
+            else if uses.count == 1 { chosen = .some(uses[0]) }
+            else { chosen = nil }
+            guard let firstUse = chosen else {
+                plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "storage_differs"))
+                return
+            }
+            let key = storage + "@" + (firstUse.map(hex) ?? "")
+            // The type is the source board's guess at the target's value:
+            // a name alone.
+            let value: [String: Any] = ["name": name]
+            let find = { (list: Any?) -> Any? in
+                (list as? [[String: Any]])?.first {
+                    $0["storage"] as? String == storage && address($0["first_use"]) == firstUse
+                }.map { ["name": $0["name"] as Any] }
+            }
+            // The same local of the source's previous revision.
+            let earlier = (before?["locals"] as? [[String: Any]])?.first {
+                $0["storage"] as? String == storage && address($0["first_use"]) == address(local["first_use"])
+            }.map { ["name": $0["name"] as Any] as Any }
+            offer("local", place: "\(place):\(key)", source: value, previous: earlier,
+                  target: find(now?["locals"]), held: find(held?["locals"])) {
+                var body: [String: Any] = ["function": place, "storage": storage, "name": name]
+                if let firstUse { body["first_use"] = hex(firstUse) }
+                return Write(path: "rename/variable", body: body, what: "local", place: "\(place):\(key)")
+            }
         }
 
         mutating func data() {
@@ -1013,6 +1084,10 @@ public enum SiblingTransfer {
                     operands[operand] = nil
                 }
                 guard !operands.isEmpty else { continue }
+                if namesOnly, places.inChangedBody(source) {
+                    plan.unplaced.append(Unplaced(what: "equate", source: hex(source), reason: "names_only"))
+                    continue
+                }
                 guard let at = places.place(source) else { unplaced("equate", source); continue }
                 let place = hex(at)
                 for (operand, equate) in operands {
@@ -1069,6 +1144,10 @@ public enum SiblingTransfer {
                 guard let source = address(item["address"]), let kind = item["kind"] as? String,
                       let text = item["text"] as? String else { continue }
                 // A changed function's comments, its entry's too, stay behind.
+                if namesOnly, places.inChangedBody(source) {
+                    plan.unplaced.append(Unplaced(what: "\(kind) comment", source: hex(source), reason: "names_only"))
+                    continue
+                }
                 if changedSources.contains(source) { unplaced("\(kind) comment", source, changed: true); continue }
                 guard let at = places.place(source) else { unplaced("\(kind) comment", source); continue }
                 let place = hex(at)
@@ -1099,7 +1178,9 @@ public enum SiblingTransfer {
                     address($0["address"]) == at && $0["kind"] as? String == "plate"
                 }?["text"] as? String
             }
-            for pair in changed {
+            // Carried by its names alone, a similar pair gets no plate: the
+            // reviewer reads the source beside it (`sibling` in the function).
+            for pair in changed where !namesOnly {
                 guard let at = pair.target else { continue }
                 let place = hex(at)
                 var note = Self.changedNote(input.carriedFrom)
