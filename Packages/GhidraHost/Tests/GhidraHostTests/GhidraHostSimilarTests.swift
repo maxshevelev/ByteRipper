@@ -4,7 +4,8 @@ import XCTest
 @testable import GhidraHost
 
 /// `similar/match` on two EC images (`SIBLING_EC_SOURCE`, `SIBLING_EC_TARGET`):
-/// both sides from their published revisions, a pair list in
+/// both sides from their published revisions (or an unreviewed side's
+/// first publish), a pair list in
 /// `sibling/transfer`'s form, a reviewer's pairs kept and refused, the list
 /// kept as a file once.
 final class GhidraHostSimilarTests: XCTestCase {
@@ -71,6 +72,14 @@ final class GhidraHostSimilarTests: XCTestCase {
             XCTAssertEqual(error.status, 409, "\(error)")
         }
         try await publish(source)
+        // A target nobody has reviewed: its first publish, with no write,
+        // stores the analysis and no revision, and that is what is read.
+        try await host.take(target)
+        _ = try await host.publish(target, by: "agent")
+        let unreviewed = try await match("&summary=true")
+        XCTAssertGreaterThan((unreviewed["counts"] as? [String: Any])?["functions"] as? Int ?? 0, 100, "\(unreviewed)")
+        XCTAssertTrue(unreviewed["target_revision"] is NSNull, "\(unreviewed)")
+        XCTAssertNotNil(unreviewed["source_revision"] as? Int)
         try await publish(target)
 
         let answer = try await list("")

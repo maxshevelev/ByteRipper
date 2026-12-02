@@ -9,8 +9,9 @@ extension GhidraHost {
     static let similarMatchPath = "/v1/similar/match"
 
     /// `GET /v1/similar/match?source=[&confirmed=s:t,…][&rejected=s:t,…][&pairs_file=name.json]`:
-    /// both sides from their last published revisions, so a review going on
-    /// in either changes nothing until it publishes. Writes no module; with
+    /// both sides from their last published revisions — an unreviewed side
+    /// from its published analysis — so a review going on in either changes
+    /// nothing until it publishes. Writes no module; with
     /// `pairs_file`, the list is also kept in the server's SiblingPairs folder.
     func similarMatch(_ target: SHA256Digest, query: String, holder: String?) async throws -> Data {
         let items = URLComponents(string: "x?" + query)?.queryItems ?? []
@@ -42,11 +43,16 @@ extension GhidraHost {
                                   + "\(targetState.module.name) is \(targetState.module.kind) \(targetState.module.ec?.family ?? "")",
                                   status: 422)
         }
-        func side(_ module: SHA256Digest, _ state: ProjectState) async throws -> (SimilarMatch.Side, ReviewRevision) {
-            guard let revision = try await writer.reviewHistory(module: module)?.revisions.last,
-                  let digest = revision.artifact else {
-                throw GhidraHostError(.refused, "\(state.module.name) has no published revision with its code: "
-                                      + "publish its review first", status: 409)
+        // A module nobody has reviewed is read from its published analysis:
+        // a first publish without a write stores that and no revision, and it
+        // is as fixed as a revision until a review publishes one.
+        func side(_ module: SHA256Digest, _ state: ProjectState) async throws -> (SimilarMatch.Side, Int?) {
+            let revision = try await writer.reviewHistory(module: module)?.revisions.last
+            let unreviewed = revision == nil && state.published?.rev == nil
+            guard let digest = revision?.artifact
+                    ?? (unreviewed ? state.published.flatMap { SHA256Digest(hex: $0.artifact) } : nil) else {
+                throw GhidraHostError(.refused, "\(state.module.name) has no published code: publish it first "
+                                      + "(`ghidra_publish`)", status: 409)
             }
             let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try await writer.readObject(digest))
             guard let bytes = try await programModuleBytes(module) else {
@@ -65,7 +71,7 @@ extension GhidraHost {
                 })
             }
             return (SimilarMatch.Side(functions: functions, image: [UInt8](bytes), extent: state.module.ec?.extent ?? bytes.count),
-                    revision)
+                    revision?.rev)
         }
         let (sourceSide, sourceRevision) = try await side(source, sourceState)
         let (targetSide, targetRevision) = try await side(target, targetState)
@@ -97,8 +103,9 @@ extension GhidraHost {
             var answer: [String: Any] = whole ? list : [:]
             answer["source"] = source.hex
             answer["source_name"] = sourceState.module.name
-            answer["source_revision"] = sourceRevision.rev
-            answer["target_revision"] = targetRevision.rev
+            // No revision: the module's unreviewed analysis was read.
+            answer["source_revision"] = sourceRevision ?? NSNull()
+            answer["target_revision"] = targetRevision ?? NSNull()
             answer["counts"] = ["functions": result.functions.count, "data": result.data.count,
                                 "source_functions": sourceSide.functions.count, "target_functions": targetSide.functions.count,
                                 "found_by": byWay, "levels": byLevel]
