@@ -312,11 +312,15 @@ final class SiblingPairsTests: XCTestCase {
         let source: [String: Any] = [
             "functions": [
                 "0x100": ["name": "PwrTick", "signature": "void PwrTick(STATE State)"],
-                "0x400": ["name": "GpioInit", "params": [["ordinal": 0, "name": "Port", "type": "byte"]],
+                "0x400": ["name": "GpioInit", "reason": "drives the NM-D562 pins",
+                          "params": [["ordinal": 0, "name": "Port", "type": "byte"]],
                           "locals": [["name": "Mask", "storage": "a1:4", "first_use": "0x410", "type": "byte"],
                                      ["name": "Count", "storage": "a2:4", "first_use": "0x408"],
                                      ["name": "Gone", "storage": "a5:4", "first_use": "0x40C"]]]],
+            "data": ["0x80010": ["name": "gState"]],
+            "records": ["ec_ram": ["rows": [["offset": "0x10", "address": "0x80410", "meaning": "D562 words"]]]],
             "comments": [["address": "0x104", "kind": "pre", "text": "exact body"],
+                         ["address": "0x80010", "kind": "eol", "text": "D562 net"],
                          ["address": "0x400", "kind": "plate", "text": "Sets up the pins of NM-D562."],
                          ["address": "0x410", "kind": "eol", "text": "net PWRBTN#"]],
             "equates": ["0x104": ["0": ["name": "S0", "enum": "STATE", "value": "0x10"]],
@@ -332,7 +336,11 @@ final class SiblingPairsTests: XCTestCase {
         let plan = SiblingTransfer.plan(given)
 
         let comments = writes(plan, "set/comment").map { "\($0["address"]!)/\($0["kind"]!)" }
-        XCTAssertEqual(comments, ["0x304/pre"], "only the exact pair's comment")
+        XCTAssertEqual(comments, ["0x304/pre"], "only the exact pair's comment: no datum's")
+        XCTAssertEqual(writes(plan, "set/data").compactMap { $0["name"] as? String }, ["gState"], "a datum's name carries")
+        XCTAssertEqual(writes(plan, "set/record").count, 0, "no record row")
+        XCTAssertNil(writes(plan, "rename/function").first { $0["name"] as? String == "GpioInit" }?["reason"],
+                     "a similar pair's reason is the source's words")
         XCTAssertEqual(writes(plan, "set/equate").map { $0["address"] as? String }, ["0x304"])
         XCTAssertEqual(Set(writes(plan, "rename/function").compactMap { $0["name"] as? String }), ["PwrTick", "GpioInit"])
         let variables = writes(plan, "rename/variable")
@@ -344,7 +352,7 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertNil(local?["type"], "a name alone")
         XCTAssertFalse(variables.contains { $0["name"] as? String == "Count" || $0["name"] as? String == "Gone" })
         let reasons = Dictionary(grouping: plan.unplaced, by: \.reason).mapValues { $0.map(\.what).sorted() }
-        XCTAssertEqual(reasons["names_only"], ["eol comment", "equate", "plate comment"])
+        XCTAssertEqual(reasons["names_only"], ["data eol comment", "eol comment", "equate", "plate comment", "record row"])
         XCTAssertEqual(reasons["storage_differs"], ["local Count", "local Gone"])
 
         // A first use the list places must be the target's; two source

@@ -1703,7 +1703,8 @@ public enum GhidraTools {
                   + "similar pair carries its name, signature and plate with a line saying to check it, and its "
                   + "comments only where `instructions` places them; with `similar: \"names\"` it carries its "
                   + "name, signature, parameters with their types and, by name alone, the locals this module "
-                  + "holds in the same storage, and no plate, comment or equate (`unplaced`: names_only, "
+                  + "holds in the same storage, and no plate, comment, equate or reason for its name; a datum "
+                  + "carries its name and type and no comment, and no record row carries (`unplaced`: names_only, "
                   + "storage_differs, ambiguous_local, locals_unread; `left_by_names` tallies them). A plate an "
                   + "earlier full carry wrote stays until a reviewer replaces it. A local the target's function "
                   + "refuses is listed in `unplaced` as not_taken, with the owner's answer. Only the types the carried items name come "
@@ -1738,7 +1739,8 @@ public enum GhidraTools {
                    "similar": AgentSchema.string(
                        "Between firmwares, what a similar pair carries: `full` (the default) its name, signature, "
                        + "plate and the comments `instructions` places; `names` its name, signature, parameters "
-                       + "and the locals this module holds in the same storage, and nothing of the source's words. "
+                       + "and the locals this module holds in the same storage, and nothing of the source's words: "
+                       + "no datum's comment and no record row either. "
                        + "exact and ram pairs carry whole either way.")],
                   required: ["source"]) { arguments in
                 var body: [String: JSONValue] = ["source": .string(try arguments.string("source"))]

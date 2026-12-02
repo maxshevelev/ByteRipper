@@ -821,7 +821,17 @@ public enum SiblingTransfer {
                 interfaces()
                 origin()
             } else {
-                recordRows()
+                if namesOnly {
+                    // A record's rows are the source's findings, in its words:
+                    // the target's reviewers write its own.
+                    for (id, record) in object(input.source, "records") {
+                        for _ in (record as? [String: Any])?["rows"] as? [[String: Any]] ?? [] {
+                            plan.unplaced.append(Unplaced(what: "record row", source: id, reason: "names_only"))
+                        }
+                    }
+                } else {
+                    recordRows()
+                }
                 let carried = plan.writes
                 types()
                 // What they stand on is written before them.
@@ -908,15 +918,18 @@ public enum SiblingTransfer {
                 let now = target[at] as? [String: Any]
                 let held = heldAll[at] as? [String: Any]
                 let place = hex(at)
+                // Carried by its names, a similar pair's reason for its name is
+                // the source's words: the name goes without it.
+                let reasonCarries = !(namesOnly && pair.status == .changed)
                 if let name = item["name"] as? String {
-                    let placedReason = (item["reason"] as? String).map { placedText($0) }
+                    let placedReason = reasonCarries ? (item["reason"] as? String).map { placedText($0) } : nil
                     let reason = placedReason?.text
                     if let changes = placedReason?.changes, !changes.isEmpty {
                         plan.placedAddresses.append((place + " reason", changes))
                     }
                     // A name an earlier run carried with the reason's raw
                     // addresses: the reason is written again, placed.
-                    if let reason, let raw = item["reason"] as? String, reason != raw,
+                    if reasonCarries, let reason, let raw = item["reason"] as? String, reason != raw,
                        now?["name"] as? String == name, now?["reason"] as? String == raw {
                         plan.writes.append(Write(path: "rename/function", body: ["address": place, "name": name, "reason": reason],
                                                  what: "function name", place: place))
@@ -1188,6 +1201,12 @@ public enum SiblingTransfer {
                 // A changed function's comments, its entry's too, stay behind.
                 if namesOnly, places.inChangedBody(source) {
                     plan.unplaced.append(Unplaced(what: "\(kind) comment", source: hex(source), reason: "names_only"))
+                    continue
+                }
+                // A datum's comment says what it is on the source's board: by
+                // names, a datum carries its name and type alone.
+                if namesOnly, !places.inBody(source) {
+                    plan.unplaced.append(Unplaced(what: "data \(kind) comment", source: hex(source), reason: "names_only"))
                     continue
                 }
                 if changedSources.contains(source) { unplaced("\(kind) comment", source, changed: true); continue }
