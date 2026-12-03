@@ -78,7 +78,8 @@ Default or HxD is chosen, moves it onto that profile
 (`CustomShortcuts.rebase`) — every shortcut its owner changed is kept, every
 other command takes the new base's, and a change the new base already makes
 stops being one. So nothing set up is ever lost by choosing. Only Reset Custom
-To discards the changes, and it asks first.
+To discards the changes. It is shown only while Custom is chosen, and it
+always asks first, even when nothing was changed.
 
 Settings: `KeyboardShortcutProfile` (`default` / `hxd` / `custom`) and
 `KeyboardShortcutsCustom` (JSON:
