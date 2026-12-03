@@ -1,41 +1,30 @@
-@source-sha f0574b9061b10a8a647fac331cd0d59fac369b3c1d857f153f6d63163390806e
+@source-sha 5e2cc116b724db9d6d081eb981dcdd424ec1d95f365acd688981556b74d9f183
 # Kurzbefehle
 
-> Einstellungen ▸ Kurzbefehle — auf welche Tasten die Menübefehle reagieren: die des Programms, die von HxD oder ein benutzerdefinierter Satz.
-
-Das Menü **Profil** legt fest, auf welchen Satz von Kurzbefehlen die Menüs reagieren. Die Wahl gilt sofort und in allen Fenstern. Diese Hilfe nennt die Tasten des Profils „Standard“.
+> Einstellungen ▸ Kurzbefehle — auf welche Tasten die Menübefehle reagieren: ein mitgeliefertes Profil oder ein eigener Satz.
 
 ## Profile
 
-- **Standard** — die Kurzbefehle des Programms; wo das System eine übliche Belegung hat, gilt diese: **⌘G** sucht den nächsten Treffer, **⌘L** springt zu einer Adresse, **⌘V** setzt Daten über die vorhandenen Bytes ein.
-- **HxD** — die Kurzbefehle von HxD für Windows, für alle, die an dieses Programm gewöhnt sind. Der Strg-Taste von HxD entspricht auf dem Mac ⌘.
-- **Benutzerdefiniert** — ein eigener Satz auf Grundlage von „Standard“ oder von HxD.
+Ein Profil ist ein vollständiger Satz von Kurzbefehlen: Für jeden Menübefehl legt es die Tastenkombination fest, die ihn ausführt, oder dass er keine hat. Die Menüs reagieren auf genau ein Profil, das im Menü **Profil** gewählte; die Wahl gilt sofort und in allen Fenstern. Diese Hilfe nennt die Tasten des Profils „Standard“.
 
-HxD belegt folgende Befehle anders:
+Das Programm bringt fertige Profile mit: **Standard** mit den eigenen Kurzbefehlen des Programms und **HxD** mit denen von HxD für Windows, für alle, die an dieses Programm gewöhnt sind. Der Strg-Taste eines Windows-Programms entspricht auf dem Mac ⌘. Die mitgelieferten Profile lassen sich nicht ändern.
 
-- **Nächstes suchen** — **F3** statt ⌘G; **Vorheriges suchen** — **⇧F3** statt ⇧⌘G.
-- **Gehe zu Offset…** — **⌘G** statt ⌘L.
-- **Einsetzen mit Verschieben…** — **⌘V**; **Einsetzen**, das die vorhandenen Bytes überschreibt, liegt dann auf **⌘B**.
-- **Bytes löschen…** — **⌦** (Entf auf einer PC-Tastatur): entfernt die Auswahl oder das Byte am Cursor.
-- **Block auswählen…** — **⌘E**. **Auswahl suchen** hat in HxD keinen Kurzbefehl.
-- **Wiederholen** — **⌘Y** statt ⇧⌘Z.
+**Benutzerdefiniert** ist ein eigenes Profil. Seine Grundlage ist stets eines der mitgelieferten Profile — das zuvor gewählte —, und es enthält nur die von Ihnen geänderten Kurzbefehle; alle übrigen Befehle haben die Kurzbefehle der Grundlage. Wird **Benutzerdefiniert** gewählt oder ein Kurzbefehl geändert, während ein mitgeliefertes Profil gewählt ist, wird dieses Profil zur Grundlage, und die geänderten Kurzbefehle bleiben erhalten. **Benutzerdefiniert neu anlegen aus** verwirft alle Änderungen und macht das benutzerdefinierte Profil zu einer reinen Kopie eines mitgelieferten; das Programm fragt vorher nach.
 
-Unter HxD ändern ⌘V und ⌦ die Länge der Datei: Die Bytes hinter der Änderung verschieben sich. Wie jede solche Änderung in diesem Programm fragt jede von ihnen zuvor nach, sofern das unter **Allgemein** nicht ausgeschaltet ist ([[topic:editing|Bytes bearbeiten]]). Ist ⌦ keinem Befehl zugewiesen, wie unter „Standard“, füllt die Taste im Überschreibmodus das Byte mit 00, und die Länge bleibt.
+In jedem Profil fragt eine Änderung, die die Länge der Datei ändert, zuvor nach, sofern das unter **Allgemein** nicht ausgeschaltet ist ([[topic:editing|Bytes bearbeiten]]).
 
-Für „Ersetzen“ und „Offset kopieren“ aus HxD gibt es in diesem Programm keine Entsprechung. Auf den meisten Mac-Tastaturen steuern die Funktionstasten Helligkeit und Lautstärke; F3 ist dann zusammen mit Fn zu drücken, sofern in den Tastatureinstellungen von macOS „Die Tasten F1, F2 usw. als Standard-Funktionstasten verwenden“ nicht eingeschaltet ist.
+## Die Befehlsliste
 
-## Einen Kurzbefehl ändern
+Die Liste zeigt alle Menübefehle, nach Menüs gruppiert, mit ihrem Kurzbefehl im gewählten Profil. Im benutzerdefinierten Profil erscheinen von Ihnen geänderte Kurzbefehle fett. Das Feld über der Liste zeigt nur die Befehle, deren Name oder Kurzbefehl den eingegebenen Text enthält.
 
-1. Auf den Kurzbefehl eines Befehls in der Liste doppelklicken oder den Befehl auswählen und Return drücken. An der Stelle des Kurzbefehls erscheint ein Eingabefeld.
+So erhält ein Befehl einen neuen Kurzbefehl:
+
+1. Auf seinen Kurzbefehl doppelklicken oder den Befehl auswählen und Return drücken. An der Stelle des Kurzbefehls erscheint ein Eingabefeld.
 2. Die neue Tastenkombination drücken. **⌫** lässt den Befehl ohne Kurzbefehl, **Esc** bricht die Eingabe ab.
 
-Ein Rechtsklick auf einen Befehl öffnet ein Menü mit **Kurzbefehl festlegen…** und **Kurzbefehl entfernen**. **⌫** auf einem ausgewählten Befehl entfernt dessen Kurzbefehl auch ohne Eingabefeld.
+Ein Rechtsklick auf einen Befehl öffnet ein Menü mit **Kurzbefehl festlegen…** und **Kurzbefehl entfernen**. **⌫** auf einem ausgewählten Befehl entfernt dessen Kurzbefehl, ohne das Eingabefeld zu öffnen. Die Tasten unter der Liste wirken auf den ausgewählten Befehl: **Kurzbefehl entfernen** lässt ihn ohne Kurzbefehl, **Wiederherstellen** gibt ihm den Kurzbefehl der Grundlage zurück.
 
-„Standard“ und HxD werden nie verändert. Grundlage des benutzerdefinierten Profils ist das mitgelieferte Profil, das vor ihm gewählt war: Wird **Benutzerdefiniert** gewählt oder ein Kurzbefehl geändert, während „Standard“ oder HxD gewählt ist, wird dieses Profil zur Grundlage. Die von Ihnen geänderten Kurzbefehle bleiben erhalten, alle übrigen Befehle haben die Kurzbefehle der Grundlage. Im benutzerdefinierten Profil erscheinen geänderte Kurzbefehle fett. **Kurzbefehl entfernen** lässt den ausgewählten Befehl ohne Kurzbefehl, **Wiederherstellen** gibt ihm den Kurzbefehl der Grundlage zurück. **Benutzerdefiniert neu anlegen aus** verwirft alle Änderungen und macht das benutzerdefinierte Profil zu einer reinen Kopie von „Standard“ oder HxD; das Programm fragt vorher nach.
-
-Das Feld über der Liste zeigt nur die Befehle, deren Name oder Kurzbefehl den eingegebenen Text enthält.
-
-Ein Buchstabe, eine Ziffer oder eine Pfeiltaste braucht ⌘ oder ⌃: Ohne sie wird die Taste in den Dump oder in ein Textfeld eingegeben. Pfeiltasten mit ⌘ und ⇧⌘ bewegen den Cursor im Dump und lassen sich keinem Befehl zuweisen. Funktionstasten und ⌦ sind auch ohne Sondertaste zulässig.
+Ein Buchstabe, eine Ziffer oder eine Pfeiltaste braucht ⌘ oder ⌃: Ohne sie wird die Taste in den Dump oder in ein Textfeld eingegeben. Pfeiltasten mit ⌘ und ⇧⌘ bewegen den Cursor im Dump und lassen sich keinem Befehl zuweisen. Funktionstasten und ⌦ sind auch ohne Sondertaste zulässig. Auf den meisten Mac-Tastaturen steuern die Funktionstasten Helligkeit und Lautstärke und sind dann zusammen mit Fn zu drücken, sofern in den Tastatureinstellungen von macOS „Die Tasten F1, F2 usw. als Standard-Funktionstasten verwenden“ nicht eingeschaltet ist.
 
 ## Konflikte
 
@@ -43,4 +32,4 @@ Ein Kurzbefehl kann zwei Befehlen zugewiesen sein — meist während er von eine
 
 ## Textfelder und Listen
 
-In der Suchleiste, in Formularen und in Notizen wirken ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z und ⇧⌘Z stets auf den Text, gleich welchem Befehl das Profil sie zuweist: Unter HxD setzt ⌘V in einem Feld Text ein und fügt im Dump Bytes mit Verschieben ein. ⌦ erreicht einen Menübefehl nur aus dem Dump; in einem Textfeld löscht die Taste das nächste Zeichen, in den Listen der Formulare „Gehe zu“ und „Segmente“ entfernt sie die ausgewählte Zeile. Funktionstasten erreichen das Menü von überall: F3 sucht aus der Suchleiste den nächsten Treffer.
+In der Suchleiste, in Formularen und in Notizen wirken ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z und ⇧⌘Z stets auf den Text, gleich welchem Befehl das Profil sie zuweist. ⌦ erreicht einen Menübefehl nur aus dem Dump; in einem Textfeld löscht die Taste das nächste Zeichen, in den Listen der Formulare „Gehe zu“ und „Segmente“ entfernt sie die ausgewählte Zeile. Funktionstasten erreichen das Menü von überall, auch aus der Suchleiste.
