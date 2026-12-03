@@ -133,6 +133,37 @@ final class SelectBlockSheetTests: XCTestCase {
 
     // MARK: - Radio switching
 
+    /// Choosing End or Length puts the caret in that field.
+    func testChoosingARadioFocusesItsField() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 260),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let (sheet, _) = makeSheet()
+        window.contentView = sheet.view
+        sheet.viewDidAppear()
+
+        sheet.lengthRadio.performClick(nil)
+        XCTAssertTrue((window.firstResponder as? NSTextView)?.delegate === sheet.lengthField,
+                      "Length is being typed in")
+
+        sheet.endRadio.performClick(nil)
+        XCTAssertTrue((window.firstResponder as? NSTextView)?.delegate === sheet.endField,
+                      "End is being typed in")
+    }
+
+    /// The fields keep the sheet's right margin: the sheet grows to hold
+    /// them instead of letting them run to its edge.
+    func testTheFieldsKeepTheRightMargin() throws {
+        let (sheet, _) = makeSheet()
+        let view = sheet.view
+        view.frame.size = view.fittingSize
+        view.layoutSubtreeIfNeeded()
+        for field in [sheet.startField!, sheet.endField!, sheet.lengthField!] {
+            let frame = view.convert(field.bounds, from: field)
+            XCTAssertLessThanOrEqual(frame.maxX, view.bounds.width - 18 + 0.5)
+        }
+    }
+
     /// The radios activate exactly one of End / Length in either direction, and
     /// the field being disabled keeps whatever was already typed into it — so
     /// switching modes to look at the other one loses nothing (§10.2).

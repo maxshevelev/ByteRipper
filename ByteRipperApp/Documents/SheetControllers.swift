@@ -71,6 +71,12 @@ class SheetViewController: NSViewController {
         contentStack.alignment = .leading
         contentStack.spacing = 8
         root.addArrangedSubview(contentStack)
+        // The stack's right inset is not a required constraint on a
+        // leading-aligned child, so rows wider than the starting frame ran to
+        // the sheet's edge. Pinned here, the sheet grows to keep the inset.
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor,
+                                               constant: -root.edgeInsets.right).isActive = true
 
         // Indented to the fields' own left edge, not the sheet's: the message is
         // about a field, and a line starting under the labels reads as a line of
@@ -307,6 +313,7 @@ class SheetViewController: NSViewController {
         row.addArrangedSubview(leading)
         row.addArrangedSubview(field)
         contentStack.addArrangedSubview(row)
+        row.trailingAnchor.constraint(lessThanOrEqualTo: contentStack.trailingAnchor).isActive = true
     }
 }
 
@@ -429,6 +436,8 @@ final class SelectBlockSheetController: SheetViewController {
         lengthRadio.state = useLength ? .on : .off
         endField.isEnabled = !useLength
         lengthField.isEnabled = useLength
+        // The field just switched on is the one the user means to type in.
+        view.window?.makeFirstResponder(useLength ? lengthField : endField)
         // A sum read back from the field just switched off goes, and the one
         // in the field switched on takes its place; Start's stays. The fields
         // are checked again when an error is already shown or the field
