@@ -227,7 +227,8 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
     }
 
     func testNMD562WithAFullLog() throws {
-        let read = try XCTUnwrap(try reading("ITE_I2C_822702_192KB_CRC32_0x4EB38A0A.orig.bin").1)
+        let runtime = try reading("ITE_I2C_822702_192KB_CRC32_0x4EB38A0A.orig.bin").1
+        let read = try XCTUnwrap(runtime)
         XCTAssertEqual(read.bootRetries, 0)
         XCTAssertEqual(read.events.first?.code, 0xFD)
         XCTAssertFalse(read.areas.contains { $0.kind == .unknown })
@@ -266,7 +267,9 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
     /// tells an unknown build; NM-D562's does not.
     func testNMD711sTwoBuilds() throws {
         for name in ["ITE_I2C_822702_192KB.orig.bin", "ITE_I2C_822702_192KB.BAD.orig.bin"] {
-            let read = try XCTUnwrap(try reading(name).1, name)
+            // Read first: a skip thrown inside XCTUnwrap counts as a failure.
+            let runtime = try reading(name).1
+            let read = try XCTUnwrap(runtime, name)
             XCTAssertEqual(read.board, .legionNMD711, name)
             XCTAssertTrue(read.knowsEventCodes)
             XCTAssertFalse(read.events.isEmpty)
