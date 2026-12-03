@@ -1897,4 +1897,4 @@
 "New Shortcut…" = "Kurzbefehl festlegen…";
 "Type a new shortcut for this command" = "Einen neuen Kurzbefehl für diesen Befehl eingeben";
 "Leave this command without a shortcut" = "Diesen Befehl ohne Kurzbefehl lassen";
-"It has no changed shortcuts; it becomes a copy of %1$@." = "Es enthält keine geänderten Kurzbefehle; es wird zu einer Kopie von „%1$@“.";
+"It has no changed shortcuts, so nothing is lost." = "Es enthält keine geänderten Kurzbefehle; es geht nichts verloren.";

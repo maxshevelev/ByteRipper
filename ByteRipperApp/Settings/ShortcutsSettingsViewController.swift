@@ -391,7 +391,7 @@ final class ShortcutsSettingsViewController: NSViewController {
         alert.messageText = L("Replace the custom profile with a copy of %1$@?", Self.name(of: profile))
         alert.informativeText = hasChanges
             ? L("The shortcuts you changed in it are lost.")
-            : L("It has no changed shortcuts; it becomes a copy of %1$@.", Self.name(of: profile))
+            : L("It has no changed shortcuts, so nothing is lost.")
         alert.addButton(withTitle: L("Replace"))
         alert.addButton(withTitle: L("Cancel"))
         let finish: (NSApplication.ModalResponse) -> Void = { response in

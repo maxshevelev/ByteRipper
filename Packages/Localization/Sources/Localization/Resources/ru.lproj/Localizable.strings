@@ -1897,4 +1897,4 @@
 "New Shortcut…" = "Задать сочетание…";
 "Type a new shortcut for this command" = "Ввести новое сочетание для этой команды";
 "Leave this command without a shortcut" = "Оставить эту команду без сочетания клавиш";
-"It has no changed shortcuts; it becomes a copy of %1$@." = "В нём нет изменённых сочетаний; он станет копией профиля «%1$@».";
+"It has no changed shortcuts, so nothing is lost." = "В нём нет изменённых сочетаний, поэтому ничего не будет потеряно.";
