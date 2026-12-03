@@ -1,3 +1,4 @@
+import AppPalette
 import KeyBindings
 import XCTest
 @testable import ByteRipper
@@ -191,6 +192,37 @@ final class KeyboardShortcutsTests: XCTestCase {
         XCTAssertEqual(textView.string, "ac")
     }
 
+    /// A list that removes a row on ⌦ keeps the key under HxD: ⌦ reaches
+    /// Delete Bytes… only from the dump.
+    func testUnderHxDForwardDeleteStaysWithAViewThatIsNotTheDump() throws {
+        final class KeyView: NSView {
+            var keys: [NSEvent] = []
+            override var acceptsFirstResponder: Bool { true }
+            override func keyDown(with event: NSEvent) { keys.append(event) }
+        }
+        KeyboardShortcuts.set(choice: .profile(.hxd))
+        let window = makeTestWindow()
+        let list = KeyView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        window.contentView = list
+        window.makeFirstResponder(list)
+        let delete = String(UnicodeScalar(UInt32(NSDeleteFunctionKey))!)
+        let event = try keyEvent(delete, keyCode: 117, flags: .function, in: window)
+
+        XCTAssertTrue(ShortcutTextGuard.handle(event, in: window))
+        XCTAssertEqual(list.keys.count, 1)
+
+        let controller = MainViewController()
+        window.contentViewController = controller
+        let url = try tempFile([1, 2, 3])
+        defer { controller.windowModel.pane1.close(); try? FileManager.default.removeItem(at: url) }
+        try controller.windowModel.pane1.open(url: url)
+        controller.apply(mode: .singleFile)
+        window.layoutIfNeeded()
+        let hex = try XCTUnwrap(descendants(of: window.contentView!, HexView.self).first)
+        XCTAssertTrue(window.makeFirstResponder(hex))
+        XCTAssertFalse(ShortcutTextGuard.handle(event, in: window), "from the dump ⌦ goes to the menu")
+    }
+
     /// F3 is not a key text uses: from the find bar it finds the next match.
     func testFunctionKeysStillReachTheMenuFromText() throws {
         KeyboardShortcuts.set(choice: .profile(.hxd))
@@ -225,6 +257,47 @@ final class KeyboardShortcutsTests: XCTestCase {
                                                                    in: window)))
         XCTAssertTrue(menu.performKeyEquivalent(with: try keyEvent(delete, keyCode: 117, flags: .function, in: window)))
         XCTAssertEqual(target.fired, [MenuCommandID.findNext, MenuCommandID.findPrevious, MenuCommandID.deleteBytes])
+    }
+
+    /// What the whole feature rests on, through `NSApp.sendEvent` as a real
+    /// key press goes: a bare F3 on the menu bar is answered by the menu
+    /// before the focused view's `keyDown` sees it.
+    func testTheMenuBarAnswersABareKeyBeforeTheFocusedView() throws {
+        final class Target: NSObject {
+            var fired = 0
+            @objc func act(_ sender: Any?) { fired += 1 }
+        }
+        final class KeyView: NSView {
+            var keys = 0
+            override var acceptsFirstResponder: Bool { true }
+            override func keyDown(with event: NSEvent) { keys += 1 }
+        }
+        let saved = NSApp.mainMenu
+        defer { NSApp.mainMenu = saved }
+        let target = Target()
+        let bar = NSMenu()
+        let top = bar.addItem(withTitle: "Test", action: nil, keyEquivalent: "")
+        top.submenu = NSMenu(title: "Test")
+        let item = top.submenu!.addItem(withTitle: "Find Again", action: #selector(Target.act(_:)),
+                                        keyEquivalent: String(UnicodeScalar(UInt32(NSF3FunctionKey))!))
+        item.keyEquivalentModifierMask = []
+        item.target = target
+        NSApp.mainMenu = bar
+
+        let window = makeTestWindow()
+        defer { window.close() }
+        let view = KeyView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        window.contentView = view
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+        guard NSApp.keyWindow === window else { throw XCTSkip("the test window did not become key") }
+
+        let f3 = String(UnicodeScalar(UInt32(NSF3FunctionKey))!)
+        NSApp.sendEvent(try keyEvent(f3, keyCode: 99, flags: .function, in: window))
+
+        XCTAssertEqual(target.fired, 1, "the menu took the key")
+        XCTAssertEqual(view.keys, 0, "the focused view never saw it")
     }
 
     func testAKeyEventReadsAsAShortcut() {
@@ -295,6 +368,29 @@ final class KeyboardShortcutsTests: XCTestCase {
                        "back to HxD's own key is no change at all")
     }
 
+    /// "Type a shortcut…" is drawn on the selected row, so it turns to the
+    /// selection's text colour there instead of accent blue on accent blue.
+    func testTheRecordingCellReadsOnASelectedRow() {
+        let cell = ShortcutCellView()
+        let field = NSTextField(labelWithString: "Type a shortcut…")
+        cell.addSubview(field)
+        cell.textField = field
+        cell.tone = .recording
+        XCTAssertEqual(field.textColor, .controlAccentColor)
+        cell.backgroundStyle = .emphasized
+        XCTAssertEqual(field.textColor, .alternateSelectedControlTextColor)
+        cell.tone = .conflict
+        XCTAssertEqual(field.textColor, .alternateSelectedControlTextColor)
+        cell.backgroundStyle = .normal
+        XCTAssertEqual(field.textColor, SemanticColors.bad)
+    }
+
+    /// A menu's group cannot be collapsed, so no triangle is drawn over its name.
+    func testGroupsHaveNoDisclosureTriangle() {
+        let outline = ShortcutOutlineView()
+        XCTAssertEqual(outline.frameOfOutlineCell(atRow: 0), .zero)
+    }
+
     func testAKeyThatTypesIsRefused() throws {
         let (settings, tab) = try makeTab()
         defer { settings.close() }
@@ -308,26 +404,52 @@ final class KeyboardShortcutsTests: XCTestCase {
         XCTAssertEqual(KeyboardShortcuts.choice, .profile(.standard))
     }
 
-    /// A custom profile with changes is not replaced by an edit made on a
-    /// shipped profile without asking — and not at all when the answer is no.
-    func testEditingAShippedProfileAsksBeforeReplacingCustomChanges() throws {
+    /// The custom profile is always based on the shipped profile chosen before
+    /// it, and keeps what its owner changed — whether Custom is picked from
+    /// the menu or a shortcut is edited on the shipped profile.
+    func testTheCustomProfileIsBasedOnTheChosenShippedOne() throws {
         var custom = CustomShortcuts(base: .standard)
         custom.set(KeyShortcut(storage: "primary+k"), for: MenuCommandID.find, toolIdentifiers: [])
         KeyboardShortcuts.set(custom: custom)
         let (settings, tab) = try makeTab()
         defer { settings.close() }
+
         tab.choose(.profile(.hxd))
+        tab.choose(.custom)
 
-        ShortcutsSettingsViewController.replaceAnswerForTesting = .alertSecondButtonReturn
-        tab.record(KeyShortcut(storage: "primary+j")!, for: MenuCommandID.goTo)
-        XCTAssertEqual(KeyboardShortcuts.choice, .profile(.hxd))
-        XCTAssertEqual(KeyboardShortcuts.storedCustom, custom)
+        XCTAssertEqual(KeyboardShortcuts.storedCustom?.base, .hxd)
+        XCTAssertEqual(KeyboardShortcuts.shortcut(for: MenuCommandID.find), KeyShortcut(storage: "primary+k"),
+                       "the owner's change is kept")
+        XCTAssertEqual(KeyboardShortcuts.shortcut(for: MenuCommandID.findNext), KeyShortcut(storage: "F3"))
 
-        ShortcutsSettingsViewController.replaceAnswerForTesting = .alertFirstButtonReturn
+        // Editing on Default moves it onto Default, the change still kept.
+        tab.choose(.profile(.standard))
         tab.record(KeyShortcut(storage: "primary+j")!, for: MenuCommandID.goTo)
         XCTAssertEqual(KeyboardShortcuts.choice, .custom)
-        XCTAssertEqual(KeyboardShortcuts.storedCustom?.base, .hxd)
-        XCTAssertEqual(KeyboardShortcuts.storedCustom?.changes.keys.sorted(), [MenuCommandID.goTo])
+        XCTAssertEqual(KeyboardShortcuts.storedCustom?.base, .standard)
+        XCTAssertEqual(KeyboardShortcuts.storedCustom?.changes.keys.sorted(),
+                       [MenuCommandID.find, MenuCommandID.goTo])
+        XCTAssertEqual(KeyboardShortcuts.shortcut(for: MenuCommandID.findNext), KeyShortcut(storage: "primary+g"))
+    }
+
+    /// Reset Custom To is the one thing that discards changes, so it asks —
+    /// and a no leaves everything as it was, and says so.
+    func testResetAsksBeforeDiscardingChanges() throws {
+        var custom = CustomShortcuts(base: .standard)
+        custom.set(KeyShortcut(storage: "primary+k"), for: MenuCommandID.find, toolIdentifiers: [])
+        KeyboardShortcuts.set(custom: custom)
+        KeyboardShortcuts.set(choice: .custom)
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+
+        ShortcutsSettingsViewController.replaceAnswerForTesting = .alertSecondButtonReturn
+        tab.resetCustom(to: .hxd)
+        XCTAssertEqual(KeyboardShortcuts.storedCustom, custom)
+        XCTAssertTrue(tab.statusText.hasPrefix("Nothing changed"), tab.statusText)
+
+        ShortcutsSettingsViewController.replaceAnswerForTesting = .alertFirstButtonReturn
+        tab.resetCustom(to: .hxd)
+        XCTAssertEqual(KeyboardShortcuts.storedCustom, CustomShortcuts(base: .hxd))
     }
 
     func testTheFilterFindsByNameAndByShortcut() throws {

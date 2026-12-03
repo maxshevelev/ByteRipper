@@ -45,7 +45,9 @@ key; with `primary` one table serves both, and HxD's "Ctrl+G" is literally
 such a shortcut unavailable, and the web edition decides what stands for it.
 
 `displayString(on:)` writes a shortcut for each platform: `⌥⌘L`, `⇧F3`, `⌦` on a
-Mac; `Ctrl+Alt+L`, `Shift+F3`, `Del` on Windows.
+Mac; `Ctrl+Alt+L`, `Shift+F3`, `Del` on Windows. A `control` shortcut is drawn on
+Windows with the Mac's `⌃` (`⌃+Ctrl+F`): no Windows key stands for it, and
+naming one would promise a key that does nothing.
 
 The stored form is `storageString`: modifier names and the key joined by `+`
 (`shift+primary+s`, `shift+F3`, `forward-delete`, `primary+plus`). The tables in
@@ -53,8 +55,11 @@ The stored form is `storageString`: modifier names and the key joined by `+`
 preferences and in the web edition's port.
 
 A character key is held in AppKit's normal form: a letter lowercase with Shift
-as a modifier, any other character as Shift produces it (`?`, not ⇧/). ⇧⌘/ and
-⌘? are one shortcut.
+as a modifier, any other character as Shift produces it (`?`, not ⇧/). The
+recorder reads the character with Shift applied, so ⇧⌘/ is recorded as ⌘?.
+The stored form refuses `shift` with a character that is not a letter
+(`shift+primary+/` does not read): reading it as ⌘/ would be another shortcut
+than the one written.
 
 ## Profiles
 
@@ -67,9 +72,13 @@ as a modifier, any other character as Shift produces it (`?`, not ⇧/). ⇧⌘/
   full table: a command added later, or a key a shipped profile later moves,
   reaches a custom profile wherever its owner has not decided otherwise.
 
-Shipped profiles never change. An edit made while one is chosen goes into a copy
-of it, which becomes the custom profile; when that would replace a custom
-profile with changes of its own, the tab asks first.
+Shipped profiles never change. The custom profile is always based on the
+shipped profile chosen before it: choosing Custom, or changing a shortcut while
+Default or HxD is chosen, moves it onto that profile
+(`CustomShortcuts.rebase`) — every shortcut its owner changed is kept, every
+other command takes the new base's, and a change the new base already makes
+stops being one. So nothing set up is ever lost by choosing. Only Reset Custom
+To discards the changes, and it asks first.
 
 Settings: `KeyboardShortcutProfile` (`default` / `hxd` / `custom`) and
 `KeyboardShortcutsCustom` (JSON:
@@ -96,22 +105,58 @@ Next Conflict. The menu bar meanwhile carries the key on the first of the
 commands in menu order only (`ShortcutConflicts.resolved`), so a key never has
 two meanings and the menus show which command it has.
 
-## Text keeps its keys
+## Text and lists keep their keys
 
-AppKit offers a key to the menu bar before the view with the focus sees it.
-That is what lets a profile give ⌘V to Paste Insert or ⌦ to Delete Bytes in
-the dump — and what would take them from the find bar, a form or a note.
-`ShortcutTextGuard`, a local key-down monitor, keeps them for text: while an
-`NSTextView` has the focus, ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z and ⇧⌘Z go to the text's own
-cut/copy/paste/select all/undo/redo whatever the profile gives them, and ⌦ goes
-to the text when a profile binds it. Function keys still reach the menu: HxD's
-F3 finds the next match from the find bar, as in HxD.
+AppKit offers every key-down, a bare one included, to the key window's
+`performKeyEquivalent` and then to the menu bar before the view with the focus
+sees it in `keyDown`. That is what lets a profile give ⌘V to Paste Insert or ⌦
+to Delete Bytes in the dump — and what would take them from the find bar, a
+form, a note, and the lists that remove a row on ⌦ (the Go To form's
+bookmarks, the Segments form's list). `ShortcutTextGuard`, a local key-down
+monitor, keeps them where they belong:
+
+- while an `NSTextView` (every field editor, every text view) has the focus,
+  ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z and ⇧⌘Z go to its own cut/copy/paste/select all/undo/redo
+  when the profile gives that key to another command;
+- ⌦ — bare, or with ⇧ or ⌥ — reaches a command only while the dump (`HexView`)
+  has the focus; with anything else focused it goes to that view's `keyDown`.
+
+Function keys still reach the menu from anywhere: HxD's F3 finds the next
+match from the find bar, as in HxD.
+
+## Edits that shift the file
+
+Under HxD, ⌘V (Paste Insert…) and ⌦ (Delete Bytes…: the selection, or the byte
+at the caret) change the file's length, as they do in HxD. They keep this
+program's rule (§7.2): each asks for confirmation first, unless the person has
+turned the shifting-edit warnings off (Settings ▸ General, or "Do not ask
+again"). Under Default, ⌦ in overwrite mode fills the byte with 00 and the
+length stays; in insert mode the dump's own ⌦ already deletes with a shift.
+
+## Sentences that name a key
+
+A sentence that tells the reader to press a menu command's key takes the key
+from the profile — `KeyboardShortcuts.gesture(for:)`, which falls back to the
+menu path ("Edit ▸ Undo") when the profile gives the command none: the Go To
+form's empty bookmark list, the line after an Update in Parent.
+
+**Known limitation:** the tool-modules (UEFITool, FITTool, ZoneSketch) say "⌘Z
+takes it back" after an edit. A module cannot see the app, so it cannot read
+the profile; ⌘Z is Undo in both shipped profiles, and only a custom profile
+that moves Undo makes the sentence wrong. Passing the undo key through
+`ToolModuleKit` would fix it if that ever matters.
 
 ## The web edition
 
 Port `Packages/KeyBindings` as it is: the identifiers, the stored form, the
 tables, the rules and the conflicts. Use `.windows` for display and checks on
-Windows and Linux, `.mac` on a Mac. The text guard is the browser's own
+Windows and Linux, `.mac` on a Mac.
+
+On a PC keyboard Del and Backspace are two keys, where a Mac has ⌫ and Fn+⌫.
+Under HxD on Windows both must do what they do in HxD — matched against HxD
+itself — while keeping this program's rule: every edit that shifts the file,
+by Del or by Backspace, asks for confirmation first unless the person has
+turned the shifting-edit warnings off. The text guard is the browser's own
 behaviour there — a page handler sees a key after the focused field — except
 for the shell's native menu, whose accelerators come first exactly as AppKit's
 do.

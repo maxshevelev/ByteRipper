@@ -2754,7 +2754,7 @@ final class MainViewController: NSViewController {
     /// What an update says last: where it can be taken back. The update is one
     /// undo step in the parent, not in the tab it was made in.
     private static func undoLine(for origin: DocumentOrigin) -> String {
-        L("⌘Z in “%1$@” takes it back.", origin.parentName)
+        L("%1$@ in “%2$@” takes it back.", KeyboardShortcuts.gesture(for: MenuCommandID.undo), origin.parentName)
     }
 
     /// What the (×) of an update reaches the update through.

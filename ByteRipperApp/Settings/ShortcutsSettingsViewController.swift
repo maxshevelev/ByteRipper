@@ -1,3 +1,4 @@
+import AppPalette
 import Carbon.HIToolbox
 import Cocoa
 import HelpBook
@@ -9,11 +10,13 @@ import Localization
 /// which profile the menus answer to, and the editor of the custom one.
 ///
 /// The shipped profiles are shown as they are and never change. Changing a
-/// shortcut always changes the custom profile: from Default or HxD the edit
-/// lands in a copy of that profile, which becomes the custom one — after a
-/// question when that would replace a custom profile that has changes of its
-/// own. So a profile someone chose never turns into something else under them,
-/// and nothing they set up is lost without being asked.
+/// shortcut always changes the custom profile, and the custom profile is
+/// always based on the shipped profile chosen before it: choosing Custom, or
+/// changing a shortcut while Default or HxD is chosen, moves it onto that
+/// profile, keeping every shortcut its owner changed
+/// (`CustomShortcuts.rebase`). So a profile someone chose never turns into
+/// something else under them, and nothing they set up is lost. Only Reset
+/// Custom To discards changes, and it asks first.
 ///
 /// A conflict — one shortcut given to two commands — is allowed to stand: it is
 /// often the middle of moving a key from one command to another. Both rows are
@@ -201,8 +204,10 @@ final class ShortcutsSettingsViewController: NSViewController {
         super.viewWillAppear()
         reload()
         observer = NotificationCenter.default.addObserver(
-            forName: KeyboardShortcuts.didChangeNotification, object: nil, queue: .main
+            forName: KeyboardShortcuts.didChangeNotification, object: nil, queue: nil
         ) { [weak self] _ in
+            // Posted on the main thread, by `KeyboardShortcuts.set`; with no
+            // queue the list is current before `set` returns.
             MainActor.assumeIsolated { self?.reload() }
         }
     }
@@ -225,12 +230,22 @@ final class ShortcutsSettingsViewController: NSViewController {
 
     private var choice: ShortcutChoice { KeyboardShortcuts.choice }
     private var bindings: [String: KeyShortcut] { KeyboardShortcuts.bindings }
-    private var conflicts: [ShortcutConflict] {
-        ShortcutConflicts.find(in: bindings, order: KeyboardShortcuts.menuOrder)
+
+    /// The conflicts of the profile on screen, worked out once per change
+    /// rather than once per cell (`refreshConflicts`).
+    private var conflicts: [ShortcutConflict] = []
+    private var conflictByCommand: [String: ShortcutConflict] = [:]
+
+    private func refreshConflicts() {
+        conflicts = ShortcutConflicts.find(in: bindings, order: KeyboardShortcuts.menuOrder)
+        conflictByCommand = [:]
+        for conflict in conflicts {
+            for command in conflict.commands { conflictByCommand[command] = conflict }
+        }
     }
 
     private func conflict(of command: String) -> ShortcutConflict? {
-        conflicts.first { $0.commands.contains(command) }
+        conflictByCommand[command]
     }
 
     private func path(of command: String) -> String {
@@ -240,6 +255,7 @@ final class ShortcutsSettingsViewController: NSViewController {
     /// Reads the settings into every control and rebuilds the list, keeping the
     /// selection.
     private func reload() {
+        refreshConflicts()
         let selected = selectedCommand
         let stored = choice.storageString
         if let index = profilePopup.itemArray.firstIndex(where: { $0.representedObject as? String == stored }) {
@@ -271,7 +287,7 @@ final class ShortcutsSettingsViewController: NSViewController {
         case .profile(.standard):
             return L("The app's own shortcuts: those of a Mac app where the system has one. Changing a shortcut makes a custom profile from a copy of this one.")
         case .profile(.hxd):
-            return L("The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘V pastes by inserting and ⌘B by overwriting, ⌦ deletes bytes. HxD's Ctrl is ⌘ here. Changing a shortcut makes a custom profile from a copy of this one.")
+            return L("The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut makes a custom profile from a copy of this one.")
         case .custom:
             let base = KeyboardShortcuts.storedCustom?.base ?? .standard
             return L("Your own shortcuts, started from %1$@. A shortcut you changed is shown in bold.", Self.name(of: base))
@@ -281,7 +297,7 @@ final class ShortcutsSettingsViewController: NSViewController {
     private func updateStatus() {
         let conflicts = conflicts
         nextConflictButton.isHidden = conflicts.isEmpty
-        statusLabel.textColor = conflicts.isEmpty || message != nil ? .secondaryLabelColor : .systemRed
+        statusLabel.textColor = conflicts.isEmpty || message != nil ? .secondaryLabelColor : SemanticColors.bad
         if let message {
             statusLabel.stringValue = message
         } else if !conflicts.isEmpty {
@@ -294,7 +310,6 @@ final class ShortcutsSettingsViewController: NSViewController {
         restoreButton.isEnabled = command.map { id in
             choice == .custom && KeyboardShortcuts.storedCustom?.changes[id] != nil
         } ?? false
-        resetPopup.isEnabled = true
     }
 
     private var selectedCommand: String? {
@@ -324,13 +339,13 @@ final class ShortcutsSettingsViewController: NSViewController {
               let picked = ShortcutChoice(storage: stored) else { return }
         stopRecording()
         message = nil
-        if picked == .custom, KeyboardShortcuts.storedCustom == nil {
-            // The first custom profile starts as a copy of the one on screen.
-            if case .profile(let current) = choice {
-                KeyboardShortcuts.set(custom: CustomShortcuts(base: current))
-            } else {
-                KeyboardShortcuts.set(custom: CustomShortcuts(base: .standard))
-            }
+        // The custom profile is based on the shipped profile chosen before
+        // it: a copy of it the first time, and afterwards moved onto it with
+        // the shortcuts its owner changed kept (`CustomShortcuts.rebase`).
+        if picked == .custom, case .profile(let current) = choice {
+            var custom = KeyboardShortcuts.storedCustom ?? CustomShortcuts(base: current)
+            custom.rebase(onto: current, toolIdentifiers: KeyboardShortcuts.toolIdentifiers)
+            KeyboardShortcuts.set(custom: custom)
         }
         KeyboardShortcuts.set(choice: picked)
     }
@@ -338,7 +353,11 @@ final class ShortcutsSettingsViewController: NSViewController {
     @objc private func resetChosen(_ sender: NSPopUpButton) {
         guard let raw = sender.selectedItem?.representedObject as? String,
               let profile = ShortcutProfileID(rawValue: raw) else { return }
-        replaceCustom(with: profile) { _ in }
+        replaceCustom(with: profile) { [weak self] replaced in
+            guard let self, !replaced else { return }
+            self.message = L("Nothing changed: the custom profile keeps its shortcuts.")
+            self.updateStatus()
+        }
     }
 
     /// Makes the custom profile a fresh copy of `profile` and chooses it —
@@ -373,20 +392,20 @@ final class ShortcutsSettingsViewController: NSViewController {
     /// can be clicked.
     static var replaceAnswerForTesting: NSApplication.ModalResponse?
 
-    /// Runs `change` on the custom profile, first making it a copy of the
-    /// shipped profile on screen when one is.
-    private func editCustom(_ change: @escaping (inout CustomShortcuts) -> Void,
-                            then done: @escaping () -> Void = {}) {
+    /// Runs `change` on the custom profile and chooses it. With a shipped
+    /// profile on screen, the custom profile is first moved onto it — made a
+    /// copy of it, when there is none yet.
+    private func editCustom(_ change: (inout CustomShortcuts) -> Void, then done: () -> Void = {}) {
+        var custom: CustomShortcuts
         if case .profile(let current) = choice {
-            replaceCustom(with: current) { [weak self] replaced in
-                guard replaced else { return }
-                self?.editCustom(change, then: done)
-            }
-            return
+            custom = KeyboardShortcuts.storedCustom ?? CustomShortcuts(base: current)
+            custom.rebase(onto: current, toolIdentifiers: KeyboardShortcuts.toolIdentifiers)
+        } else {
+            custom = KeyboardShortcuts.storedCustom ?? CustomShortcuts(base: .standard)
         }
-        var custom = KeyboardShortcuts.storedCustom ?? CustomShortcuts(base: .standard)
         change(&custom)
         KeyboardShortcuts.set(custom: custom)
+        if choice != .custom { KeyboardShortcuts.set(choice: .custom) }
         done()
     }
 
@@ -482,8 +501,8 @@ final class ShortcutsSettingsViewController: NSViewController {
         message = nil
         editCustom({ custom in
             custom.set(shortcut, for: command, toolIdentifiers: KeyboardShortcuts.toolIdentifiers)
-        }, then: { [weak self] in
-            guard let self else { return }
+        }, then: {
+            self.refreshConflicts()
             if let shortcut, let conflict = self.conflict(of: command) {
                 let others = conflict.commands.filter { $0 != command }.map(self.path(of:))
                 self.message = L("%1$@ is also the shortcut of %2$@. Only %3$@ responds to it.",
@@ -494,7 +513,6 @@ final class ShortcutsSettingsViewController: NSViewController {
             self.updateStatus()
         })
         reloadRows(command)
-        updateStatus()
     }
 
     // MARK: - Buttons
@@ -507,9 +525,9 @@ final class ShortcutsSettingsViewController: NSViewController {
     @objc private func restoreShortcut(_ sender: Any?) {
         guard let command = selectedCommand, choice == .custom else { return }
         message = nil
-        editCustom({ $0.restore(command) }, then: { [weak self] in
-            self?.select(command)
-            self?.updateStatus()
+        editCustom({ $0.restore(command) }, then: {
+            select(command)
+            updateStatus()
         })
     }
 
@@ -550,6 +568,12 @@ final class ShortcutsSettingsViewController: NSViewController {
     }
 
     var statusText: String { statusLabel.stringValue }
+    func resetCustom(to profile: ShortcutProfileID) {
+        guard let index = resetPopup.itemArray.firstIndex(where: { $0.representedObject as? String == profile.rawValue })
+        else { return }
+        resetPopup.selectItem(at: index)
+        resetChosen(resetPopup)
+    }
     var isNextConflictOffered: Bool { !nextConflictButton.isHidden }
     func pressNextConflict() { showNextConflict(nil) }
     var selectedCommandForTesting: String? { selectedCommand }
@@ -608,7 +632,7 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
             let cell = makeCell(identifier: NSUserInterfaceItemIdentifier("group"), in: outlineView)
             cell.textField?.stringValue = group.title
             cell.textField?.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize)
-            cell.textField?.textColor = .secondaryLabelColor
+            cell.tone = .secondary
             return cell
         }
         guard let row = item as? Row, let tableColumn else { return nil }
@@ -619,7 +643,7 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
         if tableColumn.identifier == Self.commandColumn {
             field.stringValue = row.command.title
             field.font = .systemFont(ofSize: NSFont.systemFontSize)
-            field.textColor = .labelColor
+            cell.tone = .normal
             return cell
         }
         let changed = choice == .custom && KeyboardShortcuts.storedCustom?.changes[command] != nil
@@ -627,15 +651,19 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
         field.alignment = .left
         if recordingCommand == command {
             field.stringValue = L("Type a shortcut…")
-            field.textColor = .controlAccentColor
+            // Italic as well as coloured: the row being recorded is the
+            // selected one, where the colour gives way to the selection's.
+            field.font = NSFontManager.shared.convert(.systemFont(ofSize: NSFont.systemFontSize),
+                                                      toHaveTrait: .italicFontMask)
+            cell.tone = .recording
             return cell
         }
         let shortcut = bindings[command]
         field.stringValue = shortcut?.displayString(on: .mac) ?? ""
-        field.textColor = .labelColor
+        cell.tone = .normal
         if let conflict = conflict(of: command) {
             field.stringValue = "⚠ " + field.stringValue
-            field.textColor = .systemRed
+            cell.tone = .conflict
             let others = conflict.commands.filter { $0 != command }.map(path(of:))
             field.toolTip = L("Also the shortcut of %1$@. Only %2$@ responds to it.",
                               others.joined(separator: ", "), path(of: conflict.responder))
@@ -643,11 +671,11 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
         return cell
     }
 
-    private func makeCell(identifier: NSUserInterfaceItemIdentifier, in outlineView: NSOutlineView) -> NSTableCellView {
-        if let reused = outlineView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView {
+    private func makeCell(identifier: NSUserInterfaceItemIdentifier, in outlineView: NSOutlineView) -> ShortcutCellView {
+        if let reused = outlineView.makeView(withIdentifier: identifier, owner: self) as? ShortcutCellView {
             return reused
         }
-        let cell = NSTableCellView()
+        let cell = ShortcutCellView()
         cell.identifier = identifier
         let field = NSTextField(labelWithString: "")
         field.lineBreakMode = .byTruncatingTail
@@ -661,6 +689,44 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
         ])
         return cell
     }
+}
+
+/// A cell of the shortcut list, whose text colour follows its row's selection.
+///
+/// A label in `labelColor` is turned white on a selected row by AppKit; a
+/// label in any other colour is not, and the accent blue of "Type a
+/// shortcut…" on the accent-blue selection could not be read at all. So the
+/// cell holds what its text means, and picks the colour from that and from
+/// the row's background: on an emphasized selection every tone is the
+/// selection's own text colour.
+final class ShortcutCellView: NSTableCellView {
+    enum Tone {
+        case normal, secondary, recording, conflict
+    }
+
+    var tone: Tone = .normal {
+        didSet { applyColour() }
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { applyColour() }
+    }
+
+    private func applyColour() {
+        guard backgroundStyle != .emphasized else {
+            textField?.textColor = .alternateSelectedControlTextColor
+            return
+        }
+        switch tone {
+        case .normal: textField?.textColor = .labelColor
+        case .secondary: textField?.textColor = .secondaryLabelColor
+        case .recording: textField?.textColor = .controlAccentColor
+        case .conflict: textField?.textColor = SemanticColors.bad
+        }
+    }
+
+    /// The colour the text is drawn in, for the tests.
+    var textColourForTesting: NSColor? { textField?.textColor }
 }
 
 /// The list of commands, which also takes the keys of a shortcut being typed.
@@ -678,6 +744,11 @@ final class ShortcutOutlineView: NSOutlineView {
     var onKey: ((NSEvent) -> Void)?
     var onReturn: (() -> Void)?
     var onResign: (() -> Void)?
+
+    /// No disclosure triangle: a menu's group is always open (it cannot be
+    /// collapsed), so the triangle would only be drawn over the menu's name,
+    /// which starts where it would stand.
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect { .zero }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown, window?.firstResponder === self, isRecording?() == true {

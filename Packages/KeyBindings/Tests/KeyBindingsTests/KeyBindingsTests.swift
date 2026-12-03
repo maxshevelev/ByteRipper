@@ -10,7 +10,8 @@ final class KeyShortcutTests: XCTestCase {
     }
 
     func testStoredFormRefusesWhatIsNotAShortcut() {
-        for text in ["", "primary+", "primary+shift", "F21", "F0", "meta+a", "primary+primary+a", "primary+ab", "primary+ "] {
+        for text in ["", "primary+", "primary+shift", "F21", "F0", "meta+a", "primary+primary+a", "primary+ab", "primary+ ",
+                     "shift+primary+/", "shift+primary+?"] {
             XCTAssertNil(KeyShortcut(storage: text), text)
         }
     }
@@ -32,6 +33,8 @@ final class KeyShortcutTests: XCTestCase {
         XCTAssertEqual(KeyShortcut(storage: "forward-delete")!.displayString(on: .mac), "⌦")
         XCTAssertEqual(KeyShortcut(storage: "forward-delete")!.displayString(on: .windows), "Del")
         XCTAssertEqual(KeyShortcut(storage: "option+shift+primary+right")!.displayString(on: .mac), "⌥⇧⌘→")
+        XCTAssertEqual(KeyShortcut(storage: "control+primary+f")!.displayString(on: .windows), "⌃+Ctrl+F",
+                       "no Windows key stands for ⌃")
     }
 
     func testRules() {
@@ -132,6 +135,18 @@ final class CustomShortcutsTests: XCTestCase {
         custom.set(nil, for: MenuCommandID.find, toolIdentifiers: [])
         custom.restore(MenuCommandID.find)
         XCTAssertEqual(custom, CustomShortcuts(base: .standard))
+    }
+
+    func testRebaseKeepsWhatWasSetAndTakesTheRestFromTheNewBase() {
+        var custom = CustomShortcuts(base: .standard)
+        custom.set(KeyShortcut(storage: "primary+k"), for: MenuCommandID.find, toolIdentifiers: [])
+        custom.set(KeyShortcut(storage: "F3"), for: MenuCommandID.findNext, toolIdentifiers: [])
+        custom.rebase(onto: .hxd, toolIdentifiers: [])
+        XCTAssertEqual(custom.base, .hxd)
+        XCTAssertEqual(custom.changes.keys.sorted(), [MenuCommandID.find], "F3 is HxD's own: no change any more")
+        let bindings = custom.bindings(toolIdentifiers: [])
+        XCTAssertEqual(bindings[MenuCommandID.find]?.storageString, "primary+k")
+        XCTAssertEqual(bindings[MenuCommandID.goTo]?.storageString, "primary+g", "the rest is HxD's")
     }
 
     func testStoredFormReadsBack() {

@@ -65,17 +65,38 @@ import Localization
     }
 
     /// The chosen profile's shortcuts, conflicts included.
-    static var bindings: [String: KeyShortcut] { bindings(for: choice) }
+    ///
+    /// Kept until the next change: the Settings tab asks for them once per
+    /// cell, and the text guard once per keystroke in any field, and reading
+    /// them means decoding the custom profile from the defaults.
+    static var bindings: [String: KeyShortcut] {
+        if let cachedBindings { return cachedBindings }
+        let computed = bindings(for: choice)
+        cachedBindings = computed
+        return computed
+    }
 
     /// The shortcuts the menu bar actually carries: the chosen profile's,
     /// with each conflict left to the first of its commands in the menu.
     static var effectiveBindings: [String: KeyShortcut] {
-        ShortcutConflicts.resolved(bindings, order: menuOrder)
+        if let cachedEffectiveBindings { return cachedEffectiveBindings }
+        let computed = ShortcutConflicts.resolved(bindings, order: menuOrder)
+        cachedEffectiveBindings = computed
+        return computed
+    }
+
+    private static var cachedBindings: [String: KeyShortcut]?
+    private static var cachedEffectiveBindings: [String: KeyShortcut]?
+
+    private static func forgetBindings() {
+        cachedBindings = nil
+        cachedEffectiveBindings = nil
     }
 
     /// What a command answers to now, as the menu bar has it. For the menus
     /// and the sentences that repeat a menu command's key — a pane header's
-    /// File items, the bookmarks form's hint — so they say what the bar says.
+    /// File items, the bookmarks form's hint, the line after an Update in
+    /// Parent — so they say what the bar says.
     static func shortcut(for command: String) -> KeyShortcut? {
         effectiveBindings[command]
     }
@@ -83,6 +104,13 @@ import Localization
     /// The shortcut as the menus draw it, or nil.
     static func displayString(for command: String) -> String? {
         shortcut(for: command)?.displayString(on: .mac)
+    }
+
+    /// How a sentence tells the reader to give `command`: its shortcut, or —
+    /// when the profile gives it none — where it is in the menus,
+    /// "Edit ▸ Undo".
+    static func gesture(for command: String) -> String {
+        displayString(for: command) ?? commands.first { $0.id == command }?.path ?? command
     }
 
     /// Puts `command`'s shortcut on an item of a menu other than the bar —
@@ -114,6 +142,7 @@ import Localization
     }
 
     private static func didChange() {
+        forgetBindings()
         if let menu = NSApp?.mainMenu { apply(to: menu) }
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
@@ -138,7 +167,10 @@ import Localization
     private static var cachedCommands: [MenuCommand]?
 
     /// Forgets the list, for a test that changes what the Tools menu holds.
-    static func forgetCommands() { cachedCommands = nil }
+    static func forgetCommands() {
+        cachedCommands = nil
+        forgetBindings()
+    }
 
     static var menuOrder: [String] { commands.map(\.id) }
 
@@ -283,21 +315,22 @@ import Localization
     }
 }
 
-/// Keeps a text field's own keys working whatever the profile
-/// (`Design/KEYBOARD_SHORTCUTS.md`, "Text keeps its keys").
+/// Keeps the focused view's own keys working whatever the profile
+/// (`Design/KEYBOARD_SHORTCUTS.md`, "Text and lists keep their keys").
 ///
-/// A menu shortcut is matched before the view with the focus sees the key.
-/// That is what lets a profile take ⌘V for Paste Insert, or ⌦ for Delete
-/// Bytes, in the dump — and what would also take them from the find bar,
-/// a form's field or a note being typed. So while text has the focus:
+/// AppKit offers every key-down, a bare one included, to the menu bar before
+/// the view with the focus sees it. That is what lets a profile take ⌘V for
+/// Paste Insert, or ⌦ for Delete Bytes, in the dump — and what would also take
+/// them from the find bar, a form's field, a note, and the lists that remove a
+/// row on ⌦ (the bookmarks form's, the Segments form's). So:
 ///
-/// - ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z and ⇧⌘Z do to the text what they do in every
-///   Mac app, whichever command the profile gives them;
-/// - a key that types or edits text — ⌦, with or without ⇧ or ⌥ — goes to
-///   the text and not to the command a profile gives it.
+/// - while text has the focus, ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z and ⇧⌘Z do to the text
+///   what they do in every Mac app, whichever command the profile gives them;
+/// - ⌦ — bare, or with ⇧ or ⌥ — reaches a command only from the dump; with
+///   anything else focused it goes to that view.
 ///
-/// Function keys still reach the menu from a text field: HxD's F3 finds the
-/// next match from inside the find bar, as it does in HxD.
+/// Function keys still reach the menu from anywhere: HxD's F3 finds the next
+/// match from inside the find bar, as it does in HxD.
 @MainActor enum ShortcutTextGuard {
     private static var monitor: Any?
 
@@ -318,13 +351,14 @@ import Localization
         (MenuCommandID.redo, KeyShortcut(.character("z"), [.primary, .shift]), Selector(("redo:"))),
     ]
 
-    /// Handles `event` for the text with the focus when the profile would
+    /// Handles `event` for the view with the focus when the profile would
     /// otherwise send it elsewhere; true when it did.
     static func handle(_ event: NSEvent, in keyWindow: NSWindow? = nil) -> Bool {
-        guard let window = keyWindow ?? NSApp.keyWindow, let text = window.firstResponder as? NSTextView, text.isSelectable,
-              let shortcut = KeyboardShortcuts.shortcut(from: event) else { return false }
+        guard let window = keyWindow ?? NSApp.keyWindow, let responder = window.firstResponder,
+              responder !== window, let shortcut = KeyboardShortcuts.shortcut(from: event) else { return false }
         let bindings = KeyboardShortcuts.effectiveBindings
-        if let entry = textCommands.first(where: { $0.shortcut == shortcut }) {
+        if let text = responder as? NSTextView, text.isSelectable,
+           let entry = textCommands.first(where: { $0.shortcut == shortcut }) {
             // The profile left the key where it was: the menu sends the text
             // its command, as it always did.
             guard bindings[entry.command] != shortcut else { return false }
@@ -332,8 +366,8 @@ import Localization
             return text.tryToPerform(entry.action, with: window)
         }
         guard shortcut.key == .forwardDelete, shortcut.modifiers.isDisjoint(with: [.primary, .control]),
-              bindings.values.contains(shortcut) else { return false }
-        text.keyDown(with: event)
+              !(responder is HexView), bindings.values.contains(shortcut) else { return false }
+        responder.keyDown(with: event)
         return true
     }
 }

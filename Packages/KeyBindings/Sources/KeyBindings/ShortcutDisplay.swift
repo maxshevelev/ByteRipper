@@ -2,6 +2,10 @@ extension KeyShortcut {
     /// The shortcut as a reader sees it written on the platform: `⌥⌘L`,
     /// `⇧F3`, `⌦` on a Mac — what its menus draw — and `Ctrl+Alt+L`,
     /// `Shift+F3`, `Del` on Windows, the way HxD's menus write them.
+    ///
+    /// On Windows `control` is drawn as the Mac's `⌃`: no Windows key stands
+    /// for it (`problem(on: .windows)` reports it unavailable), and drawing it
+    /// as one would promise a key that does nothing.
     public func displayString(on platform: ShortcutPlatform = .mac) -> String {
         switch platform {
         case .mac:
@@ -11,7 +15,7 @@ extension KeyShortcut {
             return glyphs.filter { modifiers.contains($0.0) }.map(\.1).joined() + macKey
         case .windows:
             let names: [(KeyModifiers, String)] = [
-                (.primary, "Ctrl"), (.control, "Win"), (.shift, "Shift"), (.option, "Alt"),
+                (.control, "⌃"), (.primary, "Ctrl"), (.shift, "Shift"), (.option, "Alt"),
             ]
             return (names.filter { modifiers.contains($0.0) }.map(\.1) + [windowsKey]).joined(separator: "+")
         }

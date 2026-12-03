@@ -34,6 +34,18 @@ public struct CustomShortcuts: Equatable, Sendable {
         }
     }
 
+    /// Puts the profile on another base and keeps what its owner set: every
+    /// command keeps the shortcut it has now if it was changed, and takes the
+    /// new base's otherwise. A change that the new base already makes is no
+    /// longer a change and is forgotten.
+    public mutating func rebase(onto profile: ShortcutProfileID, toolIdentifiers: [String]) {
+        guard profile != base else { return }
+        let kept = changes
+        base = profile
+        changes = [:]
+        for (command, shortcut) in kept { set(shortcut, for: command, toolIdentifiers: toolIdentifiers) }
+    }
+
     /// Back to the base profile's shortcut.
     public mutating func restore(_ command: String) {
         changes[command] = nil

@@ -82,7 +82,11 @@ public struct KeyShortcut: Hashable, Sendable, CustomStringConvertible {
 
     public var description: String { storageString }
 
-    /// Reads `storageString` back; nil for anything that is not one.
+    /// Reads `storageString` back; nil for anything that is not one —
+    /// `shift` with a character that is not a letter included: such a key
+    /// is written as the character Shift makes (`primary+?`), and silently
+    /// reading `shift+primary+/` as ⌘/ would be a different shortcut from the
+    /// one written.
     public init?(storage: String) {
         // The key is the last component, and `+` is a key of its own spelled
         // `plus`, so splitting on `+` is unambiguous.
@@ -94,6 +98,7 @@ public struct KeyShortcut: Hashable, Sendable, CustomStringConvertible {
                   !modifiers.contains(modifier) else { return nil }
             modifiers.insert(modifier)
         }
+        if case .character(let character) = key, !character.isLetter, modifiers.contains(.shift) { return nil }
         self.init(key, modifiers)
     }
 

@@ -518,6 +518,27 @@ final class GoToBookmarksTests: XCTestCase {
         XCTAssertEqual(closes(), 0)
     }
 
+    /// Under HxD ⌦ is Delete Bytes… in the dump; in this list it still removes
+    /// the bookmark, because the guard hands it to the list before the menu
+    /// can take it (`ShortcutTextGuard`).
+    func testForwardDeleteStillRemovesABookmarkUnderHxD() throws {
+        KeyboardShortcuts.set(choice: .profile(.hxd))
+        defer { KeyboardShortcuts.resetToDefaults() }
+        let (form, store, _, _) = makeForm(rows: [0x10: "", 0x100: ""], focus: .bookmarks)
+        let window = try XCTUnwrap(form.view.window)
+        XCTAssertTrue(window.makeFirstResponder(form.bookmarkTable))
+        form.bookmarkTable.selectRowIndexes([0], byExtendingSelection: false)
+        let delete = String(UnicodeScalar(UInt32(NSDeleteFunctionKey))!)
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .function,
+                                                   timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                   characters: delete, charactersIgnoringModifiers: delete,
+                                                   isARepeat: false, keyCode: 117))
+
+        XCTAssertTrue(ShortcutTextGuard.handle(event, in: window))
+
+        XCTAssertEqual(store.bookmarks.map(\.row), [0x100])
+    }
+
     func testDeleteWithNothingSelectedRemovesNothing() throws {
         let (form, store, _, _) = makeForm(rows: [0x10: ""], focus: .bookmarks)
         form.bookmarkTable.deselectAll(nil)
