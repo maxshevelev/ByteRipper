@@ -26,7 +26,7 @@ Für „Ersetzen“ und „Offset kopieren“ aus HxD gibt es in diesem Programm
 
 ## Einen Kurzbefehl ändern
 
-1. Den Kurzbefehl eines Befehls in der Liste doppelklicken oder den Befehl auswählen und Return drücken. An der Stelle des Kurzbefehls erscheint ein Eingabefeld.
+1. Auf den Kurzbefehl eines Befehls in der Liste doppelklicken oder den Befehl auswählen und Return drücken. An der Stelle des Kurzbefehls erscheint ein Eingabefeld.
 2. Die neue Tastenkombination drücken. **⌫** lässt den Befehl ohne Kurzbefehl, **Esc** bricht die Eingabe ab.
 
 Ein Rechtsklick auf einen Befehl öffnet ein Menü mit **Kurzbefehl festlegen…** und **Kurzbefehl entfernen**. **⌫** auf einem ausgewählten Befehl entfernt dessen Kurzbefehl auch ohne Eingabefeld.

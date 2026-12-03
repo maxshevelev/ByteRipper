@@ -1892,8 +1892,8 @@
 "Give the selected command back the shortcut of the base profile" = "Dem ausgewählten Befehl den Kurzbefehl des Grundprofils zurückgeben";
 
 /* Settings ▸ Shortcuts: double-click, the field and the row menu */
-"The menu commands and their shortcuts. Double-click a shortcut to type a new one." = "Die Menübefehle und ihre Kurzbefehle. Einen Kurzbefehl doppelklicken, um einen neuen einzugeben.";
-"Double-click a shortcut to type a new one; ⌫ removes it." = "Einen Kurzbefehl doppelklicken, um einen neuen einzugeben; ⌫ entfernt ihn.";
+"The menu commands and their shortcuts. Double-click a shortcut to type a new one." = "Die Menübefehle und ihre Kurzbefehle. Auf einen Kurzbefehl doppelklicken, um einen neuen einzugeben.";
+"Double-click a shortcut to type a new one; ⌫ removes it." = "Auf einen Kurzbefehl doppelklicken, um einen neuen einzugeben; ⌫ entfernt ihn.";
 "New Shortcut…" = "Kurzbefehl festlegen…";
 "Type a new shortcut for this command" = "Einen neuen Kurzbefehl für diesen Befehl eingeben";
 "Leave this command without a shortcut" = "Diesen Befehl ohne Kurzbefehl lassen";

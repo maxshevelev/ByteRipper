@@ -867,7 +867,7 @@ final class ShortcutRecorderField: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.textField)
-        setAccessibilityLabel(L("Type a shortcut…"))
+        ControlHelp.describe(self, name: L("Type a shortcut…"), tooltip: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
