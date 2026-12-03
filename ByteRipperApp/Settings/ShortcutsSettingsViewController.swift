@@ -93,11 +93,11 @@ final class ShortcutsSettingsViewController: NSViewController {
         profileCaption.textColor = .secondaryLabelColor
         profileCaption.maximumNumberOfLines = 0
 
-        searchField.placeholderString = L("Command or shortcut")
+        searchField.placeholderString = L("Command name")
         searchField.sendsSearchStringImmediately = true
         searchField.target = self
         searchField.action = #selector(searchChanged(_:))
-        ControlHelp.describe(searchField, L("Show only the commands whose name or shortcut contains this text"))
+        ControlHelp.describe(searchField, L("Show only the commands whose name contains this text"))
 
         // help: settings.shortcuts.editor
         let commandColumn = NSTableColumn(identifier: Self.commandColumn)
@@ -271,14 +271,11 @@ final class ShortcutsSettingsViewController: NSViewController {
         resetPopup.isHidden = choice != .custom
 
         let filter = searchField.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
-        let bindings = bindings
         var built: [Group] = []
+        // By the command's name only: a shortcut is a letter or two, and
+        // matching on it would keep half the list for any single letter.
         for command in KeyboardShortcuts.commands {
-            if !filter.isEmpty {
-                let display = bindings[command.id]?.displayString(on: .mac).lowercased() ?? ""
-                guard command.title.lowercased().contains(filter) || command.menu.lowercased().contains(filter)
-                        || display.contains(filter) else { continue }
-            }
+            if !filter.isEmpty, !command.title.lowercased().contains(filter) { continue }
             if built.last?.title != command.menu { built.append(Group(title: command.menu, rows: [])) }
             built[built.count - 1].rows.append(Row(command))
         }

@@ -568,13 +568,14 @@ final class KeyboardShortcutsTests: XCTestCase {
         XCTAssertTrue(tab.isResetOffered)
     }
 
-    func testTheFilterFindsByNameAndByShortcut() throws {
+    /// The filter matches the command's name only, never its shortcut.
+    func testTheFilterFindsByNameOnly() throws {
         let (settings, tab) = try makeTab()
         defer { settings.close() }
         tab.filter("find next")
         XCTAssertEqual(tab.shownCommands, [MenuCommandID.findNext])
         tab.filter("⌥⌘L")
-        XCTAssertEqual(tab.shownCommands, [MenuCommandID.paneLayout])
+        XCTAssertEqual(tab.shownCommands, [], "a shortcut finds nothing")
         tab.filter("")
         XCTAssertEqual(tab.shownCommands.count, KeyboardShortcuts.commands.count)
     }

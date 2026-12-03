@@ -1865,7 +1865,7 @@
 "%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ перемещает курсор в дампе, назначить это сочетание команде нельзя.";
 "%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "Для %1$@ нужна клавиша ⌘ или ⌃: без неё клавиша вводится в дамп или в текстовое поле.";
 "Also the shortcut of %1$@. Only %2$@ responds to it." = "Назначено также команде %1$@. Срабатывает только %2$@.";
-"Command or shortcut" = "Команда или сочетание";
+"Command name" = "Название команды";
 "Custom" = "Пользовательский";
 "Leave the selected command without a shortcut" = "Оставить выделенную команду без сочетания клавиш";
 "Next Conflict" = "Следующий конфликт";
@@ -1879,7 +1879,7 @@
 "Select the next command whose shortcut another command also has" = "Выделить следующую команду, сочетание которой назначено и другой команде";
 "Shortcut" = "Сочетание";
 "Shortcuts" = "Сочетания клавиш";
-"Show only the commands whose name or shortcut contains this text" = "Показывать только команды, в названии или сочетании которых есть этот текст";
+"Show only the commands whose name contains this text" = "Показывать только команды, в названии которых есть этот текст";
 "The shortcuts you changed in it are lost." = "Сочетания, изменённые в нём, будут потеряны.";
 "This key cannot be a shortcut. Type another, or press Esc." = "Эту клавишу нельзя назначить. Нажмите другое сочетание или Esc.";
 "Type a shortcut…" = "Нажмите сочетание…";

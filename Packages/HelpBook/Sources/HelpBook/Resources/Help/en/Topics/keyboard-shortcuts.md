@@ -19,7 +19,7 @@ Whatever the profile, an edit that changes the length of the file asks for confi
 
 ## The list of commands
 
-The list shows every menu command, grouped by menu, with its shortcut in the chosen profile. In the Custom profile a shortcut you changed is shown in bold. The field above the list shows only the commands whose name or shortcut contains the text typed in it.
+The list shows every menu command, grouped by menu, with its shortcut in the chosen profile. In the Custom profile a shortcut you changed is shown in bold. The field above the list shows only the commands whose name contains the text typed in it.
 
 To give a command a new shortcut:
 

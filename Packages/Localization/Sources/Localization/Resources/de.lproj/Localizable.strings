@@ -1865,7 +1865,7 @@
 "%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ bewegt den Cursor im Dump und lässt sich keinem Befehl zuweisen.";
 "%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "%1$@ braucht ⌘ oder ⌃: Ohne sie wird die Taste in den Dump oder in ein Textfeld eingegeben.";
 "Also the shortcut of %1$@. Only %2$@ responds to it." = "Auch %1$@ zugewiesen. Nur %2$@ reagiert darauf.";
-"Command or shortcut" = "Befehl oder Kurzbefehl";
+"Command name" = "Befehlsname";
 "Custom" = "Benutzerdefiniert";
 "Leave the selected command without a shortcut" = "Den ausgewählten Befehl ohne Kurzbefehl lassen";
 "Next Conflict" = "Nächster Konflikt";
@@ -1879,7 +1879,7 @@
 "Select the next command whose shortcut another command also has" = "Den nächsten Befehl auswählen, dessen Kurzbefehl auch einem anderen Befehl zugewiesen ist";
 "Shortcut" = "Kurzbefehl";
 "Shortcuts" = "Kurzbefehle";
-"Show only the commands whose name or shortcut contains this text" = "Nur die Befehle zeigen, deren Name oder Kurzbefehl diesen Text enthält";
+"Show only the commands whose name contains this text" = "Nur die Befehle zeigen, deren Name diesen Text enthält";
 "The shortcuts you changed in it are lost." = "Die darin geänderten Kurzbefehle gehen verloren.";
 "This key cannot be a shortcut. Type another, or press Esc." = "Diese Taste kann kein Kurzbefehl sein. Eine andere Kombination drücken oder Esc.";
 "Type a shortcut…" = "Kurzbefehl drücken…";

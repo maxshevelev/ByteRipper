@@ -1,4 +1,4 @@
-@source-sha 94dde394f0563d74d2b7bb92754587fe53f5c36795d0c900036ebc8667f0e5b4
+@source-sha fcaf79047b9e4f8fe78bb109aa3b11dd7f03ed3521fabf7daa2574fb741db726
 # Kurzbefehle
 
 > Einstellungen ▸ Kurzbefehle — auf welche Tasten die Menübefehle reagieren: ein mitgeliefertes Profil oder ein eigener Satz.
@@ -15,7 +15,7 @@ In jedem Profil fragt eine Änderung, die die Länge der Datei ändert, zuvor na
 
 ## Die Befehlsliste
 
-Die Liste zeigt alle Menübefehle, nach Menüs gruppiert, mit ihrem Kurzbefehl im gewählten Profil. Im benutzerdefinierten Profil erscheinen von Ihnen geänderte Kurzbefehle fett. Das Feld über der Liste zeigt nur die Befehle, deren Name oder Kurzbefehl den eingegebenen Text enthält.
+Die Liste zeigt alle Menübefehle, nach Menüs gruppiert, mit ihrem Kurzbefehl im gewählten Profil. Im benutzerdefinierten Profil erscheinen von Ihnen geänderte Kurzbefehle fett. Das Feld über der Liste zeigt nur die Befehle, deren Name den eingegebenen Text enthält.
 
 So erhält ein Befehl einen neuen Kurzbefehl:
 
