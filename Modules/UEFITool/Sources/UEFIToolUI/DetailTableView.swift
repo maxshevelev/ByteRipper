@@ -68,7 +68,8 @@ import UEFITool
     /// section opened or folded, for the panel to keep it so.
     init(table: UEFIDetailTable, openSections: Set<String> = [],
          onFollow: @escaping (UEFIDetailTable.Target) -> Void,
-         onToggleSection: @escaping (String, Bool) -> Void = { _, _ in }) {
+         onToggleSection: @escaping (String, Bool) -> Void = { _, _ in },
+         onInfo: @escaping (UEFIDetailTable.RowInfo, NSView, NSRect) -> Void = { _, _, _ in }) {
         self.table = table
         self.openSections = openSections
         self.onToggleSection = onToggleSection
@@ -96,6 +97,7 @@ import UEFITool
                     switch cell.tone {
                     case .yes: return .init(text: cell.text, font: bold, color: SemanticColors.good)
                     case .no: return .init(text: cell.text, font: bold, color: SemanticColors.bad)
+                    case .quiet: return .init(text: cell.text, font: body, color: .secondaryLabelColor)
                     case .plain:
                         let link = target != nil && column == table.linkColumn
                         return .init(text: cell.text, font: cell.isStrong ? bold : body,
@@ -103,12 +105,20 @@ import UEFITool
                     }
                 },
                 target: target, linkColumn: target == nil ? nil : table.linkColumn, onFollow: onFollow))
+            if index < table.rowInfo.count, let info = table.rowInfo[index], let row = rows.last {
+                row.infoColumn = table.infoColumn
+                row.onInfo = { [weak row] zone in
+                    guard let row else { return }
+                    onInfo(info, row, zone)
+                }
+            }
         }
         fieldRows = Array(rows.dropFirst())
 
         let columns = table.columns.count
         widths = (0..<columns).map { column in
-            rows.map { $0.naturalWidth(of: column) }.max() ?? 0
+            rows.map { $0.naturalWidth(of: column) + ($0.infoColumn == column ? DetailTableRow.infoRoom(for: body) : 0) }
+                .max() ?? 0
         }
         if !table.sections.isEmpty, !widths.isEmpty {
             widths[0] = min(widths[0], Self.firstColumnLimit)
@@ -315,6 +325,28 @@ import UEFITool
     }
     /// The column the link is drawn in. Nil for a row that leads nowhere.
     let linkColumn: Int?
+    /// The column whose text an (i) follows, and what a click on it does
+    /// with the (i)'s rect. Nil on a row without one.
+    var infoColumn: Int?
+    var onInfo: ((NSRect) -> Void)?
+
+    /// The room an (i) takes after its text: a gap and the glyph.
+    static func infoRoom(for font: NSFont) -> CGFloat { ceil(font.pointSize * 1.4) }
+
+    private lazy var infoImage: NSImage? = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?
+        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: (cells.first?.font.pointSize ?? 12) * 0.9,
+                                                             weight: .regular)
+            .applying(.init(paletteColors: [.linkColor])))
+
+    /// Where the (i) is drawn: after its cell's text.
+    var infoZone: NSRect? {
+        guard let infoColumn, infoColumn < cells.count, let image = infoImage else { return nil }
+        let cell = rect(of: infoColumn)
+        let gap = ceil((cells[infoColumn].font.pointSize) * 0.3)
+        let x = cell.minX + naturalWidth(of: infoColumn) + gap
+        let height = bounds.height - Self.spacing
+        return NSRect(x: x, y: (height - image.size.height) / 2, width: image.size.width, height: image.size.height)
+    }
     private let onFollow: (UEFIDetailTable.Target) -> Void
     private var offsets: [CGFloat] = []
     private var widths: [CGFloat] = []
@@ -421,6 +453,7 @@ import UEFITool
     override func draw(_ dirtyRect: NSRect) {
         drawSelection()
         drawDisclosure()
+        if let zone = infoZone { infoImage?.draw(in: zone) }
         for column in cells.indices {
             let cellRect = rect(of: column)
             guard cellRect.width > 0, cellRect.intersects(dirtyRect) else { continue }
@@ -536,6 +569,10 @@ import UEFITool
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if let zone = infoZone, zone.insetBy(dx: -2, dy: -2).contains(point), let onInfo {
+            onInfo(zone)
+            return
+        }
         if follow(at: point) { return }
         // A section's line is its switch, all of it but the link. A double
         // click is two presses, and the second would fold back what the first
@@ -559,6 +596,7 @@ import UEFITool
     /// — an arrow over a section's line, which is a switch, not text.
     override func resetCursorRects() {
         let rest: NSCursor = onToggle == nil ? .iBeam : .arrow
+        if let zone = infoZone { addCursorRect(zone, cursor: .arrow) }
         guard let zone = linkZone else { return addCursorRect(bounds, cursor: rest) }
         addCursorRect(zone, cursor: .pointingHand)
         addCursorRect(NSRect(x: bounds.minX, y: 0, width: zone.minX - bounds.minX, height: bounds.height),

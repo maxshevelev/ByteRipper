@@ -62,6 +62,10 @@ let package = Package(
         // The byte pattern and its scan the find bar runs, for the search
         // through what the volumes and their compressed sections hold.
         .package(path: "../../Packages/BytePattern"),
+        // An EC chip read's run-time data, read by the built-in parser for
+        // the boards whose layout is known, and the image it belongs to.
+        .package(path: "../../Packages/ECImage"),
+        .package(path: "../../Packages/ECRuntimeData"),
         // Only for the tests, to build a compressed section byte by byte.
         .package(path: "../../Packages/FirmwareCompression")
     ],
@@ -74,7 +78,9 @@ let package = Package(
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "LenovoDMI", package: "LenovoDMI"),
-            .product(name: "BytePattern", package: "BytePattern")
+            .product(name: "BytePattern", package: "BytePattern"),
+            .product(name: "ECImage", package: "ECImage"),
+            .product(name: "ECRuntimeData", package: "ECRuntimeData")
         ]),
         .target(name: "UEFIToolUI", dependencies: [
             .product(name: "HexText", package: "HexText"),
@@ -94,7 +100,9 @@ let package = Package(
             .product(name: "MEReads", package: "MEReads"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "LenovoDMI", package: "LenovoDMI"),
-            .product(name: "BytePattern", package: "BytePattern")
+            .product(name: "BytePattern", package: "BytePattern"),
+            .product(name: "ECImage", package: "ECImage"),
+            .product(name: "ECRuntimeData", package: "ECRuntimeData")
         ]),
         .testTarget(name: "UEFIToolTests", dependencies: [
             "UEFITool",
@@ -104,7 +112,9 @@ let package = Package(
             .product(name: "FirmwareCompressionTestSupport", package: "FirmwareCompression"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "LenovoDMI", package: "LenovoDMI"),
-            .product(name: "BytePattern", package: "BytePattern")
+            .product(name: "BytePattern", package: "BytePattern"),
+            .product(name: "ECImage", package: "ECImage"),
+            .product(name: "ECRuntimeData", package: "ECRuntimeData")
         ])
     ]
 )

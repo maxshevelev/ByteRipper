@@ -1,5 +1,7 @@
 import AgentKit
 import AppKit
+import ECImage
+import ECRuntimeData
 import HelpBook
 import LenovoDMI
 import Localization
@@ -405,6 +407,28 @@ private struct ChecksumPass: Sendable {
     /// Only while the sub-tree is on screen. A panel that never opened the region
     /// has nothing to refresh, and the cache it would fill has already been
     /// dropped, so a later open reads fresh regardless.
+    // help: panel.uefi.ec-runtime-data
+    /// The run-time data tables for the run-time data part of an EC chip
+    /// read, or for one of its areas, read by the built-in parser
+    /// (`ECRuntimeData`) for the boards whose layout it knows. Nothing for any
+    /// other node, and nothing for a chip read the parser does not know.
+    private func ecRuntimeTables(for node: UEFINode, in tree: LazyUEFITree) -> [UEFIDetailTable] {
+        let isPart = node.kind == .ecImagePart && node.subtype == ECPart.Kind.runtimeData.rawValue
+        guard isPart || node.kind == .ecRuntimeArea else { return [] }
+        let partID = isPart ? node.id : NodeID(Array(node.id.path.dropLast()))
+        let imageID = NodeID(Array(partID.path.dropLast()))
+        guard let image = tree.image().node(imageID),
+              let reader = tree.spaceReaders.reader(for: image.space),
+              let bytes = reader.bytes(image.body).map({ Data($0) }),
+              let firmware = try? ECFirmware(slice: bytes),
+              let runtime = ECRuntimeData(chipRead: bytes, firmware: firmware.sha256)
+        else { return [] }
+        let only = isPart ? nil : node.subtype.flatMap(ECRuntimeData.AreaKind.init(rawValue:))
+        let at = isPart ? nil : Int(node.body.lowerBound - image.body.lowerBound)
+        return UEFIECRuntimeTables.tables(runtime, started: ECRuntimeData.hasStarted(image: bytes),
+                                          only: only, at: at, in: Localization.appLanguage)
+    }
+
     private func watchTheDatabase() {
         guard databaseWatch == nil else { return }
         let source = Self.dataSource
@@ -893,7 +917,7 @@ private struct ChecksumPass: Sendable {
         // is the node's own curated fields; a UEFI node's is its header read
         // back through the node's own space.
         let meNode = meFocus.flatMap { MEATree.node(at: $0, in: meRoots) }
-        let detail: UEFINodeDetail
+        var detail: UEFINodeDetail
         if let meNode {
             // An ME row's detail is its own curated fields. They render through
             // the UEFI detail's label/value rows; a field whose tone is a failed
@@ -921,6 +945,9 @@ private struct ChecksumPass: Sendable {
                     lenovoDMIReaders: tree.lenovoDMIReaders, in: Localization.appLanguage
                 )
             } ?? .empty
+        }
+        if meNode == nil, let node {
+            detail.tables += ecRuntimeTables(for: node, in: tree)
         }
         // An ME row carries its own term (the curator named it); a UEFI
         // node's comes from its kind. Whichever of the two is in focus.

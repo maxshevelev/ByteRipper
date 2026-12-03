@@ -46,7 +46,9 @@ public struct UEFIDetailTable: Equatable, Sendable {
     /// A cell, and whether it is an answer worth colouring. A permission is the
     /// one thing here a bench reads by colour rather than by word.
     public struct Cell: Equatable, Sendable {
-        public enum Tone: Equatable, Sendable { case plain, yes, no }
+        /// `quiet` is words that explain the row rather than state its value,
+        /// in the secondary colour.
+        public enum Tone: Equatable, Sendable { case plain, yes, no, quiet }
         public var text: String
         public var tone: Tone
         /// Drawn in bold: a value that stands out from the ones around it —
@@ -123,6 +125,18 @@ public struct UEFIDetailTable: Equatable, Sendable {
     /// The sections the rows fall into, in order, covering every row. Empty
     /// for a table of plain rows.
     public var sections: [Section]
+
+    /// What a row's (i) opens: the words behind the row.
+    public struct RowInfo: Equatable, Sendable {
+        public var help: FieldHelp
+        public init(help: FieldHelp) {
+            self.help = help
+        }
+    }
+    /// Per row, its (i), drawn after the text of `infoColumn`; empty, or
+    /// nil for a row, where there is none.
+    public var rowInfo: [RowInfo?] = []
+    public var infoColumn = 0
 
     /// One line under the table, for what its rows add up to — the verdict the
     /// BIOS master's access masks make. Nil for a table that is only a list of
@@ -1230,6 +1244,15 @@ public enum UEFIDetail {
         case .ecImage:
             break
 
+        // What a part is, its name says; where it lies, the common fields.
+        case .ecImagePart:
+            break
+
+        // What the area holds is read with the whole chip read, in the
+        // run-time data tables (`UEFIECRuntimeTables`).
+        case .ecRuntimeArea:
+            break
+
         // A layout read off HP's dumps, not a published one: the digest is
         // shown, and checked in the table of signed ranges only where its span
         // is known.
@@ -2193,6 +2216,8 @@ public enum UEFIDetail {
         case .nonUEFIData: return L("Non-UEFI data", in: language)
         case .flashDeviceMapRegion: return L("Flash device map region", in: language)
         case .ecImage: return L("EC firmware image", in: language)
+        case .ecImagePart: return L("EC image part", in: language)
+        case .ecRuntimeArea: return L("EC run-time data area", in: language)
         case .fitComponent: return L("FIT component", in: language)
         case .hpSignatureBlock: return L("HP signature block", in: language)
         case .gpnvStore: return L("GPNV store", in: language)

@@ -1,4 +1,7 @@
+import ECImage
+import ECRuntimeData
 import Foundation
+import Localization
 
 /// An embedded controller's firmware image, recognised by what it carries
 /// (`UEFI_IMAGE_FORMAT.md` §9): an ITE image by the signature block and
@@ -169,6 +172,7 @@ extension Parser {
             read.namedImageLength = node.kind == .flashDeviceMapRegion
                 ? UInt64(node.body.count)
                 : min(roundedUp(max(first.written, 1)), UInt64(node.body.count))
+            read.children = ecParts(in: node.body)
             return read
         }
         // Several: each row names its own, and the block names none of them.
@@ -186,13 +190,79 @@ extension Parser {
                 name: image.name,
                 header: image.start..<image.start,
                 body: image.start..<end,
-                isFixed: true
+                isFixed: true,
+                children: ecParts(in: image.start..<end)
             ))
             at = end
         }
         children += padding(from: at, to: node.body.upperBound, emptyByte: emptyByte)
         read.children = children
         return read
+    }
+
+    /// The parts of the EC image that `range` holds, read by `ECFirmware`
+    /// from its bytes: the vectors, the signature, the code, the `.data`
+    /// initializer, the erased space past the image, a chip read's run-time
+    /// data. None when the bytes are not an image of a family `ECImage`
+    /// knows, or hold more than the image and its erased tail.
+    func ecParts(in range: Range<UInt64>) -> [UEFINode] {
+        guard let bytes = reader.bytes(range), ECFirmware.isEC(Data(bytes)),
+              let firmware = try? ECFirmware(slice: Data(bytes))
+        else { return [] }
+        // A chip read whose run-time data this build can read starts that
+        // part at its first area, and cuts it into the areas.
+        let runtime = firmware.chipRead ? ECRuntimeData(chipRead: Data(bytes), firmware: firmware.sha256) : nil
+        var parts = firmware.parts
+        if let runtime, let index = parts.firstIndex(where: { $0.kind == .runtimeData }) {
+            // Never into the part before: an image that reaches past where
+            // the run-time data would start keeps its bytes.
+            let old = parts[index].range
+            let previous = index > 0 ? parts[index - 1] : nil
+            let floor = previous?.kind == .free ? previous!.range.lowerBound : old.lowerBound
+            let start = max(runtime.start, floor)
+            parts[index] = ECPart(kind: .runtimeData, range: start..<old.upperBound)
+            if let previous, previous.kind == .free {
+                parts[index - 1] = ECPart(kind: .free, range: previous.range.lowerBound..<start)
+            } else if old.lowerBound < start {
+                parts.insert(ECPart(kind: .free, range: old.lowerBound..<start), at: index)
+            }
+        }
+        func offset(_ value: Int) -> UInt64 { range.lowerBound + UInt64(value) }
+        return parts.filter { !$0.range.isEmpty }.map { part in
+            let body = offset(part.range.lowerBound)..<offset(part.range.upperBound)
+            var node = UEFINode(kind: .ecImagePart, subtype: part.kind.rawValue, named: ECImagePart.name(of: part.kind),
+                                header: body.lowerBound..<body.lowerBound, body: body, isFixed: true,
+                                isErased: part.kind == .free)
+            if part.kind == .runtimeData, let runtime {
+                node.children = runtimeAreas(runtime, in: part.range, at: offset)
+            }
+            return node
+        }
+    }
+
+    /// The run-time data's areas in `range`, with the erased space between
+    /// them as free space.
+    private func runtimeAreas(_ runtime: ECRuntimeData, in range: Range<Int>,
+                              at offset: (Int) -> UInt64) -> [UEFINode] {
+        var nodes: [UEFINode] = []
+        var at = range.lowerBound
+        func free(to end: Int) {
+            guard at < end else { return }
+            let body = offset(at)..<offset(end)
+            nodes.append(UEFINode(kind: .ecImagePart, subtype: ECPart.Kind.free.rawValue,
+                                  named: ECImagePart.name(of: .free), header: body.lowerBound..<body.lowerBound,
+                                  body: body, isFixed: true, isErased: true))
+        }
+        for area in runtime.areas where area.range.lowerBound >= at {
+            free(to: area.range.lowerBound)
+            let body = offset(area.range.lowerBound)..<offset(area.range.upperBound)
+            nodes.append(UEFINode(kind: .ecRuntimeArea, subtype: area.kind.rawValue, named: area.kind.name,
+                                  header: body.lowerBound..<body.lowerBound, body: body, isFixed: true,
+                                  isErased: area.erased))
+            at = area.range.upperBound
+        }
+        free(to: range.upperBound)
+        return nodes
     }
 
     private func roundedUp(_ size: UInt64) -> UInt64 {
@@ -246,5 +316,25 @@ extension Parser {
             + [named]
             + padding(from: end, to: node.body.upperBound, emptyByte: emptyByte)
         return read
+    }
+}
+
+/// A part of an EC image the tree shows under the image's row
+/// (`ECImage.ECPart`); the node's subtype is the part's kind.
+public enum ECImagePart {
+    public static func kind(of node: UEFINode) -> ECPart.Kind? {
+        guard node.kind == .ecImagePart else { return nil }
+        return node.subtype.flatMap(ECPart.Kind.init(rawValue:))
+    }
+
+    public static func name(of kind: ECPart.Kind) -> LocalizedText {
+        switch kind {
+        case .vectors: L("Vector table")
+        case .signature: L("Signature and version")
+        case .code: L("Code and constants")
+        case .dataInitializer: L("Initial values of variables")
+        case .free: L("Free space")
+        case .runtimeData: L("EC run-time data")
+        }
     }
 }

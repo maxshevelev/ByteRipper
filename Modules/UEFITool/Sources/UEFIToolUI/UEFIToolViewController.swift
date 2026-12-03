@@ -1436,8 +1436,15 @@ import UEFITool
                 } else {
                     self?.openTableSections[table.title]?.remove(section)
                 }
+            },
+            onInfo: { [weak self] info, anchor, zone in
+                self?.fieldHelpPopover?.close()
+                self?.fieldHelpPopover = UEFIFieldHelpPopover.show(info.help, from: anchor, rect: zone)
             })
     }
+
+    /// The popover a table row's (i) opened, so the next one closes it.
+    private weak var fieldHelpPopover: UEFIFieldHelpPopover?
 
     @objc private func tableFoldClicked(_ sender: NSButton) {
         guard let title = sender.identifier?.rawValue else { return }

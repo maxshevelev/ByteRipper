@@ -131,6 +131,14 @@ packages:
   # into the tree with it; the app's tests build and check blocks with it.
   LenovoDMI:
     path: Packages/LenovoDMI
+  # An EC firmware image as bytes: its family, extent, normalised identity
+  # and its parts. The UEFI tool-module links it.
+  ECImage:
+    path: Packages/ECImage
+  # What an EC wrote in its own flash, read from a chip read without any
+  # analysis: the UEFI tree cuts the run-time data by it.
+  ECRuntimeData:
+    path: Packages/ECRuntimeData
 
 targets:
   ByteRipper:
