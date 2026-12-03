@@ -24,7 +24,7 @@ HxD differs from Default in these commands:
 - **Select Block…** — **⌘E**. **Use Selection for Find** has no shortcut in HxD.
 - **Redo** — **⌘Y** instead of ⇧⌘Z.
 
-⌘V and ⌦ change the length of the file under HxD: the bytes after the edit move. As with every such edit in this program, each one asks for confirmation first, unless that is turned off in **General** ([[topic:editing|Editing Bytes]]). Without the HxD profile, ⌦ in overwrite mode fills the byte with 00 and the length stays.
+⌘V and ⌦ change the length of the file under HxD: the bytes after the edit move. As with every such edit in this program, each one asks for confirmation first, unless that is turned off in **General** ([[topic:editing|Editing Bytes]]). When no command has ⌦, as under Default, ⌦ in overwrite mode fills the byte with 00 and the length stays.
 
 HxD's Replace and Copy Offset have no counterpart in this program. On most Mac keyboards the function keys control brightness and volume; F3 then has to be pressed together with Fn, unless "Use F1, F2, etc. keys as standard function keys" is turned on in the keyboard settings of macOS.
 

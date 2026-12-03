@@ -211,6 +211,12 @@ final class KeyboardShortcutsTests: XCTestCase {
         XCTAssertTrue(ShortcutTextGuard.handle(event, in: window))
         XCTAssertEqual(list.keys.count, 1)
 
+        // Nothing focused: the window is first responder, and ⌦ still does
+        // not reach Delete Bytes….
+        window.makeFirstResponder(nil)
+        XCTAssertTrue(window.firstResponder === window)
+        XCTAssertTrue(ShortcutTextGuard.handle(event, in: window))
+
         let controller = MainViewController()
         window.contentViewController = controller
         let url = try tempFile([1, 2, 3])

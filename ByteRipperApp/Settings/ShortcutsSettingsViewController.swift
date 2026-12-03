@@ -149,7 +149,7 @@ final class ShortcutsSettingsViewController: NSViewController {
         restoreButton.title = L("Restore")
         restoreButton.target = self
         restoreButton.action = #selector(restoreShortcut(_:))
-        ControlHelp.describe(restoreButton, L("Give the selected command back the shortcut of the profile the custom one started from"))
+        ControlHelp.describe(restoreButton, L("Give the selected command back the shortcut of the base profile"))
 
         let topRow = NSStackView(views: [profileLabel, profilePopup, resetPopup])
         topRow.orientation = .horizontal
@@ -285,12 +285,12 @@ final class ShortcutsSettingsViewController: NSViewController {
     private func caption(for choice: ShortcutChoice) -> String {
         switch choice {
         case .profile(.standard):
-            return L("The app's own shortcuts: those of a Mac app where the system has one. Changing a shortcut makes a custom profile from a copy of this one.")
+            return L("The app's own shortcuts: those of a Mac app where the system has one. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept.")
         case .profile(.hxd):
-            return L("The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut makes a custom profile from a copy of this one.")
+            return L("The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept.")
         case .custom:
             let base = KeyboardShortcuts.storedCustom?.base ?? .standard
-            return L("Your own shortcuts, started from %1$@. A shortcut you changed is shown in bold.", Self.name(of: base))
+            return L("Your own shortcuts, based on %1$@. A shortcut you changed is shown in bold.", Self.name(of: base))
         }
     }
 

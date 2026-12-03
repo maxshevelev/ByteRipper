@@ -1,4 +1,4 @@
-@source-sha b5329fea96ccf9cfb185efabcc4897cc80c7ef5470641d33a70694e61eee4b4f
+@source-sha d75580a6a9c4bd69eaebeaf2debdd180f5b5ccc5de1954cf15e29381876bf369
 # Kurzbefehle
 
 > Einstellungen ▸ Kurzbefehle — auf welche Tasten die Menübefehle reagieren: die des Programms, die von HxD oder ein benutzerdefinierter Satz.
@@ -20,7 +20,7 @@ HxD belegt folgende Befehle anders:
 - **Block auswählen…** — **⌘E**. **Auswahl suchen** hat in HxD keinen Kurzbefehl.
 - **Wiederholen** — **⌘Y** statt ⇧⌘Z.
 
-Unter HxD ändern ⌘V und ⌦ die Länge der Datei: Die Bytes hinter der Änderung verschieben sich. Wie jede solche Änderung in diesem Programm fragt jede von ihnen zuvor nach, sofern das unter **Allgemein** nicht ausgeschaltet ist ([[topic:editing|Bytes bearbeiten]]). In den übrigen Profilen füllt ⌦ im Überschreibmodus das Byte mit 00, und die Länge bleibt.
+Unter HxD ändern ⌘V und ⌦ die Länge der Datei: Die Bytes hinter der Änderung verschieben sich. Wie jede solche Änderung in diesem Programm fragt jede von ihnen zuvor nach, sofern das unter **Allgemein** nicht ausgeschaltet ist ([[topic:editing|Bytes bearbeiten]]). Ist ⌦ keinem Befehl zugewiesen, wie unter „Standard“, füllt die Taste im Überschreibmodus das Byte mit 00, und die Länge bleibt.
 
 Für „Ersetzen“ und „Offset kopieren“ aus HxD gibt es in diesem Programm keine Entsprechung. Auf den meisten Mac-Tastaturen steuern die Funktionstasten Helligkeit und Lautstärke; F3 ist dann zusammen mit Fn zu drücken, sofern in den Tastatureinstellungen von macOS „Die Tasten F1, F2 usw. als Standard-Funktionstasten verwenden“ nicht eingeschaltet ist.
 

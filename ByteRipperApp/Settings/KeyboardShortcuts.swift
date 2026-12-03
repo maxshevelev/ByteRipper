@@ -355,7 +355,7 @@ import Localization
     /// otherwise send it elsewhere; true when it did.
     static func handle(_ event: NSEvent, in keyWindow: NSWindow? = nil) -> Bool {
         guard let window = keyWindow ?? NSApp.keyWindow, let responder = window.firstResponder,
-              responder !== window, let shortcut = KeyboardShortcuts.shortcut(from: event) else { return false }
+              let shortcut = KeyboardShortcuts.shortcut(from: event) else { return false }
         let bindings = KeyboardShortcuts.effectiveBindings
         if let text = responder as? NSTextView, text.isSelectable,
            let entry = textCommands.first(where: { $0.shortcut == shortcut }) {
@@ -365,6 +365,9 @@ import Localization
             // Up the chain from the text, as the menu's item would have gone.
             return text.tryToPerform(entry.action, with: window)
         }
+        // Anything that is not the dump keeps ⌦ — the window itself too, when
+        // nothing in it has the focus: there the key does nothing, rather
+        // than delete bytes in a dump that was not focused.
         guard shortcut.key == .forwardDelete, shortcut.modifiers.isDisjoint(with: [.primary, .control]),
               !(responder is HexView), bindings.values.contains(shortcut) else { return false }
         responder.keyDown(with: event)
