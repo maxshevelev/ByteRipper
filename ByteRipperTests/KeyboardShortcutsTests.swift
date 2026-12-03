@@ -545,6 +545,29 @@ final class KeyboardShortcutsTests: XCTestCase {
         XCTAssertEqual(KeyboardShortcuts.storedCustom, CustomShortcuts(base: .hxd))
     }
 
+    /// Even a custom profile with no changes is reset only after a yes.
+    func testResetAsksEvenWithNothingChanged() throws {
+        KeyboardShortcuts.set(custom: CustomShortcuts(base: .standard))
+        KeyboardShortcuts.set(choice: .custom)
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+        ShortcutsSettingsViewController.replaceAnswerForTesting = .alertSecondButtonReturn
+        tab.resetCustom(to: .hxd)
+        XCTAssertEqual(KeyboardShortcuts.storedCustom?.base, .standard, "a no changes nothing")
+        XCTAssertTrue(tab.statusText.hasPrefix("Nothing changed"), tab.statusText)
+    }
+
+    /// Reset Custom To is shown with the custom profile only.
+    func testResetIsHiddenWithAReadyMadeProfile() throws {
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+        XCTAssertFalse(tab.isResetOffered, "Default")
+        tab.choose(.profile(.hxd))
+        XCTAssertFalse(tab.isResetOffered, "HxD")
+        tab.choose(.custom)
+        XCTAssertTrue(tab.isResetOffered)
+    }
+
     func testTheFilterFindsByNameAndByShortcut() throws {
         let (settings, tab) = try makeTab()
         defer { settings.close() }

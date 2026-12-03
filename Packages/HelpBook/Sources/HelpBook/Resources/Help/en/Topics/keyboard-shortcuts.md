@@ -13,7 +13,7 @@ A profile is a complete set of shortcuts: for every menu command, the key combin
 
 The program ships ready-made profiles: **Default**, its own shortcuts, and **HxD**, those of HxD for Windows, for a technician who is used to them. The Ctrl key of a Windows program is ⌘ on a Mac. The ready-made profiles cannot be changed.
 
-**Custom** is a profile of your own. It is always based on one of the ready-made profiles — the one chosen before it — and holds only the shortcuts you changed; every other command has the shortcut of the base profile. Choosing **Custom**, or changing a shortcut while a ready-made profile is chosen, makes that profile its base, and the shortcuts you changed are kept. **Reset Custom To** discards every change and makes the Custom profile a plain copy of a ready-made one; the program asks first.
+**Custom** is a profile of your own. It is always based on one of the ready-made profiles — the one chosen before it — and holds only the shortcuts you changed; every other command has the shortcut of the base profile. Choosing **Custom**, or changing a shortcut while a ready-made profile is chosen, makes that profile its base, and the shortcuts you changed are kept. **Reset Custom To**, shown while the Custom profile is chosen, discards every change and makes the Custom profile a plain copy of a ready-made one; the program asks first.
 
 Whatever the profile, an edit that changes the length of the file asks for confirmation first, unless that is turned off in **General** ([[topic:editing|Editing Bytes]]).
 

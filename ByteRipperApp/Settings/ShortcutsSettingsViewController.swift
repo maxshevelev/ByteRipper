@@ -266,6 +266,9 @@ final class ShortcutsSettingsViewController: NSViewController {
             profilePopup.selectItem(at: index)
         }
         profileCaption.stringValue = caption(for: choice)
+        // Reset Custom To acts on the custom profile only: with a ready-made
+        // profile chosen there is nothing on screen for it to reset.
+        resetPopup.isHidden = choice != .custom
 
         let filter = searchField.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let bindings = bindings
@@ -374,7 +377,7 @@ final class ShortcutsSettingsViewController: NSViewController {
     }
 
     /// Makes the custom profile a fresh copy of `profile` and chooses it —
-    /// after asking, when the custom profile has changes that would be lost.
+    /// always after asking, since it is the one thing that discards changes.
     private func replaceCustom(with profile: ShortcutProfileID, then done: @escaping (Bool) -> Void) {
         let apply = { [weak self] in
             self?.message = nil
@@ -382,13 +385,13 @@ final class ShortcutsSettingsViewController: NSViewController {
             KeyboardShortcuts.set(choice: .custom)
             done(true)
         }
-        guard let custom = KeyboardShortcuts.storedCustom, !custom.changes.isEmpty else {
-            apply()
-            return
-        }
+        let hasChanges = !(KeyboardShortcuts.storedCustom?.changes.isEmpty ?? true)
         let alert = NSAlert()
+        alert.alertStyle = .warning
         alert.messageText = L("Replace the custom profile with a copy of %1$@?", Self.name(of: profile))
-        alert.informativeText = L("The shortcuts you changed in it are lost.")
+        alert.informativeText = hasChanges
+            ? L("The shortcuts you changed in it are lost.")
+            : L("It has no changed shortcuts; it becomes a copy of %1$@.", Self.name(of: profile))
         alert.addButton(withTitle: L("Replace"))
         alert.addButton(withTitle: L("Cancel"))
         let finish: (NSApplication.ModalResponse) -> Void = { response in
@@ -599,6 +602,7 @@ final class ShortcutsSettingsViewController: NSViewController {
         resetPopup.selectItem(at: index)
         resetChosen(resetPopup)
     }
+    var isResetOffered: Bool { !resetPopup.isHidden }
     var isNextConflictOffered: Bool { !nextConflictButton.isHidden }
     func pressNextConflict() { showNextConflict(nil) }
     var selectedCommandForTesting: String? { selectedCommand }
