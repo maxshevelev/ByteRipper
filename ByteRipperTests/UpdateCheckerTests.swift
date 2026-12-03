@@ -10,10 +10,19 @@ final class UpdateCheckerTests: XCTestCase {
         var release: Release?
         var offline = false
         var asked = 0
+        /// When set, an answer waits until the test opens it.
+        var held: CheckedContinuation<Void, Never>?
+        var holds = false
         func latestRelease() async throws -> Release? {
             asked += 1
+            if holds { await withCheckedContinuation { held = $0 } }
             if offline { throw Offline() }
             return release
+        }
+        func open() {
+            holds = false
+            held?.resume()
+            held = nil
         }
     }
 
@@ -206,5 +215,55 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertTrue(UpdateChecker.failure(ReleaseCheckError.badResponse(status: 403)).contains("limiting"))
         XCTAssertTrue(UpdateChecker.failure(ReleaseCheckError.badResponse(status: 502)).contains("502"))
         XCTAssertTrue(UpdateChecker.failure(URLError(.notConnectedToInternet)).contains("could not be reached"))
+    }
+
+    /// A dialog shown the way `runModal` shows it: the main run loop spins
+    /// while it is up, so what finishes meanwhile runs under it.
+    private func modal(_ depth: inout Int, _ deepest: inout Int, _ spin: TimeInterval = 0.3) {
+        depth += 1
+        deepest = max(deepest, depth)
+        let until = Date().addingTimeInterval(spin)
+        while Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        depth -= 1
+    }
+
+    /// A scheduled check and Check for Update… waiting on the same answer
+    /// show it once.
+    func testAScheduledCheckAndCheckNowShowOneDialog() async {
+        let source = Source()
+        source.release = release("1.0")
+        source.holds = true
+        var depth = 0, deepest = 0, shown = 0
+        let checker = UpdateChecker(source: source, defaults: defaults, running: { AppVersion("0.9") },
+                                    isActive: { true }, isBusy: { false },
+                                    present: { _, _ in shown += 1; self.modal(&depth, &deepest) },
+                                    inform: { _, _ in shown += 1; self.modal(&depth, &deepest) })
+        let scheduled = Task { await checker.check() }
+        for _ in 0..<50 where source.held == nil { await Task.yield() }
+        let byHand = Task { await checker.checkNow() }
+        for _ in 0..<50 { await Task.yield() }
+        source.open()
+        await scheduled.value
+        await byHand.value
+        XCTAssertEqual(shown, 1)
+        XCTAssertEqual(deepest, 1)
+        XCTAssertEqual(source.asked, 1, "one request for both")
+    }
+
+    /// While a dialog is up the checker says so — the flag that keeps the
+    /// offer and Check for Update… from putting a second one over it.
+    func testTheCheckerKnowsADialogIsUp() async {
+        let source = Source()
+        source.release = release("1.0")
+        var checker: UpdateChecker!
+        var seen: [Bool] = []
+        checker = UpdateChecker(source: source, defaults: defaults, running: { AppVersion("0.9") },
+                                isActive: { true }, isBusy: { false },
+                                present: { _, _ in seen.append(checker.presenting) },
+                                inform: { _, _ in seen.append(checker.presenting) })
+        await checker.check()
+        await checker.checkNow()
+        XCTAssertEqual(seen, [true, true])
+        XCTAssertFalse(checker.presenting)
     }
 }

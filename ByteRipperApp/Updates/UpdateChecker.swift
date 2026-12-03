@@ -61,6 +61,15 @@ final class UpdateChecker {
 
     private(set) var lastCheck: Date?
     private var checking = false
+    /// Check for Update… is waiting for its answer: a scheduled check that
+    /// gets the same answer leaves it to that one to show.
+    private var askedByHand = false
+    /// One of this checker's dialogs is on screen. `runModal` spins the main
+    /// run loop, so a check finishing meanwhile must not put a second one
+    /// over it.
+    private(set) var presenting = false
+    /// The request both kinds of check share while it runs.
+    private var answerTask: Task<Release?, Error>?
     /// A release found while the app was in the background or busy with a
     /// modal or a sheet, offered when it comes forward or on the next tick.
     private(set) var pending: Release?
@@ -127,9 +136,27 @@ final class UpdateChecker {
         Task { await check() }
     }
 
+    /// The newest release, asked once for any number of callers waiting at
+    /// the same time.
+    private func latestAnswer() async throws -> Release? {
+        if let answerTask { return try await answerTask.value }
+        let source = source
+        let task = Task { try await source.refreshedLatestRelease() }
+        answerTask = task
+        defer { if answerTask == task { answerTask = nil } }
+        return try await task.value
+    }
+
+    /// Shows one dialog, and marks that one is on screen while it is.
+    private func showing(_ body: () -> Void) {
+        presenting = true
+        defer { presenting = false }
+        body()
+    }
+
     /// Asks the source and offers what it answers, if that is to be offered.
     func check() async {
-        guard !checking else { return }
+        guard !checking, !askedByHand else { return }
         checking = true
         defer { checking = false }
         // Only an answer starts the day: a check that could not be made — a
@@ -138,11 +165,14 @@ final class UpdateChecker {
         // nil; they differ here.
         let answer: Release?
         do {
-            answer = try await source.refreshedLatestRelease()
+            answer = try await latestAnswer()
         } catch {
             return
         }
         lastCheck = now()
+        // Check for Update… was chosen while this one waited: it has the same
+        // answer and shows it.
+        guard !askedByHand else { return }
         guard let release = answer,
               UpdateOfferPolicy.shouldOffer(release, running: running(), alreadyOffered: offeredVersion)
         else { return }
@@ -153,23 +183,31 @@ final class UpdateChecker {
     /// Check for Update…: asked now, whatever the day, and answered either
     /// way — a newer version is offered even if it was offered before, since
     /// this time someone asked.
+    ///
+    /// With one of these dialogs already on screen, or the same question
+    /// already asked by hand, it does nothing: the answer is on its way or in
+    /// front of the reader.
     func checkNow() async {
-        guard let running = running() else { return }
+        guard !presenting, !askedByHand, let running = running() else { return }
+        askedByHand = true
+        defer { askedByHand = false }
         let answer: Release?
         do {
-            answer = try await source.refreshedLatestRelease()
+            answer = try await latestAnswer()
         } catch {
-            inform(L("Could Not Check for Updates"), Self.failure(error))
+            guard !presenting else { return }
+            showing { inform(L("Could Not Check for Updates"), Self.failure(error)) }
             return
         }
         lastCheck = now()
+        guard !presenting else { return }
         guard let release = answer, release.isNewer(than: running) else {
-            inform(L("No Update Available"), L("%1$@ is the latest version.", "ByteRipper \(running.text)"))
+            showing { inform(L("No Update Available"), L("%1$@ is the latest version.", "ByteRipper \(running.text)")) }
             return
         }
         pending = nil
         defaults.set(release.version.text, forKey: Self.offeredVersionKey)
-        present(release, running)
+        showing { present(release, running) }
     }
 
     /// Why a check failed, in the words of the Windows edition: a network
@@ -194,12 +232,12 @@ final class UpdateChecker {
     }
 
     private func offerPendingIfActive() {
-        guard let release = pending, isActive(), !isBusy(), let running = running() else { return }
+        guard !presenting, let release = pending, isActive(), !isBusy(), let running = running() else { return }
         pending = nil
         // Recorded before the dialog: the answer does not matter, the
         // version has been offered.
         defaults.set(release.version.text, forKey: Self.offeredVersionKey)
-        present(release, running)
+        showing { present(release, running) }
     }
 
     // help: app.update-offer

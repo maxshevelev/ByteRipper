@@ -39,7 +39,7 @@ On a window with no file open, below the version, the landing screen shows the o
 
 At launch, and once a day while the program is the active application, ByteRipper asks github.com whether a newer version has been published. When one has, a dialog names it, together with the version installed and the opening paragraph of its release notes — the same paragraph the landing screen shows. **Open Release Page** opens the release on github.com, where the download is; the program does not download or install anything itself. Each version is offered once: after either answer the same version is not offered again, the next one is. Without a connection to the internet nothing is shown.
 
-**Check for Update…** in the ByteRipper menu asks at once and always answers: it offers a newer version, even one offered before, or says that the version installed is the latest, or why github.com could not be asked.
+**Check for Update…** in the ByteRipper menu asks at once and always answers: it offers a newer version, even one offered before, or says that the version installed is the latest, or why the check failed.
 
 ## Reaching this book
 
