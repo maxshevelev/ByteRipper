@@ -37,7 +37,8 @@ let package = Package(
         .executableTarget(name: "byteripper-cas", dependencies: ["CodeAnalysis"]),
         .testTarget(
             name: "CodeAnalysisTests",
-            dependencies: ["CodeAnalysis", .product(name: "AnalysisProfiles", package: "AnalysisProfiles")],
+            dependencies: ["CodeAnalysis", .product(name: "AnalysisProfiles", package: "AnalysisProfiles"),
+                           .product(name: "ECImage", package: "ECImage")],
             resources: [.copy("Fixtures")]
         )
     ]

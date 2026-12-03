@@ -242,8 +242,8 @@ final class ECRuntimeDataRealReadTests: XCTestCase {
         XCTAssertEqual(read.events[1].code, 0x20)
     }
 
-    /// What a Code panel reads: the bytes from where the module starts in its
-    /// dump, read only as a chip read of that very module.
+    /// The bytes of a dump from where the module starts in it, read only as a
+    /// chip read of that very module.
     func testASliceIsReadOnlyAsAChipReadOfItsModule() throws {
         guard let folder = ProcessInfo.processInfo.environment["EC_CHIP_READS"] else {
             throw XCTSkip("EC_CHIP_READS names no folder")
