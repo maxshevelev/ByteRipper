@@ -48,6 +48,16 @@ import Localization
             action: #selector(AppDelegate.showAbout(_:)),
             keyEquivalent: ""
         ), MenuCommandID.about)
+        // help: menu.app.check-for-update
+        // Where a Mac application keeps it, under About; the same command
+        // as the Windows edition's Check for Update….
+        let updateItem = appMenu.addItem(
+            withTitle: L("Check for Update…"),
+            action: #selector(AppDelegate.checkForUpdate(_:)),
+            keyEquivalent: ""
+        )
+        updateItem.target = appTarget
+        command(updateItem, MenuCommandID.checkForUpdate)
         appMenu.addItem(.separator())
         // Standard macOS placement: Settings… between About and the Hide/Quit
         // group. Explicit target keeps ⌘, working even when the hex view (which

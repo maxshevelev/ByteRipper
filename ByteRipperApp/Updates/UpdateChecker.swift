@@ -51,13 +51,18 @@ final class UpdateChecker {
     private let running: () -> AppVersion?
     private let now: () -> Date
     private let isActive: () -> Bool
+    /// Whether something already holds the user — a modal panel or alert, or
+    /// a sheet on the key window. The offer is not stacked over it; it waits.
+    private let isBusy: () -> Bool
     /// Shows the offer and returns when it is answered.
     private let present: (Release, AppVersion) -> Void
+    /// Tells the answer of a check someone asked for: a title and a sentence.
+    private let inform: (String, String) -> Void
 
     private(set) var lastCheck: Date?
     private var checking = false
-    /// A release found while the app was in the background, offered when it
-    /// comes forward.
+    /// A release found while the app was in the background or busy with a
+    /// modal or a sheet, offered when it comes forward or on the next tick.
     private(set) var pending: Release?
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
@@ -67,13 +72,17 @@ final class UpdateChecker {
          running: @escaping () -> AppVersion? = { .current },
          now: @escaping () -> Date = Date.init,
          isActive: @escaping () -> Bool = { NSApp.isActive },
-         present: ((Release, AppVersion) -> Void)? = nil) {
+         isBusy: @escaping () -> Bool = { NSApp.modalWindow != nil || NSApp.keyWindow?.attachedSheet != nil },
+         present: ((Release, AppVersion) -> Void)? = nil,
+         inform: ((String, String) -> Void)? = nil) {
         self.source = source
         self.defaults = defaults
         self.running = running
         self.now = now
         self.isActive = isActive
+        self.isBusy = isBusy
         self.present = present ?? UpdateChecker.showOffer
+        self.inform = inform ?? UpdateChecker.showAnswer
     }
 
     /// Checks now — the launch — and from then on whenever the app is active
@@ -110,8 +119,10 @@ final class UpdateChecker {
         checkIfDue()
     }
 
-    /// A check, when the app is in front and the last one is a day old.
+    /// An offer that waited, and a check, when the app is in front and the
+    /// last answer is a day old.
     func checkIfDue() {
+        offerPendingIfActive()
         guard isActive(), UpdateOfferPolicy.isDue(lastCheck: lastCheck, now: now()) else { return }
         Task { await check() }
     }
@@ -121,16 +132,69 @@ final class UpdateChecker {
         guard !checking else { return }
         checking = true
         defer { checking = false }
+        // Only an answer starts the day: a check that could not be made — a
+        // bench offline at launch — is tried again on the next tick.
+        // `try?` would fold "could not ask" and "nothing published" into one
+        // nil; they differ here.
+        let answer: Release?
+        do {
+            answer = try await source.refreshedLatestRelease()
+        } catch {
+            return
+        }
         lastCheck = now()
-        guard let release = try? await source.refreshedLatestRelease(),
+        guard let release = answer,
               UpdateOfferPolicy.shouldOffer(release, running: running(), alreadyOffered: offeredVersion)
         else { return }
         pending = release
         offerPendingIfActive()
     }
 
+    /// Check for Update…: asked now, whatever the day, and answered either
+    /// way — a newer version is offered even if it was offered before, since
+    /// this time someone asked.
+    func checkNow() async {
+        guard let running = running() else { return }
+        let answer: Release?
+        do {
+            answer = try await source.refreshedLatestRelease()
+        } catch {
+            inform(L("Could Not Check for Updates"), Self.failure(error))
+            return
+        }
+        lastCheck = now()
+        guard let release = answer, release.isNewer(than: running) else {
+            inform(L("No Update Available"), L("%1$@ is the latest version.", "ByteRipper \(running.text)"))
+            return
+        }
+        pending = nil
+        defaults.set(release.version.text, forKey: Self.offeredVersionKey)
+        present(release, running)
+    }
+
+    /// Why a check failed, in the words of the Windows edition: a network
+    /// that is down is the reader's to look at, a spent limit only has to
+    /// wait, and an error answer is GitHub's own trouble.
+    static func failure(_ error: Error) -> String {
+        if case ReleaseCheckError.badResponse(let status) = error {
+            if status == 403 || status == 429 {
+                return L("GitHub is limiting requests from this network for now. Try again in about an hour.")
+            }
+            return L("github.com answered %1$@. Try again in a few minutes.", String(status))
+        }
+        return L("github.com could not be reached. Check the internet connection and try again.")
+    }
+
+    private static func showAnswer(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: L("OK"))
+        alert.runModal()
+    }
+
     private func offerPendingIfActive() {
-        guard let release = pending, isActive(), let running = running() else { return }
+        guard let release = pending, isActive(), !isBusy(), let running = running() else { return }
         pending = nil
         // Recorded before the dialog: the answer does not matter, the
         // version has been offered.

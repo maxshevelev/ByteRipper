@@ -361,4 +361,35 @@ final class FreshenedTests: XCTestCase {
         XCTAssertEqual(status?.changedAt, start, "a 304 today does not make last week's database fresher")
         XCTAssertEqual(status?.checkedAt, clock.now)
     }
+
+    // MARK: Asked to check now
+
+    /// With a value held and the day not over, `refresh` asks the source and
+    /// waits for its answer.
+    func testRefreshAsksAndWaitsWhateverIsHeld() async throws {
+        let cache = Freshened<String>()
+        _ = try await cache.value { _ in .fresh("yesterday", validator: nil) }
+
+        let fresh = try await cache.refresh { _ in .fresh("today", validator: nil) }
+
+        XCTAssertEqual(fresh, "today")
+        let held = await cache.heldValue
+        XCTAssertEqual(held, "today")
+    }
+
+    /// A refresh that fails is thrown, and the held value stays for the
+    /// other readers.
+    func testAFailedRefreshThrowsAndKeepsTheHeldValue() async throws {
+        struct Offline: Error {}
+        let cache = Freshened<String>()
+        _ = try await cache.value { _ in .fresh("yesterday", validator: nil) }
+
+        do {
+            _ = try await cache.refresh { _ in throw Offline() }
+            XCTFail("a failed refresh must throw")
+        } catch is Offline {}
+
+        let held = await cache.heldValue
+        XCTAssertEqual(held, "yesterday")
+    }
 }

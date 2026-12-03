@@ -1904,3 +1904,12 @@
 "You have version %1$@." = "Установлена версия %1$@.";
 "Open Release Page" = "Открыть страницу версии";
 "Open the page of version %1$@ on GitHub, where the download is" = "Открыть страницу версии %1$@ на GitHub, откуда её можно скачать";
+
+/* Check for Update… */
+"Check for Update…" = "Проверить обновления…";
+"Could Not Check for Updates" = "Не удалось проверить обновления";
+"No Update Available" = "Обновлений нет";
+"%1$@ is the latest version." = "%1$@ — последняя версия.";
+"GitHub is limiting requests from this network for now. Try again in about an hour." = "GitHub пока ограничивает запросы из этой сети. Повторите примерно через час.";
+"github.com answered %1$@. Try again in a few minutes." = "github.com ответил %1$@. Повторите через несколько минут.";
+"github.com could not be reached. Check the internet connection and try again." = "Не удалось связаться с github.com. Проверьте подключение к интернету и повторите.";

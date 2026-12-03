@@ -32,6 +32,9 @@ import Foundation
 ///   failure is remembered for `retryInterval` only, so a day without a network
 ///   does not put a fetch timeout in front of every file opened.
 /// - **Two callers at once.** One call to the closure.
+/// - **Asked to check now** (`refresh(_:)`). The check runs and is waited
+///   for, whatever the clock says; a check that fails is thrown, and the held
+///   value stays for every other reader.
 public actor Freshened<Value: Sendable> {
     /// What a check found.
     public enum Outcome: Sendable {
@@ -112,6 +115,24 @@ public actor Freshened<Value: Sendable> {
         return try await task.value
     }
 
+    /// Checks now and waits for the answer — for a caller that must not be
+    /// answered by what is held, such as a daily question whose whole point
+    /// is today's answer.
+    ///
+    /// A check already running is waited for first, so the two never race;
+    /// then this one runs. A check that fails is thrown rather than answered
+    /// with the held value, which is kept: the other readers still have it.
+    public func refresh(
+        _ check: @escaping @Sendable (_ validator: String?) async throws -> Outcome
+    ) async throws -> Value {
+        while let task = inFlight {
+            _ = try? await task.value
+        }
+        let task = Task { try await self.run(check, raising: true) }
+        inFlight = task
+        return try await task.value
+    }
+
     /// Every value that *replaced* one already held — a background check that
     /// found something new. The first fetch is not announced here: it is the
     /// return of `value(_:)`, and a consumer that acted on both would do its
@@ -165,8 +186,11 @@ public actor Freshened<Value: Sendable> {
         return true
     }
 
+    /// - Parameter raising: throw a failed check even with a value held
+    ///   (`refresh`), rather than answering with the held value.
     private func run(
-        _ check: @Sendable (_ validator: String?) async throws -> Outcome
+        _ check: @Sendable (_ validator: String?) async throws -> Outcome,
+        raising: Bool = false
     ) async throws -> Value {
         defer { inFlight = nil }
         let outcome: Outcome
@@ -175,6 +199,7 @@ public actor Freshened<Value: Sendable> {
         } catch {
             guard let held else { throw error }
             checkFailedAt = now()
+            if raising { throw error }
             return held.value
         }
 

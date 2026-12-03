@@ -6,10 +6,13 @@ import XCTest
 @MainActor
 final class UpdateCheckerTests: XCTestCase {
     private final class Source: ReleaseSource, @unchecked Sendable {
+        struct Offline: Error {}
         var release: Release?
+        var offline = false
         var asked = 0
         func latestRelease() async throws -> Release? {
             asked += 1
+            if offline { throw Offline() }
             return release
         }
     }
@@ -119,5 +122,89 @@ final class UpdateCheckerTests: XCTestCase {
         checker.checkIfDue()
         for _ in 0..<20 where source.asked < 2 { await Task.yield() }
         XCTAssertEqual(source.asked, 2)
+    }
+
+    /// A check that could not be made does not start the day: the next tick
+    /// asks again.
+    func testAFailedCheckIsRetriedOnTheNextTick() async {
+        let source = Source()
+        source.offline = true
+        var clock = Date(timeIntervalSinceReferenceDate: 0)
+        let checker = UpdateChecker(source: source, defaults: defaults, running: { AppVersion("0.9") },
+                                    now: { clock }, isActive: { true }, present: { _, _ in })
+        await checker.check()                      // launch, offline
+        XCTAssertNil(checker.lastCheck)
+
+        source.offline = false
+        clock = clock.addingTimeInterval(3600)
+        checker.checkIfDue()
+        for _ in 0..<20 where source.asked < 2 { await Task.yield() }
+        XCTAssertEqual(source.asked, 2, "an hour later it asks again")
+    }
+
+    /// The offer is not stacked over a modal panel or a sheet; it waits for
+    /// the next tick.
+    func testTheOfferWaitsWhileSomethingModalIsUp() async {
+        let source = Source()
+        source.release = release("1.0")
+        var busy = true
+        var offered = 0
+        let checker = UpdateChecker(source: source, defaults: defaults, running: { AppVersion("0.9") },
+                                    isActive: { true }, isBusy: { busy }, present: { _, _ in offered += 1 })
+        await checker.check()
+        XCTAssertEqual(offered, 0)
+        XCTAssertNotNil(checker.pending)
+
+        busy = false
+        checker.checkIfDue()
+        XCTAssertEqual(offered, 1)
+        XCTAssertNil(checker.pending)
+    }
+
+    /// The daily check is asked of github.com again, not answered by what
+    /// the landing screen's earlier question left held.
+    func testTheRefreshedReleaseIsNotTheHeldOne() async throws {
+        final class Box: @unchecked Sendable { var version = "0.9.1" }
+        let box = Box()
+        let releases = GitHubReleases(fetch: {
+            Release(version: AppVersion(box.version)!, page: URL(string: "https://github.com")!)
+        })
+        let first = try await releases.latestRelease()
+        XCTAssertEqual(first?.version.text, "0.9.1")
+
+        box.version = "0.9.2"
+        let refreshed = try await releases.refreshedLatestRelease()
+        XCTAssertEqual(refreshed?.version.text, "0.9.2")
+        let held = try await releases.latestRelease()
+        XCTAssertEqual(held?.version.text, "0.9.2", "and the landing screen gets it too")
+    }
+
+    /// Check for Update… answers either way, and offers a version again
+    /// even if it was offered before.
+    func testCheckNowAnswersEitherWay() async {
+        let source = Source()
+        var offered: [String] = []
+        var told: [String] = []
+        let checker = UpdateChecker(source: source, defaults: defaults, running: { AppVersion("0.9") },
+                                    isActive: { true }, present: { r, _ in offered.append(r.version.text) },
+                                    inform: { title, _ in told.append(title) })
+        source.release = release("0.9")
+        await checker.checkNow()
+        XCTAssertEqual(told, ["No Update Available"])
+
+        source.release = release("1.0")
+        await checker.check()
+        await checker.checkNow()
+        XCTAssertEqual(offered, ["1.0", "1.0"], "asked for, it is offered again")
+
+        source.offline = true
+        await checker.checkNow()
+        XCTAssertEqual(told.last, "Could Not Check for Updates")
+    }
+
+    func testFailureSentences() {
+        XCTAssertTrue(UpdateChecker.failure(ReleaseCheckError.badResponse(status: 403)).contains("limiting"))
+        XCTAssertTrue(UpdateChecker.failure(ReleaseCheckError.badResponse(status: 502)).contains("502"))
+        XCTAssertTrue(UpdateChecker.failure(URLError(.notConnectedToInternet)).contains("could not be reached"))
     }
 }

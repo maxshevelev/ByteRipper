@@ -162,24 +162,30 @@ struct GitHubReleases: ReleaseSource {
     /// windows are open and however often they are drawn again.
     static let shared = GitHubReleases()
 
-    private let session: URLSession
+    private let fetch: @Sendable () async throws -> Release?
     private let held: Freshened<Release?>
 
     init(session: URLSession = .shared) {
-        self.session = session
+        self.init(fetch: { try await Self.get(session: session) })
+    }
+
+    /// With the request replaced — for a test of the holding, which must not
+    /// reach github.com.
+    init(fetch: @escaping @Sendable () async throws -> Release?) {
+        self.fetch = fetch
         self.held = Freshened(ttl: 24 * 60 * 60)
     }
 
     func latestRelease() async throws -> Release? {
-        let session = session
-        return try await held.value { _ in
-            .fresh(try await Self.get(session: session), validator: nil)
-        }
+        let fetch = fetch
+        return try await held.value { _ in .fresh(try await fetch(), validator: nil) }
     }
 
+    /// Asked of github.com and waited for, whatever is held: a failed request
+    /// is thrown, and the held answer stays for the landing screen.
     func refreshedLatestRelease() async throws -> Release? {
-        await held.markStale()
-        return try await latestRelease()
+        let fetch = fetch
+        return try await held.refresh { _ in .fresh(try await fetch(), validator: nil) }
     }
 
     /// What github.com answers, read into a `Release`.

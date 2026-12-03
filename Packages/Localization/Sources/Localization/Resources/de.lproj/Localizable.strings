@@ -1904,3 +1904,12 @@
 "You have version %1$@." = "Installiert ist Version %1$@.";
 "Open Release Page" = "Versionsseite öffnen";
 "Open the page of version %1$@ on GitHub, where the download is" = "Die Seite von Version %1$@ auf GitHub öffnen, wo der Download liegt";
+
+/* Check for Update… */
+"Check for Update…" = "Nach Updates suchen…";
+"Could Not Check for Updates" = "Updates konnten nicht geprüft werden";
+"No Update Available" = "Kein Update verfügbar";
+"%1$@ is the latest version." = "%1$@ ist die neueste Version.";
+"GitHub is limiting requests from this network for now. Try again in about an hour." = "GitHub begrenzt derzeit die Anfragen aus diesem Netz. Versuchen Sie es in etwa einer Stunde erneut.";
+"github.com answered %1$@. Try again in a few minutes." = "github.com hat mit %1$@ geantwortet. Versuchen Sie es in einigen Minuten erneut.";
+"github.com could not be reached. Check the internet connection and try again." = "github.com ist nicht erreichbar. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.";

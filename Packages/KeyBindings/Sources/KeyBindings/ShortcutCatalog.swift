@@ -8,6 +8,7 @@
 public enum MenuCommandID {
     // ByteRipper (the app menu)
     public static let about = "menu.app.about"
+    public static let checkForUpdate = "menu.app.check-for-update"
     public static let settings = "menu.app.settings"
     public static let hide = "menu.app.hide"
     public static let quit = "menu.app.quit"

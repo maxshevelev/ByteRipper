@@ -615,6 +615,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// the names the app shows come from. The command needs no target — like
     /// the standard command it replaces, it travels the responder chain to the
     /// app delegate.
+    /// ByteRipper ▸ Check for Update…: asks now and answers either way.
+    @objc func checkForUpdate(_ sender: Any?) {
+        guard let updates = UpdateChecker.shared else { return }
+        Task { await updates.checkNow() }
+    }
+
     @objc func showAbout(_ sender: Any?) {
         NSApp.orderFrontStandardAboutPanel(options: [
             .credits: AboutCredits.text(),

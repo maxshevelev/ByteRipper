@@ -1,4 +1,4 @@
-@source-sha fda1648471f235aba6e5d702e9f85e12cae85dcec411986889b97ba51d3965aa
+@source-sha 945cad5b913575881052a6c4e3af4c940d69d6f5c1d56da1996ea0566f629fd8
 # Wofür ByteRipper da ist
 
 > Ein Hex-Editor für Firmware-Images, aufgebaut um den Vergleich zweier Dumps an gleichen Adressen.
@@ -29,7 +29,9 @@ In einem Fenster ohne geöffnete Datei zeigt der Startbildschirm unter der Versi
 
 ## Neue Versionen
 
-Beim Start und danach einmal täglich, solange das Programm die aktive Anwendung ist, fragt ByteRipper bei github.com nach, ob eine neuere Version veröffentlicht wurde. Ist das der Fall, nennt ein Dialog sie zusammen mit der installierten Version und dem ersten Absatz ihrer Release Notes — demselben Absatz, den der Startbildschirm zeigt. **Versionsseite öffnen** öffnet den Release auf github.com, wo der Download liegt; das Programm selbst lädt nichts herunter und installiert nichts. Jede Version wird einmal angeboten: Nach jeder Antwort wird dieselbe Version nicht erneut angeboten, die nächste schon. Ohne Internetverbindung erscheint nichts.
+Beim Start und danach einmal täglich, solange das Programm die aktive Anwendung ist, fragt ByteRipper bei github.com nach, ob eine neuere Version veröffentlicht wurde. Ist das der Fall, nennt ein Dialog sie zusammen mit der installierten Version und dem ersten Absatz ihrer Release-Notizen — demselben Absatz, den der Startbildschirm zeigt. **Versionsseite öffnen** öffnet den Release auf github.com, wo der Download liegt; das Programm selbst lädt nichts herunter und installiert nichts. Jede Version wird einmal angeboten: Nach jeder Antwort wird dieselbe Version nicht erneut angeboten, die nächste schon. Ohne Internetverbindung erscheint nichts.
+
+**Nach Updates suchen…** im Menü ByteRipper fragt sofort nach und antwortet immer: Es bietet eine neuere Version an, auch eine bereits angebotene, meldet, dass die installierte Version die neueste ist, oder nennt den Grund, warum github.com nicht erreichbar war.
 
 ## Zu diesem Handbuch
 
