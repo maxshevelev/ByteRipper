@@ -1,4 +1,4 @@
-@source-sha cfab5130ffad26bef6f06f84d52fa4d3fba4c3f611116b7bb84eec8e670abcd1
+@source-sha fda1648471f235aba6e5d702e9f85e12cae85dcec411986889b97ba51d3965aa
 # Wofür ByteRipper da ist
 
 > Ein Hex-Editor für Firmware-Images, aufgebaut um den Vergleich zweier Dumps an gleichen Adressen.
@@ -26,6 +26,10 @@ Das ist Absicht. Ein Flash-Dump hat eine feste Aufteilung, in der eine Adresse e
 ## Was der Startbildschirm zeigt
 
 In einem Fenster ohne geöffnete Datei zeigt der Startbildschirm unter der Version den ersten Absatz der Notizen des zuletzt veröffentlichten Releases: des laufenden Builds oder eines neueren Releases, wenn eines veröffentlicht wurde. Links neben den Release-Notizen steht die Liste der zuletzt geöffneten Dateien — dieselbe wie unter „Ablage ▸ Benutzte Dokumente“; ein Klick auf eine Zeile öffnet die Datei. Hat das Fenster Lesezeichen, nehmen sie diesen Platz ein. Die vollständigen Notizen stehen auf der Seite des Releases auf github.com.
+
+## Neue Versionen
+
+Beim Start und danach einmal täglich, solange das Programm die aktive Anwendung ist, fragt ByteRipper bei github.com nach, ob eine neuere Version veröffentlicht wurde. Ist das der Fall, nennt ein Dialog sie zusammen mit der installierten Version und dem ersten Absatz ihrer Release Notes — demselben Absatz, den der Startbildschirm zeigt. **Versionsseite öffnen** öffnet den Release auf github.com, wo der Download liegt; das Programm selbst lädt nichts herunter und installiert nichts. Jede Version wird einmal angeboten: Nach jeder Antwort wird dieselbe Version nicht erneut angeboten, die nächste schon. Ohne Internetverbindung erscheint nichts.
 
 ## Zu diesem Handbuch
 

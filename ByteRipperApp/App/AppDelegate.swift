@@ -153,6 +153,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 service: agentService,
                 showWindow: { [weak self] in self?.showAgentWindow(nil) },
                 showSettings: { [weak self] in self?.showAgentSettings(nil) })
+            // A newer version is offered once, at launch or on a daily check
+            // while the app is in front (`UpdateChecker`). Never in the test
+            // host, which must not reach github.com.
+            let updates = UpdateChecker(source: GitHubReleases.shared, defaults: AppDefaults.store)
+            UpdateChecker.shared = updates
+            updates.start()
         }
         // The menu bar belongs to the application, not to a window: it is built
         // once, here, and its commands travel the responder chain to whichever

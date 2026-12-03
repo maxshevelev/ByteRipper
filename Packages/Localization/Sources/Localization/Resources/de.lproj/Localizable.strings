@@ -1898,3 +1898,9 @@
 "Type a new shortcut for this command" = "Einen neuen Kurzbefehl für diesen Befehl eingeben";
 "Leave this command without a shortcut" = "Diesen Befehl ohne Kurzbefehl lassen";
 "It has no changed shortcuts, so nothing is lost." = "Es enthält keine geänderten Kurzbefehle; es geht nichts verloren.";
+
+/* Update offer */
+"ByteRipper %1$@ is available" = "ByteRipper %1$@ ist verfügbar";
+"You have version %1$@." = "Installiert ist Version %1$@.";
+"Open Release Page" = "Versionsseite öffnen";
+"Open the page of version %1$@ on GitHub, where the download is" = "Die Seite von Version %1$@ auf GitHub öffnen, wo der Download liegt";

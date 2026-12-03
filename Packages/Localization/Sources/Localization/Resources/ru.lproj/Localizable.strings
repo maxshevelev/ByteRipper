@@ -1898,3 +1898,9 @@
 "Type a new shortcut for this command" = "Ввести новое сочетание для этой команды";
 "Leave this command without a shortcut" = "Оставить эту команду без сочетания клавиш";
 "It has no changed shortcuts, so nothing is lost." = "В нём нет изменённых сочетаний, поэтому ничего не будет потеряно.";
+
+/* Update offer */
+"ByteRipper %1$@ is available" = "Доступна версия ByteRipper %1$@";
+"You have version %1$@." = "Установлена версия %1$@.";
+"Open Release Page" = "Открыть страницу версии";
+"Open the page of version %1$@ on GitHub, where the download is" = "Открыть страницу версии %1$@ на GitHub, откуда её можно скачать";

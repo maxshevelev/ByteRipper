@@ -81,6 +81,16 @@ protocol ReleaseSource: Sendable {
     /// The newest published release, or `nil` when this repository has
     /// published none. Throws when the question could not be asked at all.
     func latestRelease() async throws -> Release?
+
+    /// The newest published release asked of the source again, whatever it
+    /// holds — the daily update check, which must not be answered by an
+    /// answer a day old.
+    func refreshedLatestRelease() async throws -> Release?
+}
+
+extension ReleaseSource {
+    /// A source that holds nothing has nothing to ask again.
+    func refreshedLatestRelease() async throws -> Release? { try await latestRelease() }
 }
 
 /// A source with nothing to announce: a repository that has published no
@@ -165,6 +175,11 @@ struct GitHubReleases: ReleaseSource {
         return try await held.value { _ in
             .fresh(try await Self.get(session: session), validator: nil)
         }
+    }
+
+    func refreshedLatestRelease() async throws -> Release? {
+        await held.markStale()
+        return try await latestRelease()
     }
 
     /// What github.com answers, read into a `Release`.
