@@ -1,4 +1,5 @@
 import AppPalette
+import Carbon.HIToolbox
 import KeyBindings
 import XCTest
 @testable import ByteRipper
@@ -374,21 +375,107 @@ final class KeyboardShortcutsTests: XCTestCase {
                        "back to HxD's own key is no change at all")
     }
 
-    /// "Type a shortcut…" is drawn on the selected row, so it turns to the
-    /// selection's text colour there instead of accent blue on accent blue.
-    func testTheRecordingCellReadsOnASelectedRow() {
+    /// A tone gives way to the selection's text colour on a selected row,
+    /// instead of red on accent blue.
+    func testACellReadsOnASelectedRow() {
         let cell = ShortcutCellView()
-        let field = NSTextField(labelWithString: "Type a shortcut…")
+        let field = NSTextField(labelWithString: "⚠ F3")
         cell.addSubview(field)
         cell.textField = field
-        cell.tone = .recording
-        XCTAssertEqual(field.textColor, .controlAccentColor)
-        cell.backgroundStyle = .emphasized
-        XCTAssertEqual(field.textColor, .alternateSelectedControlTextColor)
         cell.tone = .conflict
+        XCTAssertEqual(field.textColor, SemanticColors.bad)
+        cell.backgroundStyle = .emphasized
         XCTAssertEqual(field.textColor, .alternateSelectedControlTextColor)
         cell.backgroundStyle = .normal
         XCTAssertEqual(field.textColor, SemanticColors.bad)
+    }
+
+    /// The field to type in replaces the text, and keeps its own colours on
+    /// the selected row.
+    func testTheRecorderFieldReplacesTheText() {
+        let cell = ShortcutCellView()
+        let field = NSTextField(labelWithString: "⌘F")
+        cell.addSubview(field)
+        cell.textField = field
+        cell.showsRecorder = true
+        let recorder = try? XCTUnwrap(cell.recorder)
+        XCTAssertEqual(recorder?.isHidden, false)
+        XCTAssertTrue(field.isHidden)
+        cell.backgroundStyle = .emphasized
+        XCTAssertEqual(recorder?.placeholder.textColor, .placeholderTextColor)
+        cell.showsRecorder = false
+        XCTAssertEqual(recorder?.isHidden, true)
+        XCTAssertFalse(field.isHidden)
+    }
+
+    /// Only a double-click on the shortcut itself opens the field.
+    func testADoubleClickOnTheShortcutOpensTheField() throws {
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+        let outline = tab.outlineForTesting
+        let row = try XCTUnwrap(tab.rowForTesting(MenuCommandID.find))
+
+        tab.handleDoubleClick(row: row, column: 0)
+        XCTAssertNil(tab.recordingCommand, "the command's name only selects")
+
+        tab.handleDoubleClick(row: row, column: 1)
+        XCTAssertEqual(tab.recordingCommand, MenuCommandID.find)
+        XCTAssertEqual(tab.selectedCommandForTesting, MenuCommandID.find)
+        XCTAssertTrue(tab.isRecorderShown(for: MenuCommandID.find))
+        XCTAssertEqual(outline.selectedRow, row)
+    }
+
+    /// ⌫ on a selected command removes its shortcut without opening the field.
+    func testBackspaceOnASelectedCommandRemovesItsShortcut() throws {
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+        let outline = tab.outlineForTesting
+        let row = try XCTUnwrap(tab.rowForTesting(MenuCommandID.find))
+        outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: false, keyCode: UInt16(kVK_Delete)))
+        outline.keyDown(with: event)
+        XCTAssertNil(KeyboardShortcuts.shortcut(for: MenuCommandID.find))
+        XCTAssertEqual(KeyboardShortcuts.choice, .custom)
+        XCTAssertNil(tab.recordingCommand)
+    }
+
+    /// A right-click offers New Shortcut… and Remove Shortcut.
+    func testTheRowMenu() throws {
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+        let items = tab.rowMenuItems(for: MenuCommandID.find)
+        XCTAssertEqual(items.map(\.title), ["New Shortcut…", "Remove Shortcut"])
+        XCTAssertEqual(items.map(\.enabled), [true, true])
+
+        tab.pickRowMenuItem("New Shortcut…", for: MenuCommandID.find)
+        XCTAssertEqual(tab.recordingCommand, MenuCommandID.find)
+
+        tab.pickRowMenuItem("Remove Shortcut", for: MenuCommandID.find)
+        XCTAssertNil(tab.recordingCommand)
+        XCTAssertNil(KeyboardShortcuts.shortcut(for: MenuCommandID.find))
+        XCTAssertEqual(tab.rowMenuItems(for: MenuCommandID.find).map(\.enabled), [true, false],
+                       "nothing left to remove")
+    }
+
+    /// Giving a command a shortcut leaves the list where it was.
+    func testTheListKeepsItsPlaceAfterAChange() throws {
+        let (settings, tab) = try makeTab()
+        defer { settings.close() }
+        tab.view.layoutSubtreeIfNeeded()
+        let outline = tab.outlineForTesting
+        let clip = try XCTUnwrap(outline.enclosingScrollView?.contentView)
+        let row = try XCTUnwrap(tab.rowForTesting(MenuCommandID.goTo))
+        outline.scroll(NSPoint(x: 0, y: outline.rect(ofRow: row).minY - 60))
+        let before = clip.bounds.origin.y
+        XCTAssertGreaterThan(before, 0)
+
+        tab.beginRecording(MenuCommandID.goTo)
+        tab.record(KeyShortcut(storage: "primary+k")!, for: MenuCommandID.goTo)
+
+        XCTAssertEqual(KeyboardShortcuts.shortcut(for: MenuCommandID.goTo), KeyShortcut(storage: "primary+k"))
+        XCTAssertEqual(clip.bounds.origin.y, before, accuracy: 0.5)
     }
 
     /// A menu's group cannot be collapsed, so no triangle is drawn over its name.

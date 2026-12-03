@@ -1,4 +1,4 @@
-@source-sha d75580a6a9c4bd69eaebeaf2debdd180f5b5ccc5de1954cf15e29381876bf369
+@source-sha f0574b9061b10a8a647fac331cd0d59fac369b3c1d857f153f6d63163390806e
 # Kurzbefehle
 
 > Einstellungen ▸ Kurzbefehle — auf welche Tasten die Menübefehle reagieren: die des Programms, die von HxD oder ein benutzerdefinierter Satz.
@@ -26,8 +26,10 @@ Für „Ersetzen“ und „Offset kopieren“ aus HxD gibt es in diesem Programm
 
 ## Einen Kurzbefehl ändern
 
-1. Den Kurzbefehl eines Befehls in der Liste anklicken oder den Befehl auswählen und Return drücken.
+1. Den Kurzbefehl eines Befehls in der Liste doppelklicken oder den Befehl auswählen und Return drücken. An der Stelle des Kurzbefehls erscheint ein Eingabefeld.
 2. Die neue Tastenkombination drücken. **⌫** lässt den Befehl ohne Kurzbefehl, **Esc** bricht die Eingabe ab.
+
+Ein Rechtsklick auf einen Befehl öffnet ein Menü mit **Kurzbefehl festlegen…** und **Kurzbefehl entfernen**. **⌫** auf einem ausgewählten Befehl entfernt dessen Kurzbefehl auch ohne Eingabefeld.
 
 „Standard“ und HxD werden nie verändert. Grundlage des benutzerdefinierten Profils ist das mitgelieferte Profil, das vor ihm gewählt war: Wird **Benutzerdefiniert** gewählt oder ein Kurzbefehl geändert, während „Standard“ oder HxD gewählt ist, wird dieses Profil zur Grundlage. Die von Ihnen geänderten Kurzbefehle bleiben erhalten, alle übrigen Befehle haben die Kurzbefehle der Grundlage. Im benutzerdefinierten Profil erscheinen geänderte Kurzbefehle fett. **Kurzbefehl entfernen** lässt den ausgewählten Befehl ohne Kurzbefehl, **Wiederherstellen** gibt ihm den Kurzbefehl der Grundlage zurück. **Benutzerdefiniert neu anlegen aus** verwirft alle Änderungen und macht das benutzerdefinierte Profil zu einer reinen Kopie von „Standard“ oder HxD; das Programm fragt vorher nach.
 

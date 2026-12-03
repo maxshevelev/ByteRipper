@@ -1865,7 +1865,6 @@
 "%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ bewegt den Cursor im Dump und lässt sich keinem Befehl zuweisen.";
 "%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "%1$@ braucht ⌘ oder ⌃: Ohne sie wird die Taste in den Dump oder in ein Textfeld eingegeben.";
 "Also the shortcut of %1$@. Only %2$@ responds to it." = "Auch %1$@ zugewiesen. Nur %2$@ reagiert darauf.";
-"Click a shortcut to type a new one." = "Einen Kurzbefehl anklicken, um einen neuen einzugeben.";
 "Command or shortcut" = "Befehl oder Kurzbefehl";
 "Custom" = "Benutzerdefiniert";
 "Leave the selected command without a shortcut" = "Den ausgewählten Befehl ohne Kurzbefehl lassen";
@@ -1881,7 +1880,6 @@
 "Shortcut" = "Kurzbefehl";
 "Shortcuts" = "Kurzbefehle";
 "Show only the commands whose name or shortcut contains this text" = "Nur die Befehle zeigen, deren Name oder Kurzbefehl diesen Text enthält";
-"The menu commands and their shortcuts. Click a shortcut to type a new one." = "Die Menübefehle und ihre Kurzbefehle. Einen Kurzbefehl anklicken, um einen neuen einzugeben.";
 "The shortcuts you changed in it are lost." = "Die darin geänderten Kurzbefehle gehen verloren.";
 "This key cannot be a shortcut. Type another, or press Esc." = "Diese Taste kann kein Kurzbefehl sein. Eine andere Kombination drücken oder Esc.";
 "Type a shortcut…" = "Kurzbefehl drücken…";
@@ -1892,3 +1890,10 @@
 "The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept." = "Die Kurzbefehle von HxD für Windows: F3 und ⇧F3 suchen den nächsten und den vorherigen Treffer, ⌘G springt zu einer Adresse, ⌘B setzt Daten über die vorhandenen Bytes ein, ⌘V fügt ein und ⌦ löscht. Beide Befehle verschieben den Rest der Datei und fragen vorher nach, sofern das unter „Allgemein“ nicht ausgeschaltet ist. Der Strg-Taste von HxD entspricht hier ⌘. Wird ein Kurzbefehl geändert, wechselt das Programm zum benutzerdefinierten Profil auf Grundlage dieses Profils; die dort bereits geänderten Kurzbefehle bleiben erhalten.";
 "Your own shortcuts, based on %1$@. A shortcut you changed is shown in bold." = "Benutzerdefinierte Kurzbefehle auf Grundlage von „%1$@“. Geänderte Kurzbefehle erscheinen fett.";
 "Give the selected command back the shortcut of the base profile" = "Dem ausgewählten Befehl den Kurzbefehl des Grundprofils zurückgeben";
+
+/* Settings ▸ Shortcuts: double-click, the field and the row menu */
+"The menu commands and their shortcuts. Double-click a shortcut to type a new one." = "Die Menübefehle und ihre Kurzbefehle. Einen Kurzbefehl doppelklicken, um einen neuen einzugeben.";
+"Double-click a shortcut to type a new one; ⌫ removes it." = "Einen Kurzbefehl doppelklicken, um einen neuen einzugeben; ⌫ entfernt ihn.";
+"New Shortcut…" = "Kurzbefehl festlegen…";
+"Type a new shortcut for this command" = "Einen neuen Kurzbefehl für diesen Befehl eingeben";
+"Leave this command without a shortcut" = "Diesen Befehl ohne Kurzbefehl lassen";

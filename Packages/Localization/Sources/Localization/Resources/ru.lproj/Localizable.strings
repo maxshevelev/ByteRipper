@@ -1865,7 +1865,6 @@
 "%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ перемещает курсор в дампе, назначить это сочетание команде нельзя.";
 "%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "Для %1$@ нужна клавиша ⌘ или ⌃: без неё клавиша вводится в дамп или в текстовое поле.";
 "Also the shortcut of %1$@. Only %2$@ responds to it." = "Назначено также команде %1$@. Срабатывает только %2$@.";
-"Click a shortcut to type a new one." = "Кликните по сочетанию, чтобы ввести новое.";
 "Command or shortcut" = "Команда или сочетание";
 "Custom" = "Пользовательский";
 "Leave the selected command without a shortcut" = "Оставить выделенную команду без сочетания клавиш";
@@ -1881,7 +1880,6 @@
 "Shortcut" = "Сочетание";
 "Shortcuts" = "Сочетания клавиш";
 "Show only the commands whose name or shortcut contains this text" = "Показывать только команды, в названии или сочетании которых есть этот текст";
-"The menu commands and their shortcuts. Click a shortcut to type a new one." = "Команды меню и их сочетания клавиш. Кликните по сочетанию, чтобы ввести новое.";
 "The shortcuts you changed in it are lost." = "Сочетания, изменённые в нём, будут потеряны.";
 "This key cannot be a shortcut. Type another, or press Esc." = "Эту клавишу нельзя назначить. Нажмите другое сочетание или Esc.";
 "Type a shortcut…" = "Нажмите сочетание…";
@@ -1892,3 +1890,10 @@
 "The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept." = "Сочетания HxD для Windows: F3 и ⇧F3 ищут следующее и предыдущее совпадение, ⌘G переходит к адресу, ⌘B вставляет данные поверх байтов, ⌘V вставляет со сдвигом, ⌦ удаляет байты. Обе эти команды сдвигают остаток файла и требуют подтверждения, если оно не отключено на вкладке «Основные». Клавише Ctrl в HxD здесь соответствует ⌘. При изменении сочетания включается пользовательский профиль на основе этого; уже изменённые в нём сочетания сохраняются.";
 "Your own shortcuts, based on %1$@. A shortcut you changed is shown in bold." = "Пользовательский набор сочетаний на основе профиля «%1$@». Изменённые сочетания выделены полужирным.";
 "Give the selected command back the shortcut of the base profile" = "Вернуть выделенной команде сочетание профиля-основы";
+
+/* Settings ▸ Shortcuts: double-click, the field and the row menu */
+"The menu commands and their shortcuts. Double-click a shortcut to type a new one." = "Команды меню и их сочетания клавиш. Дважды кликните по сочетанию, чтобы ввести новое.";
+"Double-click a shortcut to type a new one; ⌫ removes it." = "Дважды кликните по сочетанию, чтобы ввести новое; ⌫ убирает сочетание.";
+"New Shortcut…" = "Задать сочетание…";
+"Type a new shortcut for this command" = "Ввести новое сочетание для этой команды";
+"Leave this command without a shortcut" = "Оставить эту команду без сочетания клавиш";

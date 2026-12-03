@@ -97,6 +97,16 @@ the profile.
 - Return, Tab, Space, Escape and ⌫ cannot be shortcuts. In the editor ⌫ removes
   the shortcut and Esc cancels.
 
+## The editor
+
+A double-click on a shortcut (or Return on a selected command) opens a field
+in its cell; a single click only selects, and a double-click on a command's
+name does nothing more. The field is drawn, not focused: the list keeps the
+focus and takes the keys (`ShortcutOutlineView`), since a row's view is reused
+as the list reloads. ⌫ or ⌦ on a selected command with no field open removes
+its shortcut; a right-click offers New Shortcut… and Remove Shortcut. After a
+change the list keeps its scroll position.
+
 ## Conflicts
 
 A conflict is allowed to stand: it is the middle of moving a key from one

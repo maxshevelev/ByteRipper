@@ -124,8 +124,12 @@ final class ShortcutsSettingsViewController: NSViewController {
         outline.isRecording = { [weak self] in self?.recordingCommand != nil }
         outline.onKey = { [weak self] event in self?.recordKey(event) }
         outline.onReturn = { [weak self] in self?.beginRecordingSelection() }
+        outline.onDelete = { [weak self] in self?.clearShortcut(nil) }
         outline.onResign = { [weak self] in self?.stopRecording() }
-        ControlHelp.describe(outline, L("The menu commands and their shortcuts. Click a shortcut to type a new one."))
+        let rowMenu = NSMenu()
+        rowMenu.delegate = self
+        outline.menu = rowMenu
+        ControlHelp.describe(outline, L("The menu commands and their shortcuts. Double-click a shortcut to type a new one."))
 
         let scroll = NSScrollView()
         scroll.documentView = outline
@@ -276,8 +280,17 @@ final class ShortcutsSettingsViewController: NSViewController {
             built[built.count - 1].rows.append(Row(command))
         }
         groups = built
+        // The list stays where it was: reloading collapses every group and
+        // expanding them again lets the clip view scroll on its own, so a
+        // row just given a shortcut would jump to the edge of the list.
+        let clip = outline.enclosingScrollView?.contentView
+        let origin = clip?.bounds.origin
         outline.reloadData()
         outline.expandItem(nil, expandChildren: true)
+        if let clip, let origin {
+            clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+            outline.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
         if let selected { select(selected) }
         updateStatus()
     }
@@ -303,7 +316,7 @@ final class ShortcutsSettingsViewController: NSViewController {
         } else if !conflicts.isEmpty {
             statusLabel.stringValue = L("⚠ Some shortcuts are given to more than one command. Only the first of them in the menu responds; the others are marked.")
         } else {
-            statusLabel.stringValue = L("Click a shortcut to type a new one.")
+            statusLabel.stringValue = L("Double-click a shortcut to type a new one; ⌫ removes it.")
         }
         let command = selectedCommand
         clearButton.isEnabled = command.map { bindings[$0] != nil } ?? false
@@ -411,19 +424,26 @@ final class ShortcutsSettingsViewController: NSViewController {
 
     // MARK: - Typing a shortcut
 
+    /// A single click only selects; it ends a recording on another row. The
+    /// first click of a double-click lands here too, so a click on the row
+    /// being recorded leaves the recording alone.
     @objc private func outlineClicked(_ sender: Any?) {
-        guard outline.clickedColumn >= 0,
-              outline.tableColumns[outline.clickedColumn].identifier == Self.shortcutColumn,
-              let row = outline.item(atRow: outline.clickedRow) as? Row else {
-            stopRecording()
-            updateStatus()
-            return
-        }
-        beginRecording(row.command.id)
+        let clicked = (outline.item(atRow: outline.clickedRow) as? Row)?.command.id
+        guard clicked == nil || clicked != recordingCommand else { return }
+        stopRecording()
+        updateStatus()
     }
 
     @objc private func outlineDoubleClicked(_ sender: Any?) {
-        guard let row = outline.item(atRow: outline.clickedRow) as? Row else { return }
+        handleDoubleClick(row: outline.clickedRow, column: outline.clickedColumn)
+    }
+
+    /// A double-click on a shortcut opens the field to type a new one; a
+    /// double-click on a command's name does nothing more than select it.
+    func handleDoubleClick(row: Int, column: Int) {
+        guard column >= 0, column < outline.numberOfColumns,
+              outline.tableColumns[column].identifier == Self.shortcutColumn,
+              let row = outline.item(atRow: row) as? Row else { return }
         beginRecording(row.command.id)
     }
 
@@ -435,6 +455,9 @@ final class ShortcutsSettingsViewController: NSViewController {
     /// Starts listening for the keys of `command`'s new shortcut.
     func beginRecording(_ command: String) {
         let previous = recordingCommand
+        // Selected first: a change of selection ends a recording.
+        recordingCommand = nil
+        select(command)
         recordingCommand = command
         view.window?.makeFirstResponder(outline)
         message = L("Type the new shortcut for “%1$@”. ⌫ removes it; Esc cancels.",
@@ -568,6 +591,8 @@ final class ShortcutsSettingsViewController: NSViewController {
     }
 
     var statusText: String { statusLabel.stringValue }
+    var outlineForTesting: ShortcutOutlineView { outline }
+    func rowForTesting(_ command: String) -> Int? { row(of: command) }
     func resetCustom(to profile: ShortcutProfileID) {
         guard let index = resetPopup.itemArray.firstIndex(where: { $0.representedObject as? String == profile.rawValue })
         else { return }
@@ -590,6 +615,74 @@ final class ShortcutsSettingsViewController: NSViewController {
               let cell = outline.view(atColumn: column, row: index, makeIfNecessary: true) as? NSTableCellView
         else { return nil }
         return cell.textField?.stringValue
+    }
+
+    /// Whether the field to type a shortcut in is shown in `command`'s row.
+    func isRecorderShown(for command: String) -> Bool {
+        guard let index = row(of: command),
+              let column = outline.tableColumns.firstIndex(where: { $0.identifier == Self.shortcutColumn }),
+              let cell = outline.view(atColumn: column, row: index, makeIfNecessary: true) as? ShortcutCellView
+        else { return false }
+        return cell.showsRecorder
+    }
+
+    /// The row menu as a right-click on `command`'s row shows it: each
+    /// item's title and whether it is enabled.
+    func rowMenuItems(for command: String) -> [(title: String, enabled: Bool)] {
+        guard let index = row(of: command) else { return [] }
+        let menu = NSMenu()
+        fillRowMenu(menu, row: index)
+        return menu.items.map { ($0.title, $0.isEnabled) }
+    }
+
+    /// Picks the row menu's item titled `title` for `command`'s row.
+    func pickRowMenuItem(_ title: String, for command: String) {
+        guard let index = row(of: command) else { return }
+        let menu = NSMenu()
+        fillRowMenu(menu, row: index)
+        guard let item = menu.items.first(where: { $0.title == title }), item.isEnabled, let action = item.action
+        else { return }
+        NSApp.sendAction(action, to: item.target, from: item)
+    }
+}
+
+// MARK: - The row menu
+
+extension ShortcutsSettingsViewController: NSMenuDelegate {
+    // help: settings.shortcuts.editor
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        fillRowMenu(menu, row: outline.clickedRow)
+    }
+
+    /// New Shortcut… and Remove Shortcut for the command right-clicked; no
+    /// menu over a menu's name or the empty part of the list.
+    fileprivate func fillRowMenu(_ menu: NSMenu, row index: Int) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        guard let row = outline.item(atRow: index) as? Row else { return }
+        let command = row.command.id
+        let create = NSMenuItem(title: L("New Shortcut…"), action: #selector(newShortcutFromMenu(_:)), keyEquivalent: "")
+        create.target = self
+        create.representedObject = command
+        ControlHelp.describe(create, L("Type a new shortcut for this command"))
+        menu.addItem(create)
+        let remove = NSMenuItem(title: L("Remove Shortcut"), action: #selector(removeShortcutFromMenu(_:)), keyEquivalent: "")
+        remove.target = self
+        remove.representedObject = command
+        remove.isEnabled = bindings[command] != nil
+        ControlHelp.describe(remove, L("Leave this command without a shortcut"))
+        menu.addItem(remove)
+    }
+
+    @objc private func newShortcutFromMenu(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else { return }
+        beginRecording(command)
+    }
+
+    @objc private func removeShortcutFromMenu(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else { return }
+        stopRecording()
+        commit(nil, for: command)
     }
 }
 
@@ -649,13 +742,10 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
         let changed = choice == .custom && KeyboardShortcuts.storedCustom?.changes[command] != nil
         field.font = changed ? .boldSystemFont(ofSize: NSFont.systemFontSize) : .systemFont(ofSize: NSFont.systemFontSize)
         field.alignment = .left
+        cell.showsRecorder = recordingCommand == command
         if recordingCommand == command {
-            field.stringValue = L("Type a shortcut…")
-            // Italic as well as coloured: the row being recorded is the
-            // selected one, where the colour gives way to the selection's.
-            field.font = NSFontManager.shared.convert(.systemFont(ofSize: NSFont.systemFontSize),
-                                                      toHaveTrait: .italicFontMask)
-            cell.tone = .recording
+            field.stringValue = ""
+            cell.tone = .normal
             return cell
         }
         let shortcut = bindings[command]
@@ -694,15 +784,41 @@ extension ShortcutsSettingsViewController: NSOutlineViewDataSource, NSOutlineVie
 /// A cell of the shortcut list, whose text colour follows its row's selection.
 ///
 /// A label in `labelColor` is turned white on a selected row by AppKit; a
-/// label in any other colour is not, and the accent blue of "Type a
-/// shortcut…" on the accent-blue selection could not be read at all. So the
-/// cell holds what its text means, and picks the colour from that and from
-/// the row's background: on an emphasized selection every tone is the
-/// selection's own text colour.
+/// label in any other colour is not, and red on the accent-blue selection
+/// reads badly. So the cell holds what its text means, and picks the colour
+/// from that and from the row's background: on an emphasized selection every
+/// tone is the selection's own text colour.
+///
+/// While its command's shortcut is being typed, the cell shows a field in
+/// place of its text (`ShortcutRecorderField`): a box with the text
+/// background of an input field, so it reads on the selected row as it does
+/// anywhere.
 final class ShortcutCellView: NSTableCellView {
     enum Tone {
-        case normal, secondary, recording, conflict
+        case normal, secondary, conflict
     }
+
+    var showsRecorder = false {
+        didSet {
+            guard showsRecorder != oldValue else { return }
+            if showsRecorder, recorder == nil {
+                let field = ShortcutRecorderField()
+                field.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(field)
+                NSLayoutConstraint.activate([
+                    field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 1),
+                    field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+                    field.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+                    field.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+                ])
+                recorder = field
+            }
+            recorder?.isHidden = !showsRecorder
+            textField?.isHidden = showsRecorder
+        }
+    }
+
+    private(set) var recorder: ShortcutRecorderField?
 
     var tone: Tone = .normal {
         didSet { applyColour() }
@@ -720,13 +836,55 @@ final class ShortcutCellView: NSTableCellView {
         switch tone {
         case .normal: textField?.textColor = .labelColor
         case .secondary: textField?.textColor = .secondaryLabelColor
-        case .recording: textField?.textColor = .controlAccentColor
         case .conflict: textField?.textColor = SemanticColors.bad
         }
     }
 
     /// The colour the text is drawn in, for the tests.
     var textColourForTesting: NSColor? { textField?.textColor }
+}
+
+/// The field a shortcut is typed into: an input box with an accent border
+/// and "Type a shortcut…" as its placeholder. It takes no keys itself — the
+/// list does (`ShortcutOutlineView`) — so it is drawn, never focused.
+final class ShortcutRecorderField: NSView {
+    let placeholder = NSTextField(labelWithString: L("Type a shortcut…"))
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        layer?.borderWidth = 2
+        placeholder.font = .systemFont(ofSize: NSFont.systemFontSize)
+        placeholder.textColor = .placeholderTextColor
+        placeholder.lineBreakMode = .byTruncatingTail
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(placeholder)
+        NSLayoutConstraint.activate([
+            placeholder.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+            placeholder.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
+            placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.textField)
+        setAccessibilityLabel(L("Type a shortcut…"))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    /// Dynamic colours resolved here, so the box follows light and dark.
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+        }
+    }
+
+    /// The table cell hands its row's background style down; the box keeps
+    /// its own colours whatever the row's.
+    @objc var backgroundStyle: NSView.BackgroundStyle = .normal
 }
 
 /// The list of commands, which also takes the keys of a shortcut being typed.
@@ -743,6 +901,7 @@ final class ShortcutOutlineView: NSOutlineView {
     var isRecording: (() -> Bool)?
     var onKey: ((NSEvent) -> Void)?
     var onReturn: (() -> Void)?
+    var onDelete: (() -> Void)?
     var onResign: (() -> Void)?
 
     /// No disclosure triangle: a menu's group is always open (it cannot be
@@ -766,6 +925,10 @@ final class ShortcutOutlineView: NSOutlineView {
         let bare = event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
         if bare, event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) {
             onReturn?()
+            return
+        }
+        if bare, event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete) {
+            onDelete?()
             return
         }
         super.keyDown(with: event)

@@ -30,8 +30,10 @@ HxD's Replace and Copy Offset have no counterpart in this program. On most Mac k
 
 ## Changing a shortcut
 
-1. Click the shortcut of a command in the list, or select the command and press Return.
+1. Double-click the shortcut of a command in the list, or select the command and press Return. A field opens in place of the shortcut.
 2. Press the new combination. **⌫** leaves the command without a shortcut; **Esc** cancels.
+
+A right-click on a command opens a menu with **New Shortcut…** and **Remove Shortcut**. **⌫** on a selected command, without opening the field, also removes its shortcut.
 
 Default and HxD are never changed. The Custom profile is based on the one of them chosen before it: choosing **Custom**, or changing a shortcut while Default or HxD is chosen, makes that profile its base. The shortcuts you changed are kept; every other command has the base profile's shortcut. In the Custom profile a changed shortcut is shown in bold. **Remove Shortcut** leaves the selected command without one, and **Restore** gives it back the shortcut of the base profile. **Reset Custom To** discards every change and makes the Custom profile a plain copy of Default or HxD; the program asks first.
 
