@@ -2,6 +2,7 @@ import Cocoa
 import AppPalette
 import HelpUI
 import HexText
+import KeyBindings
 import Localization
 import PartCodec
 import UniformTypeIdentifiers
@@ -4598,44 +4599,48 @@ final class MainViewController: NSViewController {
     /// and so carries no `representedObject`.
     func makePaneMenu(for pane: PaneViewModel) -> NSMenu {
         let menu = NSMenu(title: L("File"))
-        func add(_ title: String, _ action: Selector, _ key: String) {
-            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+        // An item that is also a File command shows that command's shortcut,
+        // as the chosen profile has it (`KeyboardShortcuts`): the menu is the
+        // File menu's twin, and must not teach a key the bar has given away.
+        func add(_ title: String, _ action: Selector, _ command: String? = nil) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = pane
+            if let command { KeyboardShortcuts.showShortcut(of: command, on: item) }
         }
-        add(L("New File"), #selector(newDocumentInPane(_:)), "n")
-        add(L("Open…"), #selector(openInPane(_:)), "o")
+        add(L("New File"), #selector(newDocumentInPane(_:)), MenuCommandID.newFile)
+        add(L("Open…"), #selector(openInPane(_:)), MenuCommandID.open)
         menu.addItem(.separator())
-        add(L("Save"), #selector(savePaneDocument(_:)), "s")
-        add(L("Save As…"), #selector(savePaneDocumentAs(_:)), "S")
+        add(L("Save"), #selector(savePaneDocument(_:)), MenuCommandID.save)
+        add(L("Save As…"), #selector(savePaneDocumentAs(_:)), MenuCommandID.saveAs)
         // Rename (§23) sits with the two Saves because it is the third thing
         // that decides what this document is called — and the only one of them
         // that writes nothing. Enabled for an unsaved document alone; a file's
         // name is its file's.
-        add(L("Rename"), #selector(renamePaneDocument(_:)), "")
-        add(L("Revert to Saved"), #selector(revertPaneDocument(_:)), "")
+        add(L("Rename"), #selector(renamePaneDocument(_:)))
+        add(L("Revert to Saved"), #selector(revertPaneDocument(_:)), MenuCommandID.revert)
         // Update in Parent (`Design/UEFI/UPDATE_IN_PARENT.md` §3): with the
         // Saves, for a tab opened from a part of another document.
-        add(L("Update in Parent"), #selector(updatePaneInParent(_:)), "")
+        add(L("Update in Parent"), #selector(updatePaneInParent(_:)), MenuCommandID.updateInParent)
         menu.addItem(.separator())
         // The join twins (§22.1): beside the file-scoped commands, acting on
         // THIS pane (the menu's representedObject) rather than the active one.
         // Insert (at the start) is grouped with the edit commands above;
         // Append (at the end) sits in its own block — the menu bar's File
         // submenu's order, mirrored here.
-        add(L("Insert File at Start…"), #selector(insertFileAtStartInPane(_:)), "")
-        add(L("Append File…"), #selector(appendFileInPane(_:)), "")
+        add(L("Insert File at Start…"), #selector(insertFileAtStartInPane(_:)), MenuCommandID.insertAtStart)
+        add(L("Append File…"), #selector(appendFileInPane(_:)), MenuCommandID.append)
         menu.addItem(.separator())
         // Duplicate (§23): the other direction from the joins — this pane's
         // content goes out into the free pane, rather than a file coming in. Its
         // own block, because it is the only item here that is about the window's
         // second pane.
-        add(L("Duplicate"), #selector(duplicatePaneDocument(_:)), "")
+        add(L("Duplicate"), #selector(duplicatePaneDocument(_:)), MenuCommandID.duplicate)
         // Open in New Tab: the same subject as Duplicate — where this document
         // lives — pointing the other way. Duplicate sends a copy into the free
         // pane; this sends the document itself out to a tab of its own, leaving
         // the comparison behind as a single file (`Design/TABS_PLAN.md`).
-        add(L("Open in New Tab"), #selector(openPaneInNewTab(_:)), "")
+        add(L("Open in New Tab"), #selector(openPaneInNewTab(_:)))
         menu.addItem(.separator())
         // Copy File Name / Copy Full Path are header-only, like Show in Finder
         // below: they put THIS pane's file's name (or its whole path) on the
@@ -4643,15 +4648,15 @@ final class MainViewController: NSViewController {
         // (active-pane) doesn't duplicate them. They need a real file to copy —
         // nothing for an empty pane, no name or path for an untitled document —
         // so validation disables them there, the same rule as Show in Finder.
-        add(L("Copy File Name"), #selector(copyPaneFileName(_:)), "")
-        add(L("Copy Full Path"), #selector(copyPaneFullPath(_:)), "")
+        add(L("Copy File Name"), #selector(copyPaneFileName(_:)))
+        add(L("Copy Full Path"), #selector(copyPaneFullPath(_:)))
         menu.addItem(.separator())
         // Show in Finder is header-only: it reveals THIS pane's file in the
         // Finder, which is a per-pane act, so the menu bar's File submenu
         // (active-pane) doesn't duplicate it. It keeps its own block between
         // the two join commands.
-        add(L("Show in Finder"), #selector(showPaneInFinder(_:)), "")
-        add(L("Close"), #selector(closePaneDocument(_:)), "w")
+        add(L("Show in Finder"), #selector(showPaneInFinder(_:)))
+        add(L("Close"), #selector(closePaneDocument(_:)), MenuCommandID.close)
         // Swap Panels is a comparison-mode command, not a per-pane File action,
         // so it gets its own block and targets `swapPanes` directly.
         menu.addItem(.separator())

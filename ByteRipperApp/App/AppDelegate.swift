@@ -158,6 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // once, here, and its commands travel the responder chain to whichever
         // window is key.
         let mainMenu = MainMenu.build(appTarget: self)
+        // Whatever keys the chosen shortcut profile gives the menu commands,
+        // a text field keeps ⌘C, ⌘V, ⌦ and the rest of its own
+        // (`ShortcutTextGuard`).
+        ShortcutTextGuard.install()
         NSApp.mainMenu = mainMenu
         // The File menu's Open Recent submenu is built empty (its rows depend
         // on what has been opened, which the build cannot know); hand it the

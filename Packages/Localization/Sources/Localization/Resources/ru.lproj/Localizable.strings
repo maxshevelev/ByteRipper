@@ -1859,3 +1859,35 @@
 "Vector table" = "Таблица векторов";
 "What the event means" = "Что означает событие";
 "What the value means" = "Что означает значение";
+
+/* Settings ▸ Shortcuts: keyboard shortcut profiles */
+"%1$@ is also the shortcut of %2$@. Only %3$@ responds to it." = "%1$@ назначено также команде %2$@. Срабатывает только %3$@.";
+"%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ перемещает курсор в дампе, назначить это сочетание команде нельзя.";
+"%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "Для %1$@ нужен модификатор ⌘ или ⌃: без него клавиша вводится в дамп или в текстовое поле.";
+"Also the shortcut of %1$@. Only %2$@ responds to it." = "Назначено также команде %1$@. Срабатывает только %2$@.";
+"Click a shortcut to type a new one." = "Кликните по сочетанию, чтобы ввести новое.";
+"Command or shortcut" = "Команда или сочетание";
+"Custom" = "Свой";
+"Give the selected command back the shortcut of the profile the custom one started from" = "Вернуть выделенной команде сочетание профиля, на основе которого создан свой профиль";
+"Leave the selected command without a shortcut" = "Оставить выделенную команду без сочетания клавиш";
+"Next Conflict" = "Следующий конфликт";
+"Profile:" = "Профиль:";
+"Remove Shortcut" = "Убрать сочетание";
+"Replace the custom profile with a copy of %1$@?" = "Заменить свой профиль копией профиля «%1$@»?";
+"Replace the custom profile with a copy of a shipped one" = "Заменить свой профиль копией одного из встроенных";
+"Reset Custom To" = "Сбросить свой профиль до";
+"Restore" = "Восстановить";
+"Select the next command whose shortcut another command also has" = "Выделить следующую команду, сочетание которой назначено и другой команде";
+"Shortcut" = "Сочетание";
+"Shortcuts" = "Сочетания клавиш";
+"Show only the commands whose name or shortcut contains this text" = "Показывать только команды, в названии или сочетании которых есть этот текст";
+"The app's own shortcuts: those of a Mac app where the system has one. Changing a shortcut makes a custom profile from a copy of this one." = "Собственные сочетания программы; там, где у системы есть общепринятое сочетание, используется оно. При изменении сочетания создаётся свой профиль — копия этого.";
+"The menu commands and their shortcuts. Click a shortcut to type a new one." = "Команды меню и их сочетания клавиш. Кликните по сочетанию, чтобы ввести новое.";
+"The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘V pastes by inserting and ⌘B by overwriting, ⌦ deletes bytes. HxD's Ctrl is ⌘ here. Changing a shortcut makes a custom profile from a copy of this one." = "Сочетания HxD для Windows: F3 и ⇧F3 ищут следующее и предыдущее совпадение, ⌘G переходит к адресу, ⌘V вставляет со сдвигом, ⌘B — поверх байтов, ⌦ удаляет байты. Клавише Ctrl в HxD здесь соответствует ⌘. При изменении сочетания создаётся свой профиль — копия этого.";
+"The shortcuts you changed in it are lost." = "Сочетания, изменённые в нём, будут потеряны.";
+"This key cannot be a shortcut. Type another, or press Esc." = "Эту клавишу нельзя назначить. Нажмите другое сочетание или Esc.";
+"Type a shortcut…" = "Нажмите сочетание…";
+"Type the new shortcut for “%1$@”. ⌫ removes it; Esc cancels." = "Нажмите новое сочетание для команды «%1$@». ⌫ убирает сочетание, Esc отменяет ввод.";
+"Which keyboard shortcuts the menus answer to" = "На какие сочетания клавиш отвечают меню";
+"Your own shortcuts, started from %1$@. A shortcut you changed is shown in bold." = "Собственный набор сочетаний на основе профиля «%1$@». Изменённые сочетания выделены полужирным.";
+"⚠ Some shortcuts are given to more than one command. Only the first of them in the menu responds; the others are marked." = "⚠ Некоторые сочетания назначены нескольким командам. Срабатывает только та из них, что стоит в меню первой; остальные помечены.";

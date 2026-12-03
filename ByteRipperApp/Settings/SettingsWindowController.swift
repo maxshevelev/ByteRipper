@@ -215,7 +215,8 @@ final class SettingsWindow: AppWindow {
 
 /// The app's Settings window — a standard toolbar-tabbed preference dialog,
 /// with a General tab (the workspace, Comparison §10.3.1 and Editing), a View
-/// tab (Appearance §3.2, Layout §6 and Language), a Text Decoding tab (§3.4),
+/// tab (Appearance §3.2, Layout §6 and Language), a Shortcuts tab
+/// (`Design/KEYBOARD_SHORTCUTS.md`), a Text Decoding tab (§3.4),
 /// a Favorites tab (§11), a File Types tab (§25) and an Agent tab. Owned by `MainWindowController`; the App menu's
 /// "Settings…" item shows it.
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
@@ -225,6 +226,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private let fileTypesController = FileTypesSettingsViewController()
     private let favoritesController = FavoritePatternsSettingsViewController()
     private let agentController = AgentSettingsViewController()
+    private let shortcutsController = ShortcutsSettingsViewController()
 
     private static let generalItemID = NSToolbarItem.Identifier("General")
     private static let viewItemID = NSToolbarItem.Identifier("View")
@@ -232,6 +234,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private static let fileTypesItemID = NSToolbarItem.Identifier("FileTypes")
     private static let favoritesItemID = NSToolbarItem.Identifier("Favorites")
     private static let agentItemID = NSToolbarItem.Identifier("Agent")
+    private static let shortcutsItemID = NSToolbarItem.Identifier("Shortcuts")
 
     init() {
         let window = SettingsWindow(
@@ -339,6 +342,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         case favoritesItemID: return L("Search Patterns")
         case fileTypesItemID: return L("File Types")
         case agentItemID: return L("Agent")
+        case shortcutsItemID: return L("Shortcuts")
         default: return ""
         }
     }
@@ -355,7 +359,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     static let toolbarLabels: [String] = tabIdentifiers.map(label(for:))
 
     static let tabIdentifiers: [NSToolbarItem.Identifier] = [
-        generalItemID, viewItemID,
+        generalItemID, viewItemID, shortcutsItemID,
         textDecodingItemID, favoritesItemID, fileTypesItemID, agentItemID,
     ]
 
@@ -398,6 +402,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             item.paletteLabel = item.label
             item.image = NSImage(systemSymbolName: AgentService.symbolName(connected: false),
                                  accessibilityDescription: L("Agent"))
+            item.target = self
+            item.action = #selector(tabTapped(_:))
+        // The tab's own anchor is on its view (`settings.shortcuts`).
+        case Self.shortcutsItemID:
+            item.label = Self.label(for: itemIdentifier)
+            item.paletteLabel = item.label
+            item.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: item.label)
             item.target = self
             item.action = #selector(tabTapped(_:))
         // help: settings.text-decoding
@@ -444,6 +455,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         case Self.favoritesItemID: return favoritesController
         case Self.fileTypesItemID: return fileTypesController
         case Self.agentItemID: return agentController
+        case Self.shortcutsItemID: return shortcutsController
         default: return nil
         }
     }
@@ -505,4 +517,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
     /// The Agent tab, for the tests that drive it.
     var agent: AgentSettingsViewController { agentController }
+
+    /// Opens the window on the Shortcuts tab, for the tests that drive it.
+    func showShortcuts(_ sender: Any?) {
+        select(Self.shortcutsItemID, animate: false)
+        showWindow(sender)
+    }
+
+    /// The Shortcuts tab, for the tests that drive it.
+    var shortcuts: ShortcutsSettingsViewController { shortcutsController }
 }
