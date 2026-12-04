@@ -119,7 +119,7 @@ public struct ECRuntimeData: Equatable, Sendable {
         /// NM-D711: the record lies in the overflow slot. Set where the
         /// record is read, by the board: NM-D562's slot 28 is an ordinary
         /// record of its 32, so the slot number alone cannot say it.
-        public var isOverflow = false
+        public internal(set) var isOverflow = false
     }
 
     public let board: Board
