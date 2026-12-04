@@ -152,7 +152,8 @@ import UEFITool
         applyOpenSections()
 
         // As wide as its columns, and no wider; narrower when the list is,
-        // its last column giving way.
+        // its last column giving way — or, in a table with a wrapping column,
+        // that column, down to `narrowestWrap`, and only past it the last.
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.defaultHigh - 10, for: .horizontal)
         setContentHuggingPriority(.required, for: .vertical)
