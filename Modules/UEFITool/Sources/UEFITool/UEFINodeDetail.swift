@@ -144,6 +144,12 @@ public struct UEFIDetailTable: Equatable, Sendable {
     /// not a second answer in a tone of its own.
     public var note: String?
 
+    /// The column whose words wrap onto further lines so that the table fits
+    /// the panel's width — words that explain a row, of any length, such as
+    /// what an EC event means. Nil for a table whose last column is cut short
+    /// instead.
+    public var wrapColumn: Int?
+
     public init(title: String, symbol: String, columns: [String], rows: [[Cell]],
                 rowTargets: [Target?] = [], linkColumn: Int = 1, startsFolded: Bool = false,
                 sections: [Section] = [], note: String? = nil) {

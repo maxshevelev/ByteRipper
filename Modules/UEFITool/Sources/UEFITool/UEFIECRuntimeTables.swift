@@ -35,6 +35,7 @@ public enum UEFIECRuntimeTables {
                                       buttonName: L("What the value means", in: language)))
             }
             table.infoColumn = 0
+            table.wrapColumn = 2
             tables.append(table)
         }
         if only == nil || only == .eventLog {
@@ -61,6 +62,9 @@ public enum UEFIECRuntimeTables {
                                   buttonName: L("What the event means", in: language)))
         }
         table.infoColumn = 1
+        // What an event means can run to a sentence: it wraps, and the table
+        // stays within the panel.
+        table.wrapColumn = 2
         return table
     }
 }

@@ -36,6 +36,11 @@ import UEFITool
 /// column is held to `firstColumnLimit`, and a name longer than that wraps
 /// onto a further line: one long name in seventy words would otherwise push
 /// every value of the table to the right.
+///
+/// A table that names a `wrapColumn` fits the panel's width instead of
+/// cutting its last column: that column is given what the other columns
+/// leave of the width, and its words wrap onto as many lines as they need
+/// (`layout`). As the panel widens it grows back, to its widest cell.
 @MainActor final class DetailTableView: ToolSelectableRows {
     let table: UEFIDetailTable
     /// The header line, then the table's rows — under a section's line each,
@@ -48,6 +53,10 @@ import UEFITool
     /// Which section each row of `rows` belongs to; nil for the header line.
     private var sectionOfRow: [Int?] = []
     private var widths: [CGFloat] = []
+    /// The columns' widths before any wrapping: each its widest cell.
+    private var naturalWidths: [CGFloat] = []
+    /// Where the columns start, past a section's triangle.
+    private var indent: CGFloat = 0
     private let rowHeight: CGFloat
     private let onToggleSection: (String, Bool) -> Void
 
@@ -120,18 +129,16 @@ import UEFITool
             rows.map { $0.naturalWidth(of: column) + ($0.infoColumn == column ? DetailTableRow.infoRoom(for: body) : 0) }
                 .max() ?? 0
         }
+        naturalWidths = widths
         if !table.sections.isEmpty, !widths.isEmpty {
             widths[0] = min(widths[0], Self.firstColumnLimit)
-            rows.forEach { $0.wrapFirstCell(at: widths[0]) }
+            rows.forEach { $0.wrap(column: 0, at: widths[0]) }
         }
         // Under sections the columns start where a section's words do, past
         // its triangle, so a section's rows read as inside it.
         let indent = table.sections.isEmpty ? 0 : DetailTableRow.disclosureWidth(for: body)
-        var x: CGFloat = indent
-        let offsets = widths.map { width -> CGFloat in
-            defer { x += width + Self.columnSpacing }
-            return x
-        }
+        self.indent = indent
+        let offsets = columnOffsets()
         rows.forEach { $0.setColumns(offsets: offsets, widths: widths) }
         if indent > 0 {
             widths[0] += indent
@@ -242,8 +249,47 @@ import UEFITool
 
     override var selectableRows: [any ToolSelectableRow] { visibleRows }
 
+    /// Where each column starts, from the widths as they are now.
+    private func columnOffsets() -> [CGFloat] {
+        var x = indent
+        return widths.map { width -> CGFloat in
+            defer { x += width + Self.columnSpacing }
+            return x
+        }
+    }
+
+    /// The narrowest a wrapping column is made, however narrow the panel:
+    /// a few words a line, rather than a letter.
+    static var narrowestWrap: CGFloat { ToolPanelFont.scaled(80) }
+
+    /// Gives the wrapping column what the others leave of `width`, between
+    /// `narrowestWrap` and its widest cell, and wraps its cells in it. True
+    /// when that changed the column.
+    @discardableResult
+    func fit(width: CGFloat) -> Bool {
+        guard let column = table.wrapColumn, table.sections.isEmpty, column < widths.count else { return false }
+        let others = widths.indices.filter { $0 != column }.map { widths[$0] }.reduce(0, +)
+            + Self.columnSpacing * CGFloat(max(0, widths.count - 1))
+        let natural = naturalWidths[column]
+        let fitted = min(natural, max(Self.narrowestWrap, floor(width - others)))
+        guard fitted != widths[column] else { return false }
+        widths[column] = fitted
+        let offsets = columnOffsets()
+        rows.forEach {
+            $0.wrap(column: column, at: fitted)
+            $0.setColumns(offsets: offsets, widths: widths)
+        }
+        return true
+    }
+
     override var intrinsicContentSize: NSSize {
-        let width = widths.reduce(0, +) + Self.columnSpacing * CGFloat(max(0, widths.count - 1))
+        // A wrapping column asks for its widest cell: the table is only made
+        // narrower than that by the panel, never by its own last fit.
+        var asked = widths
+        if let column = table.wrapColumn, column < asked.count, column < naturalWidths.count {
+            asked[column] = naturalWidths[column]
+        }
+        let width = asked.reduce(0, +) + Self.columnSpacing * CGFloat(max(0, asked.count - 1))
         let shown = visibleRows
         let height = shown.map { $0.height(atLeast: rowHeight) }.reduce(0, +)
             + shown.indices.map { spacing(after: $0, in: shown) }.reduce(0, +)
@@ -266,6 +312,8 @@ import UEFITool
 
     override func layout() {
         super.layout()
+        // The rows' heights follow the width a wrapping column was given.
+        if fit(width: bounds.width) { invalidateIntrinsicContentSize() }
         // A row takes the spacing under it, so that a selection running
         // through several rows is one band rather than stripes.
         let shown = visibleRows
@@ -350,32 +398,38 @@ import UEFITool
     private let onFollow: (UEFIDetailTable.Target) -> Void
     private var offsets: [CGFloat] = []
     private var widths: [CGFloat] = []
-    /// The width the first cell wraps in, where it is wider than its
-    /// column (`wrapFirstCell`). Nil on a row whose first cell fits.
+    /// The column that wraps, and the width it wraps in, where its cell is
+    /// wider than its column (`wrap(column:at:)`). Nil on a row whose cells
+    /// all fit.
+    private var wrapColumn = 0
     private var wrapWidth: CGFloat?
     private var wrappedCache: WrappedCell?
 
-    /// The first cell laid out over several lines — built the first time the
-    /// row is laid out or drawn, so the rows of a folded section never pay
-    /// for it.
+    /// The wrapping cell laid out over several lines — built the first time
+    /// the row is laid out or drawn, so the rows of a folded section never
+    /// pay for it.
     private var wrapped: WrappedCell? {
-        guard let wrapWidth else { return nil }
+        guard let wrapWidth, wrapColumn < cells.count else { return nil }
         if let wrappedCache { return wrappedCache }
-        let cell = WrappedCell(strings[0], width: wrapWidth)
+        let cell = WrappedCell(strings[wrapColumn], width: wrapWidth)
         wrappedCache = cell
         return cell
     }
 
-    /// Lays the first cell out in `width`, over as many lines as it needs,
-    /// where it is wider than that; a cell that fits stays one line.
-    func wrapFirstCell(at width: CGFloat) {
+    /// Lays a cell out in `width`, over as many lines as it needs, where it
+    /// is wider than that; a cell that fits stays one line.
+    func wrap(column: Int, at width: CGFloat) {
         wrappedCache = nil
-        wrapWidth = !cells.isEmpty && naturalWidth(of: 0) > width ? width : nil
+        wrapColumn = column
+        wrapWidth = column < cells.count && naturalWidth(of: column) > width ? width : nil
         needsDisplay = true
     }
 
-    /// How tall the row's text is: one line, or the lines its first cell
-    /// wraps onto.
+    /// The column drawn over several lines, if any.
+    private var wrappingColumn: Int? { wrapWidth == nil ? nil : wrapColumn }
+
+    /// How tall the row's text is: one line, or the lines its wrapping cell
+    /// runs onto.
     func height(atLeast line: CGFloat) -> CGFloat {
         max(line, wrapped?.height ?? 0)
     }
@@ -457,7 +511,7 @@ import UEFITool
         for column in cells.indices {
             let cellRect = rect(of: column)
             guard cellRect.width > 0, cellRect.intersects(dirtyRect) else { continue }
-            if column == 0, let wrapped {
+            if column == wrappingColumn, let wrapped {
                 wrapped.draw(at: NSPoint(x: cellRect.minX, y: 0))
                 continue
             }
@@ -497,14 +551,14 @@ import UEFITool
         for column in selected.lowerBound.part...last {
             let cellRect = rect(of: column)
             let from = column == selected.lowerBound.part ? selected.lowerBound.index : 0
-            if column == 0, let wrapped {
-                let to = column == selected.upperBound.part ? selected.upperBound.index : length(0)
+            if column == wrappingColumn, let wrapped {
+                let to = column == selected.upperBound.part ? selected.upperBound.index : length(column)
                 var rects = wrapped.rects(from: from, to: to, at: cellRect.origin)
                 // Running on into the next cell: the band reaches it, on the
                 // line the cell ends on.
-                if column < last, offsets.count > 1, let end = rects.last {
+                if column < last, column + 1 < offsets.count, let end = rects.last {
                     rects[rects.count - 1] = NSRect(x: end.minX, y: end.minY,
-                                                    width: offsets[1] - end.minX, height: end.height)
+                                                    width: offsets[column + 1] - end.minX, height: end.height)
                 }
                 rects.forEach { $0.fill() }
                 continue
@@ -535,8 +589,8 @@ import UEFITool
         let x = point.x
         guard !cells.isEmpty, !offsets.isEmpty else { return startMark }
         let column = cells.indices.last { $0 < offsets.count && x >= offsets[$0] } ?? 0
-        if column == 0, let wrapped {
-            return Mark(part: 0, index: wrapped.index(at: NSPoint(x: x - offsets[0], y: point.y)))
+        if column == wrappingColumn, let wrapped {
+            return Mark(part: column, index: wrapped.index(at: NSPoint(x: x - offsets[column], y: point.y)))
         }
         let local = x - offsets[column]
         guard local > 0 else { return Mark(part: column, index: 0) }
