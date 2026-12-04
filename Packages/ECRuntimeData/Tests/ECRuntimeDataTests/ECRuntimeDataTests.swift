@@ -162,6 +162,22 @@ final class ECRuntimeDataTests: XCTestCase {
         XCTAssertFalse(fine.eventLogStopsRecording)
     }
 
+    /// NM-D562's slot 28 is an ordinary record of its 32, not NM-D711's
+    /// overflow slot: with 29 records and with a full log, none is in an
+    /// overflow slot and every record counts.
+    func testNMD562sSlot28IsAnOrdinaryRecord() throws {
+        for count in [29, 32] {
+            let records = Array(repeating: [UInt8]([0x01, 0x30, 0x40]), count: count)
+            let runtime = try XCTUnwrap(ECRuntimeData(chipRead: read { log(records, into: &$0) }, firmware: d562))
+            XCTAssertEqual(runtime.events.count, count)
+            XCTAssertFalse(runtime.events.contains { $0.isOverflow }, "\(count) records")
+            XCTAssertFalse(runtime.eventLogOverflows, "\(count) records")
+            let report = ECRuntimeReport(runtime, started: nil, in: .english)
+            XCTAssertEqual(report.recordsWritten, count)
+            XCTAssertFalse(report.eventLogNote.contains("overflow"), report.eventLogNote)
+        }
+    }
+
     /// Values read off bytes of another layout would be wrong: none are given.
     func testWhatIsNotThisLayoutIsNotRead() {
         XCTAssertNil(ECRuntimeData(chipRead: read { _ in }, firmware: d562), "all erased: a BIOS copy")
