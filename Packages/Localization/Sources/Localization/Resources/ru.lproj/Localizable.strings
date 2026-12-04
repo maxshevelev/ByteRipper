@@ -309,7 +309,7 @@
 "Copy Full Path" = "Скопировать полный путь";
 "Copy Screenshot" = "Скопировать снимок";
 "Copy Summary" = "Скопировать сводку";
-"Copy to Other Pane" = "Скопировать в другую файловую панель";
+"Copy to Other Pane" = "Скопировать в соседнюю панель";
 "Copy offset" = "Скопировать адрес";
 "Copy offset %1$@" = "Скопировать адрес %1$@";
 "Could not reach github.com: %1$@" = "Не удалось связаться с github.com: %1$@";
