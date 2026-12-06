@@ -857,23 +857,27 @@ public actor MEFirmwareAnalyzer {
         // empty, which is the honest answer about a volume that names nothing
         // itself. No Issue — a missing database is not a finding about the
         // firmware.
-        if var efs = efsVolume, let table = fileTable,
+        //
+        // Ours, past upstream: where `FileTable.dat` names nothing for the
+        // volume, or names it only through a platform it had to assume (CSME
+        // 18 and later write platform 0x12, which the file does not carry), the
+        // tables the Flash Image Tools themselves carry are tried
+        // (`MFITFileTables.choose`) — the one that fits the volume's bytes
+        // locates its files, and the volume says which (`fileTable`).
+        if var efs = efsVolume,
            let efsRegion = regions.first(where: { $0.name == "EFS" }) {
-            let resolution = table.resolve(platform: mfsInfo?.ftblPlatform ?? -1,
-                                           dictionary: mfsInfo?.ftblDictionary ?? -1)
-            if !resolution.missing,
-               let entries = table.efsEntries(platform: resolution.platform,
-                                              dictionary: resolution.dictionary,
-                                              revision: Int(efs.dictionaryRevision)),
-               !entries.isEmpty {
-                let protected = Set(table.records(namingFileIndices: Set(entries.map(\.fileID)),
-                                                  platform: resolution.platform,
-                                                  dictionary: resolution.dictionary)
-                    .filter { $0.value.integrity }.keys)
-                let area = EFSParser.dataArea(in: region,
-                                              offset: efsRegion.offset - baseOffset,
-                                              size: efsRegion.size,
-                                              order: efs.dataPageOrder)
+            let area = EFSParser.dataArea(in: region,
+                                          offset: efsRegion.offset - baseOffset,
+                                          size: efsRegion.size,
+                                          order: efs.dataPageOrder)
+            let located = Self.locateEFSFiles(
+                area: area, volume: efs, fileTable: fileTable,
+                mfsPlatform: mfsInfo?.ftblPlatform ?? -1,
+                mfsDictionary: mfsInfo?.ftblDictionary ?? -1,
+                family: identity.family,
+                firmware: FITVersion(major: identity.major, minor: identity.minor,
+                                     hotfix: identity.hotfix, build: identity.build))
+            if let located {
                 // Where each file is in the image: its stored bytes, after the
                 // 4-byte metadata, through the pages the area was read from.
                 let pages = EFSParser.dataAreaPages(in: region,
@@ -882,9 +886,10 @@ public actor MEFirmwareAnalyzer {
                                                     order: efs.dataPageOrder)
                     .map { ($0.lowerBound + baseOffset)..<($0.upperBound + baseOffset) }
                 efs.files = EFSParser.files(
-                    dataArea: area, entries: entries, integrityFileIDs: protected,
+                    dataArea: area, entries: located.entries,
+                    integrityFileIDs: located.protected,
                     variant: identity.variant, major: identity.major,
-                    minor: identity.minor, platform: resolution.platform)
+                    minor: identity.minor, platform: located.platform)
                     .map { file in
                         var file = file
                         let start = file.dataOffset + EFSParser.metadataSize
@@ -892,6 +897,7 @@ public actor MEFirmwareAnalyzer {
                                                          through: pages)
                         return file
                     }
+                efs.fileTable = located.table
                 efsVolume = efs
             }
         }
@@ -1037,23 +1043,16 @@ public actor MEFirmwareAnalyzer {
         // What step 2 of row 17 had to go on, said apart from the state: a
         // volume that could not be read leaves the state where the other
         // steps put it, and the reader should know that.
-        let efsEvidence: MFSStateBasis.EFS = {
-            if let efs = efsVolume {
-                guard let files = efs.files else { return .filesNotNamed }
-                return (files.last.map { $0.storedSize > 0 } ?? false) ? .holdsFiles : .noFileContent
-            }
-            if let partition = regions.first(where: { $0.name == "EFS" && $0.size > 0 }) {
-                return .unreadable(offset: partition.offset)
-            }
-            return .noPartition
-        }()
+        let efsEvidence = Self.efsEvidence(
+            volume: efsVolume,
+            partitionOffset: regions.first(where: { $0.name == "EFS" && $0.size > 0 })?.offset)
         // Step 1 of row 17 asks the *identity* selector, not the volume
         // header's FTBL triple: upstream reads the reserved files by index
         // whenever the volume's files do not start at 0 (`get_vfs_start_0`,
         // MEA.py 7465/7888), and names them through FTBL separately. The two
         // disagree on a CSME 14 volume whose triple says FTBL — `usesFTBL`
         // there would claim nothing from indices and report Unconfigured.
-        let fileSystemState = MFSStateDecoder.decide(
+        var fileSystemState = MFSStateDecoder.decide(
             vfsStartsAtZero: MFSHomeDecoder.vfsStartsAtZero(variant: identity.variant,
                                                             major: identity.major,
                                                             minor: identity.minor),
@@ -1062,6 +1061,8 @@ public actor MEFirmwareAnalyzer {
                 .map(\.index) ?? [],
             efs: efsEvidence,
             configuration: configurationFound)
+        fileSystemState.basis.efsFileTable = efsVolume?.fileTable
+            .flatMap { MFITFileTables.table(id: $0)?.toolLabel }
 
         // ——— The three facts a repair bench asks that MEAnalyzer does not
         // print: whether this image closes Manufacturing on its first boot,
@@ -2347,5 +2348,86 @@ public actor MEFirmwareAnalyzer {
             return region.subdata(in: start..<(start + record.size))
         }
         return nil
+    }
+}
+
+// MARK: - The EFS step, as functions of its inputs
+
+extension MEFirmwareAnalyzer {
+    /// Where an EFS volume's files are, and what says so.
+    struct EFSLocation {
+        var entries: [FileTable.EFSEntry]
+        /// The files whose FTBL row flags an Integrity table.
+        var protected: Set<Int>
+        /// The FTBL platform the Integrity table's size is chosen with.
+        var platform: Int
+        /// The Flash Image Tool table used (`MFITFileTable.id`); nil for
+        /// `FileTable.dat`.
+        var table: String?
+    }
+
+    /// The table that locates the volume's files: `FileTable.dat`'s `EFST`
+    /// for the MFS volume's platform and dictionary (−1 where no MFS volume
+    /// named them), and, where that names nothing or reaches the volume only
+    /// through a platform it had to assume, a Flash Image Tool table that fits
+    /// the data area (`MFITFileTables.choose`, CSME only). Nil when neither
+    /// does — the volume is then left unnamed.
+    ///
+    /// For a generation the tools' tables cover (CSME 18 and later), an
+    /// assumed platform is another generation's table: when no tool's table
+    /// is confirmed, that one is not used either, and the volume stays
+    /// unnamed rather than read by a layout it does not have. A table found
+    /// through the volume's own platform stands.
+    static func locateEFSFiles(area: Data, volume: EFSVolume, fileTable: FileTable?,
+                               mfsPlatform: Int, mfsDictionary: Int,
+                               family: FirmwareFamily, firmware: FITVersion,
+                               tables: [MFITFileTable] = MFITFileTables.all) -> EFSLocation? {
+        var located: EFSLocation? = nil
+        var assumedPlatform = true
+        if let table = fileTable {
+            let resolution = table.resolve(platform: mfsPlatform, dictionary: mfsDictionary)
+            assumedPlatform = resolution.assumedPlatform
+            if !resolution.missing,
+               let entries = table.efsEntries(platform: resolution.platform,
+                                              dictionary: resolution.dictionary,
+                                              revision: Int(volume.dictionaryRevision)),
+               !entries.isEmpty {
+                let protected = Set(table.records(namingFileIndices: Set(entries.map(\.fileID)),
+                                                  platform: resolution.platform,
+                                                  dictionary: resolution.dictionary)
+                    .filter { $0.value.integrity }.keys)
+                located = EFSLocation(entries: entries, protected: protected,
+                                      platform: resolution.platform, table: nil)
+            }
+        }
+        guard located == nil || assumedPlatform, family == .csme else { return located }
+        if let chosen = MFITFileTables.choose(
+               from: tables, dataArea: area,
+               dictionary: mfsDictionary >= 0 ? mfsDictionary : Int(volume.dictionary),
+               revision: Int(volume.dictionaryRevision),
+               committedPages: Int(volume.dataPagesCommitted),
+               reservedPages: Int(volume.dataPagesReserved),
+               firmware: firmware) {
+            return EFSLocation(entries: chosen.entries, protected: chosen.integrityFileIDs,
+                               platform: mfsPlatform, table: chosen.id)
+        }
+        if assumedPlatform, tables.contains(where: { $0.tool.major == firmware.major }) {
+            return nil
+        }
+        return located
+    }
+
+    /// What step 2 of the File System State had to go on, said apart from the
+    /// state: a volume that could not be read, or whose files no table names,
+    /// leaves the state where the other steps put it, and the reader should
+    /// know that. `partitionOffset` is the FPT's EFS partition, where one is
+    /// listed with a size.
+    static func efsEvidence(volume: EFSVolume?, partitionOffset: Int?) -> MFSStateBasis.EFS {
+        if let efs = volume {
+            guard let files = efs.files else { return .filesNotNamed }
+            return (files.last.map { $0.storedSize > 0 } ?? false) ? .holdsFiles : .noFileContent
+        }
+        if let partitionOffset { return .unreadable(offset: partitionOffset) }
+        return .noPartition
     }
 }

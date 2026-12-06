@@ -722,7 +722,7 @@
 "Next Diff" = "Nächster Untersch.";
 "Next Difference" = "Nächster Unterschied";
 "Next Same Block" = "Nächster gleicher Block";
-"No bookmarks yet. ⌘D marks the row your caret is on, so you can come back to it." = "Noch keine Lesezeichen. ⌘D setzt eines auf der Zeile, auf der die Einfügemarke steht, damit Sie dorthin zurückkehren können.";
+"No bookmarks yet. %1$@ marks the row your caret is on, so you can come back to it." = "Noch keine Lesezeichen. %1$@ setzt eines auf der Zeile, auf der die Einfügemarke steht, damit Sie dorthin zurückkehren können.";
 "No" = "Nein";
 "No encoding in the list can read that pattern." = "Keine Codierung aus der Liste kann dieses Muster lesen.";
 "No file" = "Keine Datei";
@@ -1211,7 +1211,7 @@
 "“%1$@” is not hex — use pairs like DE AD BE EF." = "„%1$@“ ist kein Hex — verwenden Sie Paare wie DE AD BE EF.";
 "“%1$@” is open read-only, so nothing can be written into it." = "„%1$@“ ist schreibgeschützt geöffnet; es lässt sich nichts hineinschreiben.";
 "“%1$@” is read-only" = "„%1$@“ ist schreibgeschützt";
-"⌘Z in “%1$@” takes it back." = "⌘Z in „%1$@“ nimmt es zurück.";
+"%1$@ in “%2$@” takes it back." = "%1$@ in „%2$@“ nimmt es zurück.";
 "⌘Z takes it back." = "⌘Z macht es rückgängig.";
 "%1$@ (%2$@ series)" = "%1$@ (Serie %2$@)";
 "%1$@, assumed" = "%1$@, vermutet";
@@ -2382,3 +2382,56 @@
 "The temperature sensor at SMBus address 0x4D failed 69 reads in a row in S0" = "Der Temperatursensor an SMBus-Adresse 0x4D hat 69 Lesevorgänge nacheinander in S0 nicht beantwortet";
 "Top Swap forced: every power-on boots from the backup boot block" = "Top Swap erzwungen: Jedes Einschalten startet vom Reserve-Bootblock";
 "Top Swap requested; the watchdog is not armed" = "Top Swap angefordert; der Watchdog ist nicht aktiviert";
+/* Settings ▸ Shortcuts: keyboard shortcut profiles */
+"%1$@ is also the shortcut of %2$@. Only %3$@ responds to it." = "%1$@ ist auch %2$@ zugewiesen. Nur %3$@ reagiert darauf.";
+"%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ bewegt den Cursor im Dump und lässt sich keinem Befehl zuweisen.";
+"%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "%1$@ braucht ⌘ oder ⌃: Ohne sie wird die Taste in den Dump oder in ein Textfeld eingegeben.";
+"Also the shortcut of %1$@. Only %2$@ responds to it." = "Auch %1$@ zugewiesen. Nur %2$@ reagiert darauf.";
+"Command name" = "Befehlsname";
+"Custom" = "Benutzerdefiniert";
+"Leave the selected command without a shortcut" = "Den ausgewählten Befehl ohne Kurzbefehl lassen";
+"Next Conflict" = "Nächster Konflikt";
+"Nothing changed: the custom profile keeps its shortcuts." = "Nichts geändert: Das benutzerdefinierte Profil behält seine Kurzbefehle.";
+"Profile:" = "Profil:";
+"Remove Shortcut" = "Kurzbefehl entfernen";
+"Replace the custom profile with a copy of %1$@?" = "Das benutzerdefinierte Profil durch eine Kopie von „%1$@“ ersetzen?";
+"Replace the custom profile with a copy of a shipped one" = "Das benutzerdefinierte Profil durch die Kopie eines mitgelieferten ersetzen";
+"Reset Custom To" = "Benutzerdefiniert neu anlegen aus";
+"Restore" = "Wiederherstellen";
+"Select the next command whose shortcut another command also has" = "Den nächsten Befehl auswählen, dessen Kurzbefehl auch einem anderen Befehl zugewiesen ist";
+"Shortcut" = "Kurzbefehl";
+"Shortcuts" = "Kurzbefehle";
+"Show only the commands whose name contains this text" = "Nur die Befehle zeigen, deren Name diesen Text enthält";
+"The shortcuts you changed in it are lost." = "Die darin geänderten Kurzbefehle gehen verloren.";
+"This key cannot be a shortcut. Type another, or press Esc." = "Diese Taste kann kein Kurzbefehl sein. Eine andere Kombination drücken oder Esc.";
+"Type a shortcut…" = "Kurzbefehl drücken…";
+"Type the new shortcut for “%1$@”. ⌫ removes it; Esc cancels." = "Den neuen Kurzbefehl für „%1$@“ drücken. ⌫ entfernt ihn, Esc bricht ab.";
+"Which keyboard shortcuts the menus answer to" = "Auf welche Kurzbefehle die Menüs reagieren";
+"⚠ Some shortcuts are given to more than one command. Only the first of them in the menu responds; the others are marked." = "⚠ Manche Kurzbefehle sind mehreren Befehlen zugewiesen. Nur der im Menü zuerst stehende reagiert; die übrigen sind markiert.";
+"The app's own shortcuts: those of a Mac app where the system has one. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept." = "Die Kurzbefehle des Programms; wo das System eine übliche Belegung hat, gilt diese. Wird ein Kurzbefehl geändert, wechselt das Programm zum benutzerdefinierten Profil auf Grundlage dieses Profils; die dort bereits geänderten Kurzbefehle bleiben erhalten.";
+"The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept." = "Die Kurzbefehle von HxD für Windows: F3 und ⇧F3 suchen den nächsten und den vorherigen Treffer, ⌘G springt zu einer Adresse, ⌘B setzt Daten über die vorhandenen Bytes ein, ⌘V fügt ein und ⌦ löscht. Beide Befehle verschieben den Rest der Datei und fragen vorher nach, sofern das unter „Allgemein“ nicht ausgeschaltet ist. Der Strg-Taste von HxD entspricht hier ⌘. Wird ein Kurzbefehl geändert, wechselt das Programm zum benutzerdefinierten Profil auf Grundlage dieses Profils; die dort bereits geänderten Kurzbefehle bleiben erhalten.";
+"Your own shortcuts, based on %1$@. A shortcut you changed is shown in bold." = "Benutzerdefinierte Kurzbefehle auf Grundlage von „%1$@“. Geänderte Kurzbefehle erscheinen fett.";
+"Give the selected command back the shortcut of the base profile" = "Dem ausgewählten Befehl den Kurzbefehl des Grundprofils zurückgeben";
+
+/* Settings ▸ Shortcuts: double-click, the field and the row menu */
+"The menu commands and their shortcuts. Double-click a shortcut to type a new one." = "Die Menübefehle und ihre Kurzbefehle. Auf einen Kurzbefehl doppelklicken, um einen neuen einzugeben.";
+"Double-click a shortcut to type a new one; ⌫ removes it." = "Auf einen Kurzbefehl doppelklicken, um einen neuen einzugeben; ⌫ entfernt ihn.";
+"New Shortcut…" = "Kurzbefehl festlegen…";
+"Type a new shortcut for this command" = "Einen neuen Kurzbefehl für diesen Befehl eingeben";
+"Leave this command without a shortcut" = "Diesen Befehl ohne Kurzbefehl lassen";
+"It has no changed shortcuts, so nothing is lost." = "Es enthält keine geänderten Kurzbefehle; es geht nichts verloren.";
+
+/* Update offer */
+"ByteRipper %1$@ is available" = "ByteRipper %1$@ ist verfügbar";
+"You have version %1$@." = "Installiert ist Version %1$@.";
+"Open Release Page" = "Versionsseite öffnen";
+"Open the page of version %1$@ on GitHub, where the download is" = "Die Seite von Version %1$@ auf GitHub öffnen, wo der Download liegt";
+
+/* Check for Update… */
+"Check for Update…" = "Nach Updates suchen…";
+"Could Not Check for Updates" = "Updates konnten nicht geprüft werden";
+"No Update Available" = "Kein Update verfügbar";
+"%1$@ is the latest version." = "%1$@ ist die neueste Version.";
+"GitHub is limiting requests from this network for now. Try again in about an hour." = "GitHub begrenzt derzeit die Anfragen aus diesem Netz. Versuchen Sie es in etwa einer Stunde erneut.";
+"github.com answered %1$@. Try again in a few minutes." = "github.com hat mit %1$@ geantwortet. Versuchen Sie es in einigen Minuten erneut.";
+"github.com could not be reached. Check the internet connection and try again." = "github.com ist nicht erreichbar. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.";

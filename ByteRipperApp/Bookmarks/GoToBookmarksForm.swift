@@ -3,6 +3,7 @@ import Cocoa
 import ByteRipperCore
 import HelpBook
 import HelpUI
+import KeyBindings
 import Localization
 
 // MARK: - The form
@@ -775,8 +776,11 @@ final class GoToBookmarksController: NSViewController, NSTableViewDataSource, NS
 
     /// What the list says when it is open and empty — the other half of the
     /// `unavailable` message, which is what it says when it is closed (§20.7).
+    /// The key is the profile's (`KeyboardShortcuts`), or the menu path when
+    /// the profile gives Add Bookmark none.
     static var noBookmarksYetText: String {
-        L("No bookmarks yet. ⌘D marks the row your caret is on, so you can come back to it.")
+        L("No bookmarks yet. %1$@ marks the row your caret is on, so you can come back to it.",
+          KeyboardShortcuts.gesture(for: MenuCommandID.toggleBookmark))
     }
 
     /// The width an eight-digit address needs, in the font the list draws it in,

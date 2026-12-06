@@ -110,10 +110,13 @@ enum StubToolB: ToolModule {
     func installToolStubs(_ modules: [any ToolModule.Type] = [StubToolA.self, StubToolB.self]) {
         let restored = ToolRegistry.modules
         ToolRegistry.modules = modules
+        // The shortcut list and its ⌘1…⌘9 are read off the Tools menu.
+        KeyboardShortcuts.forgetCommands()
         StubToolA.log.reset()
         StubToolB.log.reset()
         addTeardownBlock {
             ToolRegistry.modules = restored
+            KeyboardShortcuts.forgetCommands()
             StubToolA.log.reset()
             StubToolB.log.reset()
         }

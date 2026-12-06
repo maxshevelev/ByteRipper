@@ -89,7 +89,8 @@ have kept since 0.8:
   lower case after the dash (*a part of a dump, opened over it*).
 - **Opening paragraph:** what the release is about, in two or three sentences.
   The landing screen shows this paragraph in its "What's new" section
-  (`EmptyStateView.showReleaseNotes`) — the reader gets it alone, with nothing
+  (`EmptyStateView.showReleaseNotes`), and the update offer shows it to every
+  older build once (`UpdateChecker`) — the reader gets it alone, with nothing
   below it to read — so it is the overview of the whole release: short and
   dense, in plain prose, no markdown.
 - **`###` sections**, the larger themes first, each a short paragraph and then

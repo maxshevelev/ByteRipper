@@ -164,11 +164,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 service: agentService,
                 showWindow: { [weak self] in self?.showAgentWindow(nil) },
                 showSettings: { [weak self] in self?.showAgentSettings(nil) })
+            // A newer version is offered once, at launch or on a daily check
+            // while the app is in front (`UpdateChecker`). Never in the test
+            // host, which must not reach github.com.
+            let updates = UpdateChecker(source: GitHubReleases.shared, defaults: AppDefaults.store)
+            UpdateChecker.shared = updates
+            updates.start()
         }
         // The menu bar belongs to the application, not to a window: it is built
         // once, here, and its commands travel the responder chain to whichever
         // window is key.
         let mainMenu = MainMenu.build(appTarget: self)
+        // Whatever keys the chosen shortcut profile gives the menu commands,
+        // a text field keeps ⌘C, ⌘V, ⌦ and the rest of its own
+        // (`ShortcutTextGuard`).
+        ShortcutTextGuard.install()
         NSApp.mainMenu = mainMenu
         // The File menu's Open Recent submenu is built empty (its rows depend
         // on what has been opened, which the build cannot know); hand it the
@@ -627,6 +637,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.orderFrontStandardAboutPanel(options: [
             .credits: AboutCredits.text(),
         ])
+    }
+
+    /// ByteRipper ▸ Check for Update…: asks now and answers either way. The
+    /// item targets the app delegate explicitly, as Settings… does.
+    @objc func checkForUpdate(_ sender: Any?) {
+        guard let updates = UpdateChecker.shared else { return }
+        Task { await updates.checkNow() }
     }
 
     /// Zoom In / Zoom Out (§3.2): one step of the hex font size, applied live

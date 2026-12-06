@@ -34,6 +34,11 @@ packages:
   # ByteRipperCore, and the UEFI Structure's Contents search's.
   BytePattern:
     path: Packages/BytePattern
+  # The menu commands' keyboard shortcuts: the shipped profiles, the custom
+  # one, the rules and the conflicts — pure data the app applies to its menu
+  # bar and the web edition ports (`Design/KEYBOARD_SHORTCUTS.md`).
+  KeyBindings:
+    path: Packages/KeyBindings
   # The logic of a search — the index, the pass, the steps — over a dump's
   # bytes through ByteRipperCore, and over the code panel's text.
   Find:
@@ -238,6 +243,8 @@ targets:
       - package: Localization
       # The help window and the `?` buttons that open it at a page.
       - package: HelpUI
+      # The shortcut profiles the menu bar takes its keys from.
+      - package: KeyBindings
       # The book itself: the app names the pages its `?` buttons open.
       - package: HelpBook
       # One line per tool-module the app ships. The registry lists them; this is
@@ -423,8 +430,8 @@ targets:
         BYTERIPPER_APP_BUNDLE_ID: dev.maxik.DumpCompare
         PRODUCT_BUNDLE_IDENTIFIER: $(BYTERIPPER_APP_BUNDLE_ID)
         PRODUCT_NAME: ByteRipper
-        MARKETING_VERSION: "0.10"
-        CURRENT_PROJECT_VERSION: "24"
+        MARKETING_VERSION: "0.11.1"
+        CURRENT_PROJECT_VERSION: "26"
         # The icon lives in Assets.xcassets; Design/render-appicon.sh regenerates
         # its images from Design/AppIcon.swift.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -481,6 +488,7 @@ targets:
       - package: UEFIImage
       - package: HelpBook
       - package: HelpUI
+      - package: KeyBindings
       - package: Localization
       - package: ZoneSketch
         product: ZoneSketchUI

@@ -116,8 +116,10 @@ public struct ECRuntimeData: Equatable, Sendable {
         /// What the code means, when the firmware's codes are known.
         public let meaning: ECEventMeaning?
         public let raw: [UInt8]
-        /// NM-D711: the record lies in the overflow slot.
-        public var isOverflow: Bool { slot == Layout.nmD711Records }
+        /// NM-D711: the record lies in the overflow slot. Set where the
+        /// record is read, by the board: NM-D562's slot 28 is an ordinary
+        /// record of its 32, so the slot number alone cannot say it.
+        public internal(set) var isOverflow = false
     }
 
     public let board: Board
@@ -283,7 +285,7 @@ public struct ECRuntimeData: Equatable, Sendable {
             events.append(Event(slot: records, code: record[1],
                                 processorTemperature: record[2] == 0 ? nil : record[2],
                                 gpuTemperature: record[3] == 0 ? nil : record[3],
-                                meaning: table[record[1]], raw: record))
+                                meaning: table[record[1]], raw: record, isOverflow: true))
         }
 
         // A build told only by its log routine whose log NM-D711 could not

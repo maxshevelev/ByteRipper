@@ -4,6 +4,8 @@
 
 @covers window.empty-state
 @covers window.empty-state.release-notes
+@covers app.update-offer
+@covers menu.app.check-for-update
 @covers window.empty-state.recent-files
 @covers menu.help.book
 @covers toolbar.help
@@ -32,6 +34,12 @@ This is a deliberate property. A flash dump has a fixed layout in which an addre
 ## What the landing screen shows
 
 On a window with no file open, below the version, the landing screen shows the opening paragraph of the notes of the newest published release: of the build running, or of a newer release when one has been published. To the left of the release notes stand the recent files — the same list as **File ▸ Open Recent**, one click on a row opens the file. When the window has bookmarks, they take that place instead. The complete notes are on the release's page on github.com.
+
+## New versions
+
+At launch, and once a day while the program is the active application, ByteRipper asks github.com whether a newer version has been published. When one has, a dialog names it, together with the version installed and the opening paragraph of its release notes — the same paragraph the landing screen shows. **Open Release Page** opens the release on github.com, where the download is; the program does not download or install anything itself. Each version is offered once: after either answer the same version is not offered again, the next one is. Without a connection to the internet nothing is shown.
+
+**Check for Update…** in the ByteRipper menu asks at once and always answers: it offers a newer version, even one offered before, or says that the version installed is the latest, or why the check failed.
 
 ## Reaching this book
 

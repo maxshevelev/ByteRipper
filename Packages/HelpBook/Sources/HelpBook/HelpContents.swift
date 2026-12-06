@@ -75,6 +75,7 @@ public enum HelpContents {
         ]),
         ("settings", [
             .settings,
+            .keyboardShortcuts,
             .workspace
         ])
     ]

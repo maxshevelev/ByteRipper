@@ -81,6 +81,16 @@ protocol ReleaseSource: Sendable {
     /// The newest published release, or `nil` when this repository has
     /// published none. Throws when the question could not be asked at all.
     func latestRelease() async throws -> Release?
+
+    /// The newest published release asked of the source again, whatever it
+    /// holds — the daily update check, which must not be answered by an
+    /// answer a day old.
+    func refreshedLatestRelease() async throws -> Release?
+}
+
+extension ReleaseSource {
+    /// A source that holds nothing has nothing to ask again.
+    func refreshedLatestRelease() async throws -> Release? { try await latestRelease() }
 }
 
 /// A source with nothing to announce: a repository that has published no
@@ -152,19 +162,30 @@ struct GitHubReleases: ReleaseSource {
     /// windows are open and however often they are drawn again.
     static let shared = GitHubReleases()
 
-    private let session: URLSession
+    private let fetch: @Sendable () async throws -> Release?
     private let held: Freshened<Release?>
 
     init(session: URLSession = .shared) {
-        self.session = session
+        self.init(fetch: { try await Self.get(session: session) })
+    }
+
+    /// With the request replaced — for a test of the holding, which must not
+    /// reach github.com.
+    init(fetch: @escaping @Sendable () async throws -> Release?) {
+        self.fetch = fetch
         self.held = Freshened(ttl: 24 * 60 * 60)
     }
 
     func latestRelease() async throws -> Release? {
-        let session = session
-        return try await held.value { _ in
-            .fresh(try await Self.get(session: session), validator: nil)
-        }
+        let fetch = fetch
+        return try await held.value { _ in .fresh(try await fetch(), validator: nil) }
+    }
+
+    /// Asked of github.com and waited for, whatever is held: a failed request
+    /// is thrown, and the held answer stays for the landing screen.
+    func refreshedLatestRelease() async throws -> Release? {
+        let fetch = fetch
+        return try await held.refresh { _ in .fresh(try await fetch(), validator: nil) }
     }
 
     /// What github.com answers, read into a `Release`.

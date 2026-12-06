@@ -176,6 +176,7 @@ Two habits came out of this, and both are worth keeping:
   switch. The page is reached from the contents and from links.
 - **No `?` on the other settings tabs.** Only Editing has a switch with
   consequences on a bench — it turns off the dialogs that stand between a flash
-  dump and a length-changing edit.
+  dump and a length-changing edit. Agent and Shortcuts carry one because a page
+  other than Settings explains them (`keyboard-shortcuts` lists HxD's keys).
 - **No search ranking.** The book is forty pages; a substring match over title,
   summary and body is the whole of it.

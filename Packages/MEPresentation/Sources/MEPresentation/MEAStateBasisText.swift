@@ -30,7 +30,11 @@ extension MEAText {
                 break
             }
         case .efs:
-            clauses.append("EFS: holds files")
+            // A table upstream does not have located the files: say whose, so
+            // the reader knows this step is ours.
+            clauses.append(basis.efsFileTable.map {
+                "EFS: holds files, by the Flash Image Tool \($0) table"
+            } ?? "EFS: holds files")
         case .configuration:
             clauses.append("configuration: "
                            + basis.configuration.joined(separator: ", "))

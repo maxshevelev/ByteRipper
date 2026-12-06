@@ -46,13 +46,18 @@ layout is involved.
 | Layout binary | `Packages/MEFirmware/Sources/MEFirmware/Resources/LayoutMaps/LayoutMaps.bin` | yes |
 | Layout code's version mark | `Packages/MEFirmware/Sources/MEFirmware/Configuration/LayoutMapDataVersion.swift` | yes, generated |
 | Layout reader | `Packages/MEFirmware/Sources/MEFirmware/Configuration/LayoutMapData.swift` | yes |
+| EFS file table JSON sources | `Packages/MEFirmware/MapSources/filetable/*.json` | yes |
+| EFS file table version and source digest | `Packages/MEFirmware/MapSources/filetable/manifest.json` | yes |
+| EFS file table binary | `Packages/MEFirmware/Sources/MEFirmware/Resources/FileTables/FileTables.bin` | yes |
+| EFS file table code's version mark | `Packages/MEFirmware/Sources/MEFirmware/Data/MFITFileTableDataVersion.swift` | yes, generated |
+| EFS file table reader | `Packages/MEFirmware/Sources/MEFirmware/Data/MFITFileTableData.swift` | yes |
 | Envelope reader | `Packages/MapData/Sources/MapData/MapFile.swift` | yes |
 | Compiler and dumper | `Skills/me-eom-structures/scripts/map_bin.py` | yes |
 
 The JSON is the source of truth. Each family's manifest holds its version and
 a digest of its JSON files; the binary and the Swift constant are generated
 from it. `map_bin.py build --check` rebuilds them in memory and compares, so a
-stale pair is reported rather than shipped. The six families version
+stale pair is reported rather than shipped. The families version
 independently: a strap change does not move the register map's version, nor
 either family move the configuration, UEP, GPIO or layout one.
 
@@ -206,6 +211,36 @@ A layout file states one of CSME 18's three shapes — `mip` containers, the
   fields are bit ranges of the nvar.
 - An `sphy` map states the anchors its reader checks before it reads a byte.
 
+A file table states the EFS tables one Flash Image Tool carries, one map per
+File Table Dictionary — the tables `FileTable.dat` has no row for from CSME 18
+on (its platform byte, 0x12, is written by CSME 18 and 20 alike):
+
+```json
+{
+ "kind": "filetable",
+ "schema": "byteripper.map/1",
+ "tool": "Modular Flash Image Tool 18.0.10.2285",
+ "source": "mfit-18.exe",
+ "maps": [
+  {"id": "mfit-18.0.10.2285-0B", "name": "…", "tool": [18, 0, 10, 2285],
+   "dictionary": 11, "revision": 1, "committed": 12, "reserved": 6,
+   "maxFiles": 29, "files": [
+   {"vfs": 19, "name": "SMIP", "page": 3, "offset": 132, "size": 2104,
+    "reserved": 0, "ftbl": {"fileID": 268582400, "path": "/home/rbe/smip",
+    "access": 46401, "group": 0, "user": 0, "unknown": 33554816}}
+  ]}
+ ]
+}
+```
+
+- `tool` is the tool's PE file version; the engine picks the table nearest
+  the firmware's own version among those that fit the volume.
+- `page` and `offset` place a file in the volume's data area, a page holding
+  0xFE8 bytes of files; `size` is the room the table gives it.
+- `ftbl` is the `FTBL` row that claims the file (its VFS ID is the file's,
+  the lowest File ID first); `access` bit 0 is Integrity, 1 Encryption, 2
+  Anti-Replay. A file no row claims has no `ftbl`.
+
 ## Binary
 
 All numbers are little-endian and unaligned; every offset and length is checked
@@ -219,7 +254,7 @@ before it is used.
 | 4 | u16 | format version (1) |
 | 6 | u16 | header size (32) |
 | 8 | u32 | version (the data contract) |
-| 12 | u16 | kind (1 = strap, 2 = configuration, 3 = UEP, 4 = GPIO, 5 = register, 6 = layout) |
+| 12 | u16 | kind (1 = strap, 2 = configuration, 3 = UEP, 4 = GPIO, 5 = register, 6 = layout, 7 = file table) |
 | 14 | u16 | flags |
 | 16 | u32 | section count |
 | 20 | u32 | checksum: FNV-1a over the whole file with this field zeroed |
@@ -229,8 +264,8 @@ before it is used.
 ### Section table
 
 One 12-byte entry per section: `u16 kind`, `u16 flags`, `u32 offset`,
-`u32 length`. Section kinds: 1 strings, 2 maps, 3 fields, 4 options, 5 files,
-6 settings, 7 registers, 8 containers, 9 anchors, 10 layout fields. A reader
+`u32 length`. Section kinds: 1 strings, 2 maps, 3 fields, 4 options, 5 files
+(kind 2's configuration files, kind 7's EFS files), 6 settings, 7 registers, 8 containers, 9 anchors, 10 layout fields. A reader
 skips a section kind it does not know by its length.
 
 ### Strings (1) and options (4)
@@ -369,6 +404,43 @@ Maps (2): `u32 count`, then 40 bytes per map:
 Each dictionary is an array of option records (8 bytes each, as above); an
 empty one has count 0 and `0xFFFFFFFF` as its offset.
 
+### Kind 7: file table
+
+Maps (2): `u32 count`, then 36 bytes per map:
+
+| Type | Field |
+| --- | --- |
+| u32 | id string reference |
+| u32 | name string reference |
+| u16 ×4 | tool version: major, minor, hotfix, build |
+| u16 | File Table Dictionary |
+| u16 | EFST revision |
+| u16 | Data pages committed |
+| u16 | Data pages reserved |
+| u16 | maximum files |
+| u16 | reserved |
+| u32 | file count |
+| u32 | files offset, from the files section start |
+
+Files (5): 40 bytes each:
+
+| Type | Field |
+| --- | --- |
+| u32 | name string reference |
+| u32 | FTBL path string reference, or `0xFFFFFFFF` |
+| u16 | VFS ID |
+| u16 | page |
+| u16 | offset in the page's data |
+| u16 | size |
+| u32 | FTBL File ID |
+| u16 | FTBL access bits |
+| u16 | FTBL group ID |
+| u16 | FTBL user ID |
+| u16 | flags: 1 = an FTBL row claims the file (the FTBL fields are zero otherwise) |
+| u32 | FTBL unknown (its low 32 bits, as upstream reads it) |
+| u32 | the EFST record's reserved value |
+| u16 ×2 | reserved |
+
 ### Kind 5: register
 
 Maps (2): `u32 count`, then 20 bytes per map:
@@ -463,7 +535,7 @@ There are two numbers, for two different jobs:
   written into the binary and into the family's Swift constant
   (`StrapMapDataVersion`, `MEConfigurationDataVersion`, `UEPMapDataVersion`,
   `GPIOPinMapDataVersion`, `DescriptorRegisterMapDataVersion`,
-  `LayoutMapDataVersion`), and the reader compares the file's version with
+  `LayoutMapDataVersion`, `MFITFileTableDataVersion`), and the reader compares the file's version with
   the code's **before reading a section**.
 
 When a reader's *expectations* change without a data change, the version is
@@ -502,6 +574,10 @@ python3 Skills/me-eom-structures/scripts/strap18_map.py ~/Downloads/1/mfit-18.1.
     --format json > Packages/MEFirmware/MapSources/layout/cpu.json
 python3 Skills/me-eom-structures/scripts/sphy18_map.py ~/Downloads/1/mfit-18.1.exe \
     --format json > Packages/MEFirmware/MapSources/layout/sphy.json
+python3 Skills/me-eom-structures/scripts/mfit_file_tables.py \
+    Packages/MEFirmware/MapSources/filetable \
+    ~/Desktop/MFIT/mfit-18.exe ~/Desktop/MFIT/mfit-18.1.exe ~/Desktop/MFIT/mfit-19.exe \
+    ~/Desktop/MFIT/mfit-20.exe ~/Desktop/MFIT/mfit-21.exe
 
 # 2. Compile a family. The version comes from its manifest; if the JSON digest
 #    changed, it is incremented and written into the binary and Swift constant.
@@ -556,6 +632,12 @@ python3 Skills/me-eom-structures/scripts/map_bin.py build \
     --swift-version-file Packages/MEFirmware/Sources/MEFirmware/Configuration/GPIOPinMapDataVersion.swift \
     --swift-enum-name GPIOPinMapDataVersion \
     Packages/MEFirmware/MapSources/gpio/csme11.json … csme15.json
+python3 Skills/me-eom-structures/scripts/map_bin.py build \
+    --out Packages/MEFirmware/Sources/MEFirmware/Resources/FileTables/FileTables.bin \
+    --manifest Packages/MEFirmware/MapSources/filetable/manifest.json \
+    --swift-version-file Packages/MEFirmware/Sources/MEFirmware/Data/MFITFileTableDataVersion.swift \
+    --swift-enum-name MFITFileTableDataVersion \
+    Packages/MEFirmware/MapSources/filetable/mfit-18.0.10.2285.json … mfit-21.0.2.1482.json
 
 # 3. Verify the committed pairs (no write, byte-for-byte).
 python3 Skills/me-eom-structures/scripts/map_bin.py build --check …same arguments…
@@ -598,3 +680,6 @@ expected counts apply. Data files are copied as they are.
 - **GPIO:** CSME 11–15, the generations whose Flash Image Tool carries the
   `GpioCsme*` value classes. CSME 16 and 18 use MFIT's database, which does
   not, so they have no map.
+- **EFS file tables:** MFIT 18.0.10.2285, 18.1.18.2749, 19.0.0.1854,
+  20.0.0.1482 and 21.0.2.1482, five dictionaries each (0A, 0B, 0C, 0F, 1E),
+  every table the tool's `FTBL` blob carries.

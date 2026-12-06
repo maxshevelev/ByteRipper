@@ -422,12 +422,19 @@ public struct MFSStateBasis: Codable, Sendable, Equatable {
     /// Step 3: the configuration found — `fitc.cfg`, `FITC`, `CDMD`, `MFSB`.
     public var configuration: [String]
     public var decidedBy: Step
+    /// The Flash Image Tool whose table located the EFS volume's files
+    /// (`18.0.10.2285`), where `FileTable.dat` had none for it — ours, so the
+    /// row can say that step 2 read a table upstream does not have. Nil when
+    /// the files came from `FileTable.dat` or were not located.
+    public var efsFileTable: String?
 
-    public init(reservedFiles: ReservedFiles, efs: EFS, configuration: [String], decidedBy: Step) {
+    public init(reservedFiles: ReservedFiles, efs: EFS, configuration: [String],
+                decidedBy: Step, efsFileTable: String? = nil) {
         self.reservedFiles = reservedFiles
         self.efs = efs
         self.configuration = configuration
         self.decidedBy = decidedBy
+        self.efsFileTable = efsFileTable
     }
 
     /// Whether a step that could have raised the state was not taken: the
@@ -1717,6 +1724,11 @@ public struct EFSVolume: Codable, Sendable, Equatable {
     /// payload written before the field existed — the additive-only contract:
     /// a field added later decodes as nil, never as a failure.
     public var files: [EFSFile]?
+    /// The Flash Image Tool table the files were located with
+    /// (`MFITFileTable.id`), where `FileTable.dat` had none for this volume
+    /// and one of the tools' tables fit it (`MFITFileTables.choose`). Nil when
+    /// the files come from `FileTable.dat`, or are not located at all.
+    public var fileTable: String?
 
     public init(offset: Int, pageSize: Int, systemPageCount: Int,
                 dataPageCount: Int, scratchPageCount: Int,
@@ -2836,5 +2848,12 @@ public enum EngineModelRevision {
     /// against FIT's own defaults and the field sets of its `GpioCsmeFeature`
     /// class. Ours: no upstream reading exists, and the file is not in any
     /// published specification.
-    public static let current = 60
+    /// 61 adds `EFSVolume.fileTable` and `MFSStateBasis.efsFileTable`: an
+    /// EFS volume `FileTable.dat` has no table for (CSME 18 and later, whose
+    /// volumes name platform 0x12) is located with the table its Flash Image
+    /// Tool carries, chosen by fit (`MFITFileTables.choose`), and both the
+    /// volume and the File System State's basis say which tool's table that
+    /// was. Ours: upstream leaves such a volume unread and the state at what
+    /// the configuration alone gives.
+    public static let current = 61
 }

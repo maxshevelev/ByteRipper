@@ -397,7 +397,7 @@
 "Copy Full Path" = "Скопировать полный путь";
 "Copy Screenshot" = "Скопировать снимок";
 "Copy Summary" = "Скопировать сводку";
-"Copy to Other Pane" = "Скопировать в другую файловую панель";
+"Copy to Other Pane" = "Скопировать в соседнюю панель";
 "Copy offset" = "Скопировать адрес";
 "Copy offset %1$@" = "Скопировать адрес %1$@";
 "Could not reach github.com: %1$@" = "Не удалось связаться с github.com: %1$@";
@@ -722,7 +722,7 @@
 "Next Diff" = "След. различие";
 "Next Difference" = "Следующее различие";
 "Next Same Block" = "Следующий совпадающий блок";
-"No bookmarks yet. ⌘D marks the row your caret is on, so you can come back to it." = "Закладок пока нет. ⌘D ставит закладку на строке, где стоит курсор, чтобы к ней можно было вернуться.";
+"No bookmarks yet. %1$@ marks the row your caret is on, so you can come back to it." = "Закладок пока нет. %1$@ ставит закладку на строке, где стоит курсор, чтобы к ней можно было вернуться.";
 "No" = "Нет";
 "No encoding in the list can read that pattern." = "Ни одна кодировка из списка не читает такой шаблон.";
 "No file" = "Файл не открыт";
@@ -1211,7 +1211,7 @@
 "“%1$@” is not hex — use pairs like DE AD BE EF." = "«%1$@» не является шестнадцатеричной записью — используйте пары вида DE AD BE EF.";
 "“%1$@” is open read-only, so nothing can be written into it." = "«%1$@» открыт только для чтения, записать в него ничего нельзя.";
 "“%1$@” is read-only" = "«%1$@» доступен только для чтения";
-"⌘Z in “%1$@” takes it back." = "⌘Z в «%1$@» отменяет запись.";
+"%1$@ in “%2$@” takes it back." = "%1$@ в «%2$@» отменяет запись.";
 "⌘Z takes it back." = "⌘Z отменяет.";
 "%1$@ (%2$@ series)" = "%1$@ (серия %2$@)";
 "%1$@, assumed" = "%1$@, предположительно";
@@ -2382,3 +2382,56 @@
 "The temperature sensor at SMBus address 0x4D failed 69 reads in a row in S0" = "Датчик температуры по адресу SMBus 0x4D не ответил на 69 чтений подряд в S0";
 "Top Swap forced: every power-on boots from the backup boot block" = "Top Swap задан принудительно: машина каждый раз загружается с резервного загрузочного блока";
 "Top Swap requested; the watchdog is not armed" = "Запрошен Top Swap; таймер не взведён";
+/* Settings ▸ Shortcuts: keyboard shortcut profiles */
+"%1$@ is also the shortcut of %2$@. Only %3$@ responds to it." = "%1$@ назначено также команде %2$@. Срабатывает только %3$@.";
+"%1$@ moves the caret in the dump and cannot be given to a command." = "%1$@ перемещает курсор в дампе, назначить это сочетание команде нельзя.";
+"%1$@ needs ⌘ or ⌃: without them the key is typed into the dump or a text field." = "Для %1$@ нужна клавиша ⌘ или ⌃: без неё клавиша вводится в дамп или в текстовое поле.";
+"Also the shortcut of %1$@. Only %2$@ responds to it." = "Назначено также команде %1$@. Срабатывает только %2$@.";
+"Command name" = "Название команды";
+"Custom" = "Пользовательский";
+"Leave the selected command without a shortcut" = "Оставить выделенную команду без сочетания клавиш";
+"Next Conflict" = "Следующий конфликт";
+"Nothing changed: the custom profile keeps its shortcuts." = "Ничего не изменено: пользовательский профиль сохраняет свои сочетания.";
+"Profile:" = "Профиль:";
+"Remove Shortcut" = "Убрать сочетание";
+"Replace the custom profile with a copy of %1$@?" = "Заменить пользовательский профиль копией профиля «%1$@»?";
+"Replace the custom profile with a copy of a shipped one" = "Заменить пользовательский профиль копией одного из встроенных";
+"Reset Custom To" = "Создать пользовательский заново из";
+"Restore" = "Восстановить";
+"Select the next command whose shortcut another command also has" = "Выделить следующую команду, сочетание которой назначено и другой команде";
+"Shortcut" = "Сочетание";
+"Shortcuts" = "Сочетания клавиш";
+"Show only the commands whose name contains this text" = "Показывать только команды, в названии которых есть этот текст";
+"The shortcuts you changed in it are lost." = "Сочетания, изменённые в нём, будут потеряны.";
+"This key cannot be a shortcut. Type another, or press Esc." = "Эту клавишу нельзя назначить. Нажмите другое сочетание или Esc.";
+"Type a shortcut…" = "Нажмите сочетание…";
+"Type the new shortcut for “%1$@”. ⌫ removes it; Esc cancels." = "Нажмите новое сочетание для команды «%1$@». ⌫ убирает сочетание, Esc отменяет ввод.";
+"Which keyboard shortcuts the menus answer to" = "На какие сочетания клавиш отвечают меню";
+"⚠ Some shortcuts are given to more than one command. Only the first of them in the menu responds; the others are marked." = "⚠ Некоторые сочетания назначены нескольким командам. Срабатывает только та из них, что стоит в меню первой; остальные помечены.";
+"The app's own shortcuts: those of a Mac app where the system has one. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept." = "Собственные сочетания программы; там, где у системы есть общепринятое сочетание, используется оно. При изменении сочетания включается пользовательский профиль на основе этого; уже изменённые в нём сочетания сохраняются.";
+"The shortcuts of HxD for Windows: F3 and ⇧F3 find the next and the previous match, ⌘G goes to an address, ⌘B pastes over the bytes, ⌘V inserts and ⌦ deletes — both shift the rest of the file and ask first, unless that is turned off in General. HxD's Ctrl is ⌘ here. Changing a shortcut switches to the custom profile, based on this one; the shortcuts already changed there are kept." = "Сочетания HxD для Windows: F3 и ⇧F3 ищут следующее и предыдущее совпадение, ⌘G переходит к адресу, ⌘B вставляет данные поверх байтов, ⌘V вставляет со сдвигом, ⌦ удаляет байты. Обе эти команды сдвигают остаток файла и требуют подтверждения, если оно не отключено на вкладке «Основные». Клавише Ctrl в HxD здесь соответствует ⌘. При изменении сочетания включается пользовательский профиль на основе этого; уже изменённые в нём сочетания сохраняются.";
+"Your own shortcuts, based on %1$@. A shortcut you changed is shown in bold." = "Пользовательский набор сочетаний на основе профиля «%1$@». Изменённые сочетания выделены полужирным.";
+"Give the selected command back the shortcut of the base profile" = "Вернуть выделенной команде сочетание профиля-основы";
+
+/* Settings ▸ Shortcuts: double-click, the field and the row menu */
+"The menu commands and their shortcuts. Double-click a shortcut to type a new one." = "Команды меню и их сочетания клавиш. Дважды кликните по сочетанию, чтобы ввести новое.";
+"Double-click a shortcut to type a new one; ⌫ removes it." = "Дважды кликните по сочетанию, чтобы ввести новое; ⌫ убирает сочетание.";
+"New Shortcut…" = "Задать сочетание…";
+"Type a new shortcut for this command" = "Ввести новое сочетание для этой команды";
+"Leave this command without a shortcut" = "Оставить эту команду без сочетания клавиш";
+"It has no changed shortcuts, so nothing is lost." = "В нём нет изменённых сочетаний, поэтому ничего не будет потеряно.";
+
+/* Update offer */
+"ByteRipper %1$@ is available" = "Доступна версия ByteRipper %1$@";
+"You have version %1$@." = "Установлена версия %1$@.";
+"Open Release Page" = "Открыть страницу версии";
+"Open the page of version %1$@ on GitHub, where the download is" = "Открыть страницу версии %1$@ на GitHub, откуда её можно скачать";
+
+/* Check for Update… */
+"Check for Update…" = "Проверить обновления…";
+"Could Not Check for Updates" = "Не удалось проверить обновления";
+"No Update Available" = "Обновлений нет";
+"%1$@ is the latest version." = "%1$@ — последняя версия.";
+"GitHub is limiting requests from this network for now. Try again in about an hour." = "GitHub пока ограничивает запросы из этой сети. Повторите примерно через час.";
+"github.com answered %1$@. Try again in a few minutes." = "github.com ответил %1$@. Повторите через несколько минут.";
+"github.com could not be reached. Check the internet connection and try again." = "Не удалось связаться с github.com. Проверьте подключение к интернету и повторите.";

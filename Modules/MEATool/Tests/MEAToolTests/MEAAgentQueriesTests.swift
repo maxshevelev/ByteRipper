@@ -25,6 +25,15 @@ final class MEAAgentQueriesTests: XCTestCase {
         XCTAssertEqual(MEAAgentQueries.reservedText(.initializing([2, 8])), "present: file 2, file 8, which mean Initialized")
     }
 
+    /// An agent is told when the EFS files were located with a Flash Image
+    /// Tool's table, and what is missing when no table describes the volume.
+    func testTheEFSStepSaysWhichTableLocatedTheFiles() {
+        XCTAssertEqual(MEAAgentQueries.efsText(.holdsFiles, table: "18.0.10.2285"),
+                       "the EFS volume holds file content, its files located by the Flash Image Tool 18.0.10.2285 table (FileTable.dat has none for this volume), which means Initialized")
+        XCTAssertEqual(MEAAgentQueries.efsText(.filesNotNamed),
+                       "the EFS volume was read, but its files are known only from a file table, and neither the firmware database's FileTable.dat nor the Flash Image Tool tables describe it")
+    }
+
     /// What an agent is told the Manufacturing verdict rests on: an agent that
     /// reads "Will close on first boot" and acts on it must be able to see
     /// which record the flag came from, what End of Manufacturing will commit,

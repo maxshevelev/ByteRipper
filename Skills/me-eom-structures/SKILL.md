@@ -308,6 +308,45 @@ CSME 13-15 images carry — and is not decoded. MFIT's generations have no
 A group value the tool's own documents disagree about (GPP_J and GPD both take
 9 in one family) is emitted unnamed, and the reading shows the number.
 
+## Emitting the EFS file tables
+
+An EFS volume has no directory: where each file lies, how much room it has
+and whether it ends with an Integrity table is the `EFST` table and the
+`FTBL` rows beside it. `FileTable.dat` has none for CSME 18 and later (the
+volumes name platform 0x12, which CSME 18 and 20 both write with different
+tables), and without one the File System State cannot take its EFS step. Each
+MFIT carries its own tables as one zlib-packed blob that opens with `FTBL`;
+`mfit_file_tables.py` reads it and writes one source per tool, named by the
+tool's PE file version:
+
+```bash
+python3 Skills/me-eom-structures/scripts/mfit_file_tables.py \
+    Packages/MEFirmware/MapSources/filetable <mfit-18.exe> <mfit-18.1.exe> …
+python3 Skills/me-eom-structures/scripts/map_bin.py build \
+    --out Packages/MEFirmware/Sources/MEFirmware/Resources/FileTables/FileTables.bin \
+    --manifest Packages/MEFirmware/MapSources/filetable/manifest.json \
+    --swift-version-file Packages/MEFirmware/Sources/MEFirmware/Data/MFITFileTableDataVersion.swift \
+    --swift-enum-name MFITFileTableDataVersion \
+    Packages/MEFirmware/MapSources/filetable/mfit-18.0.10.2285.json … mfit-21.0.2.1482.json
+python3 Skills/me-eom-structures/scripts/map_bin.py build --check …same arguments…
+```
+
+A new tool adds a source file, and its path goes into the two commands, into
+`Scripts/run-tests.sh` and into the resource test's list of tools. The engine
+uses a table only where `FileTable.dat` has none for the volume (or names it
+through an assumed platform), only of the firmware's own major version, and
+only one the volume's bytes fit (`MFITFileTables.choose`). Two builds of one
+generation can differ — 18.0's dictionary 0B has 18 files, 18.1's has 20 —
+and the fit test is what keeps a table from another build off a volume.
+
+Checked on two dumps, both of boards that had booted: an HP CSME 18.0.5.2098
+image (18.0 and 18.1 fit, 19–21 do not; 12 files written) and a CSME
+20.0.5.1628 image (19 and 20 fit, 18.x and 21 do not; 13 written). Both
+read **Initialized**, which upstream reports as Configured. No image that has
+never booted was at hand for 18 or later, so the rule's other half — a fresh
+image's EFS holds no written file — is upstream's word for CSME 15, not
+checked here.
+
 ## Emitting a generation's FPF/UEP settings
 
 The UEP area's bits the platform burns at End of Manufacturing are laid out by

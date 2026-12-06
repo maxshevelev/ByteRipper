@@ -42,6 +42,7 @@ public enum ECRuntimeTables {
                       links: value.kind == .unknown ? [] : links[value.address] ?? [])
             }
             table.infoColumn = 0
+            table.wrapColumn = 2
             tables.append(table)
         }
         if only == nil || only == .eventLog {
@@ -70,6 +71,9 @@ public enum ECRuntimeTables {
                   links: links)
         }
         table.infoColumn = 1
+        // What an event means can run to a sentence: it wraps, and the table
+        // stays within the panel.
+        table.wrapColumn = 2
         return table
     }
 

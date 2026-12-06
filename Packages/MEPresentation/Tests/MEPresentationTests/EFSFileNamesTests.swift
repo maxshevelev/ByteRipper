@@ -269,4 +269,33 @@ final class EFSFileNamesTests: XCTestCase {
         XCTAssertNil(field("Path", in: orphan))
         XCTAssertEqual(field("VFS ID", in: orphan), "70")
     }
+
+    /// A volume the engine located with a Flash Image Tool table is named
+    /// with that same table, whatever `FileTable.dat` holds: a name from
+    /// another table would sit on bytes it does not describe.
+    func testAVolumeLocatedWithAToolsTableIsNamedWithIt() throws {
+        var volume = try volume(files: [(19, 3 * 0xFE8 + 132)], split: [19])
+        volume.fileTable = "mfit-18.0.10.2285-0B"
+        let names = EFSFileNames(table: try table(), volume: volume,
+                                 platform: 0x12, dictionary: 0x0B)
+        XCTAssertEqual(names.tool, "18.0.10.2285")
+        XCTAssertEqual(names.name(for: 19), "SMIP")
+        XCTAssertEqual(names.record(for: 19)?.path, "/home/rbe/smip")
+        XCTAssertEqual(names.tableLabel, "Flash Image Tool 18.0.10.2285, dictionary 0B rev 01")
+        XCTAssertEqual(EFSFileNames(toolTableOf: volume), names,
+                       "and needs no download to say so")
+
+        volume.fileTable = nil
+        XCTAssertNil(EFSFileNames(toolTableOf: volume))
+    }
+
+    /// The File System State's brackets say when step 2 read a tool's table,
+    /// which upstream does not have.
+    func testTheStateSaysWhoseTableLocatedTheFiles() {
+        let basis = MFSStateBasis(reservedFiles: .notRead, efs: .holdsFiles,
+                                  configuration: ["FITC", "CDMD"], decidedBy: .efs,
+                                  efsFileTable: "18.0.10.2285")
+        XCTAssertEqual(MEAText.fileSystemState(.initialized, basis: basis),
+                       "Initialized (EFS: holds files, by the Flash Image Tool 18.0.10.2285 table)")
+    }
 }

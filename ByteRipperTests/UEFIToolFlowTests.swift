@@ -3001,6 +3001,41 @@ final class UEFIToolFlowTests: XCTestCase {
         let note = try XCTUnwrap(labels.first { $0.stringValue == table.note }, "the note is drawn under its table")
         XCTAssertEqual(note.textColor, .labelColor, "in the ordinary colour, as the rows above it")
     }
+
+    /// What an EC event means can run to a sentence: its column wraps, and
+    /// the whole table stays within the panel instead of running past it.
+    func testAWrappingColumnKeepsTheTableWithinThePanel() throws {
+        let meaning = Array(repeating: "the battery reported a temperature outside its limits", count: 3)
+            .joined(separator: ", and ")
+        var table = UEFIDetailTable(title: "Event log", symbol: "list.bullet",
+                                    columns: ["#", "Event", "Meaning", "Data"],
+                                    rows: [[.init("1"), .init("0x21"), .init(meaning), .init("00 11 22 33")],
+                                           [.init("2"), .init("0x05"), .init("Lid opened"), .init("00")]])
+        table.wrapColumn = 2
+        let controller = UEFIToolViewController()
+        controller.view.frame = NSRect(x: 0, y: 0, width: 420, height: 600)
+        controller.show(image: nil, tree: nil, focus: nil,
+                        detail: UEFINodeDetail(title: "EC", fields: [UEFIDetailField("Size", "0x1000")],
+                                               tables: [table]),
+                        catalogue: .empty, badChecksums: [:], canWrite: false, isBuilding: false,
+                        rowsChanged: false)
+        let window = makeTestWindow(width: 420, height: 600)
+        window.contentView = controller.view
+        controller.view.layoutSubtreeIfNeeded()
+        controller.view.layoutSubtreeIfNeeded()
+
+        let view = try XCTUnwrap(descendants(of: controller.view, DetailTableView.self).first)
+        let scroll = try XCTUnwrap(view.enclosingScrollView, "the table sits in the detail's scroll view")
+        let visible = view.convert(view.bounds, to: scroll.contentView)
+        XCTAssertLessThanOrEqual(visible.maxX, scroll.contentView.bounds.maxX + 0.5,
+                                 "the table ends within the panel")
+        let rows = view.selectableRows.compactMap { $0 as? NSView }
+        let long = try XCTUnwrap(rows.first { ($0 as? DetailTableRow)?.cells.contains { $0.text == meaning } == true })
+        let short = try XCTUnwrap(rows.first { ($0 as? DetailTableRow)?.cells.contains { $0.text == "Lid opened" } == true })
+        XCTAssertGreaterThan(long.frame.height, short.frame.height * 1.8,
+                             "the long meaning runs onto further lines")
+        XCTAssertLessThan(view.intrinsicContentSize.height, 600, "and the table grows only by those lines")
+    }
 }
 
 /// A 4 KiB FFSv2 volume with one sectioned file in it, built byte by byte — the
