@@ -23,6 +23,11 @@ public struct EFSFileNames: Sendable, Equatable {
                                           resolution: nil, revision: nil,
                                           hasTable: false)
 
+    /// The Flash Image Tool whose table named the files (`18.0.10.2285`),
+    /// where the engine located them with one (`EFSVolume.fileTable`). Nil
+    /// when the names come from `FileTable.dat`.
+    public private(set) var tool: String? = nil
+
     /// File ID → the `EFST` record that names it.
     public let names: [Int: FileTable.EFSEntry]
 
@@ -63,6 +68,13 @@ public struct EFSFileNames: Sendable, Equatable {
     /// fallbacks then answer.
     public init(table: FileTable, volume: EFSVolume,
                 platform: Int, dictionary: Int) {
+        // The engine located the files with a tool's table: name them with
+        // the same one, or the rows would carry names from a table that does
+        // not describe the volume.
+        if let named = EFSFileNames(toolTableOf: volume) {
+            self = named
+            return
+        }
         guard !table.isEmpty else {
             self = .none
             return
@@ -84,6 +96,24 @@ public struct EFSFileNames: Sendable, Equatable {
                             hasTable: hasTable)
     }
 
+    /// The names from the Flash Image Tool table the engine located the
+    /// files with, or nil when it used none. Needs no download: the tools'
+    /// tables ship with the engine.
+    public init?(toolTableOf volume: EFSVolume) {
+        guard let id = volume.fileTable,
+              let table = MFITFileTables.table(id: id) else { return nil }
+        var names: [Int: FileTable.EFSEntry] = [:]
+        for entry in table.entries { names[entry.fileID] = entry }
+        self = EFSFileNames(names: names, records: table.records,
+                            resolution: nil, revision: table.revision,
+                            hasTable: true)
+        self.tool = table.toolLabel
+        self.toolDictionary = table.dictionary
+    }
+
+    /// The dictionary of the tool's table, for its label.
+    private var toolDictionary: Int? = nil
+
     /// True when the lookup named nothing — no `EFST` for this volume, or none
     /// at its revision.
     public var isEmpty: Bool { names.isEmpty }
@@ -100,6 +130,10 @@ public struct EFSFileNames: Sendable, Equatable {
     /// assumed rather than named by the MFS volume (upstream warns in the same
     /// place — `check_ftbl_pl` / `check_ftbl_id`).
     public var tableLabel: String? {
+        if let tool, let toolDictionary, let revision {
+            return String(format: "Flash Image Tool %@, dictionary %02X rev %02X",
+                          tool, toolDictionary, revision)
+        }
         guard let resolution, let revision else { return nil }
         var text = String(format: "%02X / %02X rev %02X",
                           resolution.platform, resolution.dictionary, revision)

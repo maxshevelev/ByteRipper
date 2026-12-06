@@ -86,6 +86,7 @@ KIND_UEP = 3
 KIND_GPIO = 4
 KIND_REGISTER = 5
 KIND_LAYOUT = 6
+KIND_FILETABLE = 7
 SECTION_STRINGS = 1
 SECTION_MAPS = 2
 SECTION_FIELDS = 3
@@ -112,6 +113,8 @@ LAYOUT_MAP_RECORD = 40
 CONTAINER_RECORD = 28
 ANCHOR_RECORD = 16
 LAYOUT_FIELD_RECORD = 36
+FILETABLE_MAP_RECORD = 36
+EFS_FILE_RECORD = 40
 LAYOUT_NAMES = {"mip": 0, "cpu": 1, "sphy": 2}
 NO_REF = 0xFFFFFFFF
 SET_NAMES = {"pch": 0, "spt": 1, "cpu": 2, "other": 3,
@@ -167,7 +170,7 @@ def load(path):
     if document.get("schema") != "byteripper.map/1":
         raise ValueError("%s: schema is not byteripper.map/1" % path)
     if document.get("kind") not in ("strap", "configuration", "uep", "gpio",
-                                    "register", "layout"):
+                                    "register", "layout", "filetable"):
         raise ValueError("%s: unknown kind %r" % (path, document.get("kind")))
     maps = document.get("maps")
     if not isinstance(maps, list) or not maps:
@@ -244,6 +247,46 @@ def validate_gpio(document, path):
                 raise ValueError("%s: no %s" % (where, key))
         for key in dictionaries:
             pairs_of(mapping, key, where)
+
+
+def validate_filetable(document, path):
+    def number(value, limit, where):
+        if not isinstance(value, int) or isinstance(value, bool) \
+                or not 0 <= value <= limit:
+            raise ValueError("%s: %r is not a number in 0…%d" % (where, value, limit))
+
+    for index, mapping in enumerate(document["maps"]):
+        where = "%s: map %d" % (path, index)
+        for key in ("id", "name", "tool", "dictionary", "revision", "committed",
+                    "reserved", "maxFiles", "files"):
+            if key not in mapping:
+                raise ValueError("%s: no %s" % (where, key))
+        tool = mapping["tool"]
+        if not isinstance(tool, list) or len(tool) != 4:
+            raise ValueError("%s: tool is not [major, minor, hotfix, build]" % where)
+        for part in tool:
+            number(part, 0xFFFF, where + " tool")
+        for key in ("dictionary", "revision", "committed", "reserved", "maxFiles"):
+            number(mapping[key], 0xFFFF, "%s %s" % (where, key))
+        if not mapping["files"]:
+            raise ValueError("%s: no files" % where)
+        for file_index, entry in enumerate(mapping["files"]):
+            at = "%s file %d" % (where, file_index)
+            for key in ("vfs", "name", "page", "offset", "size", "reserved"):
+                if key not in entry:
+                    raise ValueError("%s: no %s" % (at, key))
+            for key in ("vfs", "page", "offset", "size"):
+                number(entry[key], 0xFFFF, "%s %s" % (at, key))
+            number(entry["reserved"], 0xFFFFFFFF, at + " reserved")
+            row = entry.get("ftbl")
+            if row is not None:
+                for key in ("fileID", "path", "access", "group", "user", "unknown"):
+                    if key not in row:
+                        raise ValueError("%s: ftbl has no %s" % (at, key))
+                number(row["fileID"], 0xFFFFFFFF, at + " fileID")
+                number(row["unknown"], 0xFFFFFFFF, at + " unknown")
+                for key in ("access", "group", "user"):
+                    number(row[key], 0xFFFF, "%s %s" % (at, key))
 
 
 def validate_register(document, path):
@@ -372,6 +415,8 @@ def validate(document, path):
         validate_gpio(document, path)
     elif document["kind"] == "register":
         validate_register(document, path)
+    elif document["kind"] == "filetable":
+        validate_filetable(document, path)
     else:
         validate_layout(document, path)
 
@@ -953,6 +998,50 @@ def compile_layout(documents, version):
                     [section for section in sections if section[1]], version)
 
 
+def compile_filetable(documents, version):
+    """Kind 7: a tool's EFS tables, each file joined to its FTBL row."""
+    mappings = []
+    for document in documents:
+        mappings.extend(document["maps"])
+    ids = [mapping["id"] for mapping in mappings]
+    if len(ids) != len(set(ids)):
+        raise ValueError("map ids repeat: %s"
+                         % ", ".join(sorted({i for i in ids if ids.count(i) > 1})))
+
+    strings = StringPool()
+    files_blob = bytearray()
+    map_records = []
+    for mapping in mappings:
+        files_offset = len(files_blob)
+        for entry in mapping["files"]:
+            row = entry.get("ftbl")
+            files_blob += struct.pack(
+                "<IIHHHHIHHHHIIHH",
+                strings.ref(entry["name"]),
+                strings.ref(row["path"]) if row else NO_REF,
+                entry["vfs"], entry["page"], entry["offset"], entry["size"],
+                row["fileID"] if row else 0,
+                row["access"] if row else 0,
+                row["group"] if row else 0,
+                row["user"] if row else 0,
+                1 if row else 0,
+                row["unknown"] if row else 0,
+                entry["reserved"], 0, 0)
+        major, minor, hotfix, build_number = mapping["tool"]
+        map_records.append(struct.pack(
+            "<IIHHHHHHHHHHII",
+            strings.ref(mapping["id"]), strings.ref(mapping["name"]),
+            major, minor, hotfix, build_number,
+            mapping["dictionary"], mapping["revision"],
+            mapping["committed"], mapping["reserved"], mapping["maxFiles"], 0,
+            len(mapping["files"]), files_offset))
+    sections = [(SECTION_STRINGS, bytes(strings.data)),
+                (SECTION_MAPS, struct.pack("<I", len(map_records))
+                 + b"".join(map_records)),
+                (SECTION_FILES, bytes(files_blob))]
+    return assemble(KIND_FILETABLE, sections, version)
+
+
 def compile_documents(documents, version):
     kinds = {document["kind"] for document in documents}
     if len(kinds) != 1:
@@ -969,6 +1058,8 @@ def compile_documents(documents, version):
         return compile_gpio(documents, version)
     if kind == "register":
         return compile_register(documents, version)
+    if kind == "filetable":
+        return compile_filetable(documents, version)
     return compile_layout(documents, version)
 
 
@@ -1246,6 +1337,31 @@ def dump_gpio(data, sections, text):
     return 0
 
 
+def dump_filetable(data, sections, text):
+    maps_at, _ = sections.get(SECTION_MAPS, (0, 0))
+    files_at, _ = sections.get(SECTION_FILES, (0, 0))
+    total = struct.unpack_from("<I", data, maps_at)[0]
+    for index in range(total):
+        at = maps_at + 4 + index * FILETABLE_MAP_RECORD
+        (id_ref, name_ref, major, minor, hotfix, build_number, dictionary, revision,
+         committed, reserved, maximum, _, count, offset) = \
+            struct.unpack_from("<IIHHHHHHHHHHII", data, at)
+        print("map %s (%s), tool %d.%d.%d.%d, dictionary %02X rev %d, "
+              "%d+%d pages, %d of %d files"
+              % (text(id_ref), text(name_ref), major, minor, hotfix, build_number,
+                 dictionary, revision, committed, reserved, count, maximum))
+        for file_index in range(count):
+            (name_ref, path_ref, vfs, page, page_offset, size, file_id, access,
+             group, user, flags, unknown, efst_reserved, _, _) = struct.unpack_from(
+                "<IIHHHHIHHHHIIHH", data,
+                files_at + offset + file_index * EFS_FILE_RECORD)
+            row = (" %s 0x%08X access 0x%04X" % (text(path_ref), file_id, access)
+                   if flags & 1 else " (no FTBL row)")
+            print("  %4d %-38s page %2d +%4d size %5d%s"
+                  % (vfs, text(name_ref), page, page_offset, size, row))
+    return 0
+
+
 def dump_register(data, sections, text):
     maps_at, _ = sections.get(SECTION_MAPS, (0, 0))
     registers_at, _ = sections.get(SECTION_REGISTERS, (0, 0))
@@ -1377,6 +1493,8 @@ def dump(path):
         return dump_register(data, sections, text)
     if kind == KIND_LAYOUT:
         return dump_layout(data, sections, text)
+    if kind == KIND_FILETABLE:
+        return dump_filetable(data, sections, text)
     total = struct.unpack_from("<I", data, maps_at)[0]
     for index in range(total):
         record_at = maps_at + 4 + index * MAP_RECORD

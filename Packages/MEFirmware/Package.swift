@@ -61,7 +61,10 @@ let package = Package(
             .copy("Resources/UEPMaps"),
             .copy("Resources/GPIOMaps"),
             // CSME 18's MIP containers, CPU message and SPHY nvar layouts.
-            .copy("Resources/LayoutMaps")
+            .copy("Resources/LayoutMaps"),
+            // The EFS file tables of the Flash Image Tools from 18 on, for the
+            // volumes FileTable.dat has no table for.
+            .copy("Resources/FileTables")
         ]),
         .testTarget(
             name: "MEFirmwareTests",

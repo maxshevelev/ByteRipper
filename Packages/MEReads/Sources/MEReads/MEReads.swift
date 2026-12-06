@@ -260,7 +260,12 @@ public enum MEReads {
         platform: Int,
         dictionary: Int
     ) async -> (mfs: MFSFileNames?, efs: EFSFileNames?, config: ConfigRecordPaths?)? {
-        guard let table = try? await dataSource.fileTable() else { return nil }
+        guard let table = try? await dataSource.fileTable() else {
+            // Offline, a volume the engine located with a Flash Image Tool
+            // table can still be named: those tables ship with the engine.
+            guard let named = efs.flatMap({ EFSFileNames(toolTableOf: $0) }) else { return nil }
+            return (nil, named, nil)
+        }
         return await Task.detached(priority: .utility) {
             (mfs.map { MFSFileNames(table: table, volume: $0) },
              efs.map {

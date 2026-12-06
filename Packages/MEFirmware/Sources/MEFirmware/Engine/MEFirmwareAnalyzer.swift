@@ -857,23 +857,51 @@ public actor MEFirmwareAnalyzer {
         // empty, which is the honest answer about a volume that names nothing
         // itself. No Issue — a missing database is not a finding about the
         // firmware.
-        if var efs = efsVolume, let table = fileTable,
+        //
+        // Ours, past upstream: where `FileTable.dat` names nothing for the
+        // volume, or names it only through a platform it had to assume (CSME
+        // 18 and later write platform 0x12, which the file does not carry), the
+        // tables the Flash Image Tools themselves carry are tried
+        // (`MFITFileTables.choose`) — the one that fits the volume's bytes
+        // locates its files, and the volume says which (`fileTable`).
+        if var efs = efsVolume,
            let efsRegion = regions.first(where: { $0.name == "EFS" }) {
-            let resolution = table.resolve(platform: mfsInfo?.ftblPlatform ?? -1,
-                                           dictionary: mfsInfo?.ftblDictionary ?? -1)
-            if !resolution.missing,
-               let entries = table.efsEntries(platform: resolution.platform,
-                                              dictionary: resolution.dictionary,
-                                              revision: Int(efs.dictionaryRevision)),
-               !entries.isEmpty {
-                let protected = Set(table.records(namingFileIndices: Set(entries.map(\.fileID)),
-                                                  platform: resolution.platform,
-                                                  dictionary: resolution.dictionary)
-                    .filter { $0.value.integrity }.keys)
-                let area = EFSParser.dataArea(in: region,
-                                              offset: efsRegion.offset - baseOffset,
-                                              size: efsRegion.size,
-                                              order: efs.dataPageOrder)
+            let area = EFSParser.dataArea(in: region,
+                                          offset: efsRegion.offset - baseOffset,
+                                          size: efsRegion.size,
+                                          order: efs.dataPageOrder)
+            var located: (entries: [FileTable.EFSEntry], protected: Set<Int>,
+                          platform: Int, table: String?)? = nil
+            var assumedPlatform = true
+            if let table = fileTable {
+                let resolution = table.resolve(platform: mfsInfo?.ftblPlatform ?? -1,
+                                               dictionary: mfsInfo?.ftblDictionary ?? -1)
+                assumedPlatform = resolution.assumedPlatform
+                if !resolution.missing,
+                   let entries = table.efsEntries(platform: resolution.platform,
+                                                  dictionary: resolution.dictionary,
+                                                  revision: Int(efs.dictionaryRevision)),
+                   !entries.isEmpty {
+                    let protected = Set(table.records(namingFileIndices: Set(entries.map(\.fileID)),
+                                                      platform: resolution.platform,
+                                                      dictionary: resolution.dictionary)
+                        .filter { $0.value.integrity }.keys)
+                    located = (entries, protected, resolution.platform, nil)
+                }
+            }
+            if located == nil || assumedPlatform, identity.family == .csme,
+               let chosen = MFITFileTables.choose(
+                   dataArea: area,
+                   dictionary: mfsInfo?.ftblDictionary ?? Int(efs.dictionary),
+                   revision: Int(efs.dictionaryRevision),
+                   committedPages: Int(efs.dataPagesCommitted),
+                   reservedPages: Int(efs.dataPagesReserved),
+                   firmware: FITVersion(major: identity.major, minor: identity.minor,
+                                        hotfix: identity.hotfix, build: identity.build)) {
+                located = (chosen.entries, chosen.integrityFileIDs,
+                           mfsInfo?.ftblPlatform ?? -1, chosen.id)
+            }
+            if let located {
                 // Where each file is in the image: its stored bytes, after the
                 // 4-byte metadata, through the pages the area was read from.
                 let pages = EFSParser.dataAreaPages(in: region,
@@ -882,9 +910,10 @@ public actor MEFirmwareAnalyzer {
                                                     order: efs.dataPageOrder)
                     .map { ($0.lowerBound + baseOffset)..<($0.upperBound + baseOffset) }
                 efs.files = EFSParser.files(
-                    dataArea: area, entries: entries, integrityFileIDs: protected,
+                    dataArea: area, entries: located.entries,
+                    integrityFileIDs: located.protected,
                     variant: identity.variant, major: identity.major,
-                    minor: identity.minor, platform: resolution.platform)
+                    minor: identity.minor, platform: located.platform)
                     .map { file in
                         var file = file
                         let start = file.dataOffset + EFSParser.metadataSize
@@ -892,6 +921,7 @@ public actor MEFirmwareAnalyzer {
                                                          through: pages)
                         return file
                     }
+                efs.fileTable = located.table
                 efsVolume = efs
             }
         }
@@ -1053,7 +1083,7 @@ public actor MEFirmwareAnalyzer {
         // MEA.py 7465/7888), and names them through FTBL separately. The two
         // disagree on a CSME 14 volume whose triple says FTBL — `usesFTBL`
         // there would claim nothing from indices and report Unconfigured.
-        let fileSystemState = MFSStateDecoder.decide(
+        var fileSystemState = MFSStateDecoder.decide(
             vfsStartsAtZero: MFSHomeDecoder.vfsStartsAtZero(variant: identity.variant,
                                                             major: identity.major,
                                                             minor: identity.minor),
@@ -1062,6 +1092,8 @@ public actor MEFirmwareAnalyzer {
                 .map(\.index) ?? [],
             efs: efsEvidence,
             configuration: configurationFound)
+        fileSystemState.basis.efsFileTable = efsVolume?.fileTable
+            .flatMap { MFITFileTables.table(id: $0)?.toolLabel }
 
         // ——— The three facts a repair bench asks that MEAnalyzer does not
         // print: whether this image closes Manufacturing on its first boot,

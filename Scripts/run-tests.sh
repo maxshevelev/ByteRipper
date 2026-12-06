@@ -159,6 +159,19 @@ if ! python3 -I Skills/me-eom-structures/scripts/map_bin.py build --check \
     echo "the GPIO map binary is stale: rebuild it (Skills/me-eom-structures/SKILL.md)" >&2
     exit 1
 fi
+if ! python3 -I Skills/me-eom-structures/scripts/map_bin.py build --check \
+    --out Packages/MEFirmware/Sources/MEFirmware/Resources/FileTables/FileTables.bin \
+    --manifest Packages/MEFirmware/MapSources/filetable/manifest.json \
+    --swift-version-file Packages/MEFirmware/Sources/MEFirmware/Data/MFITFileTableDataVersion.swift \
+    --swift-enum-name MFITFileTableDataVersion \
+    Packages/MEFirmware/MapSources/filetable/mfit-18.0.10.2285.json \
+    Packages/MEFirmware/MapSources/filetable/mfit-18.1.18.2749.json \
+    Packages/MEFirmware/MapSources/filetable/mfit-19.0.0.1854.json \
+    Packages/MEFirmware/MapSources/filetable/mfit-20.0.0.1482.json \
+    Packages/MEFirmware/MapSources/filetable/mfit-21.0.2.1482.json; then
+    echo "the EFS file table binary is stale: rebuild it (Skills/me-eom-structures/SKILL.md)" >&2
+    exit 1
+fi
 
 # Every package's and every group's whole output is kept here, one file each,
 # and replaced on the next run. A failure names its file.

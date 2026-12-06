@@ -239,7 +239,7 @@ public enum MEAAgentQueries {
         [
             "decided_by": .string(stepName(basis.decidedBy)),
             "reserved_files": .string(reservedText(basis.reservedFiles)),
-            "efs": .string(efsText(basis.efs)),
+            "efs": .string(efsText(basis.efs, table: basis.efsFileTable)),
             "configuration": .array(basis.configuration.map { .string($0) }),
             "complete": .bool(!basis.isIncomplete),
             "explanation": .string(explanation(state: state, basis: basis))
@@ -258,7 +258,7 @@ public enum MEAAgentQueries {
     nonisolated static func reservedText(_ files: MFSStateBasis.ReservedFiles) -> String {
         switch files {
         case .notRead:
-            return "not read: this volume names its files through its own tables (CSME 15/16), so no state is claimed from file indices"
+            return "not read: this volume names its files through its own tables (CSME 13.30, 15 and later), so no state is claimed from file indices"
         case .none:
             return "none of the reserved low-level files (0–5, 7, 8, 9) is present"
         case .initializing(let indices):
@@ -268,14 +268,17 @@ public enum MEAAgentQueries {
         }
     }
 
-    nonisolated static func efsText(_ efs: MFSStateBasis.EFS) -> String {
+    nonisolated static func efsText(_ efs: MFSStateBasis.EFS, table: String? = nil) -> String {
+        let located = table.map {
+            ", its files located by the Flash Image Tool \($0) table (FileTable.dat has none for this volume)"
+        } ?? ""
         switch efs {
         case .holdsFiles:
-            return "the EFS volume holds file content, which means Initialized"
+            return "the EFS volume holds file content\(located), which means Initialized"
         case .noFileContent:
-            return "the EFS volume was read and holds no file content"
+            return "the EFS volume was read and holds no file content\(located)"
         case .filesNotNamed:
-            return "the EFS volume was read, but its files are known only from the firmware database's file table, which was not available"
+            return "the EFS volume was read, but its files are known only from a file table, and neither the firmware database's FileTable.dat nor the Flash Image Tool tables describe it"
         case .unreadable(let offset):
             return "unreadable: the partition table lists an EFS partition at \(offset.hexNumber), but no EFS volume could be read there"
         case .noPartition:

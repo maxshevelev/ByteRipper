@@ -9,6 +9,7 @@ public enum MapKind: UInt16, Sendable {
     case gpio = 4
     case register = 5
     case layout = 6
+    case fileTable = 7
 }
 
 /// The envelope's sections. A reader skips one it does not know.
@@ -17,7 +18,7 @@ public enum MapSection: UInt16, Sendable {
     case maps = 2
     case fields = 3
     case options = 4
-    // Kind 2 uses its own record sections:
+    // Kind 2 uses its own record sections (and kind 7 its EFS files):
     case files = 5
     case settings = 6
     // Kind 5:
