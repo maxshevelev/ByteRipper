@@ -57,13 +57,14 @@ final class EFSTests: XCTestCase {
     /// current index area `[order bytes][8 zero padding][CRC]`, the rest 0xFF.
     private static func systemPage(dictionary: UInt16 = 0x000A,
                                    committed: UInt8 = 2, reserved: UInt8 = 0,
+                                   revision: UInt32 = 1,
                                    order: [UInt8]) -> Data {
         var page = Data(repeating: 0xFF, count: pageSize)
         // Header: Unknown0 0x0001, Dictionary, Revision 1, Unknown1 2, Com, Res,
         // DictRevision 1, CRC over [0x00:0x0C].
         page.replaceSubrange(0..<2, with: le16(0x0001))
         page.replaceSubrange(2..<4, with: le16(dictionary))
-        page.replaceSubrange(4..<8, with: le32(1))
+        page.replaceSubrange(4..<8, with: le32(revision))
         page[8] = 2
         page[9] = committed
         page[10] = reserved
@@ -232,6 +233,109 @@ final class EFSTests: XCTestCase {
                                      absoluteOffset: 0, mfsDictionary: nil))
     }
 
+    /// A retired System page: an all-zero header over the index areas the
+    /// page held while it was the live one.
+    private static func retiredSystemPage(order: [UInt8]) -> Data {
+        var page = systemPage(committed: 2, reserved: 0, order: order)
+        page.replaceSubrange(0..<pageHeaderSize, with: Data(repeating: 0, count: pageHeaderSize))
+        return page
+    }
+
+    /// A volume the firmware has run on: the System page has moved to its
+    /// second slot and the first one's header is zeroed. Upstream skips it;
+    /// it is read, and the old page is neither a Data page nor a Scratch page
+    /// with data in it.
+    func testASystemPageMovedToItsSecondSlotIsRead() throws {
+        var region = Self.retiredSystemPage(order: [0, 1])
+        region.append(Self.systemPage(committed: 2, reserved: 0, order: [1, 0]))
+        region.append(Self.dataPage(seed: 0x00))
+        region.append(Self.dataPage(seed: 0x40))
+        let vol = try XCTUnwrap(EFSParser.parse(in: region, offset: 0, size: region.count,
+                                                absoluteOffset: 0, mfsDictionary: 0x0A))
+        XCTAssertEqual(vol.systemPageCount, 1)
+        XCTAssertEqual(vol.retiredSystemPageCount, 1)
+        XCTAssertEqual(vol.dataPageCount, 2)
+        XCTAssertEqual(vol.scratchPageCount, 0)
+        XCTAssertTrue(vol.scratchPagesEmpty)
+        XCTAssertTrue(vol.dataPageCountMatchesSystem)
+        XCTAssertTrue(vol.systemHeaderCRCValid)
+        XCTAssertTrue(vol.indexesCRCValid)
+        XCTAssertEqual(vol.dataPageOrder, [1, 0])
+        XCTAssertTrue(vol.dataPageHeaderCRCsValid)
+        XCTAssertTrue(vol.dataPageFooterCRCsValid)
+        XCTAssertEqual(vol.matchesMFSDictionary, true)
+
+        // The data area skips the retired page: the second Data page first,
+        // then the first.
+        let area = EFSParser.dataArea(in: region, offset: 0, size: region.count,
+                                      order: vol.dataPageOrder)
+        let body = Self.pageSize - Self.pageHeaderSize - 8
+        XCTAssertEqual(area.count, 2 * body)
+        XCTAssertEqual(area[area.startIndex], 0x40)
+        XCTAssertEqual(area[area.startIndex + body], 0x00)
+        XCTAssertEqual(area[area.startIndex + body + 1], 0x01)
+    }
+
+    /// The page moves back too: System page on page 0 again, page 1 retired.
+    func testASystemPageMovedBackToItsFirstSlotIsRead() throws {
+        var region = Self.systemPage(committed: 2, reserved: 0, revision: 3, order: [1, 0])
+        region.append(Self.retiredSystemPage(order: [0, 1]))
+        region.append(Self.dataPage(seed: 0x00))
+        region.append(Self.dataPage(seed: 0x40))
+        let vol = try XCTUnwrap(EFSParser.parse(in: region, offset: 0, size: region.count,
+                                                absoluteOffset: 0, mfsDictionary: 0x0A))
+        XCTAssertEqual(vol.systemPageCount, 1)
+        XCTAssertEqual(vol.retiredSystemPageCount, 1)
+        XCTAssertEqual(vol.dataPageCount, 2)
+        XCTAssertEqual(vol.revision, 3)
+        XCTAssertEqual(vol.dataPageOrder, [1, 0])
+        let area = EFSParser.dataArea(in: region, offset: 0, size: region.count,
+                                      order: vol.dataPageOrder)
+        let body = Self.pageSize - Self.pageHeaderSize - 8
+        XCTAssertEqual(area[area.startIndex], 0x40)
+        XCTAssertEqual(area[area.startIndex + body], 0x00)
+    }
+
+    /// A dump read while the page was moving holds two System pages: the one
+    /// with the higher Revision is the live one, wherever it is, and the two
+    /// are still reported.
+    func testOfTwoSystemPagesTheHigherRevisionIsLive() throws {
+        var region = Self.systemPage(committed: 2, reserved: 0, revision: 3, order: [0, 1])
+        region.append(Self.systemPage(committed: 2, reserved: 0, revision: 4, order: [1, 0]))
+        region.append(Self.dataPage(seed: 0x00))
+        region.append(Self.dataPage(seed: 0x40))
+        let vol = try XCTUnwrap(EFSParser.parse(in: region, offset: 0, size: region.count,
+                                                absoluteOffset: 0, mfsDictionary: 0x0A))
+        XCTAssertEqual(vol.systemPageCount, 2)
+        XCTAssertEqual(vol.revision, 4)
+        XCTAssertEqual(vol.dataPageOrder, [1, 0])
+        XCTAssertTrue(MEFirmwareAnalyzer.efsDefects(vol).contains("detected 2 System page(s), expected 1"))
+    }
+
+    /// Revision counts the System page's moves: any value from 1 is a volume
+    /// as it should be; 0 is not one it takes.
+    func testRevisionAboveOneIsNoDefectAndZeroIs() throws {
+        func defects(revision: UInt32) throws -> [String] {
+            var region = Self.systemPage(committed: 2, reserved: 0, revision: revision, order: [1, 0])
+            region.append(Self.dataPage(seed: 0x00))
+            region.append(Self.dataPage(seed: 0x40))
+            let vol = try XCTUnwrap(EFSParser.parse(in: region, offset: 0, size: region.count,
+                                                    absoluteOffset: 0, mfsDictionary: 0x0A))
+            return MEFirmwareAnalyzer.efsDefects(vol).filter { $0.hasPrefix("Revision") }
+        }
+        XCTAssertEqual(try defects(revision: 1), [])
+        XCTAssertEqual(try defects(revision: 4), [])
+        XCTAssertEqual(try defects(revision: 0).count, 1)
+    }
+
+    func testARetiredSystemPageAloneIsNoVolume() {
+        var region = Self.retiredSystemPage(order: [0, 1])
+        region.append(Self.dataPage(seed: 0x00))
+        region.append(Self.dataPage(seed: 0x40))
+        XCTAssertNil(EFSParser.parse(in: region, offset: 0, size: region.count,
+                                     absoluteOffset: 0, mfsDictionary: nil))
+    }
+
     // MARK: CSME 18 and later: the tools' tables
 
     /// A CSME 18-shaped volume (dictionary 0B, 12 + 6 Data pages, index in
@@ -274,6 +378,7 @@ final class EFSTests: XCTestCase {
                                            variant: "CSME", major: 18, minor: 0,
                                            platform: located.platform)
             volume.fileTable = located.table
+            if located.emptyUnderEveryTable { volume.emptyUnderEveryTable = true }
         }
         let decided = MFSStateDecoder.decide(
             vfsStartsAtZero: MFSHomeDecoder.vfsStartsAtZero(variant: "CSME", major: 18, minor: 0),
@@ -284,14 +389,41 @@ final class EFSTests: XCTestCase {
     }
 
     /// What a fresh CSME 18 image reads: an EFS with nothing written confirms
-    /// no tool's table, so its files stay unnamed and the state is the
-    /// configuration's — Configured, with the step that was not taken said.
-    func testAnErasedCSME18VolumeStaysConfiguredWithItsFilesUnnamed() throws {
+    /// no tool's table, but every table that could have built it reads it as
+    /// empty, and nothing else is in it — so it is known to hold no file, and
+    /// the state is Configured, complete.
+    func testAnErasedCSME18VolumeIsKnownEmptyAndConfigured() throws {
         let result = try csme18State(Self.csme18Volume())
-        XCTAssertNil(result.located)
+        let located = try XCTUnwrap(result.located)
+        XCTAssertTrue(located.emptyUnderEveryTable)
+        XCTAssertNil(located.table)
         XCTAssertEqual(result.state, .configured)
-        XCTAssertEqual(result.basis.efs, .filesNotNamed)
+        XCTAssertEqual(result.basis.efs, .noFileContent)
         XCTAssertEqual(result.basis.decidedBy, .configuration)
+        XCTAssertFalse(result.basis.isIncomplete)
+    }
+
+    /// The same, as MFIT lays a volume out: every slot's metadata written
+    /// with a Size of 0xFFFF and its second word set. Still empty.
+    func testUnwrittenSlotMetadataLeavesTheVolumeEmpty() throws {
+        var region = Self.csme18Volume()
+        let body = Self.pageSize - Self.pageHeaderSize - 0x08
+        for at in [0, 0x303C, 0x3878, 0x6FD6] {          // the tables' slots, and 0x3878 they lack
+            let page = Self.pageSize * (1 + at / body) + Self.pageHeaderSize + at % body
+            region.replaceSubrange(page..<(page + 4), with: Data([0xFF, 0xFF, 0x6C, 0x2D]))
+        }
+        let result = try csme18State(region)
+        XCTAssertEqual(result.located?.emptyUnderEveryTable, true)
+        XCTAssertEqual(result.basis.efs, .noFileContent)
+    }
+
+    /// A file written where no candidate table places one — a build whose
+    /// layout we have no table for — is not missed: the volume is not called
+    /// empty, and the state stays Undetermined.
+    func testAFileNoCandidatePlacesKeepsTheVolumeUnknown() throws {
+        let result = try csme18State(Self.csme18Volume(written: [(offset: 0x3878, size: 0x20)]))
+        XCTAssertNil(result.located)
+        XCTAssertEqual(result.basis.efs, .filesNotNamed)
         XCTAssertTrue(result.basis.isIncomplete)
     }
 
@@ -327,9 +459,13 @@ final class EFSTests: XCTestCase {
     func testAnAssumedOtherGenerationTableIsNotUsedForAnErasedCSME18Volume() throws {
         let result = try csme18State(Self.csme18Volume(),
                                      fileTable: try Self.otherGenerationTable(platform: "01"))
-        XCTAssertNil(result.located)
-        XCTAssertEqual(result.basis.efs, .filesNotNamed)
-        XCTAssertTrue(result.basis.isIncomplete)
+        // The other generation's table places nothing: the volume is known
+        // empty through the tools' own tables instead.
+        let located = try XCTUnwrap(result.located)
+        XCTAssertTrue(located.entries.isEmpty)
+        XCTAssertTrue(located.emptyUnderEveryTable)
+        XCTAssertEqual(result.basis.efs, .noFileContent)
+        XCTAssertFalse(result.basis.isIncomplete)
     }
 
     /// Nor may it name a written one the tools' tables cannot agree on — and

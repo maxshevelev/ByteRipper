@@ -174,6 +174,47 @@ final class MFITFileTableTests: XCTestCase {
         XCTAssertNil(choose([one, other]))
     }
 
+    /// A never-booted volume names no table, but when every table that
+    /// could have built it finds it empty, it is known to hold no file. With
+    /// no candidate, or one that finds a file, nothing is known that way.
+    func testAVolumeEveryCandidateFindsEmptyHoldsNoFile() {
+        let empty = Data(repeating: 0xFF, count: 18 * MFITFileTables.pageDataSize)
+        let tables = MFITFileTables.all
+        func none(_ area: Data, major: Int = 18) -> Bool {
+            MFITFileTables.noneFindsAFile(from: tables, dataArea: area, dictionary: 0x0A,
+                                          revision: 1, committedPages: 12, reservedPages: 6,
+                                          firmware: FITVersion(major: major, minor: 0,
+                                                               hotfix: 5, build: 2066))
+        }
+        XCTAssertNil(MFITFileTables.choose(from: tables, dataArea: empty, dictionary: 0x0A,
+                                           revision: 1, committedPages: 12, reservedPages: 6,
+                                           firmware: FITVersion(major: 18, minor: 0, hotfix: 5,
+                                                                build: 2066)))
+        XCTAssertTrue(none(empty))
+        XCTAssertFalse(none(empty, major: 22), "no tool's table for the generation")
+        // Unwritten metadata — Size 0xFFFF and the word beside it — is still
+        // empty; a run of three or more written bytes is not.
+        var slots = empty
+        slots.replaceSubrange(0x100..<0x104, with: Data([0xFF, 0xFF, 0x6C, 0x2D]))
+        XCTAssertTrue(none(slots))
+        var stray = empty
+        stray.replaceSubrange(0x100..<0x104, with: Data([0x20, 0x00, 0x12, 0x34]))
+        XCTAssertFalse(none(stray), "a file no candidate places")
+        XCTAssertTrue(MFITFileTables.holdsOnlyUnwrittenMetadata(slots))
+        // A Size whose low byte is 0xFF, beside a word with a 0xFF in it, can
+        // pass as metadata — the content written after it does not.
+        var lowFF = empty
+        lowFF.replaceSubrange(0x100..<0x108, with: Data([0xFF, 0x01, 0x6C, 0xFF, 0x5A, 0x5A, 0x5A, 0x5A]))
+        XCTAssertFalse(MFITFileTables.holdsOnlyUnwrittenMetadata(lowFF))
+        XCTAssertFalse(MFITFileTables.holdsOnlyUnwrittenMetadata(Data([0x6C, 0x2D, 0xFF])),
+                       "a word with no 0xFFFF before it is not unwritten metadata")
+        var written = empty
+        let smip = 3 * MFITFileTables.pageDataSize + 132
+        written[smip] = 0x10
+        written[smip + 1] = 0x00
+        XCTAssertFalse(none(written))
+    }
+
     // MARK: - The shipped 18.x tables
 
     /// MFIT 18.1 lays out 0A as 18.0 does plus two files (30, 31) at the end.

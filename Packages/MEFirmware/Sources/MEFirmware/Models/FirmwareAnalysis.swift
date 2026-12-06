@@ -427,6 +427,10 @@ public struct MFSStateBasis: Codable, Sendable, Equatable {
     /// row can say that step 2 read a table upstream does not have. Nil when
     /// the files came from `FileTable.dat` or were not located.
     public var efsFileTable: String?
+    /// True when step 2 found the EFS empty without naming a table: every
+    /// Flash Image Tool table that could have built it reads it as empty
+    /// (`EFSVolume.emptyUnderEveryTable`). Nil otherwise.
+    public var efsEmptyUnderEveryTable: Bool?
 
     public init(reservedFiles: ReservedFiles, efs: EFS, configuration: [String],
                 decidedBy: Step, efsFileTable: String? = nil) {
@@ -1729,6 +1733,16 @@ public struct EFSVolume: Codable, Sendable, Equatable {
     /// and one of the tools' tables fit it (`MFITFileTables.choose`). Nil when
     /// the files come from `FileTable.dat`, or are not located at all.
     public var fileTable: String?
+    /// Pages whose header is all zero: the slot the System page moved away
+    /// from on a volume the firmware has run on (`EFSParser.PageKind`). Nil on
+    /// a payload written before the field existed.
+    public var retiredSystemPageCount: Int?
+    /// True when no table could be named for the volume but every Flash Image
+    /// Tool table that could have built it reads it as empty, and its bytes
+    /// hold nothing else (`MFITFileTables.noneFindsAFile`): `files` is then
+    /// `[]` because the volume is known to hold none. Nil otherwise, and on a
+    /// payload written before the field existed.
+    public var emptyUnderEveryTable: Bool?
 
     public init(offset: Int, pageSize: Int, systemPageCount: Int,
                 dataPageCount: Int, scratchPageCount: Int,
@@ -1738,7 +1752,8 @@ public struct EFSVolume: Codable, Sendable, Equatable {
                 dataPagesReserved: UInt8, systemHeaderCRCValid: Bool,
                 indexesCRCValid: Bool, firstIndexPaddingEmpty: Bool,
                 dataPageOrder: [UInt8], dataPageHeaderCRCsValid: Bool,
-                dataPageFooterCRCsValid: Bool, matchesMFSDictionary: Bool?) {
+                dataPageFooterCRCsValid: Bool, matchesMFSDictionary: Bool?,
+                retiredSystemPageCount: Int? = nil) {
         self.offset = offset
         self.pageSize = pageSize
         self.systemPageCount = systemPageCount
@@ -1759,6 +1774,7 @@ public struct EFSVolume: Codable, Sendable, Equatable {
         self.dataPageHeaderCRCsValid = dataPageHeaderCRCsValid
         self.dataPageFooterCRCsValid = dataPageFooterCRCsValid
         self.matchesMFSDictionary = matchesMFSDictionary
+        self.retiredSystemPageCount = retiredSystemPageCount
     }
 }
 
@@ -2855,5 +2871,15 @@ public enum EngineModelRevision {
     /// volume and the File System State's basis say which tool's table that
     /// was. Ours: upstream leaves such a volume unread and the state at what
     /// the configuration alone gives.
-    public static let current = 61
+    /// 62 adds `EFSVolume.retiredSystemPageCount`: an EFS volume whose System
+    /// page has moved to its second slot (page 1, the old one's header
+    /// zeroed) is read, where it was skipped as having no leading System
+    /// page — the volume of every board the firmware has run on long enough.
+    /// Ours: upstream skips it, and the state stays at what the
+    /// configuration alone gives. And a CSME 18+ volume no table can be
+    /// named for, but which every table that could have built it finds
+    /// empty (`MFITFileTables.noneFindsAFile`), carries `files: []` — known to
+    /// hold no file — where it carried nil, unknown, and says so
+    /// (`EFSVolume.emptyUnderEveryTable`, `MFSStateBasis.efsEmptyUnderEveryTable`).
+    public static let current = 62
 }

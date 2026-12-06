@@ -201,6 +201,27 @@ final class MEACuratorTests: XCTestCase {
 
     // MARK: - What is not known yet
 
+    /// The EFS volume's row shows what the model says of a moved System page
+    /// and of a volume known empty without a table: the page counts then add
+    /// up, and "no files" is said to be a finding, not a gap.
+    func testTheEFSRowShowsARetiredSystemPageAndAKnownEmptyVolume() throws {
+        let efs: [String: Any] = [
+            "offset": 0x54E000, "pageSize": 0x1000, "systemPageCount": 1,
+            "dataPageCount": 18, "scratchPageCount": 0, "scratchPagesEmpty": true,
+            "dataPageCountMatchesSystem": true, "dictionary": 0x0A,
+            "revision": 4, "unknown1": 2, "dictionaryRevision": 1,
+            "dataPagesCommitted": 12, "dataPagesReserved": 6,
+            "systemHeaderCRCValid": true, "indexesCRCValid": true,
+            "firstIndexPaddingEmpty": true, "dataPageOrder": [],
+            "dataPageHeaderCRCsValid": true, "dataPageFooterCRCsValid": true,
+            "files": [], "retiredSystemPageCount": 1, "emptyUnderEveryTable": true,
+        ]
+        let a = try analysis(["mfsState": "configured", "efsVolume": efs])
+        let row = try XCTUnwrap(find("EFS Volume", in: MEACurator.present(a, in: .english)))
+        XCTAssertEqual(field("retiredSystemPageCount", in: row), "1")
+        XCTAssertEqual(field("emptyUnderEveryTable", in: row), "Yes")
+    }
+
     /// While `FileTable.dat` is on the way, an EFS image's File System State
     /// reads as the Checksums do before they are computed; an image without
     /// an EFS volume keeps its state, which the table does not change.

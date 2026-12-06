@@ -28,12 +28,19 @@ enum EFSParser {
     /// Table Dictionary id (nil when no MFS decodes alongside), used to check
     /// the System page's Dictionary matches.
     ///
-    /// Returns nil when the area does not open with a System page — upstream's
-    /// "unrecognizable format" skip (MEA.py 8643). Its fixed 21-byte format
-    /// regex is, byte for byte, just the System-page identity: a u16 Dictionary
-    /// id in neither 0x0000 nor 0xFFFF followed by the page's own bootstrap
-    /// counter. Gate on the page classification directly is equivalent and
-    /// documents that intent.
+    /// Returns nil when the volume holds no System page.
+    ///
+    /// Ours, past upstream: upstream reads only a volume whose page 0 is the
+    /// System page, and whose first index area is still the identity order
+    /// (the format regex of MEA.py 8643) — a volume as the Flash Image Tool
+    /// builds it. The System page has two slots, pages 0 and 1, and the
+    /// firmware moves it between them: once the page it is on is full of index
+    /// areas, it starts the other slot and zeroes the old page's header. A
+    /// volume from a board that has run for a while therefore has its System
+    /// page on page 1 and a zeroed header on page 0, and upstream skips it as
+    /// "unrecognizable". Here the System page is found wherever it is, and a
+    /// page whose header is all zero is a retired System page — a Data page's
+    /// header never is: it carries the page's counter and its CRC.
     static func parse(in region: Data, offset: Int, size: Int,
                       absoluteOffset: Int, mfsDictionary: Int?) -> EFSVolume? {
         guard offset >= 0, size >= pageSize, offset + size <= region.count else { return nil }
@@ -41,39 +48,42 @@ enum EFSParser {
         let pageCount = buffer.count / pageSize
         guard pageCount >= 1 else { return nil }
 
-        // The volume must open with a System page (Dictionary ∉ {0x0000, 0xFFFF}).
-        guard let firstDict = EFSParser.u16(buffer, at: 0x02),
-              firstDict != 0x0000, firstDict != 0xFFFF else { return nil }
-
-        // ——— Page inventory: classify by header. System pages carry a File
-        // Table Dictionary id; Data pages a Dictionary of 0x0000/0xFFFF with a
-        // non-erased Unknown0; everything else is a Scratch/empty page (0xFF).
+        // ——— Page inventory: classify by header (`pageKind`). Scratch pages
+        // must be erased; a retired System page keeps its old index areas and
+        // is not checked.
         var systemPages: [Int] = []       // page bases (index * pageSize)
         var dataPages: [Int] = []
+        var retiredPageCount = 0
         var scratchBytes = 0              // Scratch pages accumulate for an all-FF check
         var scratchIsAllFF = true
         for page in 0..<pageCount {
             let base = page * pageSize
-            let dictionary = EFSParser.u16(buffer, at: base + 0x02) ?? 0
-            let unknown0 = EFSParser.u16(buffer, at: base + 0x00) ?? 0xFFFF
-            if dictionary != 0x0000 && dictionary != 0xFFFF {
+            switch pageKind(buffer, at: base) {
+            case .system:
                 systemPages.append(base)
-            } else if unknown0 != 0xFFFF {
+            case .data:
                 dataPages.append(base)
-            } else {
+            case .retiredSystem:
+                retiredPageCount += 1
+            case .scratch:
                 for i in 0..<pageSize where buffer[base + i] != 0xFF {
                     scratchIsAllFF = false
                 }
                 scratchBytes += pageSize
             }
         }
+        // No System page anywhere: nothing here is an EFS volume. Of two —
+        // a dump read while the page was moving between its slots — the live
+        // one is the one with the higher Revision, which each move raises;
+        // the second is still reported as a defect (`systemPageCount`).
+        guard let systemBase = systemPages.max(by: {
+            (EFSParser.u32(buffer, at: $0 + 0x04) ?? 0) < (EFSParser.u32(buffer, at: $1 + 0x04) ?? 0)
+        }) else { return nil }
         let systemPageCount = systemPages.count
         let dataPageCount = dataPages.count
         let scratchPageCount = scratchBytes / pageSize
 
-        // ——— System Page facts. First classified page is the (single) System
-        // page the volume actually boots from (page 0, given the gate above).
-        let systemBase = systemPages[0]
+        // ——— System Page facts, of the live System page.
         let dictionary = EFSParser.u16(buffer, at: systemBase + 0x02) ?? 0
         let revision = EFSParser.u32(buffer, at: systemBase + 0x04) ?? 0
         let unknown1 = buffer[systemBase + 0x08]
@@ -194,7 +204,33 @@ enum EFSParser {
             dataPageOrder: dataPageOrder,
             dataPageHeaderCRCsValid: dataPageHeaderCRCsValid,
             dataPageFooterCRCsValid: dataPageFooterCRCsValid,
-            matchesMFSDictionary: mfsDictionary.map { Int(dictionary) == $0 })
+            matchesMFSDictionary: mfsDictionary.map { Int(dictionary) == $0 },
+            retiredSystemPageCount: retiredPageCount)
+    }
+
+    /// What a page is, by its header.
+    enum PageKind: Equatable {
+        /// A File Table Dictionary id in neither 0x0000 nor 0xFFFF.
+        case system
+        /// A Dictionary of 0x0000/0xFFFF, a non-erased Unknown0 (not 0xFFFF),
+        /// and a header that is not all zero.
+        case data
+        /// A header of nothing but zeros: the slot the System page has moved
+        /// away from, its old index areas still under the header.
+        case retiredSystem
+        /// Anything else — an erased page.
+        case scratch
+    }
+
+    static func pageKind(_ buffer: Data, at base: Int) -> PageKind {
+        let dictionary = EFSParser.u16(buffer, at: base + 0x02) ?? 0
+        let unknown0 = EFSParser.u16(buffer, at: base + 0x00) ?? 0xFFFF
+        if dictionary != 0x0000 && dictionary != 0xFFFF { return .system }
+        if base + pageHeaderSize <= buffer.count,
+           (base..<(base + pageHeaderSize)).allSatisfy({ buffer[$0] == 0 }) {
+            return .retiredSystem
+        }
+        return unknown0 != 0xFFFF ? .data : .scratch
     }
 
     // MARK: - The file walk (upstream 8745–8850, `-unp86` only)
@@ -267,19 +303,10 @@ enum EFSParser {
     }
 
     /// The physical bases of the volume's Data pages, in page order — the same
-    /// classification `parse` makes: a Data page carries a Dictionary of
-    /// 0x0000/0xFFFF and a written Unknown0.
+    /// classification `parse` makes (`pageKind`).
     private static func dataPageBases(in buffer: Data) -> [Int] {
-        var bases: [Int] = []
-        for page in 0..<(buffer.count / pageSize) {
-            let base = page * pageSize
-            let dictionary = EFSParser.u16(buffer, at: base + 0x02) ?? 0
-            let unknown0 = EFSParser.u16(buffer, at: base + 0x00) ?? 0xFFFF
-            if dictionary == 0x0000 || dictionary == 0xFFFF, unknown0 != 0xFFFF {
-                bases.append(base)
-            }
-        }
-        return bases
+        (0..<(buffer.count / pageSize)).map { $0 * pageSize }
+            .filter { pageKind(buffer, at: $0) == .data }
     }
 
     /// The volume's files: one per EFS table entry that the data area actually
