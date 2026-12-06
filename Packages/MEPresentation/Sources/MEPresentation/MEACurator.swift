@@ -366,6 +366,7 @@ public enum MEACurator {
         if let v = ext.specialFiles { return v }
         if let v = ext.lockedRanges { return v }
         if let v = ext.userInfo { return v }
+        if let v = ext.signedPackageV2 { return v }
         return nil
     }
 
@@ -375,7 +376,7 @@ public enum MEACurator {
         0x06: "Thread Attributes", 0x07: "Device Types", 0x08: "MMIO Ranges",
         0x09: "Special Files", 0x0A: "Module Attributes", 0x0B: "Locked Ranges",
         0x0C: "Client System Info", 0x0D: "User Info", 0x0F: "Signed Package",
-        0x16: "Partition Info",
+        0x16: "Partition Info", 0x23: "Signed Package v2",
     ]
 
     // MARK: - Manifest

@@ -1539,7 +1539,7 @@ public actor MEFirmwareAnalyzer {
             oemConfiguration: oemConfiguration,
             unlockTokenFlags: unlockTokenFlags.isEmpty ? nil : unlockTokenFlags,
             arbSvn: chainHoist.arbSvn,
-            vcn: chainHoist.vcn03 ?? chainHoist.vcn0F ?? manifestSummary?.vcn,
+            vcn: chainHoist.vcnDirect ?? chainHoist.vcn0F ?? manifestSummary?.vcn,
             nvmCompatibility: chainHoist.nvm,
             // Row 17: what the file system says about itself, then the two
             // raises upstream applies after it — a written EFS volume, and any

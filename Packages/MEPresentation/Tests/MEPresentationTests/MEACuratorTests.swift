@@ -607,6 +607,18 @@ final class MEACuratorTests: XCTestCase {
         XCTAssertEqual(field("arbSvn", in: sp), "6")
     }
 
+    /// CSME 18+'s Signed Package Information v2 is named and shows the VCN
+    /// and ARB SVN the Summary reports.
+    func testExt23IsNamedAndDumped() throws {
+        let a = try analysis(["codePartition": cpdJSON(ext: 0x23)])
+        let extensions = try XCTUnwrap(child("Extensions", of: MEACurator.present(a, in: .english)[1]))
+        let sp = try XCTUnwrap(child("Signed Package v2", of: extensions))
+        XCTAssertEqual(field("Tag", in: sp), "0x23")
+        XCTAssertEqual(field("partitionName", in: sp), "RBEP")
+        XCTAssertEqual(field("vcn", in: sp), "7")
+        XCTAssertEqual(field("arbSvn", in: sp), "4")
+    }
+
     func testHuffmanModuleGetsNoRange() throws {
         var json = cpdJSON()
         var mods = json["modules"] as! [[String: Any]]
@@ -836,6 +848,12 @@ final class MEACuratorTests: XCTestCase {
             extensions = [["id": 1, "tag": 0x0F, "size": 0x34, "offset": 0x1048,
                            "signedPackage": ["partitionName": "NVM0", "vcn": 3,
                                              "usageBitmap": "", "arbSvn": 6]]]
+        }
+        if ext == 0x23 {
+            extensions = [["id": 1, "tag": 0x23, "size": 0x28 + 3 * 0x44, "offset": 0x1048,
+                           "signedPackageV2": ["partitionName": "RBEP", "vcn": 7, "arbSvn": 4,
+                                               "usage": 3, "fwType": 3, "fwSku": 1,
+                                               "moduleCount": 3]]]
         }
         return ["name": "FTPR", "offset": 0x1000, "headerVersion": 1,
                 "headerLength": 0x10, "entryCount": 1, "checksumValid": true,

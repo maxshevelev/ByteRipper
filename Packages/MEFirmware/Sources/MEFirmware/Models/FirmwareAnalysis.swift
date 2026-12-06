@@ -950,6 +950,9 @@ public struct CPDExtension: Codable, Sendable, Equatable, Identifiable {
     public var specialFiles: SpecialFilesExtension?              // tag 0x09
     public var lockedRanges: LockedRangesExtension?              // tag 0x0B
     public var userInfo: UserInfoExtension?                      // tag 0x0D
+    /// Tag 0x23, the CSME 18+ successor of 0x0F. Nil on a payload written
+    /// before the field existed.
+    public var signedPackageV2: SignedPackageV2Extension?
 
     public init(id: Int, tag: Int, size: Int, offset: Int,
                 systemInfo: SystemInfoExtension? = nil,
@@ -965,7 +968,8 @@ public struct CPDExtension: Codable, Sendable, Equatable, Identifiable {
                 mmioRanges: MmioRangesExtension? = nil,
                 specialFiles: SpecialFilesExtension? = nil,
                 lockedRanges: LockedRangesExtension? = nil,
-                userInfo: UserInfoExtension? = nil) {
+                userInfo: UserInfoExtension? = nil,
+                signedPackageV2: SignedPackageV2Extension? = nil) {
         self.id = id
         self.tag = tag
         self.size = size
@@ -984,6 +988,35 @@ public struct CPDExtension: Codable, Sendable, Equatable, Identifiable {
         self.specialFiles = specialFiles
         self.lockedRanges = lockedRanges
         self.userInfo = userInfo
+        self.signedPackageV2 = signedPackageV2
+    }
+}
+
+/// Tag `0x23` Signed Package Information v2 (`CSE_Ext_23`, MEA.py 4984) —
+/// what CSME 18 and later carry in place of `0x0F`: the partition's Version
+/// Control Number and its FPF Anti-Rollback Security Version Number, at the
+/// header's own offsets (0x0C, 0x10). `usage` is the key-manifest hash usage
+/// word; `fwType`/`fwSku` are raw (bits 0–2), and upstream does not read them
+/// yet ("waiting for first sample"), so nothing above the model does either.
+/// The `_Mod` rows (each module's metadata hash) are not decoded.
+public struct SignedPackageV2Extension: Codable, Sendable, Equatable {
+    public var partitionName: String
+    public var vcn: Int
+    public var arbSvn: Int
+    public var usage: Int
+    public var fwType: Int
+    public var fwSku: Int
+    public var moduleCount: Int
+
+    public init(partitionName: String, vcn: Int, arbSvn: Int, usage: Int,
+                fwType: Int, fwSku: Int, moduleCount: Int) {
+        self.partitionName = partitionName
+        self.vcn = vcn
+        self.arbSvn = arbSvn
+        self.usage = usage
+        self.fwType = fwType
+        self.fwSku = fwSku
+        self.moduleCount = moduleCount
     }
 }
 
@@ -2890,5 +2923,9 @@ public enum EngineModelRevision {
     /// And it adds
     /// `oemCustomizationEvidence`: which of the OEM key, `OEMP`, `UTOK` and
     /// `STKN` made `oemCustomized` Yes.
-    public static let current = 62
+    /// 63 adds `CPDExtension.signedPackageV2`: tag 0x23, Signed Package
+    /// Information v2, which CSME 18 and later carry instead of 0x0F (upstream
+    /// `CSE_Ext_23`). Its VCN and ARB SVN now answer rows 9 and 10, which read
+    /// nil on those generations before.
+    public static let current = 63
 }
