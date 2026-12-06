@@ -97,7 +97,7 @@ final class MFITFileTableTests: XCTestCase {
 
     func testATableWhoseFilesTheAreaHoldsIsChosen() {
         let fits = table("fits", tool: FITVersion(major: 18, minor: 0, hotfix: 10, build: 2285))
-        XCTAssertEqual(MFITFileTables.writtenFiles(fits, in: area()), 2)
+        XCTAssertEqual(MFITFileTables.writtenFiles(fits, in: area())?.count, 2)
         XCTAssertEqual(choose([fits])?.id, "fits")
     }
 
@@ -131,7 +131,7 @@ final class MFITFileTableTests: XCTestCase {
     }
 
     /// The table that finds more written files wins; between two that read
-    /// the same, the tool nearest the firmware's version is the label.
+    /// the same files, the tool nearest the firmware's version is the label.
     func testTheTableThatFindsMostFilesAndThenTheNearestToolWins() {
         let nearer = table("18.0", tool: FITVersion(major: 18, minor: 0, hotfix: 10, build: 2285))
         let farther = table("18.1", tool: FITVersion(major: 18, minor: 1, hotfix: 18, build: 2749))
@@ -144,7 +144,81 @@ final class MFITFileTableTests: XCTestCase {
         // other reads a file: it finds fewer, and loses however near it is.
         let missing = table("missing", tool: FITVersion(major: 18, minor: 0, hotfix: 5, build: 2098),
                             offsets: [0, 0x10, 0x30])
-        XCTAssertEqual(MFITFileTables.writtenFiles(missing, in: area()), 1)
+        XCTAssertEqual(MFITFileTables.writtenFiles(missing, in: area())?.count, 1)
         XCTAssertEqual(choose([missing, farther])?.id, "18.1")
+    }
+
+    /// A volume with nothing written fits every table and confirms none: an
+    /// erased or never-booted EFS is not named after the nearest tool.
+    func testAnAreaWithNothingWrittenConfirmsNoTable() {
+        let erased = Data(repeating: 0xFF, count: 0x40)
+        let tool = table("18.0", tool: FITVersion(major: 18, minor: 0, hotfix: 10, build: 2285))
+        XCTAssertEqual(MFITFileTables.writtenFiles(tool, in: erased)?.count, 0)
+        XCTAssertNil(MFITFileTables.choose(from: [tool], dataArea: erased, dictionary: 0x0B,
+                                           revision: 1, committedPages: 12, reservedPages: 6,
+                                           firmware: eighteen))
+    }
+
+    /// Two tables that find as many files but read them differently — another
+    /// file at an offset, or another size — leave the bytes unable to say
+    /// which tool built the volume: nothing is chosen, however near one is.
+    func testBestTablesThatReadDifferentFilesChooseNothing() {
+        // Both find two files; the second reads the file at 0x20 as file 7.
+        let one = table("one", tool: FITVersion(major: 18, minor: 0, hotfix: 5, build: 2098))
+        var renamed = one.entries
+        renamed[2] = FileTable.EFSEntry(dataOffset: 0x20, page: 0, pageOffset: 0x20, size: 8,
+                                        fileID: 7, reserved: 0, name: "OTHER")
+        let other = MFITFileTable(id: "other", tool: FITVersion(major: 18, minor: 1, hotfix: 18, build: 2749),
+                                  dictionary: 0x0B, revision: 1, committedPages: 12, reservedPages: 6,
+                                  entries: renamed, records: [:])
+        XCTAssertNil(choose([one, other]))
+    }
+
+    // MARK: - The shipped 18.x tables
+
+    /// MFIT 18.1 lays out 0A as 18.0 does plus two files (30, 31) at the end.
+    /// A volume with those written is 18.1's whatever the firmware's version;
+    /// one without them reads the same through both, and the nearer tool is
+    /// the label.
+    func testOn0ATheShipped18xTablesAreToldApartByTheirExtraFiles() throws {
+        let tables = MFITFileTables.all
+        let page = MFITFileTables.pageDataSize
+        var area = Data(repeating: 0xFF, count: 18 * page)
+        func write(_ size: Int, at offset: Int) {
+            area[offset] = UInt8(size & 0xFF)
+            area[offset + 1] = UInt8(size >> 8)
+            area[offset + 2] = 0x12
+            area[offset + 3] = 0x34
+            for index in 0..<size { area[offset + 4 + index] = 0x5A }
+        }
+        write(0x10, at: 3 * page + 132)   // SMIP, in both
+        let pick = { (firmware: FITVersion) in
+            MFITFileTables.choose(from: tables, dataArea: area, dictionary: 0x0A, revision: 1,
+                                  committedPages: 12, reservedPages: 6, firmware: firmware)?.id
+        }
+        XCTAssertEqual(pick(eighteen), "mfit-18.0.10.2285-0A")
+        XCTAssertEqual(pick(FITVersion(major: 18, minor: 1, hotfix: 20, build: 2800)),
+                       "mfit-18.1.18.2749-0A")
+
+        let extra = try XCTUnwrap(MFITFileTables.table(id: "mfit-18.1.18.2749-0A")?
+            .entries.first { $0.fileID == 30 })
+        write(0x20, at: extra.dataOffset)
+        XCTAssertEqual(pick(eighteen), "mfit-18.1.18.2749-0A",
+                       "18.0's table does not see file 30, so it finds fewer")
+    }
+
+    /// 0C is the same in both 18.x tools: the nearer one is the label.
+    func testOn0CTheIdentical18xTablesGiveTheNearerTool() {
+        let page = MFITFileTables.pageDataSize
+        var area = Data(repeating: 0xFF, count: 18 * page)
+        let smip = 3 * page + 132
+        area.replaceSubrange(smip..<(smip + 6), with: [2, 0, 0x12, 0x34, 0x5A, 0x5A])
+        let pick = { (firmware: FITVersion) in
+            MFITFileTables.choose(dataArea: area, dictionary: 0x0C, revision: 1,
+                                  committedPages: 12, reservedPages: 6, firmware: firmware)?.id
+        }
+        XCTAssertEqual(pick(eighteen), "mfit-18.0.10.2285-0C")
+        XCTAssertEqual(pick(FITVersion(major: 18, minor: 1, hotfix: 20, build: 2800)),
+                       "mfit-18.1.18.2749-0C")
     }
 }

@@ -111,7 +111,8 @@ public enum MFITFileTables {
 
     // MARK: - Choosing
 
-    /// The table this volume was built from, or nil when none fits.
+    /// The table this volume was built from, or nil when none can be said
+    /// to be.
     ///
     /// The candidates are the tables of the firmware's own generation (the
     /// tool's major is the firmware's) for the volume's dictionary and EFST
@@ -124,39 +125,55 @@ public enum MFITFileTables {
     /// what that looks like — the same test upstream's `efs_anl` makes before
     /// it trusts a file ("wrong EFST").
     ///
-    /// Of the tables that fit, the one that finds the most written files wins
-    /// — a table that misses files reads 0xFFFF where another reads content —
-    /// and of those, the tool whose version is nearest the firmware's. Two
-    /// tools that agree on a volume name the same files, so the nearest is
-    /// a label, not a different reading.
+    /// A table confirms itself only by the files it finds written: a volume
+    /// with none (erased, or never booted) fits every candidate and confirms
+    /// none, so nothing is chosen and the volume stays unnamed. Of the tables
+    /// that fit, those that find the most written files are the best; a table
+    /// that misses a file reads erased flash where another reads content.
+    ///
+    /// Two builds of one generation can lay a dictionary out differently —
+    /// MFIT 18.1 adds two files to 18.0's 0A, 0B and 1E. The best tables must
+    /// therefore agree on what they read: the same files, at the same offsets,
+    /// of the same sizes. Then the reading is one and the same whichever is
+    /// named, and the tool whose version is nearest the firmware's is the
+    /// label. If they disagree, the bytes do not say which tool built the
+    /// volume, and nothing is chosen.
     public static func choose(from tables: [MFITFileTable] = all,
                               dataArea: Data, dictionary: Int, revision: Int,
                               committedPages: Int, reservedPages: Int,
                               firmware: FITVersion) -> MFITFileTable? {
-        var best: (table: MFITFileTable, written: Int, distance: [Int])?
+        var fitting: [(table: MFITFileTable, written: Set<WrittenFile>)] = []
         for table in tables
         where table.tool.major == firmware.major
             && table.dictionary == dictionary && table.revision == revision
             && table.committedPages == committedPages
             && table.reservedPages == reservedPages {
-            guard let written = writtenFiles(table, in: dataArea) else { continue }
-            let distance = [abs(table.tool.minor - firmware.minor),
-                            abs(table.tool.hotfix - firmware.hotfix),
-                            abs(table.tool.build - firmware.build)]
-            if let held = best {
-                if written < held.written { continue }
-                if written == held.written,
-                   !distance.lexicographicallyPrecedes(held.distance) { continue }
-            }
-            best = (table, written, distance)
+            guard let written = writtenFiles(table, in: dataArea),
+                  !written.isEmpty else { continue }
+            fitting.append((table, written))
         }
-        return best?.table
+        guard let most = fitting.map(\.written.count).max() else { return nil }
+        let best = fitting.filter { $0.written.count == most }
+        guard best.allSatisfy({ $0.written == best[0].written }) else { return nil }
+        func distance(_ tool: FITVersion) -> [Int] {
+            [abs(tool.minor - firmware.minor), abs(tool.hotfix - firmware.hotfix),
+             abs(tool.build - firmware.build)]
+        }
+        return best.min { distance($0.table.tool).lexicographicallyPrecedes(distance($1.table.tool)) }?
+            .table
     }
 
-    /// How many files the table finds written in the area, or nil when a file
-    /// it places cannot be where it says.
-    static func writtenFiles(_ table: MFITFileTable, in area: Data) -> Int? {
-        var written = 0
+    /// One file a table finds written: which file, where, and how long.
+    struct WrittenFile: Hashable {
+        var fileID: Int
+        var dataOffset: Int
+        var size: Int
+    }
+
+    /// The files the table finds written in the area, or nil when a file it
+    /// places cannot be where it says.
+    static func writtenFiles(_ table: MFITFileTable, in area: Data) -> Set<WrittenFile>? {
+        var written: Set<WrittenFile> = []
         for entry in table.entries {
             let start = entry.dataOffset
             guard start >= 0, start + EFSParser.metadataSize <= area.count else { return nil }
@@ -165,7 +182,7 @@ public enum MFITFileTables {
             if size == 0xFFFF { continue }
             guard size <= entry.size,
                   start + EFSParser.metadataSize + size <= area.count else { return nil }
-            written += 1
+            written.insert(WrittenFile(fileID: entry.fileID, dataOffset: start, size: size))
         }
         return written
     }

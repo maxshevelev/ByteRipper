@@ -28,6 +28,9 @@ public struct EFSFileNames: Sendable, Equatable {
     /// when the names come from `FileTable.dat`.
     public private(set) var tool: String? = nil
 
+    /// The dictionary of the tool's table, for its label.
+    private var toolDictionary: Int? = nil
+
     /// File ID → the `EFST` record that names it.
     public let names: [Int: FileTable.EFSEntry]
 
@@ -110,9 +113,6 @@ public struct EFSFileNames: Sendable, Equatable {
         self.tool = table.toolLabel
         self.toolDictionary = table.dictionary
     }
-
-    /// The dictionary of the tool's table, for its label.
-    private var toolDictionary: Int? = nil
 
     /// True when the lookup named nothing — no `EFST` for this volume, or none
     /// at its revision.

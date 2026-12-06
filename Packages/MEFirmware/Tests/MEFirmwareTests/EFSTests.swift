@@ -232,6 +232,79 @@ final class EFSTests: XCTestCase {
                                      absoluteOffset: 0, mfsDictionary: nil))
     }
 
+    // MARK: CSME 18 and later: the tools' tables
+
+    /// A CSME 18-shaped volume (dictionary 0B, 12 + 6 Data pages, index in
+    /// order), its Data pages erased unless `written` puts metadata and bytes
+    /// at a data-area offset.
+    private static func csme18Volume(written: [(offset: Int, size: Int)] = []) -> Data {
+        var out = systemPage(dictionary: 0x000B, committed: 12, reserved: 6,
+                             order: (0..<18).map { UInt8($0) })
+        var pages = (0..<18).map { _ in dataPage(seed: 0, reserved: true) }
+        let body = pageSize - pageHeaderSize - 0x08
+        for file in written {
+            var bytes: [UInt8] = [UInt8(file.size & 0xFF), UInt8(file.size >> 8), 0x12, 0x34]
+            bytes += [UInt8](repeating: 0x5A, count: file.size)
+            for (index, byte) in bytes.enumerated() {
+                let at = file.offset + index
+                pages[at / body][pageHeaderSize + at % body] = byte
+            }
+        }
+        pages.forEach { out.append($0) }
+        return out
+    }
+
+    /// The EFS step as the analyzer takes it, on a CSME 18.0.5 image whose
+    /// MFS volume names platform 0x12 / dictionary 0B and with FITC and CDMD
+    /// present: the volume located (or not), the evidence, the state.
+    private func csme18State(_ region: Data) throws
+        -> (located: MEFirmwareAnalyzer.EFSLocation?, state: MFSState, basis: MFSStateBasis) {
+        var volume = try XCTUnwrap(EFSParser.parse(in: region, offset: 0, size: region.count,
+                                                   absoluteOffset: 0, mfsDictionary: 0x0B))
+        let area = EFSParser.dataArea(in: region, offset: 0, size: region.count,
+                                      order: volume.dataPageOrder)
+        let located = MEFirmwareAnalyzer.locateEFSFiles(
+            area: area, volume: volume, fileTable: nil, mfsPlatform: 0x12, mfsDictionary: 0x0B,
+            family: .csme, firmware: FITVersion(major: 18, minor: 0, hotfix: 5, build: 2098))
+        if let located {
+            volume.files = EFSParser.files(dataArea: area, entries: located.entries,
+                                           integrityFileIDs: located.protected,
+                                           variant: "CSME", major: 18, minor: 0,
+                                           platform: located.platform)
+            volume.fileTable = located.table
+        }
+        let decided = MFSStateDecoder.decide(
+            vfsStartsAtZero: MFSHomeDecoder.vfsStartsAtZero(variant: "CSME", major: 18, minor: 0),
+            presentFileIndices: [],
+            efs: MEFirmwareAnalyzer.efsEvidence(volume: volume, partitionOffset: 0),
+            configuration: ["FITC", "CDMD"])
+        return (located, decided.state, decided.basis)
+    }
+
+    /// What a fresh CSME 18 image reads: an EFS with nothing written confirms
+    /// no tool's table, so its files stay unnamed and the state is the
+    /// configuration's — Configured, with the step that was not taken said.
+    func testAnErasedCSME18VolumeStaysConfiguredWithItsFilesUnnamed() throws {
+        let result = try csme18State(Self.csme18Volume())
+        XCTAssertNil(result.located)
+        XCTAssertEqual(result.state, .configured)
+        XCTAssertEqual(result.basis.efs, .filesNotNamed)
+        XCTAssertEqual(result.basis.decidedBy, .configuration)
+        XCTAssertTrue(result.basis.isIncomplete)
+    }
+
+    /// A booted one: a file written where MFIT 18's table puts SMIP locates
+    /// the volume with the nearer 18.x tool's table, and the state is
+    /// Initialized on the EFS step.
+    func testAWrittenCSME18VolumeIsLocatedWithTheToolsTableAndInitialized() throws {
+        let body = Self.pageSize - Self.pageHeaderSize - 0x08
+        let result = try csme18State(Self.csme18Volume(written: [(3 * body + 132, 0x40)]))
+        XCTAssertEqual(result.located?.table, "mfit-18.0.10.2285-0B")
+        XCTAssertEqual(result.state, .initialized)
+        XCTAssertEqual(result.basis.efs, .holdsFiles)
+        XCTAssertEqual(result.basis.decidedBy, .efs)
+    }
+
     // MARK: The file walk (efs_anl 8745–8850)
 
     /// The data area is the Data pages in *index* order — not physical order —
