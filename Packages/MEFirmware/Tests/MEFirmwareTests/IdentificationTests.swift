@@ -208,6 +208,19 @@ final class IdentificationTests: XCTestCase {
         XCTAssertEqual(result.issues.map(\.id), [3])
     }
 
+    /// A generation newer than every key the database holds — CSME 18+
+    /// against a database that stops at 16 — could not have a row in it, so
+    /// the note is not given. Here the image is 15 and the key's note says 14.5.
+    func testNoNoteForAGenerationTheDatabaseDoesNotCover() async throws {
+        let dbText = FixtureDB.csme(signature: FixtureHashes.unknownSig)
+            .replacingOccurrences(of: "(15.40 PRD)", with: "(14.5 PRD)")
+        let result = try await analyze(dbText, region: Self.region())
+
+        XCTAssertEqual(result.family, .csme)
+        XCTAssertNil(result.databaseName)
+        XCTAssertEqual(result.issues.map(\.id), [])
+    }
+
     // ——— Shared pre-key override (pure classification) ———
 
     func testSharedPreKeyOverrideByMajor() {

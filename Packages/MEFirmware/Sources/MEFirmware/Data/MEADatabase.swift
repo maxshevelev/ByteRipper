@@ -101,6 +101,30 @@ public struct MEADatabase: Sendable, Equatable {
         return parts.count > 1 ? String(parts[1]) : nil
     }
 
+    /// The newest firmware major the database holds a key for, for one variant
+    /// token (`CSME`, `CSTXE`, `ME` …): the largest major named in the
+    /// version note of its `RSAPKEY_<variant>_…` lines — `(16.1 PRD)` gives
+    /// 16, `(7-8 PRD)` 8, `(3.0-3.1 PRD)` 3. Nil when no key line of that
+    /// variant carries a numeric note (platform-named keys such as `(DG1 …)`).
+    ///
+    /// Ours, past upstream: the database stopped at CSME 16, so a newer
+    /// generation cannot have a firmware row in it and saying it has none
+    /// tells the reader nothing. Read from the data, not fixed in code, so a
+    /// database that learns a newer generation brings the note back.
+    public func newestKeyMajor(variant: String) -> Int? {
+        let prefix = "RSAPKEY_\(variant)_"
+        var newest: Int?
+        for line in lines where line.hasPrefix(prefix) {
+            guard let open = line.firstIndex(of: "(") else { continue }
+            let note = line[line.index(after: open)...].prefix { $0 != " " && $0 != ")" }
+            for part in note.split(separator: "-") {
+                guard let major = Int(part.prefix { $0.isNumber }) else { continue }
+                newest = max(newest ?? major, major)
+            }
+        }
+        return newest
+    }
+
     /// The manual CSE cells of the firmware row matching `signatureHash`
     /// (upstream `get_cse_db`, MEA.py 10262): the SKU, the PCH/SoC stepping and
     /// the Power Down Mitigation token, read from the `_`-separated cells of

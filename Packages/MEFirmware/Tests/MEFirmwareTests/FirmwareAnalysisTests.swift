@@ -243,6 +243,22 @@ final class MEADatabaseTests: XCTestCase {
     func testNoRevisionYieldsNil() {
         XCTAssertNil(MEADatabase.parse("just some firmware lines").revision)
     }
+
+    /// The newest major a variant's keys name, in each spelling MEA.dat uses.
+    func testNewestKeyMajorReadsEveryNoteSpelling() {
+        let db = MEADatabase.parse("""
+            RSAPKEY_CSME_AA (16.1 PRD)
+            RSAPKEY_CSME_BB (12 PRD)
+            RSAPKEY_ME_CC (7-8 PRD)
+            RSAPKEY_CSTXE_DD (3.0-3.1 PRD)
+            RSAPKEY_GSC_EE (DG1 PRD)
+            """)
+        XCTAssertEqual(db.newestKeyMajor(variant: "CSME"), 16)
+        XCTAssertEqual(db.newestKeyMajor(variant: "ME"), 8)
+        XCTAssertEqual(db.newestKeyMajor(variant: "CSTXE"), 3)
+        XCTAssertNil(db.newestKeyMajor(variant: "GSC"))
+        XCTAssertNil(db.newestKeyMajor(variant: "CSSPS"))
+    }
 }
 
 final class AnalyzerTests: XCTestCase {
