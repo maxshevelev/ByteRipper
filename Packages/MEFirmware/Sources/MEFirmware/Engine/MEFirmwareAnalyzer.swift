@@ -1414,9 +1414,10 @@ public actor MEFirmwareAnalyzer {
                 }
             }
         } ?? .notInImage
-        let oemCustomized = OEMDetector.oemCustomized(
+        let oemEvidence = OEMDetector.evidence(
             fpt: fpt, bootPartitions: bootPartitions, codePartition: codePartition,
             in: region, baseOffset: baseOffset)
+        let oemCustomized = !oemEvidence.isEmpty
         // Row 19's non-IFWI source: the classifier's own `fitc_ver_found`
         // gate — the $FPT header's FIT, present only on an image resolved to
         // Extracted by that real FIT (the one non-IFWI branch upstream prints a
@@ -1577,6 +1578,7 @@ public actor MEFirmwareAnalyzer {
                 ? Self.downgradeBlacklist(in: region, manifest: manifest)
                 : nil,
             oemCustomized: oemCustomized,
+            oemCustomizationEvidence: oemEvidence,
             fwUpdateSupport: fwUpdateSupport,
             independentFirmware: independent.isEmpty ? nil : independent,
             unmatchedMetadataHashes: unmatchedHashes,

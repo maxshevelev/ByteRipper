@@ -1,4 +1,4 @@
-@source-sha 6e70f7ddb5a7c5ec06c034e0f557625e7a223afc182d024999014ddd416dfa14
+@source-sha 09a648bd9d20fc464fbe47e448ccca29898394d6e1fe330d92f72004c71687eb
 # Den ME-Bericht lesen
 
 > Was die beiden Registerkarten des ME Analyzer enthalten und wie die einzelnen Zeilen der Übersicht zu lesen sind.
@@ -22,7 +22,7 @@ Die Meldung, dass nichts in der Datei sich als Intel-ME-Firmware lesen lässt, d
 - **Chipset**, **Chipset Stepping**, **NVM Compatibility** — die Plattform, deren Unterstützung die Firmware deklariert.
 - **TCB Security Version Number**, **ARB Security Version Number**, **Version Control Number** — die Zähler, über die die Plattform Firmware zurückweist, die älter ist als die bereits angenommene. Siehe [[term:svn|SVN]] und [[term:vcn|VCN]].
 - **Production Ready** — ob es ein Serien- oder ein Vorserienstand ist.
-- **OEM Configuration** — ob das Image einen Signaturschlüssel des Herstellers oder eine Unlock-Partition enthält.
+- **OEM Signing / Unlock** — ob der Hersteller der Platine das Image mit einem eigenen Schlüssel signiert oder darin eine OEM- oder Unlock-Partition hinterlassen hat. Bei **Yes** nennen die Klammern, was gefunden wurde: `oem.key` (der Signaturschlüssel des Herstellers), `OEMP` (die OEM-Partition), `UTOK` oder `STKN` (ein Unlock-Token). Im zugrunde liegenden Projekt heißt diese Zeile OEM Configuration; mit den vom Flash Image Tool geschriebenen Einstellungen hat sie nichts zu tun – diese liegen in der FITC-Partition, die auf der Registerkarte **Vollständige Angaben** als OEM Configuration erscheint.
 - **FWUpdate Support** — ob Intels eigenes Update-Werkzeug dieses Image an Ort und Stelle neu schreiben kann.
 - **Size** — wie weit die Firmware von ihrer `$FPT`-Tabelle aus reicht. Das ist eine Eigenschaft der Firmware, nicht die Länge der Region oder der Datei.
 - **Flash Image Tool** — die Version von Intels Flash Image Tool, mit dem das Image gebaut wurde, soweit das Image sie festhält.

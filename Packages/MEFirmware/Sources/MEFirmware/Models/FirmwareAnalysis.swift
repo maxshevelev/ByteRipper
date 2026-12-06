@@ -223,6 +223,12 @@ public struct FirmwareAnalysis: Codable, Sendable, Equatable, Identifiable {
     /// Intel image is No. nil = the OEM story could not be determined (no
     /// readable key body to clear or to rule out).
     public var oemCustomized: Bool? = nil
+    /// What made `oemCustomized` Yes, in the order the detector looks:
+    /// `oem.key` (a real signing key in the code partition), then each
+    /// populated `OEMP`, `UTOK` or `STKN` partition, once per name. Empty when
+    /// the answer is No; nil on a payload written before the field existed.
+    /// Ours: upstream prints the bool alone.
+    public var oemCustomizationEvidence: [String]? = nil
     /// FWUpdate Support (row 15, upstream `fwu_iup_result`): whether Intel's
     /// FWUpdate tool can update this image in place — which depends on the
     /// independent firmware beside the engine sitting where FWUpdate leaves it
@@ -2881,5 +2887,8 @@ public enum EngineModelRevision {
     /// empty (`MFITFileTables.noneFindsAFile`), carries `files: []` — known to
     /// hold no file — where it carried nil, unknown, and says so
     /// (`EFSVolume.emptyUnderEveryTable`, `MFSStateBasis.efsEmptyUnderEveryTable`).
+    /// And it adds
+    /// `oemCustomizationEvidence`: which of the OEM key, `OEMP`, `UTOK` and
+    /// `STKN` made `oemCustomized` Yes.
     public static let current = 62
 }

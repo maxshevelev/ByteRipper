@@ -241,14 +241,23 @@ public enum MEASummary {
                 add("Patsburg Support", .comingSoon)
             }
         }
-        // 14 · OEM Configuration — OEM-signed key / OEMP / UTOK presence. The
-        // OEM detector answers Yes/No for every identified OEM-family image;
-        // nil (a non-OEM family or unidentified) keeps the row grey.
+        // 14 · OEM Signing / Unlock — upstream's "OEM Configuration" row
+        // (`oem_signed or oemp_found or utok_found`), renamed: it says whether
+        // the vendor signed the image or left an OEM or unlock partition in
+        // it, not whether Flash Image Tool configured it — that is the FITC
+        // partition, which Full Info calls OEM Configuration. A Yes carries in
+        // brackets what made it: `oem.key`, `OEMP`, `UTOK`, `STKN`. nil (a
+        // non-OEM family or unidentified) keeps the row grey.
         if isOEMFamily(analysis.family), identified {
             if let oem = analysis.oemCustomized {
-                add("OEM Configuration", .value(MEAText.yesNo(oem)))
+                let evidence = oem
+                    ? (analysis.oemCustomizationEvidence ?? []).joined(separator: ", ")
+                    : ""
+                let answer = MEAText.yesNo(oem)
+                add("OEM Signing / Unlock",
+                    evidence.isEmpty ? .value(answer) : .verdict(answer, evidence: evidence))
             } else {
-                add("OEM Configuration", .comingSoon)
+                add("OEM Signing / Unlock", .comingSoon)
             }
         }
         // 15 · FWUpdate Support — whether Intel's own updater can rewrite

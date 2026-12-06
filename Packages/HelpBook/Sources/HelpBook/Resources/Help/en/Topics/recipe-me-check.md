@@ -24,7 +24,7 @@ The tool reports that nothing in the file reads as Intel ME firmware in three di
 - **Chipset**, **Chipset Stepping**, **NVM Compatibility** — the platform the firmware declares support for.
 - **TCB Security Version Number**, **ARB Security Version Number**, **Version Control Number** — the counters the platform uses to refuse firmware older than the one already accepted. See [[term:svn|SVN]] and [[term:vcn|VCN]].
 - **Production Ready** — whether the firmware is a production build or a pre-production one.
-- **OEM Configuration** — whether the image carries a manufacturer's signing key or an unlock partition.
+- **OEM Signing / Unlock** — whether the board's manufacturer has signed the image with a key of its own or left an OEM or unlock partition in it. A **Yes** names in brackets what was found: `oem.key` (the manufacturer's signing key), `OEMP` (the OEM partition), `UTOK` or `STKN` (an unlock token). The upstream project calls this row OEM Configuration; it says nothing about the settings written by the Flash Image Tool, which are the FITC partition, shown on the **Full Info** tab as OEM Configuration.
 - **FWUpdate Support** — whether Intel's own update utility can rewrite this image in place.
 - **Size** — how far the firmware reaches from its `$FPT`. This is a property of the firmware, not the length of the region or of the file.
 - **Flash Image Tool** — the version of Intel's Flash Image Tool that the image was built with, where the image records it.
