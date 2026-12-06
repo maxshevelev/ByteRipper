@@ -104,11 +104,10 @@ public enum MEACurator {
             // The state, and in brackets what it rests on — the evidence kept
             // apart, so it is drawn in the ordinary font and colour beside the
             // state's, the same way the Manufacturing row carries its own.
-            fields.append(MEAField("File System State", MEAText.title(state.rawValue),
-                                   tone: MEATones.fileSystemState(state, basis: a.mfsStateBasis),
-                                   evidence: a.mfsStateBasis.map {
-                                       MEAText.fileSystemStateEvidence(state, $0)
-                                   } ?? ""))
+            // Word and colour are one reading.
+            let reading = FileSystemStateReading(state, basis: a.mfsStateBasis)
+            fields.append(MEAField("File System State", reading.name,
+                                   tone: reading.tone, evidence: reading.evidence))
         }
         // The bench's own facts, under the same names the Summary tab gives
         // them — the two panels are one reading of one dump, and a field that

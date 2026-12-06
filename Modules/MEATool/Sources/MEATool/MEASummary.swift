@@ -279,14 +279,14 @@ public enum MEASummary {
             if pending.fileTable, analysis.efsVolume != nil, analysis.mfsState != nil {
                 add("File System State", .pending)
             } else if let state = analysis.mfsState {
-                let name = MEAText.title(state.rawValue)
-                let evidence = analysis.mfsStateBasis.map {
-                    MEAText.fileSystemStateEvidence(state, $0)
-                } ?? ""
+                // Word and colour are one reading.
+                let reading = FileSystemStateReading(state, basis: analysis.mfsStateBasis)
                 rows.append(MEASummaryRow(
                     "File System State",
-                    evidence.isEmpty ? .value(name) : .verdict(name, evidence: evidence),
-                    tone: MEATones.fileSystemState(state, basis: analysis.mfsStateBasis)))
+                    reading.evidence.isEmpty
+                        ? .value(reading.name)
+                        : .verdict(reading.name, evidence: reading.evidence),
+                    tone: reading.tone))
             } else if identified {
                 add("File System State", .comingSoon)
             }

@@ -339,20 +339,20 @@ final class MEACuratorTests: XCTestCase {
     /// that says the module checks are still to come — a group of its own
     /// when nothing else was raised, and none at all once they are done.
     /// The state's own field carries what it rests on in brackets, as the
-    /// Manufacturing row does: a caution when the EFS step could not be taken,
-    /// green and plainly worded when it could.
+    /// Manufacturing row does: Undetermined, in the ordinary colour, when the
+    /// EFS step could not be taken, green and plainly worded when it could.
     func testTheStateFieldCarriesWhatItRestsOn() throws {
         var a = try analysis(["mfsState": "configured"])
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .unreadable(offset: 0x267000),
                                         configuration: ["FITC"], decidedBy: .configuration)
         let firmware = try XCTUnwrap(find("Firmware", in: MEACurator.present(a, in: .english)))
         let state = try XCTUnwrap(firmware.fields.first { $0.label == "File System State" })
-        // A state the unread EFS left standing is not drawn as settled.
-        XCTAssertEqual(state.tone, .caution)
-        XCTAssertEqual(state.value, "Configured")
+        // A state the unread EFS left unknown is not said.
+        XCTAssertEqual(state.tone, .standard)
+        XCTAssertEqual(state.value, "Undetermined")
         XCTAssertEqual(state.evidence, "configuration: FITC; EFS: unreadable",
                        "the evidence is kept apart, so it is not drawn in the state's tone")
-        XCTAssertEqual(state.text, "Configured (configuration: FITC; EFS: unreadable)")
+        XCTAssertEqual(state.text, "Undetermined (configuration: FITC; EFS: unreadable)")
         XCTAssertNil(firmware.fields.first { $0.label == "State basis" })
 
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .noFileContent,

@@ -5,14 +5,23 @@ import XCTest
 /// What an agent is told the File System State rests on.
 @MainActor
 final class MEAAgentQueriesTests: XCTestCase {
-    func testAConfiguredStateWithAnUnreadableEFSSaysWhatIsUnknown() {
+    /// An EFS known empty without a named table says how it is known, so an
+    /// agent can tell it from an empty volume `FileTable.dat` located.
+    func testAnEmptyEFSWithNoTableSaysHowItIsKnown() {
+        XCTAssertEqual(MEAAgentQueries.efsText(.noFileContent),
+                       "the EFS volume was read and holds no file content")
+        XCTAssertEqual(MEAAgentQueries.efsText(.noFileContent, emptyUnderEveryTable: true),
+                       "the EFS volume was read and holds no file content (no table could be named for it, but every Flash Image Tool table that could have built it reads it as empty, and its bytes hold nothing but unwritten file slots)")
+    }
+
+    func testAStateAnUnreadableEFSLeftUnknownIsUndetermined() {
         let basis = MFSStateBasis(reservedFiles: .notRead, efs: .unreadable(offset: 0x267000),
                                   configuration: ["FITC"], decidedBy: .configuration)
         // The explanation is what the row reads: the state, then the evidence
         // in brackets. The address of the EFS partition it could not read is in
         // the structured fields beside it, where the panel has room for it.
         let text = MEAAgentQueries.explanation(state: .configured, basis: basis)
-        XCTAssertEqual(text, "Configured (configuration: FITC; EFS: unreadable)")
+        XCTAssertEqual(text, "Undetermined (configuration: FITC; EFS: unreadable)")
         XCTAssertEqual(MEAAgentQueries.efsText(basis.efs),
                        "unreadable: the partition table lists an EFS partition at 0x267000, but no EFS volume could be read there")
     }

@@ -9,33 +9,9 @@ import ToolModuleKit
 /// should not find two colours — nor one panel that says "Configured" in green
 /// and another that says it in the ordinary label colour.
 public enum MEATones {
-    /// The File System State's tone. The two settled states — the volume has no
-    /// files yet (`unconfigured`) and it is fully set up (`configured`) — read as
-    /// green; a volume mid-lifecycle (`initialized`) is brown; a failed decode
-    /// (`error`) is red.
-    public static func fileSystemState(_ state: MFSState) -> ToolValueTone {
-        switch state {
-        case .unconfigured, .configured: return .good
-        case .initialized: return .caution
-        case .error: return .bad
-        }
-    }
-
-    /// The File System State's tone once what it rests on is known. A state
-    /// a step that could not be taken left standing — an EFS partition that
-    /// could not be read, whose files would have made it Initialized — is not
-    /// a settled one, and green would say it is: it reads as a caution at
-    /// best, and keeps red where the state itself is an error.
-    public static func fileSystemState(_ state: MFSState, basis: MFSStateBasis?) -> ToolValueTone {
-        let own = fileSystemState(state)
-        guard let basis, basis.isIncomplete else { return own }
-        return own == .bad ? .bad : .caution
-    }
-
-    // The State basis row has no tone of its own any more: it is drawn in
-    // brackets on the state's row, in the ordinary font and colour, and the
-    // caution for a step that could not be taken sits on the state itself
-    // (`fileSystemState(_:basis:)`).
+    // The File System State's tone is not here: its word and its colour are
+    // one reading (`FileSystemStateReading`), so that neither can be changed
+    // without the other.
 
     /// The Manufacturing row's tone. A machine that will **not** close
     /// Manufacturing boots on and can still be worked on, which is the state a

@@ -354,18 +354,19 @@ final class MEASummaryTests: XCTestCase {
 
     /// The Summary states what the File System State rests on in brackets on
     /// its own row — one line, in the same words as Full Info — and a state an
-    /// unread EFS left standing is not green. The case is a dump whose EFS
-    /// system page was erased: Configured from the FITC alone.
+    /// unread EFS left unknown is not said. The case is a dump whose EFS
+    /// system page was erased: the FITC alone says only that it is configured.
     func testTheStateCarriesWhatItRestsOn() throws {
         var a = try analysis(["manifest": manifestJSON(), "mfsState": "configured"])
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .unreadable(offset: 0x267000),
                                         configuration: ["FITC"], decidedBy: .configuration)
         let rows = tableRows(a)
         XCTAssertEqual(value("File System State", in: rows),
-                       .verdict("Configured", evidence: "configuration: FITC; EFS: unreadable"))
+                       .verdict("Undetermined", evidence: "configuration: FITC; EFS: unreadable"))
         XCTAssertEqual(value("File System State", in: rows)?.text,
-                       "Configured (configuration: FITC; EFS: unreadable)")
-        XCTAssertEqual(tone("File System State", in: rows), .caution, "an incomplete state is not green")
+                       "Undetermined (configuration: FITC; EFS: unreadable)")
+        XCTAssertEqual(tone("File System State", in: rows), .standard,
+                       "an unknown state has no state's colour")
         XCTAssertNil(value("State basis", in: rows), "the basis is in the brackets now")
 
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .noFileContent,

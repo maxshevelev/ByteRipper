@@ -34,11 +34,12 @@ public enum MEAAgentQueries {
             The File System State row carries `basis`: what each of the three steps that decide it found \
             (the reserved MFS files, whether the EFS volume holds files, the configuration partitions), \
             which step decided it, `complete: false` when a step that could have raised the state could \
-            not be taken — an EFS partition that could not be read — and an `explanation`, which is the \
-            row's own line: the state and, in brackets, the evidence it was read from. Say the evidence \
-            when you report the state: Configured with an unreadable EFS is not the same fact as \
-            Configured with an empty one. Three rows of our own answer what a bench asks of a dump it \
-            is about to flash: "EOM on First Boot" (whether the platform closes End of Manufacturing on \
+            not be taken — an EFS partition that could not be read, or whose files no table names; \
+            the row then reads "Undetermined" rather than a state it cannot stand behind — and an \
+            `explanation`, which is the row's own line: the state and, in brackets, the evidence it \
+            was read from. Say the evidence when you report the state. Three rows of our own answer \
+            what a bench asks of a dump it is about to flash: \
+            "EOM on First Boot" (whether the platform closes End of Manufacturing on \
             the first boot of this image — "Will close on the EOM flag" or "Will close on the \
             descriptor's rights" (the two mechanisms: the flag only MFIT sets, and the access rights \
             a serial image relies on), "Will not close", "Will close on the EOM flag, with the \
@@ -246,7 +247,8 @@ public enum MEAAgentQueries {
         [
             "decided_by": .string(stepName(basis.decidedBy)),
             "reserved_files": .string(reservedText(basis.reservedFiles)),
-            "efs": .string(efsText(basis.efs, table: basis.efsFileTable)),
+            "efs": .string(efsText(basis.efs, table: basis.efsFileTable,
+                                   emptyUnderEveryTable: basis.efsEmptyUnderEveryTable == true)),
             "configuration": .array(basis.configuration.map { .string($0) }),
             "complete": .bool(!basis.isIncomplete),
             "explanation": .string(explanation(state: state, basis: basis))
@@ -275,10 +277,13 @@ public enum MEAAgentQueries {
         }
     }
 
-    nonisolated static func efsText(_ efs: MFSStateBasis.EFS, table: String? = nil) -> String {
+    nonisolated static func efsText(_ efs: MFSStateBasis.EFS, table: String? = nil,
+                                    emptyUnderEveryTable: Bool = false) -> String {
         let located = table.map {
             ", its files located by the Flash Image Tool \($0) table (FileTable.dat has none for this volume)"
-        } ?? ""
+        } ?? (emptyUnderEveryTable
+            ? " (no table could be named for it, but every Flash Image Tool table that could have built it reads it as empty, and its bytes hold nothing but unwritten file slots)"
+            : "")
         switch efs {
         case .holdsFiles:
             return "the EFS volume holds file content\(located), which means Initialized"
