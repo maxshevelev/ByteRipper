@@ -2372,6 +2372,12 @@ extension MEFirmwareAnalyzer {
     /// through a platform it had to assume, a Flash Image Tool table that fits
     /// the data area (`MFITFileTables.choose`, CSME only). Nil when neither
     /// does — the volume is then left unnamed.
+    ///
+    /// For a generation the tools' tables cover (CSME 18 and later), an
+    /// assumed platform is another generation's table: when no tool's table
+    /// is confirmed, that one is not used either, and the volume stays
+    /// unnamed rather than read by a layout it does not have. A table found
+    /// through the volume's own platform stands.
     static func locateEFSFiles(area: Data, volume: EFSVolume, fileTable: FileTable?,
                                mfsPlatform: Int, mfsDictionary: Int,
                                family: FirmwareFamily, firmware: FITVersion,
@@ -2394,16 +2400,19 @@ extension MEFirmwareAnalyzer {
                                       platform: resolution.platform, table: nil)
             }
         }
-        if located == nil || assumedPlatform, family == .csme,
-           let chosen = MFITFileTables.choose(
+        guard located == nil || assumedPlatform, family == .csme else { return located }
+        if let chosen = MFITFileTables.choose(
                from: tables, dataArea: area,
                dictionary: mfsDictionary >= 0 ? mfsDictionary : Int(volume.dictionary),
                revision: Int(volume.dictionaryRevision),
                committedPages: Int(volume.dataPagesCommitted),
                reservedPages: Int(volume.dataPagesReserved),
                firmware: firmware) {
-            located = EFSLocation(entries: chosen.entries, protected: chosen.integrityFileIDs,
-                                  platform: mfsPlatform, table: chosen.id)
+            return EFSLocation(entries: chosen.entries, protected: chosen.integrityFileIDs,
+                               platform: mfsPlatform, table: chosen.id)
+        }
+        if assumedPlatform, tables.contains(where: { $0.tool.major == firmware.major }) {
+            return nil
         }
         return located
     }

@@ -949,6 +949,37 @@ final class MEASummaryTests: XCTestCase {
     }
 
 
+    /// `me_summary` carries the EOM on First Boot verdict's evidence beside
+    /// its row, as the protocol says: an agent that reads "Will close" must
+    /// see which page the flag came from and what the descriptor said.
+    @MainActor
+    func testTheAgentSummaryGivesTheEOMRowItsBasis() throws {
+        let a = try analysis([
+            "family": "csme", "manifest": manifestJSON(),
+            "version": ["major": 16, "minor": 1, "hotfix": 25, "build": 1991],
+            "manufacturingState": "willClose",
+            "manufacturingBasis": ["flag": true, "flexible": 0,
+                                   "page": "imageConfiguration",
+                                   "descriptorOpen": false,
+                                   "liveFilesResolved": true],
+        ])
+        guard case .array(let blocks)? = MEAAgentQueries.summaryJSON(a)["blocks"],
+              case .object(let first)? = blocks.first,
+              case .array(let rows)? = first["rows"] else { return XCTFail("no rows") }
+        let eom = rows.first { row in
+            guard case .object(let fields) = row, case .string("EOM on First Boot")? = fields["label"]
+            else { return false }
+            return true
+        }
+        guard case .object(let fields)? = eom, case .object(let basis)? = fields["basis"] else {
+            return XCTFail("no basis")
+        }
+        guard case .string(let page)? = basis["flag_page"],
+              case .string(let descriptor)? = basis["descriptor"] else { return XCTFail("no facts") }
+        XCTAssertEqual(page, "imageConfiguration")
+        XCTAssertEqual(descriptor, "locked")
+    }
+
     /// The four dumps whose answers are known, as the rows read them: the
     /// factory dump that closed Manufacturing already, the same image built
     /// with MFIT's flag set, the one built without it, and the pair of Boot

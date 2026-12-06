@@ -38,7 +38,7 @@ public enum MEAAgentQueries {
             row's own line: the state and, in brackets, the evidence it was read from. Say the evidence \
             when you report the state: Configured with an unreadable EFS is not the same fact as \
             Configured with an empty one. Three rows of our own answer what a bench asks of a dump it \
-            is about to flash: "Manufacturing" (whether the platform closes End of Manufacturing on \
+            is about to flash: "EOM on First Boot" (whether the platform closes End of Manufacturing on \
             the first boot of this image — "Will close on the EOM flag" or "Will close on the \
             descriptor's rights" (the two mechanisms: the flag only MFIT sets, and the access rights \
             a serial image relies on), "Will not close", "Will close on the EOM flag, with the \
@@ -55,8 +55,15 @@ public enum MEAAgentQueries {
             """
     ) { host, _ in
         let analysis = try await analysis(host)
+        return .json(.object(summaryJSON(analysis)))
+    }
+
+    /// `me_summary`'s answer: the Summary tab's blocks, and beside the three
+    /// verdicts whose evidence is not in the row the facts they were read
+    /// from. The rows are matched by the labels `MEASummary` gives them.
+    static func summaryJSON(_ analysis: FirmwareAnalysis) -> [String: JSONValue] {
         let blocks = MEASummary.build(analysis)
-        return .json(["blocks": .array(blocks.map { block in
+        return ["blocks": .array(blocks.map { block in
             var members: [String: JSONValue] = ["rows": .array(block.rows.map { summaryRow in
                 var entry = row(summaryRow)
                 // The one verdict whose evidence is not in the row: what each
@@ -67,10 +74,10 @@ public enum MEAAgentQueries {
                     fields["basis"] = basisJSON(state: state, basis: basis)
                     entry = .object(fields)
                 }
-                // The Manufacturing verdict's evidence likewise: the two pages
-                // of the setting, and the descriptor's state — which a reader
-                // (or an agent) must see before acting on "already closed".
-                if summaryRow.label == "Manufacturing",
+                // The EOM on First Boot verdict's evidence likewise: the two
+                // pages of the setting, and the descriptor's state — which a
+                // reader (or an agent) must see before acting on "will close".
+                if summaryRow.label == "EOM on First Boot",
                    summaryRow.value.isValue,
                    let basis = analysis.manufacturingBasis,
                    let state = analysis.manufacturingState,
@@ -90,7 +97,7 @@ public enum MEAAgentQueries {
             })]
             if let title = block.title { members["title"] = .string(title) }
             return .object(members)
-        })])
+        })]
     }
 
     // MARK: - me_tree
