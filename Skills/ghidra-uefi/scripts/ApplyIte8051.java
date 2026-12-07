@@ -4,6 +4,7 @@
 //   analyzeHeadless <project> <name> -import <image> -processor 8051:BE:16:default
 //       -loader BinaryLoader -loader-length <first_bank> -loader-blockName COMMON
 //       -preScript ApplyIte8051.java <ec-layout.json>
+//       -postScript ApplyIte8051.java <ec-layout.json> post
 //
 // The server (GhidraHost.createEC) writes the JSON: the family's banking and
 // address spaces, the image's path, and the register map of
@@ -26,8 +27,12 @@
 // - labels: Signature, VersionString, the registers with data of their width
 //   and the chip's bit types, and the base types (UINT8…) an EC review uses.
 //
-// Nothing semantic beyond that. The last line it prints, `ApplyIte8051
-// done`, is what the server checks for.
+// After the analysis (`post`), every Keil C51 switch: a call of ?C?CCASE or
+// ?C?ICASE followed by its table reads as a switch over the table's targets
+// (keilCases; `ec/reapply` runs the same on a project made before).
+//
+// Nothing semantic beyond that. The last lines it prints, `ApplyIte8051
+// done` and `ApplyIte8051 post done`, are what the server checks for.
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,9 +59,12 @@ import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.StringDataType;
 import ghidra.program.model.data.WordDataType;
 import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.FlowOverride;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.symbol.RefType;
+import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.SourceType;
 
 public class ApplyIte8051 extends GhidraScript {
@@ -76,6 +84,15 @@ public class ApplyIte8051 extends GhidraScript {
     public void run() throws Exception {
         String[] args = getScriptArgs();
         if (args.length < 1) throw new IllegalArgumentException("ApplyIte8051.java <ec-layout.json>");
+        if (args.length > 1 && args[1].equals("post")) {
+            // After the analysis: the Keil switches (keilCases).
+            ExportCode.addressMap = ExportCode.AddressMap.of(currentProgram);
+            JsonObject cases = keilCases(currentProgram, monitor);
+            println("ApplyIte8051 post: " + cases);
+            println("ApplyIte8051 post done: " + (cases.has("keil_case_sites")
+                ? cases.getAsJsonArray("keil_case_sites").size() : 0) + " case sites");
+            return;
+        }
         JsonObject input = JsonParser.parseString(Files.readString(Path.of(args[0]))).getAsJsonObject();
         image = Files.readAllBytes(Path.of(input.get("image").getAsString()));
         Memory memory = currentProgram.getMemory();
@@ -244,6 +261,339 @@ public class ApplyIte8051 extends GhidraScript {
         println("ApplyIte8051: " + based + " base types");
         println("ApplyIte8051 done: " + banks + " banks, " + stubs.size() + " bank stubs, " + thunks + " far-call thunks, "
                 + functions + " functions, " + labels + " labels, " + registers + " registers");
+    }
+
+    // ---------------------------------------------------------------------
+    // Keil C51's case helpers. A C `switch` that is no dense range compiles
+    // to `LCALL ?C?CCASE` (an 8-bit value in A) or `LCALL ?C?ICASE` (a
+    // 16-bit value in B:A) followed by a table in the code, not by code:
+    //   ?C?CCASE  {target hi, target lo, value}…  {0x00, 0x00, default hi, default lo}
+    //   ?C?ICASE  {target hi, target lo, value hi, value lo}…  {0x00, 0x00, default hi, default lo}
+    // The helper pops the table's address (the return address), searches it
+    // and jumps to the target with JMP @A+DPTR; it never returns to the call.
+    // The targets are in the caller's bank. Ghidra decodes the table as
+    // instructions and never reaches a case.
+
+    /** A helper's body, from its first byte (POP DPH) to its last. */
+    private static final int[] CCASE_BODY = {
+        0xD0, 0x83, 0xD0, 0x82, 0xF8, 0xE4, 0x93, 0x70, 0x12, 0x74, 0x01, 0x93, 0x70, 0x0D, 0xA3, 0xA3,
+        0x93, 0xF8, 0x74, 0x01, 0x93, 0xF5, 0x82, 0x88, 0x83, 0xE4, 0x73, 0x74, 0x02, 0x93, 0x68, 0x60,
+        0xEF, 0xA3, 0xA3, 0xA3, 0x80, 0xDF};
+    private static final int[] ICASE_BODY = {
+        0xD0, 0x83, 0xD0, 0x82, 0xF8, 0xE4, 0x93, 0x70, 0x12, 0x74, 0x01, 0x93, 0x70, 0x0D, 0xA3, 0xA3,
+        0x93, 0xF8, 0x74, 0x01, 0x93, 0xF5, 0x82, 0x88, 0x83, 0xE4, 0x73, 0x74, 0x02, 0x93, 0xB5, 0xF0,
+        0x06, 0x74, 0x03, 0x93, 0x68, 0x60, 0xE9, 0xA3, 0xA3, 0xA3, 0xA3, 0x80, 0xD8};
+
+    /** The p-code a call of a case helper reads as: a jump on the value, whose targets the override lists. */
+    private static final String CCASE_FIXUP = "keil_ccase";
+    private static final String ICASE_FIXUP = "keil_icase";
+
+    private record CaseHelper(String name, String fixup, int[] body, int entrySize, String value) {}
+
+    private static final CaseHelper[] CASE_HELPERS = {
+        new CaseHelper("?C?CCASE", CCASE_FIXUP, CCASE_BODY, 3, "A"),
+        new CaseHelper("?C?ICASE", ICASE_FIXUP, ICASE_BODY, 4, "B:A")};
+
+    /**
+     * Every call of a Keil case helper read as the switch it is: the table
+     * after the call made a byte array, the call a call that does not
+     * return, with a COMPUTED_JUMP reference to each target and a jump-table
+     * override in the function around it, the targets decoded in the
+     * caller's bank, and each target's values in a `pre` comment where it
+     * has none. For a program after its analysis: creation runs it as the
+     * pass's `post` step, `ec/reapply` on a project made before. What a
+     * stock analysis decoded from a table's bytes is cleared first, and a
+     * function it began there is removed when nobody named it. A second
+     * run changes nothing.
+     */
+    public static JsonObject keilCases(ghidra.program.model.listing.Program program,
+                                       ghidra.util.task.TaskMonitor monitor) throws Exception {
+        var listing = program.getListing();
+        var functions = program.getFunctionManager();
+        var references = program.getReferenceManager();
+        AddressSpace codeSpace = program.getAddressFactory().getAddressSpace("CODE");
+        MemoryBlock common = program.getMemory().getBlock(codeSpace.getAddress(0));
+        JsonObject answer = new JsonObject();
+        JsonArray helpersFound = new JsonArray(), sitesFound = new JsonArray(), refused = new JsonArray(),
+            removed = new JsonArray(), kept = new JsonArray(), conflicts = new JsonArray(), displaced = new JsonArray();
+        if (common == null) {
+            answer.addProperty("keil_cases", "no block at CODE 0");
+            return answer;
+        }
+        byte[] commonBytes = new byte[(int) common.getSize()];
+        common.getBytes(common.getStart(), commonBytes);
+
+        // The helpers, by their bodies.
+        Map<Long, CaseHelper> helpers = new TreeMap<>();
+        for (CaseHelper helper : CASE_HELPERS) {
+            for (int a = 0; a + helper.body().length <= commonBytes.length; a++) {
+                if (matches(commonBytes, a, helper.body())) helpers.put(common.getStart().getOffset() + a, helper);
+            }
+        }
+        if (helpers.isEmpty()) {
+            answer.addProperty("keil_cases", "no Keil case helper in the common code");
+            return answer;
+        }
+        StringBuilder fixups = new StringBuilder();
+        for (CaseHelper helper : CASE_HELPERS) {
+            if (!helpers.containsValue(helper)) continue;
+            // The value the helper searches for: A, or B:A for ?C?ICASE.
+            String body = helper.entrySize() == 3 ? "PC = zext(ACC);" : "PC = (zext(B) << 8) | zext(ACC);";
+            String xml = "<callfixup name=\"" + helper.fixup() + "\"><pcode><body><![CDATA[\n  " + body
+                + "\n  goto [PC];\n]]></body></pcode></callfixup>";
+            if (program.getCompilerSpec().getPcodeInjectLibrary().getPayload(
+                    ghidra.program.model.lang.InjectPayload.CALLFIXUP_TYPE, helper.fixup()) == null) {
+                new ghidra.program.database.SpecExtension(program).addReplaceCompilerSpecExtension(xml, monitor);
+                fixups.append(fixups.length() == 0 ? "" : ", ").append(helper.fixup());
+            }
+        }
+        for (Map.Entry<Long, CaseHelper> each : helpers.entrySet()) {
+            CaseHelper helper = each.getValue();
+            Address entry = codeSpace.getAddress(each.getKey());
+            if (listing.getInstructionAt(entry) == null) {
+                new DisassembleCommand(new AddressSet(entry), null, true).applyTo(program, monitor);
+            }
+            Function function = functions.getFunctionAt(entry);
+            if (function == null) {
+                function = new ghidra.app.cmd.function.CreateFunctionCmd(entry).applyTo(program, monitor)
+                    ? functions.getFunctionAt(entry) : null;
+            }
+            if (function == null) {
+                refused.add(String.format("no function at the helper 0x%X", each.getKey()));
+                continue;
+            }
+            if (function.getSymbol().getSource() == SourceType.DEFAULT) function.setName(helper.name(), SourceType.IMPORTED);
+            if (function.getComment() == null) {
+                function.setComment(String.format("Keil C51's case helper for a switch on %s: the table after the call "
+                    + "holds {target, value} pairs and ends in {0, default target}; it jumps to the target of the "
+                    + "value, or to the default, and never returns to the call. A call of it reads as a switch.",
+                    helper.value().equals("A") ? "an 8-bit value in A" : "a 16-bit value in B:A"));
+            }
+            function.setCallFixup(helper.fixup());
+            helpersFound.add(String.format("%s at 0x%X", helper.name(), each.getKey()));
+        }
+
+        // The calls, in the common code and every bank: an LCALL the
+        // analysis decoded, or an undecoded one in a stretch no instruction holds.
+        java.util.Set<Function> around = new java.util.LinkedHashSet<>();
+        for (MemoryBlock block : program.getMemory().getBlocks()) {
+            if (!block.isExecute() || !block.isInitialized()) continue;
+            byte[] bytes = new byte[(int) block.getSize()];
+            block.getBytes(block.getStart(), bytes);
+            AddressSpace space = block.getStart().getAddressSpace();
+            for (int i = 0; i + 3 <= bytes.length; i++) {
+                if ((bytes[i] & 0xFF) != 0x12) continue;
+                long callee = ((bytes[i + 1] & 0xFF) << 8) | (bytes[i + 2] & 0xFF);
+                CaseHelper helper = helpers.get(callee);
+                if (helper == null) continue;
+                Address call = block.getStart().add(i);
+                var instruction = listing.getInstructionAt(call);
+                if (instruction == null) {
+                    // Only a call the analysis reached is read; a match in
+                    // bytes it never decoded may be data.
+                    continue;
+                }
+                // The table.
+                List<long[]> cases = new ArrayList<>(); // {target, value}
+                long fallback = -1;
+                int at = i + 3;
+                while (at + 3 < bytes.length && cases.size() <= 256) {
+                    int hi = bytes[at] & 0xFF, lo = bytes[at + 1] & 0xFF;
+                    if (hi == 0 && lo == 0) {
+                        fallback = ((bytes[at + 2] & 0xFF) << 8) | (bytes[at + 3] & 0xFF);
+                        at += 4;
+                        break;
+                    }
+                    if (at + helper.entrySize() > bytes.length) break;
+                    long value = helper.entrySize() == 3 ? bytes[at + 2] & 0xFF
+                        : ((bytes[at + 2] & 0xFF) << 8) | (bytes[at + 3] & 0xFF);
+                    cases.add(new long[] {(hi << 8) | lo, value});
+                    at += helper.entrySize();
+                }
+                Address tableStart = call.add(3), tableEnd = block.getStart().add(at);
+                java.util.TreeMap<Long, List<String>> targets = new java.util.TreeMap<>();
+                for (long[] each : cases) {
+                    targets.computeIfAbsent(each[0], k -> new ArrayList<>())
+                        .add(String.format(helper.entrySize() == 3 ? "0x%02X" : "0x%04X", each[1]));
+                }
+                if (fallback >= 0) targets.computeIfAbsent(fallback, k -> new ArrayList<>()).add("default");
+                boolean inBlock = fallback >= 0 && !cases.isEmpty();
+                for (long target : targets.keySet()) {
+                    Address to = space.getAddress(target);
+                    inBlock &= block.contains(to) && (to.compareTo(tableStart) < 0 || to.compareTo(tableEnd) >= 0);
+                }
+                if (!inBlock) {
+                    refused.add(String.format("0x%X: no %s table after the call", ExportCode.addressMap.linear(call), helper.name()));
+                    continue;
+                }
+                JsonObject site = new JsonObject();
+                site.addProperty("call", ExportCode.addressMap.linear(call));
+                site.addProperty("helper", helper.name());
+                site.addProperty("cases", cases.size());
+
+                // What the analysis decoded from the table: its instructions,
+                // and those that go on from them past it, misaligned, up to
+                // the first that starts at the table's end or at a target.
+                java.util.Set<Address> starts = new java.util.HashSet<>();
+                for (long target : targets.keySet()) starts.add(space.getAddress(target));
+                Address clearEnd = tableEnd;
+                var unit = listing.getInstructionContaining(tableStart);
+                Address cursor = unit != null ? unit.getAddress() : tableStart;
+                while (true) {
+                    var garbage = listing.getInstructionContaining(cursor);
+                    if (garbage == null) break;
+                    Address start = garbage.getAddress();
+                    if (start.compareTo(tableEnd) >= 0 && (start.equals(tableEnd) || starts.contains(start))) break;
+                    if (start.compareTo(tableEnd) >= 0 && garbage.getFallFrom() == null) break;
+                    if (garbage.getMaxAddress().compareTo(clearEnd) >= 0) clearEnd = garbage.getMaxAddress().next();
+                    if (garbage.getFallThrough() == null || garbage.getMaxAddress().next() == null) break;
+                    cursor = garbage.getMaxAddress().next();
+                }
+                // A function the analysis began in what is cleared: removed
+                // when nobody named it, kept and reported when a review did.
+                AddressSet cleared = new AddressSet(tableStart, clearEnd.previous());
+                if (!clearEnd.equals(tableEnd)) {
+                    site.addProperty("cleared_past_table", ExportCode.addressMap.linear(clearEnd) - ExportCode.addressMap.linear(tableEnd));
+                }
+                for (Function inside : functions.getFunctions(cleared, true)) {
+                    if (inside.getSymbol().getSource() == SourceType.DEFAULT) {
+                        removed.add(ExportCode.addressMap.linear(inside.getEntryPoint()));
+                        functions.removeFunction(inside.getEntryPoint());
+                    } else {
+                        kept.add(ExportCode.addressMap.linear(inside.getEntryPoint()));
+                    }
+                }
+                listing.clearCodeUnits(tableStart, clearEnd.previous(), false);
+                DataUtilities.createData(program, tableStart,
+                    new ArrayDataType(ByteDataType.dataType, (int) tableEnd.subtract(tableStart), 1), -1,
+                    DataUtilities.ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
+                if (!clearEnd.equals(tableEnd) && listing.getInstructionAt(tableEnd) == null) {
+                    new DisassembleCommand(new AddressSet(tableEnd), null, true).applyTo(program, monitor);
+                }
+                if (program.getSymbolTable().getPrimarySymbol(tableStart) == null
+                    || program.getSymbolTable().getPrimarySymbol(tableStart).getSource() == SourceType.DEFAULT) {
+                    program.getSymbolTable().createLabel(tableStart,
+                        String.format("CaseTable_%X", ExportCode.addressMap.linear(call)), SourceType.ANALYSIS);
+                }
+                listing.setComment(tableStart, CommentType.EOL, String.format("%s table: %d cases and a default",
+                    helper.name(), cases.size()));
+
+                // The call: no return to it, a jump to each target.
+                instruction = listing.getInstructionAt(call);
+                if (instruction.getFlowOverride() != FlowOverride.CALL_RETURN) instruction.setFlowOverride(FlowOverride.CALL_RETURN);
+                ArrayList<Address> destinations = new ArrayList<>();
+                for (Map.Entry<Long, List<String>> target : targets.entrySet()) {
+                    Address to = space.getAddress(target.getKey());
+                    destinations.add(to);
+                    references.addMemoryReference(call, to, RefType.COMPUTED_JUMP, SourceType.ANALYSIS, Reference.MNEMONIC);
+                    if (listing.getInstructionAt(to) == null && !decodeTarget(program, to, monitor, displaced)) {
+                        conflicts.add(ExportCode.addressMap.linear(to));
+                    }
+                    String note = (target.getValue().size() == 1 && target.getValue().get(0).equals("default")
+                        ? "default" : "case " + String.join(", ", target.getValue()))
+                        + String.format(" (%s at 0x%X)", helper.name(), ExportCode.addressMap.linear(call));
+                    String before = listing.getComment(CommentType.PRE, to);
+                    if (before == null || before.isBlank()) listing.setComment(to, CommentType.PRE, note);
+                }
+                site.addProperty("targets", destinations.size());
+                Function function = functions.getFunctionContaining(call);
+                if (function != null) {
+                    ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program, listing.getInstructionAt(function.getEntryPoint()), monitor);
+                    new ghidra.program.model.pcode.JumpTable(call, destinations, true, 0).writeOverride(function);
+                    around.add(function);
+                    site.addProperty("function", ExportCode.addressMap.linear(function.getEntryPoint()));
+                }
+                sitesFound.add(site);
+            }
+        }
+
+        // The callees of the code decoded now that have no function yet.
+        int callees = 0;
+        for (Function function : around) {
+            for (var instruction : listing.getInstructions(function.getBody(), true)) {
+                if (!instruction.getFlowType().isCall()) continue;
+                for (Reference reference : instruction.getReferencesFrom()) {
+                    // A call's own target, never a case of a helper's call.
+                    if (!reference.getReferenceType().isCall()) continue;
+                    Address to = reference.getToAddress();
+                    if (functions.getFunctionAt(to) != null || function.getBody().contains(to)) continue;
+                    if (listing.getInstructionAt(to) == null) {
+                        new DisassembleCommand(new AddressSet(to), null, true).applyTo(program, monitor);
+                    }
+                    if (listing.getInstructionAt(to) != null
+                        && new ghidra.app.cmd.function.CreateFunctionCmd(to).applyTo(program, monitor)) callees++;
+                }
+            }
+            ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program, listing.getInstructionAt(function.getEntryPoint()), monitor);
+        }
+        answer.add("keil_case_helpers", helpersFound);
+        if (fixups.length() > 0) answer.addProperty("keil_case_fixups_added", fixups.toString());
+        answer.add("keil_case_sites", sitesFound);
+        if (!refused.isEmpty()) answer.add("keil_case_refused", refused);
+        if (!removed.isEmpty()) answer.add("keil_case_functions_removed", removed);
+        if (!kept.isEmpty()) answer.add("keil_case_functions_kept", kept);
+        if (!displaced.isEmpty()) answer.add("keil_case_cleared_for_targets", displaced);
+        if (!conflicts.isEmpty()) answer.add("keil_case_targets_not_decoded", conflicts);
+        answer.addProperty("keil_case_callees_made", callees);
+        return answer;
+    }
+
+    /**
+     * Decodes a case target, which is code. What the analysis decoded there
+     * from a byte off the true boundary — data over its first byte, an
+     * instruction its flow runs into — goes: Ghidra's "conflicting
+     * instruction" bookmark names each one, and the decoding is tried again,
+     * up to 32 times. An instruction at a function's entry a review named
+     * stays, and the target stays undecoded.
+     */
+    private static boolean decodeTarget(ghidra.program.model.listing.Program program, Address to,
+                                        ghidra.util.task.TaskMonitor monitor, JsonArray displaced) throws Exception {
+        var listing = program.getListing();
+        var bookmarks = program.getBookmarkManager();
+        var holder = listing.getCodeUnitContaining(to);
+        if (holder != null && !(holder instanceof ghidra.program.model.listing.Data data && !data.isDefined())) {
+            if (!clearable(program, holder.getAddress())) return false;
+            displaced.add(String.format("0x%X", ExportCode.addressMap.linear(holder.getAddress())));
+            listing.clearCodeUnits(holder.getAddress(), holder.getMaxAddress(), false);
+        }
+        java.util.regex.Pattern conflict = java.util.regex.Pattern.compile("conflicting instruction at (\\S+)");
+        for (int attempt = 0; attempt < 32; attempt++) {
+            java.util.Set<Long> before = new java.util.HashSet<>();
+            bookmarks.getBookmarksIterator(ghidra.program.model.listing.BookmarkType.ERROR)
+                .forEachRemaining(mark -> before.add(mark.getId()));
+            new DisassembleCommand(new AddressSet(to), null, true).applyTo(program, monitor);
+            Address blocking = null;
+            List<ghidra.program.model.listing.Bookmark> made = new ArrayList<>();
+            var marks = bookmarks.getBookmarksIterator(ghidra.program.model.listing.BookmarkType.ERROR);
+            while (marks.hasNext()) {
+                var mark = marks.next();
+                if (before.contains(mark.getId())) continue;
+                made.add(mark);
+                var found = conflict.matcher(mark.getComment());
+                if (blocking == null && found.find()) blocking = program.getAddressFactory().getAddress(found.group(1));
+            }
+            if (blocking == null) return listing.getInstructionAt(to) != null;
+            var garbage = listing.getInstructionAt(blocking);
+            if (garbage == null || !clearable(program, blocking)) return listing.getInstructionAt(to) != null;
+            for (var mark : made) bookmarks.removeBookmark(mark);
+            displaced.add(String.format("0x%X", ExportCode.addressMap.linear(blocking)));
+            listing.clearCodeUnits(blocking, garbage.getMaxAddress(), false);
+        }
+        return listing.getInstructionAt(to) != null;
+    }
+
+    /** What the analysis decoded at an address may go: no function a review named starts there. */
+    private static boolean clearable(ghidra.program.model.listing.Program program, Address at) throws Exception {
+        Function function = program.getFunctionManager().getFunctionAt(at);
+        if (function == null) return true;
+        if (function.getSymbol().getSource() != SourceType.DEFAULT) return false;
+        program.getFunctionManager().removeFunction(at);
+        return true;
+    }
+
+    private static boolean matches(byte[] bytes, int at, int[] pattern) {
+        for (int k = 0; k < pattern.length; k++) if ((bytes[at + k] & 0xFF) != pattern[k]) return false;
+        return true;
     }
 
     /** 1 for `SETB bit`, 0 for `CLR bit` at `at`, -1 for anything else. */

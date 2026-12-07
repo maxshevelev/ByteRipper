@@ -241,15 +241,15 @@ extension GhidraHost {
                           "-loader-blockName", "COMMON"]
         }
         arguments += ["-scriptPath", configuration.sources.scripts.path, "-preScript", pass, layoutURL.path]
-        if pass == Self.ecPass {
-            // The eflash_data block, after the analysis (ApplyItEc `post`).
-            arguments += ["-postScript", Self.ecPass, layoutURL.path, "post"]
-        }
+        // After the analysis: the eflash_data block (ApplyItEc `post`), or
+        // the Keil switches (ApplyIte8051 `post`).
+        arguments += ["-postScript", pass, layoutURL.path, "post"]
         let log = project.folder.appendingPathComponent("analyze.log")
         let status = try Subprocess.run(install.analyzeHeadless, arguments, log: log, timeout: 1800,
                                         environment: install.environment)
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
         guard status == 0, !text.contains("SCRIPT ERROR"), text.contains(pass == Self.ecPass ? "ApplyItEc done" : "ApplyIte8051 done"),
+              pass == Self.ecPass || text.contains("ApplyIte8051 post done"),
               FileManager.default.fileExists(atPath: project.folder.appendingPathComponent("\(GhidraProject.name).gpr").path)
         else {
             let tail = text.split(separator: "\n").suffix(30).joined(separator: "\n")

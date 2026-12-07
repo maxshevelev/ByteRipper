@@ -5481,6 +5481,19 @@ public class Owner {
      * and plates the pass placed (`ApplyItEc.refreshNames`).
      */
     private JsonObject ecReapply(JsonObject body) throws Exception {
+        if (program.getLanguage().getProcessor().toString().equals("8051")) {
+            // An 8051 EC module: the Keil switches, as creation's `post` step
+            // reads them (ApplyIte8051.keilCases). The call fixups it adds
+            // change the compiler spec, which a decompiler takes at open.
+            JsonObject answer = identity();
+            JsonObject cases = ApplyIte8051.keilCases(program, TaskMonitor.DUMMY);
+            for (String key : cases.keySet()) answer.add(key, cases.get(key));
+            decompiler.closeProgram();
+            decompiler.setOptions(ExportCode.decompileOptions(program));
+            decompiler.openProgram(program);
+            decompilers.reopen();
+            return answer;
+        }
         if (!body.has("extent") || !body.has("refs_past_extent") || !body.get("refs_past_extent").isJsonArray()) {
             throw new Failure(400, "give `extent` and `refs_past_extent`: [{address, from}]");
         }

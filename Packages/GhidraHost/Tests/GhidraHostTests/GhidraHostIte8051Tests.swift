@@ -69,5 +69,24 @@ final class GhidraHostIte8051Tests: XCTestCase {
         // An XDATA register reads by its name.
         XCTAssertTrue(code.functions.contains { ($0.c ?? "").contains("KBHISR") || ($0.c ?? "").contains("PM1STS") },
                       "no KBC or PMC register named in the C")
+
+        // A Keil switch: bank 0's `LCALL ?C?CCASE` at 0xE028 (the PMC2
+        // command 0x45's subcommands) is a switch, and its targets — 0xE036
+        // among them — are code of the function around it.
+        XCTAssertEqual(byEntry[0x4FD5]?.name, "?C?CCASE")
+        XCTAssertEqual(byEntry[0x4FFB]?.name, "?C?ICASE")
+        let switching = try XCTUnwrap(code.functions.first { function in
+            function.entry.value <= 0xE028 && (function.c ?? "").contains("switch")
+                && function.callees.isEmpty == false && function.entry.value > 0xD000
+                && code.functions.allSatisfy { other in other.entry.value <= function.entry.value || other.entry.value > 0xE028 }
+        }, "no function with a switch around 0xE028")
+        XCTAssertTrue((switching.c ?? "").contains("switch"), switching.c ?? "")
+
+        // A second run changes nothing.
+        let again = try JSONSerialization.jsonObject(with: try await host.ecReapply(module, holder: nil)) as? [String: Any]
+        XCTAssertEqual((again?["keil_case_sites"] as? [Any])?.count, 16)
+        XCTAssertNil(again?["keil_case_functions_removed"], "\(again ?? [:])")
+        XCTAssertNil(again?["keil_case_targets_not_decoded"])
+        XCTAssertNil(again?["keil_case_cleared_for_targets"])
     }
 }

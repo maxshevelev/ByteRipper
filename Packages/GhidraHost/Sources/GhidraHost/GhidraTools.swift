@@ -1783,6 +1783,9 @@ public enum GhidraTools {
                   + "that address (its # replaced: lines), a plate while its first line is the pass's; a label or "
                   + "plate a review changed is kept and listed in `kept` (registers_renamed, registers_added, "
                   + "register_notes_refreshed, isr_plates_refreshed count the rest); "
+                  + "on an 8051 module (ite-8051) only reads every Keil switch: the table after each call of "
+                  + "?C?CCASE/?C?ICASE made data, its targets decoded and the call a switch in its function "
+                  + "(keil_case_* in the answer); "
                   + "touches nothing else; safe to repeat.",
                   [:], required: []) { _ in [:] },
             AgentTool(

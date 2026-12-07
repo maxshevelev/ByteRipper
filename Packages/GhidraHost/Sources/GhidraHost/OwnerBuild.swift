@@ -6,7 +6,8 @@ import Foundation
 public struct OwnerSources: Equatable, Sendable {
     /// `Owner.java`, `Harvest.java`, `TypeText.java`, `ExportCode.java`,
     /// `ApplyUefi.java` (its typing runs in the owner too: `/v1/uefi/retype`) and
-    /// `ApplyItEc.java` (its flash references: `/v1/ec/reapply`).
+    /// `ApplyItEc.java` (its flash references: `/v1/ec/reapply`) and
+    /// `ApplyIte8051.java` (an 8051 module's Keil switches, the same call).
     public let files: [URL]
     /// The folder of the Ghidra scripts `analyzeHeadless` runs —
     /// `ApplyUefi.java`, `ExportCode.java`, `BuildUefiTypes.java`.
@@ -29,7 +30,8 @@ public struct OwnerSources: Equatable, Sendable {
                                     owner.appendingPathComponent("TypeText.java"),
                                     scripts.appendingPathComponent("ExportCode.java"),
                                     scripts.appendingPathComponent("ApplyUefi.java"),
-                                    scripts.appendingPathComponent("ApplyItEc.java")],
+                                    scripts.appendingPathComponent("ApplyItEc.java"),
+                                    scripts.appendingPathComponent("ApplyIte8051.java")],
                             scripts: scripts)
     }
 

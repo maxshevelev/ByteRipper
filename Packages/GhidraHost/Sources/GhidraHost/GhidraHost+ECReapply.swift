@@ -14,7 +14,8 @@ import Foundation
 /// (`ApplyItEc.layoutAdditions`). On a Ghidra whose language
 /// carries nds32-standby-1, also the code a stock analysis never read after
 /// each `standby`, and the bodies of the functions it cut
-/// (`ApplyItEc.standbySites`). Nothing else of the review is touched, and a
+/// (`ApplyItEc.standbySites`). For an 8051 module, only the Keil switches
+/// (`ApplyIte8051.keilCases`). Nothing else of the review is touched, and a
 /// second run adds and changes nothing.
 extension GhidraHost {
     static let ecReapplyPath = "/v1/ec/reapply"
@@ -35,11 +36,18 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "\(state.module.name) is a \(state.module.kind) module: "
                                   + "`ec/reapply` is for an EC module", status: 422)
         }
-        guard Self.ecFamily(state)?.architecture != .i8051 else {
-            throw GhidraHostError(.refused, "\(state.module.name) is an 8051 EC module: `ec/reapply` reads "
-                                  + "NDS32 code and has nothing to apply to it", status: 422)
-        }
         try requireLease(module, holder: holder)
+        if Self.ecFamily(state)?.architecture == .i8051 {
+            // An 8051 module: the Keil switches its creation reads after the
+            // analysis (ApplyIte8051.keilCases); nothing else.
+            _ = try await owner(of: module)
+            let answered = try await write(module, Self.ecReapplyPath, body: Data("{}".utf8), holder: holder, byHost: true)
+            noteActivity(module, holder: holder, call: Self.callName(Self.ecReapplyPath), kind: .write)
+            var after = try project.state()
+            after.reviewed = state.reviewed
+            try project.write(after)
+            return answered
+        }
         let record = try await owner(of: module)
         let read = try await Self.call(record.port, "GET", "/v1/ec/image").data
         guard let object = try JSONSerialization.jsonObject(with: read) as? [String: Any],
