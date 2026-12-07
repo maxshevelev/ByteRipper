@@ -136,6 +136,12 @@ struct MEAParkedState: PersistableToolSessionState {
     /// FITC partition's records, and a newer volume's own 6/7 streams. `.none`
     /// until the table has arrived (`ConfigRecordPaths`).
     private var configPaths: ConfigRecordPaths = .none
+    /// The generation whose names have been asked for (`loadFileNames`). One
+    /// ask per reading: an answer that leaves a volume unnamed — offline, a
+    /// table that does not describe it — is the answer, and asking again at
+    /// once re-showed the tree in a loop, taking a click's selection back
+    /// before it landed. A new reading, or a database that arrives, asks again.
+    private var namesAskedFor = -1
     /// The status line while a reading runs: the databases still downloading,
     /// then the analysis itself.
     private var readingStatus: MEAReadingStatus?
@@ -154,6 +160,8 @@ struct MEAParkedState: PersistableToolSessionState {
     /// starts two, and the one that finishes second is not necessarily the one
     /// that read the newer bytes.
     private var generation = 0
+    /// The generation the tree was last shown for (`show`).
+    private var shownGeneration = -1
 
     /// Where the fresh firmware database comes from. A test installs its own so
     /// the suite does not reach GitHub — the same public seam as
@@ -468,7 +476,7 @@ struct MEAParkedState: PersistableToolSessionState {
     /// reporting on an errand of its own, and the file inventory is complete
     /// without it.
     private func loadFileNames() {
-        guard let analysis, fileTableTask == nil else { return }
+        guard let analysis, fileTableTask == nil, namesAskedFor != generation else { return }
         let volume = analysis.mfsVolume
         let wantsMFS = volume?.usesFTBL == true && volume?.files.isEmpty == false
             && mfsNames.resolution == nil
@@ -477,6 +485,7 @@ struct MEAParkedState: PersistableToolSessionState {
         let wantsConfig = !configIDs.isEmpty && configPaths.resolution == nil
         guard wantsMFS || wantsEFS || wantsConfig else { return }
         let generation = self.generation
+        namesAskedFor = generation
         fileTableTask = Task { [weak self] in
             let names = await MEReads.fileNames(
                 mfs: wantsMFS ? volume : nil,
@@ -503,7 +512,11 @@ struct MEAParkedState: PersistableToolSessionState {
     /// Everything the panel shows, in one call.
     private func show() {
         let focus = focusPath.flatMap { MEATree.node(at: $0, in: roots) }
-        controller.show(roots: roots, focusPath: focusPath, tab: tabIndex)
+        // Another analysis — another file, a new reading — opens its rows
+        // afresh; the same one shown again keeps what the reader opened.
+        let freshTree = shownGeneration != generation
+        shownGeneration = generation
+        controller.show(roots: roots, focusPath: focusPath, tab: tabIndex, freshTree: freshTree)
         host.publish(focus.map(MEAZones.build) ?? .empty)
     }
 
@@ -517,7 +530,10 @@ struct MEAParkedState: PersistableToolSessionState {
            let range = node.range {
             host.reveal(range, select: false)
         }
-        show()
+        // The reader's own pick: the row is selected already, and the tree is
+        // not shown again under it — only the detail and the zones follow.
+        controller.showFocus(path)
+        host.publish(path.flatMap { MEATree.node(at: $0, in: roots) }.map(MEAZones.build) ?? .empty)
         // Looking at the checksums row is what asks for the checksums: the
         // engine leaves them out of a parse because they are three passes over
         // the whole region, and until now nothing was going to read them.

@@ -30,11 +30,11 @@ extension MEAText {
                 break
             }
         case .efs:
-            // A table upstream does not have located the files: say whose, so
-            // the reader knows this step is ours.
-            clauses.append(basis.efsFileTable.map {
-                "EFS: holds files, by the Flash Image Tool \($0) table"
-            } ?? "EFS: holds files")
+            // Which table located the files (`efsFileTable`) is not said here:
+            // a bench needs to know the EFS holds files, not whose table found
+            // them. The table is named on the EFS volume's own row in Full
+            // Info, and in the agent's `basis`.
+            clauses.append("EFS: holds files")
         case .configuration:
             clauses.append("configuration: "
                            + basis.configuration.joined(separator: ", "))
@@ -54,13 +54,10 @@ extension MEAText {
         return clauses.joined(separator: "; ")
     }
 
-    /// The row as one line for a copy of it: the state, then its evidence in
-    /// brackets where there is any.
+    /// The row as one line for a copy of it: the word, then its evidence in
+    /// brackets where there is any (`FileSystemStateReading.line`).
     public static func fileSystemState(_ state: MFSState,
                                        basis: MFSStateBasis?) -> String {
-        let name = title(state.rawValue)
-        guard let basis else { return name }
-        let evidence = fileSystemStateEvidence(state, basis)
-        return evidence.isEmpty ? name : "\(name) (\(evidence))"
+        FileSystemStateReading(state, basis: basis).line
     }
 }

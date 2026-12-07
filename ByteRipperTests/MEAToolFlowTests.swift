@@ -621,6 +621,112 @@ final class MEAToolFlowTests: XCTestCase {
     /// The region's SHA-256/SHA-384/CRC-32 are three passes over the whole
     /// buffer for three rows, so the engine leaves them out of a parse. The row
     /// is still there, with placeholders, and looking at it is what asks.
+    /// A row of the tree is one object for as long as the tree has its shape:
+    /// choosing a row does not show the tree again under it, so the row the
+    /// reader clicked stays selected and what was open stays open — and a
+    /// re-show of the same analysis keeps both. A value handed to the outline
+    /// was boxed afresh on every ask; the outline took each reload for a new
+    /// tree, lost the selection and opened its rows again from the top.
+    func testChoosingARowKeepsTheTreeAsItWas() throws {
+        _ = try open(METestImage.fptFile())
+        try showFullTree()
+        let tree = try outline()
+        let regionsRow = try XCTUnwrap(row(ofTitle: "Regions (FPT)", in: tree))
+        let regions = try XCTUnwrap(tree.item(atRow: regionsRow) as AnyObject?)
+        tree.expandItem(regions)
+        let ftueRow = try XCTUnwrap(row(ofTitle: "FTUE", in: tree))
+        let ftue = try XCTUnwrap(tree.item(atRow: ftueRow) as AnyObject?)
+
+        (tree as? ToolPanelOutlineView)?.handlingClick {
+            tree.selectRowIndexes(IndexSet(integer: ftueRow), byExtendingSelection: false)
+        }
+        XCTAssertEqual(tree.selectedRow, ftueRow, "the clicked row stays selected")
+        XCTAssertTrue(tree.item(atRow: ftueRow) as AnyObject === ftue,
+                      "and is the same row, not one built again")
+        XCTAssertTrue(tree.isItemExpanded(regions), "the group stays open")
+
+        // The same analysis shown again — a tab switched away and back.
+        try showFullTree()
+        XCTAssertTrue(tree.item(atRow: regionsRow) as AnyObject === regions)
+        XCTAssertTrue(tree.isItemExpanded(regions), "still open after a re-show")
+        XCTAssertEqual(tree.selectedRow, ftueRow, "still selected after a re-show")
+    }
+
+    /// Without `FileTable.dat` — offline, or not downloaded yet — an EFS
+    /// volume located with a Flash Image Tool table is still named, and the
+    /// MFS volume beside it is not. That answer is the answer for this
+    /// reading: the names are asked for once. Asked again at once, the panel
+    /// re-showed its tree in a loop, and a click's selection was put back
+    /// before it landed.
+    func testNamesMissingOfflineAreAskedForOncePerReading() throws {
+        let source = OfflineFileTableSource()
+        _ = try openWithoutWaiting(METestImage.fptFile(), dataSource: source,
+                                   cachedAnalysis: try analysisWithAToolNamedEFS())
+        let session = try session()
+        var displays = 0
+        session.onDisplay = { _ in displays += 1 }
+        let settled = expectation(description: "the panel has had time to ask again")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { settled.fulfill() }
+        wait(for: [settled], timeout: 2)
+        session.onDisplay = nil
+        XCTAssertEqual(source.fileTableFetches, 1, "one ask for the names, not a loop")
+        XCTAssertLessThanOrEqual(displays, 2,
+                                 "the reading, and once more with the EFS names — not over and over")
+    }
+
+    /// A reachable MEA.dat and no `FileTable.dat`, counting the asks for it.
+    private final class OfflineFileTableSource: MEADataSource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+
+        var fileTableFetches: Int { lock.withLock { count } }
+
+        func database() async throws -> MEADatabase { MEADatabase(revision: 378) }
+
+        func fileTable() async throws -> FileTable {
+            lock.withLock { count += 1 }
+            throw MEADataError.offline(underlying: "test offline")
+        }
+    }
+
+    /// A CSME 18 reading as a booted dump gives it: an FTBL-mode MFS volume
+    /// with a file to name, and an EFS volume the engine located with a Flash
+    /// Image Tool table.
+    private func analysisWithAToolNamedEFS() throws -> FirmwareAnalysis {
+        let mfs: [String: Any] = [
+            "offset": 0x1FF000, "pageSize": 0x2000, "pageCount": 49,
+            "systemPageCount": 1, "dataPageCount": 48, "signatureValid": true,
+            "volumeSize": 0x64000, "computedVolumeSize": 0x64000,
+            "fileRecordCount": 1024, "usedFileCount": 1,
+            "ftblDictionary": 0x0B, "ftblPlatform": 0x12,
+            "ftblReserved": 0, "usesFTBL": true, "presentFileCount": 1,
+            "fileBytes": 0x200, "files": [["index": 0, "size": 0x200]],
+            "configurations": [], "reservedIntegrity": [],
+        ]
+        let efs: [String: Any] = [
+            "offset": 0x463000, "pageSize": 0x1000, "systemPageCount": 1,
+            "dataPageCount": 14, "scratchPageCount": 1, "scratchPagesEmpty": true,
+            "dataPageCountMatchesSystem": true, "dictionary": 0x0B,
+            "revision": 1, "unknown1": 2, "dictionaryRevision": 1,
+            "dataPagesCommitted": 10, "dataPagesReserved": 4,
+            "systemHeaderCRCValid": true, "indexesCRCValid": true,
+            "firstIndexPaddingEmpty": true, "dataPageOrder": [],
+            "dataPageHeaderCRCsValid": true, "dataPageFooterCRCsValid": true,
+            "fileTable": "mfit-18.0.10.2285-0B",
+            "files": [["fileID": 19, "dataOffset": 0, "storedSize": 0x100,
+                       "metadataUnknown": 0xAB12, "contentSize": 0x100]],
+        ]
+        let base: [String: Any] = [
+            "family": "csme", "variant": "CSME",
+            "version": ["major": 18, "minor": 0, "hotfix": 5, "build": 2000],
+            "release": "production", "type": "region", "sku": "", "platform": "",
+            "sizeBytes": 0x800000, "regions": [], "issues": [],
+            "mfsVolume": mfs, "efsVolume": efs,
+        ]
+        return try JSONDecoder().decode(
+            FirmwareAnalysis.self, from: JSONSerialization.data(withJSONObject: base))
+    }
+
     func testTheChecksumsRowFillsInWhenItIsLookedAt() throws {
         _ = try open(METestImage.fptFile())
         try showFullTree()

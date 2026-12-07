@@ -289,13 +289,13 @@ final class EFSFileNamesTests: XCTestCase {
         XCTAssertNil(EFSFileNames(toolTableOf: volume))
     }
 
-    /// The File System State's brackets say when step 2 read a tool's table,
-    /// which upstream does not have.
-    func testTheStateSaysWhoseTableLocatedTheFiles() {
+    /// The File System State's brackets say the EFS holds files and no more:
+    /// which table located them is the EFS volume's row's to say.
+    func testTheStateDoesNotNameTheTableThatLocatedTheFiles() {
         let basis = MFSStateBasis(reservedFiles: .notRead, efs: .holdsFiles,
                                   configuration: ["FITC", "CDMD"], decidedBy: .efs,
                                   efsFileTable: "18.0.10.2285")
         XCTAssertEqual(MEAText.fileSystemState(.initialized, basis: basis),
-                       "Initialized (EFS: holds files, by the Flash Image Tool 18.0.10.2285 table)")
+                       "Initialized (EFS: holds files)")
     }
 }

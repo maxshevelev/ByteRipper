@@ -30,6 +30,12 @@ import ToolModuleKit
     var onFixChecksum: (() -> Void)?
 
     private(set) var display = FITDisplay.empty
+    /// The table the entries' outline holds now. `display` is the one last
+    /// given, and the summary, detail, problems and buttons read it at once;
+    /// the outline is rebuilt in its turn among its changes
+    /// (`ToolOutlineMotion`), and until then its rows, its marks and the
+    /// plate heights are read from the table they were built for.
+    private var shownDisplay = FITDisplay.empty
     /// What the last `show` was allowed to do. Kept so the button and the menu
     /// items can come back exactly as they were once a parse that stood them
     /// down is done.
@@ -54,6 +60,9 @@ import ToolModuleKit
     /// CPUIDs it is for, and a CPUID's `ⓘ` lists the processors behind it
     /// (`FITProcessorsPopover`).
     let entries = FITEntriesOutlineView()
+    /// How the entries move when a microcode opens or folds: the same as
+    /// every tool panel's outline (`ToolOutlineMotion`).
+    private lazy var motion = ToolOutlineMotion(outline: entries)
     /// The outline's rows, rebuilt with every `show`. NSOutlineView knows a
     /// row by the identity of its item, so the items live here between calls.
     private var topItems: [FITOutlineItem] = []
@@ -152,6 +161,7 @@ import ToolModuleKit
         )
 
         configure(entries, doubleAction: #selector(entryDoubleClicked))
+        _ = motion   // takes the outline's held keys
         // The table keeps inside its scroll view, as the UEFI and ME trees do:
         // wider than it, the inset style's margins and rounded selection
         // scroll off the edges and the rows run edge to edge. The one column
@@ -351,7 +361,7 @@ import ToolModuleKit
         ToolPanelTable.apply(to: entries)
         ToolPanelTable.apply(to: problems)
         applyColumnWidths()
-        reloadEntries()
+        motion.enqueue(animated: false) { [weak self] in self?.reloadEntries() }
         problems.reloadData()
         renderDetail(display.detail, subject: detailSubject)
         if !display.problems.isEmpty {
@@ -513,17 +523,28 @@ import ToolModuleKit
         defer { isShowingState = false }
 
         summaryLabel.stringValue = display.summary
-        if !sameTable {
-            rebuildItems()
-            reloadEntries()
-            updateRowMarks()
-            problems.reloadData()
-        }
+        if !sameTable { problems.reloadData() }
         renderDetail(display.detail, subject: focus.map(String.init) ?? "")
-        if let focus, let row = tableRow(of: .entry(focus)) {
-            entries.selectRowIndexes([row], byExtendingSelection: false)
-        } else {
-            entries.deselectAll(nil)
+        // The entries change in their turn among the outline's changes
+        // (`ToolOutlineMotion`): a plate opening or folding is not reloaded
+        // under, and the items the data source hands out are rebuilt only
+        // when the outline is reloaded with them. Idle, this runs at once.
+        motion.enqueue(animated: false) { [weak self] in
+            guard let self else { return }
+            let wasShowing = self.isShowingState
+            self.isShowingState = true
+            defer { self.isShowingState = wasShowing }
+            self.shownDisplay = self.display
+            if !sameTable {
+                self.rebuildItems()
+                self.reloadEntries()
+                self.updateRowMarks()
+            }
+            if let focus, let row = self.tableRow(of: .entry(focus)) {
+                self.entries.selectRowIndexes([row], byExtendingSelection: false)
+            } else {
+                self.entries.deselectAll(nil)
+            }
         }
         updateButtons()
 
@@ -698,7 +719,7 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     fileprivate func rebuildItems() {
         // No table — another file, or one still being read — and nothing of
         // the last one's opening is kept: its rows open afresh.
-        if display.rows.isEmpty {
+        if shownDisplay.rows.isEmpty {
             seenEntries = []
             expandedKinds = []
         }
@@ -707,7 +728,7 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         // and opened again — and in between the document is short, AppKit
         // pulls the scroll up to fit it, and the row just clicked lands at the
         // bottom of the view. With the same items a reload is only a reload.
-        let previous = display.rows.isEmpty ? [:] : itemsByKind
+        let previous = shownDisplay.rows.isEmpty ? [:] : itemsByKind
         keepsScroll = !previous.isEmpty
         topItems = []
         itemsByKind = [:]
@@ -717,8 +738,8 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             itemsByKind[kind] = item
             return item
         }
-        for (index, row) in display.rows.enumerated() {
-            if display.backupStart == index { topItems.append(made(.heading)) }
+        for (index, row) in shownDisplay.rows.enumerated() {
+            if shownDisplay.backupStart == index { topItems.append(made(.heading)) }
             let entry = FITOutlineItem.Kind.entry(row.key)
             topItems.append(made(entry))
             let groups = row.processorGroups
@@ -726,11 +747,11 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             childItems[entry] = [made(.cpuids(row.key))]
             if seenEntries.insert(entry).inserted { expandedKinds.insert(entry) }
         }
-        if display.backupStart == display.rows.count { topItems.append(made(.heading)) }
+        if shownDisplay.backupStart == shownDisplay.rows.count { topItems.append(made(.heading)) }
         // Add sits under the last microcode of the table — not of the Top Swap
         // backup's copy, which is changed only with the table — or under the
         // header where there is none.
-        let table = display.rows.filter { !$0.isBackup }
+        let table = shownDisplay.rows.filter { !$0.isBackup }
         if let anchor = table.last(where: { $0.model.entry.type == FIT.microcodeType }) ?? table.first,
            let at = topItems.firstIndex(where: { $0.kind == .entry(anchor.key) }) {
             topItems.insert(made(.addMicrocode), at: at + 1)
@@ -770,7 +791,7 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     }
 
     private func entry(ofKey key: Int) -> FITDisplayRow? {
-        display.rows.first { $0.key == key }
+        shownDisplay.rows.first { $0.key == key }
     }
 
     /// The entry a row stands for: its own, or — for the CPUIDs' plate under
@@ -807,8 +828,17 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         return !(childItems[item.kind]?.isEmpty ?? true)
     }
 
+    func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        isShowingState || motion.shouldExpand(item)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
+        isShowingState || motion.shouldCollapse(item)
+    }
+
     func outlineViewItemDidExpand(_ notification: Notification) {
         noteExpansion(notification, expanded: true)
+        if !isShowingState { motion.itemDidExpand(notification.userInfo?["NSObject"]) }
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
@@ -985,7 +1015,7 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
 
     /// What an entry row wears besides its text, decided in the pure target.
     private func marks(of entry: FITDisplayRow) -> ToolRowMarks {
-        FITRowMarks.marks(for: entry, problems: display.problems, in: Localization.appLanguage)
+        FITRowMarks.marks(for: entry, problems: shownDisplay.problems, in: Localization.appLanguage)
     }
 
     /// The row views on screen, given their background again: reloading the
@@ -1025,7 +1055,7 @@ extension FITToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
             made.lineBreakMode = .byTruncatingTail
             return made
         }()
-        label.stringValue = display.backupHeading ?? ""
+        label.stringValue = shownDisplay.backupHeading ?? ""
         label.font = ToolPanelFont.body(weight: .semibold)
         label.textColor = .secondaryLabelColor
         return label

@@ -110,7 +110,7 @@ final class FirmwareAnalysisModelTests: XCTestCase {
     }
 
     func testEngineModelRevisionBumpsWithAdditiveChanges() {
-        XCTAssertEqual(EngineModelRevision.current, 61)
+        XCTAssertEqual(EngineModelRevision.current, 63)
     }
 
     /// The additive contract reaches *inside* the model too, and a Swift
@@ -242,6 +242,56 @@ final class MEADatabaseTests: XCTestCase {
 
     func testNoRevisionYieldsNil() {
         XCTAssertNil(MEADatabase.parse("just some firmware lines").revision)
+    }
+
+    /// The newest major a variant's key notes name, in each spelling MEA.dat
+    /// uses; a longer token's keys are not read for a shorter one.
+    func testNewestKnownMajorReadsEveryKeyNoteSpelling() {
+        let db = MEADatabase.parse("""
+            *** RSA Public Keys ***
+            RSAPKEY_CSME_AA (16.1 PRD)
+            RSAPKEY_CSME_BB (12 PRD)
+            RSAPKEY_ME_CC (7-8 PRD)
+            RSAPKEY_ME_C2 (2-5 PRE)
+            RSAPKEY_CSTXE_DD (3.0-3.1 PRD)
+            RSAPKEY_CSSPS_D1 (4.x PRD)
+            RSAPKEY_CSSPS_D2 (5 IDV PRD)
+            RSAPKEY_SPS_D3 (6.0.50 PRD)
+            RSAPKEY_GSC_EE (DG1 PRD)
+            RSAPKEY_PCHCCMPV_FF (7 PRD)
+            RSAPKEY_PMCADP_F2 (9 PRD)
+            RSAPKEY_TXE_F3 no note
+            """)
+        XCTAssertEqual(db.newestKnownMajor(variant: "CSME"), 16)
+        XCTAssertEqual(db.newestKnownMajor(variant: "ME"), 8)
+        XCTAssertEqual(db.newestKnownMajor(variant: "CSTXE"), 3)
+        XCTAssertEqual(db.newestKnownMajor(variant: "CSSPS"), 5)
+        XCTAssertEqual(db.newestKnownMajor(variant: "SPS"), 6)
+        XCTAssertNil(db.newestKnownMajor(variant: "GSC"))
+        XCTAssertNil(db.newestKnownMajor(variant: "PCHCCMP"))
+        XCTAssertNil(db.newestKnownMajor(variant: "PMC"))
+        XCTAssertNil(db.newestKnownMajor(variant: "TXE"))
+    }
+
+    /// A firmware row in the variant's own section counts too, so a newer
+    /// generation the database learns under a platform-named key still
+    /// brings the note back; a row of another section does not.
+    func testNewestKnownMajorReadsTheVariantsOwnRows() {
+        let db = MEADatabase.parse("""
+            *** Converged Security Management Engine (CSME) ***
+            18.0.5.2098_LP_PRD_EXTR_AA
+            15.40.37.3121_SVR_LP_C_SPI_PRD_EXTR_BB
+            *** Converged Security Trusted Execution Engine (CSTXE) ***
+            4.0.57.2285_B_PRD_EXTR_CC
+            *** Power Management Controller (PMC) ***
+            APL_0.1.0.0_B_2016-11-17_PRD_DD
+            *** RSA Public Keys ***
+            RSAPKEY_CSME_AA (MTL PRD)
+            RSAPKEY_CSTXE_BB (3.0-3.1 PRD)
+            """)
+        XCTAssertEqual(db.newestKnownMajor(variant: "CSME"), 18)
+        XCTAssertEqual(db.newestKnownMajor(variant: "CSTXE"), 4)
+        XCTAssertNil(db.newestKnownMajor(variant: "PMC"))
     }
 }
 

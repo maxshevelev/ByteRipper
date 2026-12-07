@@ -45,10 +45,28 @@ enum OEMDetector {
                               bootPartitions: [BPDT]?,
                               codePartition: CodePartition?,
                               in region: Data, baseOffset: Int) -> Bool {
-        oemKeySigned(codePartition, in: region, baseOffset: baseOffset)
-            || oemOrUnlockPartition(
-                fpt: fpt, bootPartitions: bootPartitions,
-                in: region, baseOffset: baseOffset)
+        !evidence(fpt: fpt, bootPartitions: bootPartitions, codePartition: codePartition,
+                  in: region, baseOffset: baseOffset).isEmpty
+    }
+
+    /// What gives the answer its Yes, each fact once: `oem.key` for a real
+    /// signing key, then the names of the populated `OEMP`/`UTOK`/`STKN`
+    /// partitions in the order the inventories list them. Empty for a stock
+    /// image. Ours: upstream folds the three into one bool and says no more.
+    static func evidence(fpt: FPTParser.Result?,
+                         bootPartitions: [BPDT]?,
+                         codePartition: CodePartition?,
+                         in region: Data, baseOffset: Int) -> [String] {
+        var found: [String] = []
+        if oemKeySigned(codePartition, in: region, baseOffset: baseOffset) {
+            found.append("oem.key")
+        }
+        for name in oemOrUnlockPartitions(fpt: fpt, bootPartitions: bootPartitions,
+                                          in: region, baseOffset: baseOffset)
+        where !found.contains(name) {
+            found.append(name)
+        }
+        return found
     }
 
     /// Upstream `oem_config` (MEA.py 6014): the operational `$CPD` carries a
@@ -118,13 +136,12 @@ enum OEMDetector {
     /// inventories: a non-empty `OEMP` / `UTOK`|`STKN` whose leading 0x10 are
     /// not erased, with `OEMP`'s opening 0x50 additionally free of the BCCB
     /// placeholder.
-    private static func oemOrUnlockPartition(fpt: FPTParser.Result?,
-                                             bootPartitions: [BPDT]?,
-                                             in region: Data,
-                                             baseOffset: Int) -> Bool {
-        var found = false
+    private static func oemOrUnlockPartitions(fpt: FPTParser.Result?,
+                                              bootPartitions: [BPDT]?,
+                                              in region: Data,
+                                              baseOffset: Int) -> [String] {
+        var found: [String] = []
         func consider(_ ref: PartitionRef) {
-            guard !found else { return }
             guard ref.name == "OEMP" || ref.name == "UTOK" || ref.name == "STKN"
             else { return }
             guard !ref.empty, ref.size > 0 else { return }
@@ -137,7 +154,7 @@ enum OEMDetector {
             if ref.name == "OEMP", containsPlaceholder(region, ref.offset..<min(ref.offset + 0x50, end)) {
                 return
             }
-            found = true
+            found.append(ref.name)
         }
         fpt?.partitions.forEach { part in
             consider(PartitionRef(name: part.name, empty: part.empty,

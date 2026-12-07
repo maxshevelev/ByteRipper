@@ -201,6 +201,27 @@ final class MEACuratorTests: XCTestCase {
 
     // MARK: - What is not known yet
 
+    /// The EFS volume's row shows what the model says of a moved System page
+    /// and of a volume known empty without a table: the page counts then add
+    /// up, and "no files" is said to be a finding, not a gap.
+    func testTheEFSRowShowsARetiredSystemPageAndAKnownEmptyVolume() throws {
+        let efs: [String: Any] = [
+            "offset": 0x54E000, "pageSize": 0x1000, "systemPageCount": 1,
+            "dataPageCount": 18, "scratchPageCount": 0, "scratchPagesEmpty": true,
+            "dataPageCountMatchesSystem": true, "dictionary": 0x0A,
+            "revision": 4, "unknown1": 2, "dictionaryRevision": 1,
+            "dataPagesCommitted": 12, "dataPagesReserved": 6,
+            "systemHeaderCRCValid": true, "indexesCRCValid": true,
+            "firstIndexPaddingEmpty": true, "dataPageOrder": [],
+            "dataPageHeaderCRCsValid": true, "dataPageFooterCRCsValid": true,
+            "files": [], "retiredSystemPageCount": 1, "emptyUnderEveryTable": true,
+        ]
+        let a = try analysis(["mfsState": "configured", "efsVolume": efs])
+        let row = try XCTUnwrap(find("EFS Volume", in: MEACurator.present(a, in: .english)))
+        XCTAssertEqual(field("retiredSystemPageCount", in: row), "1")
+        XCTAssertEqual(field("emptyUnderEveryTable", in: row), "Yes")
+    }
+
     /// While `FileTable.dat` is on the way, an EFS image's File System State
     /// reads as the Checksums do before they are computed; an image without
     /// an EFS volume keeps its state, which the table does not change.
@@ -318,20 +339,20 @@ final class MEACuratorTests: XCTestCase {
     /// that says the module checks are still to come — a group of its own
     /// when nothing else was raised, and none at all once they are done.
     /// The state's own field carries what it rests on in brackets, as the
-    /// Manufacturing row does: a caution when the EFS step could not be taken,
-    /// green and plainly worded when it could.
+    /// Manufacturing row does: Undetermined, in the ordinary colour, when the
+    /// EFS step could not be taken, green and plainly worded when it could.
     func testTheStateFieldCarriesWhatItRestsOn() throws {
         var a = try analysis(["mfsState": "configured"])
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .unreadable(offset: 0x267000),
                                         configuration: ["FITC"], decidedBy: .configuration)
         let firmware = try XCTUnwrap(find("Firmware", in: MEACurator.present(a, in: .english)))
         let state = try XCTUnwrap(firmware.fields.first { $0.label == "File System State" })
-        // A state the unread EFS left standing is not drawn as settled.
-        XCTAssertEqual(state.tone, .caution)
-        XCTAssertEqual(state.value, "Configured")
+        // A state the unread EFS left unknown is not said.
+        XCTAssertEqual(state.tone, .standard)
+        XCTAssertEqual(state.value, "Undetermined")
         XCTAssertEqual(state.evidence, "configuration: FITC; EFS: unreadable",
                        "the evidence is kept apart, so it is not drawn in the state's tone")
-        XCTAssertEqual(state.text, "Configured (configuration: FITC; EFS: unreadable)")
+        XCTAssertEqual(state.text, "Undetermined (configuration: FITC; EFS: unreadable)")
         XCTAssertNil(firmware.fields.first { $0.label == "State basis" })
 
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .noFileContent,
@@ -586,6 +607,18 @@ final class MEACuratorTests: XCTestCase {
         XCTAssertEqual(field("arbSvn", in: sp), "6")
     }
 
+    /// CSME 18+'s Signed Package Information v2 is named and shows the VCN
+    /// and ARB SVN the Summary reports.
+    func testExt23IsNamedAndDumped() throws {
+        let a = try analysis(["codePartition": cpdJSON(ext: 0x23)])
+        let extensions = try XCTUnwrap(child("Extensions", of: MEACurator.present(a, in: .english)[1]))
+        let sp = try XCTUnwrap(child("Signed Package v2", of: extensions))
+        XCTAssertEqual(field("Tag", in: sp), "0x23")
+        XCTAssertEqual(field("partitionName", in: sp), "RBEP")
+        XCTAssertEqual(field("vcn", in: sp), "7")
+        XCTAssertEqual(field("arbSvn", in: sp), "4")
+    }
+
     func testHuffmanModuleGetsNoRange() throws {
         var json = cpdJSON()
         var mods = json["modules"] as! [[String: Any]]
@@ -815,6 +848,12 @@ final class MEACuratorTests: XCTestCase {
             extensions = [["id": 1, "tag": 0x0F, "size": 0x34, "offset": 0x1048,
                            "signedPackage": ["partitionName": "NVM0", "vcn": 3,
                                              "usageBitmap": "", "arbSvn": 6]]]
+        }
+        if ext == 0x23 {
+            extensions = [["id": 1, "tag": 0x23, "size": 0x28 + 3 * 0x44, "offset": 0x1048,
+                           "signedPackageV2": ["partitionName": "RBEP", "vcn": 7, "arbSvn": 4,
+                                               "usage": 3, "fwType": 3, "fwSku": 1,
+                                               "moduleCount": 3]]]
         }
         return ["name": "FTPR", "offset": 0x1000, "headerVersion": 1,
                 "headerLength": 0x10, "entryCount": 1, "checksumValid": true,

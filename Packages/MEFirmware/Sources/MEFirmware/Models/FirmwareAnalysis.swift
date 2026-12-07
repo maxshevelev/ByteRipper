@@ -223,6 +223,12 @@ public struct FirmwareAnalysis: Codable, Sendable, Equatable, Identifiable {
     /// Intel image is No. nil = the OEM story could not be determined (no
     /// readable key body to clear or to rule out).
     public var oemCustomized: Bool? = nil
+    /// What made `oemCustomized` Yes, in the order the detector looks:
+    /// `oem.key` (a real signing key in the code partition), then each
+    /// populated `OEMP`, `UTOK` or `STKN` partition, once per name. Empty when
+    /// the answer is No; nil on a payload written before the field existed.
+    /// Ours: upstream prints the bool alone.
+    public var oemCustomizationEvidence: [String]? = nil
     /// FWUpdate Support (row 15, upstream `fwu_iup_result`): whether Intel's
     /// FWUpdate tool can update this image in place — which depends on the
     /// independent firmware beside the engine sitting where FWUpdate leaves it
@@ -427,6 +433,10 @@ public struct MFSStateBasis: Codable, Sendable, Equatable {
     /// row can say that step 2 read a table upstream does not have. Nil when
     /// the files came from `FileTable.dat` or were not located.
     public var efsFileTable: String?
+    /// True when step 2 found the EFS empty without naming a table: every
+    /// Flash Image Tool table that could have built it reads it as empty
+    /// (`EFSVolume.emptyUnderEveryTable`). Nil otherwise.
+    public var efsEmptyUnderEveryTable: Bool?
 
     public init(reservedFiles: ReservedFiles, efs: EFS, configuration: [String],
                 decidedBy: Step, efsFileTable: String? = nil) {
@@ -940,6 +950,9 @@ public struct CPDExtension: Codable, Sendable, Equatable, Identifiable {
     public var specialFiles: SpecialFilesExtension?              // tag 0x09
     public var lockedRanges: LockedRangesExtension?              // tag 0x0B
     public var userInfo: UserInfoExtension?                      // tag 0x0D
+    /// Tag 0x23, the CSME 18+ successor of 0x0F. Nil on a payload written
+    /// before the field existed.
+    public var signedPackageV2: SignedPackageV2Extension?
 
     public init(id: Int, tag: Int, size: Int, offset: Int,
                 systemInfo: SystemInfoExtension? = nil,
@@ -955,7 +968,8 @@ public struct CPDExtension: Codable, Sendable, Equatable, Identifiable {
                 mmioRanges: MmioRangesExtension? = nil,
                 specialFiles: SpecialFilesExtension? = nil,
                 lockedRanges: LockedRangesExtension? = nil,
-                userInfo: UserInfoExtension? = nil) {
+                userInfo: UserInfoExtension? = nil,
+                signedPackageV2: SignedPackageV2Extension? = nil) {
         self.id = id
         self.tag = tag
         self.size = size
@@ -974,6 +988,35 @@ public struct CPDExtension: Codable, Sendable, Equatable, Identifiable {
         self.specialFiles = specialFiles
         self.lockedRanges = lockedRanges
         self.userInfo = userInfo
+        self.signedPackageV2 = signedPackageV2
+    }
+}
+
+/// Tag `0x23` Signed Package Information v2 (`CSE_Ext_23`, MEA.py 4984) —
+/// what CSME 18 and later carry in place of `0x0F`: the partition's Version
+/// Control Number and its FPF Anti-Rollback Security Version Number, at the
+/// header's own offsets (0x0C, 0x10). `usage` is the key-manifest hash usage
+/// word; `fwType`/`fwSku` are raw (bits 0–2), and upstream does not read them
+/// yet ("waiting for first sample"), so nothing above the model does either.
+/// The `_Mod` rows (each module's metadata hash) are not decoded.
+public struct SignedPackageV2Extension: Codable, Sendable, Equatable {
+    public var partitionName: String
+    public var vcn: Int
+    public var arbSvn: Int
+    public var usage: Int
+    public var fwType: Int
+    public var fwSku: Int
+    public var moduleCount: Int
+
+    public init(partitionName: String, vcn: Int, arbSvn: Int, usage: Int,
+                fwType: Int, fwSku: Int, moduleCount: Int) {
+        self.partitionName = partitionName
+        self.vcn = vcn
+        self.arbSvn = arbSvn
+        self.usage = usage
+        self.fwType = fwType
+        self.fwSku = fwSku
+        self.moduleCount = moduleCount
     }
 }
 
@@ -1729,6 +1772,16 @@ public struct EFSVolume: Codable, Sendable, Equatable {
     /// and one of the tools' tables fit it (`MFITFileTables.choose`). Nil when
     /// the files come from `FileTable.dat`, or are not located at all.
     public var fileTable: String?
+    /// Pages whose header is all zero: the slot the System page moved away
+    /// from on a volume the firmware has run on (`EFSParser.PageKind`). Nil on
+    /// a payload written before the field existed.
+    public var retiredSystemPageCount: Int?
+    /// True when no table could be named for the volume but every Flash Image
+    /// Tool table that could have built it reads it as empty, and its bytes
+    /// hold nothing else (`MFITFileTables.noneFindsAFile`): `files` is then
+    /// `[]` because the volume is known to hold none. Nil otherwise, and on a
+    /// payload written before the field existed.
+    public var emptyUnderEveryTable: Bool?
 
     public init(offset: Int, pageSize: Int, systemPageCount: Int,
                 dataPageCount: Int, scratchPageCount: Int,
@@ -1738,7 +1791,8 @@ public struct EFSVolume: Codable, Sendable, Equatable {
                 dataPagesReserved: UInt8, systemHeaderCRCValid: Bool,
                 indexesCRCValid: Bool, firstIndexPaddingEmpty: Bool,
                 dataPageOrder: [UInt8], dataPageHeaderCRCsValid: Bool,
-                dataPageFooterCRCsValid: Bool, matchesMFSDictionary: Bool?) {
+                dataPageFooterCRCsValid: Bool, matchesMFSDictionary: Bool?,
+                retiredSystemPageCount: Int? = nil) {
         self.offset = offset
         self.pageSize = pageSize
         self.systemPageCount = systemPageCount
@@ -1759,6 +1813,7 @@ public struct EFSVolume: Codable, Sendable, Equatable {
         self.dataPageHeaderCRCsValid = dataPageHeaderCRCsValid
         self.dataPageFooterCRCsValid = dataPageFooterCRCsValid
         self.matchesMFSDictionary = matchesMFSDictionary
+        self.retiredSystemPageCount = retiredSystemPageCount
     }
 }
 
@@ -2855,5 +2910,22 @@ public enum EngineModelRevision {
     /// volume and the File System State's basis say which tool's table that
     /// was. Ours: upstream leaves such a volume unread and the state at what
     /// the configuration alone gives.
-    public static let current = 61
+    /// 62 adds `EFSVolume.retiredSystemPageCount`: an EFS volume whose System
+    /// page has moved to its second slot (page 1, the old one's header
+    /// zeroed) is read, where it was skipped as having no leading System
+    /// page — the volume of every board the firmware has run on long enough.
+    /// Ours: upstream skips it, and the state stays at what the
+    /// configuration alone gives. And a CSME 18+ volume no table can be
+    /// named for, but which every table that could have built it finds
+    /// empty (`MFITFileTables.noneFindsAFile`), carries `files: []` — known to
+    /// hold no file — where it carried nil, unknown, and says so
+    /// (`EFSVolume.emptyUnderEveryTable`, `MFSStateBasis.efsEmptyUnderEveryTable`).
+    /// And it adds
+    /// `oemCustomizationEvidence`: which of the OEM key, `OEMP`, `UTOK` and
+    /// `STKN` made `oemCustomized` Yes.
+    /// 63 adds `CPDExtension.signedPackageV2`: tag 0x23, Signed Package
+    /// Information v2, which CSME 18 and later carry instead of 0x0F (upstream
+    /// `CSE_Ext_23`). Its VCN and ARB SVN now answer rows 9 and 10, which read
+    /// nil on those generations before.
+    public static let current = 63
 }

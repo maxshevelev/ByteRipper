@@ -745,20 +745,66 @@ final class ExtensionHoistTests: XCTestCase {
                         dataFormatMinor: 0, instanceID: 0, flags: 0, hash: ""))
     }
 
+    /// CSME 18 and later carry their VCN and ARB SVN in 0x23, Signed Package
+    /// Information v2, and no 0x0F or 0x03 at all. The header is the one in
+    /// RBEP.man of an 18.0.5 dump (P13RHB): VCN 1, ARB SVN 1; here distinct
+    /// values, so a swapped offset shows. The module rows after the 0x28
+    /// header are walked past.
+    func testExt23CarriesTheVCNAndARBSVNOfCSME18() throws {
+        var b = ExtFixture.block(tag: 0x23, headerLen: 0x28, tail: 0x44 * 3)   // CSE_Ext_23_Mod is 0x44
+        b.replaceSubrange(0x08..<0x0C, with: Data("RBEP".utf8))
+        ExtFixture.wU32(7, 0x0C, &b)                 // VCN
+        ExtFixture.wU32(4, 0x10, &b)                 // ARBSVN
+        b[0x14] = 0x03; b[0x15] = 0x00               // Usage
+        b[0x16] = 0x03                               // FWType
+        b[0x17] = 0x01                               // FWSKU
+        b[0x18] = 0x03                               // ModuleCount
+        let tail = ExtFixture.block(tag: 0x16, headerLen: 0x68)
+        let exts = CPDExtensionParser.decode(in: ExtFixture.concat([b, tail]),
+                                             moduleContentBase: 0,
+                                             moduleSize: b.count + tail.count,
+                                             chainStart: 0, family: .csme15, baseOffset: 0)
+        XCTAssertEqual(exts.map(\.tag), [0x23, 0x16])
+        let v2 = try XCTUnwrap(exts[0].signedPackageV2)
+        XCTAssertEqual(v2, SignedPackageV2Extension(partitionName: "RBEP", vcn: 7, arbSvn: 4,
+                                                    usage: 3, fwType: 3, fwSku: 1,
+                                                    moduleCount: 3))
+        let hoist = CPDExtensionParser.hoist(exts)
+        XCTAssertEqual(hoist.arbSvn, 4)
+        XCTAssertEqual(hoist.vcnDirect, 7)
+        XCTAssertNil(hoist.vcn0F)
+    }
+
+    /// 0x03 and 0x23 both set the VCN outright, so the later one in the chain
+    /// wins, as upstream reads it; 0x0F never overrides either.
+    func testHoistTakesTheVCNOf03And23InChainOrder() {
+        func ext23(id: Int, vcn: Int) -> CPDExtension {
+            CPDExtension(id: id, tag: 0x23, size: 0x28, offset: 0,
+                         signedPackageV2: SignedPackageV2Extension(
+                            partitionName: "RBEP", vcn: vcn, arbSvn: 1, usage: 0,
+                            fwType: 0, fwSku: 0, moduleCount: 0))
+        }
+        XCTAssertEqual(CPDExtensionParser.hoist([ext03(id: 0, vcn: 3), ext23(id: 1, vcn: 5)]).vcnDirect, 5)
+        XCTAssertEqual(CPDExtensionParser.hoist([ext23(id: 0, vcn: 5), ext03(id: 1, vcn: 3)]).vcnDirect, 3)
+        let withOF = CPDExtensionParser.hoist([ext23(id: 0, vcn: 5), ext0F(id: 1, arbSvn: 2, vcn: 9)])
+        XCTAssertEqual(withOF.vcnDirect, 5)
+        XCTAssertEqual(withOF.vcn0F, 9)
+    }
+
     func testHoistReadsArbSvnFrom0FAndVcnFrom03() {
         // A chain with one 0x0F (arbSvn 5 / vcn 3) and one 0x03 (vcn 7): arbSvn
         // surfaces from the 0x0F, while the top-level VCN prefers the 0x03.
         let hoist = CPDExtensionParser.hoist([ext0F(id: 0, arbSvn: 5, vcn: 3),
                                               ext03(id: 1, vcn: 7)])
         XCTAssertEqual(hoist.arbSvn, 5)
-        XCTAssertEqual(hoist.vcn03, 7)
+        XCTAssertEqual(hoist.vcnDirect, 7)
         XCTAssertEqual(hoist.vcn0F, 3)
     }
 
     func testHoistFallsBackTo0FVcnWithout03() {
         let hoist = CPDExtensionParser.hoist([ext0F(id: 0, arbSvn: 9, vcn: 11)])
         XCTAssertEqual(hoist.arbSvn, 9)
-        XCTAssertEqual(hoist.vcn03, nil)
+        XCTAssertEqual(hoist.vcnDirect, nil)
         XCTAssertEqual(hoist.vcn0F, 11)
     }
 
@@ -772,7 +818,7 @@ final class ExtensionHoistTests: XCTestCase {
             ext03(id: 3, vcn: 8),
         ])
         XCTAssertEqual(hoist.arbSvn, 6)
-        XCTAssertEqual(hoist.vcn03, 8)
+        XCTAssertEqual(hoist.vcnDirect, 8)
         XCTAssertEqual(hoist.vcn0F, 4)
     }
 
@@ -810,14 +856,14 @@ final class ExtensionHoistTests: XCTestCase {
 
         let hoist = CPDExtensionParser.hoist([sixteen, empty])
         XCTAssertNil(hoist.arbSvn)
-        XCTAssertNil(hoist.vcn03)
+        XCTAssertNil(hoist.vcnDirect)
         XCTAssertNil(hoist.vcn0F)
     }
 
     func testHoistEmptyChainIsAllNil() {
         let hoist = CPDExtensionParser.hoist([])
         XCTAssertNil(hoist.arbSvn)
-        XCTAssertNil(hoist.vcn03)
+        XCTAssertNil(hoist.vcnDirect)
         XCTAssertNil(hoist.vcn0F)
     }
 }

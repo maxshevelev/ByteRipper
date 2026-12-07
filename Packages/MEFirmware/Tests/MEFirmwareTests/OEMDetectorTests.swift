@@ -2,7 +2,7 @@ import XCTest
 import Foundation
 @testable import MEFirmware
 
-/// `OEMDetector` — row-14 "OEM Configuration" bool
+/// `OEMDetector` — row-14 "OEM Signing / Unlock" (upstream "OEM Configuration") bool
 /// (`oem_signed or oemp_found or utok_found`, MEA.py 13725). Affirmative,
 /// fixture-only: each test drives one fact to one side with a synthetic
 /// partition/module inventory and the exact region bytes that fact reads, so a
@@ -103,6 +103,27 @@ final class OEMDetectorTests: XCTestCase {
             codePartition: nil,
             in: liveRegion(), baseOffset: 0x1000)
         XCTAssertTrue(result)
+    }
+
+    // MARK: - The evidence: what made the Yes
+
+    /// Every fact that gives a Yes is named, each once, the key first; a stock
+    /// image names nothing.
+    func testTheEvidenceNamesEachFactOnce() {
+        let module = CPDModule(id: 0, name: "oem.key", offset: 0x800,
+                               isHuffman: false, size: 0x100)
+        let cp = CodePartition(name: "FTPR", offset: 0x2000, headerVersion: 1,
+                               headerLength: 0x10, entryCount: 1,
+                               checksumValid: true, modules: [module])
+        let table = fpt([partition("UTOK", offset: 0x1000, size: 0x100),
+                         partition("OEMP", offset: 0x1200, size: 0x100)])
+        let bpdt = boot([BPDTPartition(id: 0, name: "UTOK", type: 0, offset: 0x2400, size: 0x100,
+                                       empty: false)])
+        XCTAssertEqual(OEMDetector.evidence(fpt: table, bootPartitions: [bpdt], codePartition: cp,
+                                            in: liveRegion(), baseOffset: 0x1000),
+                       ["oem.key", "UTOK", "OEMP"])
+        XCTAssertEqual(OEMDetector.evidence(fpt: fpt([]), bootPartitions: nil, codePartition: nil,
+                                            in: liveRegion(), baseOffset: 0), [])
     }
 
     // MARK: - oem_signed (the oem.key $CPD module, 6015–6016)

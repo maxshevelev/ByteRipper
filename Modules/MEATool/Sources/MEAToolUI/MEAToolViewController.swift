@@ -44,8 +44,32 @@ import ToolModuleKit
     /// The tree as it is shown, kept from one show to the next so the data
     /// source reads the same roots the last show laid out.
     private var roots: [MEANode] = []
+    /// The tree the outline holds now. `roots` is the tree last given, and
+    /// the detail and the tabs read it at once; the outline is reloaded in
+    /// its turn among the table's changes, and until then its rows are the
+    /// old tree's, so its data source answers from the old tree too. Read
+    /// from the new one, a row scrolled into view mid-animation drew another
+    /// node, and an opening queued by the reader resolved to a row the
+    /// outline never had.
+    private var shownRoots: [MEANode] = []
     /// The selected row, as its path in `roots`. Nil for nothing selected.
     private var focusPath: [Int]?
+    /// The outline's item for each row, by path. An outline knows a row only
+    /// by the object it was handed, so a row is one object for as long as
+    /// the tree has the same shape: a re-show — a selection, names arriving —
+    /// leaves the open rows open and the selected one selected. `MEANode` is
+    /// a value, boxed afresh on every ask, and the outline took every reload
+    /// for a new tree and opened its rows from the top.
+    private var rows: [[Int]: MEAOutlineRow] = [:]
+    /// How the tree moves: the same as every tool panel's outline.
+    private lazy var motion: ToolOutlineMotion = {
+        let motion = ToolOutlineMotion(outline: outline)
+        motion.resolver = { [weak self] item in
+            guard let path = (item as? MEAOutlineRow)?.path else { return { item } }
+            return { self?.row(path) }
+        }
+        return motion
+    }()
     /// The summary as it was last built — kept so a re-show with the same
     /// analysis neither rebuilds the rows nor loses the user's scroll.
     private var summaryBlocks: [MEASummaryBlock] = []
@@ -466,7 +490,7 @@ import ToolModuleKit
         applyPlaceholder()
         ToolPanelTable.apply(to: outline)
         applyColumnWidths()
-        outline.reloadData()
+        motion.enqueue(animated: false) { [weak self] in self?.outline.reloadData() }
         renderSummary()
         // The configuration tab's rows are built per field too, so they are
         // rebuilt at the new size the same way — and not at all where there are
@@ -495,6 +519,7 @@ import ToolModuleKit
         outline.delegate = self
         outline.target = self
         outline.doubleAction = #selector(rowDoubleClicked)
+        _ = motion   // takes the outline's held keys
 
         let name = NSTableColumn(identifier: Column.name)
         name.title = L("Name")
@@ -690,28 +715,80 @@ import ToolModuleKit
     }
 
     /// Everything the panel shows, in one call.
-    func show(roots: [MEANode], focusPath: [Int]?, tab: Int) {
+    ///
+    /// The table itself changes in its turn among the outline's changes
+    /// (`ToolOutlineMotion`): a row opening is not reloaded under. A tree of
+    /// the same shape — the same analysis re-shown, names arriving — keeps
+    /// its rows, so what is open stays open; only what the rows say is drawn
+    /// again.
+    ///
+    /// `freshTree` is another analysis — another file, a new reading — whose
+    /// rows open afresh, as the FIT table's do for another file; within one
+    /// analysis only a tree of another shape does.
+    func show(roots: [MEANode], focusPath: [Int]?, tab: Int, freshTree: Bool = false) {
         self.roots = roots
         self.focusPath = focusPath
-        isShowingState = true
-        defer { isShowingState = false }
-
         selectTab(tab)
-        outline.reloadData()
-        updateRowMarks()
-        let focus = focusPath.flatMap { MEATree.node(at: $0, in: roots) }
-        renderDetail(focus)
+        renderDetail(focusPath.flatMap { MEATree.node(at: $0, in: roots) })
 
-        guard let focus else {
-            outline.deselectAll(nil)
+        motion.enqueue(animated: false) { [weak self] in
+            guard let self else { return }
+            self.isShowingState = true
+            defer { self.isShowingState = false }
+            let reshaped = freshTree || MEATree.shape(of: roots) != MEATree.shape(of: self.shownRoots)
+            self.shownRoots = roots
+            if reshaped { self.rows.removeAll() }
+            if reshaped {
+                self.outline.reloadData()
+            } else {
+                self.outline.reloadData(
+                    forRowIndexes: IndexSet(integersIn: 0..<self.outline.numberOfRows),
+                    columnIndexes: IndexSet(integersIn: 0..<self.outline.numberOfColumns))
+            }
+            self.updateRowMarks()
+            self.selectFocus()
+        }
+    }
+
+    /// A new focus, and nothing else: the detail is drawn for it. The tree is
+    /// not shown again — the selection is already where the reader put it,
+    /// and reloading the rows under a click took it away.
+    func showFocus(_ focusPath: [Int]?) {
+        self.focusPath = focusPath
+        renderDetail(focusPath.flatMap { MEATree.node(at: $0, in: roots) })
+        motion.enqueue(animated: false) { [weak self] in
+            guard let self else { return }
+            self.isShowingState = true
+            defer { self.isShowingState = false }
+            self.selectFocus()
+        }
+    }
+
+    /// Opens the way to the focus and selects it, or selects nothing.
+    private func selectFocus() {
+        guard let path = focusPath, MEATree.node(at: path, in: shownRoots) != nil else {
+            if outline.selectedRow >= 0 { outline.deselectAll(nil) }
             return
         }
-        expandPath(to: focusPath ?? [])
-        let row = outline.row(forItem: focus)
-        if row >= 0 {
-            outline.scrollRowToVisible(row)
-            outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        expandPath(to: path)
+        let index = outline.row(forItem: row(path))
+        guard index >= 0 else { return }
+        if outline.selectedRow != index {
+            outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         }
+        outline.scrollRowToVisible(index)
+    }
+
+    /// The outline's item for the row at `path`, the same object every time.
+    private func row(_ path: [Int]) -> MEAOutlineRow {
+        if let row = rows[path] { return row }
+        let row = MEAOutlineRow(path)
+        rows[path] = row
+        return row
+    }
+
+    private func node(_ item: Any?) -> MEANode? {
+        (item as? MEAOutlineRow).flatMap { MEATree.node(at: $0.path, in: shownRoots) }
     }
 
     /// Expands each ancestor of the row so its row is on screen, like the UEFI
@@ -720,11 +797,12 @@ import ToolModuleKit
         guard !path.isEmpty else { return }
         for depth in 0..<path.count {
             let prefix = Array(path.prefix(depth + 1))
-            guard let node = MEATree.node(at: prefix, in: roots) else { return }
+            guard let node = MEATree.node(at: prefix, in: shownRoots) else { return }
             // The last step is the row itself; its ancestors above are expanded.
+            let item = row(prefix)
             if depth < path.count - 1, !node.children.isEmpty,
-               outline.row(forItem: node) >= 0 {
-                outline.expandItem(node)
+               outline.row(forItem: item) >= 0, !outline.isItemExpanded(item) {
+                motion.panelExpands { outline.expandItem(item) }
             }
         }
     }
@@ -1053,18 +1131,30 @@ import ToolModuleKit
 
 extension MEAToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate {
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        guard !roots.isEmpty else { return 0 }
-        guard let node = item as? MEANode else { return roots.count }
-        return node.children.count
+        guard !shownRoots.isEmpty else { return 0 }
+        guard item != nil else { return shownRoots.count }
+        return node(item)?.children.count ?? 0
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        guard let node = item as? MEANode else { return roots[index] }
-        return node.children[index]
+        guard let parent = item as? MEAOutlineRow else { return row([index]) }
+        return row(parent.path + [index])
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        (item as? MEANode)?.children.isEmpty == false
+        node(item)?.children.isEmpty == false
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        motion.shouldExpand(item)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, shouldCollapseItem item: Any) -> Bool {
+        motion.shouldCollapse(item)
+    }
+
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        motion.itemDidExpand(notification.userInfo?["NSObject"])
     }
 
     func outlineView(
@@ -1072,7 +1162,7 @@ extension MEAToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         viewFor tableColumn: NSTableColumn?,
         item: Any
     ) -> NSView? {
-        guard let node = item as? MEANode, let identifier = tableColumn?.identifier
+        guard let node = node(item), let identifier = tableColumn?.identifier
         else { return nil }
         let cell = outlineView.makeView(withIdentifier: identifier, owner: self)
             as? NSTableCellView
@@ -1106,7 +1196,7 @@ extension MEAToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
                 return created
             }()
         rowView.showsMarkings = legend.showsMarkings
-        rowView.marks = (item as? MEANode)?.marks ?? .none
+        rowView.marks = node(item)?.marks ?? .none
         return rowView
     }
 
@@ -1116,7 +1206,7 @@ extension MEAToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
         outline.enumerateAvailableRowViews { rowView, row in
             guard let rowView = rowView as? ToolPanelRowView else { return }
             rowView.showsMarkings = legend.showsMarkings
-            rowView.marks = (outline.item(atRow: row) as? MEANode)?.marks ?? .none
+            rowView.marks = node(outline.item(atRow: row))?.marks ?? .none
         }
     }
 
@@ -1129,9 +1219,9 @@ extension MEAToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !isShowingState else { return }
         let row = outline.selectedRow
-        let node = row >= 0 ? outline.item(atRow: row) as? MEANode : nil
+        let path = row >= 0 ? (outline.item(atRow: row) as? MEAOutlineRow)?.path : nil
         if outline.isHandlingClick { onWillChoose?() }
-        onSelect?(node?.path)
+        onSelect?(path)
     }
 
     /// A double-click opens the row's bytes in a fragment panel, as a
@@ -1139,8 +1229,18 @@ extension MEAToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate 
     /// collapses as it always has, and opens nothing.
     @objc private func rowDoubleClicked() {
         let row = outline.clickedRow
-        guard row >= 0, let node = outline.item(atRow: row) as? MEANode else { return }
-        onOpen?(node.path)
+        guard row >= 0, let path = (outline.item(atRow: row) as? MEAOutlineRow)?.path else { return }
+        onOpen?(path)
+    }
+}
+
+/// One row of the tree: the node at `path` in the tree the outline holds. A class,
+/// because an outline knows its rows by identity.
+final class MEAOutlineRow: NSObject {
+    let path: [Int]
+
+    init(_ path: [Int]) {
+        self.path = path
     }
 }
 

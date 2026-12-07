@@ -129,6 +129,7 @@ enum CPDExtensionParser {
             var specialFiles: SpecialFilesExtension?
             var lockedRanges: LockedRangesExtension?
             var userInfo: UserInfoExtension?
+            var signedPackageV2: SignedPackageV2Extension?
 
             // Decode the header + `_Mod` rows only for a self-contained block
             // fully inside its module (upstream warns on overflow; we keep the
@@ -176,6 +177,8 @@ enum CPDExtensionParser {
                     lockedRanges = decodeLockedRanges(region, at: offset, size: size)
                 case (0x0D, ""):
                     userInfo = decodeUserInfo(region, at: offset, size: size, family: family)
+                case (0x23, ""):
+                    signedPackageV2 = decodeSignedPackageV2(region, at: offset)
                 default:
                     break   // 0x01 Init Script and unknown tags: envelope only
                 }
@@ -199,7 +202,8 @@ enum CPDExtensionParser {
                 mmioRanges: mmioRanges,
                 specialFiles: specialFiles,
                 lockedRanges: lockedRanges,
-                userInfo: userInfo))
+                userInfo: userInfo,
+                signedPackageV2: signedPackageV2))
             offset = blockEnd
         }
         return out
@@ -209,12 +213,18 @@ enum CPDExtensionParser {
 
     /// Last-seen hoisted facts of an extension chain, read like upstream's
     /// main-flow walk (rows 9/10 of the default-output map): the ARB SVN and VCN
-    /// of the last `CSE_Ext_0F` (`SignedPackageExtension.arbSvn`/`.vcn`) and the
-    /// VCN of the last `CSE_Ext_03` (`PartitionInfoExtension.vcn` — 0x03 only;
-    /// the 0x16 variant carries no VCN).
+    /// of the last `CSE_Ext_0F` (`SignedPackageExtension.arbSvn`/`.vcn`) or of
+    /// its CSME 18+ successor `CSE_Ext_23` (`SignedPackageV2Extension`, MEA.py
+    /// 6579), and the VCN of the last `CSE_Ext_03` (`PartitionInfoExtension.vcn`
+    /// — 0x03 only; the 0x16 variant carries no VCN).
     struct Hoist: Equatable {
         var arbSvn: Int?
-        var vcn03: Int?
+        /// The VCN of the last `CSE_Ext_03` or `CSE_Ext_23`, in chain order:
+        /// upstream sets `vcn` from either outright (6185, 6581), so the later
+        /// block wins.
+        var vcnDirect: Int?
+        /// The VCN of the last `CSE_Ext_0F`, which upstream takes only when
+        /// neither of the above set one (6245).
         var vcn0F: Int?
         /// Row 7: the NVM Compatibility bits of the last `CSE_Ext_0F` whose
         /// header was the `_R2` revision — the only one that carries the field.
@@ -238,8 +248,12 @@ enum CPDExtensionParser {
                 // whatever an R2 one before it found, rather than clearing it.
                 if let nvm = sp.nvmCompatibility { out.nvm = nvm }
             }
+            if let v2 = ext.signedPackageV2 {
+                out.arbSvn = v2.arbSvn
+                out.vcnDirect = v2.vcn
+            }
             if let pi = ext.partitionInfo, ext.tag == 0x03, let v = pi.vcn {
-                out.vcn03 = v
+                out.vcnDirect = v
             }
             if let client = ext.clientSystemInfo {
                 out.workstation = client.workstation
@@ -361,6 +375,23 @@ enum CPDExtensionParser {
             fwType: r2 ? Int(UInt8(region[p + 0x24]) & 0x7) : nil,
             fwSku: r2 ? Int(UInt8(region[p + 0x25]) & 0x7) : nil,
             nvmCompatibility: r2 ? Int(u32le(region, p + 0x26) & 0x3) : nil)
+    }
+
+    /// `CSE_Ext_23` Signed Package Information v2 (MEA.py 4984): Tag, Size,
+    /// PartitionName[4] @0x08, VCN @0x0C, ARBSVN @0x10, Usage u16 @0x14,
+    /// FWType @0x16 and FWSKU @0x17 (bits 0–2 each), ModuleCount @0x18, 15
+    /// reserved bytes — a 0x28 header, then the `_Mod` rows.
+    private static func decodeSignedPackageV2(_ region: Data, at p: Int)
+        -> SignedPackageV2Extension? {
+        guard p + 0x28 <= region.count else { return nil }
+        return SignedPackageV2Extension(
+            partitionName: ascii4(region, p + 0x08),
+            vcn: Int(u32le(region, p + 0x0C)),
+            arbSvn: Int(u32le(region, p + 0x10)),
+            usage: Int(u16le(region, p + 0x14)),
+            fwType: Int(UInt8(region[p + 0x16]) & 0x7),
+            fwSku: Int(UInt8(region[p + 0x17]) & 0x7),
+            moduleCount: Int(region[p + 0x18]))
     }
 
     /// `CSE_Ext_0A` Module Attributes (MOD_ATTR_EXTENSION) — a single

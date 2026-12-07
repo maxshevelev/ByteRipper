@@ -257,25 +257,21 @@ import UEFITool
     /// Under this, the row simply opens when it is ready and no placeholder is
     /// ever drawn — which is the common case and the one that used to ripple.
     private static var placeholderDelay: TimeInterval { UEFIToolModule.loadingRowDelay }
-    /// How long a row takes to open. Ours to choose, because every expansion
-    /// here is the panel's own (`outlineView(_:shouldExpandItem:)` refuses the
-    /// click and the panel opens the row when there is something in it), and
-    /// it is the window during which nothing else may touch the table.
-    private static let expandAnimation: TimeInterval = 0.25
-
-    /// Changes to the table, run one at a time.
-    ///
-    /// A row opening is an animation, and so is a "Loading…" row giving way to
-    /// what was under it. A change that lands on rows another is still moving
-    /// leaves the outline animating towards a layout that no longer exists,
-    /// and what that looks like is a wave running through the whole table. So
-    /// they queue: each runs inside its own animation group, and the next
-    /// starts when that group is done.
-    private var queued: [(animated: Bool, body: @MainActor () -> Void)] = []
-    private var isAnimating = false
-    /// True while a key held back by `holdsKeyWhileChanging` is pressed: it
-    /// has waited its turn, and is not held again.
-    private var isPressingHeldKey = false
+    /// How the tree moves — one change at a time, room made before a row
+    /// opens, the table held while one folds — shared with every tool
+    /// panel's outline (`ToolOutlineMotion`). Every expansion here is the
+    /// panel's own: `outlineView(_:shouldExpandItem:)` refuses the click and
+    /// the panel opens the row when there is something in it.
+    private lazy var motion: ToolOutlineMotion = {
+        let motion = ToolOutlineMotion(outline: outline)
+        motion.resolver = { [weak self] item in self?.resolver(for: item) ?? { item } }
+        // A show can arrive from inside the outline's own callbacks — a
+        // selection reported mid-click falls back to the whole show when the
+        // tree is still building — and a refresh run there would reload under
+        // the click. Every change waits its turn, as it always has here.
+        motion.instantChangesWaitATurn = true
+        return motion
+    }()
     /// Whether a refresh is already queued, and whether any of the shows it
     /// stands for moved rows. One refresh serves however many shows land while
     /// an animation runs.
@@ -330,7 +326,7 @@ import UEFITool
     /// True while the panel itself opens a row — a reveal, a restore, a
     /// search, a branch arriving — so the outline's notice is told apart from
     /// a row the reader opened.
-    private var isPanelExpanding = false
+    private var isPanelExpanding: Bool { motion.isPanelExpanding }
     /// True while the selection being reported is the reader's own — a click
     /// or a key moved it — rather than one the panel made (a search match, a
     /// reveal), which reports itself in the middle of its own work.
@@ -338,7 +334,7 @@ import UEFITool
     /// True while the panel itself is folding a row (`panelCollapses`): a
     /// fold of the panel's own is not the reader's, and is not held back to
     /// keep the scroll still (`foldsBeforeScrolling`).
-    private var isPanelCollapsing = false
+    private var isPanelCollapsing: Bool { motion.isPanelCollapsing }
     /// Rows the reader opened whose branch was still being read: once it is
     /// there, the tree scrolls to show it.
     private var openedByReader: Set<NodeID> = []
@@ -761,7 +757,7 @@ import UEFITool
         outline.onRowReclick = { [weak self] row in self?.chooseNode(atRow: row) }
         // A double click opens what the row holds as a panel over the dump.
         outline.onRowDoubleClick = { [weak self] row in self?.openContent(atRow: row) }
-        outline.holdsKey = { [weak self] event in self?.holdsKeyWhileChanging(event) ?? false }
+        _ = motion   // takes the outline's held keys
 
         let name = NSTableColumn(identifier: Column.name)
         name.title = L("Name")
@@ -1082,49 +1078,8 @@ import UEFITool
 
     // MARK: - One change to the table at a time
 
-    /// A key that moves through the tree, pressed while the table is still
-    /// changing — a row opening or folding, the scroll that goes with it —
-    /// waits its turn behind the change and is pressed then, in order.
-    ///
-    /// Pressed at once, it moved from the table as it was: the row opening
-    /// had not got its rows yet, so Down went past them to the next row, which
-    /// by the time the change landed could be off the screen. A key is not
-    /// dropped either — the reader pressed it — only put where it means what
-    /// the reader meant.
-    private func holdsKeyWhileChanging(_ event: NSEvent) -> Bool {
-        guard !isPressingHeldKey, isAnimating || !queued.isEmpty,
-              Self.navigationKeys.contains(event.keyCode) else { return false }
-        enqueue(animated: false) { [weak self] in
-            guard let self else { return }
-            self.isPressingHeldKey = true
-            defer { self.isPressingHeldKey = false }
-            self.outline.keyDown(with: event)
-        }
-        return true
-    }
-
-    /// The arrows, Page Up and Down, Home and End.
-    private static let navigationKeys: Set<UInt16> = [123, 124, 125, 126, 116, 121, 115, 119]
-
     private func enqueue(animated: Bool, _ body: @escaping @MainActor () -> Void) {
-        queued.append((animated, body))
-        runTheNextChange()
-    }
-
-    private func runTheNextChange() {
-        guard !isAnimating, !queued.isEmpty else { return }
-        let change = queued.removeFirst()
-        isAnimating = true
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = change.animated ? Self.expandAnimation : 0
-            change.body()
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.isAnimating = false
-                self.runTheNextChange()
-            }
-        }
+        motion.enqueue(animated: animated, body)
     }
 
     /// Selects and scrolls to `nodeID`'s row, expanding every ancestor first —
@@ -2359,21 +2314,9 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
         }
     }
 
-    /// Runs `open` as the panel's own opening of a row, not the reader's.
-    private func panelExpands(_ open: () -> Void) {
-        let was = isPanelExpanding
-        isPanelExpanding = true
-        open()
-        isPanelExpanding = was
-    }
+    private func panelExpands(_ open: () -> Void) { motion.panelExpands(open) }
 
-    /// Runs `fold` as the panel's own folding of a row, not the reader's.
-    private func panelCollapses(_ fold: () -> Void) {
-        let was = isPanelCollapsing
-        isPanelCollapsing = true
-        fold()
-        isPanelCollapsing = was
-    }
+    private func panelCollapses(_ fold: () -> Void) { motion.panelCollapses(fold) }
 
     /// The row's own item, found again when a later change runs: the rows may
     /// have moved by then, and an outline knows only the object it holds.
@@ -2389,51 +2332,8 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
         return { item }
     }
 
-    /// Whether a row the reader folds is folded by the panel instead — first
-    /// the fold, then the scroll — and if so, does both, in that order.
-    ///
-    /// Folded near the end of the table, a row takes away rows the view was
-    /// showing, the table comes up short of the view, and the scroll had to
-    /// move with the rows still sliding away: the fold drew torn. So the
-    /// table keeps its height while the row folds, then scrolls up to its new
-    /// end, then lets the height go. A fold that leaves the scroll where it
-    /// is, an Option-click and a fold of the panel's own fold at once, as
-    /// before.
     private func foldsBeforeScrolling(_ item: Any) -> Bool {
-        guard !isPanelCollapsing, NSApp.currentEvent?.modifierFlags.contains(.option) != true,
-              let clip = outline.enclosingScrollView?.contentView else { return false }
-        let row = outline.row(forItem: item)
-        guard row >= 0 else { return false }
-        let level = outline.level(forRow: row)
-        var end = row + 1
-        while end < outline.numberOfRows, outline.level(forRow: end) > level { end += 1 }
-        guard end > row + 1 else { return false }
-        let removed = outline.rect(ofRow: end - 1).maxY - outline.rect(ofRow: row).maxY
-        let rowsAfter = outline.rect(ofRow: outline.numberOfRows - 1).maxY - removed
-        // Only a fold that would move the scroll: one that leaves the clip
-        // past the table's new end.
-        let insets = clip.contentInsets
-        let lowestAfter = max(rowsAfter + insets.bottom - clip.bounds.height, -insets.top)
-        guard clip.bounds.minY > lowestAfter + 0.5 else { return false }
-
-        let resolve = resolver(for: item)
-        outline.heldHeight = outline.frame.height
-        enqueue(animated: true) { [weak self] in
-            guard let self, let item = resolve() else { return }
-            self.panelCollapses { self.outline.animator().collapseItem(item) }
-        }
-        enqueue(animated: true) { [weak self] in
-            guard let self else { return }
-            let rows = self.outline.numberOfRows > 0
-                ? self.outline.rect(ofRow: self.outline.numberOfRows - 1).maxY : 0
-            let lowest = rows + insets.bottom - clip.bounds.height
-            let top = max(min(clip.bounds.minY, lowest), -insets.top)
-            guard top != clip.bounds.minY else { return }
-            clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: top))
-            clip.enclosingScrollView?.reflectScrolledClipView(clip)
-        }
-        enqueue(animated: false) { [weak self] in self?.outline.heldHeight = 0 }
-        return true
+        motion.foldsBeforeScrolling(item)
     }
 
     /// A branch the reader asked for is there: show it.
@@ -2446,93 +2346,13 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
         }
     }
 
-    /// Scrolls so that `item`'s rows are on screen — as many as fit — without
-    /// taking `item` itself off the top: one scroll to the stretch from the row
-    /// to its last child, or, when that is taller than the view, to the row at
-    /// the top.
-    private func scrollToShowChildren(of item: Any?) {
-        guard let item, let move = roomMove(for: item, beforeOpening: false) else { return }
-        move.clip.scroll(to: move.origin)
-        move.clip.enclosingScrollView?.reflectScrolledClipView(move.clip)
-    }
+    private func scrollToShowChildren(of item: Any?) { motion.scrollToShowChildren(of: item) }
 
-    /// Whether a row the reader opens is held shut while the table first
-    /// makes room for what it holds — and if so, does both, in that order.
-    ///
-    /// Scrolled while the rows open, the table moved under an animation that
-    /// was sliding the new rows in, and they came in torn. So the table moves
-    /// first, to where the row and its rows will be in view, and the row opens
-    /// once it stands still. A row whose rows are in view already, an opening
-    /// of the panel's own, and an Option-click — which opens everything under
-    /// the row, too many rows to make room for — open at once, as before.
     private func opensAfterMakingRoom(_ item: Any, _ resolve: @escaping @MainActor () -> Any?) -> Bool {
-        guard !isPanelExpanding, NSApp.currentEvent?.modifierFlags.contains(.option) != true,
-              roomMove(for: item, beforeOpening: true) != nil else { return false }
-        makeRoom(for: resolve)
-        enqueue(animated: true) { [weak self] in
-            guard let self, let item = resolve() else { return }
-            self.panelExpands { self.outline.animator().expandItem(item) }
-        }
-        return true
+        motion.opensAfterMakingRoom(item, resolve)
     }
 
-    /// Scrolls, animated and as one of the panel's changes to the table, to
-    /// where the row `resolve` finds and the rows it is about to show will be
-    /// in view. Resolved when the change runs: the rows may have moved.
-    private func makeRoom(for resolve: @escaping @MainActor () -> Any?) {
-        enqueue(animated: true) { [weak self] in
-            guard let self, let item = resolve(),
-                  let move = self.roomMove(for: item, beforeOpening: true) else { return }
-            // The rows are not there yet, so neither is the table's height
-            // for them, and a scroll past its end stops at the end. The
-            // opening that follows sizes the table to its rows again.
-            let needed = move.origin.y + move.clip.bounds.height
-            if needed > self.outline.frame.height {
-                self.outline.setFrameSize(NSSize(width: self.outline.frame.width, height: needed))
-            }
-            move.clip.animator().setBoundsOrigin(move.origin)
-            move.clip.enclosingScrollView?.reflectScrolledClipView(move.clip)
-        }
-    }
-
-    /// Where the clip has to stand for `item`'s row and its rows to be in
-    /// view, or nil when they are. `beforeOpening`, the rows are the ones the
-    /// row will show once open — its children, a row each, below it; after,
-    /// the ones it shows.
-    private func roomMove(for item: Any, beforeOpening: Bool) -> (clip: NSClipView, origin: NSPoint)? {
-        let row = outline.row(forItem: item)
-        guard row >= 0 else { return nil }
-        // The table as tall as its rows now: right after an opening it still
-        // has the height it had, and a scroll past that stops at its end.
-        outline.tile()
-        let rowRect = outline.rect(ofRow: row)
-        var target = rowRect
-        if beforeOpening {
-            let count = outline.dataSource?.outlineView?(outline, numberOfChildrenOfItem: item) ?? 0
-            target.size.height += CGFloat(count) * rowRect.height
-        } else {
-            let count = outline.isItemExpanded(item) ? outline.numberOfChildren(ofItem: item) : 0
-            if count > 0 {
-                let last = outline.row(forItem: outline.child(count - 1, ofItem: item))
-                if last >= 0 { target = rowRect.union(outline.rect(ofRow: last)) }
-            }
-        }
-        // Moved through the clip view itself: asked of the table, a scroll
-        // made inside one of the panel's changes is not carried out.
-        guard let clip = outline.enclosingScrollView?.contentView else { return nil }
-        // The column header lies over the top of the clip: what is seen
-        // starts under it. Placed at the clip's own top, the row would sit
-        // under the header — one row off the screen.
-        let header = outline.headerView?.frame.height ?? 0
-        let visible = clip.documentVisibleRect
-        let seenTop = visible.minY + header
-        let seenHeight = visible.height - header
-        var top = seenTop
-        if target.maxY > seenTop + seenHeight { top = target.maxY - seenHeight }
-        if rowRect.minY < top { top = rowRect.minY }
-        guard top != seenTop else { return nil }
-        return (clip, NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + (top - seenTop)))
-    }
+    private func makeRoom(for resolve: @escaping @MainActor () -> Any?) { motion.makeRoom(for: resolve) }
 
     /// The ME region's analysis is about to run: hold the row shut and — only
     /// if it turns out to be slow — put a "Loading…" row up, the way
@@ -3330,26 +3150,6 @@ private final class UEFIOutlineView: ToolPanelOutlineView {
     var onRowReclick: ((Int) -> Void)?
     /// A plain double click landed on a row, not on its disclosure triangle.
     var onRowDoubleClick: ((Int) -> Void)?
-    /// The least height the table keeps, whatever its rows: held while a row
-    /// folds, so the rows going away do not pull the table's end up past the
-    /// view mid-fold. Let go, the table is sized to its rows again.
-    var heldHeight: CGFloat = 0 {
-        didSet { if heldHeight < oldValue { tile() } }
-    }
-
-    /// Asked first of every key press: true when the panel has taken it to
-    /// press again later — the table is still changing, and the row it would
-    /// move from is not where it will be.
-    var holdsKey: ((NSEvent) -> Bool)?
-
-    override func keyDown(with event: NSEvent) {
-        if holdsKey?(event) == true { return }
-        super.keyDown(with: event)
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: newSize.width, height: max(newSize.height, heldHeight)))
-    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         onContextMenu?(event)

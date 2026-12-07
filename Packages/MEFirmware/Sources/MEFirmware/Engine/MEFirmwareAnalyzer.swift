@@ -301,38 +301,7 @@ public actor MEFirmwareAnalyzer {
                 // Mirror the errors upstream raises while still decoding the
                 // structure: fold the non-expected structural/CRC findings into
                 // one warning rather than one Issue per line.
-                var defects: [String] = []
-                if efs.systemPageCount != 1 {
-                    defects.append("detected \(efs.systemPageCount) System "
-                        + "page(s), expected 1")
-                }
-                if !efs.scratchPagesEmpty {
-                    defects.append("data in Empty/Scratch page(s)")
-                }
-                if efs.revision != 1 || efs.unknown1 != 2 {
-                    defects.append(String(format:
-                        "Revision,Unknown1 = 0x%X,0x%X, expected 0x1,0x2",
-                        efs.revision, efs.unknown1))
-                }
-                if !efs.systemHeaderCRCValid {
-                    defects.append("System Page Header CRC-32 is INVALID")
-                }
-                if !efs.firstIndexPaddingEmpty {
-                    defects.append("data in System Page 1st Index Area Padding")
-                }
-                if !efs.indexesCRCValid {
-                    defects.append("System Page Indexes CRC-32 is INVALID")
-                }
-                if !efs.dataPageCountMatchesSystem {
-                    defects.append("detected \(efs.dataPageCount) Data Page(s), "
-                        + "expected \(efs.dataPagesCommitted + efs.dataPagesReserved)")
-                }
-                if !efs.dataPageHeaderCRCsValid {
-                    defects.append("a Data Page Header CRC-32 is INVALID")
-                }
-                if !efs.dataPageFooterCRCsValid {
-                    defects.append("a Data Page Footer CRC-32 is INVALID")
-                }
+                let defects = Self.efsDefects(efs)
                 if !defects.isEmpty {
                     fsIssues.append(Issue(id: 15, severity: .warning,
                         message: "EFS partition at 0x\(String(efsRegion.offset, radix: 16)): "
@@ -341,7 +310,7 @@ public actor MEFirmwareAnalyzer {
             } else {
                 fsIssues.append(Issue(id: 14, severity: .warning,
                     message: "Skipped EFS partition at 0x\(String(efsRegion.offset, radix: 16)): "
-                        + "unrecognizable format (no leading System page)."))
+                        + "unrecognizable format (no System page)."))
             }
         }
         if let fitcRegion = regions.first(where: { $0.name == "FITC" }),
@@ -582,7 +551,13 @@ public actor MEFirmwareAnalyzer {
                                 message: "RSA public key not found in the firmware database; "
                                     + "variant could not be determined."))
         } else {
-            if identity.databaseName == nil {
+            // Ours, past upstream: not said of a generation newer than any key
+            // or firmware row the database holds (CSME 18+ against a database
+            // that stops at 16) — it could not be in it, so the note would say
+            // nothing.
+            let beyondDatabase = database.newestKnownMajor(variant: identity.variant)
+                .map { identity.major > $0 } ?? false
+            if identity.databaseName == nil && !beyondDatabase {
                 // note_new_fw (~9958): a recognised engine whose firmware row is absent.
                 issues.append(Issue(id: 3, severity: .note,
                                     message: "This firmware is not in the database."))
@@ -898,6 +873,7 @@ public actor MEFirmwareAnalyzer {
                         return file
                     }
                 efs.fileTable = located.table
+                if located.emptyUnderEveryTable { efs.emptyUnderEveryTable = true }
                 efsVolume = efs
             }
         }
@@ -1063,6 +1039,7 @@ public actor MEFirmwareAnalyzer {
             configuration: configurationFound)
         fileSystemState.basis.efsFileTable = efsVolume?.fileTable
             .flatMap { MFITFileTables.table(id: $0)?.toolLabel }
+        fileSystemState.basis.efsEmptyUnderEveryTable = efsVolume?.emptyUnderEveryTable
 
         // ——— The three facts a repair bench asks that MEAnalyzer does not
         // print: whether this image closes Manufacturing on its first boot,
@@ -1443,9 +1420,10 @@ public actor MEFirmwareAnalyzer {
                 }
             }
         } ?? .notInImage
-        let oemCustomized = OEMDetector.oemCustomized(
+        let oemEvidence = OEMDetector.evidence(
             fpt: fpt, bootPartitions: bootPartitions, codePartition: codePartition,
             in: region, baseOffset: baseOffset)
+        let oemCustomized = !oemEvidence.isEmpty
         // Row 19's non-IFWI source: the classifier's own `fitc_ver_found`
         // gate — the $FPT header's FIT, present only on an image resolved to
         // Extracted by that real FIT (the one non-IFWI branch upstream prints a
@@ -1567,7 +1545,7 @@ public actor MEFirmwareAnalyzer {
             oemConfiguration: oemConfiguration,
             unlockTokenFlags: unlockTokenFlags.isEmpty ? nil : unlockTokenFlags,
             arbSvn: chainHoist.arbSvn,
-            vcn: chainHoist.vcn03 ?? chainHoist.vcn0F ?? manifestSummary?.vcn,
+            vcn: chainHoist.vcnDirect ?? chainHoist.vcn0F ?? manifestSummary?.vcn,
             nvmCompatibility: chainHoist.nvm,
             // Row 17: what the file system says about itself, then the two
             // raises upstream applies after it — a written EFS volume, and any
@@ -1606,6 +1584,7 @@ public actor MEFirmwareAnalyzer {
                 ? Self.downgradeBlacklist(in: region, manifest: manifest)
                 : nil,
             oemCustomized: oemCustomized,
+            oemCustomizationEvidence: oemEvidence,
             fwUpdateSupport: fwUpdateSupport,
             independentFirmware: independent.isEmpty ? nil : independent,
             unmatchedMetadataHashes: unmatchedHashes,
@@ -2362,8 +2341,13 @@ extension MEFirmwareAnalyzer {
         /// The FTBL platform the Integrity table's size is chosen with.
         var platform: Int
         /// The Flash Image Tool table used (`MFITFileTable.id`); nil for
-        /// `FileTable.dat`.
+        /// `FileTable.dat`, and for a volume known empty without one.
         var table: String?
+        /// No table was named, but every one that could have built the volume
+        /// finds it empty, and its bytes hold nothing else
+        /// (`MFITFileTables.noneFindsAFile`): `entries` is empty, and so are
+        /// the files read through it.
+        var emptyUnderEveryTable = false
     }
 
     /// The table that locates the volume's files: `FileTable.dat`'s `EFST`
@@ -2371,7 +2355,9 @@ extension MEFirmwareAnalyzer {
     /// named them), and, where that names nothing or reaches the volume only
     /// through a platform it had to assume, a Flash Image Tool table that fits
     /// the data area (`MFITFileTables.choose`, CSME only). Nil when neither
-    /// does — the volume is then left unnamed.
+    /// does — the volume is then left unnamed — unless every tool's table
+    /// that could have built it finds it empty: then it is known to hold no
+    /// file (`EFSLocation.emptyUnderEveryTable`).
     ///
     /// For a generation the tools' tables cover (CSME 18 and later), an
     /// assumed platform is another generation's table: when no tool's table
@@ -2401,9 +2387,9 @@ extension MEFirmwareAnalyzer {
             }
         }
         guard located == nil || assumedPlatform, family == .csme else { return located }
+        let dictionary = mfsDictionary >= 0 ? mfsDictionary : Int(volume.dictionary)
         if let chosen = MFITFileTables.choose(
-               from: tables, dataArea: area,
-               dictionary: mfsDictionary >= 0 ? mfsDictionary : Int(volume.dictionary),
+               from: tables, dataArea: area, dictionary: dictionary,
                revision: Int(volume.dictionaryRevision),
                committedPages: Int(volume.dataPagesCommitted),
                reservedPages: Int(volume.dataPagesReserved),
@@ -2411,10 +2397,68 @@ extension MEFirmwareAnalyzer {
             return EFSLocation(entries: chosen.entries, protected: chosen.integrityFileIDs,
                                platform: mfsPlatform, table: chosen.id)
         }
+        // Ours: a volume as the tool builds it, never booted, confirms no
+        // table — but when every table that could have built it reads it as
+        // empty, and its bytes hold nothing else, it is known to hold no file.
+        // That is a fact, and the state rests on it: Configured, not
+        // Undetermined.
+        if MFITFileTables.noneFindsAFile(
+               from: tables, dataArea: area, dictionary: dictionary,
+               revision: Int(volume.dictionaryRevision),
+               committedPages: Int(volume.dataPagesCommitted),
+               reservedPages: Int(volume.dataPagesReserved),
+               firmware: firmware) {
+            return EFSLocation(entries: [], protected: [], platform: mfsPlatform,
+                               table: nil, emptyUnderEveryTable: true)
+        }
         if assumedPlatform, tables.contains(where: { $0.tool.major == firmware.major }) {
             return nil
         }
         return located
+    }
+
+    /// The structural findings an EFS volume raises, upstream's list (Issue
+    /// 15) but for `Revision`, which counts the System page's moves.
+    static func efsDefects(_ efs: EFSVolume) -> [String] {
+        var defects: [String] = []
+        if efs.systemPageCount != 1 {
+            defects.append("detected \(efs.systemPageCount) System "
+                + "page(s), expected 1")
+        }
+        if !efs.scratchPagesEmpty {
+            defects.append("data in Empty/Scratch page(s)")
+        }
+        // Ours, past upstream (which expects Revision 1): Revision
+        // counts the System page's moves between its two slots — 1 as
+        // the tool builds the volume, and one more each time the
+        // firmware starts the other slot (4 on a board whose page has
+        // moved three times, and sits in the second slot). Only 0 is
+        // not a value it takes.
+        if efs.revision == 0 || efs.unknown1 != 2 {
+            defects.append(String(format:
+                "Revision,Unknown1 = 0x%X,0x%X, expected Revision ≥ 0x1 and 0x2",
+                efs.revision, efs.unknown1))
+        }
+        if !efs.systemHeaderCRCValid {
+            defects.append("System Page Header CRC-32 is INVALID")
+        }
+        if !efs.firstIndexPaddingEmpty {
+            defects.append("data in System Page 1st Index Area Padding")
+        }
+        if !efs.indexesCRCValid {
+            defects.append("System Page Indexes CRC-32 is INVALID")
+        }
+        if !efs.dataPageCountMatchesSystem {
+            defects.append("detected \(efs.dataPageCount) Data Page(s), "
+                + "expected \(efs.dataPagesCommitted + efs.dataPagesReserved)")
+        }
+        if !efs.dataPageHeaderCRCsValid {
+            defects.append("a Data Page Header CRC-32 is INVALID")
+        }
+        if !efs.dataPageFooterCRCsValid {
+            defects.append("a Data Page Footer CRC-32 is INVALID")
+        }
+        return defects
     }
 
     /// What step 2 of the File System State had to go on, said apart from the

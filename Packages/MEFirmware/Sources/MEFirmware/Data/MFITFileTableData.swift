@@ -143,11 +143,9 @@ public enum MFITFileTables {
                               committedPages: Int, reservedPages: Int,
                               firmware: FITVersion) -> MFITFileTable? {
         var fitting: [(table: MFITFileTable, written: Set<WrittenFile>)] = []
-        for table in tables
-        where table.tool.major == firmware.major
-            && table.dictionary == dictionary && table.revision == revision
-            && table.committedPages == committedPages
-            && table.reservedPages == reservedPages {
+        for table in candidates(from: tables, dictionary: dictionary, revision: revision,
+                                committedPages: committedPages,
+                                reservedPages: reservedPages, firmware: firmware) {
             guard let written = writtenFiles(table, in: dataArea),
                   !written.isEmpty else { continue }
             fitting.append((table, written))
@@ -161,6 +159,70 @@ public enum MFITFileTables {
         }
         return best.min { distance($0.table.tool).lexicographicallyPrecedes(distance($1.table.tool)) }?
             .table
+    }
+
+    /// True when the volume is known to hold no file, though no table can be
+    /// named for it. Two things must both hold:
+    ///
+    /// - there are candidates, every one fits the area, and none finds a file
+    ///   written — every table that could have built the volume reads it as
+    ///   empty;
+    /// - the area itself holds nothing but erased bytes and unwritten
+    ///   metadata (`holdsOnlyUnwrittenMetadata`), so a file the candidates do
+    ///   not place — a build whose layout we have no table for — is not
+    ///   missed.
+    ///
+    /// Which tool built the volume the bytes do not say — `choose` names none
+    /// — but the answer is the same whichever did. False with no candidate:
+    /// then nothing is known.
+    public static func noneFindsAFile(from tables: [MFITFileTable] = all,
+                                      dataArea: Data, dictionary: Int, revision: Int,
+                                      committedPages: Int, reservedPages: Int,
+                                      firmware: FITVersion) -> Bool {
+        let found = candidates(from: tables, dictionary: dictionary, revision: revision,
+                               committedPages: committedPages, reservedPages: reservedPages,
+                               firmware: firmware)
+        return !found.isEmpty
+            && found.allSatisfy { writtenFiles($0, in: dataArea)?.isEmpty == true }
+            && holdsOnlyUnwrittenMetadata(dataArea)
+    }
+
+    /// True when every byte of the area is erased (0xFF) except the second
+    /// half of unwritten file metadata. The Flash Image Tool lays out every
+    /// file slot of a volume it builds with its 4-byte metadata: a `Size` of
+    /// 0xFFFF (never written) and a 16-bit word beside it that is written.
+    /// So an empty volume holds runs of at most two non-erased bytes, each
+    /// right after a 0xFFFF. A written file's metadata and content cannot
+    /// both look like that: its `Size` is under 0xFF00, so its high byte is
+    /// not 0xFF and normally joins the word beside it in a run of three or
+    /// more. Only where both the `Size`'s low byte and a byte of that word are
+    /// 0xFF can the metadata pass — and then the content after it fails,
+    /// unless it too is all but erased.
+    static func holdsOnlyUnwrittenMetadata(_ area: Data) -> Bool {
+        let bytes = [UInt8](area)
+        var index = 0
+        while index < bytes.count {
+            guard bytes[index] != 0xFF else { index += 1; continue }
+            var end = index
+            while end < bytes.count, bytes[end] != 0xFF { end += 1 }
+            guard end - index <= 2, index >= 2,
+                  bytes[index - 1] == 0xFF, bytes[index - 2] == 0xFF else { return false }
+            index = end
+        }
+        return true
+    }
+
+    /// The tables of the firmware's own generation for the volume's
+    /// dictionary and EFST revision that commit and reserve its page counts.
+    static func candidates(from tables: [MFITFileTable], dictionary: Int, revision: Int,
+                           committedPages: Int, reservedPages: Int,
+                           firmware: FITVersion) -> [MFITFileTable] {
+        tables.filter { table in
+            table.tool.major == firmware.major
+                && table.dictionary == dictionary && table.revision == revision
+                && table.committedPages == committedPages
+                && table.reservedPages == reservedPages
+        }
     }
 
     /// One file a table finds written: which file, where, and how long.

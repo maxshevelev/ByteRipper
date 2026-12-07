@@ -148,7 +148,7 @@ final class MEASummaryTests: XCTestCase {
             "Family", "Version", "Release", "Type", "SKU", "Chipset",
             "NVM Compatibility",
             "TCB Security Version Number", "ARB Security Version Number",
-            "Version Control Number", "Production Ready", "OEM Configuration",
+            "Version Control Number", "Production Ready", "OEM Signing / Unlock",
             "FWUpdate Support", "Date", "File System State",
             // Our three rows, between the file system state they are read
             // beside and the size: a CSME 15 image with a manifest that
@@ -177,7 +177,7 @@ final class MEASummaryTests: XCTestCase {
         XCTAssertEqual(value("ARB Security Version Number", in: rows), .value("2"))
         XCTAssertEqual(value("Version Control Number", in: rows), .value("7"))
         XCTAssertEqual(value("Production Ready", in: rows), .value("Yes"))
-        XCTAssertEqual(value("OEM Configuration", in: rows), .comingSoon)
+        XCTAssertEqual(value("OEM Signing / Unlock", in: rows), .comingSoon)
         XCTAssertEqual(value("FWUpdate Support", in: rows), .value("No"))
         XCTAssertEqual(value("Date", in: rows), .value("2018-05-06"))
         XCTAssertEqual(value("File System State", in: rows), .value("Initialized"))
@@ -212,21 +212,30 @@ final class MEASummaryTests: XCTestCase {
     /// families; an identified image of another family omits the row entirely.
     func testOEMConfigurationRowSaysYesOrNo() throws {
         let yes = try analysis(["manifest": manifestJSON(), "oemCustomized": true])
-        XCTAssertEqual(value("OEM Configuration", in: tableRows(yes)),
-                       .value("Yes"))
+        XCTAssertEqual(value("OEM Signing / Unlock", in: tableRows(yes)),
+                       .value("Yes"), "a payload with no evidence list says Yes alone")
+        // What made the Yes is said in brackets.
+        let why = try analysis(["manifest": manifestJSON(), "oemCustomized": true,
+                                "oemCustomizationEvidence": ["oem.key", "UTOK"]])
+        XCTAssertEqual(value("OEM Signing / Unlock", in: tableRows(why)),
+                       .verdict("Yes", evidence: "oem.key, UTOK"))
+        XCTAssertEqual(value("OEM Signing / Unlock", in: tableRows(why))?.text, "Yes (oem.key, UTOK)")
+        // Not upstream's name: Full Info's OEM Configuration is the FITC
+        // partition, and the two must not share it.
+        XCTAssertNil(value("OEM Configuration", in: tableRows(why)))
         let no = try analysis(["manifest": manifestJSON(), "oemCustomized": false])
-        XCTAssertEqual(value("OEM Configuration", in: tableRows(no)),
+        XCTAssertEqual(value("OEM Signing / Unlock", in: tableRows(no)),
                        .value("No"))
         // A nil detector story (the fixture omits oemCustomized) stays grey.
         let nilCase = try analysis(["manifest": manifestJSON()])
-        XCTAssertEqual(value("OEM Configuration", in: tableRows(nilCase)),
+        XCTAssertEqual(value("OEM Signing / Unlock", in: tableRows(nilCase)),
                        .comingSoon)
         // ME is not an OEM-axis family: even signed, the row is off the table.
         let me = try analysis([
             "family": "me", "variant": "ME",
             "manifest": manifestJSON(), "oemCustomized": true,
         ])
-        XCTAssertNil(value("OEM Configuration", in: tableRows(me)))
+        XCTAssertNil(value("OEM Signing / Unlock", in: tableRows(me)))
     }
 
     /// Row 19 with a boot BPDT whose header carries no real FIT reads "N/A",
@@ -354,18 +363,19 @@ final class MEASummaryTests: XCTestCase {
 
     /// The Summary states what the File System State rests on in brackets on
     /// its own row — one line, in the same words as Full Info — and a state an
-    /// unread EFS left standing is not green. The case is a dump whose EFS
-    /// system page was erased: Configured from the FITC alone.
+    /// unread EFS left unknown is not said. The case is a dump whose EFS
+    /// system page was erased: the FITC alone says only that it is configured.
     func testTheStateCarriesWhatItRestsOn() throws {
         var a = try analysis(["manifest": manifestJSON(), "mfsState": "configured"])
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .unreadable(offset: 0x267000),
                                         configuration: ["FITC"], decidedBy: .configuration)
         let rows = tableRows(a)
         XCTAssertEqual(value("File System State", in: rows),
-                       .verdict("Configured", evidence: "configuration: FITC; EFS: unreadable"))
+                       .verdict("Undetermined", evidence: "configuration: FITC; EFS: unreadable"))
         XCTAssertEqual(value("File System State", in: rows)?.text,
-                       "Configured (configuration: FITC; EFS: unreadable)")
-        XCTAssertEqual(tone("File System State", in: rows), .caution, "an incomplete state is not green")
+                       "Undetermined (configuration: FITC; EFS: unreadable)")
+        XCTAssertEqual(tone("File System State", in: rows), .standard,
+                       "an unknown state has no state's colour")
         XCTAssertNil(value("State basis", in: rows), "the basis is in the brackets now")
 
         a.mfsStateBasis = MFSStateBasis(reservedFiles: .notRead, efs: .noFileContent,
@@ -664,7 +674,7 @@ final class MEASummaryTests: XCTestCase {
         XCTAssertTrue(labels.contains("ARB Security Version Number"))
         XCTAssertTrue(labels.contains("Version Control Number"))
         XCTAssertTrue(labels.contains("Production Ready"))
-        XCTAssertTrue(labels.contains("OEM Configuration"))
+        XCTAssertTrue(labels.contains("OEM Signing / Unlock"))
         XCTAssertTrue(labels.contains("FWUpdate Support"))
         XCTAssertTrue(labels.contains("Date"))
         XCTAssertTrue(labels.contains("File System State"))
