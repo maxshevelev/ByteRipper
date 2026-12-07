@@ -154,6 +154,8 @@ struct MEAParkedState: PersistableToolSessionState {
     /// starts two, and the one that finishes second is not necessarily the one
     /// that read the newer bytes.
     private var generation = 0
+    /// The generation the tree was last shown for (`show`).
+    private var shownGeneration = -1
 
     /// Where the fresh firmware database comes from. A test installs its own so
     /// the suite does not reach GitHub — the same public seam as
@@ -503,7 +505,11 @@ struct MEAParkedState: PersistableToolSessionState {
     /// Everything the panel shows, in one call.
     private func show() {
         let focus = focusPath.flatMap { MEATree.node(at: $0, in: roots) }
-        controller.show(roots: roots, focusPath: focusPath, tab: tabIndex)
+        // Another analysis — another file, a new reading — opens its rows
+        // afresh; the same one shown again keeps what the reader opened.
+        let freshTree = shownGeneration != generation
+        shownGeneration = generation
+        controller.show(roots: roots, focusPath: focusPath, tab: tabIndex, freshTree: freshTree)
         host.publish(focus.map(MEAZones.build) ?? .empty)
     }
 
@@ -517,7 +523,10 @@ struct MEAParkedState: PersistableToolSessionState {
            let range = node.range {
             host.reveal(range, select: false)
         }
-        show()
+        // The reader's own pick: the row is selected already, and the tree is
+        // not shown again under it — only the detail and the zones follow.
+        controller.showFocus(path)
+        host.publish(path.flatMap { MEATree.node(at: $0, in: roots) }.map(MEAZones.build) ?? .empty)
         // Looking at the checksums row is what asks for the checksums: the
         // engine leaves them out of a parse because they are three passes over
         // the whole region, and until now nothing was going to read them.

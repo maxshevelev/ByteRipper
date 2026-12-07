@@ -621,6 +621,37 @@ final class MEAToolFlowTests: XCTestCase {
     /// The region's SHA-256/SHA-384/CRC-32 are three passes over the whole
     /// buffer for three rows, so the engine leaves them out of a parse. The row
     /// is still there, with placeholders, and looking at it is what asks.
+    /// A row of the tree is one object for as long as the tree has its shape:
+    /// choosing a row does not show the tree again under it, so the row the
+    /// reader clicked stays selected and what was open stays open — and a
+    /// re-show of the same analysis keeps both. A value handed to the outline
+    /// was boxed afresh on every ask; the outline took each reload for a new
+    /// tree, lost the selection and opened its rows again from the top.
+    func testChoosingARowKeepsTheTreeAsItWas() throws {
+        _ = try open(METestImage.fptFile())
+        try showFullTree()
+        let tree = try outline()
+        let regionsRow = try XCTUnwrap(row(ofTitle: "Regions (FPT)", in: tree))
+        let regions = try XCTUnwrap(tree.item(atRow: regionsRow) as AnyObject?)
+        tree.expandItem(regions)
+        let ftueRow = try XCTUnwrap(row(ofTitle: "FTUE", in: tree))
+        let ftue = try XCTUnwrap(tree.item(atRow: ftueRow) as AnyObject?)
+
+        (tree as? ToolPanelOutlineView)?.handlingClick {
+            tree.selectRowIndexes(IndexSet(integer: ftueRow), byExtendingSelection: false)
+        }
+        XCTAssertEqual(tree.selectedRow, ftueRow, "the clicked row stays selected")
+        XCTAssertTrue(tree.item(atRow: ftueRow) as AnyObject === ftue,
+                      "and is the same row, not one built again")
+        XCTAssertTrue(tree.isItemExpanded(regions), "the group stays open")
+
+        // The same analysis shown again — a tab switched away and back.
+        try showFullTree()
+        XCTAssertTrue(tree.item(atRow: regionsRow) as AnyObject === regions)
+        XCTAssertTrue(tree.isItemExpanded(regions), "still open after a re-show")
+        XCTAssertEqual(tree.selectedRow, ftueRow, "still selected after a re-show")
+    }
+
     func testTheChecksumsRowFillsInWhenItIsLookedAt() throws {
         _ = try open(METestImage.fptFile())
         try showFullTree()

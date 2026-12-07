@@ -136,4 +136,20 @@ public enum MEATree {
         guard !rest.isEmpty else { return root }
         return node(at: rest, in: root.children)
     }
+
+    /// The tree's shape: how many children each node has, in reading order.
+    /// Two trees of one shape have the same paths, so a row found by path
+    /// in one is the same row in the other — the names in them may differ
+    /// (a file table arriving names the files), the rows do not.
+    public static func shape(of roots: [MEANode]) -> [Int] {
+        var out = [roots.count]
+        func walk(_ nodes: [MEANode]) {
+            for node in nodes {
+                out.append(node.children.count)
+                walk(node.children)
+            }
+        }
+        walk(roots)
+        return out
+    }
 }
