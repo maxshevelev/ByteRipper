@@ -136,6 +136,12 @@ struct MEAParkedState: PersistableToolSessionState {
     /// FITC partition's records, and a newer volume's own 6/7 streams. `.none`
     /// until the table has arrived (`ConfigRecordPaths`).
     private var configPaths: ConfigRecordPaths = .none
+    /// The generation whose names have been asked for (`loadFileNames`). One
+    /// ask per reading: an answer that leaves a volume unnamed — offline, a
+    /// table that does not describe it — is the answer, and asking again at
+    /// once re-showed the tree in a loop, taking a click's selection back
+    /// before it landed. A new reading, or a database that arrives, asks again.
+    private var namesAskedFor = -1
     /// The status line while a reading runs: the databases still downloading,
     /// then the analysis itself.
     private var readingStatus: MEAReadingStatus?
@@ -470,7 +476,7 @@ struct MEAParkedState: PersistableToolSessionState {
     /// reporting on an errand of its own, and the file inventory is complete
     /// without it.
     private func loadFileNames() {
-        guard let analysis, fileTableTask == nil else { return }
+        guard let analysis, fileTableTask == nil, namesAskedFor != generation else { return }
         let volume = analysis.mfsVolume
         let wantsMFS = volume?.usesFTBL == true && volume?.files.isEmpty == false
             && mfsNames.resolution == nil
@@ -479,6 +485,7 @@ struct MEAParkedState: PersistableToolSessionState {
         let wantsConfig = !configIDs.isEmpty && configPaths.resolution == nil
         guard wantsMFS || wantsEFS || wantsConfig else { return }
         let generation = self.generation
+        namesAskedFor = generation
         fileTableTask = Task { [weak self] in
             let names = await MEReads.fileNames(
                 mfs: wantsMFS ? volume : nil,
