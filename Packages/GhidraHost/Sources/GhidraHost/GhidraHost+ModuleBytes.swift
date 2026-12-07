@@ -25,6 +25,9 @@ extension GhidraHost {
         guard project.exists else { return nil }
         let state = try project.state()
         let record = try await owner(of: module)
+        // An 8051 program holds its banks as overlays, not the image in one
+        // block: its bytes are the ones the store keeps from the create.
+        if Self.ecFamily(state)?.architecture == .i8051 { return nil }
         if state.module.kind == "EC", let facts = state.module.ec {
             let read = try await Self.call(record.port, "GET", "/v1/ec/image").data
             guard let object = try JSONSerialization.jsonObject(with: read) as? [String: Any],

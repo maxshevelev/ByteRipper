@@ -7,9 +7,10 @@ import Foundation
 /// was published from.
 extension GhidraHost {
     /// The processor a module's program is of, from the passes it was made
-    /// with: an EC module (the EC pass) is NDS32, every other x86.
+    /// with: an EC module is NDS32 (ApplyItEc) or 8051 (ApplyIte8051), every
+    /// other x86.
     static func processor(passes: [String]) -> String {
-        passes.contains(ecPass) ? "NDS32" : "x86"
+        passes.contains(ecPass) ? "NDS32" : passes.contains(ec8051Pass) ? "8051" : "x86"
     }
 
     /// What this install and the project make: the environment a record keeps.

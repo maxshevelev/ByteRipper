@@ -70,7 +70,9 @@ public struct ECFirmware: Equatable, Sendable {
         rawSHA256 = Self.hex(data)
         version = family.version(of: data)
 
-        let startup = ECStartup(data, family: family)
+        // The reset code is read for NDS32 only: an 8051 image's extent is
+        // where its bytes end.
+        let startup = family.architecture == .nds32 ? ECStartup(data, family: family) : nil
         let extent: Int
         if let startup, let end = startup.dataSourceEnd {
             extent = end
@@ -162,6 +164,7 @@ public struct ECFirmware: Equatable, Sendable {
     /// for another to write: the walk cannot tell that from a count. Sorted
     /// by address, then by `from`.
     public var referencesPastExtent: [FlashReference] {
+        guard family.architecture == .nds32 else { return [] }
         let base = Int(family.flashBase)
         let target = (base + extent)..<(base + sliceSize)
         let end = startup?.dataSource.map { min(Int($0), extent) } ?? extent

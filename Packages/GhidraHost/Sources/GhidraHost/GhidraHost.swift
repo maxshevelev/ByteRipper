@@ -1539,7 +1539,7 @@ public actor GhidraHost {
                let revision = Int(types[dash.upperBound...]) {
                 id = id.replacingOccurrences(of: "-ghidra-", with: "-types\(revision)-ghidra-")
             }
-        } else if passes.contains(ecPass) {
+        } else if Self.isECPass(passes) {
             // An EC module: its own pass, no EDK2 types — another recipe
             // than a plain or a UEFI one.
             id = id.replacingOccurrences(of: "-ghidra-", with: "-ec-ghidra-")

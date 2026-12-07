@@ -44,7 +44,7 @@ final class GhidraHostProfileTests: XCTestCase {
         defer { Task { await host.stop(module) } }
         var answer = try await readProfile(host, module)
         XCTAssertEqual(answer["kind"] as? String, "EC")
-        XCTAssertEqual(answer["stamp"] as? String, "ec-ite-nds32@2")
+        XCTAssertEqual(answer["stamp"] as? String, "ec-ite-nds32@3")
         XCTAssertEqual(answer["type_group"] as? String, "Nds32")
         XCTAssertNil(answer["note"])
         XCTAssertNil(answer["latest_revision_profile"])

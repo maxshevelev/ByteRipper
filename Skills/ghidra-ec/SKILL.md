@@ -1,6 +1,6 @@
 ---
 name: ghidra-ec
-description: Review an embedded-controller (EC) firmware image in Ghidra through ByteRipper's `ghidra_` tools — an ITE IT83xx/IT8227E image on the Andes NDS32 core, opened as a module of kind EC — into C that reads like source, with register names, interrupt handlers, the host interface and a module description published into the code store. Use when a person asks what an EC firmware does, which register or pin a function drives, what an EC RAM offset or host command means, or why a laptop's EC misbehaves (power, battery, fan, keyboard).
+description: Review an embedded-controller (EC) firmware image in Ghidra through ByteRipper's `ghidra_` tools — an ITE IT83xx/IT8227E image on the Andes NDS32 core or an IT85xx/IT557x image on an 8051 core, opened as a module of kind EC — into C that reads like source, with register names, interrupt handlers, the host interface and a module description published into the code store. Use when a person asks what an EC firmware does, which register or pin a function drives, what an EC RAM offset or host command means, or why a laptop's EC misbehaves (power, battery, fan, keyboard).
 ---
 
 # An EC firmware image in Ghidra
@@ -70,6 +70,16 @@ The code that keeps running while the host reflashes the EC is mapped from flash
 - **E7.** A `jral` or `jr` through a register is an indirect call. Trace the register to its `sethi`/`ori` or its table load, type the table, and name the target of every slot (K4, K7). A target inside a datum ApplyItEc defined (a string that runs too long) is code: report it, and decode it from `read` with the encoding checked against this image's own prologues (`push25` = FC 0x, `pop25` = FC 8x).
 - **E7a.** A register the reset path reads but never writes (for example `ta` at ResetEntry) has an unknown value. Search the image for code that builds the entry address (`find_bytes`) before naming the branch it chooses. Without such code, write "unproven" in the plate.
   Why: the vector at 0 is a plain `j`, so nothing in the image says what such a register holds at reset.
+
+## 3a. An 8051 image (family ite-8051: IT85xx, IT557x)
+
+ITE's older ECs run an 8051 core. Their images are Keil C51 builds: `LJMP` at 0, the signature at 0x40, `ApplyIte8051` instead of `ApplyItEc`.
+
+- **Addresses are offsets in the image.** CODE 0x0000–0x7FFF is common. The window 0x8000–0xFFFF shows one 32 KB bank, and bank n is the image's bytes from 0x8000·(n+1). Every tool takes and gives a banked address as its offset in the image: bank 2's 0x8AE0 is 0x18AE0, the same number `find_bytes` and the dump show. Ghidra's own names carry the bank and the window address (`FUN_BANK2__8ae0`).
+- **Other spaces have their own range.** XDATA is at 0xF00000, so the EC registers keep the IT83xx map's addresses (KBC 0xF01300, PMC 0xF01500, GPIO 0xF01600, SMBus 0xF01C00, INTC 0xF01100). IDATA is at 0xE00000, SFR at 0xE10000, bit addresses at 0xE20000. The registers carry the IT83xx names, marked as not verified for the 8051 part: check a name against what the code does with the register.
+- **A call across banks is a call.** The common area holds the far-call table: each entry is `MOV DPTR,#target; LJMP ?B_SWITCH<n>`. The import makes every entry a thunk of its target in bank n, so a caller's C reads `Target();`. Name the target, never the thunk: the thunk prints the target's name. `?B_SWITCH<n>` selects bank n (P1.0/P1.1) and jumps to DPTR. The target's `RET` goes through `?B_RESTORE<n>` of the caller's bank. `?B_CURRENTBANK` keeps the caller's bank.
+- **Interrupts are the 8051's vectors**: ResetEntry at 0, then Isr_Int0, Isr_Timer0, Isr_Int1, Isr_Timer1, Isr_Serial and Isr_Timer2. How ITE's INTC drives them is read from the handlers, not assumed. The `irq_map` record names what a handler serves.
+- **C51's conventions**: arguments in R7, R5, R3 (bytes) or R6:R7, R4:R5 (words); the result in R7 or R6:R7. `int` is 16 bits. Locals and globals live in DATA/IDATA (0xE000xx) or XDATA. A pointer can be generic (3 bytes: space tag and address), so read what space a pointer's tag selects before typing it.
 
 ## 4. What a review makes of the code (EC deltas to ghidra-uefi §3)
 

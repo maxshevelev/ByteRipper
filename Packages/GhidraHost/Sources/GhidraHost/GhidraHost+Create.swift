@@ -148,6 +148,20 @@ extension GhidraHost {
     /// its blocks before the analysis, then the vectors, the interrupt
     /// dispatch and the registers named.
     static let ecPass = "ApplyItEc.java"
+    /// The EC pass of an 8051-core ITE image (family `ite-8051`).
+    static let ec8051Pass = "ApplyIte8051.java"
+
+    /// Whether a project was made with one of the EC passes.
+    static func isECPass(_ passes: [String]) -> Bool {
+        passes.contains(ecPass) || passes.contains(ec8051Pass)
+    }
+
+    /// The family of an EC module's project, from what it recorded.
+    static func ecFamily(_ state: ProjectState) -> ECChipFamily? {
+        guard state.module.kind == "EC" else { return nil }
+        let id = state.module.ec?.family ?? ECChipFamily.iteNDS32.id
+        return ECChipFamily.all.first { $0.id == id }
+    }
 
     /// Labels a probe of one firmware found and the code does not derive:
     /// by the module's identity, so they never land on another image. The
@@ -205,21 +219,37 @@ extension GhidraHost {
             object = Self.ecMapInputBeforeOverlays(object)
             passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
         }
+        let pass = family.architecture == .i8051 ? Self.ec8051Pass : Self.ecPass
+        if let banking = family.banking, var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
+            // ApplyIte8051 lays the banks from the image itself, and maps
+            // the spaces by the family's rule.
+            object["image"] = imageURL.path
+            object["banking"] = ["window_start": banking.window.lowerBound, "window_end": banking.window.upperBound,
+                                 "first_bank": banking.firstBank]
+            object["linear_spaces"] = family.linearSpaces
+            passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
+        }
         try passInput.write(to: layoutURL)
 
         progress("Ghidra: \(name) (EC, analysis)")
-        let arguments = [project.folder.path, GhidraProject.name, "-import", imageURL.path, "-overwrite",
+        var arguments = [project.folder.path, GhidraProject.name, "-import", imageURL.path, "-overwrite",
                          "-processor", family.language, "-loader", "BinaryLoader",
-                         "-loader-baseAddr", String(format: "0x%llX", family.flashBase),
-                         "-scriptPath", configuration.sources.scripts.path,
-                         "-preScript", Self.ecPass, layoutURL.path,
-                         // The eflash_data block, after the analysis (ApplyItEc `post`).
-                         "-postScript", Self.ecPass, layoutURL.path, "post"]
+                         "-loader-baseAddr", String(format: "0x%llX", family.flashBase)]
+        if let banking = family.banking {
+            // The common code only: the banks are overlays the pass makes.
+            arguments += ["-loader-length", String(format: "0x%llX", min(UInt64(firmware.image.count), banking.firstBank)),
+                          "-loader-blockName", "COMMON"]
+        }
+        arguments += ["-scriptPath", configuration.sources.scripts.path, "-preScript", pass, layoutURL.path]
+        if pass == Self.ecPass {
+            // The eflash_data block, after the analysis (ApplyItEc `post`).
+            arguments += ["-postScript", Self.ecPass, layoutURL.path, "post"]
+        }
         let log = project.folder.appendingPathComponent("analyze.log")
         let status = try Subprocess.run(install.analyzeHeadless, arguments, log: log, timeout: 1800,
                                         environment: install.environment)
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-        guard status == 0, !text.contains("SCRIPT ERROR"), text.contains("ApplyItEc done"),
+        guard status == 0, !text.contains("SCRIPT ERROR"), text.contains(pass == Self.ecPass ? "ApplyItEc done" : "ApplyIte8051 done"),
               FileManager.default.fileExists(atPath: project.folder.appendingPathComponent("\(GhidraProject.name).gpr").path)
         else {
             let tail = text.split(separator: "\n").suffix(30).joined(separator: "\n")
@@ -234,10 +264,10 @@ extension GhidraHost {
                 : firmware.referencesPastExtent.map { .init(address: $0.address, from: $0.from) })
         let state = ProjectState(
             schema: 1, project: UUID().uuidString.lowercased(),
-            module: .init(sha256: digest.hex, size: firmware.extent, name: name, kind: "EC", phase: nil, bits: 32,
-                          ec: facts),
+            module: .init(sha256: digest.hex, size: firmware.extent, name: name, kind: "EC", phase: nil,
+                          bits: family.architecture == .i8051 ? 16 : 32, ec: facts),
             program: programName,
-            madeWith: .init(ghidra: install.version, types: nil, passes: [Self.ecPass]),
+            madeWith: .init(ghidra: install.version, types: nil, passes: [pass]),
             source: source, archive: nil, createdAt: Self.now(), reviewed: false, published: nil)
         try project.write(state)
         return state
@@ -247,9 +277,11 @@ extension GhidraHost {
     /// at creation and in `ecReapply` alike: the extent, the size a host
     /// update rewrites, and the references past the extent.
     static func ecFlashReferenceInput(_ firmware: ECFirmware) -> [String: Any] {
-        ["extent": firmware.extent,
-         "host_update_size": firmware.family.hostUpdateSize,
-         "refs_past_extent": firmware.referencesPastExtent.map { ["address": $0.address, "from": $0.from] }]
+        var input: [String: Any] = [
+            "extent": firmware.extent,
+            "refs_past_extent": firmware.referencesPastExtent.map { ["address": $0.address, "from": $0.from] }]
+        if let size = firmware.family.hostUpdateSize { input["host_update_size"] = size }
+        return input
     }
 
     /// The registers whose bits the registry names, as ApplyItEc reads them:

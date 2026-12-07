@@ -27,7 +27,9 @@ public enum UEFIECFacts {
                         value: "\(firmware.extent.hexNumber) (\(source))"))
         rows.append(Row(label: L("Module SHA-256", in: language), value: firmware.sha256))
         rows.append(Row(label: L("Dump SHA-256", in: language), value: firmware.rawSHA256))
-        rows.append(Row(label: L("BIOS update writes", in: language), value: firmware.family.hostUpdateSize.hexNumber))
+        if let size = firmware.family.hostUpdateSize {
+            rows.append(Row(label: L("BIOS update writes", in: language), value: size.hexNumber))
+        }
         for byte in firmware.masked {
             rows.append(Row(label: L("Byte rewritten by the EC", in: language),
                             value: L("%1$@: %2$@ in the dump, %3$@ in the identity", in: language,

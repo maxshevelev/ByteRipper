@@ -21,13 +21,14 @@ final class AnalysisProfileTests: XCTestCase {
         XCTAssertNil(AnalysisProfile.derive(kind: "ELF", ecFamily: nil))
         XCTAssertNil(AnalysisProfile.derive(kind: "EC", ecFamily: nil))
         XCTAssertNil(AnalysisProfile.derive(kind: "EC", ecFamily: "ene-8051"))
+        XCTAssertEqual(AnalysisProfile.derive(kind: "EC", ecFamily: "ite-8051"), .ecIte8051)
         // The EC family alone does not make a PE module an EC one.
         XCTAssertEqual(AnalysisProfile.derive(kind: "PE32", ecFamily: "ite-nds32"), .uefi)
     }
 
     func testTheCatalogue() {
         let catalogue = AnalysisProfile.catalogue
-        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3"])
+        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@1"])
         XCTAssertEqual(Set(catalogue.map(\.id)).count, catalogue.count)
         for profile in catalogue {
             XCTAssertEqual(Set(profile.records.map(\.id)).count, profile.records.count, profile.id)
@@ -96,9 +97,10 @@ final class AnalysisProfileTests: XCTestCase {
 
     /// Without its panel fields a profile encodes byte for byte as
     /// `ghidra_profile` answered before they were added (captured from the
-    /// code in CodeAnalysis before the move).
+    /// code in CodeAnalysis before the move). Only the profiles that were
+    /// there then have one.
     func testTheEncodingMatchesTheGolden() throws {
-        for profile in AnalysisProfile.catalogue {
+        for profile in [AnalysisProfile.uefi, .ecIteNds32] {
             let url = try XCTUnwrap(Bundle.module.url(forResource: profile.id, withExtension: "json",
                                                       subdirectory: "Golden"))
             let encoder = JSONEncoder()

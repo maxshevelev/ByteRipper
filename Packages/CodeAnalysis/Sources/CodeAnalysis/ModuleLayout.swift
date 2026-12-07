@@ -201,13 +201,20 @@ public struct ModuleLayout: Equatable, Sendable {
     }
 
     /// An ITE EC image (module kind `EC`): the reset vector's NDS32 `j` at 0
-    /// and the signature's seven 0xA5 at 0x80. `ECImage.ECChipFamily` is the
-    /// whole rule; CodeAnalysis links nothing but the system, so this is the
-    /// part of it a layout needs, and its tests hold the two together.
+    /// and the signature's six 0xA5 at 0x80, or an 8051's `LJMP` at 0 and
+    /// the signature at 0x40. `ECImage.ECChipFamily` is the whole rule;
+    /// CodeAnalysis links nothing but the system, so this is the part of it
+    /// a layout needs, and its tests hold the two together. An 8051 image's
+    /// banked code is addressed by its offset in the image, so the one flat
+    /// section is right for it too.
     static func isECFlash(_ bytes: [UInt8]) -> Bool {
-        bytes.count > 0x90 && bytes[0] == 0x48 && bytes[0x80..<0x87].allSatisfy { $0 == 0xA5 }
-            && bytes[0x8A] == 0x5A && bytes[0x8B] == 0x5A && bytes[0x8C] == 0xAA && bytes[0x8E] == 0x55
-            && bytes[0x8F] == 0x55
+        func signature(at base: Int) -> Bool {
+            bytes.count > base + 0x10 && bytes[base..<(base + 6)].allSatisfy { $0 == 0xA5 }
+                && bytes[base + 0xA] == 0x5A && bytes[base + 0xB] == 0x5A && bytes[base + 0xC] == 0xAA
+                && bytes[base + 0xE] == 0x55 && bytes[base + 0xF] == 0x55
+        }
+        guard let first = bytes.first else { return false }
+        return first == 0x48 && signature(at: 0x80) || first == 0x02 && signature(at: 0x40)
     }
 
     private static func parseTE(_ bytes: [UInt8]) throws -> Parsed {

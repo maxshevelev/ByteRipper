@@ -1,4 +1,5 @@
 import CodeAnalysis
+import ECImage
 import Foundation
 
 /// EFIAPI is `__cdecl` on IA32, and the EDK2 archives before revision 3 gave
@@ -34,11 +35,12 @@ extension GhidraHost {
     }
 
     /// The group a project's types and registry entries belong to: `Nds32`
-    /// for an EC module, which never mixes with an x86 one, else `Ia32` or
-    /// `X64` as `typedIa32` says. The shared archive of a group is
+    /// for an NDS32 EC module and `I8051` for an 8051 one, which never mix
+    /// with each other or with an x86 one, else `Ia32` or `X64` as
+    /// `typedIa32` says. The shared archive of a group is
     /// `review-types-<group>.gdt`.
     static func typeGroup(_ state: ProjectState) -> String {
-        if state.module.kind == "EC" { return "Nds32" }
+        if state.module.kind == "EC" { return ecFamily(state)?.architecture == .i8051 ? "I8051" : "Nds32" }
         return typedIa32(state) ? "Ia32" : "X64"
     }
 

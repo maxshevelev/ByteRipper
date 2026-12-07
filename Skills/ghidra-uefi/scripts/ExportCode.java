@@ -91,6 +91,7 @@ public class ExportCode extends GhidraScript {
             return;
         }
         File out = new File(args[0]);
+        addressMap = AddressMap.of(currentProgram);
 
         Listing listing = currentProgram.getListing();
         StringBuilder json = new StringBuilder(1 << 22);
@@ -105,8 +106,9 @@ public class ExportCode extends GhidraScript {
         json.append("    \"name\": ").append(quote(currentProgram.getName())).append(",\n");
         json.append("    \"language\": ").append(quote(currentProgram.getLanguageID().toString())).append(",\n");
         json.append("    \"image_base\": ").append(quote(hex(currentProgram.getImageBase()))).append(",\n");
-        json.append("    \"sha256\": ").append(quote(currentProgram.getExecutableSHA256())).append("\n");
-        json.append("  },\n");
+        json.append("    \"sha256\": ").append(quote(currentProgram.getExecutableSHA256()));
+        if (!addressMap.isIdentity()) json.append(",\n    \"address_map\": ").append(addressMap.json);
+        json.append("\n  },\n");
 
         // Blocks: the address ranges the program has, and whether they are code.
         json.append("  \"blocks\": [");
@@ -1880,7 +1882,109 @@ public class ExportCode extends GhidraScript {
     }
 
     private static String hex(Address address) {
-        return "0x" + Long.toHexString(address.getOffset()).toUpperCase();
+        return "0x" + Long.toHexString(addressMap.linear(address)).toUpperCase();
+    }
+
+    /**
+     * The one number an artifact, a review and the app give an address,
+     * for a program with more than one address space: an 8051 EC's banked
+     * code and its XDATA, IDATA, SFR and bit spaces.
+     *
+     * The rule is the EC pass's (`ApplyIte8051`), kept in the program's
+     * `ByteRipper` options as `addressMap`:
+     * `{"banks": {"window_start", "window_end", "first_bank", "overlays":
+     * {"BANK0": 0, …}}, "spaces": {"EXTMEM": base, …}}`. A banked address
+     * is its offset in the image: bank n's `a` is `first_bank + n *
+     * (window_end - window_start) + (a - window_start)`; another space's
+     * `a` is its base plus `a`. A program without the option (every PE, an
+     * NDS32 EC) maps each address to its own offset.
+     *
+     * One program per run of this script and per owner, so the map in use
+     * is static: set at the start of a run and when the owner opens its
+     * program.
+     */
+    public static final class AddressMap {
+        public static final AddressMap IDENTITY = new AddressMap(null);
+        private final java.util.Map<String, Long> spaces = new java.util.HashMap<>();
+        private final java.util.Map<String, Integer> overlays = new java.util.HashMap<>();
+        private long windowStart, windowEnd, firstBank;
+        /** The rule as the program keeps it; nil for the identity. */
+        public final String json;
+
+        private AddressMap(String json) {
+            this.json = json;
+            if (json == null) return;
+            com.google.gson.JsonObject rule = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            if (rule.has("banks")) {
+                com.google.gson.JsonObject banks = rule.getAsJsonObject("banks");
+                windowStart = banks.get("window_start").getAsLong();
+                windowEnd = banks.get("window_end").getAsLong();
+                firstBank = banks.get("first_bank").getAsLong();
+                for (java.util.Map.Entry<String, com.google.gson.JsonElement> each : banks.getAsJsonObject("overlays").entrySet()) {
+                    overlays.put(each.getKey(), each.getValue().getAsInt());
+                }
+            }
+            if (rule.has("spaces")) {
+                for (java.util.Map.Entry<String, com.google.gson.JsonElement> each : rule.getAsJsonObject("spaces").entrySet()) {
+                    spaces.put(each.getKey(), each.getValue().getAsLong());
+                }
+            }
+        }
+
+        public static AddressMap of(Program program) {
+            String json = program.getOptions("ByteRipper").getString("addressMap", null);
+            return json == null || json.isEmpty() ? IDENTITY : new AddressMap(json);
+        }
+
+        public boolean isIdentity() { return json == null; }
+
+        public long linear(Address address) {
+            if (json == null) return address.getOffset();
+            String space = address.getAddressSpace().getName();
+            Integer bank = overlays.get(space);
+            if (bank != null) return firstBank + bank * (windowEnd - windowStart) + (address.getOffset() - windowStart);
+            Long base = spaces.get(space);
+            return base == null ? address.getOffset() : base + address.getOffset();
+        }
+
+        /** The program's address a linear number stands for; throws when none does. */
+        public Address at(Program program, long linear) {
+            ghidra.program.model.address.AddressFactory factory = program.getAddressFactory();
+            if (json == null) return factory.getDefaultAddressSpace().getAddress(linear);
+            String best = null;
+            long bestBase = -1;
+            for (java.util.Map.Entry<String, Long> each : spaces.entrySet()) {
+                if (each.getValue() <= linear && each.getValue() > bestBase) {
+                    best = each.getKey();
+                    bestBase = each.getValue();
+                }
+            }
+            if (best != null) {
+                ghidra.program.model.address.AddressSpace space = factory.getAddressSpace(best);
+                if (space != null && linear - bestBase <= space.getMaxAddress().getOffset()) {
+                    return space.getAddress(linear - bestBase);
+                }
+            }
+            if (!overlays.isEmpty() && linear >= firstBank) {
+                long size = windowEnd - windowStart;
+                int bank = (int) ((linear - firstBank) / size);
+                for (java.util.Map.Entry<String, Integer> each : overlays.entrySet()) {
+                    if (each.getValue() != bank) continue;
+                    ghidra.program.model.address.AddressSpace space = factory.getAddressSpace(each.getKey());
+                    if (space != null) return space.getAddress(windowStart + (linear - firstBank) % size);
+                }
+                throw new IllegalArgumentException(String.format("0x%X is past the image's banks", linear));
+            }
+            return factory.getDefaultAddressSpace().getAddress(linear);
+        }
+    }
+
+    /** The map of the program this run, or the owner, works on. */
+    public static AddressMap addressMap = AddressMap.IDENTITY;
+
+    /** An address's linear number: what `hex` writes. */
+    public static long linear(Address address) {
+        return addressMap.linear(address);
     }
 
     private static String hex(long value) {

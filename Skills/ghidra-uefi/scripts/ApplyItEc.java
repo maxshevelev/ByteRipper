@@ -755,6 +755,16 @@ public class ApplyItEc extends GhidraScript {
      * In the caller's transaction; a second run changes nothing.
      */
     public static JsonObject chipTypes(ghidra.program.model.listing.Program program, JsonObject input) {
+        AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+        return chipTypes(program, input, space::getAddress);
+    }
+
+    /**
+     * The same, with the program's address for a register's linear address
+     * given: an 8051 EC keeps its registers in XDATA (`ApplyIte8051`).
+     */
+    public static JsonObject chipTypes(ghidra.program.model.listing.Program program, JsonObject input,
+                                       java.util.function.LongFunction<Address> resolve) {
         JsonObject answer = new JsonObject();
         JsonArray typed = new JsonArray();
         JsonArray kept = new JsonArray();
@@ -764,12 +774,16 @@ public class ApplyItEc extends GhidraScript {
         String chip = input.get("chip").getAsString().toUpperCase();
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         ghidra.program.model.data.CategoryPath category = new ghidra.program.model.data.CategoryPath(CHIP_CATEGORY + "/" + chip);
-        AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
         MemoryBlock regs = program.getMemory().getBlock("regs");
         for (JsonElement each : input.getAsJsonArray("register_bits")) {
             JsonObject register = each.getAsJsonObject();
             long address = register.get("address").getAsLong();
-            Address at = space.getAddress(address);
+            Address at;
+            try {
+                at = resolve.apply(address);
+            } catch (Exception outside) {
+                continue;
+            }
             if (regs == null || !regs.contains(at)) continue;
             String name = register.get("name").getAsString();
             int width = register.get("width").getAsInt();

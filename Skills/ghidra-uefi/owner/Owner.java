@@ -190,6 +190,8 @@ public class Owner {
         DomainFile file = project.getProject().getProjectData().getFile("/" + options.get("program"));
         if (file == null) throw new IllegalStateException("no program " + options.get("program") + " in the project");
         program = (Program) file.getDomainObject(this, true, false, TaskMonitor.DUMMY);
+        // The program's one-number addresses: an 8051 EC's banks and spaces.
+        ExportCode.addressMap = ExportCode.AddressMap.of(program);
         decompiler = new DecompInterface();
         decompiler.setOptions(ExportCode.decompileOptions(program));
         decompiler.openProgram(program);
@@ -1135,7 +1137,7 @@ public class Owner {
         JsonObject gap = new JsonObject();
         gap.addProperty("start", hex(span.getMinAddress()));
         // Half-open, as every range the server gives: the byte after the span.
-        gap.addProperty("end", "0x" + Long.toHexString(span.getMinAddress().getOffset() + span.getLength()).toUpperCase());
+        gap.addProperty("end", "0x" + Long.toHexString(ExportCode.linear(span.getMinAddress()) + span.getLength()).toUpperCase());
         gap.addProperty("size", (int) Math.min(span.getLength(), Integer.MAX_VALUE));
         gap.addProperty("first_non_padding", hex(first));
         gap.addProperty("first_bytes", text.toString());
@@ -11967,14 +11969,15 @@ public class Owner {
     }
 
     /**
-     * An EC (NDS32) program has no EDK2 archive: its base types (`UINT8`,
+     * An EC program (NDS32 or 8051) has no EDK2 archive: its base types (`UINT8`,
      * `BOOLEAN`, `UINTN`…) are typedefs at the root, which the EC pass adds as
      * the module is made. A project made before that gets them here, at its
      * first write that reads a type — in the write's transaction, never from
      * a read.
      */
     private void ecBaseTypes() {
-        if (!"NDS32".equalsIgnoreCase(program.getLanguage().getProcessor().toString())) return;
+        String processor = program.getLanguage().getProcessor().toString();
+        if (!"NDS32".equalsIgnoreCase(processor) && !"8051".equals(processor)) return;
         if (program.getCurrentTransactionInfo() == null) return;
         ApplyItEc.baseTypes(program);
     }
@@ -12239,7 +12242,7 @@ public class Owner {
         String digits = text.startsWith("0x") || text.startsWith("0X") ? text.substring(2) : text;
         try {
             long offset = Long.parseUnsignedLong(digits, 16);
-            return program.getAddressFactory().getDefaultAddressSpace().getAddress(offset);
+            return ExportCode.addressMap.at(program, offset);
         } catch (Exception error) {
             throw new Failure(400, text + " is not an address");
         }
@@ -12286,7 +12289,7 @@ public class Owner {
     // MARK: - Plumbing
 
     private static String hex(Address address) {
-        return "0x" + Long.toHexString(address.getOffset()).toUpperCase();
+        return "0x" + Long.toHexString(ExportCode.linear(address)).toUpperCase();
     }
 
     private static String hexBytes(byte[] bytes) {

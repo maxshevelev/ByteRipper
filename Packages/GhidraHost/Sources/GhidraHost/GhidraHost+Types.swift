@@ -1,4 +1,5 @@
 import CodeAnalysis
+import ECImage
 import Foundation
 
 /// The shared review-types archives in versions the store keeps. A publish
@@ -303,7 +304,8 @@ extension GhidraHost {
             hold.release()
         }
         let state = try project(module).state()
-        let language = try await ownerLanguage(module) ?? (state.module.kind == "EC" ? "NDS32:LE:32:default"
+        let language = try await ownerLanguage(module) ?? (state.module.kind == "EC"
+            ? (Self.ecFamily(state)?.language ?? ECChipFamily.iteNDS32.language)
             : Self.typedIa32(state) ? "x86:LE:32:default" : "x86:LE:64:default")
         let bits = Self.archiveBits(language: language)
         let (folder, current) = try await archiveWorkingCopy(bits: bits)

@@ -35,6 +35,10 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "\(state.module.name) is a \(state.module.kind) module: "
                                   + "`ec/reapply` is for an EC module", status: 422)
         }
+        guard Self.ecFamily(state)?.architecture != .i8051 else {
+            throw GhidraHostError(.refused, "\(state.module.name) is an 8051 EC module: `ec/reapply` reads "
+                                  + "NDS32 code and has nothing to apply to it", status: 422)
+        }
         try requireLease(module, holder: holder)
         let record = try await owner(of: module)
         let read = try await Self.call(record.port, "GET", "/v1/ec/image").data

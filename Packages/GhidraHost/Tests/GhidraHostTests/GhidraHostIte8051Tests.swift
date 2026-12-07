@@ -1,0 +1,73 @@
+import CodeAnalysis
+import ECImage
+import Foundation
+import XCTest
+@testable import GhidraHost
+
+/// An 8051-core ITE EC image (family `ite-8051`) is made into a module whose
+/// banked code reads as one program: every bank's functions at their offsets
+/// in the image, and a call across banks a call of its target through the
+/// far-call thunk. Run with `GHIDRA_8051_MODULE` naming such an image (the
+/// Getac V110's IT5571, `ITE EC-V14.4`); skipped otherwise.
+final class GhidraHostIte8051Tests: XCTestCase {
+    private var directory: URL!
+
+    override func tearDown() async throws {
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    func testBanksReadAsOneProgramAddressedByImageOffset() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_8051_MODULE"], !path.isEmpty else {
+            throw XCTSkip("GHIDRA_8051_MODULE names no 8051 EC image")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let firmware = try ECFirmware(slice: image)
+        XCTAssertEqual(firmware.family, .ite8051)
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostIte8051Tests-\(UUID().uuidString)", isDirectory: true)
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                   idle: 300, holder: "GhidraHostIte8051Tests"), writer: store)
+        let module = GhidraHost.moduleDigest(of: firmware.image)
+        let state = try await host.create(module: image, name: firmware.moduleName, source: .init(document: "dump", node: "0"))
+        defer { Task { await host.stop(module) } }
+        XCTAssertEqual(state.module.kind, "EC")
+        XCTAssertEqual(state.module.ec?.family, "ite-8051")
+        XCTAssertEqual(state.madeWith.passes, ["ApplyIte8051.java"])
+        try await host.take(module)
+
+        let published = try await host.publish(module, by: "agent")
+        let code = try store.artifact(for: published.manifest)
+        let byEntry = Dictionary(code.functions.map { ($0.entry.value, $0) }, uniquingKeysWith: { a, _ in a })
+
+        // Functions in every bank, at their offsets in the image.
+        let banking = try XCTUnwrap(ECChipFamily.ite8051.banking)
+        for bank in 0..<banking.bankCount(imageSize: firmware.image.count) {
+            let range = banking.offset(bank: bank, address: 0x8000)..<banking.offset(bank: bank, address: 0x10000)
+            XCTAssertTrue(code.functions.contains { range.contains($0.entry.value) }, "no function in bank \(bank)")
+        }
+        // The bank switch and its restore tail.
+        XCTAssertEqual(byEntry[0x2E28]?.name, "?B_SWITCH2")
+        XCTAssertEqual(byEntry[0x2E32]?.name, "?B_RESTORE2")
+
+        // A far-call entry is a thunk of its target in the bank: the table
+        // entry at 0x2E62 is `MOV DPTR,#0xBC74; LJMP ?B_SWITCH2`.
+        let target = banking.offset(bank: 2, address: 0xBC74)
+        let thunk = try XCTUnwrap(byEntry[0x2E62])
+        XCTAssertTrue(thunk.thunk)
+        XCTAssertNotNil(byEntry[target], "no function at bank 2's 0xBC74 (0x\(String(target, radix: 16)))")
+
+        // A caller of a far entry calls it by the target's name.
+        let caller = try XCTUnwrap(code.functions.first { function in
+            !function.thunk && function.callees.contains { byEntry[$0.value]?.thunk == true }
+        })
+        let c = try XCTUnwrap(caller.c)
+        let named = caller.callees.compactMap { byEntry[$0.value] }.filter(\.thunk).map(\.name)
+        XCTAssertTrue(named.contains { c.contains($0) }, c)
+
+        // An XDATA register reads by its name.
+        XCTAssertTrue(code.functions.contains { ($0.c ?? "").contains("KBHISR") || ($0.c ?? "").contains("PM1STS") },
+                      "no KBC or PMC register named in the C")
+    }
+}

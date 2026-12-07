@@ -489,6 +489,7 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
         guard let kind else { return nil }
         if uefiKinds.contains(kind) { return uefi }
         if kind == "EC", ecFamily == "ite-nds32" { return ecIteNds32 }
+        if kind == "EC", ecFamily == "ite-8051" { return ecIte8051 }
         return nil
     }
 
@@ -499,7 +500,7 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
 
     // MARK: - The catalogue
 
-    public static let catalogue: [AnalysisProfile] = [uefi, ecIteNds32]
+    public static let catalogue: [AnalysisProfile] = [uefi, ecIteNds32, ecIte8051]
 
     /// Every PE32 or TE module: today's review, unchanged.
     public static let uefi = AnalysisProfile(
@@ -565,6 +566,42 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
                                BuiltInVisibility(.postCodes, shown: false),
                                BuiltInVisibility(.strings, shown: false),
                                BuiltInVisibility(.statusCodes, shown: false)]))
+    /// An ITE EC firmware on an 8051 core (IT85xx, IT557x): the records and
+    /// gates of the NDS32 profile, less what only the NDS32 import makes
+    /// (IsrIrqTable's Isr_Irq<NNN>). The code is banked; an address is its
+    /// offset in the image, and a call across banks is a call of the
+    /// target through its far-call thunk.
+    public static let ecIte8051 = AnalysisProfile(
+        id: "ec-ite-8051", version: 1, title: "ITE EC firmware (8051)", skill: "ghidra-ec",
+        typeGroups: ["I8051"], libraryKinds: ["toolchain", "ite"],
+        references: ["ghidra-uefi/SKILL.md", "ghidra-ec/SKILL.md", "ghidra-ec/reference/it83xx-registers.tsv",
+                     "ghidra-uefi/reference/description.md"],
+        records: ecRecords,
+        gates: [
+            Gate(id: "levels", summary: "Every function full, linked to the registry or bodiless."),
+            Gate(id: "x1_sweep", summary: "The X1 sweep clean in the module's own functions."),
+            Gate(id: "records_answered", summary: "Every record answered: filled in, or none with the reason."),
+            Gate(id: "description", summary: "The eight description sections; Interactions describes the records in prose."),
+            Gate(id: "origin", summary: "The module's origin set.")
+        ],
+        inapplicableTools: [
+            InapplicableTool(tool: "ghidra_code_mode",
+                             hint: "8051 has a single code mode; the language is fixed by the profile."),
+            InapplicableTool(tool: "code_query:post_codes",
+                             hint: "An EC has no port-0x80 POST codes; what it sends the host is in host_commands."),
+            InapplicableTool(tool: "ghidra_set_interfaces",
+                             hint: "An EC module has no PPIs or protocols: its records are irq_map, host_commands, "
+                                + "ec_ram, smbus_peers, gpio and eflash_area, written with ghidra_set_record."),
+            InapplicableTool(tool: "ghidra_interfaces",
+                             hint: "An EC module records no interfaces; read its records with ghidra_records."),
+            InapplicableTool(tool: "ghidra_guid_add",
+                             hint: "EC firmware has no GUIDs to name.")
+        ],
+        panel: Panel(builtIn: [BuiltInVisibility(.interfaces, shown: false),
+                               BuiltInVisibility(.postCodes, shown: false),
+                               BuiltInVisibility(.strings, shown: false),
+                               BuiltInVisibility(.statusCodes, shown: false)]))
+
     /// The six records of an EC review, each a table (the EC reviewer's
     /// schema, 2026-11-27). A field marked required in the schema is
     /// `required` here; `->code` is `code`, `->data` is `data`.

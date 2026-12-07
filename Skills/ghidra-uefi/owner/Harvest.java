@@ -638,6 +638,6 @@ final class Harvest {
     }
 
     static String hex(Address address) {
-        return "0x" + Long.toHexString(address.getOffset()).toUpperCase();
+        return "0x" + Long.toHexString(ExportCode.linear(address)).toUpperCase();
     }
 }

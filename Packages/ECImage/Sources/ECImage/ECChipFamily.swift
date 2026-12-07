@@ -13,6 +13,11 @@ public struct ECChipFamily: Equatable, Sendable {
     public let title: String
     /// Ghidra's language id.
     public let language: String
+    /// The core the image runs on: what decodes its instructions.
+    public let architecture: Architecture
+    /// The first byte of the image: the reset vector's opcode (NDS32 `j`,
+    /// 8051 `LJMP`).
+    public let resetOpcode: UInt8
     /// Where the signature sits, and its bytes: nil is a byte the signature
     /// does not fix (a configuration byte, or one the EC rewrites).
     public let signatureOffset: Int
@@ -23,8 +28,9 @@ public struct ECChipFamily: Equatable, Sendable {
     public let textSignatureOffset: Int
     public let textSignature: [UInt8]
     /// How many bytes the BIOS reflashes into the EC (from its own copy):
-    /// what an update writes, not where the image ends.
-    public let hostUpdateSize: Int
+    /// what an update writes, not where the image ends. Nil where no BIOS
+    /// of the family has been read for it.
+    public let hostUpdateSize: Int?
     /// Where the version string starts, and its longest length.
     public let versionOffset: Int
     public let versionLength: Int
@@ -56,12 +62,61 @@ public struct ECChipFamily: Equatable, Sendable {
     /// which net each bit of a GPIO port carries. Another board's review
     /// says nothing of them.
     public var boardRegisters: [Range<UInt64>] = []
+    /// How the code is banked, for a core whose code space is smaller than
+    /// the image. Nil for a flat image.
+    public var banking: CodeBanking? = nil
+    /// Where each of Ghidra's address spaces other than the code's sits in
+    /// the one number an artifact, a review and the app give an address:
+    /// space name -> the base its address 0 maps to. Empty for a core with
+    /// one address space (NDS32).
+    public var linearSpaces: [String: UInt64] = [:]
+
+    public enum Architecture: String, Codable, Sendable {
+        case nds32
+        case i8051
+    }
+
+    /// An 8051's code banking: the CODE addresses below `window` are common
+    /// and always mapped; `window` shows one bank at a time, bank n being
+    /// the image's bytes from `firstBank + n * window.count`.
+    ///
+    /// So a banked address is written as its offset in the image — what
+    /// the dump, `find_bytes` and the app's annotations show — and bank n's
+    /// address `a` in the window is `firstBank + n * window.count + (a - window.lowerBound)`.
+    public struct CodeBanking: Equatable, Sendable {
+        public let window: Range<UInt64>
+        public let firstBank: UInt64
+
+        /// The banks an image of `size` bytes holds.
+        public func bankCount(imageSize: Int) -> Int {
+            let size = UInt64(imageSize)
+            guard size > firstBank else { return 0 }
+            let bankSize = UInt64(window.count)
+            return Int((size - firstBank + bankSize - 1) / bankSize)
+        }
+
+        /// The offset in the image of bank `bank`'s address `address`.
+        public func offset(bank: Int, address: UInt64) -> UInt64 {
+            let bankSize = UInt64(window.count)
+            return firstBank + UInt64(bank) * bankSize + (address - window.lowerBound)
+        }
+
+        /// The bank and window address of an offset in the image, nil for
+        /// an offset in the common area.
+        public func bankAddress(offset: UInt64) -> (bank: Int, address: UInt64)? {
+            guard offset >= firstBank else { return nil }
+            let size = UInt64(window.count)
+            return (Int((offset - firstBank) / size), window.lowerBound + (offset - firstBank) % size)
+        }
+    }
 
     /// ITE IT83xx (IT8227E, the `ITE8380` firmware) on the Andes N801 core.
     public static let iteNDS32 = ECChipFamily(
         id: "ite-nds32",
         title: "ITE IT83xx (Andes NDS32 N801)",
         language: "NDS32:LE:32:default",
+        architecture: .nds32,
+        resetOpcode: 0x48,
         signatureOffset: 0x80,
         // The seventh byte is A5 in the IT8227E images and A4 in an IT8380
         // image (Legion 5 Pro NM-D711): a configuration byte, not the mark.
@@ -89,7 +144,52 @@ public struct ECChipFamily: Equatable, Sendable {
         // GPCRxN, GPDMRx, GPOTx): the GPIO block at 0xF01600.
         boardRegisters: [0xF01600..<0xF01700])
 
-    public static let all: [ECChipFamily] = [.iteNDS32]
+    /// ITE's 8051-core ECs (IT85xx, IT557x, IT89xx): Keil C51 images whose
+    /// reset vector is an `LJMP` and whose signature sits at 0x40.
+    ///
+    /// The code is banked: CODE 0x0000–0x7FFF is common, and the window
+    /// 0x8000–0xFFFF shows one 32 KB bank, bank n being the image's bytes
+    /// from 0x8000 * (n + 1) — what the far-call stubs of the Getac V110
+    /// image (IT5571, `ITE EC-V14.4`) prove: P1[1:0] selects the bank, and
+    /// each of its 617 far-call targets lands after a `RET` at that offset.
+    ///
+    /// The EC domain registers are XDATA 0x1000 on: the same blocks at the
+    /// same offsets as the IT83xx's at 0xF01000 (KBC 0x1300, PMC 0x1500,
+    /// GPIO 0x1600, SMBus 0x1C00, INTC 0x1100), which is why XDATA is
+    /// written at 0xF00000 — the IT83xx register map applies unchanged, not
+    /// verified for each 8051 part. The signature byte the EC clears on its
+    /// first start (13, at 0x4D) is masked as on IT83xx (0x8D); that the
+    /// 8051 parts do so too is read from the IT83xx, not seen.
+    public static let ite8051 = ECChipFamily(
+        id: "ite-8051",
+        title: "ITE IT85xx/IT557x (8051)",
+        language: "8051:BE:16:default",
+        architecture: .i8051,
+        resetOpcode: 0x02,
+        signatureOffset: 0x40,
+        signature: [0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, nil, nil, nil, nil, 0x5A, 0x5A, 0xAA, nil, 0x55, 0x55],
+        textSignatureOffset: 0x50,
+        textSignature: Array("ITE EC-V".utf8),
+        hostUpdateSize: nil,
+        versionOffset: 0x50,
+        versionLength: 16,
+        rewrittenBytes: [0x4D: 0x00],
+        flashBase: 0,
+        // XDATA RAM below the registers, at its linear place.
+        ram: 0xF00000..<0xF01000,
+        registers: 0xF01000..<0xF04000,
+        flashAddressRegisters: 0xF0103B..<0xF0103F,
+        // No run-time area is known: every byte of a slice is the image's.
+        runtimeAreaStart: Int.max,
+        firstInterruptVector: 0,
+        exceptionVectors: [:],
+        ivctRegister: 0xF01110,
+        ivctBias: 0x10,
+        boardRegisters: [0xF01600..<0xF01700],
+        banking: CodeBanking(window: 0x8000..<0x10000, firstBank: 0x8000),
+        linearSpaces: ["EXTMEM": 0xF00000, "INTMEM": 0xE00000, "SFR": 0xE10000, "BITS": 0xE20000])
+
+    public static let all: [ECChipFamily] = [.iteNDS32, .ite8051]
 
     /// The family whose signature the bytes carry, and whose first word is
     /// the reset vector's `j`.
@@ -99,7 +199,7 @@ public struct ECChipFamily: Equatable, Sendable {
 
     public func matches(_ data: Data) -> Bool {
         let start = data.startIndex
-        guard data.count > 0, data[start] == 0x48 else { return false }
+        guard data.count > 0, data[start] == resetOpcode else { return false }
         return signatureForm(of: data) != nil
     }
 
