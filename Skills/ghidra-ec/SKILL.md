@@ -118,7 +118,7 @@ Where a remark goes: the record's `note` is the only text the app shows about th
 ## 5. Library functions
 
 The Nds32 registry is separate from the x86 one. Its kinds:
-- `toolchain`: libgcc/newlib from the Andes toolchain (memcpy, memset, division, shifts);
+- `toolchain`: the compiler's runtime: libgcc/newlib from the Andes toolchain (memcpy, memset, division, shifts) in an NDS32 image, Keil C51's `?C?` routines (`?C?CCASE`, `?C?ICASE`, `?C?IMUL`, …) in an 8051 image;
 - `ite`: ITE EC SDK or kernel code that is the same across ITE builds. It depends on `toolchain`.
 
 There is no source to cite. The evidence is a byte-identical body in another EC build, or the routine's standard semantics read from its instructions, and it goes in the plate. Code that touches this firmware's own state is the firmware's. The criteria and rules L1, L2, L4–L6 and L8 are as in `ghidra-uefi` §5.

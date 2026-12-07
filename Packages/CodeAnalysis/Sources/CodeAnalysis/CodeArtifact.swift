@@ -88,7 +88,8 @@ public enum LibraryKind: String, Codable, Sendable, CaseIterable {
     /// ITE's EC firmware code: its chip support libraries (an EC module's).
     case ite
     /// The compiler's own runtime an EC image links in: the Andes NDS32
-    /// toolchain's libgcc/newlib routines (memcpy, division helpers).
+    /// toolchain's libgcc/newlib routines (memcpy, division helpers), Keil
+    /// C51's `?C?` routines in an 8051 image (`?C?CCASE`, `?C?IMUL`).
     case toolchain
 }
 

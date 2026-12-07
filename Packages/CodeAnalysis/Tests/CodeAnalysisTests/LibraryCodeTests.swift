@@ -343,6 +343,18 @@ final class LibraryCodeTests: XCTestCase {
         XCTAssertTrue(older.mayCall("amd", "edk2"))
         XCTAssertFalse(older.mayCall("amd", "intel"))
 
+        // An index written before a standard library was declared still
+        // declares it: the EC libraries of one that wrote down only edk2, amd
+        // and intel (issue 260e23a3).
+        var written3 = try store.libraryIndex()
+        written3.libraries = written3.libraries?.filter { ["edk2", "amd", "intel"].contains($0.key) }
+        XCTAssertNotNil(written3.declaredLibraries["toolchain"])
+        XCTAssertTrue(written3.mayCall("ite", "toolchain"))
+        XCTAssertFalse(written3.mayCall("toolchain", "edk2"))
+        let keil = LibraryProposal(body: LibraryBody(size: 0x10, full: parts[1], specific: parts[2]), name: "?C?CCASE",
+                                   kind: "toolchain", address: "0x4FD5", entry: entry)
+        XCTAssertNil(keil.refusal(in: written3))
+
         // An EDK2 function calling an AMD one is not a link, however its body matches.
         var index = self.index()
         index.entries[callee]?.kind = "amd"

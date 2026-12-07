@@ -305,8 +305,13 @@ public struct LibraryIndex: Codable, Equatable, Sendable {
         LibraryKind.toolchain.rawValue: LibraryDefinition()
     ]
 
-    /// The declared libraries.
-    public var declaredLibraries: [String: LibraryDefinition] { libraries ?? Self.standardLibraries }
+    /// The declared libraries: the standard ones, and what the index wrote
+    /// down beside them. An index written before a standard library was
+    /// declared still declares it (issue 260e23a3: one written before `ite`
+    /// and `toolchain` refused an 8051 image's Keil runtime).
+    public var declaredLibraries: [String: LibraryDefinition] {
+        Self.standardLibraries.merging(libraries ?? [:]) { standard, _ in standard }
+    }
 
     /// Whether a function of library `caller` may call one of library `callee`:
     /// its own, or one its library depends on, directly or through another.

@@ -185,7 +185,7 @@ public final class CodeReadings {
             inputSchema: AgentSchema.object([
                 "id": AgentSchema.string("An entry's id, as the list gives it, for the entry itself."),
                 "search": AgentSchema.string("Only entries whose name holds this text, any case."),
-                "kind": AgentSchema.choice(["edk2", "amd", "intel"], "Only entries of this kind."),
+                "kind": AgentSchema.choice(LibraryKind.allCases.map(\.rawValue), "Only entries of this kind."),
                 "show": AgentSchema.choice(["entries", "taken_out", "sources", "modules"], "Which list. Default: entries."),
                 "part": AgentSchema.choice(LibraryEntryParts.allNames, "With `id`: one part of the entry's review. `instructions` is the registry's code: each at its offset in the function, what it calls by the name that function has now."),
                 "verbose": AgentSchema.boolean("With `id`: the review with its C, constants, locals and comments, as before parts."),
@@ -906,6 +906,8 @@ public final class CodeReadings {
             "edk2": .count(kinds["edk2"] ?? 0),
             "amd": .count(kinds["amd"] ?? 0),
             "intel": .count(kinds["intel"] ?? 0),
+            "ite": .count(kinds["ite"] ?? 0),
+            "toolchain": .count(kinds["toolchain"] ?? 0),
             "links": .count(links),
             "installed": .count(index.entries.values.filter { $0.source.module == module }.count),
             "with_temporaries": .count(withTemporaries)
