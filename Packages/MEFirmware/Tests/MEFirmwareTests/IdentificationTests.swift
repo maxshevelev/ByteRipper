@@ -210,10 +210,12 @@ final class IdentificationTests: XCTestCase {
 
     /// A generation newer than every key the database holds — CSME 18+
     /// against a database that stops at 16 — could not have a row in it, so
-    /// the note is not given. Here the image is 15 and the key's note says 14.5.
+    /// the note is not given. Here the image is 15, the key's note says 14.5
+    /// and the CSME section's one row is a 14.
     func testNoNoteForAGenerationTheDatabaseDoesNotCover() async throws {
         let dbText = FixtureDB.csme(signature: FixtureHashes.unknownSig)
             .replacingOccurrences(of: "(15.40 PRD)", with: "(14.5 PRD)")
+            .replacingOccurrences(of: "15.40.37.3121_SVR", with: "14.5.12.1500_SVR")
         let result = try await analyze(dbText, region: Self.region())
 
         XCTAssertEqual(result.family, .csme)

@@ -101,24 +101,40 @@ public struct MEADatabase: Sendable, Equatable {
         return parts.count > 1 ? String(parts[1]) : nil
     }
 
-    /// The newest firmware major the database holds a key for, for one variant
-    /// token (`CSME`, `CSTXE`, `ME` …): the largest major named in the
-    /// version note of its `RSAPKEY_<variant>_…` lines — `(16.1 PRD)` gives
-    /// 16, `(7-8 PRD)` 8, `(3.0-3.1 PRD)` 3. Nil when no key line of that
-    /// variant carries a numeric note (platform-named keys such as `(DG1 …)`).
+    /// The newest firmware major the database knows of, for one variant token
+    /// (`CSME`, `CSTXE`, `ME` …). Two places name one, and the larger wins:
+    /// - the version note of its `RSAPKEY_<variant>_…` lines — `(16.1 PRD)`
+    ///   gives 16, `(7-8 PRD)` 8, `(3.0-3.1 PRD)` 3, `(4.x PRD)` 4;
+    /// - the firmware rows of its own section (`*** … (<variant>) ***`),
+    ///   which open with the version: `15.40.37.3121_…` gives 15.
+    /// Nil when neither names a number — platform-named keys such as
+    /// `(DG1 …)` and a token with no section of its own (`PMCADP`).
     ///
     /// Ours, past upstream: the database stopped at CSME 16, so a newer
     /// generation cannot have a firmware row in it and saying it has none
     /// tells the reader nothing. Read from the data, not fixed in code, so a
-    /// database that learns a newer generation brings the note back.
-    public func newestKeyMajor(variant: String) -> Int? {
-        let prefix = "RSAPKEY_\(variant)_"
+    /// database that learns a newer generation, by a key or by a row, brings
+    /// the note back.
+    public func newestKnownMajor(variant: String) -> Int? {
+        func leadingNumber<S: StringProtocol>(_ s: S) -> Int? {
+            Int(s.prefix { $0.isNumber })
+        }
+        let keyPrefix = "RSAPKEY_\(variant)_"
+        let sectionTail = "(\(variant)) ***"
         var newest: Int?
-        for line in lines where line.hasPrefix(prefix) {
-            guard let open = line.firstIndex(of: "(") else { continue }
+        var inSection = false
+        for line in lines {
+            if line.hasPrefix("***") {
+                inSection = line.hasSuffix(sectionTail)
+                continue
+            }
+            if inSection, let major = leadingNumber(line) {
+                newest = max(newest ?? major, major)
+            }
+            guard line.hasPrefix(keyPrefix), let open = line.firstIndex(of: "(") else { continue }
             let note = line[line.index(after: open)...].prefix { $0 != " " && $0 != ")" }
             for part in note.split(separator: "-") {
-                guard let major = Int(part.prefix { $0.isNumber }) else { continue }
+                guard let major = leadingNumber(part) else { continue }
                 newest = max(newest ?? major, major)
             }
         }

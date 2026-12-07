@@ -552,9 +552,10 @@ public actor MEFirmwareAnalyzer {
                                     + "variant could not be determined."))
         } else {
             // Ours, past upstream: not said of a generation newer than any key
-            // the database holds (CSME 18+ against a database that stops at
-            // 16) — it could not be in it, so the note would say nothing.
-            let beyondDatabase = database.newestKeyMajor(variant: identity.variant)
+            // or firmware row the database holds (CSME 18+ against a database
+            // that stops at 16) — it could not be in it, so the note would say
+            // nothing.
+            let beyondDatabase = database.newestKnownMajor(variant: identity.variant)
                 .map { identity.major > $0 } ?? false
             if identity.databaseName == nil && !beyondDatabase {
                 // note_new_fw (~9958): a recognised engine whose firmware row is absent.
