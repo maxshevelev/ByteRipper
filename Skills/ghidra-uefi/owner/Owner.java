@@ -10045,7 +10045,7 @@ public class Owner {
             if (aligned.size() > 0) body.add("storage", packed);
         }
         String keil = null;
-        if (!body.has("storage") && !body.has("return_storage") && "8051".equals(program.getLanguage().getProcessor().toString())) {
+        if (!body.has("storage") && "8051".equals(program.getLanguage().getProcessor().toString())) {
             keil = keilStorage(function, body);
         }
         if (body.has("storage") || body.has("return_storage")) applyStorage(function, body);
@@ -10586,6 +10586,8 @@ public class Owner {
      * memory (a fourth, one whose registers an earlier one took, a size
      * with no registers, varargs) leaves the places as the convention put
      * them, and the answer says which; nil when Keil's places were given.
+     * A `return_storage` given by hand (a bit result in CY) is kept, and the
+     * parameters still take Keil's registers (issue 62cc520c).
      */
     private String keilStorage(Function function, JsonObject body) {
         if (function.hasVarArgs()) return "not applied: Keil passes a variadic function's parameters in memory; give `storage`";
@@ -10613,6 +10615,11 @@ public class Owner {
         DataType returned = function.getReturnType();
         String result = returned == null || returned instanceof ghidra.program.model.data.VoidDataType || size == 0 ? "void"
             : size == 1 ? "R7:1" : size == 2 ? "R6R7:2" : size == 3 ? "R1R2R3:3" : size == 4 ? "R4R5R6R7:4" : null;
+        // A result given by hand — a carry in PSW — stays as given; the parameters are still Keil's.
+        if (body.has("return_storage")) {
+            body.add("storage", places);
+            return null;
+        }
         if (result == null) return "not applied: Keil returns " + size + " bytes in memory; give `return_storage`";
         body.add("storage", places);
         body.addProperty("return_storage", result);

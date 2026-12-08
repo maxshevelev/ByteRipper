@@ -88,6 +88,20 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertNil(again?["keil_case_functions_removed"], "\(again ?? [:])")
         XCTAssertNil(again?["keil_case_targets_not_decoded"])
         XCTAssertNil(again?["keil_case_cleared_for_targets"])
+        XCTAssertEqual(again?["keil_inline_sites_changed"] as? Int, 0, "\(again ?? [:])")
+        XCTAssertNil(again?["keil_inline_functions_removed"])
+
+        // ?C?LSTKXDATA's operand: the 4 bytes after the LCALL at 0x137CD are
+        // data, and the code after them is the caller's, not a function of its own.
+        XCTAssertEqual(byEntry[0x4F4C]?.name, "?C?LSTKXDATA")
+        XCTAssertNil(byEntry[0x137D4], "the caller's second half is no function")
+        let lstk = try XCTUnwrap(code.functions.first { function in
+            function.callees.contains { $0.value == 0x4F4C } && function.entry.value < 0x137CD
+                && (function.c ?? "").contains("LSTKXDATA") && function.entry.value > 0x13000
+        }, "no caller of ?C?LSTKXDATA around 0x137CD")
+        let afterAnswer = try await host.read(module, "/v1/function/0x137D4", holder: "a reader")
+        let after = try JSONSerialization.jsonObject(with: afterAnswer) as? [String: Any]
+        XCTAssertEqual(after?["entry"] as? String, "0x" + String(lstk.entry.value, radix: 16, uppercase: true), "\(after ?? [:])")
 
         // A signature without storage takes Keil C51's registers.
         func sign(_ signature: String) async throws -> [String: Any] {
@@ -102,6 +116,14 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertNil(signed["keil_c51_storage"])
         signed = try await sign("unsigned char KeilTest(unsigned long a, unsigned char b)")
         XCTAssertNotNil(signed["keil_c51_storage"], "\(signed)")
+        // A result given by hand (a carry) keeps the parameters Keil's.
+        let carry = try JSONSerialization.data(withJSONObject: ["address": "0x" + String(switching.entry.value, radix: 16),
+                                                                "signature": "unsigned char KeilTest(unsigned char a)",
+                                                                "return_storage": "PSW:1"])
+        let carryAnswer = try await host.write(module, "/v1/set/signature", body: carry)
+        let carried = try XCTUnwrap(try JSONSerialization.jsonObject(with: carryAnswer) as? [String: Any])
+        XCTAssertEqual(carried["storage"] as? [String], ["R7:1"], "\(carried)")
+        XCTAssertEqual(carried["return_storage"] as? String, "PSW:1")
 
         // Bit fields go from the least significant bit, as Keil lays them
         // out: PSW declared P first reads CY as bit 7.

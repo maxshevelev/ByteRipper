@@ -308,6 +308,14 @@ public class ApplyIte8051 extends GhidraScript {
      */
     public static JsonObject keilCases(ghidra.program.model.listing.Program program,
                                        ghidra.util.task.TaskMonitor monitor) throws Exception {
+        JsonObject answer = keilCaseSites(program, monitor);
+        JsonObject inline = keilInlineOperands(program, monitor);
+        for (String key : inline.keySet()) answer.add(key, inline.get(key));
+        return answer;
+    }
+
+    private static JsonObject keilCaseSites(ghidra.program.model.listing.Program program,
+                                            ghidra.util.task.TaskMonitor monitor) throws Exception {
         var listing = program.getListing();
         var functions = program.getFunctionManager();
         var references = program.getReferenceManager();
@@ -535,6 +543,188 @@ public class ApplyIte8051 extends GhidraScript {
         if (!displaced.isEmpty()) answer.add("keil_case_cleared_for_targets", displaced);
         if (!conflicts.isEmpty()) answer.add("keil_case_targets_not_decoded", conflicts);
         answer.addProperty("keil_case_callees_made", callees);
+        return answer;
+    }
+
+    // Keil helpers whose operand follows the call in the code: the helper
+    // pops the return address into DPTR, reads its bytes with a reader
+    // (CLR A; MOVC A,@A+DPTR; INC DPTR), and returns past them with
+    // CLR A; JMP @A+DPTR. ?C?LSTKXDATA stores the 4-byte constant after the
+    // call at XDATA[DPTR]. Ghidra decodes the operand as instructions, and
+    // the analysis, finding no RET in the helper, ends the caller at the call.
+
+    /**
+     * Every call of a Keil helper that takes its operand inline: the operand
+     * bytes made a byte array with the value in an end-of-line comment, the
+     * call's fall-through set past them, the code there decoded, the helper
+     * a function that returns. A function the analysis began right after the
+     * operand — the caller's own second half — is removed when nobody named
+     * it, so the caller's body runs on; one a review named is kept and listed
+     * in `keil_inline_split_kept`, for `ghidra_function_merge`. A second run
+     * changes nothing.
+     */
+    public static JsonObject keilInlineOperands(ghidra.program.model.listing.Program program,
+                                                ghidra.util.task.TaskMonitor monitor) throws Exception {
+        var listing = program.getListing();
+        var functions = program.getFunctionManager();
+        AddressSpace codeSpace = program.getAddressFactory().getAddressSpace("CODE");
+        MemoryBlock common = program.getMemory().getBlock(codeSpace.getAddress(0));
+        JsonObject answer = new JsonObject();
+        if (common == null) return answer;
+        byte[] commonBytes = new byte[(int) common.getSize()];
+        common.getBytes(common.getStart(), commonBytes);
+        long base = common.getStart().getOffset();
+
+        // The call targets that are such helpers, and how many bytes each reads.
+        Map<Long, Integer> helpers = new TreeMap<>();
+        Map<Long, Boolean> stores = new TreeMap<>();
+        java.util.function.LongFunction<Integer> inlineCount = target -> {
+            int t = (int) (target - base);
+            for (int p = t; p <= t + 8 && p + 4 <= commonBytes.length; p++) {
+                if (!matches(commonBytes, p, new int[] {0xD0, 0x83, 0xD0, 0x82})) continue;
+                int at = p + 4, count = 0;
+                while (at + 3 <= commonBytes.length && (commonBytes[at] & 0xFF) == 0x12) {
+                    int reader = (((commonBytes[at + 1] & 0xFF) << 8) | (commonBytes[at + 2] & 0xFF)) - (int) base;
+                    if (reader < 0 || reader + 3 > commonBytes.length
+                        || !matches(commonBytes, reader, new int[] {0xE4, 0x93, 0xA3})) break;
+                    count++;
+                    at += 3;
+                }
+                return count > 0 && at + 2 <= commonBytes.length && matches(commonBytes, at, new int[] {0xE4, 0x73})
+                    ? count : 0;
+            }
+            return 0;
+        };
+        JsonArray helpersFound = new JsonArray(), removed = new JsonArray(), kept = new JsonArray(),
+            notDecoded = new JsonArray(), displaced = new JsonArray();
+        int sites = 0, done = 0;
+        for (MemoryBlock block : program.getMemory().getBlocks()) {
+            if (!block.isExecute() || !block.isInitialized()) continue;
+            byte[] bytes = new byte[(int) block.getSize()];
+            block.getBytes(block.getStart(), bytes);
+            for (int i = 0; i + 3 <= bytes.length; i++) {
+                if ((bytes[i] & 0xFF) != 0x12) continue;
+                long callee = ((bytes[i + 1] & 0xFF) << 8) | (bytes[i + 2] & 0xFF);
+                if (callee < base || callee >= base + commonBytes.length) continue;
+                Integer count = helpers.get(callee);
+                if (count == null) {
+                    count = inlineCount.apply(callee);
+                    helpers.put(callee, count);
+                    if (count > 0) {
+                        Address entry = codeSpace.getAddress(callee);
+                        if (listing.getInstructionAt(entry) == null) {
+                            new DisassembleCommand(new AddressSet(entry), null, true).applyTo(program, monitor);
+                        }
+                        Function helper = functions.getFunctionAt(entry);
+                        if (helper == null && new ghidra.app.cmd.function.CreateFunctionCmd(entry).applyTo(program, monitor)) {
+                            helper = functions.getFunctionAt(entry);
+                        }
+                        // The reader writes what it reads to XDATA: MOVX @DPTR,A.
+                        boolean store = false;
+                        for (int p = (int) (callee - base); p < (int) (callee - base) + 48 && p < commonBytes.length; p++) {
+                            if (matches(commonBytes, p, new int[] {0xE4, 0x93, 0xA3})) {
+                                for (int q = p; q < p + 24 && q < commonBytes.length; q++) store |= (commonBytes[q] & 0xFF) == 0xF0;
+                                break;
+                            }
+                        }
+                        stores.put(callee, store);
+                        if (helper != null) {
+                            if (helper.getSymbol().getSource() == SourceType.DEFAULT && store && count == 4) {
+                                helper.setName("?C?LSTKXDATA", SourceType.IMPORTED);
+                            }
+                            if (helper.getComment() == null) {
+                                helper.setComment(String.format("Keil C51 helper with its operand inline: the %d bytes after "
+                                    + "the call are a constant it reads through the return address%s; it returns past them.",
+                                    count, store ? " and stores at XDATA[DPTR] (high byte first)" : ""));
+                            }
+                            // No RET in its body: the analysis would end every caller at the call.
+                            if (helper.hasNoReturn()) helper.setNoReturn(false);
+                            helpersFound.add(String.format("%s at 0x%X (%d bytes)", helper.getName(), callee, count));
+                        }
+                    }
+                }
+                if (count == 0) continue;
+                Address call = block.getStart().add(i);
+                var instruction = listing.getInstructionAt(call);
+                if (instruction == null || !instruction.getFlowType().isCall()) continue;
+                if (i + 3 + count > bytes.length) continue;
+                sites++;
+                Address operand = call.add(3), next = call.add(3 + count);
+                boolean already = next.equals(instruction.getFallThrough())
+                    && listing.getDefinedDataAt(operand) != null && listing.getInstructionAt(next) != null;
+                if (!already) {
+                    // What the analysis decoded from the operand, and on from it misaligned.
+                    Address clearEnd = next;
+                    var unit = listing.getInstructionContaining(operand);
+                    Address cursor = unit != null ? unit.getAddress() : operand;
+                    while (true) {
+                        var garbage = listing.getInstructionContaining(cursor);
+                        if (garbage == null || garbage.getAddress().compareTo(next) >= 0) break;
+                        if (garbage.getMaxAddress().compareTo(clearEnd) >= 0) clearEnd = garbage.getMaxAddress().next();
+                        if (garbage.getFallThrough() == null || garbage.getMaxAddress().next() == null) break;
+                        cursor = garbage.getMaxAddress().next();
+                    }
+                    AddressSet cleared = new AddressSet(operand, clearEnd.previous());
+                    for (Function inside : functions.getFunctions(cleared, true)) {
+                        if (inside.getSymbol().getSource() == SourceType.DEFAULT) {
+                            removed.add(ExportCode.addressMap.linear(inside.getEntryPoint()));
+                            functions.removeFunction(inside.getEntryPoint());
+                        } else {
+                            kept.add(ExportCode.addressMap.linear(inside.getEntryPoint()));
+                        }
+                    }
+                    if (kept.size() > 0 && functions.getFunctionAt(operand) != null) continue;
+                    listing.clearCodeUnits(operand, clearEnd.previous(), false);
+                    DataUtilities.createData(program, operand, new ArrayDataType(ByteDataType.dataType, count, 1), -1,
+                        DataUtilities.ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
+                    StringBuilder value = new StringBuilder("0x");
+                    for (int k = 0; k < count; k++) value.append(String.format("%02X", bytes[i + 3 + k] & 0xFF));
+                    if (listing.getComment(CommentType.EOL, operand) == null) {
+                        listing.setComment(operand, CommentType.EOL, String.format("operand of the call at 0x%X: %s%s",
+                            ExportCode.addressMap.linear(call), value, stores.get(callee) ? ", stored at XDATA[DPTR]" : ""));
+                    }
+                    instruction.setFallThrough(next);
+                    if (listing.getInstructionAt(next) == null && !decodeTarget(program, next, monitor, displaced)) {
+                        notDecoded.add(ExportCode.addressMap.linear(next));
+                    }
+                    done++;
+                }
+                // The caller's second half, made a function of its own.
+                Function caller = functions.getFunctionContaining(call);
+                Function half = functions.getFunctionAt(next);
+                if (half != null && half != caller) {
+                    boolean calledElsewhere = false;
+                    for (Reference reference : program.getReferenceManager().getReferencesTo(next)) {
+                        if (reference.getReferenceType().isFallthrough() || reference.getFromAddress().equals(call)) continue;
+                        calledElsewhere |= reference.getReferenceType().isCall() || reference.getReferenceType().isJump();
+                    }
+                    if (calledElsewhere) {
+                        // A function others call or jump to is one in its own right.
+                    } else if (half.getSymbol().getSource() == SourceType.DEFAULT) {
+                        removed.add(ExportCode.addressMap.linear(next));
+                        functions.removeFunction(next);
+                    } else {
+                        JsonObject split = new JsonObject();
+                        split.addProperty("function", ExportCode.addressMap.linear(next));
+                        split.addProperty("name", half.getName());
+                        if (caller != null) split.addProperty("into", ExportCode.addressMap.linear(caller.getEntryPoint()));
+                        kept.add(split);
+                    }
+                }
+                if (caller != null) {
+                    ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program,
+                        listing.getInstructionAt(caller.getEntryPoint()), monitor);
+                }
+            }
+        }
+        if (helpersFound.isEmpty()) return answer;
+        answer.add("keil_inline_helpers", helpersFound);
+        answer.addProperty("keil_inline_sites", sites);
+        answer.addProperty("keil_inline_sites_changed", done);
+        if (!removed.isEmpty()) answer.add("keil_inline_functions_removed", removed);
+        if (!kept.isEmpty()) answer.add("keil_inline_split_kept", kept);
+        if (!displaced.isEmpty()) answer.add("keil_inline_cleared", displaced);
+        if (!notDecoded.isEmpty()) answer.add("keil_inline_not_decoded", notDecoded);
         return answer;
     }
 
