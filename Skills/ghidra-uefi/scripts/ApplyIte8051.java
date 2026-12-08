@@ -598,6 +598,7 @@ public class ApplyIte8051 extends GhidraScript {
         JsonArray helpersFound = new JsonArray(), removed = new JsonArray(), kept = new JsonArray(),
             notDecoded = new JsonArray(), displaced = new JsonArray();
         int sites = 0, done = 0;
+        java.util.Set<Address> callers = new java.util.LinkedHashSet<>();
         for (MemoryBlock block : program.getMemory().getBlocks()) {
             if (!block.isExecute() || !block.isInitialized()) continue;
             byte[] bytes = new byte[(int) block.getSize()];
@@ -714,10 +715,35 @@ public class ApplyIte8051 extends GhidraScript {
                 if (caller != null) {
                     ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program,
                         listing.getInstructionAt(caller.getEntryPoint()), monitor);
+                    callers.add(caller.getEntryPoint());
                 }
             }
         }
         if (helpersFound.isEmpty()) return answer;
+
+        // The code the helper's old no-return cut off: a branch of the
+        // callers' code to bytes nobody decoded (issue 9e6a5ea3). Decoded,
+        // and the bodies grown, until no branch is left pointing at nothing.
+        int decoded = 0;
+        for (int round = 0; round < 64; round++) {
+            boolean more = false;
+            for (Address entry : callers) {
+                Function caller = functions.getFunctionAt(entry);
+                if (caller == null) continue;
+                for (Address to : undecodedTargets(program, caller)) {
+                    if (decodeTarget(program, to, monitor, displaced)) {
+                        decoded++;
+                        more = true;
+                    } else if (!notDecoded.contains(new com.google.gson.JsonPrimitive(ExportCode.addressMap.linear(to)))) {
+                        notDecoded.add(ExportCode.addressMap.linear(to));
+                    }
+                }
+                ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program,
+                    listing.getInstructionAt(entry), monitor);
+            }
+            if (!more) break;
+        }
+        if (decoded > 0) answer.addProperty("keil_inline_branches_decoded", decoded);
         answer.add("keil_inline_helpers", helpersFound);
         answer.addProperty("keil_inline_sites", sites);
         answer.addProperty("keil_inline_sites_changed", done);
@@ -726,6 +752,28 @@ public class ApplyIte8051 extends GhidraScript {
         if (!displaced.isEmpty()) answer.add("keil_inline_cleared", displaced);
         if (!notDecoded.isEmpty()) answer.add("keil_inline_not_decoded", notDecoded);
         return answer;
+    }
+
+    /** The places a function's own jumps and fall-throughs lead to that hold no instruction, in code. */
+    static java.util.List<Address> undecodedTargets(ghidra.program.model.listing.Program program, Function function) {
+        var listing = program.getListing();
+        java.util.List<Address> targets = new ArrayList<>();
+        for (var instruction : listing.getInstructions(function.getBody(), true)) {
+            java.util.List<Address> flows = new ArrayList<>(java.util.Arrays.asList(instruction.getFlows()));
+            if (instruction.getFallThrough() != null) flows.add(instruction.getFallThrough());
+            if (instruction.getFlowType().isCall()) flows.removeIf(to -> !to.equals(instruction.getFallThrough()));
+            for (Address to : flows) {
+                MemoryBlock block = program.getMemory().getBlock(to);
+                if (block == null || !block.isExecute() || !block.isInitialized()) continue;
+                // Only bytes nothing decoded: a branch into an instruction is
+                // not this pass's to settle.
+                if (listing.getInstructionContaining(to) != null || targets.contains(to)) continue;
+                var held = listing.getDefinedDataContaining(to);
+                if (held != null) continue;
+                targets.add(to);
+            }
+        }
+        return targets;
     }
 
     /**

@@ -101,6 +101,13 @@ final class GhidraHostIte8051Tests: XCTestCase {
         }, "no caller of ?C?LSTKXDATA around 0x137CD")
         let afterAnswer = try await host.read(module, "/v1/function/0x137D4", holder: "a reader")
         let after = try JSONSerialization.jsonObject(with: afterAnswer) as? [String: Any]
+        // No branch of a caller of ?C?LSTKXDATA leads to bytes nobody decoded.
+        let lstkCallers = code.functions.filter { $0.callees.contains { $0.value == 0x4F4C } }
+        XCTAssertEqual(lstkCallers.count, 1, "all eleven calls are 0x13777's")
+        XCTAssertNil(again?["keil_inline_not_decoded"], "\(again ?? [:])")
+        let cutAnswer = try await host.read(module, "/v1/disassembly/0x13813?limit=1", holder: "a reader")
+        let cut = try JSONSerialization.jsonObject(with: cutAnswer) as? [String: Any]
+        XCTAssertNil(cut?["undecoded"], "0x13813, a branch target after ?C?LSTKXDATA, is still undecoded: \(cut ?? [:])")
         XCTAssertEqual(after?["entry"] as? String, "0x" + String(lstk.entry.value, radix: 16, uppercase: true), "\(after ?? [:])")
 
         // A signature without storage takes Keil C51's registers.
