@@ -49,9 +49,11 @@ final class GhidraOwnerGroupTests: XCTestCase {
         try object(try await host.write(module, path, body: try JSONSerialization.data(withJSONObject: body)))
     }
 
-    private func set(_ body: [String: Any]) async throws -> [[String: Any]] {
+    /// A group write's answer: the group written, and the others it changed by name.
+    private func set(_ body: [String: Any]) async throws -> [String: Any] {
         let answer = try await post("/v1/set/group", body)
-        return try XCTUnwrap(answer["groups"] as? [[String: Any]])
+        XCTAssertNil(answer["groups"], "a write answers its own group, not every group")
+        return answer
     }
 
     private func readGroups() async throws -> [[String: Any]] {
@@ -113,24 +115,30 @@ final class GhidraOwnerGroupTests: XCTestCase {
         let (a, b, c) = (all[0], all[1], all[2])
         let function = hex(try XCTUnwrap(first.functions.first { !$0.external && !$0.thunk }?.entry))
 
-        var groups = try await set(["name": "Store", "description": "The variable store's state.",
+        var answer = try await set(["name": "Store", "description": "The variable store's state.",
                                     "variables": [b, a], "functions": [function]])
-        XCTAssertEqual(groups.count, 1)
-        XCTAssertEqual(groups[0]["variables"] as? [String], [a, b], "in address order")
-        XCTAssertEqual(groups[0]["functions"] as? [String], [function])
-        XCTAssertEqual(groups[0]["types"] as? [String], [])
-        XCTAssertEqual(groups[0]["description"] as? String, "The variable store's state.")
+        var written = try XCTUnwrap(answer["group"] as? [String: Any])
+        XCTAssertEqual(written["name"] as? String, "Store")
+        XCTAssertEqual(written["variables"] as? [String], [a, b], "in address order")
+        XCTAssertEqual(written["functions"] as? [String], [function])
+        XCTAssertEqual(written["types"] as? [String], [])
+        XCTAssertEqual(written["description"] as? String, "The variable store's state.")
+        XCTAssertNil(answer["changed"])
 
         // A variable joined to another group leaves the first.
-        groups = try await set(["name": "Cache", "add": ["variables": [b, c]]])
+        answer = try await set(["name": "Cache", "add": ["variables": [b, c]]])
+        written = try XCTUnwrap(answer["group"] as? [String: Any])
+        XCTAssertEqual(written["variables"] as? [String], [b, c])
+        XCTAssertNil(written["description"])
+        XCTAssertEqual(answer["changed"] as? [String], ["Store"])
+        var groups = try await readGroups()
         XCTAssertEqual(groups.compactMap { $0["name"] as? String }, ["Store", "Cache"])
         XCTAssertEqual(groups[0]["variables"] as? [String], [a])
-        XCTAssertEqual(groups[1]["variables"] as? [String], [b, c])
-        XCTAssertNil(groups[1]["description"])
 
-        groups = try await set(["name": "Cache", "remove": ["variables": [c]], "description": "Kept reads."])
-        XCTAssertEqual(groups[1]["variables"] as? [String], [b])
-        XCTAssertEqual(groups[1]["description"] as? String, "Kept reads.")
+        answer = try await set(["name": "Cache", "remove": ["variables": [c]], "description": "Kept reads."])
+        written = try XCTUnwrap(answer["group"] as? [String: Any])
+        XCTAssertEqual(written["variables"] as? [String], [b])
+        XCTAssertEqual(written["description"] as? String, "Kept reads.")
 
         // A type joins as it is defined, a function as it is named, a datum as it is set.
         let typed = try await post("/v1/type", ["c": "typedef enum _TEST_GROUP_MODE { TestGroupOff = 0, TestGroupOn = 1 } TEST_GROUP_MODE;",
@@ -163,10 +171,13 @@ final class GhidraOwnerGroupTests: XCTestCase {
                        ["Store", "Cache"])
 
         // A group whose last member leaves is deleted; `delete` deletes one.
-        groups = try await set(["name": "Cache", "add": ["variables": [a]]])
+        answer = try await set(["name": "Cache", "add": ["variables": [a]]])
+        XCTAssertEqual(answer["deleted"] as? [String], ["Store"])
+        groups = try await readGroups()
         XCTAssertEqual(groups.compactMap { $0["name"] as? String }, ["Cache"])
-        groups = try await set(["name": "Cache", "delete": true])
-        XCTAssertEqual(groups.count, 0)
+        answer = try await set(["name": "Cache", "delete": true])
+        XCTAssertNil(answer["group"])
+        XCTAssertEqual(answer["deleted"] as? [String], ["Cache"])
         let none = try await readGroups()
         XCTAssertEqual(none.count, 0)
     }

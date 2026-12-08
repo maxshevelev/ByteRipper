@@ -5581,23 +5581,39 @@ public class Owner {
     private JsonObject groups() {
         JsonObject answer = identity();
         JsonArray listed = new JsonArray();
-        for (JsonElement element : Harvest.groups(program)) {
-            JsonObject kept = element.getAsJsonObject();
-            JsonObject group = new JsonObject();
-            group.add("name", kept.get("name"));
-            if (kept.has("description")) group.add("description", kept.get("description"));
-            JsonArray stale = new JsonArray();
-            for (var kind : java.util.List.of("functions", "variables", "types")) {
-                JsonArray members = groupMembers(kept, kind);
-                group.add(kind, members);
-                for (JsonElement member : members) {
-                    if (!groupMemberHeld(kind, member.getAsString())) stale.add(member);
-                }
-            }
-            if (stale.size() > 0) group.add("stale", stale);
-            listed.add(group);
-        }
+        for (JsonElement element : Harvest.groups(program)) listed.add(listedGroup(element.getAsJsonObject()));
         answer.add("groups", listed);
+        return answer;
+    }
+
+    /** One kept group as `groups` lists it. */
+    private JsonObject listedGroup(JsonObject kept) {
+        JsonObject group = new JsonObject();
+        group.add("name", kept.get("name"));
+        if (kept.has("description")) group.add("description", kept.get("description"));
+        JsonArray stale = new JsonArray();
+        for (var kind : java.util.List.of("functions", "variables", "types")) {
+            JsonArray members = groupMembers(kept, kind);
+            group.add(kind, members);
+            for (JsonElement member : members) {
+                if (!groupMemberHeld(kind, member.getAsString())) stale.add(member);
+            }
+        }
+        if (stale.size() > 0) group.add("stale", stale);
+        return group;
+    }
+
+    /**
+     * What a group write answers: the group written, as `groups` lists it
+     * (none when it was deleted), and by name the other groups it changed —
+     * `changed`, those a member left for it, `deleted`, those it left empty
+     * or deleted. Not every group: a review's groups run to kilobytes.
+     */
+    private JsonObject groupAnswer(JsonObject written, JsonArray changed, JsonArray deleted) {
+        JsonObject answer = identity();
+        if (written != null) answer.add("group", listedGroup(written));
+        if (changed.size() > 0) answer.add("changed", changed);
+        if (deleted.size() > 0) answer.add("deleted", deleted);
         return answer;
     }
 
@@ -5695,7 +5711,9 @@ public class Owner {
             if (group == null) throw new Failure(404, "no group named " + name);
             groups.remove(group);
             Harvest.setGroups(program, groups);
-            return groups();
+            JsonArray deleted = new JsonArray();
+            deleted.add(name);
+            return groupAnswer(null, new JsonArray(), deleted);
         }
         boolean made = group == null;
         if (made) {
@@ -5744,9 +5762,11 @@ public class Owner {
 
         // A member joined here leaves the group it was in.
         JsonArray kept = new JsonArray();
+        JsonArray changed = new JsonArray(), deleted = new JsonArray();
         for (JsonElement element : groups) {
             JsonObject other = element.getAsJsonObject();
             int left = 0;
+            boolean lost = false;
             for (String kind : GROUP_KINDS.keySet()) {
                 JsonArray members = groupMembers(other, kind);
                 if (other != group) {
@@ -5754,15 +5774,19 @@ public class Owner {
                     for (JsonElement member : members) {
                         if (!joining.get(kind).contains(member.getAsString())) staying.add(member);
                     }
+                    lost |= staying.size() < members.size();
                     members = staying;
                     if (other.has(GROUP_KINDS.get(kind)) || members.size() > 0) other.add(GROUP_KINDS.get(kind), members);
                 }
                 left += members.size();
             }
-            if (left > 0) kept.add(other);
+            if (left > 0) {
+                kept.add(other);
+                if (lost) changed.add(other.get("name"));
+            } else deleted.add(other.get("name"));
         }
         Harvest.setGroups(program, kept);
-        return groups();
+        return groupAnswer(kept.contains(group) ? group : null, changed, deleted);
     }
 
     /**

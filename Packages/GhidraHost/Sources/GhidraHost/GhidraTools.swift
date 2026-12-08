@@ -1894,7 +1894,9 @@ public enum GhidraTools {
                     variable be a named global (`ghidra_set_data`), a type be the module's; a thing in \
                     both `add` and `remove` is refused. Functions and variables are kept by address, types \
                     by name: a type renamed leaves its group (`stale`) and joins again under its new name. A thing is in one group: one added here leaves the group it was in, and a \
-                    group left empty is deleted. The answer is every group, as `ghidra_groups` reads them.
+                    group left empty is deleted. The answer is the group written, as `ghidra_groups` reads it \
+                    (none once deleted), and by name the groups the write changed: `changed`, those a \
+                    member left, `deleted`, those left empty or deleted. `ghidra_groups` reads them all.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
