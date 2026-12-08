@@ -1183,14 +1183,24 @@ public class Owner {
         return program.getFunctionManager().getFunctionContaining(cursor) != null;
     }
 
-    /** Whether one byte is padding: zero, 0xFF, int3 or nop. */
+    /** Whether one byte is padding: zero, 0xFF, and on x86 int3 or nop. */
     private boolean isPaddingByte(Address address) {
         try {
-            byte value = program.getMemory().getByte(address);
-            return value == 0x00 || value == (byte) 0xFF || value == (byte) 0xCC || value == (byte) 0x90;
+            return isPaddingValue(program.getMemory().getByte(address));
         } catch (Exception error) {
             return false;
         }
+    }
+
+    /**
+     * Zero and 0xFF fill every processor's gaps; 0xCC (int3) and 0x90 (nop)
+     * only x86's. On the 8051 0x90 is MOV DPTR,#imm16 (issue 2c4ea98e), and
+     * NDS32 code holds either byte anywhere.
+     */
+    private boolean isPaddingValue(byte value) {
+        if (value == 0x00 || value == (byte) 0xFF) return true;
+        return (value == (byte) 0xCC || value == (byte) 0x90)
+            && "x86".equalsIgnoreCase(program.getLanguage().getProcessor().toString());
     }
 
     /** Whether every byte of the span is padding. */
@@ -1206,9 +1216,7 @@ public class Owner {
             return false;
         }
         for (byte value : bytes) {
-            if (value != 0x00 && value != (byte) 0xFF && value != (byte) 0xCC && value != (byte) 0x90) {
-                return false;
-            }
+            if (!isPaddingValue(value)) return false;
         }
         return true;
     }

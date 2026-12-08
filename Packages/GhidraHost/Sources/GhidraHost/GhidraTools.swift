@@ -783,7 +783,8 @@ public enum GhidraTools {
             },
             paged("ghidra_gaps", "gaps", "List the gaps between function bodies", """
                 The spans of executable memory between neighbouring function bodies that hold \
-                anything but padding — the code the analysis never made a function of, because it \
+                anything but padding (0x00 and 0xFF; on x86 also int3 and nop) — the code the analysis \
+                never made a function of, because it \
                 cuts a function where a reference points and a body registered in a table, or \
                 reached by nothing at all, has none. Each gap says `start`, `end` (half-open: the \
                 byte after the gap, `start` + `size`), `size` and \

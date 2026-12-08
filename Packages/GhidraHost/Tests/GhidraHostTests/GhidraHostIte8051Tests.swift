@@ -108,6 +108,17 @@ final class GhidraHostIte8051Tests: XCTestCase {
         let cutAnswer = try await host.read(module, "/v1/disassembly/0x13813?limit=1", holder: "a reader")
         let cut = try JSONSerialization.jsonObject(with: cutAnswer) as? [String: Any]
         XCTAssertNil(cut?["undecoded"], "0x13813, a branch target after ?C?LSTKXDATA, is still undecoded: \(cut ?? [:])")
+        // A gap's padding is 0x00 and 0xFF only: 0x90 is MOV DPTR here, not a nop.
+        let gapsAnswer = try await host.read(module, "/v1/gaps?limit=1000", holder: "a reader")
+        let gaps = (try JSONSerialization.jsonObject(with: gapsAnswer) as? [String: Any])?["gaps"] as? [[String: Any]] ?? []
+        XCTAssertFalse(gaps.isEmpty)
+        for gap in gaps {
+            guard let start = (gap["start"] as? String).flatMap({ Int($0.dropFirst(2), radix: 16) }),
+                  let first = (gap["first_non_padding"] as? String).flatMap({ Int($0.dropFirst(2), radix: 16) }),
+                  start < first, first <= firmware.image.count else { continue }
+            let skipped = firmware.image[firmware.image.startIndex + start ..< firmware.image.startIndex + first]
+            XCTAssertTrue(skipped.allSatisfy { $0 == 0x00 || $0 == 0xFF }, "\(gap)")
+        }
         XCTAssertEqual(after?["entry"] as? String, "0x" + String(lstk.entry.value, radix: 16, uppercase: true), "\(after ?? [:])")
 
         // A signature without storage takes Keil C51's registers.
