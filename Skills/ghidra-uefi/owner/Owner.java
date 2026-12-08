@@ -10619,6 +10619,52 @@ public class Owner {
         return null;
     }
 
+    /**
+     * A structure's bit fields laid out from the least significant bit of
+     * their unit, as Keil C51 lays them out (issue 9e81ef11). Ghidra's parser
+     * follows the big-endian data organization of an 8051 program and gives
+     * the first field declared the most significant bit, so PSW's carry,
+     * declared last, read as its parity bit. Each field keeps its unit — the
+     * bytes its declared type covers — and its place from the unit's other
+     * end; the structure is no longer packed, so the layout stays as set.
+     */
+    private boolean lsbFirstBitFields(ghidra.program.model.data.Structure structure) throws Exception {
+        boolean any = false;
+        for (ghidra.program.model.data.DataTypeComponent each : structure.getDefinedComponents()) {
+            any |= each.isBitFieldComponent();
+        }
+        if (!any) return false;
+        ghidra.program.model.data.StructureDataType laid = new ghidra.program.model.data.StructureDataType(
+            structure.getCategoryPath(), structure.getName(), structure.getLength(), program.getDataTypeManager());
+        for (ghidra.program.model.data.DataTypeComponent each : structure.getDefinedComponents()) {
+            if (!each.isBitFieldComponent()) {
+                laid.replaceAtOffset(each.getOffset(), each.getDataType(), each.getLength(), each.getFieldName(),
+                                     each.getComment());
+                continue;
+            }
+            ghidra.program.model.data.BitFieldDataType field = (ghidra.program.model.data.BitFieldDataType) each.getDataType();
+            DataType base = field.getBaseDataType();
+            int unit = Math.max(1, base.getLength());
+            int unitStart = each.getOffset() / unit * unit;
+            // From the most significant bit of the unit, as the parser placed it.
+            int fromTop = each.getOffset() * 8 + (each.getLength() * 8 - field.getBitOffset() - field.getBitSize())
+                - unitStart * 8;
+            laid.insertBitFieldAt(unitStart, unit, fromTop, base, field.getDeclaredBitSize(), each.getFieldName(),
+                                  each.getComment());
+        }
+        laid.setDescription(structure.getDescription());
+        // A packed structure lays its fields out again by the data
+        // organization, whatever the replacement says.
+        structure.setPackingEnabled(false);
+        structure.replaceWith(laid);
+        for (ghidra.program.model.data.DataTypeComponent each : structure.getDefinedComponents()) {
+            if (each.isBitFieldComponent() && structure.isPackingEnabled()) {
+                throw new Failure(500, structure.getName() + " stayed packed: its bit fields would read from the top");
+            }
+        }
+        return true;
+    }
+
     /** Whether the named convention puts this return value and these parameters where they are. */
     private boolean conventionGives(String name, ghidra.program.model.listing.ReturnParameterImpl returned,
                                     java.util.List<ghidra.program.model.listing.Variable> parameters) {
@@ -10940,6 +10986,7 @@ public class Owner {
         java.util.List<BoundEquate> boundEquates = java.util.List.of();
         JsonArray equatesOrphaned = new JsonArray();
         int equatesKept = 0;
+        JsonArray fromLsb = new JsonArray();
         if (c != null) {
             // Read before the parser touches the manager: CParser adds a type
             // as it parses it, so by the time it returns, the old fields'
@@ -10994,6 +11041,19 @@ public class Owner {
                 if (earlier != resolved) functionTypedef(earlier);
             }
             resolved = keepCategories(resolved, previous);
+            if ("8051".equals(program.getLanguage().getProcessor().toString())) {
+                for (String each : declared) {
+                    DataType type = find(program.getDataTypeManager(), each);
+                    if (type instanceof ghidra.program.model.data.TypeDef def) type = def.getBaseDataType();
+                    // A typedef and its tag name one structure: laid out once,
+                    // since a second turn puts the fields back.
+                    if (type instanceof ghidra.program.model.data.Structure structure
+                            && !fromLsb.contains(new com.google.gson.JsonPrimitive(structure.getPathName()))
+                            && lsbFirstBitFields(structure)) {
+                        fromLsb.add(structure.getPathName());
+                    }
+                }
+            }
             refuseSelfReference(resolved);
             unsignedEnumMembers(resolved, c);
             restoreReferenced(referenced);
@@ -11142,6 +11202,11 @@ public class Owner {
         // Always present, zero included: a reader must be able to tell "nothing
         // came back" from "this build has no such field".
         answer.addProperty("comments_kept", commentsKept);
+        if (fromLsb.size() > 0) {
+            JsonArray names = new JsonArray();
+            for (JsonElement path : fromLsb) names.add(path.getAsString().substring(path.getAsString().lastIndexOf('/') + 1));
+            answer.add("bit_fields_from_lsb", names);
+        }
         if (equatesKept > 0) answer.addProperty("equates_kept", equatesKept);
         // A member renamed or dropped leaves its operands with no name: listed,
         // so the review puts them right with `ghidra_equate`.

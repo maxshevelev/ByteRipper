@@ -102,5 +102,23 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertNil(signed["keil_c51_storage"])
         signed = try await sign("unsigned char KeilTest(unsigned long a, unsigned char b)")
         XCTAssertNotNil(signed["keil_c51_storage"], "\(signed)")
+
+        // Bit fields go from the least significant bit, as Keil lays them
+        // out: PSW declared P first reads CY as bit 7.
+        let psw = "typedef struct _TEST_PSW { UINT8 P:1; UINT8 F1:1; UINT8 OV:1; UINT8 RS:2; UINT8 F0:1; UINT8 AC:1; UINT8 CY:1; } TEST_PSW;"
+        let typed = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": psw]))
+        let typedAnswer = try XCTUnwrap(try JSONSerialization.jsonObject(with: typed) as? [String: Any])
+        XCTAssertEqual(typedAnswer["bit_fields_from_lsb"] as? [String], ["_TEST_PSW"], "\(typedAnswer)")
+        let read = try await host.read(module, "/v1/type?name=TEST_PSW", holder: "a reader")
+        let program = try XCTUnwrap((try JSONSerialization.jsonObject(with: read) as? [String: Any])?["program"] as? [String: Any])
+        let fields = try XCTUnwrap(program["fields"] as? [[String: Any]])
+        let bits = Dictionary(uniqueKeysWithValues: fields.compactMap { field -> (String, Int)? in
+            guard let name = field["name"] as? String, let bit = field["bit_offset"] as? Int else { return nil }
+            return (name, bit)
+        })
+        XCTAssertEqual(bits["CY"], 7, "\(fields)")
+        XCTAssertEqual(bits["P"], 0)
+        XCTAssertEqual(bits["RS"], 3)
+        XCTAssertEqual(bits["AC"], 6)
     }
 }
