@@ -88,5 +88,19 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertNil(again?["keil_case_functions_removed"], "\(again ?? [:])")
         XCTAssertNil(again?["keil_case_targets_not_decoded"])
         XCTAssertNil(again?["keil_case_cleared_for_targets"])
+
+        // A signature without storage takes Keil C51's registers.
+        func sign(_ signature: String) async throws -> [String: Any] {
+            let body = try JSONSerialization.data(withJSONObject: ["address": "0x" + String(switching.entry.value, radix: 16),
+                                                                   "signature": signature])
+            let data = try await host.write(module, "/v1/set/signature", body: body)
+            return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        var signed = try await sign("unsigned short KeilTest(unsigned char a, unsigned short b, unsigned char c)")
+        XCTAssertEqual(signed["storage"] as? [String], ["R7:1", "R4R5:2", "R3:1"], "\(signed)")
+        XCTAssertEqual(signed["return_storage"] as? String, "R6R7:2")
+        XCTAssertNil(signed["keil_c51_storage"])
+        signed = try await sign("unsigned char KeilTest(unsigned long a, unsigned char b)")
+        XCTAssertNotNil(signed["keil_c51_storage"], "\(signed)")
     }
 }

@@ -10044,6 +10044,10 @@ public class Owner {
             JsonArray packed = packedStack(function, aligned);
             if (aligned.size() > 0) body.add("storage", packed);
         }
+        String keil = null;
+        if (!body.has("storage") && !body.has("return_storage") && "8051".equals(program.getLanguage().getProcessor().toString())) {
+            keil = keilStorage(function, body);
+        }
         if (body.has("storage") || body.has("return_storage")) applyStorage(function, body);
         String unsettled = settleConvention(function);
         if (body.has("unaffected")) keepRegisters(function, body.getAsJsonArray("unaffected"));
@@ -10065,6 +10069,7 @@ public class Owner {
         answer.addProperty("signature", function.getPrototypeString(false, false));
         if (aligned.size() > 0) answer.add("aligned", aligned);
         if (unsettled != null) answer.addProperty("convention_stays_unknown", unsettled);
+        if (keil != null) answer.addProperty("keil_c51_storage", keil);
         answer.addProperty("calling_convention", function.getCallingConventionName());
         answer.addProperty("no_return", function.hasNoReturn());
         if (function.hasNoReturn()) {
@@ -10563,6 +10568,55 @@ public class Owner {
         } catch (Exception error) {
             throw new Failure(400, "the storage does not fit: " + error.getMessage());
         }
+    }
+
+    /** Keil C51's registers by parameter position: one byte, two, a generic pointer's three, four. */
+    private static final String[][] KEIL_PARAMETERS = {
+        {"R7", "R6R7", "R1R2R3", "R4R5R6R7"},
+        {"R5", "R4R5", "R1R2R3", "R4R5R6R7"},
+        {"R3", "R2R3", "R1R2R3", null},
+    };
+
+    /**
+     * Where Keil C51 passes a signature's parameters and its result, as
+     * `storage` and `return_storage` of the call: the first three parameters
+     * in registers by position and size — a byte in R7, R5, R3; two bytes in
+     * R6:R7, R4:R5, R2:R3; a generic pointer in R1–R3; four bytes in R4–R7 —
+     * the result in R7, R6:R7, R1–R3 or R4–R7. A parameter Keil passes in
+     * memory (a fourth, one whose registers an earlier one took, a size
+     * with no registers, varargs) leaves the places as the convention put
+     * them, and the answer says which; nil when Keil's places were given.
+     */
+    private String keilStorage(Function function, JsonObject body) {
+        if (function.hasVarArgs()) return "not applied: Keil passes a variadic function's parameters in memory; give `storage`";
+        Parameter[] parameters = function.getParameters();
+        JsonArray places = new JsonArray();
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (int index = 0; index < parameters.length; index++) {
+            int size = parameters[index].getLength();
+            int column = size == 1 ? 0 : size == 2 ? 1 : size == 3 ? 2 : size == 4 ? 3 : -1;
+            String register = index < KEIL_PARAMETERS.length && column >= 0 ? KEIL_PARAMETERS[index][column] : null;
+            String why = index >= KEIL_PARAMETERS.length ? "it is past the third"
+                : column < 0 ? "Keil has no registers for " + size + " bytes" : register == null ? "Keil passes a third long in memory" : null;
+            if (register != null) {
+                for (String part : register.substring(1).split("R")) {
+                    if (!taken.add("R" + part)) why = "an earlier parameter holds R" + part;
+                }
+            }
+            if (why != null) {
+                return "not applied: Keil passes " + parameters[index].getName() + " in memory (" + why
+                    + "); give `storage` for every parameter";
+            }
+            places.add(register + ":" + size);
+        }
+        int size = function.getReturn().getLength();
+        DataType returned = function.getReturnType();
+        String result = returned == null || returned instanceof ghidra.program.model.data.VoidDataType || size == 0 ? "void"
+            : size == 1 ? "R7:1" : size == 2 ? "R6R7:2" : size == 3 ? "R1R2R3:3" : size == 4 ? "R4R5R6R7:4" : null;
+        if (result == null) return "not applied: Keil returns " + size + " bytes in memory; give `return_storage`";
+        body.add("storage", places);
+        body.addProperty("return_storage", result);
+        return null;
     }
 
     /** Whether the named convention puts this return value and these parameters where they are. */
