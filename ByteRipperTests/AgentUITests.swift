@@ -1,4 +1,5 @@
 import AgentKit
+import Workspace
 import XCTest
 @testable import ByteRipper
 
@@ -382,6 +383,78 @@ final class AgentUITests: XCTestCase {
         badge.sync(in: window, active: false)
         XCTAssertTrue(badge.isHidden)
         XCTAssertFalse(badge.isBlinking)
+    }
+
+    /// The Agent window joins the dumps' tab bar, with a toolbar as theirs
+    /// have, and asked for again it is the same window brought forward.
+    func testTheWindowIsATabBesideTheDumps() throws {
+        let controller = AgentWindowController(service: service)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        XCTAssertEqual(window.tabbingIdentifier, MainWindowController.tabbingIdentifier)
+        // The dumps' toolbar, item for item; what acts on a dump disabled.
+        XCTAssertEqual(window.toolbar?.items.map(\.itemIdentifier).filter { $0 != .agentWindow },
+                       MainWindowController.defaultItemIdentifiers.filter { $0 != .agentWindow })
+        window.toolbar?.validateVisibleItems()
+        let items = window.toolbar?.items ?? []
+        for identifier in [NSToolbarItem.Identifier.help, .notes] {
+            let item = try XCTUnwrap(items.first { $0.itemIdentifier == identifier }, "\(identifier)")
+            XCTAssertTrue(item.isEnabled, "\(identifier) is enabled in the Agent tab")
+        }
+        for identifier in [NSToolbarItem.Identifier.goTo, .find, .wordSize, .tools, .toggleMinimap] {
+            let item = try XCTUnwrap(items.first { $0.itemIdentifier == identifier }, "\(identifier)")
+            item.validate()
+            XCTAssertFalse(item.isEnabled, "\(identifier) is disabled in the Agent tab")
+        }
+        controller.show(tabbedWith: nil)
+        controller.show(tabbedWith: nil)
+        XCTAssertTrue(AppTabWindow.isOpen(window))
+        XCTAssertTrue(window.tab.attributedTitle?.string.hasSuffix(controller.tabTitle) == true)
+    }
+
+    /// The tab's title says the state of the connections; the line above the
+    /// lists is left for a service that could not start.
+    func testTheTabTitleSaysTheConnections() throws {
+        let controller = AgentWindowController(service: service)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        controller.show(tabbedWith: nil)
+        XCTAssertEqual(controller.tabTitle, "Agent — off")
+        let tab = AgentSettingsViewController()
+        tab.service = service
+        _ = tab.view
+        tab.toggleForTesting()
+        defer { if service.isRunning { tab.toggleForTesting() } }
+        controller.refresh()
+        XCTAssertEqual(controller.tabTitle, "Agent — waiting for a connection")
+        XCTAssertEqual(controller.tabSymbol, AgentService.symbolName(connected: false),
+                       "the picture is the hollow one until an agent connects")
+        XCTAssertTrue(window.tab.attributedTitle?.string.hasSuffix("Agent — waiting for a connection") == true,
+                      window.tab.attributedTitle?.string ?? "")
+        XCTAssertEqual(controller.statusText, "", "the connections are in the title, not over the lists")
+        window.layoutIfNeeded()
+        let header = controller.headerFramesForTesting
+        XCTAssertEqual(header.help.midY, header.pages.midY, accuracy: 1, "help is in the pages' row")
+        let top = try XCTUnwrap(window.contentView?.bounds.maxY)
+        XCTAssertEqual(top - header.pages.maxY, 14, accuracy: 2, "the pages' row is the first")
+    }
+
+    /// An open Agent tab is part of the workspace, at its place among the
+    /// window's tabs.
+    func testAnOpenAgentTabIsRecordedInTheWorkspace() throws {
+        let window = try XCTUnwrap(AgentWindowController(service: service).window)
+        let folderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AgentTabWorkspace-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folderURL) }
+        let recorder = WorkspaceRecorder(folder: WorkspaceFolder(url: folderURL), controllers: { [] },
+                                         notes: { nil }, appTabs: { [("agent", window)] })
+        XCTAssertTrue(recorder.snapshot().isEmpty, "a closed tab is not kept")
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let saved = recorder.snapshot()
+        XCTAssertEqual(saved.windows.count, 1)
+        XCTAssertEqual(saved.windows.first?.appTabs, [AppTabState(kind: "agent", position: 0, isSelected: true)])
+        XCTAssertFalse(saved.isEmpty)
     }
 
     /// The window opens tall the first time and keeps the frame it was left in.

@@ -1489,6 +1489,11 @@
 "Waiting for a connection." = "Wartet auf eine Verbindung.";
 "Connected." = "Verbunden.";
 "Connections: %1$@." = "Verbindungen: %1$@.";
+"Agent — not started" = "Agent – nicht gestartet";
+"Agent — off" = "Agent – ausgeschaltet";
+"Agent — waiting for a connection" = "Agent – wartet auf eine Verbindung";
+"Agent — connected" = "Agent – verbunden";
+"Agent — %1$@ connections" = "Agent – Verbindungen: %1$@";
 "Copied" = "Kopiert";
 "Time" = "Zeit";
 "Tool" = "Werkzeug";

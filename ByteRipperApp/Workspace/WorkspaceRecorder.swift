@@ -45,11 +45,17 @@ final class WorkspaceRecorder {
     /// The Annotations window, if it has been made.
     private let notes: @MainActor () -> NotesWindowController?
 
+    /// The Agent and Intel CPUID Lookup windows that have been made, each with
+    /// its `AppTabState.kind`.
+    private let appTabs: @MainActor () -> [(kind: String, window: NSWindow)]
+
     init(folder: WorkspaceFolder, controllers: @escaping () -> [MainWindowController],
-         notes: @escaping @MainActor () -> NotesWindowController? = { NotesWindowController.shared }) {
+         notes: @escaping @MainActor () -> NotesWindowController? = { NotesWindowController.shared },
+         appTabs: @escaping @MainActor () -> [(kind: String, window: NSWindow)] = { AppTabKind.madeWindows }) {
         self.folder = folder
         self.controllers = controllers
         self.notes = notes
+        self.appTabs = appTabs
         let writer = KeptWriter(folder: folder)
         self.sessionWriter = writer
         self.keeper = ContentKeeper(folder: folder, writer: writer)
@@ -289,6 +295,7 @@ final class WorkspaceRecorder {
     /// Quitting has begun: keep the window order as it is now.
     func freezeOrder() {
         let windows = controllers().compactMap(\.window) + [openNotesWindow].compactMap { $0 }
+            + openAppTabs.map(\.window)
         frozenOrder = (NSApp.orderedWindows.filter { windows.contains($0) },
                        windows.compactMap { $0.tabGroup?.selectedWindow ?? $0 })
     }
@@ -307,6 +314,11 @@ final class WorkspaceRecorder {
             ? window : nil
     }
 
+    /// The Agent and CPUID Lookup windows while they are open.
+    private var openAppTabs: [(kind: String, window: NSWindow)] {
+        appTabs().filter { AppTabWindow.isOpen($0.window) }
+    }
+
     /// Every window, front to back, each with its tabs left to right.
     func snapshot() -> Workspace {
         let controllers = controllers()
@@ -314,7 +326,8 @@ final class WorkspaceRecorder {
             controllers.first { $0.window === window }
         }
         let notesWindow = openNotesWindow
-        let all = controllers.compactMap(\.window) + [notesWindow].compactMap { $0 }
+        let appTabWindows = openAppTabs
+        let all = controllers.compactMap(\.window) + [notesWindow].compactMap { $0 } + appTabWindows.map(\.window)
         let front = frozenOrder?.windows ?? NSApp.orderedWindows.filter { all.contains($0) }
         let selected = frozenOrder?.selected
         var seen = Set<ObjectIdentifier>()
@@ -332,10 +345,21 @@ final class WorkspaceRecorder {
             var tabs: [TabState] = []
             var selectedTab = 0
             var notesState: NotesState?
+            var appTabStates: [AppTabState] = []
+            // Every tab brought back, counted left to right: an app tab's
+            // place is its index among them.
+            var placed = 0
             for tabWindow in group {
                 if tabWindow === notesWindow, let cards = notes()?.cards {
                     notesState = NotesState(position: tabs.count, isSelected: tabWindow === shown,
                                             selected: cards.selectedIDs)
+                    placed += 1
+                    continue
+                }
+                if let appTab = appTabWindows.first(where: { $0.window === tabWindow }) {
+                    appTabStates.append(AppTabState(kind: appTab.kind, position: placed,
+                                                    isSelected: tabWindow === shown))
+                    placed += 1
                     continue
                 }
                 guard let tab = controller(of: tabWindow)?.mainViewController
@@ -343,12 +367,14 @@ final class WorkspaceRecorder {
                       !tab.isEmpty else { continue }
                 if tabWindow === shown { selectedTab = tabs.count }
                 tabs.append(tab)
+                placed += 1
             }
-            guard !tabs.isEmpty || notesState != nil else { continue }
+            guard !tabs.isEmpty || notesState != nil || !appTabStates.isEmpty else { continue }
             let frame = shown.frame
             windows.append(WindowState(
                 frame: Rect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
-                tabs: tabs, selectedTab: selectedTab, notes: notesState))
+                tabs: tabs, selectedTab: selectedTab, notes: notesState,
+                appTabs: appTabStates.isEmpty ? nil : appTabStates))
         }
         return Workspace(windows: windows)
     }

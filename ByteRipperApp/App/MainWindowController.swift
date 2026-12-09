@@ -331,13 +331,13 @@ final class MainWindowController: NSWindowController {
     /// block, targeting `mainViewController` directly. Unlike the menu bar, a
     /// toolbar belongs to one window, so its items can address that window's
     /// controller and skip the responder chain (§10.3).
-    private func makeDiffNavigationGroup() -> NSToolbarItemGroup {
+    static func makeDiffNavigationGroup(target: AnyObject?) -> NSToolbarItemGroup {
         func navItem(_ identifier: NSToolbarItem.Identifier, _ symbol: String,
                      _ label: String, _ phrase: String, _ action: Selector) -> NSToolbarItem {
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
             item.label = label
-            item.target = mainViewController
+            item.target = target
             item.action = action
             // These two had no tooltip at all while every other toolbar button
             // had one — the drift `ControlHelp` exists to end. The name stays
@@ -439,17 +439,18 @@ final class MainWindowController: NSWindowController {
     /// A plain icon button in the toolbar: an image, a tooltip, and the routing
     /// the menu items use — straight at `mainViewController`, which resolves the
     /// active pane and answers validation (§24.1).
-    private func makeCommandItem(_ identifier: NSToolbarItem.Identifier,
-                                 symbol: String,
-                                 label: String,
-                                 toolTip: String,
-                                 action: Selector) -> NSToolbarItem {
+    static func makeCommandItem(_ identifier: NSToolbarItem.Identifier,
+                                symbol: String,
+                                label: String,
+                                toolTip: String,
+                                action: Selector,
+                                target: AnyObject?) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         item.label = label
         item.paletteLabel = label
         ControlHelp.describe(item, name: label, tooltip: toolTip)
-        item.target = mainViewController
+        item.target = target
         item.action = action
         return item
     }
@@ -459,7 +460,7 @@ final class MainWindowController: NSWindowController {
     /// without a label the icon-only toolbar would not draw (§24.2). A menu
     /// rather than four visible segments because four segments were the widest
     /// thing in the toolbar for a setting that is chosen and then left alone.
-    private func makeWordSizeItem() -> NSToolbarItem {
+    static func makeWordSizeItem(target: AnyObject?) -> NSToolbarItem {
         let item = ControlToolbarItem(itemIdentifier: .wordSize)
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.bezelStyle = .toolbar
@@ -470,7 +471,7 @@ final class MainWindowController: NSWindowController {
             button.lastItem?.tag = size.rawValue
         }
         button.selectItem(withTag: WordSize.current.rawValue)
-        button.target = mainViewController
+        button.target = target
         button.action = #selector(MainViewController.setWordSize(_:))
         button.sizeToFit()
         button.setAccessibilityLabel(L("Word Size"))
@@ -478,7 +479,7 @@ final class MainWindowController: NSWindowController {
         item.label = L("Word Size")
         item.paletteLabel = L("Word Size")
         ControlHelp.describe(item, L("Bytes per word in the hex grid"))
-        item.target = mainViewController
+        item.target = target
         item.action = #selector(MainViewController.setWordSize(_:))
         return item
     }
@@ -498,12 +499,12 @@ final class MainWindowController: NSWindowController {
     /// FIRST item rather than a selection, so a title row is inserted at the
     /// top and the rest are the choices; the title is refreshed in validation,
     /// where the checkmarks are set too.
-    private func makeToolsItem() -> NSToolbarItem {
+    static func makeToolsItem(target: AnyObject?) -> NSToolbarItem {
         let item = ControlToolbarItem(itemIdentifier: .tools)
         let button = NSPopUpButton(frame: .zero, pullsDown: true)
         button.bezelStyle = .toolbar
         let menu = MainMenu.makeToolsMenu()
-        for row in menu.items { row.target = mainViewController }
+        for row in menu.items { row.target = target }
         let title = NSMenuItem(title: MainWindowController.noToolTitle, action: nil, keyEquivalent: "")
         title.image = NSImage(systemSymbolName: "wrench.and.screwdriver",
                               accessibilityDescription: L("Tools"))
@@ -515,7 +516,7 @@ final class MainWindowController: NSWindowController {
         item.label = L("Tools")
         item.paletteLabel = L("Tools")
         ControlHelp.describe(item, L("The tool-module this tab is working with"))
-        item.target = mainViewController
+        item.target = target
         item.action = #selector(MainViewController.activateTool(_:))
         return item
     }
@@ -534,13 +535,14 @@ final class MainWindowController: NSWindowController {
     /// The pane-layout toggle (§24.3). The icon and the tooltip name the
     /// arrangement the click will produce, and both are refreshed on every
     /// validation pass — the values here are only the ones it starts with.
-    private func makePaneLayoutItem() -> NSToolbarItem {
+    static func makePaneLayoutItem(target: AnyObject?) -> NSToolbarItem {
         makeCommandItem(
             .paneLayout,
             symbol: LayoutSettings.isVertical ? "square.split.1x2" : "square.split.2x1",
             label: L("Pane Layout"),
             toolTip: LayoutSettings.isVertical ? L("Stack the panes") : L("Place the panes side by side"),
-            action: #selector(MainViewController.togglePaneLayout)
+            action: #selector(MainViewController.togglePaneLayout),
+            target: target
         )
     }
 
@@ -584,10 +586,15 @@ final class MainWindowController: NSWindowController {
     /// toolbar as Segments and Find are — a button in a view of its own is
     /// drawn smaller than they are.
     // help: toolbar.notes
-    private func makeNotesItem() -> NSToolbarItem {
-        makeCommandItem(.notes, symbol: NotesSymbol.name, label: L("Annotations"),
-                        toolTip: L("Show the Annotations window"),
-                        action: #selector(MainViewController.showNotesWindow(_:)))
+    /// In an app tab (`AppTabWindow`) it goes to the app, which has no
+    /// navigation history to step through.
+    static func makeNotesItem(target: AnyObject?) -> NSToolbarItem {
+        let inTab = target is MainViewController
+        return makeCommandItem(.notes, symbol: NotesSymbol.name, label: L("Annotations"),
+                               toolTip: L("Show the Annotations window"),
+                               action: inTab ? #selector(MainViewController.showNotesWindow(_:))
+                                   : #selector(AppDelegate.showNotesWindow(_:)),
+                               target: inTab ? target : NSApp.delegate)
     }
 
     /// The count of the agent's notes nobody has looked at, on the corner of
@@ -681,6 +688,68 @@ extension NSToolbarItem.Identifier {
 /// `validate()` does nothing for a view-backed item — validation is left to the
 /// subclass — so this one asks the target the way a plain item would, and passes
 /// the answer on to the control (§24.2).
+extension MainWindowController {
+    static func makeGoToItem(target: AnyObject?) -> NSToolbarItem {
+        makeCommandItem(.goTo, symbol: "dot.scope", label: L("Go To"),
+                        toolTip: L("Go to an offset or a bookmark"),
+                        action: #selector(MainViewController.goToPosition), target: target)
+    }
+
+    static func makeFindItem(target: AnyObject?) -> NSToolbarItem {
+        makeCommandItem(.find, symbol: "magnifyingglass", label: L("Find"),
+                        toolTip: L("Find bytes or text"),
+                        action: #selector(MainViewController.toggleFindBar), target: target)
+    }
+
+    static func makeSegmentsItem(target: AnyObject?) -> NSToolbarItem {
+        makeCommandItem(.segments, symbol: "square.stack.3d.up", label: L("Segments"),
+                        toolTip: L("The file's cuts and pieces"),
+                        action: #selector(MainViewController.showSegments), target: target)
+    }
+
+    static func makeMinimapItem(target: AnyObject?) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: .toggleMinimap)
+        item.image = NSImage(systemSymbolName: "sidebar.right",
+                             accessibilityDescription: L("Toggle Minimap"))
+        item.label = L("Minimap")
+        item.paletteLabel = L("Minimap")
+        ControlHelp.describe(item, L("Show or hide the minimap"))
+        item.target = target
+        item.action = #selector(MainViewController.toggleMinimap)
+        return item
+    }
+
+    /// The toolbar's items, left to right, as every tab of a window has them:
+    /// a dump's, and the app tabs' too (`AppTabWindow`), so the bar keeps its
+    /// shape whichever tab is in front.
+    static let defaultItemIdentifiers: [NSToolbarItem.Identifier] = [
+        .tools, .space, .historyNavigation, .space,
+        .goTo, .find, .segments, .notes, .space, .wordSize,
+        .flexibleSpace, .diffNavigation, .space, .help, .space, .paneLayout, .space, .toggleMinimap,
+    ]
+
+    /// A fresh item for `identifier`, sent to `target`: what a dump's toolbar
+    /// caches, and what an app tab's toolbar shows. `nil` for an identifier
+    /// that is not a toolbar item of the dumps'.
+    static func makeItem(_ identifier: NSToolbarItem.Identifier, target: AnyObject?) -> NSToolbarItem? {
+        switch identifier {
+        case .diffNavigation: return makeDiffNavigationGroup(target: target)
+        case .historyNavigation: return makeHistoryNavigationGroup(target: target)
+        case .goTo: return makeGoToItem(target: target)
+        case .find: return makeFindItem(target: target)
+        case .segments: return makeSegmentsItem(target: target)
+        case .notes: return makeNotesItem(target: target)
+        case .tools: return makeToolsItem(target: target)
+        case .wordSize: return makeWordSizeItem(target: target)
+        case .paneLayout: return makePaneLayoutItem(target: target)
+        case .help: return makeHelpItem()
+        case .agentWindow: return makeAgentWindowItem()
+        case .toggleMinimap: return makeMinimapItem(target: target)
+        default: return nil
+        }
+    }
+}
+
 final class ControlToolbarItem: NSToolbarItem {
     override func validate() {
         guard let validator = target as? NSToolbarItemValidation else { return }
@@ -717,9 +786,7 @@ extension MainWindowController: NSToolbarDelegate {
         // move through where the user has been, not through the dump.
         // Annotations follows Segments: the window of what was found in the
         // dumps.
-        [.tools, .space, .historyNavigation, .space,
-         .goTo, .find, .segments, .notes, .space, .wordSize,
-         .flexibleSpace, .diffNavigation, .space, .help, .space, .paneLayout, .space, .toggleMinimap]
+        Self.defaultItemIdentifiers
     }
 
     func toolbar(_ toolbar: NSToolbar,
@@ -730,7 +797,7 @@ extension MainWindowController: NSToolbarDelegate {
             // Build it on first request, then keep returning the same instance
             // so the toolbar's default items resolve to one fixed group.
             if diffNavigationGroup == nil {
-                diffNavigationGroup = makeDiffNavigationGroup()
+                diffNavigationGroup = Self.makeDiffNavigationGroup(target: mainViewController)
             }
             return diffNavigationGroup
         case .historyNavigation:
@@ -747,47 +814,39 @@ extension MainWindowController: NSToolbarDelegate {
             return filesIdenticalItem
         case .goTo:
             if goToItem == nil {
-                goToItem = makeCommandItem(.goTo, symbol: "dot.scope", label: L("Go To"),
-                                           toolTip: L("Go to an offset or a bookmark"),
-                                           action: #selector(MainViewController.goToPosition))
+                goToItem = Self.makeGoToItem(target: mainViewController)
             }
             return goToItem
         case .find:
             if findItem == nil {
                 // The button is a switch, not the menu's command: pressing it
                 // again closes the bar, the way Done does.
-                findItem = makeCommandItem(.find, symbol: "magnifyingglass", label: L("Find"),
-                                           toolTip: L("Find bytes or text"),
-                                           action: #selector(MainViewController.toggleFindBar))
+                findItem = Self.makeFindItem(target: mainViewController)
             }
             return findItem
         case .segments:
             if segmentsItem == nil {
-                segmentsItem = makeCommandItem(.segments,
-                                               symbol: "square.stack.3d.up",
-                                               label: L("Segments"),
-                                               toolTip: L("The file's cuts and pieces"),
-                                               action: #selector(MainViewController.showSegments))
+                segmentsItem = Self.makeSegmentsItem(target: mainViewController)
             }
             return segmentsItem
         case .notes:
             if notesItem == nil {
-                notesItem = makeNotesItem()
+                notesItem = Self.makeNotesItem(target: mainViewController)
             }
             return notesItem
         case .tools:
             if toolsItem == nil {
-                toolsItem = makeToolsItem()
+                toolsItem = Self.makeToolsItem(target: mainViewController)
             }
             return toolsItem
         case .wordSize:
             if wordSizeItem == nil {
-                wordSizeItem = makeWordSizeItem()
+                wordSizeItem = Self.makeWordSizeItem(target: mainViewController)
             }
             return wordSizeItem
         case .paneLayout:
             if paneLayoutItem == nil {
-                paneLayoutItem = makePaneLayoutItem()
+                paneLayoutItem = Self.makePaneLayoutItem(target: mainViewController)
             }
             return paneLayoutItem
         case .help:
@@ -802,15 +861,7 @@ extension MainWindowController: NSToolbarDelegate {
             return agentWindowItem
         case .toggleMinimap:
             if minimapToggleItem == nil {
-                let item = NSToolbarItem(itemIdentifier: .toggleMinimap)
-                item.image = NSImage(systemSymbolName: "sidebar.right",
-                                     accessibilityDescription: L("Toggle Minimap"))
-                item.label = L("Minimap")
-                item.paletteLabel = L("Minimap")
-                ControlHelp.describe(item, L("Show or hide the minimap"))
-                item.target = mainViewController
-                item.action = #selector(MainViewController.toggleMinimap)
-                minimapToggleItem = item
+                minimapToggleItem = Self.makeMinimapItem(target: mainViewController)
             }
             return minimapToggleItem
         default:

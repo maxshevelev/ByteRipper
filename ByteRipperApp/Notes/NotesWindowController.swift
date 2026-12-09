@@ -88,6 +88,9 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     /// The zoom, so the cards re-measure and re-draw while the window is open
     /// rather than on the next open.
     private var zoomObserver: NSObjectProtocol?
+    /// The toolbar's delegate — the dumps' items, Back and Forward sent here
+    /// (`AppTabToolbar`) — kept here: the toolbar holds it weakly.
+    private var toolbarDelegate: AppTabToolbar?
 
     private init() {
         let window = AppWindow(
@@ -105,14 +108,15 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         window.setFrameAutosaveName("NotesWindow")
         super.init(window: window)
         window.delegate = self
-        // A toolbar as the dumps' tabs have, so the tab bar and the content
-        // do not jump between the tabs. It holds what is not about a dump:
-        // the help book, and the Agent button while the agent service is on,
-        // where the dumps' toolbars have them, at the right.
+        // The dumps' toolbar, item for item, so the bar keeps its shape
+        // whichever tab is in front: what acts on a dump disabled, Back and
+        // Forward through this window's own stops, the Agent button while the
+        // agent service is on (`AppTabToolbar`).
+        toolbarDelegate = AppTabToolbar(historyTarget: self)
         let toolbar = NSToolbar(identifier: "NotesToolbar")
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
-        toolbar.delegate = self
+        toolbar.delegate = toolbarDelegate
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         agentObserver = NotificationCenter.default.addObserver(
@@ -461,32 +465,12 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     }
 }
 
-extension NotesWindowController: NSToolbarDelegate, NSToolbarItemValidation {
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, .space, .historyNavigation, .help, .agentWindow]
-    }
-
-    /// Back and Forward at the left, where the dumps' tabs have them; the
-    /// help book and the Agent button at the right.
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.historyNavigation, .flexibleSpace, .help]
-    }
-
+extension NotesWindowController: NSToolbarItemValidation {
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         switch item.action {
         case #selector(navigateBack): return canNavigateBack
         case #selector(navigateForward): return canNavigateForward
         default: return true
-        }
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch itemIdentifier {
-        case .historyNavigation: return MainWindowController.makeHistoryNavigationGroup(target: self)
-        case .help: return MainWindowController.makeHelpItem()
-        case .agentWindow: return MainWindowController.makeAgentWindowItem()
-        default: return nil
         }
     }
 }

@@ -1,11 +1,11 @@
 # Intel CPUID Lookup
 
-> A window that searches the table of Intel processors by CPUID, model, S-SPEC, code name or stepping — the same table the FIT panel names processors from.
+> A tab that searches the table of Intel processors by CPUID, model, S-SPEC, code name or stepping — the same table the FIT panel names processors from.
 
 @covers window.cpuid-lookup
 @covers menu.window.cpuid-lookup
 
-**Window ▸ Intel CPUID Lookup** opens a window of its own, which belongs to no dump and can stay open beside them. It answers the questions a bench asks about a processor: which CPUID a chip with a given S-SPEC has, which models stand behind the CPUID of a microcode, and which other processors the same microcode update serves.
+**Window ▸ Intel CPUID Lookup** opens it as a tab beside the dumps' tabs, or brings it forward where it is open already. There is one such tab; it belongs to no dump, and a tab left open is brought back with the [[topic:workspace|workspace]]. It answers the questions a bench asks about a processor: which CPUID a chip with a given S-SPEC has, which models stand behind the CPUID of a microcode, and which other processors the same microcode update serves.
 
 ## Searching
 

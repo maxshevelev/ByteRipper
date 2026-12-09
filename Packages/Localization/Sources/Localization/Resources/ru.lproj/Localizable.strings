@@ -1489,6 +1489,11 @@
 "Waiting for a connection." = "Ожидание подключения.";
 "Connected." = "Подключено.";
 "Connections: %1$@." = "Подключений: %1$@.";
+"Agent — not started" = "Агент — не запущен";
+"Agent — off" = "Агент — выключен";
+"Agent — waiting for a connection" = "Агент — ожидание подключения";
+"Agent — connected" = "Агент — подключён";
+"Agent — %1$@ connections" = "Агент — подключений: %1$@";
 "Copied" = "Скопировано";
 "Time" = "Время";
 "Tool" = "Инструмент";

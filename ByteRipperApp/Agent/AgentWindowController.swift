@@ -11,9 +11,10 @@ import ToolModuleKit
 /// and every call an agent has made, newest at the bottom
 /// (`Design/AGENT_PLAN.md`, "Its own window, not the tool panel").
 ///
-/// A window of its own rather than a panel in the tab, because the panel is
-/// where the tree the conversation is about stays on screen. One for the app,
-/// like Settings: the service is the app's, not a tab's.
+/// A tab of its own beside the dumps rather than a panel in a dump's tab,
+/// because the panel is where the tree the conversation is about stays on
+/// screen. One for the app (`AppTabWindow`): the service is the app's, and
+/// closing the tab leaves it running.
 // help: window.agent
 @MainActor
 final class AgentWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
@@ -66,6 +67,13 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
     /// resized it: tall enough for the tool list and the details under it.
     static let initialSize = NSSize(width: 720, height: 720)
 
+    /// The tab's toolbar's delegate, kept here: the toolbar holds it weakly.
+    private var toolbarDelegate: AppTabToolbar?
+    /// The help book's button, at the right of the pages' row.
+    private weak var helpButton: NSView?
+    /// The picture and the title the tab was last given.
+    private var dressedAs = ""
+
     init(service: AgentService?) {
         let window = AppWindow(
             contentRect: NSRect(origin: .zero, size: Self.initialSize),
@@ -90,6 +98,8 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
             }
             window.center()
         }
+        toolbarDelegate = AppTabWindow.prepare(window, toolbarIdentifier: "AgentToolbar")
+        window.delegate = self
         buildContent()
         observer = NotificationCenter.default.addObserver(
             forName: AgentService.didChange, object: nil, queue: .main
@@ -158,6 +168,7 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
 
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         // The two things the window lists: what the agent asked, and the
         // tools it can ask. One at a time, the way Activity Monitor's tabs
@@ -227,6 +238,7 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
         settingsButton.action = #selector(openSettings)
 
         let help = HelpButton.standard(for: .topic(.agent))
+        helpButton = help
 
         for view in [statusLabel, pages, logSplit, tools.split, clearButton,
                      followButton, settingsButton, help] {
@@ -234,15 +246,18 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
             content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            statusLabel.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
-            statusLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            // One row: the pages, then — only when the service could not
+            // start — why, and the help book at the right. The connections
+            // are in the tab's title.
+            pages.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            pages.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+
+            statusLabel.centerYAnchor.constraint(equalTo: pages.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: pages.trailingAnchor, constant: 12),
             statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: help.leadingAnchor, constant: -8),
 
-            help.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
+            help.centerYAnchor.constraint(equalTo: pages.centerYAnchor),
             help.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-
-            pages.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 10),
-            pages.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
 
             logSplit.topAnchor.constraint(equalTo: pages.bottomAnchor, constant: 8),
             logSplit.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
@@ -293,7 +308,18 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
     }
 
     func refresh() {
-        statusLabel.stringValue = AgentSettingsViewController.statusText(of: service)
+        // The connections are said in the tab's title; the line above the
+        // lists is for what does not fit there — why the service could not
+        // start.
+        statusLabel.stringValue = service == nil || service?.failure != nil
+            ? AgentSettingsViewController.statusText(of: service) : ""
+        // Every call the log takes changes the service; the tab is dressed
+        // again only when what it says changed.
+        if let window, dressedAs != tabSymbol + tabTitle {
+            dressedAs = tabSymbol + tabTitle
+            AppTabWindow.dress(window, symbol: tabSymbol, title: tabTitle)
+        }
+        AppTabWindow.syncAgentItem(in: window)
         let log = service?.log ?? []
         let selected = Set(table.selectedRowIndexes.compactMap { $0 < rows.count ? rows[$0].id : nil })
         let arrived = log.last?.id != rows.last?.id && !log.isEmpty
@@ -568,6 +594,13 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
 
     var statusText: String { statusLabel.stringValue }
 
+    /// The pages control's and the help button's alignment rects — what the
+    /// layout lines up — for tests: one row.
+    var headerFramesForTesting: (pages: NSRect, help: NSRect) {
+        (pages.alignmentRect(forFrame: pages.frame),
+         helpButton.map { $0.alignmentRect(forFrame: $0.frame) } ?? .zero)
+    }
+
     /// The Tools page, for tests.
     var toolsPage: AgentToolsPage { tools }
 }
@@ -600,4 +633,38 @@ enum AgentTableStyle {
 func keepColumnWidths(of table: NSTableView, as name: String) {
     table.autosaveName = name
     table.autosaveTableColumns = true
+}
+
+extension AgentWindowController: NSWindowDelegate {
+    /// The picture before the tab's name: the toolbar's Agent button's, its
+    /// points filled while an agent is connected.
+    var tabSymbol: String { AgentService.symbolName(connected: (service?.connectionCount ?? 0) > 0) }
+
+    /// The tab's title: the name and the state of the agent's connections.
+    var tabTitle: String {
+        guard let service, service.failure == nil else { return L("Agent — not started") }
+        guard service.isRunning else { return L("Agent — off") }
+        switch service.connectionCount {
+        case 0: return L("Agent — waiting for a connection")
+        case 1: return L("Agent — connected")
+        default: return L("Agent — %1$@ connections", service.connectionCount)
+        }
+    }
+
+    /// Shows the window: brought forward where it is, or — closed — as a tab
+    /// beside `anchor`, with the keyboard on its list.
+    func show(tabbedWith anchor: NSWindow?) {
+        guard let window else { return }
+        AppTabWindow.show(window, tabbedWith: anchor, symbol: tabSymbol, title: tabTitle)
+        focusList()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window else { return }
+        AppTabWindow.dress(window, symbol: tabSymbol, title: tabTitle)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        AppTabWindow.shouldClose(sender)
+    }
 }

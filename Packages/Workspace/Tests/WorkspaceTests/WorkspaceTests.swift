@@ -54,6 +54,27 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(empty.isEmpty)
     }
 
+    func testAWindowWithOnlyAnAppTabIsNotEmpty() {
+        let agent = Workspace(windows: [WindowState(frame: Rect(x: 0, y: 0, width: 1, height: 1),
+                                                    tabs: [], selectedTab: 0,
+                                                    appTabs: [AppTabState(kind: "agent", position: 0, isSelected: true)])])
+        XCTAssertFalse(agent.isEmpty)
+    }
+
+    /// A window written before the Agent and CPUID Lookup were tabs reads
+    /// with none, and one with them keeps their places.
+    func testAppTabsAreOptionalAndKeptWhenWritten() throws {
+        let old = #"{"frame":{"x":0,"y":0,"width":1,"height":1},"tabs":[],"selectedTab":0}"#
+        let read = try JSONDecoder().decode(WindowState.self, from: Data(old.utf8))
+        XCTAssertNil(read.appTabs)
+        var window = read
+        window.appTabs = [AppTabState(kind: "cpuidLookup", position: 2, isSelected: false)]
+        let again = try JSONDecoder().decode(WindowState.self, from: JSONEncoder().encode(window))
+        XCTAssertEqual(again, window)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(read), as: UTF8.self).contains("appTabs"),
+                       "a window without app tabs is written as before")
+    }
+
     // MARK: - A file on disk
 
     func testAStampSaysWhetherTheFileChanged() {

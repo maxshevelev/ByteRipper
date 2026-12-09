@@ -333,7 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let notesWindow = saved.notes.flatMap {
                     NotesWindowController.instance.restore($0, among: open.compactMap(\.window))
                 }
-                guard let first = open.first?.window ?? notesWindow else { continue }
+                let appTabs = self?.restoreAppTabs(saved.appTabs ?? [],
+                                                   into: open.first?.window ?? notesWindow) ?? []
+                guard let first = open.first?.window ?? notesWindow ?? appTabs.first?.window else { continue }
                 // The frame last: a tab joining the window and a comparison
                 // opening in it both fit the window to their content, and
                 // the window is to stand where it was left.
@@ -341,18 +343,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                    width: saved.frame.width, height: saved.frame.height)
                 first.setFrame(first.constrainFrameRect(frame, to: first.screen), display: true)
                 let front = saved.notes?.isSelected == true ? notesWindow
-                    : (selected.flatMap { open.contains($0) ? $0 : nil } ?? open.first)?.window
+                    : appTabs.first(where: \.selected)?.window
+                    ?? (selected.flatMap { open.contains($0) ? $0 : nil } ?? open.first)?.window
                 if let window = front ?? first as NSWindow? {
                     window.tabGroup?.selectedWindow = window
                     window.makeKeyAndOrderFront(nil)
                 }
             }
-            if self?.windowControllers.isEmpty == true, !NotesWindowController.isOpen { self?.makeWindow() }
+            if self?.windowControllers.isEmpty == true, self?.openAppTabWindows.isEmpty == true { self?.makeWindow() }
             recorder.isPaused = false
             self?.lastRestoreIssues = restorer.issues
             self?.reportRestoreIssues(restorer.issues)
         }
-        return !windowControllers.isEmpty || workspace.windows.contains { $0.notes != nil }
+        return !windowControllers.isEmpty
+            || workspace.windows.contains { $0.notes != nil || !($0.appTabs ?? []).isEmpty }
+    }
+
+    /// Puts the Agent and CPUID Lookup tabs a workspace kept back among the
+    /// tabs of `window` — or the first of them on its own when there is no
+    /// window — each at its place, left to right. A kind this build does not
+    /// know is passed over.
+    private func restoreAppTabs(_ states: [AppTabState], into window: NSWindow?)
+        -> [(window: NSWindow, selected: Bool)] {
+        var restored: [(window: NSWindow, selected: Bool)] = []
+        var anchor = window
+        for state in states.sorted(by: { $0.position < $1.position }) {
+            guard let kind = AppTabKind(rawValue: state.kind) else { continue }
+            let made: NSWindow?
+            switch kind {
+            case .agent: made = agentWindowController.window
+            case .cpuidLookup: made = cpuidLookupWindowController.window
+            }
+            guard let tab = made else { continue }
+            let group = anchor.map { $0.tabGroup?.windows ?? [$0] } ?? []
+            AppTabWindow.restore(tab, at: state.position, among: group)
+            if kind == .agent {
+                AppTabWindow.dress(tab, symbol: agentWindowController.tabSymbol, title: agentWindowController.tabTitle)
+            } else {
+                AppTabWindow.dress(tab, symbol: kind.symbol, title: kind.title)
+            }
+            anchor = anchor ?? tab
+            restored.append((tab, state.isSelected))
+        }
+        return restored
     }
 
     /// The parts still being put back after a restore, and the windows being
@@ -485,7 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.mainViewController.projectName = currentProjectName
         controller.mainViewController.quitsInsteadOfClosing = { [weak self] in
             guard let self, self.keepsWindowsAtQuit, !self.isSwitchingProjects,
-                  self.windowControllers.count == 1, !NotesWindowController.isOpen else { return false }
+                  self.windowControllers.count == 1, self.openAppTabWindows.isEmpty else { return false }
             NSApp.terminate(nil)
             return true
         }
@@ -504,7 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A file opened in a dump tab of its own when no dump window is open:
     /// beside the Annotations window when that is on screen.
     func openInNewTab(_ url: URL) {
-        let anchor = NotesWindowController.shared?.window.flatMap { $0.isVisible ? $0 : nil }
+        let anchor = openAppTabWindows.first { $0.isVisible }
         makeWindow(tabbedWith: anchor).mainViewController.openFiles([url])
     }
 
@@ -572,6 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Window ▸ Agent (`Design/AGENT_PLAN.md`): the service's state and the log
     /// of what agents have asked. One for the app, built when first shown.
     private lazy var agentWindowController: AgentWindowController = {
+        agentWindowMade = true
         let controller = AgentWindowController(service: AgentService.shared)
         controller.showSettings = { [weak self] in self?.showAgentSettings(nil) }
         return controller
@@ -580,27 +614,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// The mark in the menu bar while the service is switched on.
     private var agentStatusItem: AgentStatusItem?
 
+    /// Whether the Agent window has been made yet — reading
+    /// `agentWindowController` would make it.
+    private var agentWindowMade = false
+
+    /// Window ▸ Agent: the one Agent window, as a tab beside the dump in front
+    /// when it is closed — or a window of its own when no dump window is open.
     @objc func showAgentWindow(_ sender: Any?) {
-        agentWindowController.showWindow(sender)
-        agentWindowController.window?.makeKeyAndOrderFront(sender)
-        agentWindowController.focusList()
+        agentWindowController.show(tabbedWith: appTabAnchor)
     }
+
+    /// The window an app tab joins when it is asked for: the dump window in
+    /// front, else an app tab that is open — the Annotations, Agent or
+    /// CPUID Lookup window standing alone.
+    private var appTabAnchor: NSWindow? {
+        frontmostWindowController()?.window ?? openAppTabWindows.first { $0.isVisible }
+    }
+
+    /// The Annotations, Agent and Intel CPUID Lookup windows that are open —
+    /// on screen, or tabs behind another.
+    var openAppTabWindows: [NSWindow] {
+        let windows = [NotesWindowController.shared?.window,
+                       agentWindowMade ? agentWindowController.window : nil,
+                       cpuidLookupWindowMade ? cpuidLookupWindowController.window : nil]
+        return windows.compactMap { $0 }.filter { AppTabWindow.isOpen($0) }
+    }
+
+    /// The Agent window, if it has been made — for the workspace recorder.
+    var agentWindowIfMade: NSWindow? { agentWindowMade ? agentWindowController.window : nil }
 
     /// Window ▸ Annotations: the one Annotations window, as a tab beside the
     /// dump in front when it is closed — or a window of its own when no dump
     /// window is open.
     @objc func showNotesWindow(_ sender: Any?) {
-        let anchor = frontmostWindowController()?.window
-        NotesWindowController.instance.show(tabbedWith: anchor)
+        NotesWindowController.instance.show(tabbedWith: appTabAnchor)
     }
 
     /// The one Intel CPUID Lookup window, made the first time it is asked for.
-    private(set) lazy var cpuidLookupWindowController = CPUIDLookupWindowController()
+    private(set) lazy var cpuidLookupWindowController: CPUIDLookupWindowController = {
+        cpuidLookupWindowMade = true
+        return CPUIDLookupWindowController()
+    }()
+    private var cpuidLookupWindowMade = false
+
+    /// The CPUID Lookup window, if it has been made — for the workspace
+    /// recorder.
+    var cpuidLookupWindowIfMade: NSWindow? { cpuidLookupWindowMade ? cpuidLookupWindowController.window : nil }
 
     /// Window ▸ Intel CPUID Lookup: the processor tables, searched by CPUID,
-    /// model or S-SPEC — in a window of its own, belonging to no dump.
+    /// model or S-SPEC — as a tab beside the dump in front, belonging to no
+    /// dump, or brought forward where it is.
     @objc func showCPUIDLookupWindow(_ sender: Any?) {
-        cpuidLookupWindowController.present(sender)
+        cpuidLookupWindowController.present(tabbedWith: appTabAnchor)
     }
 
     @objc func showAgentSettings(_ sender: Any?) {

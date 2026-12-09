@@ -1,4 +1,4 @@
-@source-sha 5d669ab7a3a7d37f7cf4c48159b9c27ddf124aa69b5243f40469cdb319a1a2dc
+@source-sha 331e4fc861f121a3b2fc9365d76f879ad1fda194bbbae24d17bc364ff831994e
 # Anmerkungen
 
 > Kurze Vermerke zu Stellen in einer Datei, angelegt vom Benutzer oder von einem verbundenen Agenten. Eine Anmerkung wird über den Bytes gezeigt und in einem eigenen Fenster aufgeführt.
@@ -15,7 +15,7 @@ Ein Knoten der **UEFI-Struktur** wird ebenso annotiert: mit der rechten Maustast
 
 ## Das Fenster „Anmerkungen“
 
-Die Anmerkungen gehören zu ByteRipper, nicht zu einem Fenster, und stehen deshalb an einer Stelle: im Fenster **Anmerkungen**. **Fenster ▸ Anmerkungen** oder die Taste **Anmerkungen** in der Symbolleiste gleich nach **Segmente** öffnet es als Tab neben den Tabs der Dumps oder holt es nach vorn, wenn es schon offen ist. Es gibt nur ein solches Fenster. Sein Tab zeigt vor dem Namen das Symbol der Anmerkungen. Seine Symbolleiste enthält **Zurück** und **Vorwärts**, dazu die Hilfe-Taste und, solange der Agentendienst eingeschaltet ist, die Taste **Agent**. Es kann auch ohne Anmerkungen offen sein und erklärt dann, wie eine angelegt wird. Es kann jederzeit geschlossen und wieder geöffnet werden. Das Schließen des Fensters berührt die Anmerkungen nicht.
+Die Anmerkungen gehören zu ByteRipper, nicht zu einem Fenster, und stehen deshalb an einer Stelle: im Fenster **Anmerkungen**. **Fenster ▸ Anmerkungen** oder die Taste **Anmerkungen** in der Symbolleiste gleich nach **Segmente** öffnet es als Tab neben den Tabs der Dumps oder holt es nach vorn, wenn es schon offen ist. Es gibt nur ein solches Fenster. Sein Tab zeigt vor dem Namen das Symbol der Anmerkungen. Seine Symbolleiste ist dieselbe wie die der Tabs der Dumps; was auf einen Dump wirkt, ist darin nicht verfügbar, und **Zurück** und **Vorwärts** wechseln zwischen diesem Fenster und den Stellen, von denen aus es geöffnet wurde. Es kann auch ohne Anmerkungen offen sein und erklärt dann, wie eine angelegt wird. Es kann jederzeit geschlossen und wieder geöffnet werden. Das Schließen des Fensters berührt die Anmerkungen nicht.
 
 Legt der Agent eine Anmerkung an, während das Fenster geschlossen ist oder ein anderer Tab vorn liegt, zeigt die Taste **Anmerkungen** in der Symbolleiste eine runde Plakette in Violett, der Farbe der Anmerkungen des Agenten, mit der Zahl der noch nicht angesehenen Anmerkungen. Die Plakette verschwindet, sobald das Fenster nach vorn geholt wird; eine Anmerkung, die entsteht, während es vorn liegt, gilt als angesehen.
 

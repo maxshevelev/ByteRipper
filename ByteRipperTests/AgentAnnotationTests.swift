@@ -1060,32 +1060,40 @@ final class AgentAnnotationTests: XCTestCase {
         }
     }
 
-    /// The Annotations window's toolbar has Back and Forward at its left, in
-    /// place of the title, the help book at its right, and the Agent button
-    /// beside it while the agent service is on; its tab wears the notes'
-    /// picture.
-    func testTheWindowsToolbarHasBackForwardHelpAndTheAgentButton() async throws {
+    /// The Annotations window's toolbar is the dumps', item for item: Back
+    /// and Forward through its own stops, the help book, the Agent button
+    /// after it while the agent service is on, and what acts on a dump
+    /// disabled; its tab wears the notes' picture.
+    func testTheWindowsToolbarIsTheDumpsWithBackForwardHelpAndTheAgentButton() async throws {
         try open()
         _ = try notes()
         let notesWindow = try XCTUnwrap(NotesWindowController.shared)
         let toolbar = try XCTUnwrap(notesWindow.window?.toolbar)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [.historyNavigation, .flexibleSpace, .help])
-        XCTAssertEqual(notesWindow.window?.titleVisibility, .hidden, "Back and Forward where the title was")
-        let history = try XCTUnwrap(toolbar.items.first as? NSToolbarItemGroup)
+        let dumps = MainWindowController.defaultItemIdentifiers
+        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), dumps)
+        XCTAssertEqual(notesWindow.window?.titleVisibility, .hidden)
+        let history = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .historyNavigation } as? NSToolbarItemGroup)
         XCTAssertEqual(history.subitems.map(\.action), [#selector(MainViewController.navigateBack),
                                                          #selector(MainViewController.navigateForward)])
         XCTAssertTrue(history.subitems.allSatisfy { $0.target === notesWindow })
-        XCTAssertNotNil((toolbar.items.last as? NSMenuToolbarItem)?.menu, "the help book's menu")
+        let help = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .help } as? NSMenuToolbarItem)
+        XCTAssertNotNil(help.menu, "the help book's menu")
+        XCTAssertTrue(help.isEnabled)
+        let goTo = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .goTo })
+        goTo.validate()
+        XCTAssertFalse(goTo.isEnabled, "Go To acts on a dump")
         let tabTitle = try XCTUnwrap(notesWindow.window?.tab.attributedTitle)
         XCTAssertNotNil(tabTitle.attribute(.attachment, at: 0, effectiveRange: nil), "the notes' picture first")
         XCTAssertTrue(tabTitle.string.hasSuffix("Annotations"))
         notesWindow.syncAgentItem(enabled: true, connected: true)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier),
-                       [.historyNavigation, .flexibleSpace, .help, .space, .agentWindow])
-        let agent = try XCTUnwrap(toolbar.items.last)
+        let helpIndex = try XCTUnwrap(dumps.firstIndex(of: .help))
+        var withAgent = dumps
+        withAgent.insert(contentsOf: [.space, .agentWindow], at: helpIndex + 1)
+        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), withAgent)
+        let agent = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .agentWindow })
         XCTAssertEqual(agent.action, #selector(AppDelegate.showAgentWindow(_:)))
         notesWindow.syncAgentItem(enabled: false)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), [.historyNavigation, .flexibleSpace, .help])
+        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), dumps)
     }
 
     /// ⇧-click selects the cards from the one last clicked to the one

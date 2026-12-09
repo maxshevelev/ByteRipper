@@ -14,11 +14,15 @@ import Localization
 /// kept from the last good read is searched.
 ///
 /// It belongs to no document: one window, made the first time it is asked
-/// for, closed and opened again like the Agent window.
+/// for, shown as a tab beside the dumps and closed and opened again like the
+/// Agent tab (`AppTabWindow`).
 // help: window.cpuid-lookup
 @MainActor
 final class CPUIDLookupWindowController: NSWindowController, NSWindowDelegate {
     let lookupController = CPUIDLookupViewController()
+    /// The tab's toolbar's delegate, kept here: the toolbar holds it weakly.
+    private var toolbarDelegate: AppTabToolbar?
+    private var agentObserver: NSObjectProtocol?
 
     init() {
         let window = NSWindow(
@@ -28,25 +32,48 @@ final class CPUIDLookupWindowController: NSWindowController, NSWindowDelegate {
         window.title = L("Intel CPUID Lookup")
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 560, height: 380)
-        window.tabbingMode = .disallowed
         window.contentViewController = lookupController
         window.setContentSize(NSSize(width: 920, height: 640))
         window.center()
         window.setFrameAutosaveName("CPUIDLookupWindow")
         super.init(window: window)
+        toolbarDelegate = AppTabWindow.prepare(window, toolbarIdentifier: "CPUIDLookupToolbar")
         window.delegate = self
+        AppTabWindow.syncAgentItem(in: window)
+        agentObserver = NotificationCenter.default.addObserver(
+            forName: AgentService.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { AppTabWindow.syncAgentItem(in: self?.window) }
+        }
     }
+
+    deinit {
+        if let agentObserver { NotificationCenter.default.removeObserver(agentObserver) }
+    }
+
+    /// The picture the tab shows before its name.
+    static let tabSymbol = "cpu"
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// Brings the window up with the search field ready for typing, and asks
+    /// Brings the window up — forward where it is, or as a tab beside
+    /// `anchor` when closed — with the search field ready for typing, and asks
     /// the repository whether the table changed.
-    func present(_ sender: Any?) {
-        showWindow(sender)
-        window?.makeKeyAndOrderFront(sender)
+    func present(tabbedWith anchor: NSWindow?) {
+        guard let window else { return }
+        AppTabWindow.show(window, tabbedWith: anchor, symbol: Self.tabSymbol, title: L("Intel CPUID Lookup"))
         lookupController.focusSearch()
         lookupController.refreshTables()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window else { return }
+        AppTabWindow.dress(window, symbol: Self.tabSymbol, title: L("Intel CPUID Lookup"))
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        AppTabWindow.shouldClose(sender)
     }
 
     func windowDidResignKey(_ notification: Notification) {

@@ -190,9 +190,10 @@ extension AppDelegate {
     }
 
     /// Whether the session without a project has anything a project would
-    /// keep: a file in some tab, a panel, or the Annotations window.
+    /// keep: a file in some tab, a panel, or the Annotations, Agent or CPUID
+    /// Lookup tab.
     private var sessionHoldsAnything: Bool {
-        NotesWindowController.isOpen || windowControllers.contains {
+        !openAppTabWindows.isEmpty || windowControllers.contains {
             $0.mainViewController.windowModel.hasOpenFile || !$0.mainViewController.fragments.isEmpty
         }
     }
@@ -217,7 +218,7 @@ extension AppDelegate {
         for controller in windowControllers {
             controller.window?.close()
         }
-        NotesWindowController.shared?.window?.close()
+        for window in openAppTabWindows { window.close() }
     }
 
     private func projectOpened(_ url: URL) {

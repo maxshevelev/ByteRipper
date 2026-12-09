@@ -1,9 +1,9 @@
-@source-sha 337937ba4e5ae17b7ffc8db462b049f66fd2133a368594493d1046f6815668be
+@source-sha 3a5911a0727551ad330d02c1aba9225765f0f6d3bf782e1b3c79e8a3207b00d1
 # Intel-CPUID-Suche
 
-> Ein Fenster, das die Tabelle der Intel-Prozessoren nach CPUID, Modell, S-SPEC, Codename oder Stepping durchsucht – dieselbe Tabelle, nach der das FIT-Werkzeug Prozessoren benennt.
+> Ein Tab, der die Tabelle der Intel-Prozessoren nach CPUID, Modell, S-SPEC, Codename oder Stepping durchsucht – dieselbe Tabelle, nach der das FIT-Werkzeug Prozessoren benennt.
 
-**Fenster ▸ Intel-CPUID-Suche** öffnet ein eigenes Fenster. Es gehört zu keinem Dump und kann neben ihnen geöffnet bleiben. Es beantwortet die Fragen, die bei einer Reparatur zu einem Prozessor entstehen: welche CPUID ein Chip mit einer bestimmten S-SPEC hat, welche Modelle hinter der CPUID eines Microcodes stehen und welche weiteren Prozessoren dasselbe Microcode-Update bedient.
+**Fenster ▸ Intel-CPUID-Suche** öffnet die Suche als Tab neben den Tabs der Dumps oder holt ihren Tab nach vorn, falls sie bereits geöffnet ist. Es gibt nur einen solchen Tab; er gehört zu keinem Dump, und ein offen gelassener Tab wird mit dem [[topic:workspace|Arbeitsbereich]] wiederhergestellt. Die Suche beantwortet die Fragen, die bei einer Reparatur zu einem Prozessor entstehen: welche CPUID ein Chip mit einer bestimmten S-SPEC hat, welche Modelle hinter der CPUID eines Microcodes stehen und welche weiteren Prozessoren dasselbe Microcode-Update bedient.
 
 ## Suchen
 

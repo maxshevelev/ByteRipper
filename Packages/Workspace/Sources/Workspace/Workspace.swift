@@ -26,9 +26,9 @@ public struct Workspace: Codable, Equatable, Sendable {
     }
 
     /// Nothing to bring back: no window has a tab with anything open in it,
-    /// and the Annotations window was closed.
+    /// and the Annotations, Agent and Intel CPUID Lookup tabs were closed.
     public var isEmpty: Bool {
-        windows.allSatisfy { $0.notes == nil && $0.tabs.allSatisfy(\.isEmpty) }
+        windows.allSatisfy { $0.notes == nil && ($0.appTabs ?? []).isEmpty && $0.tabs.allSatisfy(\.isEmpty) }
     }
 }
 
@@ -40,12 +40,17 @@ public struct WindowState: Codable, Equatable, Sendable {
     public var selectedTab: Int
     /// The Annotations window, when it is this window or one of its tabs.
     public var notes: NotesState?
+    /// The Agent and Intel CPUID Lookup tabs, when the window holds them.
+    /// Absent in a workspace written before they were tabs.
+    public var appTabs: [AppTabState]?
 
-    public init(frame: Rect, tabs: [TabState], selectedTab: Int, notes: NotesState? = nil) {
+    public init(frame: Rect, tabs: [TabState], selectedTab: Int, notes: NotesState? = nil,
+                appTabs: [AppTabState]? = nil) {
         self.frame = frame
         self.tabs = tabs
         self.selectedTab = selectedTab
         self.notes = notes
+        self.appTabs = appTabs
     }
 }
 
@@ -122,6 +127,25 @@ public struct NotesState: Codable, Equatable, Sendable {
         self.position = position
         self.isSelected = isSelected
         self.selected = selected
+    }
+}
+
+/// A tab that belongs to the app rather than to a file — the Agent window,
+/// the Intel CPUID Lookup — and where it stands in its window's tab bar.
+public struct AppTabState: Codable, Equatable, Sendable {
+    /// Which tab: `agent` or `cpuidLookup`. A string, so a kind this build
+    /// does not know is passed over rather than refusing the file.
+    public var kind: String
+    /// Its index among every tab of the window that is brought back — the
+    /// files' tabs, the Annotations tab and these — left to right.
+    public var position: Int
+    /// Whether it was the tab on screen.
+    public var isSelected: Bool
+
+    public init(kind: String, position: Int, isSelected: Bool) {
+        self.kind = kind
+        self.position = position
+        self.isSelected = isSelected
     }
 }
 
