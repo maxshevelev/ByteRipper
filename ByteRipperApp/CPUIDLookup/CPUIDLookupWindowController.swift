@@ -22,6 +22,8 @@ final class CPUIDLookupWindowController: NSWindowController, NSWindowDelegate {
     let lookupController = CPUIDLookupViewController()
     /// The tab's toolbar's delegate, kept here: the toolbar holds it weakly.
     private var toolbarDelegate: AppTabToolbar?
+    /// Where the size the window last had standing alone is kept.
+    static let ownSizeKey = "CPUIDLookupWindowOwnSize"
     private var agentObserver: NSObjectProtocol?
 
     init() {
@@ -38,6 +40,8 @@ final class CPUIDLookupWindowController: NSWindowController, NSWindowDelegate {
         window.setFrameAutosaveName("CPUIDLookupWindow")
         super.init(window: window)
         toolbarDelegate = AppTabWindow.prepare(window, toolbarIdentifier: "CPUIDLookupToolbar")
+        toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey,
+                                     firstSize: window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 920, height: 640)).size)
         window.delegate = self
         AppTabWindow.syncAgentItem(in: window)
         agentObserver = NotificationCenter.default.addObserver(

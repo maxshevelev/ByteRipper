@@ -37,6 +37,37 @@ final class CPUIDLookupWindowTests: XCTestCase {
         try await super.tearDown()
     }
 
+    /// Taken out of a dumps' window, the tab goes back to the size the
+    /// window last had of its own, as the Agent and Annotations tabs do.
+    func testTakenOutTheTabTakesTheWindowsOwnSize() throws {
+        let key = CPUIDLookupWindowController.ownSizeKey
+        let kept = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(kept, forKey: key) }
+        let window = try XCTUnwrap(controller.window)
+        window.tabbingMode = .preferred
+        controller.present(tabbedWith: nil)
+        let own = NSSize(width: 640, height: 450)
+        window.setFrame(NSRect(origin: window.frame.origin, size: own), display: true)
+        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.tabbingIdentifier = MainWindowController.tabbingIdentifier
+        other.tabbingMode = .disallowed
+        other.setFrame(NSRect(x: 100, y: 100, width: 990, height: 700), display: true)
+        other.makeKeyAndOrderFront(nil)
+        other.tabbingMode = .preferred
+        defer { other.orderOut(nil) }
+        controller.present(tabbedWith: other)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.frame.size, other.frame.size, "a tab has its window's size")
+
+        window.moveTabToNewWindow(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(window.frame.size, own, "taken out, the window's own size")
+    }
+
     /// Before anything is typed every model is listed, and the line counts them.
     func testAnEmptyQueryListsTheWholeTable() {
         XCTAssertEqual(lookup.shown.count, CPUIDLookup(tables: FixtureProcessorTables.tables).rows.count)

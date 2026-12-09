@@ -103,7 +103,7 @@ final class AgentWindowController: NSWindowController, NSTableViewDataSource, NS
             window.center()
         }
         toolbarDelegate = AppTabWindow.prepare(window, toolbarIdentifier: "AgentToolbar")
-        toolbarDelegate?.detached = { [weak self] window in self?.takeOwnSize(window) }
+        toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey, firstSize: Self.initialSize)
         window.delegate = self
         buildContent()
         observer = NotificationCenter.default.addObserver(
@@ -671,31 +671,5 @@ extension AgentWindowController: NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         AppTabWindow.shouldClose(sender)
-    }
-
-    // help: window.agent
-    /// The size the window has standing alone, kept when the person has
-    /// resized it — never one a tab group gave it.
-    func windowDidEndLiveResize(_ notification: Notification) {
-        guard let window, (window.tabGroup?.windows.count ?? 1) <= 1 else { return }
-        UserDefaults.standard.set(NSStringFromSize(window.frame.size), forKey: Self.ownSizeKey)
-    }
-
-    /// The size the window last had of its own, or the first one, given to
-    /// the tab taken out into a window — its top left corner kept, within
-    /// the screen.
-    private func takeOwnSize(_ window: NSWindow) {
-        let size = UserDefaults.standard.string(forKey: Self.ownSizeKey).map(NSSizeFromString)
-            .flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? Self.initialSize
-        var frame = window.frame
-        frame.origin.y += frame.height - size.height
-        frame.size = size
-        if let room = (window.screen ?? NSScreen.main)?.visibleFrame {
-            frame.size.width = min(frame.width, room.width)
-            frame.size.height = min(frame.height, room.height)
-            frame.origin.x = min(max(frame.minX, room.minX), room.maxX - frame.width)
-            frame.origin.y = min(max(frame.minY, room.minY), room.maxY - frame.height)
-        }
-        window.setFrame(frame, display: true)
     }
 }

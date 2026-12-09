@@ -146,6 +146,54 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     /// window of its own — dragged out, or Move Tab to New Window — and not
     /// when the other tabs close around it.
     var detached: ((NSWindow) -> Void)?
+    /// Where the size the window last had standing alone is kept, and the
+    /// size it has before there is one (`keepOwnSize`).
+    private var ownSizeKey: String?
+    private var firstSize = NSSize.zero
+    private var resizeObserver: NSObjectProtocol?
+
+    /// Keeps the size `window` has standing alone, as the person resizes it
+    /// — never one a tab group gave it — under `key`, and gives it back when
+    /// the tab is taken out into a window of its own, rather than leave it
+    /// the size of the window it was a tab of. `firstSize` is the window's
+    /// size before it has been resized alone.
+    func keepOwnSize(of window: NSWindow, key: String, firstSize: NSSize) {
+        ownSizeKey = key
+        self.firstSize = firstSize
+        resizeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main
+        ) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window, let key = self.ownSizeKey,
+                      (window.tabGroup?.windows.count ?? 1) <= 1 else { return }
+                UserDefaults.standard.set(NSStringFromSize(window.frame.size), forKey: key)
+            }
+        }
+        detached = { [weak self] window in self?.takeOwnSize(window) }
+    }
+
+    /// The size the window last had of its own, or the first one, given to
+    /// the tab taken out into a window — its top left corner kept, within
+    /// the screen.
+    private func takeOwnSize(_ window: NSWindow) {
+        guard let key = ownSizeKey else { return }
+        let size = UserDefaults.standard.string(forKey: key).map(NSSizeFromString)
+            .flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? firstSize
+        var frame = window.frame
+        frame.origin.y += frame.height - size.height
+        frame.size = size
+        if let room = (window.screen ?? NSScreen.main)?.visibleFrame {
+            frame.size.width = min(frame.width, room.width)
+            frame.size.height = min(frame.height, room.height)
+            frame.origin.x = min(max(frame.minX, room.minX), room.maxX - frame.width)
+            frame.origin.y = min(max(frame.minY, room.minY), room.maxY - frame.height)
+        }
+        window.setFrame(frame, display: true)
+    }
+
+    deinit {
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+    }
 
     init(historyTarget: AnyObject?) {
         self.historyTarget = historyTarget

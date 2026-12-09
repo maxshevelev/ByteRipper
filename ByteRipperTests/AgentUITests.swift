@@ -535,7 +535,7 @@ final class AgentUITests: XCTestCase {
         defer { window.orderOut(nil) }
         let own = NSSize(width: 610, height: 470)
         window.setFrame(NSRect(origin: window.frame.origin, size: own), display: true)
-        controller.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: window))
+        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
 
         let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -550,7 +550,7 @@ final class AgentUITests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(window.frame.size, other.frame.size, "a tab has its window's size")
         // Resized while a tab: the group's size, not the Agent window's own.
-        controller.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: window))
+        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
 
         window.moveTabToNewWindow(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))

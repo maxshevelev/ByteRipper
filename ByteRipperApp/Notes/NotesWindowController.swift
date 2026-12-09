@@ -91,6 +91,8 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     /// The toolbar's delegate — the dumps' items, Back and Forward sent here
     /// (`AppTabToolbar`) — kept here: the toolbar holds it weakly.
     private var toolbarDelegate: AppTabToolbar?
+    /// Where the size the window last had standing alone is kept.
+    static let ownSizeKey = "NotesWindowOwnSize"
 
     private init() {
         let window = AppWindow(
@@ -113,6 +115,8 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         // Forward through this window's own stops, the Agent button while the
         // agent service is on (`AppTabToolbar`).
         toolbarDelegate = AppTabToolbar(historyTarget: self)
+        toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey,
+                                     firstSize: window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 900, height: 600)).size)
         let toolbar = NSToolbar(identifier: "NotesToolbar")
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
