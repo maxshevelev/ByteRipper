@@ -498,6 +498,27 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(toolbar.showsTitle, "alone again: back in the toolbar")
     }
 
+    /// Asked for from another window, the tab moves there from the window
+    /// of its own it stood in.
+    func testAskedForElsewhereTheTabMovesIntoThatWindow() throws {
+        let controller = AgentWindowController(service: service)
+        let window = try XCTUnwrap(controller.window)
+        window.tabbingMode = .preferred
+        controller.show(tabbedWith: nil)
+        defer { window.orderOut(nil) }
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.tabbingIdentifier = MainWindowController.tabbingIdentifier
+        other.tabbingMode = .preferred
+        other.makeKeyAndOrderFront(nil)
+        defer { other.orderOut(nil) }
+        XCTAssertNotEqual(other.tabGroup?.windows.contains(window), true, "a window of its own first")
+        controller.show(tabbedWith: other)
+        XCTAssertEqual(other.tabGroup?.windows.contains(window), true, "a tab of the window it was asked from")
+        XCTAssertTrue(window.tabGroup?.selectedWindow === window, "and in front there")
+    }
+
     /// An open Agent tab is part of the workspace, at its place among the
     /// window's tabs.
     func testAnOpenAgentTabIsRecordedInTheWorkspace() throws {

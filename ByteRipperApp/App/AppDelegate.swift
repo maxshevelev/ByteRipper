@@ -624,11 +624,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         agentWindowController.show(tabbedWith: appTabAnchor)
     }
 
-    /// The window an app tab joins when it is asked for: the dump window in
-    /// front, else an app tab that is open — the Annotations, Agent or
-    /// CPUID Lookup window standing alone.
+    /// The window an app tab joins when it is asked for: the key window when
+    /// it is one of the app's tabs — a dump's or an app tab's — else the dump
+    /// window in front, else an app tab standing alone.
     private var appTabAnchor: NSWindow? {
-        frontmostWindowController()?.window ?? openAppTabWindows.first { $0.isVisible }
+        if let key = NSApp.keyWindow, key.tabbingIdentifier == MainWindowController.tabbingIdentifier {
+            return key
+        }
+        return frontmostWindowController()?.window ?? openAppTabWindows.first { $0.isVisible }
     }
 
     /// The Annotations, Agent and Intel CPUID Lookup windows that are open —

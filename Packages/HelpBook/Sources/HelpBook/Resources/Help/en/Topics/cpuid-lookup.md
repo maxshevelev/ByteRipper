@@ -5,7 +5,7 @@
 @covers window.cpuid-lookup
 @covers menu.window.cpuid-lookup
 
-**Window ▸ Intel CPUID Lookup** opens it as a tab beside the dumps' tabs, or brings it forward where it is open already. There is one such tab; it belongs to no dump, and a tab left open is brought back with the [[topic:workspace|workspace]]. It answers the questions a bench asks about a processor: which CPUID a chip with a given S-SPEC has, which models stand behind the CPUID of a microcode, and which other processors the same microcode update serves.
+**Window ▸ Intel CPUID Lookup** opens it as a tab of the window the command is given in, beside the dumps' tabs; open elsewhere, it moves there. There is one such tab; it belongs to no dump, and a tab left open is brought back with the [[topic:workspace|workspace]]. It answers the questions a bench asks about a processor: which CPUID a chip with a given S-SPEC has, which models stand behind the CPUID of a microcode, and which other processors the same microcode update serves.
 
 ## Searching
 

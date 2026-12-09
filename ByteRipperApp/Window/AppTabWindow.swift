@@ -62,10 +62,13 @@ enum AppTabWindow {
             || (window.tabGroup?.windows.count ?? 0) > 1 && window.tabGroup?.windows.contains(window) == true
     }
 
-    /// Shows `window`: brought forward where it is, or — closed — as a tab
-    /// beside `anchor`, the window it was asked from.
+    /// Shows `window` as a tab of `anchor`, the window it was asked from:
+    /// moved there from wherever it stands — closed, a window of its own, a
+    /// tab of another window — and brought forward. Without an anchor it is
+    /// brought forward where it is, or stands alone.
     static func show(_ window: NSWindow, tabbedWith anchor: NSWindow?, symbol: String, title: String) {
-        if !isOpen(window), let anchor, anchor !== window, anchor.isVisible {
+        if let anchor, anchor !== window, anchor.isVisible,
+           anchor.tabGroup?.windows.contains(window) != true {
             anchor.addTabbedWindow(window, ordered: .above)
         }
         window.makeKeyAndOrderFront(nil)

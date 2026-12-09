@@ -156,15 +156,13 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         if let zoomObserver { NotificationCenter.default.removeObserver(zoomObserver) }
     }
 
-    /// Shows the window: brought forward where it is, or — closed — as a tab
-    /// beside `anchor`'s, the window it was asked for from.
+    /// Shows the window as a tab of `anchor`, the window it was asked for
+    /// from — moved there from wherever it stands — and brought forward.
     func show(tabbedWith anchor: NSWindow?) {
         guard let window else { return }
-        if !window.isVisible, let anchor, anchor !== window, anchor.isVisible {
-            anchor.addTabbedWindow(window, ordered: .above)
-        }
-        window.makeKeyAndOrderFront(nil)
-        dressTab()
+        // Moved into `anchor`'s tabs from wherever it stands
+        // (`AppTabWindow.show`), and dressed there.
+        AppTabWindow.show(window, tabbedWith: anchor, symbol: NotesSymbol.name, title: L("Annotations"))
         noteLookedAt()
         refresh()
         syncAgentItem()
