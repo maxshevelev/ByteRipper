@@ -140,7 +140,14 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
 
     init(historyTarget: AnyObject?) {
         self.historyTarget = historyTarget
+        // One line, cut short with an ellipsis where the room ends: a second
+        // line has no room in the toolbar, and wrapping lifted the first out
+        // of its place.
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.usesSingleLineMode = true
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.cell?.wraps = false
+        titleLabel.cell?.truncatesLastVisibleLine = true
         // The toolbar gives the label what room it has; the name stands in
         // the middle of it.
         titleLabel.alignment = .center
@@ -165,7 +172,12 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
             text.append(NSAttributedString(string: " "))
         }
         text.append(NSAttributedString(string: title))
-        text.addAttributes([.font: font, .foregroundColor: NSColor.labelColor],
+        // An attributed string's own paragraph style is what the field obeys:
+        // without one it wraps, whatever the field's line break mode says.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.alignment = .center
+        text.addAttributes([.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph],
                            range: NSRange(location: 0, length: text.length))
         titleLabel.attributedStringValue = text
         titleLabel.setAccessibilityLabel(title)

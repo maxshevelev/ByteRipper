@@ -469,6 +469,14 @@ final class AgentUITests: XCTestCase {
         let title = try XCTUnwrap(items.first { $0.itemIdentifier == .appTabTitle }?.view as? NSTextField)
         XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width - 1,
                                     "the whole name, not cut short, at that width")
+        // Narrow: one line, cut short with an ellipsis, in the toolbar's
+        // middle rather than lifted by a second line.
+        title.setFrameSize(NSSize(width: 40, height: title.frame.height))
+        let line = title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 40, height: 1000)).height ?? 0
+        let font = NSFont.titleBarFont(ofSize: NSFont.systemFontSize)
+        XCTAssertLessThan(line, (font.ascender - font.descender + font.leading) * 2 - 1,
+                          "the name keeps to one line when it has no room")
+        XCTAssertEqual(title.maximumNumberOfLines, 1)
         // And at the width the Agent window opens at on its own.
         window.setFrame(NSRect(origin: window.frame.origin, size: AgentWindowController.initialSize), display: true)
         window.layoutIfNeeded()
