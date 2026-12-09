@@ -66,17 +66,17 @@ enum AppTabWindow {
     /// tab of another window — and brought forward. Without an anchor it is
     /// brought forward where it is, or stands alone.
     static func show(_ window: NSWindow, tabbedWith anchor: NSWindow?, symbol: String, title: String) {
-        let wasShown = window.isVisible
-        if let anchor, anchor !== window, anchor.isVisible,
-           anchor.tabGroup?.windows.contains(window) != true {
+        let joins = anchor.map { $0 !== window && $0.isVisible } ?? false
+        // Opened on its own, it has its own size, not the frame it was last
+        // saved with — a tab group's, when it was a tab; given before it is
+        // ordered in, so it does not appear at one size and jump to another.
+        if !window.isVisible, !joins {
+            (window.toolbar?.delegate as? AppTabToolbar)?.giveOwnSize(window)
+        }
+        if let anchor, joins, anchor.tabGroup?.windows.contains(window) != true {
             anchor.addTabbedWindow(window, ordered: .above)
         }
         window.makeKeyAndOrderFront(nil)
-        // Opened on its own, it has its own size, not the frame it was last
-        // saved with — a tab group's, when it was a tab.
-        if !wasShown, (window.tabGroup?.windows.count ?? 1) <= 1 {
-            (window.toolbar?.delegate as? AppTabToolbar)?.giveOwnSize(window)
-        }
         dress(window, symbol: symbol, title: title)
     }
 
