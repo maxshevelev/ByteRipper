@@ -117,6 +117,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         toolbar.delegate = toolbarDelegate
+        toolbar.centeredItemIdentifiers = [.appTabTitle]
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         agentObserver = NotificationCenter.default.addObserver(
@@ -203,27 +204,8 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     /// tab came out with the bare name), so it is given each time the window
     /// is shown or made key.
     private func dressTab() {
-        guard let window, window.tab.attributedTitle?.containsAttachments != true else { return }
-        window.tab.attributedTitle = Self.tabTitle()
-    }
-
-    /// The tab's title: the notes' picture, then the name.
-    private static func tabTitle() -> NSAttributedString {
-        let title = NSMutableAttributedString()
-        if let symbol = NSImage(systemSymbolName: NotesSymbol.name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: NSFont.smallSystemFontSize, weight: .regular)) {
-            let attachment = NSTextAttachment()
-            attachment.image = symbol
-            attachment.bounds = NSRect(x: 0, y: -2, width: symbol.size.width, height: symbol.size.height)
-            title.append(NSAttributedString(attachment: attachment))
-            title.append(NSAttributedString(string: " "))
-        }
-        title.append(NSAttributedString(string: L("Annotations")))
-        // The tab's own size: without one the name came out larger than the
-        // other tabs' (measured).
-        title.addAttribute(.font, value: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                           range: NSRange(location: 0, length: title.length))
-        return title
+        guard let window else { return }
+        AppTabWindow.dress(window, symbol: NotesSymbol.name, title: L("Annotations"))
     }
 
     // MARK: - Back and Forward

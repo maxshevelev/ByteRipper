@@ -28,6 +28,7 @@ enum AppTabWindow {
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         toolbar.delegate = delegate
+        toolbar.centeredItemIdentifiers = [.appTabTitle]
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         return delegate
@@ -102,6 +103,7 @@ enum AppTabWindow {
         text.addAttribute(.font, value: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
                           range: NSRange(location: 0, length: text.length))
         window.tab.attributedTitle = text
+        (window.toolbar?.delegate as? AppTabToolbar)?.show(symbol: symbol, title: title, in: window)
     }
 
     /// The last of the app's windows, closing, is the app quitting — answered
@@ -118,7 +120,8 @@ enum AppTabWindow {
 
 /// The toolbar of an app tab: the dumps' items (`MainWindowController.makeItem`),
 /// those that act on a dump sent to a target that refuses them, so they are
-/// drawn disabled.
+/// drawn disabled; those only two dumps or a pane give a meaning to are left
+/// out (`itemIdentifiers`).
 @MainActor
 final class AppTabToolbar: NSObject, NSToolbarDelegate {
     /// Where Back and Forward go: the Annotations window's own history, or
@@ -126,20 +129,128 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     private weak var historyTarget: AnyObject?
     private let inactive = InactiveToolbarTarget()
 
+    /// The tab's picture and name, shown in the toolbar while the tab bar is
+    /// hidden — the window holding this tab alone — since nothing else then
+    /// says what the window is.
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var titleItem: NSToolbarItem?
+    /// The tab group whose tab bar is followed, and the observations of it.
+    private weak var followedGroup: NSWindowTabGroup?
+    private var observations: [NSKeyValueObservation] = []
+
     init(historyTarget: AnyObject?) {
         self.historyTarget = historyTarget
+        titleLabel.lineBreakMode = .byTruncatingTail
+        // The toolbar gives the label what room it has; the name stands in
+        // the middle of it.
+        titleLabel.alignment = .center
+        // Below the fitting-size priority, so the toolbar may take the label
+        // down to its least width rather than push a button out.
+        titleLabel.setContentCompressionResistancePriority(.init(40), for: .horizontal)
+        titleLabel.setContentHuggingPriority(.init(40), for: .horizontal)
+        titleLabel.setAccessibilityRole(.staticText)
+    }
+
+    /// The window's picture and name for the toolbar's title, and the title
+    /// put in or taken out as the tab bar is hidden or shown.
+    func show(symbol: String, title: String, in window: NSWindow) {
+        let text = NSMutableAttributedString()
+        let font = NSFont.titleBarFont(ofSize: NSFont.systemFontSize)
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: font.pointSize, weight: .regular)) {
+            let attachment = NSTextAttachment()
+            attachment.image = image
+            attachment.bounds = NSRect(x: 0, y: font.descender, width: image.size.width, height: image.size.height)
+            text.append(NSAttributedString(attachment: attachment))
+            text.append(NSAttributedString(string: " "))
+        }
+        text.append(NSAttributedString(string: title))
+        text.addAttributes([.font: font, .foregroundColor: NSColor.labelColor],
+                           range: NSRange(location: 0, length: text.length))
+        titleLabel.attributedStringValue = text
+        titleLabel.setAccessibilityLabel(title)
+        follow(window)
+    }
+
+    /// Whether the toolbar shows the title now, for tests.
+    var showsTitle: Bool { titleItem.map { item in item.toolbar?.items.contains(item) == true } ?? false }
+    /// The title's text, for tests.
+    var titleText: String { titleLabel.stringValue }
+
+    /// Puts the title in the toolbar while `window`'s tab bar is hidden, and
+    /// takes it out while it is shown — following the tab group the window is
+    /// in now, which changes when the tab is dragged to another window.
+    private func follow(_ window: NSWindow) {
+        if followedGroup !== window.tabGroup {
+            followedGroup = window.tabGroup
+            observations = []
+            if let group = window.tabGroup {
+                let resync: () -> Void = { [weak self, weak window] in
+                    DispatchQueue.main.async { if let window { self?.follow(window) } }
+                }
+                observations = [
+                    group.observe(\.isTabBarVisible) { _, _ in resync() },
+                    group.observe(\.windows) { _, _ in resync() },
+                ]
+            }
+        }
+        guard let toolbar = window.toolbar else { return }
+        let wanted = !(window.tabGroup?.isTabBarVisible ?? false)
+        let shown = toolbar.items.firstIndex { $0.itemIdentifier == .appTabTitle }
+        if wanted, shown == nil,
+           let gap = toolbar.items.firstIndex(where: { $0.itemIdentifier == .flexibleSpace }) {
+            toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: gap + 1)
+            toolbar.insertItem(withItemIdentifier: .appTabTitle, at: gap + 1)
+        } else if !wanted, let shown {
+            toolbar.removeItem(at: shown)
+            if shown < toolbar.items.count, toolbar.items[shown].itemIdentifier == .flexibleSpace {
+                toolbar.removeItem(at: shown)
+            }
+        }
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, .space] + MainWindowController.defaultItemIdentifiers + [.agentWindow]
+        [.flexibleSpace, .space] + MainWindowController.defaultItemIdentifiers + [.agentWindow, .appTabTitle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        MainWindowController.defaultItemIdentifiers
+        Self.itemIdentifiers
     }
+
+    /// The dumps' items less those that only ever mean something beside two
+    /// dumps or in a pane — the differences, the pane arrangement, the
+    /// minimap — and the spaces between them: the help book at the right.
+    static let itemIdentifiers: [NSToolbarItem.Identifier] = {
+        let dropped: Set<NSToolbarItem.Identifier> = [.diffNavigation, .paneLayout, .toggleMinimap]
+        let ids = MainWindowController.defaultItemIdentifiers.filter { !dropped.contains($0) }
+        // A space left at the end, before another, or after the flexible
+        // space goes too.
+        var kept: [NSToolbarItem.Identifier] = []
+        for (index, id) in ids.enumerated() {
+            let next = index + 1 < ids.count ? ids[index + 1] : nil
+            if id == .space, next == nil || next == .space || next == .flexibleSpace || kept.last == .flexibleSpace {
+                continue
+            }
+            kept.append(id)
+        }
+        return kept
+    }()
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        if itemIdentifier == .appTabTitle {
+            let item = NSToolbarItem(itemIdentifier: .appTabTitle)
+            item.view = titleLabel
+            item.label = ""
+            // It gives way before a button does: a long name is cut short.
+            titleLabel.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                titleLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
+                titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            ])
+            titleItem = item
+            return item
+        }
         let target: AnyObject = itemIdentifier == .historyNavigation ? historyTarget ?? inactive : inactive
         let item = MainWindowController.makeItem(itemIdentifier, target: target)
         // What is the app's works in any tab, with nothing here to ask: the
@@ -151,6 +262,12 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
         }
         return item
     }
+}
+
+extension NSToolbarItem.Identifier {
+    /// The window's picture and name, in an app tab's toolbar while its tab
+    /// bar is hidden (`AppTabToolbar`).
+    static let appTabTitle = NSToolbarItem.Identifier("AppTabTitle")
 }
 
 /// What an app tab's dump items are sent to: it answers none of their

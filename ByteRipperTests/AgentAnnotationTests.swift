@@ -1060,7 +1060,8 @@ final class AgentAnnotationTests: XCTestCase {
         }
     }
 
-    /// The Annotations window's toolbar is the dumps', item for item: Back
+    /// The Annotations window's toolbar is the dumps' less what only two dumps
+    /// or a pane give a meaning to (`AppTabToolbar.itemIdentifiers`): Back
     /// and Forward through its own stops, the help book, the Agent button
     /// after it while the agent service is on, and what acts on a dump
     /// disabled; its tab wears the notes' picture.
@@ -1069,8 +1070,15 @@ final class AgentAnnotationTests: XCTestCase {
         _ = try notes()
         let notesWindow = try XCTUnwrap(NotesWindowController.shared)
         let toolbar = try XCTUnwrap(notesWindow.window?.toolbar)
-        let dumps = MainWindowController.defaultItemIdentifiers
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), dumps)
+        let dumps = AppTabToolbar.itemIdentifiers
+        // Less the window's title, there while it stands alone, and the
+        // flexible space beside it.
+        func shown() -> [NSToolbarItem.Identifier] {
+            var ids = toolbar.items.map(\.itemIdentifier)
+            if let title = ids.firstIndex(of: .appTabTitle) { ids.remove(at: title); ids.remove(at: title) }
+            return ids
+        }
+        XCTAssertEqual(shown(), dumps)
         XCTAssertEqual(notesWindow.window?.titleVisibility, .hidden)
         let history = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .historyNavigation } as? NSToolbarItemGroup)
         XCTAssertEqual(history.subitems.map(\.action), [#selector(MainViewController.navigateBack),
@@ -1089,11 +1097,11 @@ final class AgentAnnotationTests: XCTestCase {
         let helpIndex = try XCTUnwrap(dumps.firstIndex(of: .help))
         var withAgent = dumps
         withAgent.insert(contentsOf: [.space, .agentWindow], at: helpIndex + 1)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), withAgent)
+        XCTAssertEqual(shown(), withAgent)
         let agent = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .agentWindow })
         XCTAssertEqual(agent.action, #selector(AppDelegate.showAgentWindow(_:)))
         notesWindow.syncAgentItem(enabled: false)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), dumps)
+        XCTAssertEqual(shown(), dumps)
     }
 
     /// ⇧-click selects the cards from the one last clicked to the one

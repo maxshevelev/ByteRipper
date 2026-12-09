@@ -393,15 +393,20 @@ final class AgentUITests: XCTestCase {
         defer { window.orderOut(nil) }
         XCTAssertEqual(window.tabbingIdentifier, MainWindowController.tabbingIdentifier)
         // The dumps' toolbar, item for item; what acts on a dump disabled.
-        XCTAssertEqual(window.toolbar?.items.map(\.itemIdentifier).filter { $0 != .agentWindow },
-                       MainWindowController.defaultItemIdentifiers.filter { $0 != .agentWindow })
+        // Less the title, which stands alone in a window of its own, and the
+        // flexible space beside it.
+        var shown = (window.toolbar?.items.map(\.itemIdentifier) ?? []).filter { $0 != .agentWindow }
+        if let title = shown.firstIndex(of: .appTabTitle) { shown.remove(at: title); shown.remove(at: title) }
+        XCTAssertEqual(shown, AppTabToolbar.itemIdentifiers)
+        XCTAssertEqual(AppTabToolbar.itemIdentifiers.suffix(2), [.flexibleSpace, .help],
+                       "no differences, pane arrangement or minimap: the help book at the right")
         window.toolbar?.validateVisibleItems()
         let items = window.toolbar?.items ?? []
         for identifier in [NSToolbarItem.Identifier.help, .notes] {
             let item = try XCTUnwrap(items.first { $0.itemIdentifier == identifier }, "\(identifier)")
             XCTAssertTrue(item.isEnabled, "\(identifier) is enabled in the Agent tab")
         }
-        for identifier in [NSToolbarItem.Identifier.goTo, .find, .wordSize, .tools, .toggleMinimap] {
+        for identifier in [NSToolbarItem.Identifier.goTo, .find, .wordSize, .tools] {
             let item = try XCTUnwrap(items.first { $0.itemIdentifier == identifier }, "\(identifier)")
             item.validate()
             XCTAssertFalse(item.isEnabled, "\(identifier) is disabled in the Agent tab")
@@ -437,6 +442,52 @@ final class AgentUITests: XCTestCase {
         XCTAssertEqual(header.help.midY, header.pages.midY, accuracy: 1, "help is in the pages' row")
         let top = try XCTUnwrap(window.contentView?.bounds.maxY)
         XCTAssertEqual(top - header.pages.maxY, 14, accuracy: 2, "the pages' row is the first")
+    }
+
+    /// Alone in its window, with no tab bar to name it, the tab's picture and
+    /// name are in the toolbar; joined by another tab, the tab bar names it
+    /// and the toolbar does not.
+    func testTheTitleIsInTheToolbarWhileTheTabBarIsHidden() throws {
+        let controller = AgentWindowController(service: service)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        // Tabbing as the app has it, which tests switch off.
+        window.tabbingMode = .preferred
+        controller.show(tabbedWith: nil)
+        let toolbar = try XCTUnwrap(window.toolbar?.delegate as? AppTabToolbar)
+        XCTAssertTrue(toolbar.showsTitle, "alone: the title is in the toolbar")
+        XCTAssertEqual(toolbar.titleText.trimmingCharacters(in: .whitespaces).hasSuffix(controller.tabTitle), true,
+                       toolbar.titleText)
+
+        window.setFrame(NSRect(x: 100, y: 100, width: MainViewController.launchContentWidth(), height: 600),
+                        display: true)
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let items = window.toolbar?.items ?? []
+        let hidden = items.filter { !$0.isVisible }.map(\.itemIdentifier.rawValue)
+        XCTAssertEqual(hidden, [], "every item, the title too, fits the width a dump window opens at")
+        let title = try XCTUnwrap(items.first { $0.itemIdentifier == .appTabTitle }?.view as? NSTextField)
+        XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width - 1,
+                                    "the whole name, not cut short, at that width")
+        // And at the width the Agent window opens at on its own.
+        window.setFrame(NSRect(origin: window.frame.origin, size: AgentWindowController.initialSize), display: true)
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual((window.toolbar?.items ?? []).filter { !$0.isVisible }.map(\.itemIdentifier.rawValue), [],
+                       "every item fits the Agent window's own width")
+
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.tabbingIdentifier = window.tabbingIdentifier
+        other.tabbingMode = .preferred
+        window.addTabbedWindow(other, ordered: .above)
+        defer { other.orderOut(nil) }
+        _ = pumpUntil(2) { !toolbar.showsTitle }
+        XCTAssertFalse(toolbar.showsTitle, "beside another tab: the tab bar names it")
+        other.close()
+        _ = pumpUntil(2) { toolbar.showsTitle }
+        XCTAssertTrue(toolbar.showsTitle, "alone again: back in the toolbar")
     }
 
     /// An open Agent tab is part of the workspace, at its place among the
