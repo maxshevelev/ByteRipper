@@ -510,13 +510,52 @@ final class AgentUITests: XCTestCase {
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         other.isReleasedWhenClosed = false
         other.tabbingIdentifier = MainWindowController.tabbingIdentifier
-        other.tabbingMode = .preferred
+        // Ordered in on its own — with tabs preferred it would join the key
+        // window by itself — then open to tabs.
+        other.tabbingMode = .disallowed
         other.makeKeyAndOrderFront(nil)
+        other.tabbingMode = .preferred
         defer { other.orderOut(nil) }
         XCTAssertNotEqual(other.tabGroup?.windows.contains(window), true, "a window of its own first")
         controller.show(tabbedWith: other)
         XCTAssertEqual(other.tabGroup?.windows.contains(window), true, "a tab of the window it was asked from")
         XCTAssertTrue(window.tabGroup?.selectedWindow === window, "and in front there")
+    }
+
+    /// Taken out of a dumps' window, the tab goes back to the size the Agent
+    /// window last had of its own, not the dumps' window's.
+    func testTakenOutTheTabTakesTheAgentWindowsOwnSize() throws {
+        let key = AgentWindowController.ownSizeKey
+        let kept = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(kept, forKey: key) }
+        let controller = AgentWindowController(service: service)
+        let window = try XCTUnwrap(controller.window)
+        window.tabbingMode = .preferred
+        controller.show(tabbedWith: nil)
+        defer { window.orderOut(nil) }
+        let own = NSSize(width: 610, height: 470)
+        window.setFrame(NSRect(origin: window.frame.origin, size: own), display: true)
+        controller.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: window))
+
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.tabbingIdentifier = MainWindowController.tabbingIdentifier
+        other.tabbingMode = .disallowed
+        other.setFrame(NSRect(x: 100, y: 100, width: 980, height: 690), display: true)
+        other.makeKeyAndOrderFront(nil)
+        other.tabbingMode = .preferred
+        defer { other.orderOut(nil) }
+        controller.show(tabbedWith: other)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.frame.size, other.frame.size, "a tab has its window's size")
+        // Resized while a tab: the group's size, not the Agent window's own.
+        controller.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: window))
+
+        window.moveTabToNewWindow(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(window.tabGroup?.windows.count, 1)
+        XCTAssertEqual(window.frame.size, own, "taken out, the Agent window's own size")
     }
 
     /// An open Agent tab is part of the workspace, at its place among the

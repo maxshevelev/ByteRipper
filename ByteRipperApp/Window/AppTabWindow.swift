@@ -140,6 +140,12 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     /// The tab group whose tab bar is followed, and the observations of it.
     private weak var followedGroup: NSWindowTabGroup?
     private var observations: [NSKeyValueObservation] = []
+    /// Whether the window was last seen sharing its tab group with others.
+    private var wasAmongOthers = false
+    /// Called when the tab is taken out of a window of several tabs into a
+    /// window of its own — dragged out, or Move Tab to New Window — and not
+    /// when the other tabs close around it.
+    var detached: ((NSWindow) -> Void)?
 
     init(historyTarget: AnyObject?) {
         self.historyTarget = historyTarget
@@ -196,6 +202,11 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     /// takes it out while it is shown — following the tab group the window is
     /// in now, which changes when the tab is dragged to another window.
     private func follow(_ window: NSWindow) {
+        let alone = (window.tabGroup?.windows.count ?? 1) <= 1
+        // A tab taken out gets a group of its own; one whose neighbours
+        // closed stays in the group it was in.
+        let movedOut = followedGroup != nil && followedGroup !== window.tabGroup && wasAmongOthers && alone
+        wasAmongOthers = !alone
         if followedGroup !== window.tabGroup {
             followedGroup = window.tabGroup
             observations = []
@@ -209,6 +220,7 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
                 ]
             }
         }
+        if movedOut { detached?(window) }
         guard let toolbar = window.toolbar else { return }
         let wanted = !(window.tabGroup?.isTabBarVisible ?? false)
         let shown = toolbar.items.firstIndex { $0.itemIdentifier == .appTabTitle }
