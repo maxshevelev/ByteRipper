@@ -556,6 +556,25 @@ final class AgentUITests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(window.tabGroup?.windows.count, 1)
         XCTAssertEqual(window.frame.size, own, "taken out, the Agent window's own size")
+
+        // The neighbour taken out instead: the Agent tab stays where it is,
+        // at its window's size.
+        controller.show(tabbedWith: other)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let shared = window.frame
+        XCTAssertEqual(shared.size, other.frame.size)
+        other.moveTabToNewWindow(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(window.tabGroup?.windows.count, 1, "the Agent tab alone in its window")
+        XCTAssertEqual(window.frame, shared, "and not resized: it was not taken out")
+
+        // Closed while a tab, it is not taken out either.
+        controller.show(tabbedWith: other)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let tabbed = window.frame
+        window.orderOut(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(window.frame.size, tabbed.size, "a closed tab keeps its frame")
     }
 
     /// An open Agent tab is part of the workspace, at its place among the

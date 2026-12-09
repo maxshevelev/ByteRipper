@@ -5,11 +5,10 @@ import Localization
 /// the Intel CPUID Lookup — shown as a tab beside the dumps, as the
 /// Annotations window is (`NotesWindowController`).
 ///
-/// There is one of each kind. Asked for while closed, it joins the tab bar of
-/// the window it was asked from, or stands alone when no dump window is open;
-/// asked for while open, it is brought forward where it is, in whichever
-/// window that is. Closing it closes only the tab: what it shows belongs to
-/// the app and goes on without it.
+/// There is one of each kind. Asked for, it joins the tab bar of the window it
+/// was asked from — moved there from wherever it stands — or stands alone when
+/// no such window is open. Closing it closes only the tab: what it shows
+/// belongs to the app and goes on without it.
 @MainActor
 enum AppTabWindow {
     /// Makes `window` able to join the dumps' tab bar, with the toolbar the
@@ -67,11 +66,17 @@ enum AppTabWindow {
     /// tab of another window — and brought forward. Without an anchor it is
     /// brought forward where it is, or stands alone.
     static func show(_ window: NSWindow, tabbedWith anchor: NSWindow?, symbol: String, title: String) {
+        let wasShown = window.isVisible
         if let anchor, anchor !== window, anchor.isVisible,
            anchor.tabGroup?.windows.contains(window) != true {
             anchor.addTabbedWindow(window, ordered: .above)
         }
         window.makeKeyAndOrderFront(nil)
+        // Opened on its own, it has its own size, not the frame it was last
+        // saved with — a tab group's, when it was a tab.
+        if !wasShown, (window.tabGroup?.windows.count ?? 1) <= 1 {
+            (window.toolbar?.delegate as? AppTabToolbar)?.giveOwnSize(window)
+        }
         dress(window, symbol: symbol, title: title)
     }
 
@@ -160,6 +165,7 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     func keepOwnSize(of window: NSWindow, key: String, firstSize: NSSize) {
         ownSizeKey = key
         self.firstSize = firstSize
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
         resizeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main
         ) { [weak self, weak window] _ in
@@ -169,13 +175,13 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
                 UserDefaults.standard.set(NSStringFromSize(window.frame.size), forKey: key)
             }
         }
-        detached = { [weak self] window in self?.takeOwnSize(window) }
+        detached = { [weak self] window in self?.giveOwnSize(window) }
     }
 
     /// The size the window last had of its own, or the first one, given to
     /// the tab taken out into a window — its top left corner kept, within
     /// the screen.
-    private func takeOwnSize(_ window: NSWindow) {
+    func giveOwnSize(_ window: NSWindow) {
         guard let key = ownSizeKey else { return }
         let size = UserDefaults.standard.string(forKey: key).map(NSSizeFromString)
             .flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? firstSize
@@ -213,6 +219,13 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
         titleLabel.setContentCompressionResistancePriority(.init(40), for: .horizontal)
         titleLabel.setContentHuggingPriority(.init(40), for: .horizontal)
         titleLabel.setAccessibilityRole(.staticText)
+        // It gives way before a button does: a long name is cut short. Set
+        // once: the item is made again each time the title comes back.
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            titleLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
+            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+        ])
     }
 
     /// The window's picture and name for the toolbar's title, and the title
@@ -253,7 +266,9 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
         let alone = (window.tabGroup?.windows.count ?? 1) <= 1
         // A tab taken out gets a group of its own; one whose neighbours
         // closed stays in the group it was in.
+        // A tab closed leaves its group too, and is not moved out.
         let movedOut = followedGroup != nil && followedGroup !== window.tabGroup && wasAmongOthers && alone
+            && window.isVisible
         wasAmongOthers = !alone
         if followedGroup !== window.tabGroup {
             followedGroup = window.tabGroup
@@ -317,12 +332,6 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
             let item = NSToolbarItem(itemIdentifier: .appTabTitle)
             item.view = titleLabel
             item.label = ""
-            // It gives way before a button does: a long name is cut short.
-            titleLabel.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                titleLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
-                titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
-            ])
             titleItem = item
             return item
         }
