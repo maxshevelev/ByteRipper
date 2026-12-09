@@ -5,9 +5,8 @@ import HelpUI
 import Localization
 
 /// Placeholder shown in empty mode (§3.1): a large system icon that opens the
-/// file picker on click, a "Drop files here" headline, the up-to-two-files
-/// hint, the app's own name and version, and drag-and-drop support (§4.3 empty
-/// mode).
+/// file picker on click, a "Drop files here" headline, the app's own name and
+/// version, and drag-and-drop support (§4.3 empty mode).
 ///
 /// A newer release, when there is one, is announced under the version it is
 /// newer than. The view is told about it rather than looking for it: asking
@@ -84,7 +83,7 @@ final class EmptyStateView: NSView {
     /// that asks for another pass.
     private var bottomRowState: (width: CGFloat, bookmarks: Bool, recents: Bool, notes: Bool)?
 
-    /// The bookmark list shown under the hint, and the scroll view that bounds
+    /// The bookmark list shown under the version, and the scroll view that bounds
     /// it. Hidden while the window has no marks.
     private let bookmarkGrid = NSGridView(views: [])
     private let bookmarkScroll = NSScrollView()
@@ -120,9 +119,9 @@ final class EmptyStateView: NSView {
     /// stapled to the top of it.
     private static let maxBookmarkListHeight: CGFloat = 220
 
-    /// The gap between the version line and the hint above it, tighter than the
-    /// stack's own spacing: the version belongs to the hint, it is not another
-    /// thing the landing screen is saying.
+    /// The gap between the version line and the headline above it, tighter
+    /// than the stack's own spacing: the version belongs to the headline, it is
+    /// not another thing the landing screen is saying.
     private static let versionGap: CGFloat = 6
 
     /// The gap between the version and the newer-release line under it. Tighter
@@ -130,7 +129,7 @@ final class EmptyStateView: NSView {
     /// which build this window is.
     private static let releaseGap: CGFloat = 4
 
-    /// The gap between the hint and the bookmarks section, wider than the
+    /// The gap between the version and the bookmarks section, wider than the
     /// stack's own spacing.
     private static let bookmarkSectionGap: CGFloat = 30
 
@@ -173,7 +172,7 @@ final class EmptyStateView: NSView {
     /// window around it.
     static let launchMargin: CGFloat = 64
 
-    /// The vertical stack holding the icon, headline and hint — kept so
+    /// The vertical stack holding the icon, headline and version — kept so
     /// `updateIconSize()` can adjust the icon–headline gap per size.
     private var contentStack: NSStackView?
 
@@ -221,26 +220,7 @@ final class EmptyStateView: NSView {
         titleLabel.alignment = .center
         titleLabel.textColor = Self.iconColor
 
-        let hintLabel = NSTextField(labelWithString:
-            L("Up to two files can be compared side by side.")
-        )
-        hintLabel.textColor = .secondaryLabelColor
-        hintLabel.alignment = .center
-        hintLabel.font = .systemFont(ofSize: 13)
-
-        // The one screen where a `?` is worth more than anywhere else: a window
-        // with nothing open is where a new user arrives, and "what is this for"
-        // is the question they have. It opens the page that answers exactly
-        // that, and the `?` sits beside the hint rather than in the stack's own
-        // column so the landing screen keeps its shape.
-        let help = HelpButton.standard(for: .topic(.overview),
-                                       tooltip: L("What ByteRipper is for"))
-        let hintRow = NSStackView(views: [hintLabel, help])
-        hintRow.orientation = .horizontal
-        hintRow.alignment = .centerY
-        hintRow.spacing = 6
-
-        // Which app this is and which build of it, under the hint: the one line
+        // Which app this is and which build of it, under the headline: the one line
         // that answers "what am I looking at" on a window with no file open, and
         // what a bug report gets quoted from.
         let versionLabel = NSTextField(labelWithString: Self.appNameAndVersion)
@@ -274,10 +254,9 @@ final class EmptyStateView: NSView {
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(openButton)
         stackView.addArrangedSubview(titleLabel)
-        stackView.addArrangedSubview(hintRow)
         stackView.addArrangedSubview(versionBlock)
         stackView.addArrangedSubview(makeBottomRow())
-        stackView.setCustomSpacing(Self.versionGap, after: hintRow)
+        stackView.setCustomSpacing(Self.versionGap, after: titleLabel)
         // More air than the stack's usual rhythm: the bottom row is a different
         // subject from the landing screen above it, not the next line of it.
         stackView.setCustomSpacing(Self.bookmarkSectionGap, after: versionBlock)
@@ -709,7 +688,7 @@ final class EmptyStateView: NSView {
         onContentHeightChange?()
     }
 
-    /// The line, drawn as a link: underlined, in the hint's own size, and in the
+    /// The line, drawn as a link: underlined, in 13 points, and in the
     /// system's link colour.
     ///
     /// That colour is the one thing the app draws text with that `AppPalette`

@@ -1095,7 +1095,6 @@
 "Unmatched Hashes" = "Несопоставленные хеши";
 "Untitled" = "Без имени";
 "Up to %1$@ bytes can be used as a find pattern." = "В качестве шаблона поиска используется не более %1$@ байт.";
-"Up to two files can be compared side by side." = "Сравнивать можно два файла одновременно.";
 "Update" = "Обновить";
 "Update from %1$@" = "Обновить из %1$@";
 "Update in Parent" = "Записать в исходный файл";
@@ -1109,7 +1108,6 @@
 "Version %1$@ is available on GitHub" = "На GitHub доступна версия %1$@";
 "Version %1$@ is available — open its page on GitHub" = "Доступна версия %1$@ — открыть её страницу на GitHub";
 "Warning" = "Предупреждение";
-"What ByteRipper is for" = "Для чего нужен ByteRipper";
 "What is %1$@?" = "Что такое %1$@?";
 "Expand" = "Развернуть";
 "Show the details in a large view (Space)" = "Открыть детали в увеличенном виде (Пробел)";

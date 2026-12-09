@@ -1,10 +1,10 @@
+import HelpUI
 import XCTest
 @testable import ByteRipper
 
-/// §3.1 empty state: the landing screen is a large clickable icon (replacing
-/// the old titled Open File button), a "Drop files here" headline and the
-/// up-to-two-files hint. Clicking the icon is wired to the same open-panel
-/// action the button used.
+/// §3.1 empty state: the landing screen is a large clickable icon, a "Drop
+/// files here" headline and the app's version. Clicking the icon opens the
+/// file picker.
 @MainActor
 final class EmptyStateViewTests: XCTestCase {
     private func makeEmptyView() -> EmptyStateView {
@@ -16,8 +16,8 @@ final class EmptyStateViewTests: XCTestCase {
     /// The whole landing screen, from one built view: the Open File affordance
     /// is an icon button — the titled button is gone, replaced by a borderless
     /// button whose image carries the "Open File" accessibility label and fires
-    /// the open-panel action — under the headline and the up-to-two-files hint.
-    func testOpenFileIconReplacesTitledButtonUnderTheHeadlineAndHint() {
+    /// the open-panel action — above the headline, and no other line under it.
+    func testOpenFileIconReplacesTitledButtonAboveTheHeadline() {
         let view = makeEmptyView()
         let buttons = descendants(of: view, NSButton.self)
 
@@ -32,41 +32,43 @@ final class EmptyStateViewTests: XCTestCase {
 
         let labels = descendants(of: view, NSTextField.self).map { $0.stringValue }
         XCTAssertTrue(labels.contains("Drop files here"), "the headline must be shown")
-        XCTAssertTrue(labels.contains("Up to two files can be compared side by side."),
-                      "the up-to-two-files hint must be shown")
+        XCTAssertFalse(labels.contains { $0.hasPrefix("Up to two files") },
+                       "the landing screen carries no hint line")
+        XCTAssertFalse(buttons.contains { $0 is HelpButton },
+                       "help is in the toolbar, not on the landing screen")
     }
 
     /// The landing screen signs off with the app's name and its number, taken
     /// from the bundle the test runs hosted in — so this asserts the label is
     /// the bundle's own name and version, not a copy of today's number that
     /// every release would have to remember to bump.
-    func testLandingScreenShowsAppNameAndVersionUnderTheHint() {
+    func testLandingScreenShowsAppNameAndVersionUnderTheHeadline() {
         let view = makeEmptyView()
         let labels = descendants(of: view, NSTextField.self).map { $0.stringValue }
 
         XCTAssertTrue(labels.contains(EmptyStateView.appNameAndVersion),
-                      "the app name and version must be shown under the hint")
+                      "the app name and version must be shown under the headline")
         XCTAssertTrue(EmptyStateView.appNameAndVersion.hasPrefix("ByteRipper"),
                       "the line must name the app")
     }
 
-    /// The version is the landing screen's anchor under the hint, not another
-    /// quiet caption: larger than the hint above it, and the semibold face.
-    func testTheVersionLineIsBiggerAndBolderThanTheHint() throws {
+    /// The version is the landing screen's anchor under the headline, not a
+    /// quiet caption: smaller than the headline above it, and the semibold face.
+    func testTheVersionLineIsSemiboldUnderTheHeadline() throws {
         let view = makeEmptyView()
         let labels = descendants(of: view, NSTextField.self)
         let version = try XCTUnwrap(
             labels.first { $0.stringValue == EmptyStateView.appNameAndVersion },
             "the version line"
         )
-        let hint = try XCTUnwrap(
-            labels.first { $0.stringValue.hasPrefix("Up to two files") },
-            "the hint above it"
+        let headline = try XCTUnwrap(
+            labels.first { $0.stringValue == "Drop files here" },
+            "the headline above it"
         )
 
         let size = try XCTUnwrap(version.font?.pointSize)
-        XCTAssertGreaterThan(size, try XCTUnwrap(hint.font?.pointSize),
-                             "the version is larger than the hint")
+        XCTAssertLessThan(size, try XCTUnwrap(headline.font?.pointSize),
+                          "the version is smaller than the headline")
         XCTAssertEqual(version.font, .systemFont(ofSize: size, weight: .semibold),
                        "and it is the semibold one")
     }
