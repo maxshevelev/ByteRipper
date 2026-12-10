@@ -57,8 +57,34 @@ lifecycle events (`Application Installed`, `Application Updated`,
 |---|---|---|
 | `command_used` | `command`: the `MenuCommandID` (`menu.edit.find`, `menu.tools.dev.maxik.tool.fit`); `via`: `menu` or `key` | A command of the menu bar is given. macOS: `NSMenu.didSendActionNotification`; items with no `menu.` identifier are not commands. |
 | `file_opened` | `size`: `up_to_1mb`, `up_to_4mb`, `up_to_8mb`, `up_to_16mb`, `up_to_32mb`, `over_32mb` (MiB, inclusive); `comparing`: true when both panes hold a file once this one is open | A file is opened into a pane by the user (Open, drop, Open Recent, Finder). Not a reload of the same file, not a workspace restored at launch. |
-| `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, …) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. |
+| `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, `dev.maxik.tool.uefi-structure`); `via`: `menu`, `key` or `toolbar` (the Tools pull-down in the window's toolbar) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. The toolbar's rows carry the Tools menu's command identifiers but are not counted as `command_used`. |
+| `tool_action` | `tool`: as above; `action`: the module's name for what was done; `option`: which one, where there are several; `on`: what a switch was set to | A control inside a tool-module is used — the list below. Reported by the module itself, which links the `Analytics` product (the events, no SDK). |
 | `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel) | A new search from the Find bar; stepping through the matches of a search already made is not counted. In the code panel, every press of Return. |
+
+### `tool_action` by tool
+
+Counted where the user acts — the click, the key — never in the model code
+an agent, a restore or a test also runs.
+
+| Tool | `action` | `option` / `on` | When |
+|---|---|---|---|
+| all three | `details_expand` | — | The detail list's large view is opened: its expand button or Space (`ToolDetailPane.onQuickLookOpenedByUser`). |
+| UEFI Structure | `node_search` | — | A search of the tree by name, GUID or type with a query not searched before in this panel; Return stepping through the matches of one query counts once. |
+| | `content_search` | — | Find All in Contents mode (its button or Return). |
+| | `dmi` | — | The DMI button. |
+| | `reveal_in_tree` | `button` (the title row's), `dump_menu` (the dump's right-click Show in Tree) | |
+| | `filter` | `empty_padding`, `superseded_entries`; `on` | A filter of the tree's filter menu is switched. |
+| | `open_panel` | `node`, `body` (right-click Open), `double_click`, `code`, `decoded_block`, `unpacked`, `decompressed` (the other right-click Opens), `search_result` (a Contents result) | A node opens as a fragment panel. |
+| FIT | `show_target` | `double_click`, `menu` | An entry's target is shown in the dump. |
+| | `add_microcode` | — | The Add Microcode button (opens the form). |
+| | `replace_microcode`, `remove_microcode` | — | The row's right-click items. |
+| | `cpuid_info` | `panel`, `form` | The processors popover of a CPUID. |
+| | `form_search` | — | The form's search field goes from empty to holding text — one search, not each key. |
+| | `form_only_in_image` | `on` | The form's "Only CPUIDs in this image" box. |
+| | `form_choose_file` | — | The form's Choose File (your own microcode). |
+| | `form_add`, `form_replace` | — | The form's confirm button (or Return, or a double click), by the form's mode — whatever its title reads. |
+| ME Analyzer | `view` | `summary`, `configuration`, `full_info` | The view chosen with the segmented control. |
+| | `setting_info` | — | The information popover of a setting in Configuration. |
 
 Adding an event: a case of `AnalyticsEvent`, a row here, and a test. Renaming
 one breaks the history in PostHog — add a new name instead.

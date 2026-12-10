@@ -1,3 +1,4 @@
+import Analytics
 import AgentKit
 import AppKit
 import CodeAnalysis
@@ -1803,6 +1804,7 @@ private struct ChecksumPass: Sendable {
     // help: menu.offset.uefi-show-in-tree
     public func dumpActions(at offset: UInt64) -> [ToolDumpAction] {
         [ToolDumpAction(title: L("Show in Tree"), isEnabled: tree?.isReady ?? false) { [weak self] in
+            Analytics.shared.record(tool: UEFIToolModule.identifier, "reveal_in_tree", option: "dump_menu")
             self?.revealNode(at: offset)
         }]
     }

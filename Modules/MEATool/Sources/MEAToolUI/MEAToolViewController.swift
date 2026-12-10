@@ -1,4 +1,5 @@
 import ALSplitView
+import Analytics
 import AppPalette
 import AppKit
 import HelpUI
@@ -231,6 +232,7 @@ import ToolModuleKit
         splitter.addPane(treePane)
         splitter.addPane(detailPane)
         detailPane.attach(to: outline)
+        detailPane.onQuickLookOpenedByUser = { Analytics.shared.record(tool: MEAToolModule.identifier, "details_expand") }
         splitter.setPaneLayout(.fill, at: 0)
         splitter.setPaneLayout(.proportional(1.0 / 3), at: 1)
 
@@ -563,6 +565,10 @@ import ToolModuleKit
     }
 
     @objc private func tabChanged(_ sender: NSSegmentedControl) {
+        let views = ["summary", "configuration", "full_info"]
+        if views.indices.contains(sender.selectedSegment) {
+            Analytics.shared.record(tool: MEAToolModule.identifier, "view", option: views[sender.selectedSegment])
+        }
         selectTab(sender.selectedSegment)
         onTabChanged?(sender.selectedSegment)
     }
@@ -947,6 +953,7 @@ import ToolModuleKit
                 },
                 nameWidth: nameWidth)
             rows.onHelp = { [weak self] help, anchor in
+                Analytics.shared.record(tool: MEAToolModule.identifier, "setting_info")
                 self?.settingHelpPopover?.close()
                 self?.settingHelpPopover = MEASettingHelpPopover.show(help, from: anchor)
             }

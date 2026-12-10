@@ -1,4 +1,5 @@
 import Analytics
+import AnalyticsPostHog
 import Cocoa
 import Localization
 
@@ -39,11 +40,29 @@ enum UsageStatistics {
             forName: NSMenu.didSendActionNotification, object: nil, queue: .main
         ) { notification in
             guard let item = notification.userInfo?["MenuItem"] as? NSMenuItem,
-                  let id = item.identifier?.rawValue, MenuCommand.isCommandID(id) else { return }
+                  let id = item.identifier?.rawValue, MenuCommand.isCommandID(id),
+                  isInMenuBar(item) else { return }
             let route: AnalyticsEvent.CommandRoute = NSApp.currentEvent?.type == .keyDown ? .key : .menu
             MainActor.assumeIsolated {
                 Analytics.shared.record(.commandUsed(command: id, via: route))
             }
         }
+    }
+
+    /// Whether `item` is in the menu bar, rather than in a pull-down built
+    /// from the same items — the toolbar's Tools, whose rows carry the Tools
+    /// menu's command identifiers but are counted as `tool_opened` from the
+    /// toolbar, not as commands.
+    static func isInMenuBar(_ item: NSMenuItem) -> Bool {
+        guard let bar = NSApp.mainMenu, var menu = item.menu else { return false }
+        while let parent = menu.supermenu { menu = parent }
+        return menu === bar
+    }
+
+    /// How the Tools item `item` was chosen: from the toolbar's pull-down, or
+    /// from the menu bar by a click or by its key.
+    static func toolRoute(of item: NSMenuItem) -> AnalyticsEvent.ToolRoute {
+        guard isInMenuBar(item) else { return .toolbar }
+        return NSApp.currentEvent?.type == .keyDown ? .key : .menu
     }
 }

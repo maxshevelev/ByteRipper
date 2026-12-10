@@ -245,6 +245,9 @@ targets:
       # The usage statistics: the menu commands, the files opened (by size
       # only), the tools chosen and the searches started.
       - package: Analytics
+        product: Analytics
+      - package: Analytics
+        product: AnalyticsPostHog
       # The workspace the app writes down and restores at launch.
       - package: Workspace
       # The language the app speaks, and every word it says in it.

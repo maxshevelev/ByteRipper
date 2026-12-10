@@ -32,7 +32,7 @@ final class AnalyticsTests: XCTestCase {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)
         XCTAssertTrue(analytics.isEnabled, "on until the user switches it off")
-        analytics.record(.toolOpened(tool: "dev.maxik.tool.fit"))
+        analytics.record(.toolOpened(tool: "dev.maxik.tool.fit", via: .menu))
         XCTAssertEqual(sink.captured.map(\.0), ["tool_opened"])
     }
 
@@ -99,8 +99,8 @@ final class AnalyticsTests: XCTestCase {
         let analytics = Analytics(sink: sink, defaults: defaults)
         analytics.record(.commandUsed(command: "Edit ▸ Find", via: .menu))
         analytics.record(.commandUsed(command: "dev.maxik.tool.fit", via: .menu))
-        analytics.record(.toolOpened(tool: "/Users/someone/dump.bin"))
-        analytics.record(.toolOpened(tool: String(repeating: "a", count: 65)))
+        analytics.record(.toolOpened(tool: "/Users/someone/dump.bin", via: .menu))
+        analytics.record(.toolOpened(tool: String(repeating: "a", count: 65), via: .toolbar))
         XCTAssertTrue(sink.captured.isEmpty)
     }
 
@@ -111,6 +111,27 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(AnalyticsEvent.fileOpened(size: .upTo16MB, comparing: true).properties,
                        ["size": .string("up_to_16mb"), "comparing": .bool(true)])
         XCTAssertEqual(AnalyticsEvent.findUsed(kind: .code).properties, ["kind": .string("code")])
+    }
+
+    func testAToolActionCarriesOnlyWhatItWasGiven() {
+        XCTAssertEqual(AnalyticsEvent.toolAction(tool: "dev.maxik.tool.fit", action: "microcode_add",
+                                                 option: nil, on: nil).properties,
+                       ["tool": .string("dev.maxik.tool.fit"), "action": .string("microcode_add")])
+        XCTAssertEqual(AnalyticsEvent.toolAction(tool: "dev.maxik.tool.uefi", action: "filter",
+                                                 option: "hide_padding", on: true).properties,
+                       ["tool": .string("dev.maxik.tool.uefi"), "action": .string("filter"),
+                        "option": .string("hide_padding"), "on": .bool(true)])
+        XCTAssertEqual(AnalyticsEvent.toolOpened(tool: "dev.maxik.tool.fit", via: .toolbar).properties,
+                       ["tool": .string("dev.maxik.tool.fit"), "via": .string("toolbar")])
+    }
+
+    func testAToolActionWithAnythingButIdentifiersIsDropped() {
+        XCTAssertFalse(AnalyticsEvent.toolAction(tool: "dev.maxik.tool.uefi", action: "node_search",
+                                                 option: "8C8CE578-8A3D", on: nil).isWellFormed)
+        XCTAssertFalse(AnalyticsEvent.toolAction(tool: "dev.maxik.tool.uefi", action: "Search DXE",
+                                                 option: nil, on: nil).isWellFormed)
+        XCTAssertTrue(AnalyticsEvent.toolAction(tool: "dev.maxik.tool.uefi", action: "node_search",
+                                                option: nil, on: nil).isWellFormed)
     }
 
     func testSizeBucketsFollowTheChipSizesInclusively() {

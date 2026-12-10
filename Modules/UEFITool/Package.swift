@@ -40,6 +40,9 @@ let package = Package(
         // every tool-module, with no format string to read 32 bits of 64.
         .package(path: "../../Packages/HexText"),
         .package(path: "../../Packages/ToolModuleKit"),
+        // The usage statistics: which of the panel's controls are used
+        // (`Design/ANALYTICS.md`, `tool_action`). The events only, no SDK.
+        .package(path: "../../Packages/Analytics"),
         .package(path: "../../Packages/AppPalette"),
         .package(path: "../../Packages/UEFIImage"),
         .package(path: "../../Packages/UEFIContentSource"),
@@ -89,6 +92,7 @@ let package = Package(
             .product(name: "ECRuntimeTables", package: "ECRuntimeTables")
         ]),
         .target(name: "UEFIToolUI", dependencies: [
+            .product(name: "Analytics", package: "Analytics"),
             .product(name: "HexText", package: "HexText"),
             .product(name: "HelpUI", package: "HelpUI"),
             .product(name: "Localization", package: "Localization"),

@@ -1,4 +1,5 @@
 import Foundation
+import Analytics
 import PostHog
 
 /// Sends events to PostHog through its SDK.

@@ -1,3 +1,4 @@
+import Analytics
 import AppKit
 import AppPalette
 import FITTool
@@ -90,9 +91,9 @@ import ToolModuleKit
         // which of the two they meant.
         searchField.placeholderString = L("CPUID, model or S-SPEC")
         searchField.target = self
-        searchField.action = #selector(narrow)
+        searchField.action = #selector(searchChanged)
         onlyInImage.target = self
-        onlyInImage.action = #selector(narrow)
+        onlyInImage.action = #selector(onlyInImageChanged)
         onlyInImage.controlSize = .small
         // In replace mode the narrowing is to the one CPUID the row names —
         // "replace it with a newer one" — rather than to everything the image
@@ -229,6 +230,25 @@ import ToolModuleKit
         return row >= 0 && row < shown.count ? shown[row] : nil
     }
 
+    /// The search field, as it is typed in: counted once each time it goes
+    /// from empty to holding something — a search, not a keystroke. Never
+    /// what it holds.
+    @objc private func searchChanged() {
+        let typed = !searchField.stringValue.isEmpty
+        if typed && !searchWasCounted {
+            Analytics.shared.record(tool: FITToolModule.identifier, "form_search")
+        }
+        searchWasCounted = typed
+        narrow()
+    }
+
+    private var searchWasCounted = false
+
+    @objc private func onlyInImageChanged() {
+        Analytics.shared.record(tool: FITToolModule.identifier, "form_only_in_image", on: onlyInImage.state == .on)
+        narrow()
+    }
+
     @objc private func narrow() {
         // In replace mode the narrowing is to the CPUIDs the row names, and
         // with it on there is nothing left to search — so the field goes away
@@ -259,11 +279,15 @@ import ToolModuleKit
 
     @objc private func addClicked() {
         guard let entry = selectedEntry else { return }
+        Analytics.shared.record(tool: FITToolModule.identifier,  isReplacing ? "form_replace" : "form_add")
         if isReplacing { onReplace?(entry) } else { onAdd?(entry) }
     }
 
     @objc private func cancelClicked() { onCancel?() }
-    @objc private func chooseFileClicked() { onChooseFile?() }
+    @objc private func chooseFileClicked() {
+        Analytics.shared.record(tool: FITToolModule.identifier, "form_choose_file")
+        onChooseFile?()
+    }
 }
 
 extension FITAddMicrocodeViewController: NSTableViewDataSource, NSTableViewDelegate {
@@ -323,6 +347,7 @@ extension FITAddMicrocodeViewController: NSTableViewDataSource, NSTableViewDeleg
     // help: fit.processors
     @objc private func showProcessors(_ sender: NSButton) {
         guard let group = (sender.superview as? FITCatalogueCPUIDCell)?.group else { return }
+        Analytics.shared.record(tool: FITToolModule.identifier, "cpuid_info", option: "form")
         processorsPopover?.close()
         processorsPopover = FITProcessorsPopover.show(group, from: sender)
     }

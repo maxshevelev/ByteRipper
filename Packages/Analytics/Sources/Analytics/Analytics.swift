@@ -1,6 +1,9 @@
 import Foundation
 
-/// Where events go: PostHog in the app (`PostHogSink`), a list in the tests.
+/// Where events go: an analytics service — the app plugs one in at launch
+/// (`AnalyticsPostHog`'s `PostHogSink` today) — or a list in the tests. The
+/// rest of the app and the tool-modules never see which: they record
+/// `AnalyticsEvent`s, and changing the service is a new sink.
 @MainActor
 public protocol AnalyticsSink: AnyObject {
     /// Sending may begin.
@@ -76,5 +79,13 @@ public final class Analytics {
             }
         }
         sink.capture(event.name, properties: event.properties)
+    }
+}
+
+public extension Analytics {
+    /// A `tool_action`, as a tool-module reports one of its controls:
+    /// `Analytics.shared.record(tool: Self.identifier, "node_search")`.
+    func record(tool: String, _ action: String, option: String? = nil, on: Bool? = nil) {
+        record(.toolAction(tool: tool, action: action, option: option, on: on))
     }
 }

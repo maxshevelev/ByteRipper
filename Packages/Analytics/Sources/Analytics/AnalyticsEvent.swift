@@ -15,8 +15,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// afterwards.
     case fileOpened(size: FileSizeBucket, comparing: Bool)
     /// A tool-module was chosen for a tab, by its identifier
-    /// (`dev.maxik.tool.fit`).
-    case toolOpened(tool: String)
+    /// (`dev.maxik.tool.fit`), from the Tools menu, by its key, or from the
+    /// Tools pull-down in the window's toolbar.
+    case toolOpened(tool: String, via: ToolRoute)
+    /// Something done inside a tool-module: `action` is the module's own name
+    /// for it (`node_search`), `option` which of several (`summary`, a
+    /// filter), `on` what a switch was set to.
+    case toolAction(tool: String, action: String, option: String?, on: Bool?)
     /// A new search was started from the Find bar (not a step through the
     /// matches of one already found).
     case findUsed(kind: FindKind)
@@ -25,6 +30,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum CommandRoute: String, Sendable {
         case menu
         case key
+    }
+
+    /// How a tool was chosen.
+    public enum ToolRoute: String, Sendable {
+        case menu
+        case key
+        case toolbar
     }
 
     /// What the Find bar was asked for — its kind, never its text.
@@ -37,12 +49,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case code
     }
 
-    /// The event's name, as PostHog lists it.
+    /// The event's name, as the analytics service lists it.
     public var name: String {
         switch self {
         case .commandUsed: return "command_used"
         case .fileOpened: return "file_opened"
         case .toolOpened: return "tool_opened"
+        case .toolAction: return "tool_action"
         case .findUsed: return "find_used"
         }
     }
@@ -54,8 +67,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["command": .string(command), "via": .string(via.rawValue)]
         case .fileOpened(let size, let comparing):
             return ["size": .string(size.rawValue), "comparing": .bool(comparing)]
-        case .toolOpened(let tool):
-            return ["tool": .string(tool)]
+        case .toolOpened(let tool, let via):
+            return ["tool": .string(tool), "via": .string(via.rawValue)]
+        case .toolAction(let tool, let action, let option, let on):
+            var result: [String: AnalyticsValue] = ["tool": .string(tool), "action": .string(action)]
+            if let option { result["option"] = .string(option) }
+            if let on { result["on"] = .bool(on) }
+            return result
         case .findUsed(let kind):
             return ["kind": .string(kind.rawValue)]
         }
@@ -68,8 +86,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         switch self {
         case .commandUsed(let command, _):
             return command.hasPrefix("menu.") && Self.isIdentifier(command)
-        case .toolOpened(let tool):
+        case .toolOpened(let tool, _):
             return Self.isIdentifier(tool)
+        case .toolAction(let tool, let action, let option, _):
+            return Self.isIdentifier(tool) && Self.isIdentifier(action) && option.map(Self.isIdentifier) ?? true
         case .fileOpened, .findUsed:
             return true
         }
@@ -85,12 +105,14 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
 }
 
-/// A property value: what PostHog's properties may hold, and nothing richer.
+/// A property value: a string or a flag — what any analytics service takes,
+/// and nothing richer.
 public enum AnalyticsValue: Equatable, Sendable {
     case string(String)
     case bool(Bool)
 
-    var object: Any {
+    /// The value as a Foundation object, for a sink that sends dictionaries.
+    public var object: Any {
         switch self {
         case .string(let value): return value
         case .bool(let value): return value

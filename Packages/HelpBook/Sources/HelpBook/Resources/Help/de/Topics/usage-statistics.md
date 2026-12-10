@@ -1,4 +1,4 @@
-@source-sha bf2a8042a3c405fd9c310818309508947611d75dbaad6ddc37158065a940dea9
+@source-sha fa3db46a3cf1a71d95fa0b4b2bbc6e9a40fa13518481b722c36aa1d278a46fe3
 # Nutzungsstatistik
 
 > ByteRipper sendet seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon, und das Senden lässt sich abschalten.
@@ -11,7 +11,7 @@ Nach der Installation ist die Statistik eingeschaltet. **Einstellungen ▸ Allge
 
 - Die aufgerufenen Menübefehle und ob sie über das Menü oder per Tastenkombination kamen. Ein innerhalb von zwei Sekunden wiederholter Befehl, etwa **⌘G** durch die Treffer, zählt einmal.
 - Dass eine Datei geöffnet wurde, ihre Größenklasse (bis 1, 4, 8, 16 oder 32 MB oder größer) und ob zwei Dateien verglichen werden.
-- Welches Werkzeug für einen Tab gewählt wird.
+- Welches Werkzeug für einen Tab gewählt wird und welche seiner Bedienelemente verwendet werden: Suchen, Schaltflächen, Filter, Ansichten und eingeblendete Informationen. Nie, wonach gesucht wurde, und nie, welcher Knoten, Eintrag oder Parameter betroffen war.
 - Dass eine Suche gestartet wurde, und ihre Art: Bytes, intelligente Suche oder Text im Code-Bereich.
 - Die Version von ByteRipper und von macOS, die Sprache der Oberfläche und das Land, abgeleitet aus der Netzwerkadresse; die Adresse selbst wird nicht gespeichert.
 - Bei einem Absturz von ByteRipper der Absturzbericht, gesendet beim nächsten Start.

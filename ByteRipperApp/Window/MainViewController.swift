@@ -2183,7 +2183,7 @@ final class MainViewController: NSViewController {
         let reading = tools.boundPane
         tools.activate(sender.representedObject as? String)
         if let tool = sender.representedObject as? String {
-            Analytics.shared.record(.toolOpened(tool: tool))
+            Analytics.shared.record(.toolOpened(tool: tool, via: UsageStatistics.toolRoute(of: sender)))
         }
         if tools.session != nil {
             tools.session?.focusChoice()

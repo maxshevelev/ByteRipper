@@ -1,3 +1,4 @@
+import Analytics
 import ALSplitView
 import AppPalette
 import AppKit
@@ -239,6 +240,7 @@ import ToolModuleKit
         splitter.addPane(entriesPane)
         splitter.addPane(detailPane)
         detailPane.attach(to: entries)
+        detailPane.onQuickLookOpenedByUser = { Analytics.shared.record(tool: FITToolModule.identifier, "details_expand") }
         splitter.setPaneLayout(.fill, at: 0)
         splitter.setPaneLayout(.proportional(1.0 / 3), at: 1)
 
@@ -600,21 +602,27 @@ import ToolModuleKit
     // MARK: - Actions
 
     @objc private func fixChecksumClicked() { onFixChecksum?() }
-    @objc private func addMicrocodeClicked() { onAddMicrocode?() }
+    @objc private func addMicrocodeClicked() {
+        Analytics.shared.record(tool: FITToolModule.identifier, "add_microcode")
+        onAddMicrocode?()
+    }
     @objc private func summaryClicked() { onSelectTable?() }
 
     @objc private func replaceMicrocodeFromMenuClicked() {
         guard let row = clickedEntry() else { return }
+        Analytics.shared.record(tool: FITToolModule.identifier, "replace_microcode")
         onReplaceMicrocode?(row.index)
     }
 
     @objc private func removeMicrocodeFromMenuClicked() {
         guard let row = clickedEntry() else { return }
+        Analytics.shared.record(tool: FITToolModule.identifier, "remove_microcode")
         onRemoveMicrocode?(row.index)
     }
 
     @objc private func entryDoubleClicked() {
         guard let row = displayRow(atTableRow: entries.clickedRow) else { return }
+        Analytics.shared.record(tool: FITToolModule.identifier, "show_target", option: "double_click")
         onGoToTarget?(row.key)
     }
 
@@ -629,6 +637,7 @@ import ToolModuleKit
 
     @objc private func goToOffsetClicked() {
         guard let row = clickedEntry() else { return }
+        Analytics.shared.record(tool: FITToolModule.identifier, "show_target", option: "menu")
         onGoToTarget?(row.key)
     }
 
@@ -1159,7 +1168,10 @@ extension FITToolViewController: NSTableViewDataSource, NSTableViewDelegate {
         onInfo?(index, button)
     }
 
-    @objc private func infoClicked(_ sender: NSButton) { onInfo?(sender.tag, sender) }
+    @objc private func infoClicked(_ sender: NSButton) {
+        Analytics.shared.record(tool: FITToolModule.identifier, "cpuid_info", option: "panel")
+        onInfo?(sender.tag, sender)
+    }
 
     /// The height of one line at `textSize`.
     static func lineHeight(textSize: CGFloat) -> CGFloat {

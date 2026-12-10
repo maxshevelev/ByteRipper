@@ -10,7 +10,7 @@ The statistics are on after installation. **Settings ▸ General ▸ Send anonym
 
 - The menu commands given, and whether from the menu or by their key. A command repeated within two seconds, such as **⌘G** through the matches, counts once.
 - That a file was opened, its size class (up to 1, 4, 8, 16 or 32 MB, or larger), and whether two files are being compared.
-- Which tool is chosen for a tab.
+- Which tool is chosen for a tab, and which of its controls are used: its searches, buttons, filters, views and pop-up information. Never what was searched for, nor which node, entry or setting.
 - That a search was started, and its kind: bytes, Smart Search or text in the code panel.
 - The version of ByteRipper and of macOS, the language of the interface, and the country, derived from the network address; the address itself is not kept.
 - When ByteRipper crashes, the report of the crash, sent at the next launch.

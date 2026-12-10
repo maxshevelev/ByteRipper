@@ -1,4 +1,5 @@
 import ALSplitView
+import Analytics
 import AppKit
 import BytePattern
 import CodeAnalysis
@@ -349,6 +350,10 @@ import UEFITool
     /// (`UEFISearchState`): a window's, or — `isInPart` — a part panel's,
     /// which starts shut.
     let searchState: UEFISearchState
+    /// The node search last counted in the statistics: Return steps through
+    /// the matches of one search, and only a new query is a new search. Kept
+    /// here only, never sent.
+    private var lastCountedNodeSearch: String?
     private var searchObserver: NSObjectProtocol?
     /// The Contents search running, if one is.
     private var contentSearch: Task<Void, Never>?
@@ -496,10 +501,16 @@ import UEFITool
         searchButton.translatesAutoresizingMaskIntoConstraints = false
         searchBar.onSearch = { [weak self] direction in self?.search(direction) }
         searchBar.onStop = { [weak self] in self?.stopSearching() }
-        searchBar.onFindAll = { [weak self] in self?.findAllContents() }
+        searchBar.onFindAll = { [weak self] in
+            Analytics.shared.record(tool: UEFIToolModule.identifier, "content_search")
+            self?.findAllContents()
+        }
         searchBar.onClose = { [weak self] in self?.searchState.isOpen = false }
         contentResults.onChoose = { [weak self] index in self?.goToContentMatch(index) }
-        contentResults.onOpen = { [weak self] index in self?.openContentMatch(index) }
+        contentResults.onOpen = { [weak self] index in
+            Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: "search_result")
+            self?.openContentMatch(index)
+        }
         contentResults.onStop = { [weak self] in self?.stopSearching() }
         contentResults.onClose = { [weak self] in self?.closeContentResults() }
 
@@ -556,6 +567,7 @@ import UEFITool
         splitter.addPane(treeSplit)
         splitter.addPane(detailPane)
         detailPane.attach(to: outline)
+        detailPane.onQuickLookOpenedByUser = { Analytics.shared.record(tool: UEFIToolModule.identifier, "details_expand") }
         // A match is a node of the tree, and its row shows that node's detail:
         // Space on the results opens it large as it does on the tree.
         detailPane.attach(also: contentResults.table)
@@ -1516,6 +1528,7 @@ import UEFITool
     /// The reveal button: show the node the caret in the dump is in. The
     /// module reads the caret and decides; this is only the click.
     @objc private func revealClicked() {
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "reveal_in_tree", option: "button")
         onRevealAtCaret?()
     }
 
@@ -1534,6 +1547,7 @@ import UEFITool
     /// One store is gone to at once; between several the reader picks from a
     /// menu under the button, each by what it is and where.
     @objc private func dmiClicked() {
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "dmi")
         guard dmiStores.count > 1 else {
             if !dmiStores.isEmpty { onShowDMIStore?(0) }
             return
@@ -1670,6 +1684,10 @@ import UEFITool
     private func search(_ direction: UEFITreeSearch.Direction) {
         let query = searchState.query
         guard !query.isEmpty, let tree else { return }
+        if query.text != lastCountedNodeSearch {
+            lastCountedNodeSearch = query.text
+            Analytics.shared.record(tool: UEFIToolModule.identifier, "node_search")
+        }
         // The string searched for is the Mac's find string from here on.
         searchBar.publishToFindPasteboard(query.text)
         guard !isBuilding else {
@@ -2758,6 +2776,7 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
 
     @objc private func paddingItemClicked() {
         setShowsEmptyPadding(!showsEmptyPadding)
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "filter", option: "empty_padding", on: showsEmptyPadding)
     }
 
     /// The filter's menu, under its icon.
@@ -2802,6 +2821,7 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
 
     @objc private func supersededItemClicked() {
         setShowsSupersededEntries(!showsSupersededEntries)
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "filter", option: "superseded_entries", on: showsSupersededEntries)
     }
 
     /// What the tree's menu offers for one node.
@@ -2982,6 +3002,7 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
 
     @objc private func openNodeClicked(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? NodeOpenTarget else { return }
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: target.body ? "body" : "node")
         onOpenNode?(target.id, target.body)
     }
 
@@ -2997,6 +3018,7 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
 
     @objc private func openWithCodeClicked(_ sender: NSMenuItem) {
         guard let nodeID = sender.representedObject as? NodeID else { return }
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: "code")
         onOpenCode?(nodeID)
     }
 
@@ -3033,16 +3055,19 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
 
     @objc private func openDecodedBlockClicked(_ sender: NSMenuItem) {
         guard let nodeID = sender.representedObject as? NodeID else { return }
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: "decoded_block")
         onOpenDecodedBlock?(nodeID)
     }
 
     @objc private func openUnpackedClicked(_ sender: NSMenuItem) {
         guard let nodeID = sender.representedObject as? NodeID else { return }
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: "unpacked")
         onOpenUnpacked?(nodeID)
     }
 
     @objc private func openDecompressedClicked(_ sender: NSMenuItem) {
         guard let nodeID = sender.representedObject as? NodeID else { return }
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: "decompressed")
         onOpenDecompressed?(nodeID)
     }
 
@@ -3099,6 +3124,7 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
             return
         }
         guard let node = node(of: item) else { return }
+        Analytics.shared.record(tool: UEFIToolModule.identifier, "open_panel", option: "double_click")
         if UEFIPresenter.openChoice(for: node, hasCode: (codeAnalysis[node.id] != nil)) == .code {
             onOpenCode?(node.id)
         } else {

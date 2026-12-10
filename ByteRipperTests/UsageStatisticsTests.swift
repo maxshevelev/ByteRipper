@@ -1,5 +1,6 @@
 import Analytics
 import AppKit
+import KeyBindings
 import XCTest
 @testable import ByteRipper
 
@@ -49,8 +50,14 @@ final class UsageStatisticsTests: XCTestCase {
         XCTAssertEqual(sink.started, 2)
     }
 
-    func testAMenuCommandIsCountedByItsIdentifierOnly() {
-        let menu = NSMenu()
+    func testAMenuCommandIsCountedByItsIdentifierOnly() throws {
+        // A command counts only from the menu bar: the items go into a menu
+        // hung in it for the test, and come out again.
+        let bar = try XCTUnwrap(NSApp.mainMenu)
+        let menu = NSMenu(title: "Test")
+        let holder = bar.addItem(withTitle: "Test", action: nil, keyEquivalent: "")
+        holder.submenu = menu
+        defer { bar.removeItem(holder) }
         let command = menu.addItem(withTitle: "Find…", action: nil, keyEquivalent: "")
         command.identifier = NSUserInterfaceItemIdentifier("menu.edit.find")
         let recentFile = menu.addItem(withTitle: "board-dump.bin", action: nil, keyEquivalent: "")
@@ -62,6 +69,25 @@ final class UsageStatisticsTests: XCTestCase {
 
         XCTAssertEqual(sink.captured.map(\.0), ["command_used"])
         XCTAssertEqual(sink.captured.first?.1["command"], .string("menu.edit.find"))
+    }
+
+    func testAToolsRowOfTheToolbarPullDownIsAToolNotACommand() throws {
+        let bar = try XCTUnwrap(NSApp.mainMenu)
+        let toolsInBar = try XCTUnwrap(bar.items.compactMap(\.submenu)
+            .first { $0.items.contains { ($0.identifier?.rawValue ?? "").hasPrefix("menu.tools.") } })
+        let barItem = try XCTUnwrap(toolsInBar.items.first { $0.identifier?.rawValue == MenuCommandID.noTool })
+        XCTAssertTrue(UsageStatistics.isInMenuBar(barItem))
+        XCTAssertEqual(UsageStatistics.toolRoute(of: barItem), .menu)
+
+        // The toolbar's pull-down: the same rows, built by the same function,
+        // in a menu of its own.
+        let pullDown = MainMenu.makeToolsMenu(appliesShortcuts: false)
+        let pulled = try XCTUnwrap(pullDown.items.first { $0.identifier?.rawValue == MenuCommandID.noTool })
+        XCTAssertFalse(UsageStatistics.isInMenuBar(pulled))
+        XCTAssertEqual(UsageStatistics.toolRoute(of: pulled), .toolbar)
+        NotificationCenter.default.post(name: NSMenu.didSendActionNotification, object: pullDown,
+                                        userInfo: ["MenuItem": pulled])
+        XCTAssertTrue(sink.captured.isEmpty, "counted as tool_opened from the toolbar, not as a command")
     }
 
     func testNothingIsCountedWhenSwitchedOff() {

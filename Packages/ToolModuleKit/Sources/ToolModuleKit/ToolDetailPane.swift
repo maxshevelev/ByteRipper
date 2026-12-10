@@ -158,8 +158,15 @@ extension Notification.Name {
             closeQuickLook()
             return true
         }
-        return showQuickLook()
+        let shown = showQuickLook()
+        if shown { onQuickLookOpenedByUser?() }
+        return shown
     }
+
+    /// Called when the reader opens the large view — the expand button or
+    /// Space — and not when code opens it. The panel that owns the pane counts
+    /// it in its usage statistics.
+    public var onQuickLookOpenedByUser: (() -> Void)?
 
     /// Opens the large view: the card flies out of the pane, and the pane
     /// folds away. False when there is nothing to show in it.
