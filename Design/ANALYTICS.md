@@ -40,9 +40,11 @@ country — on macOS and on the web, where most users are.
   not stored.
 - **Crashes** are reported as `$exception` at the next launch (macOS: the
   SDK's crash reporting; web: exception autocapture). Before one is sent,
-  every path in it and every name in quotes is replaced, and a binary
-  image keeps only its file's name (`PostHogSink.redactingPaths`): an
-  exception's reason can name a dump, an image's path the user's home.
+  every path in it (one that starts a word: `Swift/Array.swift` stays) and
+  everything in quotes, curly or straight, is replaced, and a binary image
+  keeps only its file's name (`PostHogSink.redactingPaths`): an exception's
+  reason can name a dump, an image's path the user's home. A bare name with
+  neither cannot be told from a word and stays; the help promises paths.
 - **No session replay, ever.** It would record the hex view, i.e. the dump.
   On the web also no autocapture of element text, and no heatmaps over the
   panes.

@@ -89,8 +89,9 @@ public final class PostHogSink: AnalyticsSink {
     /// A crash report's text — an exception's reason, a `fatalError` message,
     /// a binary image's path — may name a dump or the user's home folder.
     /// A binary image keeps only its file's name (`ByteRipper`,
-    /// `libswiftCore.dylib`); anywhere else a path, and a name in quotes as
-    /// Cocoa's errors quote a file, is replaced. The stack, the type and the
+    /// `libswiftCore.dylib`); anywhere else a path, and anything in quotes,
+    /// curly or straight, as errors quote a file, is replaced. A name with no
+    /// quotes and no path cannot be told from any other word and stays. The stack, the type and the
     /// images' ids stay, so the crash can still be grouped and symbolicated.
     nonisolated static func redactingPaths(_ value: [String: Any]) -> [String: Any] {
         var result: [String: Any] = [:]
@@ -119,11 +120,13 @@ public final class PostHogSink: AnalyticsSink {
 
     nonisolated static func redactingPaths(_ text: String) -> String {
         text
-            // `/a/b/c`, `~/a`, `file:///a/b`: the whole path.
-            .replacingOccurrences(of: #"(?:file://)?~?(?:/[^/\s:'"`“”‘’]+)+/?"#,
+            // `/a/b/c`, `~/a`, `file:///a/b`: the whole path — but only one
+            // that starts a word, so `Swift/Array.swift:600`, a source file
+            // the runtime names in a `fatalError`, stays.
+            .replacingOccurrences(of: #"(?<![\w.~/])(?:file://)?~?(?:/[^/\s:'"`“”‘’]+)+/?"#,
                                   with: "<path>", options: .regularExpression)
-            // “bios.bin”, ‘bios.bin’: what is quoted.
-            .replacingOccurrences(of: #"“[^”]*”|‘[^’]*’"#,
+            // “bios.bin”, ‘bios.bin’, "bios.bin", 'bios.bin': what is quoted.
+            .replacingOccurrences(of: #"“[^”]*”|‘[^’]*’|"[^"]*"|(?<!\w)'[^']*'(?!\w)"#,
                                   with: "“…”", options: .regularExpression)
     }
 

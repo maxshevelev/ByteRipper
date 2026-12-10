@@ -16,6 +16,18 @@ final class CrashRedactionTests: XCTestCase {
                        "The file “…” couldn’t be opened.")
     }
 
+    func testStraightQuotesGoToo() {
+        XCTAssertEqual(PostHogSink.redactingPaths(#"cannot open "bios.bin" or 'me.rom'"#),
+                       "cannot open “…” or “…”")
+        XCTAssertEqual(PostHogSink.redactingPaths("couldn't read it"), "couldn't read it",
+                       "an apostrophe is not a quote")
+    }
+
+    func testASourceFileTheRuntimeNamesStays() {
+        XCTAssertEqual(PostHogSink.redactingPaths("Fatal error: Index out of range: file Swift/ContiguousArrayBuffer.swift, line 600"),
+                       "Fatal error: Index out of range: file Swift/ContiguousArrayBuffer.swift, line 600")
+    }
+
     func testAMessageWithoutAPathStays() {
         XCTAssertEqual(PostHogSink.redactingPaths("Fatal error: Index out of range"),
                        "Fatal error: Index out of range")

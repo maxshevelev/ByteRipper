@@ -1,4 +1,4 @@
-@source-sha e2cff6b001acdd9aaf8da467dc3d5b2c7474dda7712c397f486d8470246908a1
+@source-sha 04f0413500ac0e85a9dbea3d568de4a4be9e378900b658f9b17b982c14eef27c
 # Nutzungsstatistik
 
 > ByteRipper sendet seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon, und das Senden lässt sich abschalten.
@@ -14,7 +14,7 @@ Nach der Installation ist die Statistik eingeschaltet. **Einstellungen ▸ Allge
 - Welches Werkzeug für einen Tab gewählt wird und welche seiner Bedienelemente verwendet werden: Suchen, Schaltflächen, Filter, Ansichten und eingeblendete Informationen. Nie, wonach gesucht wurde, und nie, welcher Knoten, Eintrag oder Parameter betroffen war.
 - Dass eine Suche gestartet wurde, und ihre Art: Bytes, intelligente Suche oder Text im Code-Bereich.
 - Die Version von ByteRipper und von macOS, die Sprache der Oberfläche und das Land, abgeleitet aus der Netzwerkadresse; die Adresse selbst wird nicht gespeichert.
-- Bei einem Absturz von ByteRipper der Absturzbericht, gesendet beim nächsten Start. Datei- und Ordnernamen werden daraus entfernt.
+- Bei einem Absturz von ByteRipper der Absturzbericht, gesendet beim nächsten Start. Pfade zu Dateien und Ordnern werden daraus entfernt.
 
 ## Was nie gesendet wird
 
