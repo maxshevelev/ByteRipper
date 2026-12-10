@@ -14,10 +14,11 @@ country — on macOS and on the web, where most users are.
 
 ## Rules
 
-- **Nothing before consent.** The answer is asked once, at the first launch of
-  a build that can send; until it is "yes" the SDK is not even started: no
-  identifier is written, nothing touches the network. Settings ▸ General
-  changes the answer; "no" forgets the installation's identifier (`reset`).
+- **On unless switched off.** No question is asked; statistics are sent from
+  the first launch. Settings ▸ General switches them off (web: the same switch
+  in its Settings); switched off, the SDK is not started — no identifier is
+  written, nothing touches the network — and switching off forgets the
+  installation's identifier (`reset`). The help page says so.
 - **A closed list.** Every event is a case below. A value is an identifier of
   the app's own (a `MenuCommandID`, a tool-module identifier), a bucket, or a
   flag. Never a file name, a path, a byte, an address, a search text, a note, a
@@ -67,5 +68,5 @@ history in PostHog — add a new name instead.
 
 `ByteRipperApp/App/UsageStatistics.swift`: the project token (`phc_…`, public
 by PostHog's design — it can send, not read) and the host,
-`https://eu.i.posthog.com`. An empty token is a build that sends nothing and
-never asks. The test host never sends and is never asked.
+`https://eu.i.posthog.com`. An empty token is a build that sends nothing. The
+test host never sends.

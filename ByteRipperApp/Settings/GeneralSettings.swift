@@ -109,8 +109,7 @@ final class WorkspaceSettingsViewController: NSViewController {
 }
 
 /// The General tab's last section: whether anonymous usage statistics are
-/// sent (`Design/ANALYTICS.md`). The same answer the question at first launch
-/// records; off until the user says yes.
+/// sent (`Design/ANALYTICS.md`). On until switched off here.
 final class UsageStatisticsSettingsViewController: NSViewController {
     private let checkbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
 
@@ -154,13 +153,13 @@ final class UsageStatisticsSettingsViewController: NSViewController {
     }
 
     func refresh() {
-        checkbox.state = Analytics.shared.consent == .granted ? .on : .off
+        checkbox.state = Analytics.shared.isEnabled ? .on : .off
     }
 
     /// The checkbox, for tests.
     var checkboxForTesting: NSButton { checkbox }
 
     @objc private func changed(_ sender: NSButton) {
-        Analytics.shared.setConsent(sender.state == .on ? .granted : .declined)
+        Analytics.shared.setEnabled(sender.state == .on)
     }
 }

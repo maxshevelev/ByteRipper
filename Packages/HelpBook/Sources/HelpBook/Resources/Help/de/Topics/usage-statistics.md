@@ -1,12 +1,11 @@
-@source-sha 04dd7d83f68715ef537052875b1fc1f17b9c79cb41bf3a4592af31ed6f4f51f1
+@source-sha bf2a8042a3c405fd9c310818309508947611d75dbaad6ddc37158065a940dea9
 # Nutzungsstatistik
 
-> Mit Ihrer Zustimmung sendet ByteRipper seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon.
+> ByteRipper sendet seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon, und das Senden lässt sich abschalten.
 
 @covers settings.general.usage-statistics
-@covers alert.usage-statistics
 
-Beim ersten Start fragt ByteRipper einmal, ob die Statistik gesendet werden darf. **Nicht senden** bedeutet Ablehnung; solange keine Zustimmung vorliegt, wird nichts gesendet. **Einstellungen ▸ Allgemein ▸ Anonyme Nutzungsstatistik senden** ändert die Entscheidung jederzeit. Beim Ausschalten wird auch die anonyme Nummer gelöscht, an der die Berichte dieser Installation zu unterscheiden waren.
+Nach der Installation ist die Statistik eingeschaltet. **Einstellungen ▸ Allgemein ▸ Anonyme Nutzungsstatistik senden** schaltet sie jederzeit ab: Ab dann wird nichts mehr gesendet, und die anonyme Nummer, an der die Berichte dieser Installation zu unterscheiden waren, wird gelöscht.
 
 ## Was gesendet wird
 

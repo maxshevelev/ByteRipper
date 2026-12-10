@@ -1,7 +1,7 @@
 // swift-tools-version: 6.1
 //
-//  Analytics — the anonymous usage statistics the app sends, if the user
-//  agreed to it, and the one place that knows what they may contain.
+//  Analytics — the anonymous usage statistics the app sends unless the user
+//  switches them off, and the one place that knows what they may contain.
 //
 //  A package of its own because it is the app's one remote dependency, the
 //  PostHog SDK (an exception `CLAUDE.md` records), and so that what may be

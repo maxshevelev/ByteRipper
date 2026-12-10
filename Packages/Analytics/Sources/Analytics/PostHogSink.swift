@@ -3,9 +3,9 @@ import PostHog
 
 /// Sends events to PostHog through its SDK.
 ///
-/// Set up only once the user agreed: until then the SDK is never started, so
-/// it neither writes an identifier to disk nor touches the network. What it
-/// sends:
+/// Set up at launch unless the user switched statistics off; switched off, the
+/// SDK is never started, so it neither writes an identifier to disk nor
+/// touches the network. What it sends:
 /// - no person profile (`personProfiles = .never`): events carry an anonymous
 ///   installation id and nothing that could be joined to a person;
 /// - the country, from the address the request came from (GeoIP); the
@@ -44,8 +44,8 @@ public final class PostHogSink: AnalyticsSink {
             sdk.setup(config)
             isSetUp = true
         }
-        // A "no" from an earlier launch is persisted by the SDK too, and would
-        // win over a "yes" given since.
+        // A switch-off at an earlier launch is persisted by the SDK too, and
+        // would win over switching back on since.
         sdk.optIn()
         sdk.register(superProperties.mapValues(\.object))
     }

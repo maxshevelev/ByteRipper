@@ -1,43 +1,36 @@
 import Foundation
 
-/// The user's answer to "send anonymous usage statistics?".
-public enum AnalyticsConsent: String, Sendable {
-    /// Not asked yet: nothing is sent, and the app asks once.
-    case undecided
-    case granted
-    case declined
-}
-
 /// Where events go: PostHog in the app (`PostHogSink`), a list in the tests.
 @MainActor
 public protocol AnalyticsSink: AnyObject {
-    /// Sending may begin — the user agreed.
+    /// Sending may begin.
     func start(superProperties: [String: AnalyticsValue])
     /// Sending stops, and what identifies this installation is forgotten.
     func stop()
     func capture(_ name: String, properties: [String: AnalyticsValue])
 }
 
-/// The one gate every event passes: nothing reaches the sink unless the user
-/// agreed, the event is well formed, and it is not a key held down.
+/// The one gate every event passes: nothing reaches the sink while the user
+/// has switched statistics off, an event that is not well formed is dropped,
+/// and a key held down counts once.
 ///
-/// The answer is kept in the given defaults under `consentKey`, so the
-/// Settings checkbox and the question at first launch read and write one value.
+/// On unless switched off: the switch is kept in the given defaults under
+/// `enabledKey`, and only an explicit `false` there stops sending.
 @MainActor
 public final class Analytics {
-    public static let consentKey = "UsageStatisticsConsent"
+    public static let enabledKey = "SendsUsageStatistics"
 
     /// The instance the app reports through; a no-op until `configure`.
     public private(set) static var shared = Analytics(sink: nil, defaults: .standard)
 
     /// Configures the shared instance. Called once at launch; `sink` is nil
-    /// when the build carries no project token, and then nothing is sent and
-    /// the question is never asked.
+    /// when the build carries no project token or runs the tests, and then
+    /// nothing is sent.
     public static func configure(sink: AnalyticsSink?, defaults: UserDefaults,
                                  superProperties: [String: AnalyticsValue]) {
         shared = Analytics(sink: sink, defaults: defaults)
         shared.superProperties = superProperties
-        if shared.consent == .granted { sink?.start(superProperties: superProperties) }
+        if shared.isEnabled { sink?.start(superProperties: superProperties) }
     }
 
     private let sink: AnalyticsSink?
@@ -56,27 +49,25 @@ public final class Analytics {
         self.defaults = defaults
     }
 
-    /// Whether this build can send at all: it carries a project token.
-    public var isAvailable: Bool { sink != nil }
-
-    public var consent: AnalyticsConsent {
-        defaults.string(forKey: Self.consentKey).flatMap(AnalyticsConsent.init(rawValue:)) ?? .undecided
+    /// Whether statistics are sent: true unless the user switched them off.
+    public var isEnabled: Bool {
+        defaults.object(forKey: Self.enabledKey) as? Bool ?? true
     }
 
-    /// Records the user's answer and starts or stops sending at once.
-    public func setConsent(_ value: AnalyticsConsent) {
-        let was = consent
-        defaults.set(value.rawValue, forKey: Self.consentKey)
+    /// Records the Settings switch and starts or stops sending at once.
+    public func setEnabled(_ value: Bool) {
+        let was = isEnabled
+        defaults.set(value, forKey: Self.enabledKey)
         guard was != value else { return }
-        if value == .granted {
+        if value {
             sink?.start(superProperties: superProperties)
-        } else if was == .granted {
+        } else {
             sink?.stop()
         }
     }
 
     public func record(_ event: AnalyticsEvent) {
-        guard consent == .granted, let sink, event.isWellFormed else { return }
+        guard isEnabled, let sink, event.isWellFormed else { return }
         if case .commandUsed(let id, _) = event {
             let time = now()
             defer { lastCommand = (id, time) }

@@ -3,11 +3,11 @@ import Cocoa
 import Localization
 
 /// The app's side of the anonymous usage statistics (`Design/ANALYTICS.md`):
-/// where they go, the question asked once, and the menu commands — the one
-/// source of events that needs no call at its site.
+/// where they go, and the menu commands — the one source of events that needs
+/// no call at its site.
 ///
-/// Nothing is sent before the user agrees, and a build with no project token
-/// sends nothing and never asks.
+/// Sent unless switched off in Settings ▸ General; a build with no project
+/// token sends nothing.
 @MainActor
 enum UsageStatistics {
     /// The PostHog project's token (`phc_…`). Public by PostHog's design — it
@@ -23,7 +23,7 @@ enum UsageStatistics {
     private static var menuObserver: NSObjectProtocol?
 
     /// Called once at launch. `sending` is false in the test host, which must
-    /// never reach PostHog nor be asked.
+    /// never reach PostHog.
     static func start(sending: Bool) {
         let sink: AnalyticsSink? = !sending || projectToken.isEmpty
             ? nil : PostHogSink(projectToken: projectToken, host: host)
@@ -45,24 +45,5 @@ enum UsageStatistics {
                 Analytics.shared.record(.commandUsed(command: id, via: route))
             }
         }
-        // The question waits for the first window to be up, so it is not the
-        // first thing a new user sees, nor lost behind a window being restored.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { askOnceIfUndecided() }
-    }
-
-    /// Asks once — at the first launch of a build that can send — whether
-    /// statistics may be sent. Closing the question without an answer is a no;
-    /// Settings ▸ General changes it later.
-    static func askOnceIfUndecided() {
-        let analytics = Analytics.shared
-        guard analytics.isAvailable, analytics.consent == .undecided, NSApp.modalWindow == nil else { return }
-        // help: alert.usage-statistics
-        let alert = NSAlert()
-        alert.messageText = L("Send anonymous usage statistics?")
-        alert.informativeText = L("ByteRipper can tell its author which commands and tools are used, the approximate size of opened files and the country you work from. File names, contents, addresses and anything you type are never sent. You can change this at any time in Settings ▸ General.")
-        alert.addButton(withTitle: L("Send Statistics"))
-        alert.addButton(withTitle: L("Don't Send"))
-        let answer = alert.runModal()
-        analytics.setConsent(answer == .alertFirstButtonReturn ? .granted : .declined)
     }
 }

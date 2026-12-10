@@ -1,11 +1,10 @@
 # Usage Statistics
 
-> With your agreement, ByteRipper sends its author anonymous statistics on which of its functions are used. Nothing from your files is ever part of them.
+> ByteRipper sends its author anonymous statistics on which of its functions are used. Nothing from your files is ever part of them, and they can be switched off.
 
 @covers settings.general.usage-statistics
-@covers alert.usage-statistics
 
-At the first launch ByteRipper asks once whether it may send them. Closing the question with **Don't Send** means no; nothing is sent until you agree. **Settings ▸ General ▸ Send anonymous usage statistics** changes the answer at any time, and switching it off also discards the anonymous number that told this installation's reports apart.
+The statistics are on after installation. **Settings ▸ General ▸ Send anonymous usage statistics** switches them off at any time; nothing is sent from then on, and the anonymous number that told this installation's reports apart is discarded.
 
 ## What is sent
 

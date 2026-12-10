@@ -2439,10 +2439,6 @@
 "github.com answered %1$@. Try again in a few minutes." = "github.com ответил %1$@. Повторите через несколько минут.";
 "github.com could not be reached. Check the internet connection and try again." = "Не удалось связаться с github.com. Проверьте подключение к интернету и повторите.";
 
-/* Anonymous usage statistics: the question at first launch and Settings ▸ General (Design/ANALYTICS.md) */
-"Send anonymous usage statistics?" = "Отправлять анонимную статистику использования?";
-"ByteRipper can tell its author which commands and tools are used, the approximate size of opened files and the country you work from. File names, contents, addresses and anything you type are never sent. You can change this at any time in Settings ▸ General." = "ByteRipper может сообщать автору, какие команды и инструменты используются, примерный размер открытых файлов и страну, из которой вы работаете. Имена файлов, их содержимое, адреса и всё, что вы вводите, не отправляются никогда. Изменить решение можно в любой момент: Настройки ▸ Основные.";
-"Send Statistics" = "Отправлять";
-"Don't Send" = "Не отправлять";
+/* Anonymous usage statistics: Settings ▸ General (Design/ANALYTICS.md) */
 "Send anonymous usage statistics" = "Отправлять анонимную статистику использования";
 "Which commands and tools are used, the approximate size of opened files, and the country. File names, contents, addresses and anything typed are never sent." = "Какие команды и инструменты используются, примерный размер открытых файлов и страна. Имена файлов, их содержимое, адреса и введённый текст не отправляются никогда.";

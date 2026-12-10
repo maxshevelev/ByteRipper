@@ -21,13 +21,13 @@ final class UsageStatisticsTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        AppDefaults.store.removeObject(forKey: Analytics.consentKey)
+        AppDefaults.store.removeObject(forKey: Analytics.enabledKey)
         sink = RecordingSink()
         Analytics.configure(sink: sink, defaults: AppDefaults.store, superProperties: [:])
     }
 
     override func tearDown() {
-        AppDefaults.store.removeObject(forKey: Analytics.consentKey)
+        AppDefaults.store.removeObject(forKey: Analytics.enabledKey)
         Analytics.configure(sink: nil, defaults: AppDefaults.store, superProperties: [:])
         sink = nil
         super.tearDown()
@@ -37,19 +37,19 @@ final class UsageStatisticsTests: XCTestCase {
         let general = GeneralSettingsViewController()
         _ = general.view
         let checkbox = general.statistics.checkboxForTesting
-        XCTAssertEqual(checkbox.state, .off, "off until the user says yes")
+        XCTAssertEqual(checkbox.state, .on, "on until the user switches it off")
+        XCTAssertEqual(sink.started, 1, "started at configure")
 
         checkbox.performClick(nil)
-        XCTAssertEqual(Analytics.shared.consent, .granted)
-        XCTAssertEqual(sink.started, 1)
-
-        checkbox.performClick(nil)
-        XCTAssertEqual(Analytics.shared.consent, .declined)
+        XCTAssertFalse(Analytics.shared.isEnabled)
         XCTAssertEqual(sink.stopped, 1)
+
+        checkbox.performClick(nil)
+        XCTAssertTrue(Analytics.shared.isEnabled)
+        XCTAssertEqual(sink.started, 2)
     }
 
     func testAMenuCommandIsCountedByItsIdentifierOnly() {
-        Analytics.shared.setConsent(.granted)
         let menu = NSMenu()
         let command = menu.addItem(withTitle: "Find…", action: nil, keyEquivalent: "")
         command.identifier = NSUserInterfaceItemIdentifier("menu.edit.find")
@@ -64,7 +64,8 @@ final class UsageStatisticsTests: XCTestCase {
         XCTAssertEqual(sink.captured.first?.1["command"], .string("menu.edit.find"))
     }
 
-    func testNothingIsCountedWithoutConsent() {
+    func testNothingIsCountedWhenSwitchedOff() {
+        Analytics.shared.setEnabled(false)
         let menu = NSMenu()
         let command = menu.addItem(withTitle: "Find…", action: nil, keyEquivalent: "")
         command.identifier = NSUserInterfaceItemIdentifier("menu.edit.find")

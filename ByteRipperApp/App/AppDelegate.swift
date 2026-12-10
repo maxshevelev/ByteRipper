@@ -171,9 +171,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             UpdateChecker.shared = updates
             updates.start()
         }
-        // Anonymous usage statistics, if the user agreed, and the question
-        // asked once if not (`Design/ANALYTICS.md`). The test host gets the
-        // gate with nowhere to send to, reading the suite's own defaults.
+        // Anonymous usage statistics, unless switched off in Settings ▸
+        // General (`Design/ANALYTICS.md`). The test host gets the gate with
+        // nowhere to send to, reading the suite's own defaults.
         UsageStatistics.start(sending: !MainViewController.isRunningTests)
         // The menu bar belongs to the application, not to a window: it is built
         // once, here, and its commands travel the responder chain to whichever

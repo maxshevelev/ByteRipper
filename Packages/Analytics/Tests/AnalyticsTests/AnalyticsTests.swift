@@ -28,57 +28,58 @@ final class AnalyticsTests: XCTestCase {
         super.tearDown()
     }
 
-    func testNothingIsSentUntilTheUserAgrees() {
+    func testSentUnlessSwitchedOff() {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)
-        XCTAssertEqual(analytics.consent, .undecided)
-        analytics.record(.toolOpened(tool: "dev.maxik.tool.fit"))
-        XCTAssertTrue(sink.captured.isEmpty)
-        XCTAssertTrue(sink.started.isEmpty)
-
-        analytics.setConsent(.granted)
-        XCTAssertEqual(sink.started.count, 1)
+        XCTAssertTrue(analytics.isEnabled, "on until the user switches it off")
         analytics.record(.toolOpened(tool: "dev.maxik.tool.fit"))
         XCTAssertEqual(sink.captured.map(\.0), ["tool_opened"])
     }
 
-    func testDecliningStopsSendingAndForgets() {
+    func testSwitchingOffStopsSendingAndForgets() {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)
-        analytics.setConsent(.granted)
-        analytics.setConsent(.declined)
+        analytics.setEnabled(false)
         XCTAssertEqual(sink.stopped, 1)
         analytics.record(.findUsed(kind: .smart))
         XCTAssertTrue(sink.captured.isEmpty)
+
+        analytics.setEnabled(true)
+        XCTAssertEqual(sink.started.count, 1)
+        analytics.record(.findUsed(kind: .smart))
+        XCTAssertEqual(sink.captured.count, 1)
     }
 
-    func testDecliningFromUndecidedHasNothingToStop() {
+    func testSettingTheSameValueAgainDoesNothing() {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)
-        analytics.setConsent(.declined)
+        analytics.setEnabled(true)
+        XCTAssertTrue(sink.started.isEmpty)
         XCTAssertEqual(sink.stopped, 0)
-        XCTAssertEqual(analytics.consent, .declined)
     }
 
-    func testAnAgreementGivenAtAnEarlierLaunchStartsAtConfigure() {
-        defaults.set(AnalyticsConsent.granted.rawValue, forKey: Analytics.consentKey)
+    func testConfigureStartsUnlessSwitchedOff() {
         let sink = RecordingSink()
         Analytics.configure(sink: sink, defaults: defaults, superProperties: ["edition": .string("macos")])
         XCTAssertEqual(sink.started, [["edition": .string("macos")]])
+
+        defaults.set(false, forKey: Analytics.enabledKey)
+        let off = RecordingSink()
+        Analytics.configure(sink: off, defaults: defaults, superProperties: [:])
+        XCTAssertTrue(off.started.isEmpty)
         Analytics.configure(sink: nil, defaults: defaults, superProperties: [:])
     }
 
-    func testWithoutASinkNothingIsAvailable() {
+    func testWithoutASinkNothingHappens() {
         let analytics = Analytics(sink: nil, defaults: defaults)
-        XCTAssertFalse(analytics.isAvailable)
-        analytics.setConsent(.granted)
+        analytics.setEnabled(false)
+        analytics.setEnabled(true)
         analytics.record(.findUsed(kind: .pattern))  // must not crash
     }
 
     func testACommandRepeatedQuicklyCountsOnce() {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)
-        analytics.setConsent(.granted)
         var time = Date(timeIntervalSince1970: 0)
         analytics.now = { time }
         analytics.record(.commandUsed(command: "menu.edit.find-next", via: .key))
@@ -96,7 +97,6 @@ final class AnalyticsTests: XCTestCase {
     func testAnythingButAnIdentifierIsDropped() {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)
-        analytics.setConsent(.granted)
         analytics.record(.commandUsed(command: "Edit ▸ Find", via: .menu))
         analytics.record(.commandUsed(command: "dev.maxik.tool.fit", via: .menu))
         analytics.record(.toolOpened(tool: "/Users/someone/dump.bin"))
