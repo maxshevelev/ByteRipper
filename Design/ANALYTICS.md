@@ -43,8 +43,11 @@ country — on macOS and on the web, where most users are.
   every path in it (one that starts a word: `Swift/Array.swift` stays) and
   everything in quotes, curly or straight, is replaced, and a binary image
   keeps only its file's name (`PostHogSink.redactingPaths`): an exception's
-  reason can name a dump, an image's path the user's home. A bare name with
-  neither cannot be told from a word and stays; the help promises paths.
+  reason can name a dump, an image's path the user's home. A folder's name
+  may hold spaces (`USB DISK`); a file's may not, or the sentence after the
+  path would go too — `/a/bios backup.bin` leaves `backup.bin`. A bare name
+  with no path and no quotes cannot be told from a word and stays; the help
+  promises paths, not names.
 - **No session replay, ever.** It would record the hex view, i.e. the dump.
   On the web also no autocapture of element text, and no heatmaps over the
   panes.

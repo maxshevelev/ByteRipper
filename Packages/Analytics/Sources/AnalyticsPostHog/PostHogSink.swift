@@ -118,13 +118,20 @@ public final class PostHogSink: AnalyticsSink {
         }
     }
 
+    /// One path segment's character: no slash, no space, no colon, no quote.
+    private static let segment = #"[^/\s:'"`“”‘’]"#
+    /// A path: `/a/b/c`, `~/a`, `file:///a/b` — one that starts a word, so
+    /// `Swift/Array.swift:600`, a source file the runtime names in a
+    /// `fatalError`, stays. A folder may have spaces in its name (`USB DISK`,
+    /// `Mobile Documents`) since a slash follows it; the last segment may
+    /// not, or the sentence after a path would go with it.
+    private static let pathPattern =
+        #"(?<![\w.~/])(?:file://)?~?(?:/"# + segment + #"+(?:\s"# + segment + #"+)*(?=/))*/"#
+        + segment + #"+/?"#
+
     nonisolated static func redactingPaths(_ text: String) -> String {
         text
-            // `/a/b/c`, `~/a`, `file:///a/b`: the whole path — but only one
-            // that starts a word, so `Swift/Array.swift:600`, a source file
-            // the runtime names in a `fatalError`, stays.
-            .replacingOccurrences(of: #"(?<![\w.~/])(?:file://)?~?(?:/[^/\s:'"`“”‘’]+)+/?"#,
-                                  with: "<path>", options: .regularExpression)
+            .replacingOccurrences(of: pathPattern, with: "<path>", options: .regularExpression)
             // “bios.bin”, ‘bios.bin’, "bios.bin", 'bios.bin': what is quoted.
             .replacingOccurrences(of: #"“[^”]*”|‘[^’]*’|"[^"]*"|(?<!\w)'[^']*'(?!\w)"#,
                                   with: "“…”", options: .regularExpression)

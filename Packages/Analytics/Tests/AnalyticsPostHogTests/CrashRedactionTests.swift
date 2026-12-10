@@ -11,6 +11,12 @@ final class CrashRedactionTests: XCTestCase {
         XCTAssertEqual(PostHogSink.redactingPaths("see ~/Desktop/a.bin"), "see <path>")
     }
 
+    func testAFolderWithSpacesGoesWithItsPath() {
+        XCTAssertEqual(PostHogSink.redactingPaths("cannot read /Volumes/USB DISK/bios.bin: denied"),
+                       "cannot read <path>: denied")
+        XCTAssertEqual(PostHogSink.redactingPaths("at /Users/me/My Dumps/x.rom now"), "at <path> now")
+    }
+
     func testAQuotedNameGoes() {
         XCTAssertEqual(PostHogSink.redactingPaths("The file “bios.bin” couldn’t be opened."),
                        "The file “…” couldn’t be opened.")
