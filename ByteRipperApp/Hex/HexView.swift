@@ -172,7 +172,7 @@ final class HexView: NSView {
         didSet {
             // The decoded-text column's one-string path depends on the new
             // decoder's characters, so its monospacing verdict is re-derived.
-            asciiColumnMonospacedCheck = nil
+            drawnTextCharacters = nil
             // Only the decoded-text column is drawn from the decoder — the hex
             // glyphs are decoder-independent. Invalidate just that band, so a
             // decoding change repaints the ASCII column instead of the whole
@@ -210,11 +210,10 @@ final class HexView: NSView {
     /// changes.
     private var textAttributesCache: [ObjectIdentifier: [NSAttributedString.Key: Any]] = [:]
 
-    /// Cached verdict on whether the decoded-text column can be drawn as one
-    /// string (every character the decoder can emit is exactly one cell wide in
-    /// the current font). `nil` before the first draw or after the font/decoder
-    /// changes.
-    private var asciiColumnMonospacedCheck: Bool?
+    /// The character the decoded-text column draws for each byte value, in the
+    /// current font and decoding (`HexTextCharacters`). `nil` before the first
+    /// draw or after the font or the decoding changes.
+    private var drawnTextCharacters: HexTextCharacters?
 
     /// The window point where the current mouse-down landed; the drag-selection
     /// dead zone is anchored to it (§3.3).
@@ -409,7 +408,7 @@ final class HexView: NSView {
         // The cached attribute dictionaries carry the old font, and the
         // decoded-text column's monospacing verdict was measured in it.
         textAttributesCache.removeAll()
-        asciiColumnMonospacedCheck = nil
+        drawnTextCharacters = nil
         reloadData()
         if let anchor {
             centerRow(containing: anchor)
@@ -1248,15 +1247,10 @@ final class HexView: NSView {
             }
         }
         if drawsAscii {
-            if asciiColumnIsMonospaced {
-                let asciiString = asciiColumnAttributedString(states: states,
-                                                              indicatorColumns: indicatorColumns)
-                if asciiString.length > 0 {
-                    asciiString.draw(at: NSPoint(x: layout.asciiX(column: 0), y: rowY + baseline))
-                }
-            } else {
-                drawAsciiCells(states: states, layout: layout, rowY: rowY, baseline: baseline,
-                               indicatorColumns: indicatorColumns)
+            let asciiString = asciiColumnAttributedString(states: states,
+                                                          indicatorColumns: indicatorColumns)
+            if asciiString.length > 0 {
+                asciiString.draw(at: NSPoint(x: layout.asciiX(column: 0), y: rowY + baseline))
             }
         }
     }
@@ -1368,20 +1362,21 @@ final class HexView: NSView {
 
     /// The decoded-text column of `states` as one attributed string: sixteen
     /// contiguous characters (the ASCII column has no word or group gaps),
-    /// colour per byte — dimmed for non-displayable placeholders, the byte's
-    /// text colour otherwise. Drawn in one call only when every emitted
-    /// character is one cell wide (`asciiColumnIsMonospaced`).
+    /// colour per byte — dimmed for placeholders, the byte's text colour
+    /// otherwise. Every character is one the font holds (`HexTextCharacters`),
+    /// so each takes one cell and stays in its place.
     private func asciiColumnAttributedString(states: [HexByteState],
                                              indicatorColumns: Range<Int>? = nil) -> NSAttributedString {
+        let characters = textCharacters
         let result = NSMutableAttributedString()
         var currentColor: NSColor?
         var pending = ""
         for column in 0..<HexLayout.bytesPerRow {
             guard column < states.count, !states[column].isEOF else { break }
             let state = states[column]
-            let char = textDecoder.decode(state.byte)
+            let char = characters.character(for: state.byte)
             let inIndicator = indicatorColumns?.contains(column) == true
-            let color = textDecoder.isDisplayable(state.byte)
+            let color = characters.isDisplayable(state.byte)
                 ? (inIndicator ? HexTheme.indicatorTextColor(for: state)
                                : HexTheme.textColor(for: state))
                 : (inIndicator ? HexTheme.mutedIndicatorInk : HexTheme.mutedTextColor)
@@ -1393,27 +1388,6 @@ final class HexView: NSView {
         }
         appendRun(&pending, to: result, color: currentColor)
         return result
-    }
-
-    /// Per-cell fallback for the decoded-text column, used when a character the
-    /// decoder can emit is wider than one cell (a glyph missing from the font
-    /// falls back to a substitute). Each character draws at its own cell's
-    /// origin, so a wide glyph never pushes its neighbours off the grid.
-    private func drawAsciiCells(states: [HexByteState], layout: HexLayout, rowY: CGFloat,
-                                baseline: CGFloat, indicatorColumns: Range<Int>? = nil) {
-        for column in 0..<HexLayout.bytesPerRow {
-            guard column < states.count, !states[column].isEOF else { break }
-            let state = states[column]
-            let asciiRect = CGRect(x: layout.asciiX(column: column), y: rowY,
-                                   width: layout.charWidth, height: layout.rowHeight)
-            let char = textDecoder.decode(state.byte)
-            let inIndicator = indicatorColumns?.contains(column) == true
-            let color = textDecoder.isDisplayable(state.byte)
-                ? (inIndicator ? HexTheme.indicatorTextColor(for: state)
-                               : HexTheme.textColor(for: state))
-                : (inIndicator ? HexTheme.mutedIndicatorInk : HexTheme.mutedTextColor)
-            draw(text: String(char), in: asciiRect, baseline: baseline, color: color)
-        }
     }
 
     /// Fills the selection's span of `row` as one continuous rectangle through
@@ -2650,34 +2624,13 @@ final class HexView: NSView {
         return attributes
     }
 
-    /// Whether the decoded-text column can be drawn as one string, re-derived
-    /// after the font or decoder changes (the verdict is cached in
-    /// `asciiColumnMonospacedCheck`).
-    private var asciiColumnIsMonospaced: Bool {
-        if asciiColumnMonospacedCheck == nil {
-            asciiColumnMonospacedCheck = verifyAsciiColumnIsMonospaced()
-        }
-        return asciiColumnMonospacedCheck == true
-    }
-
-    /// Every character the decoder can emit for a row must be exactly one cell
-    /// wide in the current font. A glyph missing from the font falls back to a
-    /// substitute whose advance can differ — a single string would then drift
-    /// every cell after it, so the combined decoded-text column is gated on this
-    /// check. The placeholder is already covered: `decode` returns it for every
-    /// non-displayable byte.
-    private func verifyAsciiColumnIsMonospaced() -> Bool {
-        var distinct = Set<Character>()
-        for byte in UInt8.min...UInt8.max {
-            distinct.insert(textDecoder.decode(byte))
-        }
-        for char in distinct {
-            let width = (String(char) as NSString).size(withAttributes: [.font: font]).width
-            if abs(width - charWidth) > 0.001 {
-                return false
-            }
-        }
-        return true
+    /// The characters the decoded-text column draws, for the current font and
+    /// decoding — worked out once for that pair in the whole app.
+    private var textCharacters: HexTextCharacters {
+        if let drawnTextCharacters { return drawnTextCharacters }
+        let made = HexTextCharacters.for(font: font, decoder: textDecoder)
+        drawnTextCharacters = made
+        return made
     }
 
     /// Appends the accumulated colour run to a column string, starting a new run.
@@ -3881,5 +3834,53 @@ extension UInt64 {
 
     var hexAddress: String {
         "0x" + bareAddress
+    }
+}
+
+/// What the decoded-text column draws for each of the 256 byte values: the
+/// decoder's character where the font has a glyph for it, the placeholder
+/// where it has none — so no character is taken from a substitute font of
+/// another width, and each stays in its cell. A byte the decoding cannot show
+/// is the decoder's placeholder already. Worked out once per font and
+/// decoding: the answer depends on nothing else.
+struct HexTextCharacters {
+    private let characters: [Character]
+    private let displayable: [Bool]
+
+    func character(for byte: UInt8) -> Character { characters[Int(byte)] }
+    /// Whether the byte shows a character of its own, not a placeholder.
+    func isDisplayable(_ byte: UInt8) -> Bool { displayable[Int(byte)] }
+
+    @MainActor private static var made: [String: HexTextCharacters] = [:]
+
+    @MainActor
+    static func `for`(font: NSFont, decoder: any TextDecoder) -> HexTextCharacters {
+        let key = "\(font.fontName)\u{1}\(decoder.identifier)\u{1}\(decoder.placeholder)"
+        if let known = made[key] { return known }
+        // The placeholder must be the font's too; a full stop always is.
+        let placeholder: Character = has(decoder.placeholder, in: font) ? decoder.placeholder : "."
+        var characters: [Character] = []
+        var displayable: [Bool] = []
+        characters.reserveCapacity(256)
+        displayable.reserveCapacity(256)
+        for byte in UInt8.min...UInt8.max {
+            let char = decoder.decode(byte)
+            let inFont = has(char, in: font)
+            characters.append(inFont ? char : placeholder)
+            displayable.append(inFont && decoder.isDisplayable(byte))
+        }
+        let answer = HexTextCharacters(characters: characters, displayable: displayable)
+        made[key] = answer
+        return answer
+    }
+
+    /// Whether `font` itself has a glyph for `char`, without falling back to
+    /// another font.
+    static func has(_ char: Character, in font: NSFont) -> Bool {
+        let units = Array(String(char).utf16)
+        guard !units.isEmpty, units.count <= 2 else { return false }
+        var glyphs = [CGGlyph](repeating: 0, count: units.count)
+        guard CTFontGetGlyphsForCharacters(font as CTFont, units, &glyphs, units.count) else { return false }
+        return glyphs[0] != 0
     }
 }
