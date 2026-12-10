@@ -60,9 +60,15 @@ lifecycle events (`Application Installed`, `Application Updated`,
 | `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, …) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. |
 | `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel) | A new search from the Find bar; stepping through the matches of a search already made is not counted. In the code panel, every press of Return. |
 
-Adding an event: a case of `AnalyticsEvent`, a row here, a line on the help
-page `usage-statistics` in every language, and a test. Renaming one breaks the
-history in PostHog — add a new name instead.
+Adding an event: a case of `AnalyticsEvent`, a row here, and a test. Renaming
+one breaks the history in PostHog — add a new name instead.
+
+The help page `usage-statistics` tells the user what *kinds* of data are sent
+(commands, file size class, tools, kinds of search, versions and country,
+crashes) and what never is; it does not list events. It changes only when an
+event sends a kind of data its list does not name yet — then in every
+language, as any help edit. An event that only adds another command, tool or
+search to the kinds already named leaves the help alone.
 
 ## Configuration
 
