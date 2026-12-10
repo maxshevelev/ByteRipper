@@ -12,7 +12,7 @@ import Localization
 enum UsageStatistics {
     /// The PostHog project's token (`phc_…`). Public by PostHog's design — it
     /// can only send events, not read them. Empty: statistics are off.
-    static let projectToken = ""
+    static let projectToken = "phc_oAgeUoiUcPhX7ETgzCFYx3FRpREqwWgi4WcDcap9AJoY"
     /// The project's ingestion host: the EU cloud.
     static let host = "https://eu.i.posthog.com"
 
