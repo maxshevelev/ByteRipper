@@ -55,6 +55,9 @@ import Localization
     /// step clamps the other.
     public static func scaleColumnWidths(of table: NSTableView, by ratio: CGFloat) {
         guard ratio > 0, ratio != 1 else { return }
+        // One pass over the rows for all the columns, not one per column.
+        table.beginUpdates()
+        defer { table.endUpdates() }
         for column in table.tableColumns {
             let width = (column.width * ratio).rounded()
             let minWidth = (column.minWidth * ratio).rounded()
