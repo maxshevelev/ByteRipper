@@ -502,7 +502,7 @@ import ToolModuleKit
         resetHistory()
         // The code is read at the size of the dump beside it: View ▸ Zoom In
         // and Zoom Out move both.
-        zoomObserver = ToolPanelFont.observeZoom { [weak self] in self?.zoomChanged() }
+        zoomObserver = ToolPanelFont.observeZoom(whileShowing: self) { [weak self] in self?.zoomChanged() }
         newMarkTrackingObserver = CodeRevisionSeen.observeTracking { [weak self] in
             self?.newMarkTrackingChanged()
         }

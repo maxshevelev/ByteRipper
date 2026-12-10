@@ -678,7 +678,7 @@ import UEFITool
             MainActor.assumeIsolated { self?.searchSettingsChanged() }
         }
 
-        zoomObserver = ToolPanelFont.observeZoom { [weak self] in
+        zoomObserver = ToolPanelFont.observeZoom(whileShowing: view) { [weak self] in
             self?.applyPanelFont()
         }
         // The cells read the switch as they are drawn: the rows only have to

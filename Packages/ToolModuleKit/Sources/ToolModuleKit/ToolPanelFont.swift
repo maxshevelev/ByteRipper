@@ -182,4 +182,72 @@ public enum ToolPanelFont {
             MainActor.assumeIsolated { handler() }
         }
     }
+
+    /// As `observeZoom(_:)`, for what `view` shows: while the view's window is
+    /// a tab behind another one, a move is
+    /// only noted, and `handler` runs once when the window comes forward. A
+    /// step of the zoom then costs what is on screen, not every tab open.
+    @MainActor
+    public static func observeZoom(
+        whileShowing view: NSView,
+        _ handler: @escaping @MainActor () -> Void
+    ) -> NSObjectProtocol {
+        ZoomWatch(view: view, handler: handler)
+    }
+}
+
+/// The token `observeZoom(whileShowing:_:)` hands back. Its observations end
+/// when it goes; `NotificationCenter.removeObserver` given it does nothing.
+@MainActor
+final class ZoomWatch: NSObject {
+    private weak var view: NSView?
+    private let handler: @MainActor () -> Void
+    private var pending = false
+    private var tokens: [NSObjectProtocol] = []
+
+    init(view: NSView, handler: @escaping @MainActor () -> Void) {
+        self.view = view
+        self.handler = handler
+        super.init()
+        let center = NotificationCenter.default
+        tokens.append(center.addObserver(forName: ToolPanelFont.zoomDidChangeNotification, object: nil,
+                                         queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.zoomMoved() }
+        })
+        // A window comes forward as a tab chosen, a window ordered in or
+        // made key: whichever arrives first catches the view up.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification,
+                     NSWindow.didChangeOcclusionStateNotification] {
+            tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let window = note.object as? NSWindow
+                MainActor.assumeIsolated { self?.windowCameForward(window) }
+            })
+        }
+    }
+
+    deinit {
+        for token in tokens { NotificationCenter.default.removeObserver(token) }
+    }
+
+    /// Not put off unless the view is in a tab behind another: a window of
+    /// its own, or none yet, takes the size at once.
+    private var isShown: Bool {
+        guard let window = view?.window, let group = window.tabGroup, group.windows.count > 1 else { return true }
+        return group.selectedWindow === window
+    }
+
+    private func zoomMoved() {
+        if isShown {
+            pending = false
+            handler()
+        } else {
+            pending = true
+        }
+    }
+
+    private func windowCameForward(_ window: NSWindow?) {
+        guard pending, let window, window === view?.window, isShown else { return }
+        pending = false
+        handler()
+    }
 }

@@ -173,7 +173,7 @@ import Localization
         applyFont()
         applyState()
         rebuildEntries()
-        zoomObserver = ToolPanelFont.observeZoom { [weak self] in
+        zoomObserver = ToolPanelFont.observeZoom(whileShowing: self) { [weak self] in
             self?.applyFont()
             self?.rebuildEntries()
         }

@@ -341,7 +341,7 @@ import ToolModuleKit
             barWidth
         ])
 
-        zoomObserver = ToolPanelFont.observeZoom { [weak self] in
+        zoomObserver = ToolPanelFont.observeZoom(whileShowing: view) { [weak self] in
             self?.applyPanelFont()
         }
     }

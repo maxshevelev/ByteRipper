@@ -239,7 +239,7 @@ import Localization
             placeholder.centerYAnchor.constraint(equalTo: document.centerYAnchor),
         ] + placeholderInsets)
 
-        zoomObserver = ToolPanelFont.observeZoom { [weak self] in
+        zoomObserver = ToolPanelFont.observeZoom(whileShowing: self) { [weak self] in
             self?.placeholder.font = ToolPanelFont.body()
         }
     }

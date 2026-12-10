@@ -87,4 +87,39 @@ final class ToolPanelFontTests: XCTestCase {
         )
         XCTAssertEqual(told, 1)
     }
+
+    /// A view in a tab behind another is not redrawn at each step: it catches
+    /// up once, when its tab comes forward.
+    func testAViewInATabBehindCatchesUpOnceWhenItsTabComesForward() {
+        func window() -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.tabbingIdentifier = "ZoomWatchTest"
+            window.tabbingMode = .preferred
+            return window
+        }
+        let front = window(), behind = window()
+        front.makeKeyAndOrderFront(nil)
+        defer { front.orderOut(nil); behind.orderOut(nil) }
+        front.addTabbedWindow(behind, ordered: .above)
+        front.tabGroup?.selectedWindow = front
+        let view = NSView()
+        behind.contentView?.addSubview(view)
+        var told = 0
+        let watch = ToolPanelFont.observeZoom(whileShowing: view) { told += 1 }
+        defer { withExtendedLifetime(watch) {} }
+        let post = { NotificationCenter.default.post(name: ToolPanelFont.zoomDidChangeNotification, object: nil) }
+
+        post()
+        post()
+        XCTAssertEqual(told, 0, "the tab is behind another")
+        front.tabGroup?.selectedWindow = behind
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: behind)
+        XCTAssertEqual(told, 1, "caught up once for both steps")
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: behind)
+        XCTAssertEqual(told, 1, "and only while a step is owed")
+        post()
+        XCTAssertEqual(told, 2, "in front, each step at once")
+    }
 }
