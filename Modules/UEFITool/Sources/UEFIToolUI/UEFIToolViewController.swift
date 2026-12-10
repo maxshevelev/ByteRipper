@@ -119,7 +119,7 @@ import UEFITool
     /// it: the summary line, the title fold, the detail panel. It is the
     /// pane's tree as materialized so far — the same nodes `tree` hands out,
     /// in a shape the pure target already knows how to read.
-    private var image: UEFIImage?
+    private var image: UEFIImage? { didSet { moduleFileMarksCache = nil } }
     /// The pane's shared lazy tree — what the outline's rows and children come
     /// from, and what materializes a branch when a row is opened. Nil only
     /// before the first `show`, or when there is no file to read.
@@ -209,12 +209,16 @@ import UEFITool
     /// (`Design/CODE_PANEL_PLAN.md`). The session fills it in the background;
     /// the tree only reads it while dressing a row.
     /// The image nodes with a stored code analysis, and how far each one's review has got.
-    private var codeAnalysis: [NodeID: ToolRowMarks.CodeReadiness] = [:]
+    private var codeAnalysis: [NodeID: ToolRowMarks.CodeReadiness] = [:] { didSet { moduleFileMarksCache = nil } }
     /// Whose code each analysed module is, as its review set it.
-    private var codeOrigins: [NodeID: ModuleOrigin] = [:]
+    private var codeOrigins: [NodeID: ModuleOrigin] = [:] { didSet { moduleFileMarksCache = nil } }
     /// The analysed images whose stored analysis carries a description: their
     /// files wear the (i) that shows its summary.
-    private var codeDescribed: Set<NodeID> = []
+    private var codeDescribed: Set<NodeID> = [] { didSet { moduleFileMarksCache = nil } }
+    /// What each analysed module's file shows, kept until the analyses, the
+    /// origins, the descriptions or the tree change — not worked out again
+    /// for each row drawn.
+    private var moduleFileMarksCache: [NodeID: UEFITreeMarks.ModuleFileMarks]?
     /// The popover a module file's (i) opened, kept while it shows.
     private(set) var moduleSummaryPopover: ToolPanelModuleSummaryPopover?
     /// Whether the file is open for writing. Without it the Fix Checksum menu
@@ -2626,20 +2630,27 @@ extension UEFIToolViewController: NSOutlineViewDataSource, NSOutlineViewDelegate
         return cell
     }
 
+    private func moduleFileMarks(in image: UEFIImage) -> [NodeID: UEFITreeMarks.ModuleFileMarks] {
+        if let moduleFileMarksCache { return moduleFileMarksCache }
+        let made = UEFITreeMarks.moduleFileMarks(analyzed: codeAnalysis, origins: codeOrigins,
+                                                 described: codeDescribed, in: image)
+        moduleFileMarksCache = made
+        return made
+    }
+
     /// What a row wears besides its name, decided in the pure target.
     private func marks(for node: UEFINode) -> ToolRowMarks {
         guard let image else { return .none }
         // The bytes, only for a row whose marks are read off them.
         let reader = node.kind == .lenvBlock ? tree?.spaceReaders.reader(for: node.space) : nil
         let isOpen = outline.isItemExpanded(row(node.id))
+        let fileMarks = node.kind == .file ? moduleFileMarks(in: image)[node.id] : nil
         return UEFITreeMarks.marks(for: node, in: image, badChecksums: badChecksums[node.id] ?? [],
                                    isOpen: isOpen, reader: reader,
                                    code: codeAnalysis[node.id],
-                                   codeModule: UEFITreeMarks.codeModule(node, analyzed: codeAnalysis, in: image),
-                                   origin: UEFITreeMarks.origin(of: node, origins: codeOrigins,
-                                                                analyzed: Set(codeAnalysis.keys), in: image),
-                                   moduleInfo: UEFITreeMarks.summaryImage(of: node, described: codeDescribed,
-                                                                          in: image) != nil,
+                                   codeModule: fileMarks?.codeModule,
+                                   origin: fileMarks?.origin,
+                                   moduleInfo: fileMarks?.summaryImage != nil,
                                    in: Localization.appLanguage)
     }
 

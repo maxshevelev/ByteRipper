@@ -268,6 +268,31 @@ final class UEFITreeMarksTests: XCTestCase {
                        "no analysis on the row, no (i)")
     }
 
+    /// The marks of every module's file at once are those each row works out
+    /// on its own: the least reviewed image, the one origin, the first
+    /// described image — and nothing for a row that is not a module's file.
+    func testModuleFileMarksForTheWholeTreeAgreeWithEachRow() throws {
+        let image = tree()
+        let edk2 = ModuleOrigin(category: .edk2, confidence: .established)
+        let analyzed: [NodeID: ToolRowMarks.CodeReadiness] = [NodeID([0, 0, 1]): .complete,
+                                                              NodeID([0, 0, 0]): .mechanical,
+                                                              NodeID([0, 1, 0, 0, 0, 0]): .partial]
+        let origins = [NodeID([0, 0, 1]): edk2, NodeID([0, 1, 0, 0, 0, 0]): edk2]
+        let described: Set<NodeID> = [NodeID([0, 0, 1]), NodeID([0, 1, 0, 0, 0, 0])]
+        let all = UEFITreeMarks.moduleFileMarks(analyzed: analyzed, origins: origins, described: described, in: image)
+        XCTAssertFalse(all.isEmpty)
+        func walk(_ node: UEFINode) {
+            let one = all[node.id]
+            XCTAssertEqual(one?.codeModule, UEFITreeMarks.codeModule(node, analyzed: analyzed, in: image), node.name)
+            XCTAssertEqual(one?.origin, UEFITreeMarks.origin(of: node, origins: origins,
+                                                             analyzed: Set(analyzed.keys), in: image), node.name)
+            XCTAssertEqual(one?.summaryImage, UEFITreeMarks.summaryImage(of: node, described: described, in: image),
+                           node.name)
+            node.children.forEach(walk)
+        }
+        image.roots.forEach(walk)
+    }
+
     /// A shut volume would wear it for nearly every module: it does not.
     func testAVolumeWearsNoBadgeForWhatItHolds() {
         let volume = UEFINode(id: NodeID([0]), kind: .volume, name: "FV",

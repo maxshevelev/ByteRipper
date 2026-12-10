@@ -154,6 +154,40 @@ public enum UEFITreeMarks {
             .min { $0.path.lexicographicallyPrecedes($1.path) }
     }
 
+    /// What a module's file shows of its analysed images, for every such
+    /// file at once: `codeModule`, `origin` and `summaryImage` give the same
+    /// answers one row at a time, each by going through every analysed image.
+    public struct ModuleFileMarks: Equatable {
+        public var codeModule: ToolRowMarks.CodeReadiness?
+        public var origin: ModuleOrigin?
+        public var summaryImage: NodeID?
+    }
+
+    /// `ModuleFileMarks` for every file that is an analysed image's module,
+    /// worked out once for the tree rather than for each row it draws.
+    public static func moduleFileMarks(analyzed: [NodeID: ToolRowMarks.CodeReadiness],
+                                       origins: [NodeID: ModuleOrigin], described: Set<NodeID>,
+                                       in tree: UEFIImage) -> [NodeID: ModuleFileMarks] {
+        var analyzedOf: [NodeID: [NodeID]] = [:]
+        for image in analyzed.keys {
+            if let file = moduleFile(of: image, in: tree) { analyzedOf[file, default: []].append(image) }
+        }
+        var describedOf: [NodeID: [NodeID]] = [:]
+        for image in described {
+            if let file = moduleFile(of: image, in: tree) { describedOf[file, default: []].append(image) }
+        }
+        var marks: [NodeID: ModuleFileMarks] = [:]
+        for file in Set(analyzedOf.keys).union(describedOf.keys) {
+            let own = analyzedOf[file] ?? []
+            let found = Set(own.map { origins[$0] })
+            marks[file] = ModuleFileMarks(
+                codeModule: own.compactMap { analyzed[$0] }.min(),
+                origin: found.count == 1 ? found.first ?? nil : nil,
+                summaryImage: describedOf[file]?.min { $0.path.lexicographicallyPrecedes($1.path) })
+        }
+        return marks
+    }
+
     public static func origin(of node: UEFINode, origins: [NodeID: ModuleOrigin],
                               analyzed: Set<NodeID>, in tree: UEFIImage) -> ModuleOrigin? {
         guard node.kind == .file else { return nil }
