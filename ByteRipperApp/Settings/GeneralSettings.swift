@@ -1,3 +1,4 @@
+import Analytics
 import Cocoa
 import Localization
 
@@ -39,13 +40,17 @@ final class GeneralSettingsViewController: SectionedSettingsViewController {
     private let workspaceController = WorkspaceSettingsViewController()
     private let comparisonController = ComparisonSettingsViewController()
     private let editingController = EditingSettingsViewController()
+    private let statisticsController = UsageStatisticsSettingsViewController()
 
     /// The sections, for the tests that drive them.
     var workspace: WorkspaceSettingsViewController { workspaceController }
     var comparison: ComparisonSettingsViewController { comparisonController }
     var editing: EditingSettingsViewController { editingController }
+    var statistics: UsageStatisticsSettingsViewController { statisticsController }
 
-    override var sections: [NSViewController] { [workspaceController, comparisonController, editingController] }
+    override var sections: [NSViewController] {
+        [workspaceController, comparisonController, editingController, statisticsController]
+    }
 }
 
 /// The General tab's workspace section: one switch, and what it brings back.
@@ -100,5 +105,62 @@ final class WorkspaceSettingsViewController: NSViewController {
 
     @objc private func restoreChanged(_ sender: NSButton) {
         WorkspaceSettings.set(restoresWorkspace: sender.state == .on)
+    }
+}
+
+/// The General tab's last section: whether anonymous usage statistics are
+/// sent (`Design/ANALYTICS.md`). The same answer the question at first launch
+/// records; off until the user says yes.
+final class UsageStatisticsSettingsViewController: NSViewController {
+    private let checkbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+
+    override func loadView() {
+        let root = NSView()
+
+        // help: settings.general.usage-statistics
+        checkbox.title = L("Send anonymous usage statistics")
+        checkbox.target = self
+        checkbox.action = #selector(changed(_:))
+
+        let caption = NSTextField(wrappingLabelWithString:
+            L("Which commands and tools are used, the approximate size of opened files, and the country. File names, contents, addresses and anything typed are never sent."))
+        caption.font = .systemFont(ofSize: 11)
+        caption.textColor = .secondaryLabelColor
+        caption.maximumNumberOfLines = 4
+
+        for subview in [checkbox, caption] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(subview)
+        }
+        NSLayoutConstraint.activate([
+            checkbox.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            checkbox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            checkbox.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
+
+            caption.topAnchor.constraint(equalTo: checkbox.bottomAnchor, constant: 12),
+            caption.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            caption.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            caption.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
+
+            SettingsMetrics.pinnedWidth(of: root),
+        ])
+        view = root
+        refresh()
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        refresh()
+    }
+
+    func refresh() {
+        checkbox.state = Analytics.shared.consent == .granted ? .on : .off
+    }
+
+    /// The checkbox, for tests.
+    var checkboxForTesting: NSButton { checkbox }
+
+    @objc private func changed(_ sender: NSButton) {
+        Analytics.shared.setConsent(sender.state == .on ? .granted : .declined)
     }
 }

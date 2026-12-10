@@ -94,5 +94,6 @@ extension HelpTopicID {
     public static let settings = HelpTopicID("settings")
     public static let keyboardShortcuts = HelpTopicID("keyboard-shortcuts")
     public static let workspace = HelpTopicID("workspace")
+    public static let usageStatistics = HelpTopicID("usage-statistics")
     public static let projects = HelpTopicID("projects")
 }

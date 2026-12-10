@@ -15,6 +15,10 @@ Stack:
   reference C sources, vendored unmodified as a C target, with their origin and
   version written down beside them.
   One more exception, for these patches only: `Skills/ghidra-uefi/language-patch/descriptor-tables-1.patch`, a patch to Ghidra's x86 language, and `Skills/ghidra-uefi/language-patch/stack-params-1.patch`, a patch to Ghidra's decompiler and its `ParamEntry` for 32-bit x86 stack parameters, and `Skills/ghidra-uefi/language-patch/equates-1.patch`, a patch to the decompiler's constant-pointer rule so a constant with an equate stays a value, and `Skills/ghidra-uefi/language-patch/enum-values-2.patch`, a patch to the decompiler's enum printing so a value that is not a member of an enum of values prints as a number, not as the complement or an OR of other members, and `Skills/ghidra-uefi/language-patch/nds32-standby-1.patch`, a patch to Ghidra's NDS32 language so `standby` goes on to the next instruction instead of branching to itself, and `Skills/ghidra-uefi/language-patch/nds32-bmski33-1.patch`, a patch to Ghidra's NDS32 language so `bmski33` masks its bit in place instead of shifting it down to bit 0, and `Skills/ghidra-uefi/language-patch/volatile-bitfields-1.patch`, a patch to the decompiler's bitfield rules so a write of one bit field to volatile memory (a chip register) prints as an assignment to that field, and `Skills/ghidra-uefi/language-patch/volatile-reads-1.patch`, a patch to the decompiler so a register read once for one bit field prints as that field of the register, and `Skills/ghidra-uefi/language-patch/brace-else-1.patch`, a patch to the decompiler so `else` follows the closing brace on its line when braces open on the same line, and `Skills/ghidra-uefi/language-patch/split-store-1.patch`, a patch to the decompiler so a store that branches share is written in each branch when it picks a chip register, and `Skills/ghidra-uefi/language-patch/ram-bitfields-1.patch`, a patch to the decompiler's bitfield rules so one bit field of a RAM byte written in a branch prints as an assignment to that field, and `Skills/ghidra-uefi/language-patch/known-zero-1.patch`, a patch to the decompiler's masked comparison rule so a masked value a branch has shown to be zero prints as 0 where the compiler reuses it, and `Skills/ghidra-uefi/language-patch/multibit-fields-1.patch`, a patch to the decompiler's bitfield and shared-store rules so a field of several bits written with a constant, in a branch or by a store the branches share, prints as an assignment to that field, and `Skills/ghidra-uefi/language-patch/tail-split-1.patch`, a patch to the decompiler so a short tail that ends in a return is copied into each branch that jumps to it, and `Skills/ghidra-uefi/language-patch/compare-switch-1.patch`, a patch to the decompiler so a tree of compares of one value prints as a switch, kept in the repo and applied by `Scripts/make-patched-ghidra.sh`.
+  And one remote package: the PostHog SDK (`github.com/PostHog/posthog-ios`,
+  pinned to an exact version, with only its `CrashReporting` trait), for the
+  anonymous usage statistics. Only `Packages/Analytics` depends on it, and
+  `Design/ANALYTICS.md` is the contract of what may be sent.
 - Swift Concurrency.
 - UI on MainActor.
 - Long-running operations in background.
@@ -27,7 +31,8 @@ Architecture:
 
 Packages:
 - Every unit of code outside the app target is a local SPM package. There are no
-  remote dependencies, and each package is listed in `packages:` in
+  remote dependencies but the PostHog SDK above, and each package is listed in
+  `packages:` in
   `project.yml` — including one only a tool-module links, so Xcode can see it.
 - `Packages/<Name>` — a shared library: one target `<Name>`, one product
   `<Name>`, tests in `Tests/<Name>Tests`. Vendored C sits in extra targets
@@ -43,6 +48,7 @@ Packages:
 - Code two tool-modules both need moves to a shared package under `Packages/`.
 - Every package: `swift-tools-version: 5.9`, `platforms: [.macOS(.v14)]`, and a
   header comment saying what it is and why it is a package of its own.
+  `Packages/Analytics` is 6.1: it takes the PostHog SDK with chosen traits.
 - After adding a package or a source file: `xcodegen generate`. The test script
   finds a new package by itself and regenerates the project on every run.
 

@@ -1,0 +1,123 @@
+import Foundation
+
+/// One thing the app may report about how it is used — the whole list
+/// (`Design/ANALYTICS.md`, which the web edition ports word for word).
+///
+/// Every value an event carries is one of the app's own identifiers or a
+/// bucket. Nothing here can hold a file name, a path, a byte, an address, a
+/// search text or anything else the user typed: a case that could would be a
+/// breach of what the Settings caption and the help promise.
+public enum AnalyticsEvent: Equatable, Sendable {
+    /// A command of the menu bar was given, by its `MenuCommandID`
+    /// (`menu.edit.find`), from the menu or by its key.
+    case commandUsed(command: String, via: CommandRoute)
+    /// A file was opened into a pane; `comparing` when both panes hold a file
+    /// afterwards.
+    case fileOpened(size: FileSizeBucket, comparing: Bool)
+    /// A tool-module was chosen for a tab, by its identifier
+    /// (`dev.maxik.tool.fit`).
+    case toolOpened(tool: String)
+    /// A new search was started from the Find bar (not a step through the
+    /// matches of one already found).
+    case findUsed(kind: FindKind)
+
+    /// How a command reached the app.
+    public enum CommandRoute: String, Sendable {
+        case menu
+        case key
+    }
+
+    /// What the Find bar was asked for — its kind, never its text.
+    public enum FindKind: String, Sendable {
+        /// Hex bytes, with or without a mask.
+        case pattern
+        /// Smart Search: text tried in the encodings the dump may hold.
+        case smart
+        /// Text in the code panel.
+        case code
+    }
+
+    /// The event's name, as PostHog lists it.
+    public var name: String {
+        switch self {
+        case .commandUsed: return "command_used"
+        case .fileOpened: return "file_opened"
+        case .toolOpened: return "tool_opened"
+        case .findUsed: return "find_used"
+        }
+    }
+
+    /// The event's properties.
+    public var properties: [String: AnalyticsValue] {
+        switch self {
+        case .commandUsed(let command, let via):
+            return ["command": .string(command), "via": .string(via.rawValue)]
+        case .fileOpened(let size, let comparing):
+            return ["size": .string(size.rawValue), "comparing": .bool(comparing)]
+        case .toolOpened(let tool):
+            return ["tool": .string(tool)]
+        case .findUsed(let kind):
+            return ["kind": .string(kind.rawValue)]
+        }
+    }
+
+    /// Whether the event may be sent: the identifiers it carries look like the
+    /// app's own. A guard against a caller passing something else — a title, a
+    /// path — in the place of an identifier; such an event is dropped.
+    public var isWellFormed: Bool {
+        switch self {
+        case .commandUsed(let command, _):
+            return command.hasPrefix("menu.") && Self.isIdentifier(command)
+        case .toolOpened(let tool):
+            return Self.isIdentifier(tool)
+        case .fileOpened, .findUsed:
+            return true
+        }
+    }
+
+    /// Lower-case ASCII letters, digits, `.`, `-` and `_`, at most 64.
+    static func isIdentifier(_ text: String) -> Bool {
+        guard !text.isEmpty, text.utf8.count <= 64 else { return false }
+        return text.utf8.allSatisfy { byte in
+            (byte >= 0x61 && byte <= 0x7A) || (byte >= 0x30 && byte <= 0x39)
+                || byte == 0x2E || byte == 0x2D || byte == 0x5F
+        }
+    }
+}
+
+/// A property value: what PostHog's properties may hold, and nothing richer.
+public enum AnalyticsValue: Equatable, Sendable {
+    case string(String)
+    case bool(Bool)
+
+    var object: Any {
+        switch self {
+        case .string(let value): return value
+        case .bool(let value): return value
+        }
+    }
+}
+
+/// The size of an opened file, by the sizes flash chips come in: an EC or a
+/// small SPI chip, then 4, 8, 16 and 32 MiB BIOS chips, then anything larger.
+/// A bound is inclusive, so a 16 MiB dump is `upTo16MB`.
+public enum FileSizeBucket: String, Sendable, CaseIterable {
+    case upTo1MB = "up_to_1mb"
+    case upTo4MB = "up_to_4mb"
+    case upTo8MB = "up_to_8mb"
+    case upTo16MB = "up_to_16mb"
+    case upTo32MB = "up_to_32mb"
+    case over32MB = "over_32mb"
+
+    public init(bytes: UInt64) {
+        let mib: UInt64 = 1024 * 1024
+        switch bytes {
+        case ...mib: self = .upTo1MB
+        case ...(4 * mib): self = .upTo4MB
+        case ...(8 * mib): self = .upTo8MB
+        case ...(16 * mib): self = .upTo16MB
+        case ...(32 * mib): self = .upTo32MB
+        default: self = .over32MB
+        }
+    }
+}

@@ -1,0 +1,71 @@
+# Usage statistics
+
+What ByteRipper may report about how it is used, and how. This file is the
+contract: the macOS app implements it in `Packages/Analytics`
+(`AnalyticsEvent` is the list below, in code), and the web edition ports it
+word for word — the same event names, the same properties, the same values —
+so the two editions' numbers can be read side by side in one PostHog project.
+
+## Why
+
+To see which functions are used and how: which tools, which commands, from the
+menu or by key, on what sizes of dump, in which language and from which
+country — on macOS and on the web, where most users are.
+
+## Rules
+
+- **Nothing before consent.** The answer is asked once, at the first launch of
+  a build that can send; until it is "yes" the SDK is not even started: no
+  identifier is written, nothing touches the network. Settings ▸ General
+  changes the answer; "no" forgets the installation's identifier (`reset`).
+- **A closed list.** Every event is a case below. A value is an identifier of
+  the app's own (a `MenuCommandID`, a tool-module identifier), a bucket, or a
+  flag. Never a file name, a path, a byte, an address, a search text, a note, a
+  bookmark name, a field's contents, or anything an agent reads or writes. An
+  identifier is checked (`[a-z0-9._-]{1,64}`, a command also `menu.`-prefixed)
+  and an event that fails is dropped, not sent.
+- **No person.** Events are sent with `personProfiles = .never` (web:
+  `person_profiles: 'never'`). An installation is a random identifier and
+  nothing else: no name, no e-mail, no account.
+- **Country, not address.** GeoIP stays on — the country is wanted (Russian and
+  German are the app's other languages). The PostHog project discards the
+  client IP (Project settings ▸ "Discard client IP data"), so the address is
+  not stored.
+- **Crashes** are reported as `$exception` at the next launch (macOS: the
+  SDK's crash reporting; web: exception autocapture).
+- **No session replay, ever.** It would record the hex view, i.e. the dump.
+  On the web also no autocapture of element text, and no heatmaps over the
+  panes.
+- A command repeated within 2 seconds — a key held or tapped through matches —
+  counts once.
+
+## Super properties (on every event)
+
+| Property | Values |
+|---|---|
+| `edition` | `macos`, `web`, `windows` (the web edition's desktop build) |
+| `app_language` | `en`, `ru`, `de` — the interface's language, not the system's |
+
+The SDK adds its own: app version, OS and version, and on macOS the app
+lifecycle events (`Application Installed`, `Application Updated`,
+`Application Opened`, `Application Backgrounded`).
+
+## Events
+
+| Event | Properties | When |
+|---|---|---|
+| `command_used` | `command`: the `MenuCommandID` (`menu.edit.find`, `menu.tools.dev.maxik.tool.fit`); `via`: `menu` or `key` | A command of the menu bar is given. macOS: `NSMenu.didSendActionNotification`; items with no `menu.` identifier are not commands. |
+| `file_opened` | `size`: `up_to_1mb`, `up_to_4mb`, `up_to_8mb`, `up_to_16mb`, `up_to_32mb`, `over_32mb` (MiB, inclusive); `comparing`: true when both panes hold a file once this one is open | A file is opened into a pane by the user (Open, drop, Open Recent, Finder). Not a reload of the same file, not a workspace restored at launch. |
+| `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, …) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. |
+| `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel) | A new search from the Find bar; stepping through the matches of a search already made is not counted. In the code panel, every press of Return. |
+
+Adding an event: a case of `AnalyticsEvent`, a row here, a line on the help
+page `usage-statistics` in every language, and a test. Renaming one breaks the
+history in PostHog — add a new name instead.
+
+## Configuration
+
+`ByteRipperApp/App/UsageStatistics.swift`: the project token (`phc_…`, public
+by PostHog's design — it can send, not read) and the host,
+`https://eu.i.posthog.com`. An empty token is a build that sends nothing and
+never asks. The test host never sends and is never asked.

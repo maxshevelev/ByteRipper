@@ -13,6 +13,7 @@ import ToolModuleKit
 import UEFIContentSource
 import UEFIImage
 import ALSplitView
+import Analytics
 
 /// Whether each diff-navigation action currently has a block to go to (§10.3).
 /// A false value means the command is disabled — wrong mode, index still
@@ -2181,6 +2182,9 @@ final class MainViewController: NSViewController {
         let tools = frontTools
         let reading = tools.boundPane
         tools.activate(sender.representedObject as? String)
+        if let tool = sender.representedObject as? String {
+            Analytics.shared.record(.toolOpened(tool: tool))
+        }
         if tools.session != nil {
             tools.session?.focusChoice()
         } else if let reading {
@@ -3995,6 +3999,9 @@ final class MainViewController: NSViewController {
             // A successful open is what the recent list is: record it here,
             // and a re-open through this same pipeline bumps it.
             _ = RecentFilesStore.record(url)
+            // Its size class only — never its name (`Design/ANALYTICS.md`).
+            Analytics.shared.record(.fileOpened(size: FileSizeBucket(bytes: pane.fileSize),
+                                                comparing: windowModel.pane1.isOpen && windowModel.pane2.isOpen))
             return true
         } catch {
             presentFileError(L("Could not open file."), error, url: url)

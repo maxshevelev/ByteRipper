@@ -1,4 +1,5 @@
 import AppKit
+import Analytics
 import ByteRipperCore
 import CodeView
 import Find
@@ -266,6 +267,7 @@ extension BackgroundOperation: FindActivity {}
     private func runSearch(_ request: FindBarView.Request, direction: SearchDirection) {
         if case .text(let text, let caseSensitive, let wholeWord) = request {
             guard let code = shownIn else { return }
+            Analytics.shared.record(.findUsed(kind: .code))
             runCodeSearch(TextQuery(text: text, caseSensitive: caseSensitive, wholeWord: wholeWord),
                           direction: direction, in: code)
             return
@@ -279,6 +281,12 @@ extension BackgroundOperation: FindActivity {}
            pane.finder.passInFlight == nil {
             step(direction, in: pane)
             return
+        }
+        // A new search, not a step: its kind, never its text.
+        if case .pattern = request {
+            Analytics.shared.record(.findUsed(kind: .pattern))
+        } else {
+            Analytics.shared.record(.findUsed(kind: .smart))
         }
         pass(attempts, direction: direction, goal: .showTheMatch, in: pane)
     }

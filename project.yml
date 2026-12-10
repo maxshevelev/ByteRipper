@@ -93,6 +93,11 @@ packages:
   # directly, so the test bundle shares the app's copy of the store.
   IntelCPUID:
     path: Packages/IntelCPUID
+  # The anonymous usage statistics, sent only if the user agreed, and the
+  # closed list of what they may hold (`Design/ANALYTICS.md`). Wraps the PostHog
+  # SDK, the app's one remote dependency. Only the app links it.
+  Analytics:
+    path: Packages/Analytics
   # The session written down and brought back at launch: the value, the rule
   # for a file that changed on disk, and the folder (`Design/WORKSPACE_PLAN.md`).
   # Only the app links it.
@@ -237,6 +242,9 @@ targets:
       # The processor tables, for the Intel CPUID Lookup window — the same
       # store the FIT panel reads.
       - package: IntelCPUID
+      # The usage statistics: the menu commands, the files opened (by size
+      # only), the tools chosen and the searches started.
+      - package: Analytics
       # The workspace the app writes down and restores at launch.
       - package: Workspace
       # The language the app speaks, and every word it says in it.
