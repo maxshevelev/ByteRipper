@@ -39,11 +39,15 @@ enum UsageStatistics {
         menuObserver = NotificationCenter.default.addObserver(
             forName: NSMenu.didSendActionNotification, object: nil, queue: .main
         ) { notification in
-            guard let item = notification.userInfo?["MenuItem"] as? NSMenuItem,
-                  let id = item.identifier?.rawValue, MenuCommand.isCommandID(id),
-                  isInMenuBar(item) else { return }
-            let route: AnalyticsEvent.CommandRoute = NSApp.currentEvent?.type == .keyDown ? .key : .menu
+            let item = notification.userInfo?["MenuItem"] as? NSMenuItem
+            // Posted on the main queue: the menu bar and the current event
+            // are read where they live.
             MainActor.assumeIsolated {
+                guard let item, let id = item.identifier?.rawValue, MenuCommand.isCommandID(id),
+                      isInMenuBar(item) else { return }
+                // `key` also when an open menu is walked with the arrows and
+                // Return: that is the keyboard too.
+                let route: AnalyticsEvent.CommandRoute = NSApp.currentEvent?.type == .keyDown ? .key : .menu
                 Analytics.shared.record(.commandUsed(command: id, via: route))
             }
         }

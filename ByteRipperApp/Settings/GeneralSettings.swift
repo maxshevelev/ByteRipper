@@ -122,7 +122,7 @@ final class UsageStatisticsSettingsViewController: NSViewController {
         checkbox.action = #selector(changed(_:))
 
         let caption = NSTextField(wrappingLabelWithString:
-            L("Which commands and tools are used, the approximate size of opened files, and the country. File names, contents, addresses and anything typed are never sent."))
+            L("Which commands and tools are used, the approximate size of opened files, the country, and crash reports. File names, contents, addresses and anything typed are never sent."))
         caption.font = .systemFont(ofSize: 11)
         caption.textColor = .secondaryLabelColor
         caption.maximumNumberOfLines = 4

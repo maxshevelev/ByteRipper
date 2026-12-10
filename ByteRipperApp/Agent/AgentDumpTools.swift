@@ -1,4 +1,5 @@
 import Cocoa
+import Analytics
 import AgentKit
 import ByteRipperCore
 import HexText
@@ -25,13 +26,16 @@ final class AgentDumpTools {
     init(desk: AgentDesk) {
         self.desk = desk
         openInNewTab = { [weak desk] url in
-            guard let controller = desk?.keyTab() else {
-                // No dump window open — only the Annotations window, say: a
-                // dump tab is made beside it.
-                (NSApp.delegate as? AppDelegate)?.openInNewTab(url)
-                return
+            // The agent's open, not the user's: not a `file_opened`.
+            Analytics.shared.withoutRecording {
+                guard let controller = desk?.keyTab() else {
+                    // No dump window open — only the Annotations window, say: a
+                    // dump tab is made beside it.
+                    (NSApp.delegate as? AppDelegate)?.openInNewTab(url)
+                    return
+                }
+                controller.openFilesInNewTab([url])
             }
-            controller.openFilesInNewTab([url])
         }
     }
 

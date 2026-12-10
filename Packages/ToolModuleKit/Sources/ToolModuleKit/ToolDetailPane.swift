@@ -541,7 +541,9 @@ extension Notification.Name {
         } else {
             return false
         }
-        return showQuickLook()
+        let shown = showQuickLook()
+        if shown { onQuickLookOpenedByUser?() }
+        return shown
     }
 
     private static func isPlainSpace(_ event: NSEvent) -> Bool {

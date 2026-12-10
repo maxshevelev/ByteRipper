@@ -132,18 +132,24 @@ final class ToolDetailPaneTests: XCTestCase {
 
     func testTheCornerButtonOpensAndCloses() throws {
         fill()
+        var opened = 0
+        pane.onQuickLookOpenedByUser = { opened += 1 }
         try XCTUnwrap(pane.detail.expandButtonForTesting).performClick(nil)
         XCTAssertTrue(pane.isQuickLookShown)
         try XCTUnwrap(pane.detail.expandButtonForTesting).performClick(nil)
         XCTAssertFalse(pane.isQuickLookShown)
+        XCTAssertEqual(opened, 1, "opening is the reader's, closing is not reported")
     }
 
     func testSpaceOnTheTableOpens() {
         fill()
+        var opened = 0
+        pane.onQuickLookOpenedByUser = { opened += 1 }
         XCTAssertFalse(pane.handleKeyWhileShut(key(" ", code: 49, modifiers: .command)),
                        "a modified Space is someone else's shortcut")
         XCTAssertTrue(pane.handleKeyWhileShut(key(" ", code: 49)))
         XCTAssertTrue(pane.isQuickLookShown)
+        XCTAssertEqual(opened, 1, "Space is the reader's, as the button is")
     }
 
     /// The details' own rows, clicked into to select a value, are the

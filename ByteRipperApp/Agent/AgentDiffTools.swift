@@ -1,4 +1,5 @@
 import Cocoa
+import Analytics
 import AgentKit
 import ByteRipperCore
 import HexText
@@ -34,7 +35,10 @@ final class AgentDiffTools {
         self.desk = desk
         self.modules = modules
         openPairInNewTab = { [weak desk] first, second in
-            desk?.keyTab()?.openFilesInNewTab([first, second])
+            // The agent's open, not the user's: not a `file_opened`.
+            Analytics.shared.withoutRecording {
+                desk?.keyTab()?.openFilesInNewTab([first, second])
+            }
         }
     }
 
@@ -314,7 +318,9 @@ final class AgentDiffTools {
         if let controller = place.controller, place.slot == "A", !controller.windowModel.pane2.isOpen {
             try reopenable(other)
             desk.bringForward(place)
-            controller.openFiles([secondURL], placement: .otherPane)
+            Analytics.shared.withoutRecording {
+                controller.openFiles([secondURL], placement: .otherPane)
+            }
             controller.apply(mode: .comparison)
         } else {
             try reopenable(place)

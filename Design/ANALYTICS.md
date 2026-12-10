@@ -17,8 +17,14 @@ country — on macOS and on the web, where most users are.
 - **On unless switched off.** No question is asked; statistics are sent from
   the first launch. Settings ▸ General switches them off (web: the same switch
   in its Settings); switched off, the SDK is not started — no identifier is
-  written, nothing touches the network — and switching off forgets the
-  installation's identifier (`reset`). The help page says so.
+  written, nothing touches the network. Switching off opts the SDK out,
+  deletes its folder (the installation's identifier, the events not sent
+  yet) and closes it — not `reset`, which asks for feature flags under a new
+  identifier at once. The help page says so.
+- **Two requests, no more.** The events, in batches, and once a launch the
+  project's configuration (`/config`), which says whether crashes are wanted.
+  Feature flags are never asked for (`preloadFeatureFlags = false`): the app
+  has none, and the request would carry the identifier.
 - **A closed list.** Every event is a case below. A value is an identifier of
   the app's own (a `MenuCommandID`, a tool-module identifier), a bucket, or a
   flag. Never a file name, a path, a byte, an address, a search text, a note, a
@@ -33,7 +39,10 @@ country — on macOS and on the web, where most users are.
   client IP (Project settings ▸ "Discard client IP data"), so the address is
   not stored.
 - **Crashes** are reported as `$exception` at the next launch (macOS: the
-  SDK's crash reporting; web: exception autocapture).
+  SDK's crash reporting; web: exception autocapture). Before one is sent,
+  every path in it and every name in quotes is replaced, and a binary
+  image keeps only its file's name (`PostHogSink.redactingPaths`): an
+  exception's reason can name a dump, an image's path the user's home.
 - **No session replay, ever.** It would record the hex view, i.e. the dump.
   On the web also no autocapture of element text, and no heatmaps over the
   panes.
@@ -55,8 +64,8 @@ lifecycle events (`Application Installed`, `Application Updated`,
 
 | Event | Properties | When |
 |---|---|---|
-| `command_used` | `command`: the `MenuCommandID` (`menu.edit.find`, `menu.tools.dev.maxik.tool.fit`); `via`: `menu` or `key` | A command of the menu bar is given. macOS: `NSMenu.didSendActionNotification`; items with no `menu.` identifier are not commands. |
-| `file_opened` | `size`: `up_to_1mb`, `up_to_4mb`, `up_to_8mb`, `up_to_16mb`, `up_to_32mb`, `over_32mb` (MiB, inclusive); `comparing`: true when both panes hold a file once this one is open | A file is opened into a pane by the user (Open, drop, Open Recent, Finder). Not a reload of the same file, not a workspace restored at launch. |
+| `command_used` | `command`: the `MenuCommandID` (`menu.edit.find`, `menu.tools.dev.maxik.tool.fit`); `via`: `menu` or `key` | A command of the menu bar is given. macOS: `NSMenu.didSendActionNotification`; items with no `menu.` identifier are not commands. `key` is any keyboard: the key equivalent, or an open menu walked with the arrows and Return. |
+| `file_opened` | `size`: `up_to_1mb`, `up_to_4mb`, `up_to_8mb`, `up_to_16mb`, `up_to_32mb`, `over_32mb` (MiB, inclusive); `comparing`: true when both panes hold a file once this one is open | A file is opened into a pane by the user (Open, drop, Open Recent, Finder). Not a reload of the same file, not a workspace restored at launch, not a file an agent opens (`Analytics.withoutRecording`). |
 | `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, `dev.maxik.tool.uefi-structure`); `via`: `menu`, `key` or `toolbar` (the Tools pull-down in the window's toolbar) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. The toolbar's rows carry the Tools menu's command identifiers but are not counted as `command_used`. |
 | `tool_action` | `tool`: as above; `action`: the module's name for what was done; `option`: which one, where there are several; `on`: what a switch was set to | A control inside a tool-module is used — the list below. Reported by the module itself, which links the `Analytics` product (the events, no SDK). |
 | `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel) | A new search from the Find bar; stepping through the matches of a search already made is not counted. In the code panel, every press of Return. |
@@ -69,8 +78,8 @@ an agent, a restore or a test also runs.
 | Tool | `action` | `option` / `on` | When |
 |---|---|---|---|
 | all three | `details_expand` | — | The detail list's large view is opened: its expand button or Space (`ToolDetailPane.onQuickLookOpenedByUser`). |
-| UEFI Structure | `node_search` | — | A search of the tree by name, GUID or type with a query not searched before in this panel; Return stepping through the matches of one query counts once. |
-| | `content_search` | — | Find All in Contents mode (its button or Return). |
+| UEFI Structure | `node_search` | — | A search of the tree by name, GUID or type with a query other than the last one counted in this panel — other text, or the same text with another type; Return or ⌘G stepping through the matches of one query counts once. |
+| | `content_search` | — | Find All in Contents mode: its button, Return, or ⌘G, which runs it again. |
 | | `dmi` | — | The DMI button. |
 | | `reveal_in_tree` | `button` (the title row's), `dump_menu` (the dump's right-click Show in Tree) | |
 | | `filter` | `empty_padding`, `superseded_entries`; `on` | A filter of the tree's filter menu is switched. |

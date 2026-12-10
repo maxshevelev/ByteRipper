@@ -351,9 +351,10 @@ import UEFITool
     /// which starts shut.
     let searchState: UEFISearchState
     /// The node search last counted in the statistics: Return steps through
-    /// the matches of one search, and only a new query is a new search. Kept
-    /// here only, never sent.
-    private var lastCountedNodeSearch: String?
+    /// the matches of one search, and only another query — other text, or
+    /// the same text with another type — is a new search. Kept here
+    /// only, never sent.
+    private var lastCountedNodeSearch: UEFITreeQuery?
     private var searchObserver: NSObjectProtocol?
     /// The Contents search running, if one is.
     private var contentSearch: Task<Void, Never>?
@@ -1630,6 +1631,8 @@ import UEFITool
         searchState.isOpen = true
         searchBar.adoptFindPasteboard(intoEmptyField: true)
         if searchState.mode == .contents {
+            // A Contents search is run again whole, as its button runs it.
+            Analytics.shared.record(tool: UEFIToolModule.identifier, "content_search")
             findAllContents()
         } else {
             search(direction)
@@ -1684,8 +1687,8 @@ import UEFITool
     private func search(_ direction: UEFITreeSearch.Direction) {
         let query = searchState.query
         guard !query.isEmpty, let tree else { return }
-        if query.text != lastCountedNodeSearch {
-            lastCountedNodeSearch = query.text
+        if query != lastCountedNodeSearch {
+            lastCountedNodeSearch = query
             Analytics.shared.record(tool: UEFIToolModule.identifier, "node_search")
         }
         // The string searched for is the Mac's find string from here on.

@@ -93,9 +93,11 @@ packages:
   # directly, so the test bundle shares the app's copy of the store.
   IntelCPUID:
     path: Packages/IntelCPUID
-  # The anonymous usage statistics, sent only if the user agreed, and the
-  # closed list of what they may hold (`Design/ANALYTICS.md`). Wraps the PostHog
-  # SDK, the app's one remote dependency. Only the app links it.
+  # The anonymous usage statistics, sent unless the user switched them off,
+  # and the closed list of what they may hold (`Design/ANALYTICS.md`). Two
+  # products: `Analytics`, the events, which the app and the tool-modules link,
+  # and `AnalyticsPostHog`, the PostHog SDK (the app's one remote dependency),
+  # which only the app links.
   Analytics:
     path: Packages/Analytics
   # The session written down and brought back at launch: the value, the rule
@@ -520,6 +522,9 @@ targets:
       - package: LenovoDMI
       # The workspace's value and folder, which the restore tests build.
       - package: Workspace
+      # The usage statistics' gate, which the Settings and menu tests read.
+      - package: Analytics
+        product: Analytics
       - package: PartCodec
       - package: UEFIContentSource
       # The manifest and bytes a code-part test builds and opens.

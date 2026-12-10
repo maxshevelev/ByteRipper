@@ -41,7 +41,8 @@ let package = Package(
         .target(name: "Analytics"),
         .target(name: "AnalyticsPostHog",
                 dependencies: ["Analytics", .product(name: "PostHog", package: "posthog-ios")]),
-        .testTarget(name: "AnalyticsTests", dependencies: ["Analytics"])
+        .testTarget(name: "AnalyticsTests", dependencies: ["Analytics"]),
+        .testTarget(name: "AnalyticsPostHogTests", dependencies: ["AnalyticsPostHog"])
     ],
     swiftLanguageModes: [.v5]
 )

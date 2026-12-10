@@ -50,6 +50,19 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(sink.captured.count, 1)
     }
 
+    func testNothingIsRecordedWhileTheAppActsForAnAgent() {
+        let sink = RecordingSink()
+        let analytics = Analytics(sink: sink, defaults: defaults)
+        analytics.withoutRecording {
+            analytics.record(.fileOpened(size: .upTo1MB, comparing: false))
+            analytics.withoutRecording { analytics.record(.findUsed(kind: .smart)) }
+            analytics.record(.findUsed(kind: .pattern))
+        }
+        XCTAssertTrue(sink.captured.isEmpty)
+        analytics.record(.findUsed(kind: .code))
+        XCTAssertEqual(sink.captured.map(\.0), ["find_used"])
+    }
+
     func testSettingTheSameValueAgainDoesNothing() {
         let sink = RecordingSink()
         let analytics = Analytics(sink: sink, defaults: defaults)

@@ -42,6 +42,7 @@ public final class Analytics {
     /// The clock, for the tests of the repeat rule.
     var now: () -> Date = Date.init
     private var lastCommand: (id: String, at: Date)?
+    private var unrecordedDepth = 0
 
     /// A command given again within this time is a key held down or tapped in
     /// a run — ⌘G through the matches, ⌘Z through the history — and counts once.
@@ -70,7 +71,7 @@ public final class Analytics {
     }
 
     public func record(_ event: AnalyticsEvent) {
-        guard isEnabled, let sink, event.isWellFormed else { return }
+        guard unrecordedDepth == 0, isEnabled, let sink, event.isWellFormed else { return }
         if case .commandUsed(let id, _) = event {
             let time = now()
             defer { lastCommand = (id, time) }
@@ -79,6 +80,16 @@ public final class Analytics {
             }
         }
         sink.capture(event.name, properties: event.properties)
+    }
+
+    /// Runs `body` with nothing recorded: what it does is not the user's
+    /// doing — an agent opening a file goes through the same code as Open.
+    /// Only what `body` does before it returns; a continuation it leaves
+    /// behind (a Save As it waits on) is recorded as usual.
+    public func withoutRecording<T>(_ body: () throws -> T) rethrows -> T {
+        unrecordedDepth += 1
+        defer { unrecordedDepth -= 1 }
+        return try body()
     }
 }
 
