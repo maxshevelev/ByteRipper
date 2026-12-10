@@ -230,19 +230,47 @@ import ToolModuleKit
         return row >= 0 && row < shown.count ? shown[row] : nil
     }
 
-    /// The search field, as it is typed in: counted once each time it goes
-    /// from empty to holding something — a search, not a keystroke. Never
-    /// what it holds.
+    /// The search field, as it is typed in. A search is counted once the typing
+    /// settles — `searchSettleDelay` after the last key, or at once when the
+    /// form is confirmed before that — and by the field the rows it found
+    /// matched (`MicrocodeCatalogue.matches`): `cpuid`, `model`, `sspec`,
+    /// `mixed`, or `no_match`. Never the text itself.
     @objc private func searchChanged() {
-        let typed = !searchField.stringValue.isEmpty
-        if typed && !searchWasCounted {
-            Analytics.shared.record(tool: FITToolModule.identifier, "form_search")
-        }
-        searchWasCounted = typed
         narrow()
+        pendingSearchCount?.cancel()
+        guard !searchField.stringValue.isEmpty else { pendingSearchCount = nil; return }
+        let count = DispatchWorkItem { [weak self] in self?.countSearch() }
+        pendingSearchCount = count
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.searchSettleDelay, execute: count)
     }
 
-    private var searchWasCounted = false
+    static let searchSettleDelay: TimeInterval = 1.5
+    private var pendingSearchCount: DispatchWorkItem?
+    /// The search last counted, so that settling on it again is not a second
+    /// search. Kept here only, never sent.
+    private var lastCountedSearch: String?
+
+    private func countSearch() {
+        pendingSearchCount = nil
+        let text = searchField.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, text != lastCountedSearch else { return }
+        lastCountedSearch = text
+        let matched = MicrocodeCatalogue.matches(of: text, in: shown)
+        let option: String
+        switch matched.count {
+        case 0: option = "no_match"
+        case 1: option = matched.first!.rawValue
+        default: option = "mixed"
+        }
+        Analytics.shared.record(tool: FITToolModule.identifier, "form_search", option: option)
+    }
+
+    /// Counts a search still settling, before the form is confirmed with it.
+    private func countPendingSearch() {
+        guard let pending = pendingSearchCount else { return }
+        pending.cancel()
+        countSearch()
+    }
 
     @objc private func onlyInImageChanged() {
         Analytics.shared.record(tool: FITToolModule.identifier, "form_only_in_image", on: onlyInImage.state == .on)
@@ -279,7 +307,8 @@ import ToolModuleKit
 
     @objc private func addClicked() {
         guard let entry = selectedEntry else { return }
-        Analytics.shared.record(tool: FITToolModule.identifier,  isReplacing ? "form_replace" : "form_add")
+        countPendingSearch()
+        Analytics.shared.record(tool: FITToolModule.identifier, isReplacing ? "form_replace" : "form_add")
         if isReplacing { onReplace?(entry) } else { onAdd?(entry) }
     }
 

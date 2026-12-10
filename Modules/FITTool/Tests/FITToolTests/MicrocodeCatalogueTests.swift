@@ -187,6 +187,26 @@ final class MicrocodeCatalogueTests: XCTestCase {
                                                 processors: processors).isEmpty)
     }
 
+    /// How a search was made, read off what it found: the usage statistics
+    /// count whether a bench looks a microcode up by CPUID, model or S-SPEC.
+    func testASearchSaysWhichFieldItMatched() throws {
+        let processors = [ProcessorFamily(
+            cpuids: ["906EB"], codeNames: ["Coffee Lake S"], productFamilies: [], steppings: ["B0"],
+            segments: ["Desktop"],
+            processors: [ProcessorModel(name: "Intel Core i3-8100", sSpec: ["SR3N5"], sSpecSource: nil, series: nil)]
+        )]
+        func matched(_ search: String) throws -> Set<MicrocodeCatalogue.SearchMatch> {
+            let found = MicrocodeCatalogue.filter(try entries(), vendor: .intel, search: search,
+                                                  processors: processors)
+            return MicrocodeCatalogue.matches(of: search, in: found, processors: processors)
+        }
+        XCTAssertEqual(try matched("906e"), [.cpuid])
+        XCTAssertEqual(try matched("i3-8100"), [.model])
+        XCTAssertEqual(try matched("sr3n5"), [.sSpec])
+        XCTAssertEqual(try matched("zzz"), [], "nothing found, nothing matched")
+        XCTAssertEqual(try matched(""), [])
+    }
+
     /// The repository's table answers the bench's own examples.
     func testTheShippedTableFindsAlderLakeByModelAndSSpec() {
         let named = MicrocodeCatalogue.families(named: "12800H", in: ProcessorNames.current)

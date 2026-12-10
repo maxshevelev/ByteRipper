@@ -79,7 +79,7 @@ an agent, a restore or a test also runs.
 | | `add_microcode` | — | The Add Microcode button (opens the form). |
 | | `replace_microcode`, `remove_microcode` | — | The row's right-click items. |
 | | `cpuid_info` | `panel`, `form` | The processors popover of a CPUID. |
-| | `form_search` | — | The form's search field goes from empty to holding text — one search, not each key. |
+| | `form_search` | `cpuid`, `model`, `sspec` — the field the rows found matched (`MicrocodeCatalogue.matches`); `mixed` when they matched by more than one; `no_match` when nothing was found | A search in the form, counted once the typing settles (1.5 s after the last key, or at once when the form is confirmed before that). Settling again on the same text is not a second search. |
 | | `form_only_in_image` | `on` | The form's "Only CPUIDs in this image" box. |
 | | `form_choose_file` | — | The form's Choose File (your own microcode). |
 | | `form_add`, `form_replace` | — | The form's confirm button (or Return, or a double click), by the form's mode — whatever its title reads. |

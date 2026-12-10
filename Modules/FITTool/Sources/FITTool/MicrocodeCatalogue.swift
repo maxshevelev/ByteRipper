@@ -217,6 +217,48 @@ public enum MicrocodeCatalogue {
         }
     }
 
+    /// Which field of a row a search matched: how the user searched, read off
+    /// what the search found rather than guessed from what was typed.
+    public enum SearchMatch: String, Sendable, Comparable {
+        case cpuid
+        case model
+        case sSpec = "sspec"
+
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// What admitted each of `found` — the rows `filter` returned for
+    /// `search` — by the same rules `filter` applies: a CPUID it begins (its
+    /// own or one of its extended signature table), else a processor it
+    /// serves whose S-SPEC or model name holds the text. Empty when nothing
+    /// was found, or nothing was searched for.
+    public static func matches(
+        of search: String,
+        in found: [MicrocodeCatalogueEntry],
+        processors: [ProcessorFamily] = ProcessorNames.current,
+        signatures: MicrocodeSignatures = .current
+    ) -> Set<SearchMatch> {
+        let needle = search.trimmingCharacters(in: .whitespaces).uppercased()
+        guard !needle.isEmpty else { return [] }
+        let bySSpec = needle.count >= 3
+            ? processors.filter { $0.processors.contains { $0.sSpec.contains(needle) } } : []
+        let byName = needle.count >= 3
+            ? processors.filter { $0.processors.contains { $0.name.uppercased().contains(needle) } } : []
+        var result: Set<SearchMatch> = []
+        for entry in found {
+            let extended = signatures.extendedCPUIDs(of: entry)
+            if entry.cpuidText.hasPrefix(needle) || extended.contains(where: { $0.hasPrefix(needle) }) {
+                result.insert(.cpuid)
+                continue
+            }
+            guard entry.vendor == .intel, let cpuid = entry.cpuid else { continue }
+            let served = [MicrocodeHeader.cpuid(cpuid)] + extended
+            if bySSpec.contains(where: { family in served.contains { family.matches($0) } }) { result.insert(.sSpec) }
+            if byName.contains(where: { family in served.contains { family.matches($0) } }) { result.insert(.model) }
+        }
+        return result
+    }
+
     /// The groups of processors a search names: one with a model whose name
     /// holds the text — `12800H`, `i7-1260P`; three characters at least, or
     /// every name would match — or one sold under exactly that S-SPEC,
