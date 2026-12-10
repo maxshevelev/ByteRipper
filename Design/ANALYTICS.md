@@ -114,5 +114,6 @@ search to the kinds already named leaves the help alone.
 
 `ByteRipperApp/App/UsageStatistics.swift`: the project token (`phc_…`, public
 by PostHog's design — it can send, not read) and the host,
-`https://eu.i.posthog.com`. An empty token is a build that sends nothing. The
-test host never sends.
+`https://eu.i.posthog.com`. An empty token is a build that sends nothing. A
+Debug build never sends (`UsageStatistics.buildSends`): only a Release build
+counts as use. The test host never sends.

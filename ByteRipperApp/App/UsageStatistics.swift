@@ -7,8 +7,8 @@ import Localization
 /// where they go, and the menu commands — the one source of events that needs
 /// no call at its site.
 ///
-/// Sent unless switched off in Settings ▸ General; a build with no project
-/// token sends nothing.
+/// Sent unless switched off in Settings ▸ General; a Debug build, and a build
+/// with no project token, send nothing.
 @MainActor
 enum UsageStatistics {
     /// The PostHog project's token (`phc_…`). Public by PostHog's design — it
@@ -21,12 +21,22 @@ enum UsageStatistics {
     /// `web`, its desktop build `windows`.
     static let edition = "macos"
 
+    /// Whether this build sends at all. Not a Debug build: its launches, its
+    /// crashes and the commands tried while developing are not anybody's use
+    /// of the app. The gate and the menu observer still run, so the Settings
+    /// switch and the events are tried the same in both.
+    #if DEBUG
+    static let buildSends = false
+    #else
+    static let buildSends = true
+    #endif
+
     private static var menuObserver: NSObjectProtocol?
 
     /// Called once at launch. `sending` is false in the test host, which must
     /// never reach PostHog.
     static func start(sending: Bool) {
-        let sink: AnalyticsSink? = !sending || projectToken.isEmpty
+        let sink: AnalyticsSink? = !sending || !buildSends || projectToken.isEmpty
             ? nil : PostHogSink(projectToken: projectToken, host: host)
         Analytics.configure(sink: sink, defaults: AppDefaults.store, superProperties: [
             "edition": .string(edition),
