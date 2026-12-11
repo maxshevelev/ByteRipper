@@ -1113,7 +1113,7 @@ final class FilePaneView: NSView {
 
     /// The first byte on screen: where a place in the navigation history keeps
     /// the view (§10.6).
-    var firstVisibleOffset: UInt64 { hexView.visibleByteRange().lowerBound }
+    var firstVisibleOffset: UInt64 { hexView.settledVisibleByteRange().lowerBound }
 
     /// The bytes on screen, first to last: what the agent service reports as
     /// what the reader is looking at (`Design/AGENT_PLAN.md`, `focus`).

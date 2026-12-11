@@ -52,7 +52,7 @@ final class ScrollGlideTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makePanes(comparing: Bool) throws -> (MainViewController, [FilePaneView]) {
+    private func makePanes(comparing: Bool, second: [UInt8]? = nil) throws -> (MainViewController, [FilePaneView]) {
         let bytes = [UInt8](repeating: 0xAB, count: 1 << 20)
         let controller = MainViewController()
         let window = makeTestWindow(width: 900, height: 600)
@@ -61,7 +61,7 @@ final class ScrollGlideTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         try controller.windowModel.pane1.open(url: try tempFile(bytes))
         if comparing {
-            try controller.windowModel.pane2.open(url: try tempFile(bytes))
+            try controller.windowModel.pane2.open(url: try tempFile(second ?? bytes))
             controller.apply(mode: .comparison)
         } else {
             controller.apply(mode: .singleFile)
@@ -121,19 +121,49 @@ final class ScrollGlideTests: XCTestCase {
         XCTAssertEqual(originY(pane), 50, accuracy: 0.5, "the reader's place is kept")
     }
 
-    func testBothPanesOfAComparisonArriveTogether() throws {
-        let (controller, panes) = try makePanes(comparing: true)
+    /// Next Difference glides only the reader's pane; the other follows. With
+    /// the second file shorter and the step landing on its end, the reader's
+    /// pane still ends with the place centred, not at the shorter file's
+    /// clamped end.
+    func testNextDifferenceCentresTheReadersPaneWhenTheOtherFileIsShorter() throws {
+        let shorter = [UInt8](repeating: 0xAB, count: 600_000)
+        let (controller, panes) = try makePanes(comparing: true, second: shorter)
         XCTAssertEqual(panes.count, 2)
-        HexView.gliding {
-            controller.windowModel.pane1.moveCaret(to: 600_000)
-            controller.windowModel.pane2.moveCaret(to: 600_000)
-        }
+        XCTAssertTrue(pumpUntil(5) { panes.contains { $0.comparisonInfo.contains("differing") } },
+                      "the index must finish building before navigation")
+        controller.windowModel.setActivePane(0)
+        controller.nextDifference()
+        XCTAssertTrue(pumpUntil(5) { controller.windowModel.pane1.caretOffset == 600_000 })
         waitForGlides()
-        XCTAssertEqual(originY(panes[0]), originY(panes[1]), accuracy: 0.5)
-        for pane in panes {
-            let hexView = try XCTUnwrap(pane.scrollView.documentView as? HexView)
-            XCTAssertTrue(hexView.visibleByteRange().contains(600_000))
-            XCTAssertFalse(hexView.isGlidingForTests)
-        }
+        let reader = panes[0]
+        let hexView = try XCTUnwrap(reader.scrollView.documentView as? HexView)
+        XCTAssertFalse(hexView.isGlidingForTests)
+        let clip = reader.scrollView.contentView
+        let row = hexView.hexLayout.rowFrame(row: 600_000 / 16)
+        XCTAssertEqual(clip.bounds.midY, row.midY, accuracy: hexView.hexLayout.rowHeight,
+                       "the place is centred in the reader's pane")
+    }
+
+    func testTheMatchHopsOnlyOnceTheRowsStand() throws {
+        let (_, panes) = try makePanes(comparing: false)
+        let pane = try XCTUnwrap(panes.first)
+        let hexView = try XCTUnwrap(pane.scrollView.documentView as? HexView)
+        HexView.gliding { pane.revealOffsetCentered(800_000) }
+        hexView.bounceFindIndicator()
+        XCTAssertTrue(hexView.isBounceWaitingForGlideForTests)
+        XCTAssertFalse(hexView.isBouncingFindIndicatorForTests, "no hop on moving rows")
+        XCTAssertTrue(pumpUntil(2) { !hexView.isGlidingForTests })
+        XCTAssertFalse(hexView.isBounceWaitingForGlideForTests)
+        XCTAssertTrue(hexView.isBouncingFindIndicatorForTests, "the hop starts as the rows stop")
+    }
+
+    func testAPlaceKeptMidGlideIsWhereTheGlideGoes() throws {
+        let (_, panes) = try makePanes(comparing: false)
+        let pane = try XCTUnwrap(panes.first)
+        HexView.gliding { pane.revealOffsetCentered(800_000) }
+        let settled = pane.firstVisibleOffset
+        waitForGlides()
+        XCTAssertEqual(settled, pane.firstVisibleOffset,
+                       "the history keeps where the view stands, not a frame on the way")
     }
 }

@@ -736,11 +736,24 @@ final class HexView: NSView {
     /// the file size so a viewport past the end never reports bytes that do not
     /// exist. Empty when the file is empty or the view is not in a scroll view.
     func visibleByteRange() -> Range<UInt64> {
-        guard let dataSource, let clip = enclosingScrollView?.contentView else {
-            return 0..<0
-        }
+        guard let clip = enclosingScrollView?.contentView else { return 0..<0 }
+        return byteRange(in: clip.bounds)
+    }
+
+    /// The bytes the view stands on once a glide under way is over — what
+    /// it shows now when nothing glides. The navigation history and the
+    /// workspace keep a place by it: a step taken while rows still glide past
+    /// is a step from where the view was going, not from a frame on the way.
+    func settledVisibleByteRange() -> Range<UInt64> {
+        guard let clip = enclosingScrollView?.contentView else { return 0..<0 }
+        var viewport = clip.bounds
+        if let glide = scrollGlide { viewport.origin.y = glide.plan.target }
+        return byteRange(in: viewport)
+    }
+
+    private func byteRange(in viewport: CGRect) -> Range<UInt64> {
+        guard let dataSource else { return 0..<0 }
         let fileSize = dataSource.fileSize
-        let viewport = clip.bounds
         guard viewport.height > 0, fileSize > 0 else { return 0..<0 }
         let rows = currentLayout.visibleRowRange(in: viewport)
         guard !rows.isEmpty else { return 0..<0 }
@@ -1655,6 +1668,12 @@ final class HexView: NSView {
     /// why it is not (a sublayer composites *above* the view's drawing, so the
     /// bubble would cover the bytes it is supposed to sit under).
     func bounceFindIndicator() {
+        // A hop on rows still gliding past would be over before they stop:
+        // it waits for the view to stand on the match (`endScrollGlide`).
+        if scrollGlide != nil {
+            bounceAfterGlide = true
+            return
+        }
         indicatorBounceStarted = Date().timeIntervalSinceReferenceDate
         if indicatorDisplayLink == nil {
             let link = displayLink(target: self, selector: #selector(stepIndicatorBounce))
@@ -2792,6 +2811,8 @@ final class HexView: NSView {
     private var scrollGlide: RunningGlide?
     private var scrollGlideLink: CADisplayLink?
     private var scrollGlideDeadline: Timer?
+    /// A find indicator hop asked for while the glide runs, started when it ends.
+    private var bounceAfterGlide = false
 
     /// How many `HexView.gliding` calls are open: a centred reveal inside one
     /// glides; anywhere else it jumps, as it always has.
@@ -2811,6 +2832,9 @@ final class HexView: NSView {
         defer { glideScopeDepth -= 1 }
         return try body()
     }
+
+    /// Whether a find indicator hop waits for the glide, for tests.
+    var isBounceWaitingForGlideForTests: Bool { bounceAfterGlide }
 
     /// Whether a glide is under way, for tests.
     var isGlidingForTests: Bool { scrollGlide != nil }
@@ -2882,18 +2906,24 @@ final class HexView: NSView {
             return
         }
         let untouched = abs(clip.bounds.origin.y - glide.lastSetY) <= 0.5
-        endScrollGlide()
         if untouched, abs(clip.bounds.origin.y - glide.plan.target) > 0.5 {
             setClipOriginY(glide.plan.target)
         }
+        endScrollGlide()
     }
 
+    /// Stops the glide where the view stands, and starts the find
+    /// indicator's hop if one waited for it — now, on rows that stay put.
     private func endScrollGlide() {
         scrollGlideLink?.invalidate()
         scrollGlideLink = nil
         scrollGlideDeadline?.invalidate()
         scrollGlideDeadline = nil
         scrollGlide = nil
+        if bounceAfterGlide {
+            bounceAfterGlide = false
+            if window != nil { bounceFindIndicator() }
+        }
     }
 
     private func setClipOriginY(_ originY: CGFloat) {

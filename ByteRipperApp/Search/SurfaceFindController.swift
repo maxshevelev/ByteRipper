@@ -484,8 +484,8 @@ extension BackgroundOperation: FindActivity {}
         // Glided to, so the rows show which way the match lay.
         HexView.gliding { view?.revealSelectionCenteredIfNeeded() }
         // The pop answers the key press — including when a lone match wraps
-        // onto itself. Started *after* the reveal, so its first frame is never
-        // drawn into a pass a scroll is still rearranging.
+        // onto itself. Asked for *after* the reveal; while the rows still
+        // glide, the hex view holds it until they stand on the match.
         view?.bounceFindIndicator()
     }
 

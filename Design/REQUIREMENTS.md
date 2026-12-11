@@ -962,9 +962,11 @@ new command that moves the caret only has to say which kind of move it is:
   there but glides, ease-out, so the rows show which way the place lay: the
   whole way when it is within three viewports, otherwise only the last one
   and a half, started from the side the place lies on (`ScrollGlide`). In a
-  comparison the two panes glide as one. Every other centred reveal jumps;
-  so does every reveal with Reduce Motion on. A scroll by the reader stops
-  a glide where it is.
+  comparison only the reader's pane glides; the other follows through the
+  synchronized scroll. The match's hop starts when the rows stand, and a
+  place the navigation history keeps mid-glide is where the glide goes.
+  Every other centred reveal jumps; so does every reveal with Reduce Motion
+  on. A scroll by the reader stops a glide where it is.
 - Incremental navigation — the arrow keys and the mouse — moves the caret a
   step at a time and takes the minimum scroll that keeps it on screen. (Page
   Up/Down and Home/End are not in this list: they scroll the viewport and leave

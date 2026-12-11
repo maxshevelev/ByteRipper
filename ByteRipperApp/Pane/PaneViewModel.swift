@@ -2384,8 +2384,10 @@ final class PaneViewModel: HexViewDataSource {
     /// Moves the caret to `offset`. `center` (default `true`) marks it a
     /// navigation command: the view centres the caret if it landed outside the
     /// viewport (§10.4). Incremental callers — arrow keys, mouse, Home/End —
-    /// pass `false` for the minimum-scroll follow.
-    func moveCaret(to offset: UInt64, extendSelection: Bool = false, center: Bool = true) {
+    /// pass `false` for the minimum-scroll follow. `scrolls: false` moves it
+    /// without any scroll, for a caller that reveals it itself.
+    func moveCaret(to offset: UInt64, extendSelection: Bool = false, center: Bool = true,
+                   scrolls: Bool = true) {
         guard let doc = document else { return }
         // Caret movement ends the byte being typed: it breaks the typing series
         // *and* closes the nibble group, so the half-typed byte left behind is
@@ -2415,7 +2417,7 @@ final class PaneViewModel: HexViewDataSource {
         // closing above — and Backspace no longer rolls it back from the new
         // position. Undo does.
         pendingInsertOffset = nil
-        notify(selectionChangedOnly: true, reveal: center ? .center : .follow)
+        notify(selectionChangedOnly: true, reveal: !scrolls ? .stay : center ? .center : .follow)
     }
 
     func selectAll() {
