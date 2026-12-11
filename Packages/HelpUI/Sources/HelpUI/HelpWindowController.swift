@@ -1,5 +1,6 @@
 import ALSplitView
 import AppKit
+import Analytics
 import HelpBook
 import Localization
 
@@ -73,9 +74,11 @@ import Localization
     // MARK: - Showing a page
 
     /// Opens `link`, selects its row in the contents, and records where the
-    /// reader was so Back can return there.
-    public func show(_ link: HelpLink, record: Bool = true) {
+    /// reader was so Back can return there. `via` is how the user got there,
+    /// for the usage statistics; nil for a page the window shows by itself.
+    public func show(_ link: HelpLink, record: Bool = true, via: AnalyticsEvent.HelpRoute? = nil) {
         guard let content = render(link) else { return }
+        if let via { Analytics.shared.record(.helpPageViewed(page: Self.statisticsID(link), via: via)) }
         if record, let current, current != link {
             history.append(current)
             if history.count > 50 { history.removeFirst() }
@@ -89,10 +92,19 @@ import Localization
 
     /// The window, open, in front, with `link` shown. The one door the app and
     /// the panels use.
-    public func reveal(_ link: HelpLink) {
+    public func reveal(_ link: HelpLink, via: AnalyticsEvent.HelpRoute) {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
-        show(link)
+        show(link, via: via)
+    }
+
+    /// A page as the statistics name it: a topic by its id, a term as
+    /// `term.<id>`.
+    static func statisticsID(_ link: HelpLink) -> String {
+        switch link {
+        case .topic(let id): return id.rawValue
+        case .term(let id): return "term." + id.rawValue
+        }
     }
 
     private func render(_ link: HelpLink) -> NSAttributedString? {
@@ -177,7 +189,7 @@ import Localization
             pageBottom
         ])
 
-        body.onFollow = { [weak self] link in self?.show(link) }
+        body.onFollow = { [weak self] link in self?.show(link, via: .link) }
 
         splitter.isVertical = true
         splitter.dividerThickness = 1
@@ -251,13 +263,13 @@ import Localization
     public func goBack() {
         guard let previous = history.popLast() else { return }
         if let current { future.append(current) }
-        show(previous, record: false)
+        show(previous, record: false, via: .history)
     }
 
     public func goForward() {
         guard let next = future.popLast() else { return }
         if let current { history.append(current) }
-        show(next, record: false)
+        show(next, record: false, via: .history)
     }
 
     // MARK: - Searching
@@ -293,6 +305,16 @@ import Localization
     /// What the list is showing, for the tests that drive the search field.
     public var listedTitles: [String] {
         shown.flatMap { [$0.title] + $0.children.map(\.title) }
+    }
+
+    /// Clicks the row of `link` in the contents — or in the search's results
+    /// — the way a user does, for tests.
+    func chooseInContents(_ link: HelpLink) {
+        guard let row = HelpOutlineModel.row(for: link, in: shown) else { return }
+        expandParents(of: row)
+        let index = outline.row(forItem: row)
+        guard index >= 0 else { return }
+        outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
     }
 
     /// Types into the search field the way a user does, for tests.
@@ -351,6 +373,7 @@ extension HelpWindowController: NSOutlineViewDelegate {
               let row = outline.item(atRow: outline.selectedRow) as? HelpOutlineRow,
               let link = row.link
         else { return }
-        show(link)
+        let searching = !searchField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        show(link, via: searching ? .search : .contents)
     }
 }

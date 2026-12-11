@@ -25,18 +25,26 @@ let package = Package(
         .package(path: "../Localization"),
         .package(path: "../HelpBook"),
         .package(path: "../AppPalette"),
-        .package(path: "../ALSplitView")
+        .package(path: "../ALSplitView"),
+        // Which pages are read and how they are reached is counted
+        // (`Design/ANALYTICS.md`): the events, not the SDK.
+        .package(path: "../Analytics"),
+        // A test that opens the help window keeps it off the screen.
+        .package(path: "../TestWindowHiding")
     ],
     targets: [
         .target(name: "HelpUI", dependencies: [
             .product(name: "Localization", package: "Localization"),
             .product(name: "HelpBook", package: "HelpBook"),
             .product(name: "AppPalette", package: "AppPalette"),
-            .product(name: "ALSplitView", package: "ALSplitView")
+            .product(name: "ALSplitView", package: "ALSplitView"),
+            .product(name: "Analytics", package: "Analytics")
         ]),
         .testTarget(name: "HelpUITests", dependencies: [
             "HelpUI",
-            .product(name: "HelpBook", package: "HelpBook")
+            .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "Analytics", package: "Analytics"),
+            .product(name: "TestWindowHiding", package: "TestWindowHiding")
         ])
     ]
 )

@@ -74,6 +74,8 @@ lifecycle events (`Application Installed`, `Application Updated`,
 | `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, `dev.maxik.tool.uefi-structure`); `via`: `menu`, `key` or `toolbar` (the Tools pull-down in the window's toolbar) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. The toolbar's rows carry the Tools menu's command identifiers but are not counted as `command_used`. |
 | `tool_action` | `tool`: as above; `action`: the module's name for what was done; `option`: which one, where there are several; `on`: what a switch was set to | A control inside a tool-module is used — the list below. Reported by the module itself, which links the `Analytics` product (the events, no SDK). |
 | `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel) | A new search from the Find bar; stepping through the matches of a search already made is not counted. In the code panel, every press of Return. |
+| `help_page_viewed` | `page`: the topic's id (`usage-statistics`, `tool-uefi`), or `term.<id>` for a glossary entry (`term.fpt`); `via`: `button` (a `?` in a panel, a form or a dialog), `menu` (the Help menu), `popover` (a term popover's Open in Help or a link in it), `contents` (the window's contents list), `search` (a result of the window's search), `link` (a link in a page), `history` (Back or Forward) | A page is shown in the help window at the user's doing. Not the first page the window opens on by itself, nor the row the window selects in the contents for a page it shows. Moving through the contents or the search results with the arrow keys shows, and counts, each page passed. |
+| `help_term_viewed` | `term`: the glossary entry's id (`fpt`, `utfl`) | A term popover is shown by the `?` beside a panel's detail list. |
 
 ### `tool_action` by tool
 
@@ -104,8 +106,8 @@ Adding an event: a case of `AnalyticsEvent`, a row here, and a test. Renaming
 one breaks the history in PostHog — add a new name instead.
 
 The help page `usage-statistics` tells the user what *kinds* of data are sent
-(commands, file size class, tools, kinds of search, versions and country,
-crashes) and what never is; it does not list events. It changes only when an
+(commands, file size class, tools, kinds of search, help pages read,
+versions and country, crashes) and what never is; it does not list events. It changes only when an
 event sends a kind of data its list does not name yet — then in every
 language, as any help edit. An event that only adds another command, tool or
 search to the kinds already named leaves the help alone.

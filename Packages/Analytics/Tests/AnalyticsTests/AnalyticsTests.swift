@@ -147,6 +147,16 @@ final class AnalyticsTests: XCTestCase {
                                                 option: nil, on: nil).isWellFormed)
     }
 
+    func testAHelpPageCarriesItsIdAndRoute() {
+        XCTAssertEqual(AnalyticsEvent.helpPageViewed(page: "usage-statistics", via: .button).name, "help_page_viewed")
+        XCTAssertEqual(AnalyticsEvent.helpPageViewed(page: "term.fpt", via: .search).properties,
+                       ["page": .string("term.fpt"), "via": .string("search")])
+        XCTAssertEqual(AnalyticsEvent.helpTermViewed(term: "fpt").name, "help_term_viewed")
+        XCTAssertEqual(AnalyticsEvent.helpTermViewed(term: "fpt").properties, ["term": .string("fpt")])
+        XCTAssertFalse(AnalyticsEvent.helpPageViewed(page: "Usage Statistics", via: .menu).isWellFormed)
+        XCTAssertFalse(AnalyticsEvent.helpTermViewed(term: "UTFL field").isWellFormed)
+    }
+
     func testSizeBucketsFollowTheChipSizesInclusively() {
         let mib: UInt64 = 1024 * 1024
         XCTAssertEqual(FileSizeBucket(bytes: 0), .upTo1MB)

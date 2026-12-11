@@ -1,4 +1,5 @@
 import AppKit
+import Analytics
 import HelpBook
 import Localization
 
@@ -27,6 +28,7 @@ import Localization
         guard let term = Help.shared.term(id) else { return nil }
         let controller = HelpTermPopover(term: term)
         controller.present(from: anchor, edge: edge)
+        Analytics.shared.record(.helpTermViewed(term: id.rawValue))
         return controller
     }
 
@@ -37,7 +39,7 @@ import Localization
         // window; the reader is sent to the real one instead, where Back works.
         body.onFollow = { [weak self] link in
             self?.close()
-            HelpPresenter.show(link)
+            HelpPresenter.show(link, via: .popover)
         }
 
         let more = NSButton(title: L("Open in Help"), target: self, action: #selector(openInHelp))
@@ -50,7 +52,7 @@ import Localization
 
     @objc private func openInHelp() {
         close()
-        HelpPresenter.show(.term(term.id))
+        HelpPresenter.show(.term(term.id), via: .popover)
     }
 
     /// What the popover is about, for the tests.

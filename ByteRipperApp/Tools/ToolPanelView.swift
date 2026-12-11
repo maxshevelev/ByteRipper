@@ -536,7 +536,7 @@ final class ToolPanelView: NSView, ToolPanelFrame {
 
     @objc private func helpClicked() {
         guard let helpTopic else { return }
-        HelpPresenter.show(topic: helpTopic)
+        HelpPresenter.show(topic: helpTopic, via: .button)
     }
 
     /// The page the header's `?` offers, or nil to take the button away. Set

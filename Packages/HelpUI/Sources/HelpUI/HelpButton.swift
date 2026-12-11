@@ -1,4 +1,5 @@
 import AppKit
+import Analytics
 import HelpBook
 import Localization
 
@@ -105,7 +106,7 @@ import Localization
     public var opens: HelpLink { destination }
 
     @objc private func open() {
-        HelpPresenter.show(destination)
+        HelpPresenter.show(destination, via: .button)
     }
 
     /// "Help: What the Colours Mean" — the destination's own title, so the

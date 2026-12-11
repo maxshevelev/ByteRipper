@@ -698,7 +698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// first.
     @objc func showHelpBook(_ sender: Any?) {
         let link = (sender as? NSMenuItem)?.representedObject as? HelpLink
-        HelpPresenter.show(link ?? .topic(.overview))
+        HelpPresenter.show(link ?? .topic(.overview), via: .menu)
     }
 
     /// App ▸ About ByteRipper: the standard panel, with credits that say where

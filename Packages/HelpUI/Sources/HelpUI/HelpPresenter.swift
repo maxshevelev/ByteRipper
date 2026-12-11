@@ -1,4 +1,5 @@
 import AppKit
+import Analytics
 import HelpBook
 
 /// The one door to the help, for the app and for every tool-module.
@@ -7,7 +8,7 @@ import HelpBook
 /// document's business, it belongs to no pane, and threading a help router
 /// through `ToolHost` would make every tool-module's contract carry a service
 /// that has nothing to do with reading a dump. What a panel needs is exactly
-/// `HelpPresenter.show(.term(...))`.
+/// `HelpPresenter.show(.term(...), via: .button)`.
 ///
 /// The window is built the first time it is asked for and kept: closing it
 /// keeps the reader's place.
@@ -22,13 +23,14 @@ import HelpBook
         return made
     }
 
-    /// Opens the help at `link`.
-    public static func show(_ link: HelpLink) {
-        window.reveal(link)
+    /// Opens the help at `link`; `via` is how the user asked, for the usage
+    /// statistics.
+    public static func show(_ link: HelpLink, via: AnalyticsEvent.HelpRoute) {
+        window.reveal(link, via: via)
     }
 
-    public static func show(topic: HelpTopicID) { show(.topic(topic)) }
-    public static func show(term: HelpTermID) { show(.term(term)) }
+    public static func show(topic: HelpTopicID, via: AnalyticsEvent.HelpRoute) { show(.topic(topic), via: via) }
+    public static func show(term: HelpTermID, via: AnalyticsEvent.HelpRoute) { show(.term(term), via: via) }
 
     /// The book everything reads. Settable so a test can present a book of its
     /// own without touching the resources.
