@@ -283,18 +283,9 @@ extension BackgroundOperation: FindActivity {}
             step(direction, in: pane)
             return
         }
-        // A new search, not a step: its kind, never its text. Smart Search is
-        // counted once it knows what the text was and where it was found.
-        if case .pattern(let pattern, _) = request {
-            Analytics.shared.record(.findUsed(kind: .pattern, masked: pattern.hasHoles))
-            pass(attempts, direction: direction, goal: .showTheMatch, in: pane)
-        } else {
-            pass(attempts, direction: direction, goal: .showTheMatch, in: pane) { found in
-                Analytics.shared.record(.findUsed(
-                    kind: .smart, smartAs: Self.smartAs(found ?? attempts.first?.encoding),
-                    encoding: found.map(Self.foundEncoding) ?? AnalyticsEvent.FoundEncoding.none))
-            }
-        }
+        // A new search, not a step.
+        pass(attempts, direction: direction, goal: .showTheMatch, in: pane,
+             settled: countNewSearch(request, attempts))
     }
 
     /// Which of the attempts a press may *step* through rather than scan for:
@@ -330,6 +321,23 @@ extension BackgroundOperation: FindActivity {}
         case .text:
             // The code panel's search (#41) is not the dump's.
             return nil
+        }
+    }
+
+    /// Counts a new search from the bar — its kind, never its text. A search
+    /// of bytes is counted at once; Smart Search once it knows what the text
+    /// was taken as and where it was found, by the closure returned, which
+    /// the pass calls as it settles.
+    private func countNewSearch(_ request: FindBarView.Request,
+                                _ attempts: [SmartSearch.Attempt]) -> ((SearchEncoding?) -> Void)? {
+        if case .pattern(let pattern, _) = request {
+            Analytics.shared.record(.findUsed(kind: .pattern, masked: pattern.hasHoles))
+            return nil
+        }
+        return { found in
+            Analytics.shared.record(.findUsed(
+                kind: .smart, smartAs: Self.smartAs(found ?? attempts.first?.encoding),
+                encoding: found.map(Self.foundEncoding) ?? AnalyticsEvent.FoundEncoding.none))
         }
     }
 
@@ -565,6 +573,9 @@ extension BackgroundOperation: FindActivity {}
             // finds every occurrence, and the panel fills as it does.
             host?.notices.dismiss()
             prepare(pane)
+            // A new search all the same: counted with the one encoding it
+            // can be in.
+            countNewSearch(request, attempts)?(attempts[0].encoding)
             pane.finder.index(attempts[0].query)
             bar.adopt(encoding: attempts[0].encoding)
             presentSearchResults(for: pane)
@@ -572,7 +583,8 @@ extension BackgroundOperation: FindActivity {}
         }
         // Which encoding to list is the same question Smart Search answers for
         // a jump, so it is answered the same way (§11).
-        pass(attempts, direction: .forward, goal: .listTheMatches, in: pane)
+        pass(attempts, direction: .forward, goal: .listTheMatches, in: pane,
+             settled: countNewSearch(request, attempts))
     }
 
     /// Opens the pane's results panel on its current set (§11). It opens

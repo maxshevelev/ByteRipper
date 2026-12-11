@@ -17,9 +17,9 @@ enum ByteRipperMain {
 /// it at (`UsageStatistics.toolbarAction`).
 final class ByteRipperApplication: NSApplication {
     override func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool {
-        if sender is NSToolbarItem {
-            MainActor.assumeIsolated { UsageStatistics.toolbarAction(action) }
-        }
+        // An item chosen from the toolbar's overflow menu comes from a menu
+        // item outside the menu bar, and is counted neither way.
+        if sender is NSToolbarItem { UsageStatistics.toolbarAction(action) }
         return super.sendAction(action, to: target, from: sender)
     }
 }

@@ -94,7 +94,10 @@ enum UsageStatistics {
         Analytics.shared.record(.commandUsed(command: id, via: .toolbar))
     }
 
-    /// The `MenuCommandID` of the menu bar's item that sends `action`.
+    /// The `MenuCommandID` of the menu bar's item that sends `action` — the
+    /// first one: an action several items share (`activateTool`,
+    /// `setWordSize`) would name only that one, and no toolbar button sends
+    /// either.
     static func commandID(for action: Selector) -> String? {
         func search(_ menu: NSMenu) -> String? {
             for item in menu.items {
