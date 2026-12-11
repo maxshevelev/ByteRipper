@@ -958,6 +958,13 @@ new command that moves the caret only has to say which kind of move it is:
   where it is. A command's destination is where the user is looking, not
   something they have to hunt for. Redoing a join therefore puts the seam back
   at the centre of the pane, the same as the join itself (§22.5).
+  A step through search matches (§11) or differences (§10.3) does not jump
+  there but glides, ease-out, so the rows show which way the place lay: the
+  whole way when it is within three viewports, otherwise only the last one
+  and a half, started from the side the place lies on (`ScrollGlide`). In a
+  comparison the two panes glide as one. Every other centred reveal jumps;
+  so does every reveal with Reduce Motion on. A scroll by the reader stops
+  a glide where it is.
 - Incremental navigation — the arrow keys and the mouse — moves the caret a
   step at a time and takes the minimum scroll that keeps it on screen. (Page
   Up/Down and Home/End are not in this list: they scroll the viewport and leave

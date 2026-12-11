@@ -5944,12 +5944,15 @@ final class MainViewController: NSViewController {
         // before it — landing past the block would re-find it (§10.3).
         let target = direction == .backward ? block.range.upperBound - 1 : block.range.lowerBound
         recordJump(in: windowModel.activePane)
-        windowModel.pane1.moveCaret(to: target)
-        windowModel.pane2.moveCaret(to: target)
-        comparisonView?.refreshComparisonInfo()
-        // Show the block start mid-pane, the way the Find bar centres a
-        // match; the panes' synchronized scroll (§9) centres both (§10.3).
-        activeFilePane?.revealSelectionCentered()
+        // Glided to, not jumped to: the rows show which way the block lies.
+        HexView.gliding {
+            windowModel.pane1.moveCaret(to: target)
+            windowModel.pane2.moveCaret(to: target)
+            comparisonView?.refreshComparisonInfo()
+            // Show the block start mid-pane, the way the Find bar centres a
+            // match; the panes' synchronized scroll (§9) centres both (§10.3).
+            activeFilePane?.revealSelectionCentered()
+        }
     }
 
     /// The agent's step to the next or previous difference of this tab's

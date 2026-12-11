@@ -1679,7 +1679,10 @@ final class HexView: NSView {
     /// link the window took with it.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { endIndicatorBounce() }
+        if window == nil {
+            endIndicatorBounce()
+            endScrollGlide()
+        }
     }
 
     @objc private func stepIndicatorBounce() {
@@ -2760,19 +2763,144 @@ final class HexView: NSView {
         let clip = scroll.contentView
         let maxOriginY = max(0, bounds.height - clip.bounds.height)
         let originY = min(max(0, rowFrame.midY - clip.bounds.height / 2), maxOriginY)
-        guard abs(originY - clip.bounds.origin.y) > 0.5 else { return }
-        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: originY))
-        scroll.reflectScrolledClipView(clip)
+        scrollVertically(to: originY)
     }
 
     /// Whether the row containing `offset` is already within the visible
     /// viewport — the test that decides a centred reveal is needed at all: a
     /// command that lands the caret on screen leaves the view where it is.
+    /// While a glide runs, the viewport it is going to: a match the glide
+    /// passes on its way is not where the view will stand.
     private func isRowVisible(containing offset: UInt64) -> Bool {
         guard let scroll = enclosingScrollView else { return true }
         let layout = currentLayout
         let (row, _) = layout.rowColumn(of: offset)
-        return layout.rowFrame(row: row).intersects(scroll.contentView.bounds)
+        var viewport = scroll.contentView.bounds
+        if let glide = scrollGlide { viewport.origin.y = glide.plan.target }
+        return layout.rowFrame(row: row).intersects(viewport)
+    }
+
+    // MARK: - Gliding to a place (search, differences)
+
+    /// The glide under way: its plan, when it began, and the origin it last
+    /// set — read back from the clip, which may round it to the pixel grid.
+    private struct RunningGlide {
+        var plan: ScrollGlide
+        var began: TimeInterval
+        var lastSetY: CGFloat
+    }
+    private var scrollGlide: RunningGlide?
+    private var scrollGlideLink: CADisplayLink?
+    private var scrollGlideDeadline: Timer?
+
+    /// How many `HexView.gliding` calls are open: a centred reveal inside one
+    /// glides; anywhere else it jumps, as it always has.
+    private static var glideScopeDepth = 0
+
+    /// Whether glides run at all. Off in the test host, where a scroll must
+    /// be where it was asked to be the moment the call returns; a test of the
+    /// glide itself switches it on.
+    static var animatesScrollGlides = !MainViewController.isRunningTests
+
+    /// Runs `body` with every centred reveal it causes gliding to its place
+    /// rather than jumping: the steps through search matches and through
+    /// differences. A reveal elsewhere — a go-to, a bookmark, a restore —
+    /// still jumps.
+    static func gliding<T>(_ body: () throws -> T) rethrows -> T {
+        glideScopeDepth += 1
+        defer { glideScopeDepth -= 1 }
+        return try body()
+    }
+
+    /// Whether a glide is under way, for tests.
+    var isGlidingForTests: Bool { scrollGlide != nil }
+
+    /// Scrolls the clip to `originY`: gliding inside `HexView.gliding`, when
+    /// the view is on screen and the reader has not asked for less motion;
+    /// at once otherwise. A glide already going there is left alone; one
+    /// going elsewhere turns toward the new place from where it is now.
+    private func scrollVertically(to originY: CGFloat) {
+        guard let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        if let glide = scrollGlide, abs(glide.plan.target - originY) <= 0.5 { return }
+        let current = clip.bounds.origin.y
+        let wantsGlide = Self.glideScopeDepth > 0 && Self.animatesScrollGlides && window != nil
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard wantsGlide,
+              let plan = ScrollGlide.plan(from: current, to: originY, viewport: clip.bounds.height)
+        else {
+            endScrollGlide()
+            guard abs(originY - current) > 0.5 else { return }
+            setClipOriginY(originY)
+            return
+        }
+        // A far place: the way up to the last stretch is not shown.
+        if abs(plan.start - current) > 0.5 { setClipOriginY(plan.start) }
+        scrollGlide = RunningGlide(plan: plan, began: Date().timeIntervalSinceReferenceDate,
+                                   lastSetY: clip.bounds.origin.y)
+        if scrollGlideLink == nil {
+            let link = displayLink(target: self, selector: #selector(stepScrollGlide))
+            link.add(to: .main, forMode: .common)
+            scrollGlideLink = link
+        }
+        // A window that is not drawn has no frames: the glide still ends on
+        // its place, on time.
+        scrollGlideDeadline?.invalidate()
+        let deadline = Timer(timeInterval: plan.duration + 0.05, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishScrollGlide() }
+        }
+        RunLoop.main.add(deadline, forMode: .common)
+        scrollGlideDeadline = deadline
+    }
+
+    @objc private func stepScrollGlide() {
+        guard let glide = scrollGlide, let clip = enclosingScrollView?.contentView else {
+            endScrollGlide()
+            return
+        }
+        // Moved by someone else since the last frame — the reader's wheel,
+        // or the other pane of a comparison, whose own glide then leads: let
+        // go rather than fight it.
+        guard abs(clip.bounds.origin.y - glide.lastSetY) <= 0.5 else {
+            endScrollGlide()
+            return
+        }
+        let elapsed = Date().timeIntervalSinceReferenceDate - glide.began
+        if glide.plan.isFinished(after: elapsed) {
+            finishScrollGlide()
+            return
+        }
+        setClipOriginY(glide.plan.position(after: elapsed))
+        scrollGlide?.lastSetY = clip.bounds.origin.y
+    }
+
+    /// Puts the view on the glide's place and stops — unless the view has
+    /// been moved by someone else meanwhile, whose place it then keeps.
+    private func finishScrollGlide() {
+        guard let glide = scrollGlide, let clip = enclosingScrollView?.contentView else {
+            endScrollGlide()
+            return
+        }
+        let untouched = abs(clip.bounds.origin.y - glide.lastSetY) <= 0.5
+        endScrollGlide()
+        if untouched, abs(clip.bounds.origin.y - glide.plan.target) > 0.5 {
+            setClipOriginY(glide.plan.target)
+        }
+    }
+
+    private func endScrollGlide() {
+        scrollGlideLink?.invalidate()
+        scrollGlideLink = nil
+        scrollGlideDeadline?.invalidate()
+        scrollGlideDeadline = nil
+        scrollGlide = nil
+    }
+
+    private func setClipOriginY(_ originY: CGFloat) {
+        guard let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: originY))
+        scroll.reflectScrolledClipView(clip)
     }
 
     /// Always centres the row containing `offset` (a "go to" action: the caller

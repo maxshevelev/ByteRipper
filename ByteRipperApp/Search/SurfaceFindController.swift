@@ -481,7 +481,8 @@ extension BackgroundOperation: FindActivity {}
         let view = host?.filePaneView(for: pane)
         // A match already on screen moves the highlight, not the page; one off
         // screen is centred (§10.4).
-        view?.revealSelectionCenteredIfNeeded()
+        // Glided to, so the rows show which way the match lay.
+        HexView.gliding { view?.revealSelectionCenteredIfNeeded() }
         // The pop answers the key press — including when a lone match wraps
         // onto itself. Started *after* the reveal, so its first frame is never
         // drawn into a pass a scroll is still rearranging.
