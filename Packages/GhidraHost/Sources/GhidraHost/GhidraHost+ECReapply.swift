@@ -61,6 +61,11 @@ extension GhidraHost {
                                   status: 409)
         }
         var input = Self.ecFlashReferenceInput(firmware)
+        // The slice made again holds FF past the image, so it never reads as
+        // a chip read: the facts say whether it was one.
+        if let end = Self.ecFlashDataEnd(firmware.family, sliceSize: facts.sliceSize, chipRead: facts.chipRead) {
+            input["flash_data_end"] = end
+        }
         // The layout as creation reads it: what a project made before the
         // reader saw a part of it is added (`ApplyItEc.layoutAdditions`).
         input["layout"] = try JSONSerialization.jsonObject(with: try firmware.layout.json())

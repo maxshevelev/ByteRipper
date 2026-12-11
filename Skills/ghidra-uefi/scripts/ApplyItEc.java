@@ -10,7 +10,7 @@
 // only applies it:
 //
 // - blocks: `flash` [0, extent) r-x, `eflash_data` [extent,
-//   host_update_size) rw uninitialised, `ram` rw, `regs` rw volatile;
+//   flash_data_end) rw uninitialised, `ram` rw, `regs` rw volatile;
 // - functions at the vectors: ResetEntry, Exc_<name>, Isr_Lvl<N> (N is the
 //   level the stub loads into r0: vector 9 + N); IsrCommonEntry, the level
 //   handlers IsrLevelHandler<N>, IsrDispatch, and one Isr_Irq<NNN> per INTC
@@ -1083,8 +1083,9 @@ public class ApplyItEc extends GhidraScript {
 
     /**
      * The flash past the image, from the end of the `flash` block to the end
-     * of what a host update writes (`host_update_size`, 0x2C000 on IT8227E:
-     * the EC's settings and log live there): an uninitialised block, read and
+     * of the flash data area: `flash_data_end` — the whole read on a chip
+     * read — or else what a host update writes (`host_update_size`, 0x2C000
+     * on IT8227E: the EC's settings and log live there): an uninitialised block, read and
      * write, not executable, so a review can type data and write plates
      * there. Its bytes are not the module's — the BIOS copy holds FF, the
      * chip what the EC wrote — so none are given. Added when absent, in the
@@ -1102,7 +1103,8 @@ public class ApplyItEc extends GhidraScript {
             return answer;
         }
         MemoryBlock flash = memory.getBlock("flash");
-        long end = has(input, "host_update_size") ? input.get("host_update_size").getAsLong() : 0;
+        long end = has(input, "flash_data_end") ? input.get("flash_data_end").getAsLong()
+            : has(input, "host_update_size") ? input.get("host_update_size").getAsLong() : 0;
         if (flash == null || end <= flash.getEnd().getOffset() + 1) {
             answer.addProperty("block", "none");
             answer.addProperty("why", flash == null ? "no flash block" : "no flash past the image to cover");

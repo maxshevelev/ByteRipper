@@ -29,7 +29,7 @@ GUIDs, PPIs, protocols, depex, PCDs, POST codes and x86.
   Why: the UEFI region is padded, and a chip read carries runtime data past the extent plus a rewritten signature byte. On IT8227E the code at 0x11F08 clears +0x8D when it is non-zero.
 - **E2.** The bytes past the extent are the EC's flash data area, not the module. ApplyItEc labels each address it can show the code uses as `FlashRef_xxxxx`. Describe that area only from the code that reads or writes it, never from one dump's values.
   - ApplyItEc labels a value past the extent only when the code uses it as a flash address: dereferenced, passed to a routine that writes the SMFI ECINDAR registers (or its wrapper), or passed as separate bytes to one (`f(2, 0xA6, 0)` = 0x2A600). An address moved through a register copy before the call gets no reference; add it by hand.
-  - The flash data area [extent, host_update_size) is the `eflash_data` block, with no bytes: a label there takes a type and a plate. Type it with its record format.
+  - The flash data area past the extent — to host_update_size, and on a chip read to the end of the read — is the `eflash_data` block, with no bytes: a label there takes a type and a plate. Type it with its record format.
   Why: it differs between reads of the same chip, and a BIOS update rewrites it.
   A `FlashRef_` gets a name for its meaning only once the code proves it. That name starts with `Eflash` and keeps the address: `EflashLog_2B800`.
 - **E3.** A Ghidra address is an offset in the image (flash starts at 0). The SPI address is the node start plus that offset. In a chip read, offset and address are the same. Say which one you mean.

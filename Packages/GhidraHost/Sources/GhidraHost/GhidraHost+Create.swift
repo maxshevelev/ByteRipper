@@ -215,6 +215,7 @@ extension GhidraHost {
             // Nor the eflash_data block, which ApplyItEc makes only up to
             // host_update_size.
             object["host_update_size"] = nil
+            object["flash_data_end"] = nil
             // Nor the IT8227E overlays of the register and IRQ maps.
             object = Self.ecMapInputBeforeOverlays(object)
             passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
@@ -275,13 +276,29 @@ extension GhidraHost {
 
     /// What the EC pass's flash references read (`ApplyItEc.flashReferences`),
     /// at creation and in `ecReapply` alike: the extent, the size a host
-    /// update rewrites, and the references past the extent.
+    /// update rewrites, the references past the extent, and where the
+    /// `eflash_data` block ends (`ecFlashDataEnd`).
     static func ecFlashReferenceInput(_ firmware: ECFirmware) -> [String: Any] {
         var input: [String: Any] = [
             "extent": firmware.extent,
             "refs_past_extent": firmware.referencesPastExtent.map { ["address": $0.address, "from": $0.from] }]
         if let size = firmware.family.hostUpdateSize { input["host_update_size"] = size }
+        if let end = ecFlashDataEnd(firmware.family, sliceSize: firmware.sliceSize, chipRead: firmware.chipRead) {
+            input["flash_data_end"] = end
+        }
         return input
+    }
+
+    /// The end of the flash data area the `eflash_data` block covers: what a
+    /// host update rewrites, and on a chip read the whole read — every byte
+    /// of it is the EC's flash, and the code points past the host update's
+    /// end where the image itself reaches beyond it (IT5507E, NM-E681: an
+    /// extent of 0x2E95C, its log at 0x3B800 of a 256 KB read). A slice of a
+    /// BIOS copy is not taken past the host update: what follows there is
+    /// not known to be the EC's.
+    static func ecFlashDataEnd(_ family: ECChipFamily, sliceSize: Int, chipRead: Bool) -> Int? {
+        guard chipRead else { return family.hostUpdateSize }
+        return max(family.hostUpdateSize ?? 0, Int(family.flashBase) + sliceSize)
     }
 
     /// The registers whose bits the registry names, as ApplyItEc reads them:

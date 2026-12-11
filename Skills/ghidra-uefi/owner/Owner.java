@@ -7323,8 +7323,10 @@ public class Owner {
      * A function at `address` where Ghidra made none: code reached only
      * through a table — a services table's slot, a PPI's member — that no
      * call names. The instructions are disassembled first when they are not
-     * yet; `name`, when given, names it as a rename would. One already there
-     * is answered as it is.
+     * yet, and the constants the body builds become references, as the
+     * analysis makes them for its own functions — for one already there too,
+     * which is otherwise answered as it is; `name`, when given, names it as a
+     * rename would.
      */
     private JsonObject createFunction(JsonObject body) throws Exception {
         Address at = address(required(body, "address"));
@@ -7363,6 +7365,18 @@ public class Owner {
             function = program.getFunctionManager().getFunctionAt(at);
             created = true;
         }
+        // The references the analysis's constant propagation gives the
+        // functions it found itself — a register address built in two
+        // instructions (`sethi a1,0xf01` then `sbi a0,[a1+0x609]`) — which a
+        // function made here would otherwise lack (issue a34de635): xrefs to
+        // the register find no write from it. Also for one already there, so
+        // asking again gives a function made before this its references; one
+        // that is there is not added twice.
+        int referencesBefore = referencesFrom(function);
+        new ghidra.app.plugin.core.analysis.ConstantPropagationAnalyzer()
+            .analyzeLocation(program, at, function.getBody(), TaskMonitor.DUMMY);
+        int referencesAdded = referencesFrom(function) - referencesBefore;
+        if (referencesAdded > 0) decompiled.remove(function.getEntryPoint());
         // Another function that ends by jumping here jumps into a function
         // now: Ghidra still reads the jump as flow inside its own body and
         // decompiles this whole body into it (issue 5872c498). It is a tail
@@ -7378,6 +7392,7 @@ public class Owner {
         answer.addProperty("name", function.getName());
         answer.addProperty("created", created);
         answer.addProperty("size", function.getBody().getNumAddresses());
+        if (referencesAdded > 0) answer.addProperty("references_added", referencesAdded);
         if (tailCalls.size() > 0) answer.add("tail_calls", tailCalls);
         if (bodiesBefore != null) {
             // A neighbour whose body the new function took bytes from, or
@@ -7398,6 +7413,16 @@ public class Owner {
             if (shrunk.size() > 0) answer.add("bodies_shrunk", shrunk);
         }
         return answer;
+    }
+
+    /** How many references the instructions of `function`'s body make. */
+    private int referencesFrom(Function function) {
+        int count = 0;
+        var references = program.getReferenceManager();
+        for (Address source : references.getReferenceSourceIterator(function.getBody(), true)) {
+            count += references.getReferencesFrom(source).length;
+        }
+        return count;
     }
 
     /**

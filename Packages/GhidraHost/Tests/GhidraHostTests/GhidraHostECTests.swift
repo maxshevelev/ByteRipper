@@ -117,4 +117,60 @@ final class GhidraHostECTests: XCTestCase {
         XCTAssertEqual(published.manifest.recipe.passes, ["ApplyItEc.java"])
         XCTAssertTrue(published.manifest.recipe.id.contains("-ec-"), published.manifest.recipe.id)
     }
+
+    /// A chip read whose image reaches past the host update's end
+    /// (`GHIDRA_EC_CHIP_READ`, NM-E681's 256 KB read: extent 0x2E95C): the
+    /// eflash_data block runs to the end of the read, so the log at 0x3B800
+    /// the code points at takes a type.
+    func testAChipReadsDataAreaPastTheHostUpdateHasItsBlock() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_CHIP_READ"], !path.isEmpty else {
+            throw XCTSkip("GHIDRA_EC_CHIP_READ names no chip read")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostECTests-\(UUID().uuidString)", isDirectory: true)
+        self.directory = directory
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                   idle: 300, holder: "GhidraHostECTests"), writer: store)
+        let module = GhidraHost.moduleDigest(of: image)
+        let state = try await host.create(module: image, name: "ItEcNmE681", source: .init(document: "dump", node: "0"))
+        defer { Task { await host.stop(module) } }
+        XCTAssertEqual(state.module.ec?.chipRead, true)
+        XCTAssertEqual(state.module.ec?.extent, 0x2E95C)
+        XCTAssertEqual(state.module.ec?.sliceSize, 0x40000)
+
+        func read(_ call: String) async throws -> [String: Any] {
+            let answer = try await host.read(module, call)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+        }
+        let xrefs = try await read("/v1/xrefs?to=0x3B800")
+        XCTAssertFalse((xrefs["references"] as? [Any] ?? []).isEmpty, "\(xrefs)")
+        try await host.take(module)
+        _ = try await host.write(module, "/v1/set/data", body: try JSONSerialization.data(
+            withJSONObject: ["address": "0x3CD00", "type": "byte"]))
+        let typed = try await read("/v1/data?limit=5000")
+        XCTAssertTrue((typed["data"] as? [[String: Any]] ?? []).contains {
+            ($0["address"] as? String).flatMap(CodeAddress.init(hex:))?.value == 0x3CD00 }, "\(typed)")
+
+        // A step of the power sequence, reached only through its table at
+        // 0x22DB4: made by hand, it has the register references the analysis
+        // gives its own functions — the GPDRJ write at 0x14848 (a34de635).
+        let made = try await host.write(module, "/v1/create/function", body: try JSONSerialization.data(
+            withJSONObject: ["address": "0x1483C"]))
+        let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: made) as? [String: Any])
+        let size = try XCTUnwrap(answer["size"] as? Int)
+        let writes = try await read("/v1/xrefs?to=0xF01609")
+        let sources = (writes["references"] as? [[String: Any]] ?? [])
+            .compactMap { ($0["from"] as? String).flatMap(CodeAddress.init(hex:))?.value }
+        XCTAssertTrue(sources.contains { (0x1483C..<(0x1483C + UInt64(size))).contains($0) }, "\(answer) \(writes)")
+        XCTAssertNotNil(answer["references_added"], "\(answer)")
+        // Asked again, the function is answered as it is, nothing added twice.
+        let repeated = try await host.write(module, "/v1/create/function", body: try JSONSerialization.data(
+            withJSONObject: ["address": "0x1483C"]))
+        let again = try XCTUnwrap(JSONSerialization.jsonObject(with: repeated) as? [String: Any])
+        XCTAssertEqual(again["created"] as? Bool, false, "\(again)")
+        XCTAssertNil(again["references_added"], "\(again)")
+    }
 }
