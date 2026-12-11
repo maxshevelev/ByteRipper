@@ -23,8 +23,22 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// filter), `on` what a switch was set to.
     case toolAction(tool: String, action: String, option: String?, on: Bool?)
     /// A new search was started from the Find bar (not a step through the
-    /// matches of one already found).
-    case findUsed(kind: FindKind)
+    /// matches of one already found). `masked` for a search of bytes: whether
+    /// the pattern has `??` in it. `smartAs` and `encoding` for Smart Search:
+    /// what the text was taken as, and the encoding the first match was found
+    /// in (`none` when nothing was).
+    case findUsed(kind: FindKind, masked: Bool? = nil, smartAs: SmartAs? = nil, encoding: FoundEncoding? = nil)
+    /// ‹ › or ⌘G stepped through the matches of the search in hand.
+    case findStep(direction: StepDirection)
+    /// The Find bar's results table: shown, or a row of it clicked.
+    case searchResults(action: ResultsAction)
+    /// Something done with the annotations by hand.
+    case noteAction(action: NoteAction)
+    /// How many times an agent called one tool since the last summary
+    /// (`calls`), and through which client.
+    case mcpToolCalls(tool: String, calls: Int, client: AgentClient)
+    /// The settings in force, once a launch.
+    case settingsState(SettingsState)
     /// A page of the help was shown in its window — a topic by its id
     /// (`usage-statistics`), a glossary entry as `term.<id>` — and how the
     /// user got there.
@@ -37,6 +51,75 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum CommandRoute: String, Sendable {
         case menu
         case key
+        /// A button of the window's toolbar.
+        case toolbar
+    }
+
+    /// What Smart Search took its text as.
+    public enum SmartAs: String, Sendable {
+        case hex
+        case guid
+        case text
+    }
+
+    /// The encoding a search found its first match in.
+    public enum FoundEncoding: String, Sendable {
+        case hex
+        case guid
+        case ascii
+        case utf8
+        case utf16le
+        case utf16be
+        /// Nothing was found.
+        case none
+    }
+
+    /// Which way a step went.
+    public enum StepDirection: String, Sendable {
+        case next
+        case previous
+    }
+
+    /// What was done with the results table.
+    public enum ResultsAction: String, Sendable {
+        case shown
+        case rowClicked = "row_clicked"
+    }
+
+    /// What was done with the annotations.
+    public enum NoteAction: String, Sendable {
+        /// An annotation made by hand.
+        case add
+        /// A card moved to another place in the list.
+        case move
+        case delete
+        /// A card's place in the file shown.
+        case reveal
+        /// The Annotations window opened from its button or the menu.
+        case windowOpened = "window_opened"
+    }
+
+    /// The MCP client an agent works through, by what it calls itself.
+    public enum AgentClient: String, Sendable {
+        case claudeCode = "claude-code"
+        case codex
+        case cursor
+        case other
+
+        /// The client a name names; anything not one of the three is
+        /// `other` — the name itself is never sent.
+        public init(clientName: String?) {
+            let name = clientName?.lowercased() ?? ""
+            if name.contains("claude-code") || name.contains("claude code") {
+                self = .claudeCode
+            } else if name.contains("codex") {
+                self = .codex
+            } else if name.contains("cursor") {
+                self = .cursor
+            } else {
+                self = .other
+            }
+        }
     }
 
     /// How a tool was chosen.
@@ -84,6 +167,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .findUsed: return "find_used"
         case .helpPageViewed: return "help_page_viewed"
         case .helpTermViewed: return "help_term_viewed"
+        case .findStep: return "find_step"
+        case .searchResults: return "search_results"
+        case .noteAction: return "note_action"
+        case .mcpToolCalls: return "mcp_tool_calls"
+        case .settingsState: return "settings_state"
         }
     }
 
@@ -101,8 +189,22 @@ public enum AnalyticsEvent: Equatable, Sendable {
             if let option { result["option"] = .string(option) }
             if let on { result["on"] = .bool(on) }
             return result
-        case .findUsed(let kind):
-            return ["kind": .string(kind.rawValue)]
+        case .findUsed(let kind, let masked, let smartAs, let encoding):
+            var result: [String: AnalyticsValue] = ["kind": .string(kind.rawValue)]
+            if let masked { result["masked"] = .bool(masked) }
+            if let smartAs { result["smart_as"] = .string(smartAs.rawValue) }
+            if let encoding { result["encoding"] = .string(encoding.rawValue) }
+            return result
+        case .findStep(let direction):
+            return ["direction": .string(direction.rawValue)]
+        case .searchResults(let action):
+            return ["action": .string(action.rawValue)]
+        case .noteAction(let action):
+            return ["action": .string(action.rawValue)]
+        case .mcpToolCalls(let tool, let calls, let client):
+            return ["tool": .string(tool), "calls": .int(calls), "client": .string(client.rawValue)]
+        case .settingsState(let state):
+            return state.properties
         case .helpPageViewed(let page, let via):
             return ["page": .string(page), "via": .string(via.rawValue)]
         case .helpTermViewed(let term):
@@ -125,8 +227,22 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return Self.isIdentifier(page)
         case .helpTermViewed(let term):
             return Self.isIdentifier(term)
-        case .fileOpened, .findUsed:
+        case .mcpToolCalls(let tool, let calls, _):
+            return Self.isIdentifier(tool) && calls > 0
+        case .fileOpened, .findUsed, .findStep, .searchResults, .noteAction, .settingsState:
             return true
+        }
+    }
+
+    /// What makes a repeat of this event within `Analytics.repeatInterval`
+    /// count once — a key held or tapped in a run — or nil for an event that
+    /// always counts.
+    var foldKey: String? {
+        switch self {
+        case .commandUsed(let command, _): return "command:" + command
+        case .findStep(let direction): return "find_step:" + direction.rawValue
+        case .searchResults(.rowClicked): return "search_results:row_clicked"
+        default: return nil
         }
     }
 
@@ -145,12 +261,14 @@ public enum AnalyticsEvent: Equatable, Sendable {
 public enum AnalyticsValue: Equatable, Sendable {
     case string(String)
     case bool(Bool)
+    case int(Int)
 
     /// The value as a Foundation object, for a sink that sends dictionaries.
     public var object: Any {
         switch self {
         case .string(let value): return value
         case .bool(let value): return value
+        case .int(let value): return value
         }
     }
 }
@@ -176,5 +294,97 @@ public enum FileSizeBucket: String, Sendable, CaseIterable {
         case ...(32 * mib): self = .upTo32MB
         default: self = .over32MB
         }
+    }
+}
+
+/// A count as the statistics send it: the number itself up to 10, and
+/// `over_10` above — fine where most users are, one bucket for the rest.
+public enum CountBucket {
+    public static func value(_ count: Int) -> String {
+        count > 10 ? "over_10" : String(max(count, 0))
+    }
+}
+
+/// The settings in force, sent once a launch (`settings_state`): flags, the
+/// app's own choices, and counts as `CountBucket`s — never a path, a server's
+/// address or a font's name.
+public struct SettingsState: Equatable, Sendable {
+    public enum Theme: String, Sendable { case system, light, dark }
+    public enum Appearance: String, Sendable { case light, dark }
+    public enum Layout: String, Sendable { case leftRight = "left_right", topBottom = "top_bottom" }
+    public enum PatternsScope: String, Sendable { case local, shared }
+
+    public var languageExplicit: Bool
+    public var theme: Theme
+    public var appearance: Appearance
+    public var sessionRestore: Bool
+    public var agentEnabled: Bool
+    public var agentEdits: Bool
+    public var agentLaunchesApp: Bool
+    public var agentKeptDumps: Int
+    public var reviewReadiness: Bool
+    public var newMarks: Bool
+    public var layout: Layout
+    public var wordSize: Int
+    public var warnShiftingEdits: Bool
+    public var undoHistoryMiB: Int
+    public var undoSteps: Int
+    public var patternsScope: PatternsScope
+    public var patternsCount: Int
+    public var notesByPerson: Int
+    public var notesByAgent: Int
+    public var projectOpen: Bool
+
+    public init(languageExplicit: Bool, theme: Theme, appearance: Appearance, sessionRestore: Bool,
+                agentEnabled: Bool, agentEdits: Bool, agentLaunchesApp: Bool, agentKeptDumps: Int,
+                reviewReadiness: Bool, newMarks: Bool, layout: Layout, wordSize: Int,
+                warnShiftingEdits: Bool, undoHistoryMiB: Int, undoSteps: Int,
+                patternsScope: PatternsScope, patternsCount: Int,
+                notesByPerson: Int, notesByAgent: Int, projectOpen: Bool) {
+        self.languageExplicit = languageExplicit
+        self.theme = theme
+        self.appearance = appearance
+        self.sessionRestore = sessionRestore
+        self.agentEnabled = agentEnabled
+        self.agentEdits = agentEdits
+        self.agentLaunchesApp = agentLaunchesApp
+        self.agentKeptDumps = agentKeptDumps
+        self.reviewReadiness = reviewReadiness
+        self.newMarks = newMarks
+        self.layout = layout
+        self.wordSize = wordSize
+        self.warnShiftingEdits = warnShiftingEdits
+        self.undoHistoryMiB = undoHistoryMiB
+        self.undoSteps = undoSteps
+        self.patternsScope = patternsScope
+        self.patternsCount = patternsCount
+        self.notesByPerson = notesByPerson
+        self.notesByAgent = notesByAgent
+        self.projectOpen = projectOpen
+    }
+
+    var properties: [String: AnalyticsValue] {
+        [
+            "language_explicit": .bool(languageExplicit),
+            "theme": .string(theme.rawValue),
+            "appearance": .string(appearance.rawValue),
+            "session_restore": .bool(sessionRestore),
+            "agent_enabled": .bool(agentEnabled),
+            "agent_edits": .bool(agentEdits),
+            "agent_launches_app": .bool(agentLaunchesApp),
+            "agent_kept_dumps": .int(agentKeptDumps),
+            "review_readiness": .bool(reviewReadiness),
+            "new_marks": .bool(newMarks),
+            "layout": .string(layout.rawValue),
+            "word_size": .int(wordSize),
+            "warn_shifting_edits": .bool(warnShiftingEdits),
+            "undo_history_mib": .int(undoHistoryMiB),
+            "undo_steps": .int(undoSteps),
+            "patterns_scope": .string(patternsScope.rawValue),
+            "patterns_count": .string(CountBucket.value(patternsCount)),
+            "notes_by_person": .string(CountBucket.value(notesByPerson)),
+            "notes_by_agent": .string(CountBucket.value(notesByAgent)),
+            "project_open": .bool(projectOpen),
+        ]
     }
 }

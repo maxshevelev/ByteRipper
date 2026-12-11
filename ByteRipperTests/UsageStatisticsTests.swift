@@ -99,4 +99,38 @@ final class UsageStatisticsTests: XCTestCase {
                                         userInfo: ["MenuItem": command])
         XCTAssertTrue(sink.captured.isEmpty)
     }
+
+    /// A toolbar button whose action is a menu bar command's counts as that
+    /// command, from the toolbar — clicked here the way AppKit draws it.
+    func testAToolbarButtonCountsAsItsCommandFromTheToolbar() throws {
+        XCTAssertTrue(NSApp is ByteRipperApplication)
+        let wc = MainWindowController()
+        wc.showWindow(nil)
+        let window = try XCTUnwrap(wc.window)
+        defer {
+            window.close()
+            NotesWindowController.discardForTesting()
+        }
+        _ = pumpUntil(2) { (window.toolbar?.items.count ?? 0) >= 10 }
+        window.layoutIfNeeded()
+        window.toolbar?.validateVisibleItems()
+        func find(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.action == #selector(MainViewController.showNotesWindow(_:)) {
+                return button
+            }
+            for sub in view.subviews { if let found = find(sub) { return found } }
+            return nil
+        }
+        let frame = try XCTUnwrap(window.contentView?.superview)
+        let button = try XCTUnwrap(find(frame), "the Annotations button is drawn")
+        button.performClick(nil)
+        let commands = sink.captured.filter { $0.0 == "command_used" }.map(\.1)
+        XCTAssertEqual(commands, [["command": .string(MenuCommandID.notes), "via": .string("toolbar")]])
+        XCTAssertTrue(sink.captured.contains { $0.0 == "note_action" && $0.1["action"] == .string("window_opened") })
+    }
+
+    func testAToolbarActionIsNamedByTheMenuBarsCommand() {
+        XCTAssertEqual(UsageStatistics.commandID(for: #selector(MainViewController.navigateBack)), MenuCommandID.back)
+        XCTAssertNil(UsageStatistics.commandID(for: #selector(NSObject.description)))
+    }
 }

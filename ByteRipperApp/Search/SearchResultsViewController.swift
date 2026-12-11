@@ -1,3 +1,4 @@
+import Analytics
 import Cocoa
 import AppPalette
 import ByteRipperCore
@@ -522,6 +523,7 @@ final class SearchResultsViewController: NSViewController {
         // programmatic selection (tests, keyboard) reaches the same path.
         let row = tableView.clickedRow >= 0 ? tableView.clickedRow : tableView.selectedRow
         guard let match = match(atRow: row) else { return }
+        Analytics.shared.record(.searchResults(action: .rowClicked))
         onSelect?(match)
     }
 

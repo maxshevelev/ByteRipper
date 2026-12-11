@@ -1,4 +1,4 @@
-@source-sha 8ca47cb74c95c81acee177b2e6a2d8ec500eae3d19fd3c8649013757329c15cd
+@source-sha 45fec80ae473acc44acd786c7d20b391852234f368a01f0ed53daac9f32d6422
 # Nutzungsstatistik
 
 > ByteRipper sendet seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon, und das Senden lässt sich abschalten.
@@ -9,11 +9,14 @@ Nach der Installation ist die Statistik eingeschaltet. **Einstellungen ▸ Allge
 
 ## Was gesendet wird
 
-- Die aufgerufenen Menübefehle und ob sie über das Menü oder per Tastenkombination kamen. Ein innerhalb von zwei Sekunden wiederholter Befehl, etwa **⌘G** durch die Treffer, zählt einmal.
+- Die aufgerufenen Menübefehle und ob sie über das Menü, per Tastenkombination oder über eine Schaltfläche der Symbolleiste kamen. Ein innerhalb von zwei Sekunden wiederholter Befehl, etwa **⌘G** durch die Treffer, zählt einmal.
 - Dass eine Datei geöffnet wurde, ihre Größenklasse (bis 1, 4, 8, 16 oder 32 MB oder größer) und ob zwei Dateien verglichen werden.
 - Welches Werkzeug für einen Tab gewählt wird und welche seiner Bedienelemente verwendet werden: Suchen, Schaltflächen, Filter, Ansichten und eingeblendete Informationen. Nie, wonach gesucht wurde, und nie, welcher Knoten, Eintrag oder Parameter betroffen war.
-- Dass eine Suche gestartet wurde, und ihre Art: Bytes, intelligente Suche oder Text im Code-Bereich.
+- Dass eine Suche gestartet wurde, und ihre Art: Bytes, intelligente Suche oder Text im Code-Bereich; ob ein Bytemuster Platzhalter enthält; wofür die intelligente Suche den Text hielt und in welcher Kodierung sie ihn fand. Die Schritte durch die Treffer und die Nutzung der Ergebnistabelle.
 - Welche Seiten und Glossareinträge der Hilfe geöffnet werden und auf welchem Weg: über die Schaltfläche ?, das Menü „Hilfe“, ein Glossar-Popover, das Inhaltsverzeichnis, die Suche in der Hilfe, einen Verweis oder „Zurück“ und „Vorwärts“.
+- Wie Anmerkungen genutzt werden: hinzugefügt, verschoben, gelöscht, ihre Stelle angezeigt, das Fenster „Anmerkungen“ geöffnet; und wie viele es gibt, von Hand und von einem Agenten angelegt.
+- Einmal je Start die geltenden Einstellungen: Sprache und Erscheinungsbild, das Wiederherstellen der Arbeitssitzung, die Einstellungen des Agenten, die Anzeige im Code-Bereich, die Anordnung der Bereiche, die Wortgröße, der Verlauf zum Widerrufen, wo die bevorzugten Muster liegen und wie viele es sind.
+- Welche Werkzeuge ein Agent aufruft und wie oft, und über welche Art von Client er arbeitet.
 - Die Version von ByteRipper und von macOS, die Sprache der Oberfläche und das Land, abgeleitet aus der Netzwerkadresse; die Adresse selbst wird nicht gespeichert.
 - Bei einem Absturz von ByteRipper der Absturzbericht, gesendet beim nächsten Start. Pfade zu Dateien und Ordnern werden daraus entfernt.
 

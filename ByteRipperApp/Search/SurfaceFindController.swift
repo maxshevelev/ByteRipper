@@ -279,16 +279,22 @@ extension BackgroundOperation: FindActivity {}
         if steppable(attempts, of: request)
             .contains(where: { pane.hasMatches(for: $0.pattern, folding: $0.folding) }),
            pane.finder.passInFlight == nil {
+            Analytics.shared.record(.findStep(direction: direction == .forward ? .next : .previous))
             step(direction, in: pane)
             return
         }
-        // A new search, not a step: its kind, never its text.
-        if case .pattern = request {
-            Analytics.shared.record(.findUsed(kind: .pattern))
+        // A new search, not a step: its kind, never its text. Smart Search is
+        // counted once it knows what the text was and where it was found.
+        if case .pattern(let pattern, _) = request {
+            Analytics.shared.record(.findUsed(kind: .pattern, masked: pattern.hasHoles))
+            pass(attempts, direction: direction, goal: .showTheMatch, in: pane)
         } else {
-            Analytics.shared.record(.findUsed(kind: .smart))
+            pass(attempts, direction: direction, goal: .showTheMatch, in: pane) { found in
+                Analytics.shared.record(.findUsed(
+                    kind: .smart, smartAs: Self.smartAs(found ?? attempts.first?.encoding),
+                    encoding: found.map(Self.foundEncoding) ?? AnalyticsEvent.FoundEncoding.none))
+            }
         }
-        pass(attempts, direction: direction, goal: .showTheMatch, in: pane)
     }
 
     /// Which of the attempts a press may *step* through rather than scan for:
@@ -327,6 +333,26 @@ extension BackgroundOperation: FindActivity {}
         }
     }
 
+    /// What Smart Search took its text as, by the encoding of its attempt.
+    static func smartAs(_ encoding: SearchEncoding?) -> AnalyticsEvent.SmartAs {
+        switch encoding {
+        case .hex?: return .hex
+        case .guid?: return .guid
+        default: return .text
+        }
+    }
+
+    static func foundEncoding(_ encoding: SearchEncoding) -> AnalyticsEvent.FoundEncoding {
+        switch encoding {
+        case .hex: return .hex
+        case .guid: return .guid
+        case .ascii: return .ascii
+        case .utf8: return .utf8
+        case .utf16LE: return .utf16le
+        case .utf16BE: return .utf16be
+        }
+    }
+
     /// What a pass does once it knows which encoding to use.
     private enum Goal {
         /// A press of Enter or ‹ ›: put the user on the match.
@@ -353,8 +379,11 @@ extension BackgroundOperation: FindActivity {}
 
     /// The candidates in turn until one finds something; then the search is
     /// that one's (§11).
+    /// `settled` hears the encoding of the attempt that found something, or
+    /// nil when none did.
     private func pass(_ attempts: [SmartSearch.Attempt], direction: SearchDirection,
-                      goal: Goal, in pane: PaneViewModel) {
+                      goal: Goal, in pane: PaneViewModel,
+                      settled: ((SearchEncoding?) -> Void)? = nil) {
         // Whatever a plate is saying is about the search before this one.
         host?.notices.dismiss()
         prepare(pane)
@@ -367,9 +396,11 @@ extension BackgroundOperation: FindActivity {}
             guard let self, pane.isOpen else { return }
             switch outcome {
             case .found(let index, _, let range, let wrapped):
+                settled?(attempts[index].encoding)
                 self.adopt(attempts[index], foundAt: range, wrapped: wrapped,
                            direction: direction, goal: goal, in: pane)
             case .nothing:
+                settled?(nil)
                 self.reportNothingFound(attempts, goal: goal, in: pane)
             case .cancelled, .alreadyRunning:
                 break
@@ -549,6 +580,7 @@ extension BackgroundOperation: FindActivity {}
     /// does, and one that found nothing says so where the rows would be.
     private func presentSearchResults(for pane: PaneViewModel) {
         guard let paneView = host?.filePaneView(for: pane), pane.matchSet != nil else { return }
+        if !paneView.searchResultsPanelVisible { Analytics.shared.record(.searchResults(action: .shown)) }
         paneView.showSearchResults()
         sync()
     }

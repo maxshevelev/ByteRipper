@@ -8,11 +8,14 @@ The statistics are on after installation. **Settings ▸ General ▸ Send anonym
 
 ## What is sent
 
-- The menu commands given, and whether from the menu or by their key. A command repeated within two seconds, such as **⌘G** through the matches, counts once.
+- The menu commands given, and whether from the menu, by their key or with a toolbar button. A command repeated within two seconds, such as **⌘G** through the matches, counts once.
 - That a file was opened, its size class (up to 1, 4, 8, 16 or 32 MB, or larger), and whether two files are being compared.
 - Which tool is chosen for a tab, and which of its controls are used: its searches, buttons, filters, views and pop-up information. Never what was searched for, nor which node, entry or setting.
-- That a search was started, and its kind: bytes, Smart Search or text in the code panel.
+- That a search was started, and its kind: bytes, Smart Search or text in the code panel; whether a byte pattern has wildcards; what Smart Search took the text for and in which encoding it found it. Steps through the matches and the use of the results table.
 - Which pages and glossary entries of the help are opened, and how: a ? button, the Help menu, a glossary popover, the contents, the help search, a link, or Back and Forward.
+- How annotations are used: added, moved, deleted, their place shown, the Annotations window opened; and how many there are, made by hand and by an agent.
+- Once a launch, the settings in force: the language and the theme, reopening the workspace, the agent's settings, the code panel's display, the layout, the word size, the undo history, where the favourite patterns are kept and how many there are.
+- Which tools an agent calls and how often, and which kind of client it works through.
 - The version of ByteRipper and of macOS, the language of the interface, and the country, derived from the network address; the address itself is not kept.
 - When ByteRipper crashes, the report of the crash, sent at the next launch. Paths to files and folders are removed from it.
 

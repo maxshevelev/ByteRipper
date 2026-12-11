@@ -1,3 +1,4 @@
+import Analytics
 import Cocoa
 import AgentKit
 import CodeAnalysis
@@ -514,6 +515,9 @@ final class AgentService {
         }
         if !record.isRunning {
             toolStats[record.tool, default: AgentToolStats()].add(record)
+            // The tool's name and the client's kind, for the usage statistics'
+            // summary; nothing the call read or answered.
+            Analytics.shared.countAgentCall(tool: record.tool, client: .init(clientName: record.client))
         }
         if log.count > Self.logLimit { log.removeFirst(log.count - Self.logLimit) }
         noteActivity()

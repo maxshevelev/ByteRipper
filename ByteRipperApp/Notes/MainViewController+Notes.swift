@@ -1,3 +1,4 @@
+import Analytics
 import Cocoa
 import CodeAnalysis
 import Localization
@@ -14,6 +15,7 @@ extension MainViewController {
     /// The toolbar's Annotations button, Window ▸ Annotations: the
     /// Annotations window, as a tab beside this one when it is closed.
     @objc func showNotesWindow(_ sender: Any?) {
+        Analytics.shared.record(.noteAction(action: .windowOpened))
         NotesWindowController.instance.show(tabbedWith: view.window)
     }
 
@@ -58,6 +60,7 @@ extension MainViewController {
             Task { @MainActor [weak self] in
                 guard (try? await AgentAnnotationTools.current?.addNote(title: title, note: note, on: range,
                                                                        of: pane)) != nil else { return }
+                Analytics.shared.record(.noteAction(action: .add))
                 // The note is seen made: the Annotations window comes up, a
                 // step its Back returns from to the bytes it was made on.
                 self?.showNotesWindow(leaving: pane)
@@ -79,6 +82,7 @@ extension MainViewController {
                 do {
                     _ = try await AgentAnnotationTools.current?.addNote(title: title, note: note, at: location,
                                                                         of: pane)
+                    Analytics.shared.record(.noteAction(action: .add))
                     self?.showNotesWindow(leaving: pane)
                 } catch {
                     self?.presentAlert(title: L("Could not add the annotation"),

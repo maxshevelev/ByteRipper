@@ -41,7 +41,15 @@ public final class Analytics {
     private var superProperties: [String: AnalyticsValue] = [:]
     /// The clock, for the tests of the repeat rule.
     var now: () -> Date = Date.init
-    private var lastCommand: (id: String, at: Date)?
+    /// When each event that folds its repeats last counted.
+    private var lastCounted: [String: Date] = [:]
+    /// Agent tool calls since the last summary, by tool and client.
+    private var agentCalls: [AgentCallKey: Int] = [:]
+
+    private struct AgentCallKey: Hashable {
+        let tool: String
+        let client: AnalyticsEvent.AgentClient
+    }
     private var unrecordedDepth = 0
 
     /// A command given again within this time is a key held down or tapped in
@@ -66,20 +74,41 @@ public final class Analytics {
         if value {
             sink?.start(superProperties: superProperties)
         } else {
+            agentCalls = [:]
             sink?.stop()
         }
     }
 
     public func record(_ event: AnalyticsEvent) {
         guard unrecordedDepth == 0, isEnabled, let sink, event.isWellFormed else { return }
-        if case .commandUsed(let id, _) = event {
+        if let key = event.foldKey {
             let time = now()
-            defer { lastCommand = (id, time) }
-            if let last = lastCommand, last.id == id, time.timeIntervalSince(last.at) < Self.repeatInterval {
+            defer { lastCounted[key] = time }
+            if let last = lastCounted[key], time.timeIntervalSince(last) < Self.repeatInterval {
                 return
             }
         }
         sink.capture(event.name, properties: event.properties)
+    }
+
+    /// One call of an agent's tool, counted for the next summary
+    /// (`sendAgentCalls`). Only the tool's name and the client's kind are kept.
+    public func countAgentCall(tool: String, client: AnalyticsEvent.AgentClient) {
+        guard isEnabled, sink != nil, AnalyticsEvent.isIdentifier(tool) else { return }
+        agentCalls[AgentCallKey(tool: tool, client: client), default: 0] += 1
+    }
+
+    /// Whether any agent call is waiting for a summary.
+    public var hasAgentCalls: Bool { !agentCalls.isEmpty }
+
+    /// The agent's calls since the last summary, one `mcp_tool_calls` per tool
+    /// and client, and the count starts again. Nothing when there were none.
+    public func sendAgentCalls() {
+        let calls = agentCalls
+        agentCalls = [:]
+        for (key, count) in calls.sorted(by: { ($0.key.tool, $0.key.client.rawValue) < ($1.key.tool, $1.key.client.rawValue) }) {
+            record(.mcpToolCalls(tool: key.tool, calls: count, client: key.client))
+        }
     }
 
     /// Runs `body` with nothing recorded: what it does is not the user's

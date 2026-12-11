@@ -26,9 +26,11 @@ country — on macOS and on the web, where most users are.
   Feature flags are never asked for (`preloadFeatureFlags = false`): the app
   has none, and the request would carry the identifier.
 - **A closed list.** Every event is a case below. A value is an identifier of
-  the app's own (a `MenuCommandID`, a tool-module identifier), a bucket, or a
-  flag. Never a file name, a path, a byte, an address, a search text, a note, a
-  bookmark name, a field's contents, or anything an agent reads or writes. An
+  the app's own (a `MenuCommandID`, a tool-module identifier, the name of one
+  of the app's agent tools), a bucket, a count, or a flag. Never a file name, a
+  path, a byte, an address, a search text, a note, a bookmark name, a field's
+  contents, a font's or a client's own name, a server's address, or anything an
+  agent reads or writes. An
   identifier is checked (`[a-z0-9._-]{1,64}`, a command also `menu.`-prefixed)
   and an event that fails is dropped, not sent.
 - **No person.** Events are sent with `personProfiles = .never` (web:
@@ -52,7 +54,11 @@ country — on macOS and on the web, where most users are.
   On the web also no autocapture of element text, and no heatmaps over the
   panes.
 - A command repeated within 2 seconds — a key held or tapped through matches —
-  counts once.
+  counts once. So do a step through the matches in the same direction
+  (`find_step`) and a click on a row of the results table
+  (`search_results` `row_clicked`).
+- A count is a bucket (`CountBucket`): the number itself from `0` to `10`, and
+  `over_10` above. The agent's tool calls are the one exact count.
 
 ## Super properties (on every event)
 
@@ -69,13 +75,37 @@ lifecycle events (`Application Installed`, `Application Updated`,
 
 | Event | Properties | When |
 |---|---|---|
-| `command_used` | `command`: the `MenuCommandID` (`menu.edit.find`, `menu.tools.dev.maxik.tool.fit`); `via`: `menu` or `key` | A command of the menu bar is given. macOS: `NSMenu.didSendActionNotification`; items with no `menu.` identifier are not commands. `key` is any keyboard: the key equivalent, or an open menu walked with the arrows and Return. |
+| `command_used` | `command`: the `MenuCommandID` (`menu.edit.find`, `menu.tools.dev.maxik.tool.fit`); `via`: `menu`, `key` or `toolbar` | A command of the menu bar is given. macOS: `NSMenu.didSendActionNotification`; items with no `menu.` identifier are not commands. `key` is any keyboard: the key equivalent, or an open menu walked with the arrows and Return. `toolbar`: a button of the window's toolbar whose action is a menu bar command's (Back, Forward, Go To, Find, Segments, Annotations, the differences, the pane layout, the minimap) — counted as that command. |
 | `file_opened` | `size`: `up_to_1mb`, `up_to_4mb`, `up_to_8mb`, `up_to_16mb`, `up_to_32mb`, `over_32mb` (MiB, inclusive); `comparing`: true when both panes hold a file once this one is open | A file is opened into a pane by the user (Open, drop, Open Recent, Finder). Not a reload of the same file, not a workspace restored at launch, not a file an agent opens (`Analytics.withoutRecording`). |
 | `tool_opened` | `tool`: the tool-module identifier (`dev.maxik.tool.fit`, `dev.maxik.tool.me-analyzer`, `dev.maxik.tool.uefi-structure`); `via`: `menu`, `key` or `toolbar` (the Tools pull-down in the window's toolbar) | The user chooses a tool for a tab. Not a tool an agent or a restored workspace opens. The toolbar's rows carry the Tools menu's command identifiers but are not counted as `command_used`. |
 | `tool_action` | `tool`: as above; `action`: the module's name for what was done; `option`: which one, where there are several; `on`: what a switch was set to | A control inside a tool-module is used — the list below. Reported by the module itself, which links the `Analytics` product (the events, no SDK). |
-| `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel) | A new search from the Find bar; stepping through the matches of a search already made is not counted. In the code panel, every press of Return. |
+| `find_used` | `kind`: `pattern` (hex bytes, masked or not), `smart` (Smart Search), `code` (text in the code panel). `pattern` also `masked`: whether the pattern has `??`. `smart` also `smart_as`: `hex`, `guid` or `text`, what the text was taken as (the attempt that found the match, or the first one tried when nothing was found); and `encoding`: `hex`, `guid`, `ascii`, `utf8`, `utf16le`, `utf16be`, the encoding of the first match, or `none` | A new search from the Find bar. A Smart Search is counted when its pass ends, so it knows what was found. In the code panel, every press of Return. |
+| `find_step` | `direction`: `next` or `previous` | ‹ ›, Return or ⌘G step through the matches of the search in hand. Repeats in the same direction within 2 seconds count once. |
+| `search_results` | `action`: `shown` (the results table comes up) or `row_clicked` (a row of it chosen) | The Find bar's results table. A row clicked again within 2 seconds counts once. |
+| `note_action` | `action`: `add` (an annotation made by hand: the offset menu's or the Code panel's Add Annotation…), `move` (a card dragged to another place in the list), `delete` (cards removed in the window), `reveal` (a card's place in the file shown), `window_opened` (the Annotations window from its toolbar button or the Window menu) | Something done by hand with the annotations. What an agent does with them is in `mcp_tool_calls`. |
+| `mcp_tool_calls` | `tool`: the name of one of the app's agent tools (`uefi_find`, `annotate`); `calls`: how many times it was called, a number; `client`: `claude-code`, `codex`, `cursor`, or `other` for any other MCP client — the kind, never the name the client gives | A summary of the agent's tool calls: one event per tool and client, every 10 minutes when there were calls since the last one, and at quit. Never the arguments or the answer. The installations that send any are the ones that use an agent. |
+| `settings_state` | below | Once a launch, after the workspace is restored. |
 | `help_page_viewed` | `page`: the topic's id (`usage-statistics`, `tool-uefi`), or `term.<id>` for a glossary entry (`term.fpt`); `via`: `button` (a `?` in a panel, a form or a dialog), `menu` (the Help menu), `popover` (a term popover's Open in Help or a link in it), `contents` (the window's contents list), `search` (a result of the window's search), `link` (a link in a page), `history` (Back or Forward) | A page is shown in the help window at the user's doing. Not the first page the window opens on by itself, nor the row the window selects in the contents for a page it shows. Moving through the contents or the search results with the arrow keys shows, and counts, each page passed. |
 | `help_term_viewed` | `term`: the glossary entry's id (`fpt`, `utfl`) | A term popover is shown by the `?` beside a panel's detail list. |
+
+### `settings_state`
+
+| Property | Values |
+|---|---|
+| `language_explicit` | true when a language is chosen in Settings, false when the system's is followed |
+| `theme` | `system`, `light`, `dark` — what Settings ▸ Appearance says |
+| `appearance` | `light`, `dark` — what is on the screen |
+| `session_restore` | Settings ▸ General ▸ Reopen the workspace at launch |
+| `agent_enabled`, `agent_edits`, `agent_launches_app` | Settings ▸ Agent: agents may connect, may edit, start ByteRipper |
+| `agent_kept_dumps` | Settings ▸ Agent ▸ Dumps kept open, a number |
+| `review_readiness`, `new_marks` | Settings ▸ Code Analysis ▸ Display |
+| `layout` | `left_right`, `top_bottom` |
+| `word_size` | `1`, `2`, `4`, `8` |
+| `warn_shifting_edits`, `undo_history_mib`, `undo_steps` | Settings ▸ Editing (`undo_steps` 0: unlimited) |
+| `patterns_scope` | `local`, `shared` — whether the favourite patterns are kept in a shared folder |
+| `patterns_count` | the favourite patterns, a bucket |
+| `notes_by_person`, `notes_by_agent` | the annotations, by who made them, buckets |
+| `project_open` | whether the launch opened a project |
 
 ### `tool_action` by tool
 
@@ -107,7 +137,7 @@ one breaks the history in PostHog — add a new name instead.
 
 The help page `usage-statistics` tells the user what *kinds* of data are sent
 (commands, file size class, tools, kinds of search, help pages read,
-versions and country, crashes) and what never is; it does not list events. It changes only when an
+annotations, settings, the agent's tools, versions and country, crashes) and what never is; it does not list events. It changes only when an
 event sends a kind of data its list does not name yet — then in every
 language, as any help edit. An event that only adds another command, tool or
 search to the kinds already named leaves the help alone.

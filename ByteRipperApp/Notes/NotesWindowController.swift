@@ -1,3 +1,4 @@
+import Analytics
 import AppPalette
 import Cocoa
 import HelpUI
@@ -322,9 +323,13 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         cards.onRemove = { [weak self] ids in
             let chosen = Set(ids)
             guard let removal = AgentAnnotationTools.current?.removal(where: { chosen.contains($0.id) }) else { return }
+            Analytics.shared.record(.noteAction(action: .delete))
             self?.recordRemoval(removal)
         }
-        cards.onArrange = { ids in AgentAnnotationTools.current?.arrange(ids) }
+        cards.onArrange = { ids in
+            Analytics.shared.record(.noteAction(action: .move))
+            AgentAnnotationTools.current?.arrange(ids)
+        }
         // help: window.notes.edit
         cards.onEdit = { [weak self] annotation in
             NoteForm.ask(L("Edit Annotation"), L("The title and the note change; the place stays."),
@@ -349,6 +354,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
             if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
             return
         }
+        Analytics.shared.record(.noteAction(action: .reveal))
         store.show(id)
         // A step out of the window: Back in that tab comes here again.
         store.place(of: note)?.controller?.recordStepFromNotes()

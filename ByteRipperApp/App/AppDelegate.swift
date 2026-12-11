@@ -1,3 +1,4 @@
+import Analytics
 import Cocoa
 import CodeView
 import HelpBook
@@ -263,6 +264,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             pendingNodeLinks.removeAll()
             openNodeLinks(links)
         }
+        // The settings, with the workspace back to count its project.
+        UsageStatistics.sendSettingsState(self)
     }
 
     /// Rebuilds the windows and tabs of the workspace written last, if the
@@ -654,6 +657,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// dump in front when it is closed — or a window of its own when no dump
     /// window is open.
     @objc func showNotesWindow(_ sender: Any?) {
+        Analytics.shared.record(.noteAction(action: .windowOpened))
         NotesWindowController.instance.show(tabbedWith: appTabAnchor)
     }
 
@@ -784,6 +788,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A change made a moment ago is written now, not on a turn of the run
         // loop that will not come.
         agentService.annotationTools.saveNow()
+        // The agent's calls since the last summary (`UsageStatistics`).
+        Analytics.shared.sendAgentCalls()
         // The last snapshot was taken and written before the quit was
         // agreed to (`applicationShouldTerminate`): nothing is written here,
         // where nothing could be waited for without stopping the main thread.

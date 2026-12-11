@@ -157,6 +157,90 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertFalse(AnalyticsEvent.helpTermViewed(term: "UTFL field").isWellFormed)
     }
 
+    func testASearchCarriesWhatItWasTakenAsAndWhereItFound() {
+        XCTAssertEqual(AnalyticsEvent.findUsed(kind: .pattern, masked: true).properties,
+                       ["kind": .string("pattern"), "masked": .bool(true)])
+        XCTAssertEqual(AnalyticsEvent.findUsed(kind: .smart, smartAs: .text, encoding: .utf16le).properties,
+                       ["kind": .string("smart"), "smart_as": .string("text"), "encoding": .string("utf16le")])
+        XCTAssertEqual(AnalyticsEvent.findUsed(kind: .smart, smartAs: .hex, encoding: AnalyticsEvent.FoundEncoding.none).properties["encoding"],
+                       .string("none"))
+    }
+
+    func testStepsAndResultClicksInARunCountOnce() {
+        let sink = RecordingSink()
+        let analytics = Analytics(sink: sink, defaults: defaults)
+        var time = Date(timeIntervalSince1970: 1000)
+        analytics.now = { time }
+        analytics.record(.findStep(direction: .next))
+        time += 1
+        analytics.record(.findStep(direction: .next))
+        analytics.record(.findStep(direction: .previous))
+        analytics.record(.searchResults(action: .rowClicked))
+        analytics.record(.searchResults(action: .rowClicked))
+        analytics.record(.searchResults(action: .shown))
+        analytics.record(.searchResults(action: .shown))
+        time += 3
+        analytics.record(.findStep(direction: .next))
+        XCTAssertEqual(sink.captured.map(\.0), ["find_step", "find_step", "search_results", "search_results",
+                                                "search_results", "find_step"])
+    }
+
+    func testAgentCallsGoAsOneSummaryPerToolAndClient() {
+        let sink = RecordingSink()
+        let analytics = Analytics(sink: sink, defaults: defaults)
+        for _ in 0..<3 { analytics.countAgentCall(tool: "uefi_find", client: .claudeCode) }
+        analytics.countAgentCall(tool: "read", client: .codex)
+        analytics.countAgentCall(tool: "Read Bytes", client: .codex)
+        XCTAssertTrue(sink.captured.isEmpty)
+        analytics.sendAgentCalls()
+        XCTAssertEqual(sink.captured.map(\.1), [
+            ["tool": .string("read"), "calls": .int(1), "client": .string("codex")],
+            ["tool": .string("uefi_find"), "calls": .int(3), "client": .string("claude-code")],
+        ])
+        XCTAssertFalse(analytics.hasAgentCalls)
+        analytics.sendAgentCalls()
+        XCTAssertEqual(sink.captured.count, 2)
+    }
+
+    func testAgentCallsAreNotKeptWhileSwitchedOff() {
+        let sink = RecordingSink()
+        let analytics = Analytics(sink: sink, defaults: defaults)
+        analytics.countAgentCall(tool: "read", client: .other)
+        analytics.setEnabled(false)
+        analytics.countAgentCall(tool: "read", client: .other)
+        XCTAssertFalse(analytics.hasAgentCalls)
+    }
+
+    func testAClientIsNamedOnlyByItsKind() {
+        XCTAssertEqual(AnalyticsEvent.AgentClient(clientName: "claude-code"), .claudeCode)
+        XCTAssertEqual(AnalyticsEvent.AgentClient(clientName: "codex-mcp-client"), .codex)
+        XCTAssertEqual(AnalyticsEvent.AgentClient(clientName: "cursor-vscode"), .cursor)
+        XCTAssertEqual(AnalyticsEvent.AgentClient(clientName: "my-own-client"), .other)
+        XCTAssertEqual(AnalyticsEvent.AgentClient(clientName: nil), .other)
+    }
+
+    func testCountsAreExactUpToTen() {
+        XCTAssertEqual(CountBucket.value(0), "0")
+        XCTAssertEqual(CountBucket.value(10), "10")
+        XCTAssertEqual(CountBucket.value(11), "over_10")
+    }
+
+    func testTheSettingsStateCarriesTheContractsNames() {
+        let state = SettingsState(languageExplicit: true, theme: .system, appearance: .dark, sessionRestore: true,
+                                  agentEnabled: true, agentEdits: false, agentLaunchesApp: false, agentKeptDumps: 4,
+                                  reviewReadiness: true, newMarks: true, layout: .leftRight, wordSize: 1,
+                                  warnShiftingEdits: true, undoHistoryMiB: 256, undoSteps: 0,
+                                  patternsScope: .shared, patternsCount: 25,
+                                  notesByPerson: 3, notesByAgent: 0, projectOpen: false)
+        let properties = AnalyticsEvent.settingsState(state).properties
+        XCTAssertEqual(AnalyticsEvent.settingsState(state).name, "settings_state")
+        XCTAssertEqual(properties.count, 20)
+        XCTAssertEqual(properties["theme"], .string("system"))
+        XCTAssertEqual(properties["patterns_count"], .string("over_10"))
+        XCTAssertEqual(properties["notes_by_person"], .string("3"))
+        XCTAssertEqual(properties["word_size"], .int(1))
+    }
+
     func testSizeBucketsFollowTheChipSizesInclusively() {
         let mib: UInt64 = 1024 * 1024
         XCTAssertEqual(FileSizeBucket(bytes: 0), .upTo1MB)

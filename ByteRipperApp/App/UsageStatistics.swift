@@ -1,6 +1,8 @@
 import Analytics
 import AnalyticsPostHog
 import Cocoa
+import ToolModuleKit
+import CodeView
 import Localization
 
 /// The app's side of the anonymous usage statistics (`Design/ANALYTICS.md`):
@@ -32,6 +34,11 @@ enum UsageStatistics {
     #endif
 
     private static var menuObserver: NSObjectProtocol?
+    private static var agentSummaryTimer: Timer?
+
+    /// How often the agent's tool calls go as a summary, when there were any
+    /// since the last one; the rest go at quit.
+    static let agentSummaryInterval: TimeInterval = 10 * 60
 
     /// Called once at launch. `sending` is false in the test host, which must
     /// never reach PostHog.
@@ -46,6 +53,11 @@ enum UsageStatistics {
         // this; every command of the menu bar carries its `MenuCommandID` as
         // the item's identifier. Items without one — Open Recent's files, the
         // Window menu's windows — are not commands and are not counted.
+        agentSummaryTimer = Timer.scheduledTimer(withTimeInterval: agentSummaryInterval, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if Analytics.shared.hasAgentCalls { Analytics.shared.sendAgentCalls() }
+            }
+        }
         menuObserver = NotificationCenter.default.addObserver(
             forName: NSMenu.didSendActionNotification, object: nil, queue: .main
         ) { notification in
@@ -73,10 +85,70 @@ enum UsageStatistics {
         return menu === bar
     }
 
+    /// A button of a window's toolbar was clicked: counted as the menu bar's
+    /// command with the same action, from the toolbar. A button no command
+    /// of the menu bar shares — the Tools pull-down's rows, counted as
+    /// `tool_opened` — is not counted here.
+    static func toolbarAction(_ action: Selector) {
+        guard let id = commandID(for: action) else { return }
+        Analytics.shared.record(.commandUsed(command: id, via: .toolbar))
+    }
+
+    /// The `MenuCommandID` of the menu bar's item that sends `action`.
+    static func commandID(for action: Selector) -> String? {
+        func search(_ menu: NSMenu) -> String? {
+            for item in menu.items {
+                if item.action == action, let id = item.identifier?.rawValue, MenuCommand.isCommandID(id) { return id }
+                if let submenu = item.submenu, let id = search(submenu) { return id }
+            }
+            return nil
+        }
+        return NSApp.mainMenu.flatMap(search)
+    }
+
     /// How the Tools item `item` was chosen: from the toolbar's pull-down, or
     /// from the menu bar by a click or by its key.
     static func toolRoute(of item: NSMenuItem) -> AnalyticsEvent.ToolRoute {
         guard isInMenuBar(item) else { return .toolbar }
         return NSApp.currentEvent?.type == .keyDown ? .key : .menu
+    }
+}
+
+extension UsageStatistics {
+    /// The settings in force, sent once a launch, after the workspace is back
+    /// (`settings_state`).
+    static func sendSettingsState(_ app: AppDelegate) {
+        // The test host sends nothing, and its agent service is not to be made.
+        guard !MainViewController.isRunningTests else { return }
+        let service = app.agentService
+        let notes = service.annotationTools.all()
+        let state = SettingsState(
+            languageExplicit: Localization.choice != .system,
+            theme: {
+                switch AppTheme.current {
+                case .system: return .system
+                case .light: return .light
+                case .dark: return .dark
+                }
+            }(),
+            appearance: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light,
+            sessionRestore: WorkspaceSettings.restoresWorkspace,
+            agentEnabled: service.isEnabled,
+            agentEdits: service.editsAllowed,
+            agentLaunchesApp: AgentClientConfiguration.launchesApp,
+            agentKeptDumps: service.backgroundFileLimit,
+            reviewReadiness: CodeReadinessDisplay.showsReadiness,
+            newMarks: CodeRevisionSeen.tracksNewMarks,
+            layout: LayoutSettings.isVertical ? .leftRight : .topBottom,
+            wordSize: WordSize.current.rawValue,
+            warnShiftingEdits: EditingSettings.warnsBeforeShiftingEdits,
+            undoHistoryMiB: EditingSettings.undoHistoryMiB,
+            undoSteps: EditingSettings.undoSteps,
+            patternsScope: FavoritePatternStore.sharedFolder == nil ? .local : .shared,
+            patternsCount: FavoritePatternStore.favorites.count,
+            notesByPerson: notes.filter { $0.author == .person }.count,
+            notesByAgent: notes.filter { $0.author == .agent }.count,
+            projectOpen: app.currentProject != nil)
+        Analytics.shared.record(.settingsState(state))
     }
 }
