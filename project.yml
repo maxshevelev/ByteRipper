@@ -93,11 +93,16 @@ packages:
   # directly, so the test bundle shares the app's copy of the store.
   IntelCPUID:
     path: Packages/IntelCPUID
+  # The updater: the offer, the download, the check of its EdDSA signature,
+  # the install and the relaunch (`UpdateController`). The app target links
+  # it; `Skills/release` signs each release and its appcast.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.9.6
   # The anonymous usage statistics, sent unless the user switched them off,
   # and the closed list of what they may hold (`Design/ANALYTICS.md`). Two
   # products: `Analytics`, the events, which the app and the tool-modules link,
-  # and `AnalyticsPostHog`, the PostHog SDK (the app's one remote dependency),
-  # which only the app links.
+  # and `AnalyticsPostHog`, the PostHog SDK, which only the app links.
   Analytics:
     path: Packages/Analytics
   # The session written down and brought back at launch: the value, the rule
@@ -250,6 +255,7 @@ targets:
         product: Analytics
       - package: Analytics
         product: AnalyticsPostHog
+      - package: Sparkle
       # The workspace the app writes down and restores at launch.
       - package: Workspace
       # The language the app speaks, and every word it says in it.
@@ -340,6 +346,16 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
+        # Sparkle (`UpdateController`). The feed is empty in every build but
+        # a release's: a local build never offers to replace itself with a
+        # published one. Checked at each launch, once the session is back,
+        # and then once a day; the update is shown, never installed unasked.
+        SUFeedURL: $(BYTERIPPER_UPDATE_FEED)
+        SUPublicEDKey: $(BYTERIPPER_UPDATE_KEY)
+        SUEnableAutomaticChecks: true
+        SUScheduledCheckInterval: 86400
+        SUAllowsAutomaticUpdates: false
+        CFBundleLocalizations: [en, ru, de, uk]
         NSHumanReadableCopyright: "Copyright © 2026"
         # byteripper://node?file=…&id=… — a node an agent names, opened in the
         # UEFI tree with a click in the client it is talking in
@@ -441,6 +457,13 @@ targets:
         # whose identifier is a literal. `AppDefaults` refuses to start the
         # suite if a test host is still wearing the real identifier below.
         BYTERIPPER_APP_BUNDLE_ID: dev.maxik.DumpCompare
+        # Sparkle's appcast; empty means no updater. Only
+        # `Skills/release/scripts/release.py` passes one.
+        BYTERIPPER_UPDATE_FEED: ""
+        # The public half of the EdDSA key releases are signed with; the
+        # private half is in the release Mac's keychain (account
+        # `byteripper`), never in the repository.
+        BYTERIPPER_UPDATE_KEY: "4F3y7qjx0/bLN89GPCzp+7WtPn+TlhC1iTq6aZVDuxM="
         PRODUCT_BUNDLE_IDENTIFIER: $(BYTERIPPER_APP_BUNDLE_ID)
         PRODUCT_NAME: ByteRipper
         MARKETING_VERSION: "0.12.1"

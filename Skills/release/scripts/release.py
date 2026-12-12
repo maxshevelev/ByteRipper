@@ -9,6 +9,8 @@ MARKETING_VERSION, its build number (one more than the last), and the README's
 download line — and prints what it changed. Nothing else is touched; the diff
 is the review.
 
+`appcast --notes FILE` signs the built image for Sparkle and writes `appcast.xml`.
+
 `build` makes the `.dmg` a release ships, the same shape every time:
 a universal (arm64 + x86_64) Release build, signed with this Mac's
 Developer ID Application identity and the hardened runtime whatever its
@@ -46,6 +48,17 @@ APP_NAME = "ByteRipper"
 ARCHS = {"arm64", "x86_64"}
 IDENTITY = "Developer ID Application"
 NOTARY_PROFILE = "successor-notary"
+REPOSITORY = "https://github.com/maxshevelev/ByteRipper"
+# The feed the app's updater (Sparkle) reads: the newest release's own
+# appcast.xml, uploaded after its image, so it never names an image that is
+# not there yet.
+UPDATE_FEED = f"{REPOSITORY}/releases/latest/download/appcast.xml"
+# The keychain account of the EdDSA key Sparkle checks every update with;
+# its public half is BYTERIPPER_UPDATE_KEY in project.yml.
+SPARKLE_ACCOUNT = "byteripper"
+PACKAGES = ROOT / "build/release/SourcePackages"
+SPARKLE_BIN = PACKAGES / "artifacts/sparkle/Sparkle/bin"
+MIN_OS = "14.0"
 
 VERSION_RE = re.compile(r'^(\s*MARKETING_VERSION:\s*)"([^"]+)"', re.M)
 BUILD_RE = re.compile(r'^(\s*CURRENT_PROJECT_VERSION:\s*)"(\d+)"', re.M)
@@ -109,6 +122,27 @@ def developer_team() -> str:
     return teams.pop()
 
 
+def sign_sparkle(app: Path) -> None:
+    """Sparkle's helpers signed with this Developer ID, inside out, then the
+    app again over them: notarization wants every piece of code under the
+    hardened runtime and a timestamp, and library validation wants them on
+    the app's team."""
+    sparkle = app / "Contents/Frameworks/Sparkle.framework"
+    if not sparkle.is_dir():
+        die("the app has no Sparkle.framework")
+    nested = [sparkle / "Versions/B/XPCServices/Installer.xpc",
+              sparkle / "Versions/B/XPCServices/Downloader.xpc",
+              sparkle / "Versions/B/Autoupdate",
+              sparkle / "Versions/B/Updater.app",
+              sparkle]
+    for path in nested:
+        if path.exists():
+            run(["codesign", "--force", "--timestamp", "--options", "runtime",
+                 "-s", IDENTITY, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run(["codesign", "--force", "--timestamp", "--options", "runtime",
+         "-s", IDENTITY, str(app)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def notarize(path: Path, work: Path) -> None:
     """Submit to Apple's notary service, wait, and stop on anything but Accepted."""
     print(f"notarize {path.name} …")
@@ -158,6 +192,8 @@ def build(out: Path, notarized: bool = True) -> Path:
              "-configuration", "Release",
              "-destination", "generic/platform=macOS",
              "-derivedDataPath", str(derived),
+             # Kept between runs, so `appcast` finds Sparkle's sign_update.
+             "-clonedSourcePackagesDirPath", str(PACKAGES),
              f"ARCHS={' '.join(sorted(ARCHS))}",
              "ONLY_ACTIVE_ARCH=NO",
              # A release is signed with the Developer ID, whatever a
@@ -169,6 +205,7 @@ def build(out: Path, notarized: bool = True) -> Path:
              "ENABLE_HARDENED_RUNTIME=YES",
              "OTHER_CODE_SIGN_FLAGS=--timestamp",
              "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO",
+             f"BYTERIPPER_UPDATE_FEED={UPDATE_FEED}",
              "build"],
             cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT, text=True)
     if result.returncode != 0:
@@ -176,6 +213,7 @@ def build(out: Path, notarized: bool = True) -> Path:
     app = derived / "Build/Products/Release" / f"{APP_NAME}.app"
     if not app.is_dir():
         die(f"no app at {app}; the log is {log}")
+    sign_sparkle(app)
     check_app(app, version, build_number, team, notarized=False)
     if notarized:
         # The app is notarized and stapled on its own, so the copy a user
@@ -217,6 +255,12 @@ def check_app(app: Path, version: str, build_number: int, team: str, notarized: 
         die(f"the app says {info.get('CFBundleShortVersionString')}, not {version}")
     if info.get("CFBundleVersion") != str(build_number):
         die(f"the app's build is {info.get('CFBundleVersion')}, not {build_number}")
+    if info.get("SUFeedURL") != UPDATE_FEED or not info.get("SUPublicEDKey"):
+        die("the app does not name the update feed and its key")
+    sparkle = app / "Contents/Frameworks/Sparkle.framework"
+    framework = run(["codesign", "-dv", "--verbose=4", str(sparkle)], capture_output=True).stderr
+    if f"TeamIdentifier={team}" not in framework or "(runtime)" not in framework:
+        die("Sparkle.framework is not signed with this Developer ID and the runtime:\n" + framework)
 
     binary = app / "Contents/MacOS" / APP_NAME
     archs = set(run(["lipo", "-archs", str(binary)],
@@ -265,6 +309,52 @@ def check_dmg(dmg: Path, version: str, build_number: int, team: str, notarized: 
         mount.rmdir()
 
 
+# MARK: - appcast
+
+def appcast(notes: Path, out: Path) -> Path:
+    """The feed Sparkle reads: one item, the release's image signed with the
+    EdDSA key, and the notes in Markdown."""
+    version, build_number = current_version()
+    dmg = out / f"{APP_NAME}-{version}.dmg"
+    if not dmg.is_file():
+        die(f"no {dmg}; run build first")
+    sign_update = SPARKLE_BIN / "sign_update"
+    if not sign_update.is_file():
+        die(f"no {sign_update}; run build first")
+    attributes = run([str(sign_update), "--account", SPARKLE_ACCOUNT, str(dmg)],
+                     capture_output=True).stdout.strip()
+    signature = re.search(r'sparkle:edSignature="([^"]+)"', attributes)
+    if not signature or 'length="' not in attributes:
+        die(f"sign_update answered {attributes!r}")
+    run([str(sign_update), "--account", SPARKLE_ACCOUNT, "--verify", str(dmg), signature.group(1)],
+        stdout=subprocess.DEVNULL)
+    text = notes.read_text()
+    if "]]>" in text:
+        die("the notes contain ]]>, which would end the appcast's CDATA")
+    tag = f"v{version}"
+    feed = out / "appcast.xml"
+    feed.write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>{APP_NAME}</title>
+    <link>{UPDATE_FEED}</link>
+    <item>
+      <title>{APP_NAME} {version}</title>
+      <sparkle:version>{build_number}</sparkle:version>
+      <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>{MIN_OS}</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>{REPOSITORY}/releases/tag/{tag}</sparkle:fullReleaseNotesLink>
+      <description sparkle:format="markdown"><![CDATA[{text}]]></description>
+      <enclosure url="{REPOSITORY}/releases/download/{tag}/{dmg.name}" {attributes} type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
+""")
+    run(["xmllint", "--noout", str(feed)])
+    print(f"appcast  {feed} ({version}, build {build_number}, signed)")
+    return feed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -275,9 +365,15 @@ def main() -> None:
                    help="where the .dmg goes (default: build/release)")
     d.add_argument("--skip-notarization", action="store_true",
                    help="sign and check only; the image is not for publishing")
+    a = sub.add_parser("appcast", help="sign the built .dmg for Sparkle and write appcast.xml")
+    a.add_argument("--notes", type=Path, required=True, help="the release notes, Markdown")
+    a.add_argument("--out", type=Path, default=ROOT / "build/release",
+                   help="where the .dmg is and appcast.xml goes (default: build/release)")
     args = parser.parse_args()
     if args.command == "bump":
         bump(args.version)
+    elif args.command == "appcast":
+        appcast(args.notes.resolve(), args.out.resolve())
     else:
         build(args.out.resolve(), notarized=not args.skip_notarization)
 

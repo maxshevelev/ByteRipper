@@ -9,9 +9,10 @@ A release is one commit on `main` that sets the version and updates the README,
 an annotated tag on it, and a GitHub release carrying one `.dmg`. The app's own
 update check reads `/releases/latest` and compares its `tag_name` with the
 running version (`ByteRipperApp/Updates/GitHubReleases.swift`), so the tag is
-always `v<version>` and a release is never marked as a prerelease. The app
-installs an update itself from the asset named `ByteRipper-<version>.dmg`
-(`UpdateInstaller`), so that name is fixed too.
+always `v<version>` and a release is never marked as a prerelease. The app's
+updater is Sparkle (`UpdateController`): it reads the newest release's
+`appcast.xml` and installs `ByteRipper-<version>.dmg` from it, so both assets
+and their names are fixed.
 
 The mechanical parts are a script; the words — the notes and the README — are
 the work.
@@ -19,6 +20,7 @@ the work.
 ```bash
 python3 Skills/release/scripts/release.py bump <version>   # project.yml + README download line
 python3 Skills/release/scripts/release.py build            # build/release/ByteRipper-<version>.dmg, checked
+python3 Skills/release/scripts/release.py appcast --notes <notes.md>   # build/release/appcast.xml, signed
 ```
 
 ## Steps
@@ -86,9 +88,8 @@ and the image as notarized; it stops on anything wrong, and a rejected
 submission leaves Apple's log beside the image. The `.dmg` lands in
 `build/release/` (git-ignored).
 
-The app checks a downloaded update against its own signature: same team,
-same bundle identifier, accepted by Gatekeeper. A release signed any other
-way is refused by every installed copy, so never publish an image from
+The build names the update feed in the app (`SUFeedURL`) and signs
+Sparkle's helpers with the same Developer ID. Never publish an image from
 `--skip-notarization`, which only signs and checks.
 
 ### 6. The release notes
@@ -123,9 +124,18 @@ git add project.yml README.md
 git commit      # "Set <version>, and say in the README what it is" + a body naming what the README gained
 git tag -a v<version> -m "ByteRipper <version>"
 git push origin main v<version>
+python3 Skills/release/scripts/release.py appcast --notes <notes.md>
 gh release create v<version> build/release/ByteRipper-<version>.dmg \
     --title "ByteRipper <version> — …" --notes-file <notes.md> --latest
+gh release upload v<version> build/release/appcast.xml
 ```
+
+`appcast` signs the image with the EdDSA key in this Mac's keychain
+(account `byteripper`; its public half is `BYTERIPPER_UPDATE_KEY` in
+`project.yml`) and writes the feed with the notes in it. The feed is uploaded
+after the image, so it never names an image that is not there. Without that
+key no installed copy accepts an update: keep the exported key
+(`generate_keys --account byteripper -x <file>`) somewhere safe.
 
 Publishing is outward-facing: confirm with the user before `git push` and
 `gh release create` unless they asked for the release outright.
@@ -137,5 +147,7 @@ gh release view v<version> --json name,tagName,isDraft,isPrerelease,assets
 gh api repos/maxshevelev/ByteRipper/releases/latest --jq .tag_name
 ```
 
-The latest release is the new tag and carries exactly one asset,
-`ByteRipper-<version>.dmg`. Report the release URL.
+The latest release is the new tag and carries exactly two assets,
+`ByteRipper-<version>.dmg` and `appcast.xml`, and
+`curl -sL https://github.com/maxshevelev/ByteRipper/releases/latest/download/appcast.xml`
+names the new version. Report the release URL.

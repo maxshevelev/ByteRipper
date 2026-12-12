@@ -37,7 +37,7 @@ On a window with no file open, below the version, the landing screen shows the o
 
 ## New versions
 
-At launch, and once a day while it runs, ByteRipper asks github.com whether a newer version has been published. When one has, a dialog names it as soon as ByteRipper is the active application, together with the version installed and the opening paragraph of its release notes — the same paragraph the landing screen shows. **Install and Relaunch** downloads the new version, checks that it is signed by the developer of ByteRipper and accepted by macOS, and starts it in place of the installed one, which is moved to the Trash. Unsaved changes are asked about first, as on any quit. A copy that cannot replace itself — one started from the disk image, or in a folder the user may not change — offers **Open Release Page** instead. Each version is offered once: after either answer the same version is not offered again, the next one is. Without a connection to the internet nothing is shown.
+At launch, once the session is restored, and then once a day while it runs, ByteRipper looks for a newer version. When there is one, a window shows it with its release notes and offers to install it, to remind you later, or to skip this version; a skipped version is not offered again. Installing downloads the new version with a progress bar and checks its signature; the window then offers to install it and relaunch. Unsaved changes are asked about first, as on any quit. Without a connection to the internet nothing is shown.
 
 **Check for Update…** in the ByteRipper menu asks at once and always answers: it offers a newer version, even one offered before, or says that the version installed is the latest, or why the check failed.
 

@@ -165,11 +165,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 service: agentService,
                 showWindow: { [weak self] in self?.showAgentWindow(nil) },
                 showSettings: { [weak self] in self?.showAgentSettings(nil) })
-            // A newer version is offered once, at launch or on the daily
-            // check (`UpdateChecker`). Never in the test host, which must not
-            // reach github.com. Started once the workspace is back
-            // (`startUpdateChecks`), below.
-            UpdateChecker.shared = UpdateChecker(source: GitHubReleases.shared, defaults: AppDefaults.store)
         }
         // Anonymous usage statistics, unless switched off in Settings ▸
         // General (`Design/ANALYTICS.md`). The test host gets the gate with
@@ -268,16 +263,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         startUpdateChecks()
     }
 
-    /// The update checks start once the session is back in full — its
-    /// windows, the parts that open after them, and the warning about what
-    /// could not be restored, if there is one. An offer shown earlier was
-    /// covered by the windows the restore brought forward.
+    /// The updater starts once the session is back in full — its windows,
+    /// the parts that open after them, and the warning about what could not
+    /// be restored, if there is one. An offer shown earlier was covered by
+    /// the windows the restore brought forward.
     private func startUpdateChecks() {
-        guard let updates = UpdateChecker.shared else { return }
+        guard UpdateController.shared.isAvailable else { return }
         let restoring = restoringParts
         Task { @MainActor in
             await restoring?.value
-            updates.start()
+            UpdateController.shared.start()
         }
     }
 
@@ -728,11 +723,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ])
     }
 
-    /// ByteRipper ▸ Check for Update…: asks now and answers either way. The
-    /// item targets the app delegate explicitly, as Settings… does.
+    /// ByteRipper ▸ Check for Update…: Sparkle asks now and answers either
+    /// way. The item targets the app delegate explicitly, as Settings… does.
     @objc func checkForUpdate(_ sender: Any?) {
-        guard let updates = UpdateChecker.shared else { return }
-        Task { await updates.checkNow() }
+        UpdateController.shared.checkForUpdates()
     }
 
     /// Zoom In / Zoom Out (§3.2): one step of the hex font size, applied live
@@ -759,6 +753,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return AppearanceSettings.canZoom(by: AppearanceSettings.fontSizeStep)
         case #selector(decreaseHexFontSize(_:)):
             return AppearanceSettings.canZoom(by: -AppearanceSettings.fontSizeStep)
+        case #selector(checkForUpdate(_:)):
+            // A build made on a developer's Mac has no feed to ask.
+            return UpdateController.shared.isAvailable
         default:
             return true
         }
@@ -803,9 +800,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         agentService.annotationTools.saveNow()
         // The agent's calls since the last summary (`UsageStatistics`).
         Analytics.shared.sendAgentCalls()
-        // A checked update waiting for this quit goes in once the process
-        // has ended (`UpdateInstaller`).
-        UpdateInstaller.shared.finishAtQuit()
         // The last snapshot was taken and written before the quit was
         // agreed to (`applicationShouldTerminate`): nothing is written here,
         // where nothing could be waited for without stopping the main thread.
@@ -882,7 +876,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return quitAfterLastSnapshot(sender)
             case .alertThirdButtonReturn:  // Cancel
                 workspaceRecorder?.thawOrder()
-                UpdateInstaller.shared.quitCancelled()
                 return .terminateCancel
             default:  // Review Changes…
                 break
@@ -892,7 +885,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         var answer: NSApplication.TerminateReply?
         askToClose(windowControllers, keeping: kept) { [weak sender, weak self] agreed in
             guard let self, let sender else { return }
-            if !agreed { self.workspaceRecorder?.thawOrder(); UpdateInstaller.shared.quitCancelled() }
+            if !agreed { self.workspaceRecorder?.thawOrder() }
             let reply = agreed ? self.quitAfterLastSnapshot(sender) : .terminateCancel
             if inThisCall {
                 answer = reply
