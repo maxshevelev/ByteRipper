@@ -11,9 +11,10 @@ final class LanguageChoiceTests: XCTestCase {
     func testFollowingTheMacTakesItsFirstLanguageTheAppHas() {
         XCTAssertEqual(LanguageChoice.system.resolve(preferred: ["ru-RU", "en"]), .russian)
         XCTAssertEqual(LanguageChoice.system.resolve(preferred: ["fr", "de"]), .german)
+        XCTAssertEqual(LanguageChoice.system.resolve(preferred: ["uk-UA", "ru"]), .ukrainian)
     }
 
-    /// A region says nothing about which of three translations to show.
+    /// A region says nothing about which translation to show.
     func testARegionMatchesThePlainLanguage() {
         XCTAssertEqual(LanguageChoice.system.resolve(preferred: ["de-AT"]), .german)
         XCTAssertEqual(LanguageChoice.system.resolve(preferred: ["ru_RU"]), .russian)
@@ -27,7 +28,7 @@ final class LanguageChoiceTests: XCTestCase {
     }
 
     func testTheChoiceSurvivesBeingWrittenDown() {
-        for choice: LanguageChoice in [.system, .fixed(.english), .fixed(.russian), .fixed(.german)] {
+        for choice: LanguageChoice in [.system] + AppLanguage.allCases.map(LanguageChoice.fixed) {
             XCTAssertEqual(LanguageChoice(storedValue: choice.storedValue), choice)
         }
         // Anything else that turns up in the defaults is "follow the Mac",
@@ -41,6 +42,7 @@ final class LanguageChoiceTests: XCTestCase {
     func testEachLanguageNamesItselfInItself() {
         XCTAssertEqual(AppLanguage.russian.ownName, "Русский")
         XCTAssertEqual(AppLanguage.german.ownName, "Deutsch")
+        XCTAssertEqual(AppLanguage.ukrainian.ownName, "Українська")
         XCTAssertEqual(AppLanguage.english.ownName, "English")
     }
 }

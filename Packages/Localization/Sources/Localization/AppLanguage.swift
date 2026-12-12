@@ -2,7 +2,7 @@ import Foundation
 
 /// A language the app ships, or the decision to follow the Mac.
 ///
-/// Four cases and no `Locale`: what the app has is a small closed set of
+/// A few cases and no `Locale`: what the app has is a small closed set of
 /// translations, and a language it has not been translated into is not a
 /// choice a user can usefully make. The raw value is the directory and the
 /// `.lproj` the words are read from, so a language and its files cannot drift
@@ -11,6 +11,7 @@ public enum AppLanguage: String, CaseIterable, Sendable, Equatable {
     case english = "en"
     case russian = "ru"
     case german = "de"
+    case ukrainian = "uk"
 
     /// What the language is called **in itself** — a list of languages that
     /// names them in the language the reader is currently *not* reading is a
@@ -20,6 +21,7 @@ public enum AppLanguage: String, CaseIterable, Sendable, Equatable {
         case .english: return "English"
         case .russian: return "Русский"
         case .german: return "Deutsch"
+        case .ukrainian: return "Українська"
         }
     }
 

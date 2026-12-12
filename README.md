@@ -257,7 +257,7 @@ These projects are why a repair shop can work on modern firmware at all. Between
 
 - **Help ▸ ByteRipper Help** (⌘?) opens a help book inside the app: the comparison and its colours, the rules editing follows, each tool and what its rows mean, and a glossary of the words a firmware bench meets before the app ever shows them — `$FPT`, a VSS store, `SVN`, Boot Guard. A field nobody has documented is called unknown there too, and a page says where a claim comes from.
 - **A ? beside a form or a panel** opens the page about that very thing; in a firmware panel it opens the term for the row in focus.
-- **English, Russian and German.** **Settings ▸ View** follows the Mac or keeps the one you pick — a shop may well run its Macs in German and want its firmware tools in English. The help changes language at once; the menus and windows at the next launch, which the pane offers to do. Terms the trade keeps in English — `$FPT`, `MFS`, `FIT` — stay English in every language.
+- **English, Russian, German and Ukrainian.** **Settings ▸ View** follows the Mac or keeps the one you pick — a shop may well run its Macs in German and want its firmware tools in English. The help changes language at once; the menus and windows at the next launch, which the pane offers to do. Terms the trade keeps in English — `$FPT`, `MFS`, `FIT` — stay English in every language.
 
 ### Large files, and the rest
 

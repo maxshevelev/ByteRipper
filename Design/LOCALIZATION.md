@@ -1,6 +1,6 @@
 # Localization: the language the app speaks, and how it stays true
 
-> English, Russian and German. The Mac's language by default, the user's own
+> English, Russian, German and Ukrainian. The Mac's language by default, the user's own
 > choice when they want one. And a way to tell — mechanically — when new
 > functionality has shipped without help, or a translation has fallen behind
 > the English it was made from.
@@ -108,7 +108,7 @@ choice.
 
 **Settings ▸ Language** offers *Same as the Mac (…)* — which names what it
 currently resolves to — and then each language **in itself**: Русский,
-Deutsch. A reader hunting for their own language must not have to read another
+Deutsch, Українська. A reader hunting for their own language must not have to read another
 one to find it.
 
 **Changing it needs a relaunch, and the tab says so.** A menu bar, a window's

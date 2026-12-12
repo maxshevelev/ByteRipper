@@ -53,7 +53,7 @@ Packages:
   finds a new package by itself and regenerates the project on every run.
 
 Localization (`Design/LOCALIZATION.md`):
-- English, Russian and German. **Every user-visible string goes through
+- English, Russian, German and Ukrainian. **Every user-visible string goes through
   `L("The English text")`** — the key is the English, so an untranslated string
   falls back to correct English. Placeholders are positional (`%1$@`), never a
   live interpolation inside the key.
