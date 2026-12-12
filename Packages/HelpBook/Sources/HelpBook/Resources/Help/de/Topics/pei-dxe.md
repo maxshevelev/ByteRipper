@@ -1,4 +1,4 @@
-@source-sha 4023f9be41d22bf1f0c83baa0db50d2c526009d3dab2f77433b7a4ace9821a7e
+@source-sha a9241254706a9649a7170cb2d1e302defbd30766dba3fdc981f37e050fa20c82
 # PEIMs und DXE-Treiber
 
 > PEIMs, DXE-Treiber, die Schnittstellen, die sie veröffentlichen und erwarten, und wie der Dispatcher entscheidet, wann ein Modul läuft.

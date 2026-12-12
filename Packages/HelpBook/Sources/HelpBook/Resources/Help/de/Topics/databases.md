@@ -1,4 +1,4 @@
-@source-sha a422849b1676eaf25b124788a60980093ddbd180e97b5b584e0d394a6a259117
+@source-sha d7286a4fee228da68d34280712bc517ce99d7ce69c371d20259287395127e6fa
 # Die Online-Kataloge
 
 > Vier öffentliche Kataloge, die Kennungen aus einem Dump mit Namen versehen. Ohne Zugriff auf sie ist das Programm voll funktionsfähig, zeigt die zusätzlichen Angaben aber nicht an.

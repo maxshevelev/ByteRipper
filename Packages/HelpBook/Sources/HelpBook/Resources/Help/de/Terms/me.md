@@ -1,4 +1,4 @@
-@source-sha fcfefb578998c9c830e92b2a2f0dafe9da90385342d7222a38ad6ca63e877393
+@source-sha 5217917cf22af221d823d4b9259fb00c4047551ded804c126237f898e3cac606
 @term me
 @name Intel ME / CSME
 @short Ein kleiner Prozessor im Chipsatz, mit eigener Firmware in einer eigenen Flash-Region.

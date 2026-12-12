@@ -1,4 +1,4 @@
-@source-sha 1efd777b4ad3614861c7397f42250e3e6224152843ea08f34d75cea74b39262c
+@source-sha 6f9a42e9540b28906e32d24e1a975f15f005cd9f9722a473e72c850569afc28b
 # Microcode und die FIT-Tabelle
 
 > Was das Werkzeug „FIT-Tabelle“ über den Microcode eines Images meldet und was seine Befehle an der Tabelle ändern.
@@ -32,7 +32,7 @@ Der Befehl leistet dann Folgendes:
 
 1. Er legt das Bauteil unmittelbar hinter das letzte Microcode-Bauteil der Reihe, wohin es laut Spezifikation gehört. Ist in der Datei, in der die Reihe liegt, kein Platz mehr, werden freier Speicher oder gelöschtes Padding **unmittelbar hinter dieser Datei** genutzt, und die Datei selbst wird so erweitert, dass das neue Bauteil in ihr liegt und nicht lose im Volume.
 
-   Liegt direkt hinter der Datei etwas anderes — etwa eine benachbarte Datei —, lehnt der Befehl ab, statt an anderer Stelle im Volume zu suchen. Ein in beliebigen freien Speicher gelegtes Bauteil wird beim nächsten Durchlauf des Volumes als eine Datei gelesen, die es nicht ist, und der Baum danach ergibt keinen Sinn.
+   Liegt direkt hinter der Datei etwas anderes — etwa eine benachbarte Datei —, lehnt der Befehl ab, statt an anderer Stelle im Volume zu suchen. Ein in beliebigen freien Speicher gelegtes Bauteil wird beim nächsten Durchlauf des Volumes als eine Datei gelesen, die es nicht ist, und der Baum ist ab dieser Stelle falsch.
 
    Die Suche bewegt sich ausschließlich durch die Strukturen, welche die Microcode-Reihe enthalten; eine benachbarte Region oder eine benachbarte Struktur wird daher nicht berührt.
 2. Er schreibt einen neuen Eintrag in die Tabelle, nutzt dafür einen freien Platz, sofern die Tabelle einen hat, und verlängert die Tabelle sonst in die sechzehn freien Bytes dahinter.

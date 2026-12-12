@@ -1,4 +1,4 @@
-@source-sha b4e108f34495ce5367a20732c2c16b7ef058098ebb151fedf8688e91ce9604d2
+@source-sha 7f45f16d636a119a260bb56219602aeb26db0f6a5f367fafbd75d78c35c618d2
 # Projekte
 
 > Ein Projekt ist ein Arbeitsbereich in einer eigenen Datei: alles, was für einen Auftrag geöffnet ist, wird als Ganzes wieder geöffnet, und zwischen Projekten lässt sich wechseln.

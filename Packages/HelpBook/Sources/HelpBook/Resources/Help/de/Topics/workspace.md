@@ -1,4 +1,4 @@
-@source-sha eca60b5cf86981ec009499ee8ba6759bdabca9fb9f617f4eb6381257727457aa
+@source-sha 124d86f72e0f92bd400e4504a533106c8f4dd73acaca8ea8df708791f6dcedc7
 # Der Arbeitsbereich
 
 > Bei eingeschalteter Einstellung öffnet ByteRipper beim Start, was beim Beenden geöffnet war.

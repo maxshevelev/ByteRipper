@@ -1,4 +1,4 @@
-@source-sha 175c67b8d010962315e2b518c252e8b04e07d106a1241c09f2d96f9792c84990
+@source-sha 66a3b3bc57d1311cb64e1894f371e0d68ef1d26fa315f756503f6a33dd040df1
 @term dump
 @name Дамп
 @short Содержимое чипа памяти, считанное в файл.

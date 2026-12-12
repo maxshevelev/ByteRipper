@@ -1,4 +1,4 @@
-@source-sha 22caa67e436494acbed2433aabee111cfd0ad3338d87c385d58eb79046b9eb0e
+@source-sha 6ebf5943167ae032cb52cda7e80df68a1ef79af4cd825a1ee93b7306dd5242bb
 # Bytes und Text finden
 
 > ⌘F. Suche nach einer Byte-Folge oder einer Zeichenfolge über den ganzen Dump, im Hintergrund.

@@ -1,4 +1,4 @@
-@source-sha 21b78197e571367b9759ddf36bbbc217037f9d58eec375b1cdc50e2436595f32
+@source-sha 2f15160540d79beaad9de0a73544431718c5452fb99fa3c48655ed9deea442bc
 # Woher dieses Wissen stammt
 
 > Worauf die Werkzeuge sich stützen, wenn sie Strukturen decodieren, für die keine Spezifikation veröffentlicht ist.
@@ -16,7 +16,7 @@ Die Werkzeuge benennen Strukturen, für die **kein Hersteller eine Spezifikation
 
 ## Wie die Werkzeuge damit umgehen
 
-- **Ein Feld, das niemand dokumentiert hat, behält seinen Rohwert** und wird als unbekannt oder reserviert bezeichnet. Es bekommt nie einen sicher klingenden Namen, der bloß eine Vermutung wäre.
+- **Ein undokumentiertes Feld behält seinen Rohwert** und wird als unbekannt oder reserviert bezeichnet. Es bekommt nie einen sicher klingenden Namen, der bloß eine Vermutung wäre.
 - **Ein Name aus einem Katalog ist als solcher gekennzeichnet**, und ein Name wird nie mit einer Messung vermengt: Die Größe stammt aus dem Flash, der Name aus einer [[topic:databases|Datenbank]].
 - **Eine Aussage reicht nur so weit wie das, worauf sie beruht.** „Diese Prüfsumme geht nicht auf“ ist eine Aussage über die Bytes. „Das ist Firmware-Version 11.8.50.3399“ ist eine Aussage über das Versionsfeld. „Das ist ein Lenovo-ThinkPad-Image“ ist keine Aussage, die ein Werkzeug trifft.
 

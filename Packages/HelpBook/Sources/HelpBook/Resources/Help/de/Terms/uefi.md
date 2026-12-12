@@ -1,4 +1,4 @@
-@source-sha 71f7220037bc190afab29a8c1230bcd7b109e6f9ea781cf4dd77cf125c839424
+@source-sha d60253565f1a931656a46102c628701625d957b221e4297e96cad35408ad9735
 @term flash-descriptor
 @name Flash Descriptor
 @short Die ersten `0x1000` Bytes eines Intel-Flash-Images: die Karte des Chips.
@@ -183,9 +183,9 @@ Das Werkzeug führt ihn mit Absicht auf: daran sieht man, ob noch ein Modul in e
 
 @term padding
 @name Padding
-@short Raum zwischen Strukturen, in den nie jemand geschrieben hat.
+@short Raum zwischen Strukturen, in den nichts geschrieben wurde.
 
-Gelöschtes Padding ist die Füllmasse eines Dumps — meist `FF`. Der Baum blendet es aus, bis Sie danach fragen: ein großer Dump ist voll davon, und eine Zeile, hinter der nichts steht, ist eine Zeile zum Vorbeiscrollen.
+Gelöschtes Padding ist die Füllmasse eines Dumps — meist `FF`. Der Baum blendet es aus, bis Sie danach fragen: ein großer Dump enthält sehr viel davon, und eine solche Zeile enthält keine Information.
 
 Padding, das **Daten enthält**, wird immer aufgeführt: da liegt etwas, ob der Parser es versteht oder nicht.
 
@@ -452,7 +452,7 @@ Die Detailliste nennt die Felder des Kopfes, die von der Form des Eintrags abhä
 
 Was die Felder einer großen Struktur wie `Setup` bedeuten, wird hier nicht angegeben: Das legen die Setup-Seiten der Firmware fest, und für VSS-Variablen liest ByteRipper diese Seiten nicht.
 
-Im selben Bereich finden sich verwandte Speicher: **FTW** (der Eintrag eines fehlertoleranten Schreibvorgangs — das Journal, das ein Variablen-Update einen Stromausfall überstehen lässt), **EVSA**, **FDC**, **CMDB** und herstellereigene Flash-Maps. Das sind die Antworten verschiedener Hersteller auf dieselbe Aufgabe.
+Im selben Bereich finden sich verwandte Speicher: **FTW** (der Eintrag eines fehlertoleranten Schreibvorgangs — das Journal, das ein Variablen-Update gegen einen Stromausfall absichert), **EVSA**, **FDC**, **CMDB** und herstellereigene Flash-Maps. Das sind die Lösungen verschiedener Hersteller für dieselbe Aufgabe.
 
 Insyde-Firmware legt auch ihre Standardwerte in VSS-Speichern ab, allerdings außerhalb aller Firmware-Volumes: als Folge von Speichern in dem Bereich, den die Flash Device Map als **Variable Defaults** ausweist. ByteRipper ermittelt ihre Lage anhand dieser Tabelle. Sie enthalten die Werte, die die Firmware beim Zurücksetzen der Einstellungen wiederherstellt, nicht die aktuell wirksamen Einstellungen.
 
@@ -660,7 +660,7 @@ Voraussetzung ist, dass das Abbild mit seinem Volume Top File endet. Ein Dump, a
 
 Das obere Ende der Adresskarte liegt am Firmware-Chip, also kommt der allererste Befehl, den die CPU je ausführt, aus dem Flash — sechzehn Bytes vor dem Ende des Abbilds, und darin ein Sprung in die [[term:sec-phase|Security-Phase]]. Der Zeiger auf die [[term:fit|FIT]] liegt knapp darunter, bei `0xFFFFFFC0`.
 
-Auf einem heutigen Board ist das nicht mehr der Anfang der Geschichte. Die [[term:me|Management Engine]] läuft zuerst an und nimmt die CPU erst danach aus dem Reset; der [[term:microcode|Mikrocode]], den die FIT nennt, wird vor dem Reset-Vektor angewendet; und auf einer [[term:boot-guard|Boot-Guard]]-Plattform hat längst ein [[term:acm|ACM]] den Code geprüft, zu dem der Reset-Vektor gehört. Der Reset-Vektor ist früh, aber nicht der Erste.
+Auf einem heutigen Board beginnt der Start früher. Die [[term:me|Management Engine]] läuft zuerst an und nimmt die CPU erst danach aus dem Reset; der [[term:microcode|Mikrocode]], den die FIT nennt, wird vor dem Reset-Vektor angewendet; und auf einer [[term:boot-guard|Boot-Guard]]-Plattform hat längst ein [[term:acm|ACM]] den Code geprüft, zu dem der Reset-Vektor gehört. Der Reset-Vektor ist früh, aber nicht der Erste.
 
 @see term:fit
 @see term:sec-phase
@@ -669,7 +669,7 @@ Auf einem heutigen Board ist das nicht mehr der Anfang der Geschichte. Die [[ter
 @name SEC (Security-Phase)
 @short Die erste UEFI-Phase: eine Maschine, in der noch kein Speicher arbeitet.
 
-In SEC ist das System vollständig unkonfiguriert — die CPU ist noch im 16-Bit-Modus, DRAM läuft nicht. Die ganze Aufgabe der Phase ist, bis zur nächsten zu kommen: in den 32-Bit-Modus wechseln, einen vorläufigen Speicher einrichten (meist den CPU-Cache als RAM), den Flash in den Adressraum einblenden, [[term:pei-phase|PEI]] prüfen und übergeben.
+In SEC ist das System vollständig unkonfiguriert — die CPU ist noch im 16-Bit-Modus, DRAM läuft nicht. Die einzige Aufgabe der Phase ist, die nächste vorzubereiten: in den 32-Bit-Modus wechseln, einen vorläufigen Speicher einrichten (meist den CPU-Cache als RAM), den Flash in den Adressraum einblenden, [[term:pei-phase|PEI]] prüfen und übergeben.
 
 @see term:reset-vector
 @see term:ibb
@@ -709,7 +709,7 @@ Wie ein Board mit Boot Guard startet:
 3. Die CPU lädt das Startup-[[term:acm|ACM]], das die FIT nennt, und führt es aus dem Cache aus. Der Mikrocode prüft das ACM gegen einen Schlüssel, den Intel in den Prozessor gebrannt hat — die Kette beginnt also bei etwas, dem das Silizium ohnehin vertraut.
 4. Das ACM liest den Schlüssel-Hash des Herstellers und das [[term:boot-guard-profile|Profil]] aus den Fuses des Chipsatzes.
 5. Das ACM prüft das [[term:key-manifest|Key Manifest]] im Abbild gegen diesen gebrannten Hash. Das ist das Glied, das *diesen* Flash an *diesen* Chipsatz bindet.
-6. Das Key Manifest bürgt für den Schlüssel, der die [[term:boot-policy|Boot Policy]] signiert; die Boot Policy nennt die Bereiche des [[term:ibb|IBB]] und ihre Hashes; das ACM prüft sie.
+6. Das Key Manifest beglaubigt den Schlüssel, der die [[term:boot-policy|Boot Policy]] signiert; die Boot Policy nennt die Bereiche des [[term:ibb|IBB]] und ihre Hashes; das ACM prüft sie.
 7. Erst dann läuft der [[term:reset-vector|Reset-Vektor]] — innerhalb von Code, der bereits geprüft ist.
 
 Welche Bereiche abgedeckt sind, erklärt das Abbild selbst. Das [[topic:tool-uefi|UEFI-Werkzeug]] zählt diese **geschützten Bereiche** in seiner Zusammenfassungszeile.
@@ -723,7 +723,7 @@ Welche Bereiche abgedeckt sind, erklärt das Abbild selbst. Das [[topic:tool-uef
 @name ACM (Authenticated Code Module)
 @short Ein kleines signiertes Modul, das die CPU aus ihrem eigenen Cache ausführt, bevor es brauchbaren Speicher gibt.
 
-Ein ACM ist von Intel signiert und wird vom Mikrocode der CPU gegen einen im Die gebrannten Schlüssel geprüft. Nur das macht es zum ersten Glied einer Vertrauenskette: Im Flash bürgt nichts für es.
+Ein ACM ist von Intel signiert und wird vom Mikrocode der CPU gegen einen im Die gebrannten Schlüssel geprüft. Nur das macht es zum ersten Glied einer Vertrauenskette: Im Flash gibt es nichts, was es prüft.
 
 Das **Startup-ACM** ist dasjenige, das [[term:boot-guard|Boot Guard]] benutzt. Ein Eintrag in der [[term:fit|FIT]] benennt es, und es hat die strengste Platzierungsregel der ganzen Tabelle: In dem Bereich, aus dem es läuft, darf nichts außer ihm selbst stehen.
 
@@ -747,7 +747,7 @@ Dieser gebrannte Hash ist alles, was im Silizium über den Hersteller gespeicher
 @name Boot Policy Manifest (BPM)
 @short Was genau geschützt ist: die Bereiche des Bootblocks und ihre Hashes.
 
-Die Boot Policy nennt die Bereiche, aus denen der [[term:ibb|Initial Boot Block]] besteht, und hält für jeden einen Hash fest, damit das [[term:acm|ACM]] genau diese Bytes prüfen kann. Signiert ist sie mit einem Schlüssel, für den das [[term:key-manifest|Key Manifest]] bürgt — so erbt sie das Vertrauen, das die Fuses begonnen haben.
+Die Boot Policy nennt die Bereiche, aus denen der [[term:ibb|Initial Boot Block]] besteht, und hält für jeden einen Hash fest, damit das [[term:acm|ACM]] genau diese Bytes prüfen kann. Signiert ist sie mit einem Schlüssel, den das [[term:key-manifest|Key Manifest]] beglaubigt — so erstreckt sich die Vertrauenskette, die in den Fuses beginnt, auch auf sie.
 
 Die geschützten Bereiche, die das [[topic:tool-uefi|UEFI-Werkzeug]] zählt, sind die, die hier deklariert werden.
 

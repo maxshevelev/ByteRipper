@@ -1,4 +1,4 @@
-@source-sha da47a0704f6662db8ddf503b7783a83aedd104e39eae086454cb9985f2aa9483
+@source-sha 2aa9673b733544fcd9a730a205a63136c7634ad0432e70803c31571e8d559baf
 # Wer in den Flash schreibt
 
 > Nur der Chipsatz hat Leitungen zum Chip. Jeder Lese- und Schreibzugriff anderer Komponenten der Platine läuft über ihn, und die Zugriffsrechte stehen im Descriptor.
@@ -54,7 +54,7 @@ Intels Chipsätze haben einen **Flash Descriptor Security Override**: einen Serv
 
 - Auf Chipsätzen der 6er-Serie und neuer wird der Pin `HDA_SDO` des Audio-Codecs über die steigende Flanke von `PWROK` auf seine 3,3-V-Versorgung gelegt — gehalten, während das System startet, und losgelassen, sobald die Firmware zu laden beginnt.
 - Vor 2011 (5er-Serie und älter) wurde stattdessen im selben Moment `GPIO33` auf Masse gezogen.
-- Manche Hersteller führen dasselbe als Jumper oder Schalter heraus.
+- Manche Hersteller sehen für dieselbe Funktion einen Jumper oder Schalter vor.
 
 Damit liest oder überschreibt eine Service-Prozedur eine gesperrte Region mit einem Werkzeug, ohne den Chip von der Platine zu nehmen. Ein öffentliches Datenblatt beschreibt das nicht: es steht in Intels Plattform-Leitfäden für Hersteller, und in der Reparaturpraxis ist es aus den Anleitungen der Community bekannt — am ausführlichsten in [[web:https://winraid.level1techs.com/t/guide-unlock-intel-flash-descriptor-read-write-access-permissions-for-spi-servicing/32449|der Win-RAID-Anleitung zum Entsperren des Descriptor-Zugriffs]], woher auch die obigen Angaben stammen. Siehe [[topic:provenance|Woher dieses Wissen stammt]].
 

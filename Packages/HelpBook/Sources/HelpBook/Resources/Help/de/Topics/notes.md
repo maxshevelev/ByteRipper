@@ -1,4 +1,4 @@
-@source-sha 42c54b8acb8621fb3da51f30313165e9e9e13f8b9521e1731865452fee095bbd
+@source-sha 88962da978227063837c7804fe15c412f51503a5c24d392d7ae9aa5c70587f79
 # Anmerkungen
 
 > Kurze Vermerke zu Stellen in einer Datei, angelegt vom Benutzer oder von einem verbundenen Agenten. Eine Anmerkung wird über den Bytes gezeigt und in einem eigenen Fenster aufgeführt.

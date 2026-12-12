@@ -4,7 +4,7 @@
 
 @covers settings.general.usage-statistics
 
-The statistics are on after installation. **Settings ▸ General ▸ Send anonymous usage statistics** switches them off at any time; nothing is sent from then on, and the anonymous number that told this installation's reports apart is discarded.
+The statistics are on after installation. **Settings ▸ General ▸ Send anonymous usage statistics** switches them off at any time; nothing is sent from then on, and the anonymous number that distinguished this installation's reports from others is discarded.
 
 ## What is sent
 
@@ -21,4 +21,4 @@ The statistics are on after installation. **Settings ▸ General ▸ Send anonym
 
 ## What is never sent
 
-File names and folders, the contents of files, addresses, search texts, notes, bookmark names, what is typed into any field, and anything an agent reads or writes. The reports carry no name, e-mail or account: the installation is told apart only by a random number.
+File names and folders, the contents of files, addresses, search texts, notes, bookmark names, what is typed into any field, and anything an agent reads or writes. The reports carry no name, e-mail or account: the installation is distinguished only by a random number.

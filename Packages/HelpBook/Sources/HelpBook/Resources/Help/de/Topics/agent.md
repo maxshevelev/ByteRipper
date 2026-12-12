@@ -1,4 +1,4 @@
-@source-sha ffef51f9ed833355fd2ff70e0e6f655d20345ad9111ba69db99f510e6d1e0dc3
+@source-sha fab5b3ad2babfd40c516c0cd157fd80a6b1202d2931f796720b2292863075b56
 # Mit einem Agenten arbeiten
 
 > An ByteRipper lässt sich ein Agent anbinden: Claude Code, Claude Desktop oder ein anderes Programm, das das Protokoll MCP unterstützt. Der angebundene Agent hat Zugriff auf die in ByteRipper geöffneten Dateien, liest deren Inhalt und zeigt die betreffenden Stellen im Dump an. Die Unterhaltung mit dem Agenten selbst findet im Fenster seines eigenen Programms statt.

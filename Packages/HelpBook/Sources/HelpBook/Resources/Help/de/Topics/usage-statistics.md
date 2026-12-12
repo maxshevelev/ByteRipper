@@ -1,4 +1,4 @@
-@source-sha 45fec80ae473acc44acd786c7d20b391852234f368a01f0ed53daac9f32d6422
+@source-sha 55a0a4eb1fd2d5881d5d4d9050800aad2220a4d9f5e3ef52d6480ab564ab77dd
 # Nutzungsstatistik
 
 > ByteRipper sendet seinem Autor eine anonyme Statistik darüber, welche Funktionen des Programms verwendet werden. Daten aus Ihren Dateien sind nie Teil davon, und das Senden lässt sich abschalten.

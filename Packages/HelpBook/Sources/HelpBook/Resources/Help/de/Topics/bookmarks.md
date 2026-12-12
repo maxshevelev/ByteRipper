@@ -1,4 +1,4 @@
-@source-sha c425789c8c6db94da925082d019dbe3610164a812dc17508cbf8c7b2b9fe3b96
+@source-sha 9de32d93d11e4fd09a6e79443f8c418e64233143202df3b6221a12da39aaa846
 # Lesezeichen
 
 > Markierte Adressen, zu denen schnell zurückgekehrt werden kann: auf der Zeile angezeigt und beiden Bereichen gemeinsam.

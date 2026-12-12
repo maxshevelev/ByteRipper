@@ -1,4 +1,4 @@
-@source-sha 12718df3a50482b14f0d165e4262e6ff5b1ab2144d2dab9c8a781a2593d4cc1e
+@source-sha a2cf38339a3be2fcf96541ced766a08f041bcb7ccc685f106f40d1314bcb85f2
 # Dateien öffnen: ein Bereich oder zwei
 
 > Ein Tab enthält zwei Dateibereiche. Eine Datei ist schlicht ein Editor; eine zweite Datei fügt den Vergleich hinzu. Bearbeiten geht in beiden Bereichen, so oder so.

@@ -1,4 +1,4 @@
-@source-sha bebe23178dcc4682aa11b1228cdd408139c01d326fe8734f3215397e2b23cde4
+@source-sha 8804b3905bf91cf230135a15833a622d71acf6e4a166a8cbc1b85f43829d80cb
 # Was die Farben bedeuten
 
 > Ein orangefarbener Hintergrund bedeutet „anders als in der anderen Datei“. Roter Text bedeutet „geändert und noch nicht gesichert“.

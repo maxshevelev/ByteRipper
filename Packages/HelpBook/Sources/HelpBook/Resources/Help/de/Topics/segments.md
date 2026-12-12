@@ -1,4 +1,4 @@
-@source-sha 31f7b83f7b787d902901a0d02e9fa9b9972844bc7d77e6ecb37077a3244e439b
+@source-sha 613d1cd5d75be337dddcec3d8375d4625190953f17fa2bddc19524887c46c7a3
 # Segmente: einen Dump in Teile schneiden
 
 > Die inneren Grenzen eines Images markieren und jedes Teil als eigene Datei sichern.

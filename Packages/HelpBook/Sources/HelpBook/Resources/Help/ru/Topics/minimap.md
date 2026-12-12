@@ -1,4 +1,4 @@
-@source-sha 406e4f09da3d6d95bdf64a973da82fdc713f90c978c0410c9c730517034d4a97
+@source-sha 54591f244ddeafe7ee5afdd111e1312c43b11cb6ccc1b034f2220fb13b5cffe1
 # Миникарта
 
 > Форма всего дампа в одной колонке и перемещение по нему указателем.

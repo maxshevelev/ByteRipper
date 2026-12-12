@@ -1,4 +1,4 @@
-@source-sha a24990aba17337ef8b73622ac65a46d41020c95dec5120b0bbc710a27d4e57dd
+@source-sha 94eb5c936bc22e0bd0802f9d6ce09a9a74ab30f52e0af28397e1f8498f9bf3d3
 # Структура UEFI
 
 > Карта образа прошивки: какой регион, какой том, какой файл и где.

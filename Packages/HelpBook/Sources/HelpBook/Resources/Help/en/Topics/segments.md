@@ -9,12 +9,12 @@
 
 A segmentation splits the pane's file into **pieces**: contiguous, never overlapping, always covering the whole file. Every open file starts as one piece — itself.
 
-Nothing about a segment changes the bytes. It is a way of *reading* a file; the only thing that writes is the explicit save.
+Nothing about a segment changes the bytes. It is a way of *reading* a file; the only operation that writes is the explicit save.
 
 ## Making a cut
 
 - Right-click in the dump and choose **Split Here at «address»**, which cuts at the caret.
-- **Edit ▸ Add Cut…** takes the address as a number instead. Once committed, the caret lands on the new cut and the view centres on it.
+- **Edit ▸ Add Cut…** takes the address as a number instead. Once committed, the caret is placed on the new cut and the view centres on it.
 - **Edit ▸ Merge** removes the cut before the piece the caret is in, joining it to its neighbour.
 - **Edit ▸ Segments…** (⌥⌘S) opens the list: every piece, its range, its name, and the buttons that act on all of them.
 
@@ -47,8 +47,8 @@ The comparison is against what the file holds on disk now, so a file changed out
 
 The command is offered while the linked file is available; a piece with no link does not have it. Where the piece and the file no longer have the same length, the program asks before changing the length.
 
-The link survives undo: the step that brings a piece back brings its link back with it.
+The link is kept through undo: the step that brings a piece back brings its link back with it.
 
-! A cut travels with the bytes: data inserted before it moves it. A [[topic:bookmarks|bookmark]] behaves in the opposite way and stays at its address. A cut denotes the boundary of an area; a bookmark denotes an address.
+! A cut moves with the bytes: data inserted before it moves it. A [[topic:bookmarks|bookmark]] behaves in the opposite way and stays at its address. A cut denotes the boundary of an area; a bookmark denotes an address.
 
-Segments live as long as the file is open.
+Segments exist as long as the file is open.

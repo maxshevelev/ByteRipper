@@ -1,4 +1,4 @@
-@source-sha 1314bcbc6a433843b629f0abc879ae3d91671d186f8e9d4ce576be127485677b
+@source-sha a79c4bb4f5310469ad7ca0609ef6c032a722a4480f62a9ebbf2c2e498b953e79
 # Intel-CPUID-Suche
 
 > Ein Tab, der die Tabelle der Intel-Prozessoren nach CPUID, Modell, S-SPEC, Codename oder Stepping durchsucht – dieselbe Tabelle, nach der das FIT-Werkzeug Prozessoren benennt.

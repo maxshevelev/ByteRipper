@@ -1,4 +1,4 @@
-@source-sha de6c64888c4f61f58bfaa6a4c958400bababbc88c0ed99d1bc025cf54b726726
+@source-sha 52dfbb73b7e0da54c9989942a9c4aefa083373138bf2ef4aac0eac7e1ac24642
 # Настройки
 
 > ⌘, — общие настройки программы.
