@@ -27,10 +27,13 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
     let notesButton = NSButton(title: "", target: nil, action: nil)
 
     private var work: Task<Void, Never>?
+    private let topRow = NSStackView()
+    private let buttonRow = NSStackView()
     /// The new version is checked and waiting: the app quits once the
     /// dialog's modal session has ended — never from inside it.
     private var relaunchWhenClosed = false
     private static let textWidth: CGFloat = 340
+    private static let margin: CGFloat = 20
 
     init(release: Release, running: AppVersion, obstacle: UpdateObstacle?,
          installer: UpdateInstaller = .shared) {
@@ -96,7 +99,8 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let buttons = NSStackView(views: [notesButton, spacer, secondaryButton, primaryButton])
+        let buttons = buttonRow
+        buttons.setViews([notesButton, spacer, secondaryButton, primaryButton], in: .leading)
         buttons.orientation = .horizontal
         buttons.spacing = 12
 
@@ -106,19 +110,21 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
         text.spacing = 8
         text.setCustomSpacing(12, after: noteLabel)
 
-        let top = NSStackView(views: [icon, text])
+        let top = topRow
+        top.setViews([icon, text], in: .leading)
         top.orientation = .horizontal
         top.alignment = .top
         top.spacing = 16
 
         let root = NSStackView(views: [top, buttons])
         root.orientation = .vertical
-        root.alignment = .trailing
+        // Both rows take the width of the wider one: the text column is
+        // fixed, but the buttons' titles are as long as the language makes
+        // them, and the window grows to the row that needs it.
+        root.alignment = .width
         root.spacing = 20
-        root.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        root.edgeInsets = NSEdgeInsets(top: Self.margin, left: Self.margin, bottom: Self.margin, right: Self.margin)
         root.translatesAutoresizingMaskIntoConstraints = false
-        buttons.translatesAutoresizingMaskIntoConstraints = false
-        buttons.widthAnchor.constraint(equalTo: top.widthAnchor).isActive = true
 
         let content = NSView()
         content.addSubview(root)
@@ -131,10 +137,19 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
         window?.contentView = content
     }
 
+    /// Sizes the window to what it shows: as wide as the wider row — the
+    /// text column is fixed, the buttons are as long as the language makes
+    /// them — and then as tall as that width needs.
+    ///
+    /// Measured, not left to the content view's `fittingSize`: that answered
+    /// the text column's width and let a longer row of buttons run off the
+    /// window's left edge.
     private func fit() {
         guard let window, let content = window.contentView else { return }
+        let width = max(topRow.fittingSize.width, buttonRow.fittingSize.width) + 2 * Self.margin
+        window.setContentSize(NSSize(width: width, height: max(content.frame.height, 1)))
         content.layoutSubtreeIfNeeded()
-        window.setContentSize(content.fittingSize)
+        window.setContentSize(NSSize(width: width, height: content.fittingSize.height))
     }
 
     // MARK: - States
@@ -170,7 +185,8 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
         fit()
     }
 
-    private func show(_ phase: UpdateInstaller.Phase) {
+    /// Internal, not private: the layout test puts the dialog in each state.
+    func show(_ phase: UpdateInstaller.Phase) {
         progressBar.isHidden = false
         statusLabel.isHidden = false
         switch phase {
@@ -189,9 +205,10 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
             progressBar.startAnimation(nil)
             statusLabel.stringValue = L("Checking the signature…")
         }
+        fit()
     }
 
-    private func showFailure(_ text: String) {
+    func showFailure(_ text: String) {
         step = .failed
         progressBar.stopAnimation(nil)
         progressBar.isHidden = true
