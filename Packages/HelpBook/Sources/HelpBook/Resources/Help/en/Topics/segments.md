@@ -24,7 +24,7 @@ Pieces are labelled **S0, S1, S2 …** in file order and are renumbered automati
 
 The Segments form holds **Save All as Separate Files…**, which writes every piece at once. Together with [[topic:join-duplicate|Append File…]] this covers a board whose firmware is held in two SPI chips:
 
-1. The two chips are read, producing two files.
+1. The two chips are read with a programmer, producing two files.
 2. One is opened and the other appended to it, so that the whole of the firmware is one image.
 3. The image is compared, searched, edited and decoded as a single file by the [[topic:tool-uefi|UEFI panel]], which expects one contiguous image.
 4. The boundary at which the two files met is already a cut, so **Save All as Separate Files** returns the two halves at exactly that boundary.
