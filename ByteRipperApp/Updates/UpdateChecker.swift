@@ -65,10 +65,12 @@ final class UpdateChecker {
     /// Check for Update… is waiting for its answer: a scheduled check that
     /// gets the same answer leaves it to that one to show.
     private var askedByHand = false
-    /// One of this checker's dialogs is on screen. `runModal` spins the main
-    /// run loop, so a check finishing meanwhile must not put a second one
-    /// over it.
-    private(set) var presenting = false
+    /// One of this checker's dialogs is on screen: an alert, whose
+    /// `runModal` spins the main run loop, or the update window, which stays
+    /// open while the app goes on. A check finishing meanwhile must not put a
+    /// second one over it.
+    var presenting: Bool { showingAlert || UpdateWindowController.current != nil }
+    private var showingAlert = false
     /// The request both kinds of check share while it runs.
     private var answerTask: Task<Release?, Error>?
     /// A release found while the app was in the background or busy with a
@@ -148,8 +150,8 @@ final class UpdateChecker {
 
     /// Shows one dialog, and marks that one is on screen while it is.
     private func showing(_ body: () -> Void) {
-        presenting = true
-        defer { presenting = false }
+        showingAlert = true
+        defer { showingAlert = false }
         body()
     }
 
@@ -244,6 +246,6 @@ final class UpdateChecker {
     /// relaunch.
     private static func showOffer(_ release: Release, running: AppVersion) {
         UpdateWindowController(release: release, running: running,
-                               obstacle: UpdateObstacle.forRunningApp(installing: release)).runModal()
+                               obstacle: UpdateObstacle.forRunningApp(installing: release)).present()
     }
 }

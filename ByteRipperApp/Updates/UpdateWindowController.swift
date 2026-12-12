@@ -6,8 +6,10 @@ import Localization
 /// The update dialog: what is new, and — when this copy can install it — the
 /// download, its check and the relaunch, in one window with the app's icon.
 ///
-/// It runs modally, as the alert it replaces did: the checker's rules (one
-/// dialog at a time, nothing stacked over a sheet) stay what they were.
+/// It is an ordinary window, not a modal one: the download is async work on
+/// the main actor, and a modal session (`runModal`) does not run it — the
+/// bar stood at zero. The checker treats an open dialog as one on screen
+/// (`UpdateWindowController.current`), so no second one is put over it.
 @MainActor
 final class UpdateWindowController: NSWindowController, NSWindowDelegate {
     private let release: Release
@@ -30,7 +32,7 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
     private let topRow = NSStackView()
     private let buttonRow = NSStackView()
     /// The new version is checked and waiting: the app quits once the
-    /// dialog's modal session has ended — never from inside it.
+    /// dialog has closed.
     private var relaunchWhenClosed = false
     private static let textWidth: CGFloat = 340
     private static let margin: CGFloat = 20
@@ -45,6 +47,9 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
                             styleMask: [.titled, .closable], backing: .buffered, defer: true)
         panel.title = L("Software Update")
         panel.isReleasedWhenClosed = false
+        // Stays on screen while another app is in front: a download may be
+        // running in it.
+        panel.hidesOnDeactivate = false
         super.init(window: panel)
         panel.delegate = self
         build()
@@ -54,12 +59,16 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Shows the dialog and returns when it is closed.
-    func runModal() {
+    /// The dialog on screen, if one is; it keeps itself alive while open.
+    private(set) static var current: UpdateWindowController?
+
+    /// Shows the dialog in front of the app's windows.
+    func present() {
         guard let window else { return }
+        Self.current = self
         window.center()
-        NSApp.runModal(for: window)
-        if relaunchWhenClosed { installer.installAndRelaunch() }
+        showWindow(nil)
+        window.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Layout
@@ -227,7 +236,11 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private static func bytes(_ count: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        // "0 bytes", not "Zero KB": the amount is a number beside another.
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: count)
     }
 
     // MARK: - Actions
@@ -283,6 +296,12 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         work?.cancel()
-        if NSApp.modalWindow === window { NSApp.stopModal() }
+        if Self.current === self { Self.current = nil }
+        // The quit starts once the window is gone, never from inside its
+        // own close.
+        if relaunchWhenClosed {
+            let installer = installer
+            DispatchQueue.main.async { installer.installAndRelaunch() }
+        }
     }
 }
