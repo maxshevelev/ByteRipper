@@ -540,7 +540,7 @@ final class FavoritePatternsSettingsViewController: NSViewController,
     private func askAboutRemoving(at url: URL) -> Bool {
         let alert = NSAlert()
         alert.messageText = L("Move the pattern library file left behind to the Trash?")
-        alert.informativeText = L("“%1$@” is no longer where the pattern library lives, and its copy of the patterns will not be updated again.\n\nIf it is in a synced folder, trashing it removes it on your other Macs too — keep it if one of them publishes there.", Self.readablePath(of: url))
+        alert.informativeText = L("“%1$@” no longer holds the pattern library, and its copy of the patterns will not be updated again.\n\nIf it is in a synced folder, trashing it removes it on your other Macs too — keep it if one of them publishes there.", Self.readablePath(of: url))
         alert.addButton(withTitle: L("Keep It"))
         alert.addButton(withTitle: L("Move to Trash"))
         alert.buttons.last?.hasDestructiveAction = true

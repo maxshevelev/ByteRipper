@@ -521,7 +521,7 @@ import UEFITool
 
         paddingItem.target = self
         paddingItem.action = #selector(paddingItemClicked)
-        ControlHelp.describe(paddingItem, L("List the padding nobody wrote to — erased bytes between structures"))
+        ControlHelp.describe(paddingItem, L("List empty padding — erased bytes between structures"))
         // help: panel.uefi.superseded-entries
         supersededItem.target = self
         supersededItem.action = #selector(supersededItemClicked)

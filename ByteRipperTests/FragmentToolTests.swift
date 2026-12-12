@@ -217,7 +217,7 @@ final class FragmentToolTests: XCTestCase {
         XCTAssertEqual(buttons, ["Close and Break Link", "Cancel"],
                        "the button says what closing does, not just that it closes")
         XCTAssertEqual(asked.count, 1, "asked once, and cancelled there")
-        XCTAssertEqual(asked.first?.contains("One panel was opened out of it"), true,
+        XCTAssertEqual(asked.first?.contains("One panel was opened from it"), true,
                        asked.first ?? "not asked")
         XCTAssertEqual(controller.fragments.count, 2, "cancelled, so nothing closed")
 
@@ -286,7 +286,7 @@ final class FragmentToolTests: XCTestCase {
         controller.closePane(at: 0)
 
         XCTAssertEqual(asked.count, 1, "asked once, and cancelled there")
-        XCTAssertEqual(asked.first?.contains("One panel was opened out of it"), true,
+        XCTAssertEqual(asked.first?.contains("One panel was opened from it"), true,
                        asked.first ?? "not asked")
         XCTAssertTrue(controller.windowModel.pane1.isOpen, "cancelled, so the dump stays")
 

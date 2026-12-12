@@ -2554,7 +2554,7 @@ final class MainViewController: NSViewController {
     private func confirmClosingUnreturnedPart(_ origin: DocumentOrigin) -> NSApplication.ModalResponse {
         let alert = NSAlert()
         alert.messageText = L("Put “%1$@” back into %2$@?", origin.partName, origin.parentName)
-        alert.informativeText = L("It has changes %1$@ has not got. Closing this panel without putting them back loses them.", origin.parentName)
+        alert.informativeText = L("It has changes that are not in %1$@. If you close this panel without writing them back, they will be lost.", origin.parentName)
         alert.addButton(withTitle: L("Update in Parent"))
         alert.addButton(withTitle: L("Close Anyway"))
         alert.addButton(withTitle: L("Cancel"))
@@ -2591,8 +2591,8 @@ final class MainViewController: NSViewController {
     /// being closed.
     static func strandingSentence(_ count: Int) -> String {
         count == 1
-            ? L("One panel was opened out of it and will lose its way back. Its bytes stay as they are; only the way back goes.")
-            : L("%1$@ panels were opened out of it and will lose their way back. Their bytes stay as they are; only the way back goes.", count)
+            ? L("One panel was opened from it and will lose the link to its source. Its bytes stay as they are; they can no longer be written back.")
+            : L("%1$@ panels were opened from it and will lose the link to their source. Their bytes stay as they are; they can no longer be written back.", count)
     }
 
     /// What the button that goes ahead with it says. Not "Close": the button
@@ -4140,7 +4140,7 @@ final class MainViewController: NSViewController {
         guard pane.status.isDirty, !pane.isUntitled else { return true }
         let alert = NSAlert()
         alert.messageText = L("Join with unsaved changes?")
-        alert.informativeText = L("“%1$@” has unsaved changes. They travel into the joined image; the file on disk keeps its saved bytes.", pane.status.fileName)
+        alert.informativeText = L("“%1$@” has unsaved changes. They will be included in the joined image; the file on disk keeps its saved bytes.", pane.status.fileName)
         alert.addButton(withTitle: verb)
         alert.addButton(withTitle: L("Cancel"))
         if let joinConfirm {

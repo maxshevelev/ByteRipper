@@ -106,7 +106,7 @@ final class FITDisplayTests: XCTestCase {
 
         XCTAssertEqual(
             shown.summary,
-            "No FIT table where the pointer leads. A signature sits at 0x1000."
+            "No FIT table at the address the pointer gives. A signature is located at 0x1000."
         )
         XCTAssertTrue(shown.rows.isEmpty)
     }

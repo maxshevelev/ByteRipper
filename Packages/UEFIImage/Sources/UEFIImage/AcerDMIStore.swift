@@ -279,7 +279,7 @@ public enum AcerDMIFinding: Equatable, Sendable {
         case .tailCopyErased:
             return L("The copy of the UUID's last six bytes is erased. It is a copy, not a checksum, so nothing checks wrong because of it.")
         case .tailCopyStale:
-            return L("The copy of the UUID's last six bytes does not read as the UUID's last six. It is a copy, not a checksum: it went stale when the UUID was changed after.")
+            return L("The copy of the UUID's last six bytes does not read as the UUID's last six. It is a copy, not a checksum: it became out of date when the UUID was changed later.")
         }
     }
 }

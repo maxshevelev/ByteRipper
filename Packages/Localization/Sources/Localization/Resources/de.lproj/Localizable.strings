@@ -56,7 +56,7 @@
 "%1$@ of %2$@" = "%1$@ von %2$@";
 "%1$@ of %2$@ Intel microcodes" = "%1$@ von %2$@ Intel-Microcodes";
 "%1$@ of these names are segment sources" = "%1$@ dieser Namen sind Segmentquellen";
-"%1$@ panels were opened out of it and will lose their way back. Their bytes stay as they are; only the way back goes." = "%1$@ Bereiche wurden daraus geöffnet und verlieren den Weg zurück. Ihre Bytes bleiben unverändert; verloren geht allein die Verbindung zur Herkunft.";
+"%1$@ panels were opened from it and will lose the link to their source. Their bytes stay as they are; they can no longer be written back." = "%1$@ Bereiche wurden daraus geöffnet und verlieren die Verbindung zur Herkunft. Ihre Bytes bleiben unverändert, lassen sich aber nicht mehr zurückschreiben.";
 "%1$@ partitions" = "%1$@ Partitionen";
 "%1$@ problems — double-click one to go there." = "%1$@ Probleme — per Doppelklick auf eines dorthin springen.";
 "%1$@ protected ranges" = "%1$@ geschützte Bereiche";
@@ -331,7 +331,7 @@
 "Close and Break Link" = "Schließen und Verbindung trennen";
 "Close and Break Links" = "Schließen und Verbindungen trennen";
 "Compressed: what it holds is listed under it, decompressed" = "Komprimiert: der Inhalt steht darunter, dekomprimiert";
-"Could not be checked, or wants a second look" = "Ließ sich nicht prüfen oder verlangt einen zweiten Blick";
+"Could not be checked, or needs a further check" = "Ließ sich nicht prüfen oder erfordert eine weitere Prüfung";
 "Could not duplicate the file." = "Die Datei konnte nicht dupliziert werden.";
 "Could not duplicate the pane." = "Der Bereich konnte nicht dupliziert werden.";
 "Could not duplicate the panel." = "Das Panel konnte nicht dupliziert werden.";
@@ -645,7 +645,7 @@
 "Invalid start offset." = "Ungültige Startadresse.";
 "Issues" = "Probleme";
 "It changed while the update was being worked out. Nothing was written." = "Es hat sich geändert, während die Aktualisierung vorbereitet wurde. Es wurde nichts geschrieben.";
-"It has changes %1$@ has not got. Closing this panel without putting them back loses them." = "Hier gibt es Änderungen, die %1$@ nicht hat. Wer diesen Bereich schließt, ohne sie zurückzuschreiben, verliert sie.";
+"It has changes that are not in %1$@. If you close this panel without writing them back, they will be lost." = "Hier gibt es Änderungen, die in %1$@ nicht enthalten sind. Wird dieser Bereich geschlossen, ohne sie zurückzuschreiben, gehen sie verloren.";
 "It writes at 0x%1$@ inside a %2$@: the hash the firmware checks it against no longer matches." = "Sie schreibt bei 0x%1$@ in %2$@: der Hash, gegen den die Firmware das prüft, stimmt nicht mehr.";
 "Its bytes cannot be changed, so “%1$@” cannot be put back into it." = "Seine Bytes lassen sich nicht ändern, deshalb kann „%1$@“ nicht zurückgeschrieben werden.";
 "Its bytes there are no longer the ones this part was opened from. Updating overwrites those changes with this part's bytes." = "Die Bytes dort sind nicht mehr die, aus denen dieses Fragment geöffnet wurde. Das Aktualisieren überschreibt jene Änderungen mit den Bytes dieses Fragments.";
@@ -673,7 +673,7 @@
 "Library folder: %1$@" = "Bibliotheksordner: %1$@";
 "Link problem" = "Verbindungsproblem";
 "Linked file" = "Verknüpfte Datei";
-"List the padding nobody wrote to — erased bytes between structures" = "Padding anzeigen, in das nie geschrieben wurde — gelöschte Bytes zwischen Strukturen";
+"List empty padding — erased bytes between structures" = "Leeres Padding anzeigen — gelöschte Bytes zwischen Strukturen";
 "Listed at" = "Gelistet bei";
 "Listed by the rbe or pm metadata table, and hashed to by no module of the image — most often an encrypted module (NFTP pavp, PCOD), which cannot be hashed as it is loaded" = "In der rbe- oder pm-Metadatentabelle geführt, aber kein Modul des Images hasht darauf — meist ein verschlüsseltes Modul (NFTP pavp, PCOD), das sich so, wie es geladen wird, nicht hashen lässt";
 "Loading…" = "Wird geladen…";
@@ -729,7 +729,7 @@
 "No file open." = "Keine Datei geöffnet.";
 "No FIT signature at %1$@, where the pointer leads" = "Keine FIT-Signatur bei %1$@, wohin der Zeiger führt";
 "No FIT table in this file." = "Keine FIT-Tabelle in dieser Datei.";
-"No FIT table where the pointer leads. A signature sits at %1$@." = "Dort, wohin der Zeiger führt, liegt keine FIT-Tabelle. Eine Signatur befindet sich bei %1$@.";
+"No FIT table at the address the pointer gives. A signature is located at %1$@." = "An der Adresse, die der Zeiger angibt, liegt keine FIT-Tabelle. Eine Signatur befindet sich bei %1$@.";
 "No ME firmware" = "Keine ME-Firmware";
 "No matches." = "Keine Treffer.";
 "No microcode entry, and there must be at least one" = "Kein Microcode-Eintrag, und es muss mindestens einen geben";
@@ -756,7 +756,7 @@
 "Offset 0x%1$@, %2$@ bytes selected through 0x%3$@." = "Offset 0x%1$@, %2$@ Byte ausgewählt bis einschließlich 0x%3$@.";
 "Offset 0x%1$@." = "Offset 0x%1$@.";
 "OK" = "OK";
-"One panel was opened out of it and will lose its way back. Its bytes stay as they are; only the way back goes." = "Ein Bereich wurde daraus geöffnet und verliert den Weg zurück. Seine Bytes bleiben unverändert; verloren geht allein die Verbindung zur Herkunft.";
+"One panel was opened from it and will lose the link to its source. Its bytes stay as they are; they can no longer be written back." = "Ein Bereich wurde daraus geöffnet und verliert die Verbindung zur Herkunft. Seine Bytes bleiben unverändert, lassen sich aber nicht mehr zurückschreiben.";
 "Open Zone %1$@" = "Zone %1$@ öffnen";
 "Open Zone “%1$@”" = "Zone „%1$@“ öffnen";
 "Opened from “%1$@” in %2$@, which has changed there since." = "Geöffnet aus „%1$@“ in %2$@, das sich dort seither geändert hat.";
@@ -970,7 +970,7 @@
 "Smart Search — the encoding is whichever one finds a match" = "Intelligente Suche — die Codierung ist die, in der etwas gefunden wird";
 "Smart search." = "Intelligente Suche.";
 "Some files could not be opened" = "Einige Dateien ließen sich nicht öffnen";
-"Something is wrong: the pointer says what" = "Etwas stimmt nicht: Näheres im Kurzhinweis";
+"An error was found: see the tooltip for details" = "Fehler gefunden: Näheres im Kurzhinweis";
 "Source" = "Quelle";
 "Split Here at %1$@" = "Hier bei %1$@ schneiden";
 "Stack Panes" = "Bereiche übereinander";
@@ -1196,7 +1196,7 @@
 "“%1$@” has no bytes to join." = "„%1$@“ hat keine Bytes zum Zusammenfügen.";
 "“%1$@” has unsaved changes. Reload and discard them?" = "„%1$@“ hat ungesicherte Änderungen. Neu laden und verwerfen?";
 "“%1$@” has unsaved changes. Save and replace, or replace without saving?" = "„%1$@“ hat ungesicherte Änderungen. Sichern und ersetzen oder ohne Sichern ersetzen?";
-"“%1$@” has unsaved changes. They travel into the joined image; the file on disk keeps its saved bytes." = "„%1$@“ hat ungesicherte Änderungen. Sie werden in das zusammengefügte Image übernommen; die Datei auf dem Volume behält ihre gesicherten Bytes.";
+"“%1$@” has unsaved changes. They will be included in the joined image; the file on disk keeps its saved bytes." = "„%1$@“ hat ungesicherte Änderungen. Sie werden in das zusammengefügte Image übernommen; die Datei auf dem Volume behält ihre gesicherten Bytes.";
 "“%1$@” is %2$@ bytes in %3$@, and this tab is %4$@. A part goes back only at its own length: another length would shift every byte after it, and the file structure may be affected." = "„%1$@“ belegt %2$@ Bytes in %3$@, dieser Tab dagegen %4$@. Ein Fragment geht nur in seiner eigenen Länge zurück: bei einer anderen Länge verschöben sich alle Bytes dahinter, und die Dateistruktur kann darunter leiden.";
 "“%1$@” is %2$@ bytes. A tool can be handed at most %3$@ bytes." = "„%1$@“ ist %2$@ Bytes groß. Einem Werkzeug lassen sich höchstens %3$@ Bytes übergeben.";
 "“%1$@” is a segment's source" = "„%1$@“ ist die Quelle eines Segments";
@@ -1204,7 +1204,7 @@
 "“%1$@” is already open in the other pane and cannot be opened twice." = "„%1$@“ ist bereits im anderen Bereich geöffnet und lässt sich nicht zweimal öffnen.";
 "“%1$@” is no longer open, so there is nothing to put “%2$@” back into." = "„%1$@“ ist nicht mehr geöffnet, es gibt also nichts, wohin „%2$@“ zurückkönnte.";
 "“%1$@” is no longer there." = "„%1$@“ ist nicht mehr da.";
-"“%1$@” is no longer where the pattern library lives, and its copy of the patterns will not be updated again.\n\nIf it is in a synced folder, trashing it removes it on your other Macs too — keep it if one of them publishes there." = "„%1$@“ enthält die Musterbibliothek nicht mehr, und die dortige Kopie der Muster wird nicht mehr aktualisiert.\n\nLiegt der Ordner in einem Abgleich, entfernt der Papierkorb die Datei auch auf Ihren anderen Macs — behalten Sie sie, wenn einer von dort veröffentlicht.";
+"“%1$@” no longer holds the pattern library, and its copy of the patterns will not be updated again.\n\nIf it is in a synced folder, trashing it removes it on your other Macs too — keep it if one of them publishes there." = "„%1$@“ enthält die Musterbibliothek nicht mehr, und die dortige Kopie der Muster wird nicht mehr aktualisiert.\n\nLiegt der Ordner in einem Abgleich, entfernt der Papierkorb die Datei auch auf Ihren anderen Macs — behalten Sie sie, wenn einer von dort veröffentlicht.";
 "“%1$@” is not a file extension. Use letters and digits, for example dump or bin." = "„%1$@“ ist keine Dateiendung. Verwenden Sie Buchstaben und Ziffern, zum Beispiel dump oder bin.";
 "“%1$@” is not hex — use pairs like DE AD BE EF." = "„%1$@“ ist kein Hex — verwenden Sie Paare wie DE AD BE EF.";
 "“%1$@” is open read-only, so nothing can be written into it." = "„%1$@“ ist schreibgeschützt geöffnet; es lässt sich nichts hineinschreiben.";
@@ -1726,7 +1726,7 @@
 "The UUID is not a version 1 one, as the factory ones are." = "Die UUID ist keine Version 1, wie die Werks-UUIDs.";
 "The UUID's variant bit is not set, as it is on the factory ones. A cleaned or tampered UUID is the usual reason." = "Das Varianten-Bit der UUID ist nicht gesetzt, wie bei den Werks-UUIDs. Die übliche Ursache ist eine bereinigte oder veränderte UUID.";
 "The constant at +0xF3 is not 02." = "Die Konstante an +0xF3 ist nicht 02.";
-"The copy of the UUID's last six bytes does not read as the UUID's last six. It is a copy, not a checksum: it went stale when the UUID was changed after." = "Die Kopie der letzten sechs Bytes der UUID liest sich nicht wie die letzten sechs Bytes der UUID. Es ist eine Kopie, keine Prüfsumme: sie ist veraltet, weil die UUID später geändert wurde.";
+"The copy of the UUID's last six bytes does not read as the UUID's last six. It is a copy, not a checksum: it became out of date when the UUID was changed later." = "Die Kopie der letzten sechs Bytes der UUID liest sich nicht wie die letzten sechs Bytes der UUID. Es ist eine Kopie, keine Prüfsumme: sie ist veraltet, weil die UUID später geändert wurde.";
 "The copy of the UUID's last six bytes is erased. It is a copy, not a checksum, so nothing checks wrong because of it." = "Die Kopie der letzten sechs Bytes der UUID ist gelöscht. Es ist eine Kopie, keine Prüfsumme, deshalb meldet keine Prüfung wegen ihr einen Fehler.";
 "Product name" = "Produktname";
 "Kernel version" = "Kernel-Version";

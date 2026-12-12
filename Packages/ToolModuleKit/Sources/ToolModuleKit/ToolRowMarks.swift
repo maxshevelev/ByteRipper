@@ -204,9 +204,9 @@ public enum ToolRowMark: CaseIterable, Hashable, Sendable {
         case .newerMaybe:
             return L("The catalogue lists a newer revision that may not serve this board")
         case .error:
-            return L("Something is wrong: the pointer says what")
+            return L("An error was found: see the tooltip for details")
         case .caution:
-            return L("Could not be checked, or wants a second look")
+            return L("Could not be checked, or needs a further check")
         case .codeAnalysis:
             return L("A code analysis is stored for this module: an empty circle is Ghidra's analysis alone, half filled a review in progress, filled a full review with a description. Open with Code opens it")
         case .compressed:

@@ -425,7 +425,7 @@ public enum FITPresenter {
         guard let table = report.table else {
             return report.candidates.isEmpty
                 ? L("No FIT table in this file.", in: language)
-                : L("No FIT table where the pointer leads. A signature sits at %1$@.", in: language,
+                : L("No FIT table at the address the pointer gives. A signature is located at %1$@.", in: language,
                     report.candidates.map { $0.hexNumber }.joined(separator: ", "))
         }
         // The count includes the header row: the panel shows the header as a
