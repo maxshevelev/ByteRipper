@@ -165,12 +165,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 service: agentService,
                 showWindow: { [weak self] in self?.showAgentWindow(nil) },
                 showSettings: { [weak self] in self?.showAgentSettings(nil) })
-            // A newer version is offered once, at launch or on a daily check
-            // while the app is in front (`UpdateChecker`). Never in the test
-            // host, which must not reach github.com.
-            let updates = UpdateChecker(source: GitHubReleases.shared, defaults: AppDefaults.store)
-            UpdateChecker.shared = updates
-            updates.start()
+            // A newer version is offered once, at launch or on the daily
+            // check (`UpdateChecker`). Never in the test host, which must not
+            // reach github.com. Started once the workspace is back
+            // (`startUpdateChecks`), below.
+            UpdateChecker.shared = UpdateChecker(source: GitHubReleases.shared, defaults: AppDefaults.store)
         }
         // Anonymous usage statistics, unless switched off in Settings ▸
         // General (`Design/ANALYTICS.md`). The test host gets the gate with
@@ -266,6 +265,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // The settings, with the workspace back to count its project.
         UsageStatistics.sendSettingsState(self)
+        startUpdateChecks()
+    }
+
+    /// The update checks start once the session is back in full — its
+    /// windows, the parts that open after them, and the warning about what
+    /// could not be restored, if there is one. An offer shown earlier was
+    /// covered by the windows the restore brought forward.
+    private func startUpdateChecks() {
+        guard let updates = UpdateChecker.shared else { return }
+        let restoring = restoringParts
+        Task { @MainActor in
+            await restoring?.value
+            updates.start()
+        }
     }
 
     /// Rebuilds the windows and tabs of the workspace written last, if the
