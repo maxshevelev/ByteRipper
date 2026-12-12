@@ -1,9 +1,9 @@
 @source-sha bebe23178dcc4682aa11b1228cdd408139c01d326fe8734f3215397e2b23cde4
 # Was die Farben bedeuten
 
-> Ein orangefarbener Hintergrund sagt „anders als in der anderen Datei“. Roter Text sagt „geändert und noch nicht gesichert“.
+> Ein orangefarbener Hintergrund bedeutet „anders als in der anderen Datei“. Roter Text bedeutet „geändert und noch nicht gesichert“.
 
-Die beiden Zustände sind mit Absicht getrennt, und ein Byte kann beide zugleich tragen.
+Die beiden Zustände sind mit Absicht getrennt, und ein Byte kann beide zugleich haben.
 
 ## Unterschied — ein orangefarbener Hintergrund
 
@@ -21,7 +21,7 @@ Rote Bytes sind Änderungen, die nur innerhalb von ByteRipper bestehen und nicht
 
 ## Beide Zustände zugleich
 
-Ein Byte, das sowohl von der anderen Datei abweicht als auch geändert wurde, trägt **beide** Zustände: den orangefarbenen Hintergrund mit roten Ziffern darüber. Die Zustände sind voneinander unabhängig, und keiner verdeckt den anderen.
+Ein Byte, das sowohl von der anderen Datei abweicht als auch geändert wurde, zeigt **beide** Zustände: den orangefarbenen Hintergrund mit roten Ziffern darüber. Die Zustände sind voneinander unabhängig, und keiner verdeckt den anderen.
 
 ## Die übrigen Markierungen
 

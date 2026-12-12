@@ -9,7 +9,7 @@
 
 Der Schalter im Kopf der Minimap wählt zwischen ihnen.
 
-- **Übersicht** — die ganze Datei, in die Spalte zusammengedrückt. Jede Zeile steht für einen Abschnitt des Dumps und ist danach abgestuft, **wie viel dieses Abschnitts wirkliches Material ist**: gelöschtes `FF`-Padding bleibt blass, Code und Daten werden dunkel. Diese Ansicht zeigt die Aufteilung eines Firmware-Images auf einen Blick — man sieht, wo der Descriptor endet, wo die ME-Region sitzt, wo ein Volume beginnt und wo dahinter der freie Speicher anfängt.
+- **Übersicht** — die ganze Datei, in die Spalte zusammengedrückt. Jede Zeile steht für einen Abschnitt des Dumps und ist danach abgestuft, **wie viel dieses Abschnitts wirkliches Material ist**: gelöschtes `FF`-Padding bleibt blass, Code und Daten werden dunkel. Diese Ansicht zeigt die Aufteilung eines Firmware-Images auf einen Blick — man sieht, wo der Descriptor endet, wo die ME-Region liegt, wo ein Volume beginnt und wo dahinter der freie Speicher anfängt.
 - **Lokal** — ein winziger Hex-Dump um die Einfügemarke, eine Kartenzeile je echter Dump-Zeile, genau so gefärbt wie die Bytes im Bereich.
 
 Eine kleine Datei öffnet lokal, eine große in der Übersicht. Die Übersicht wird nur angeboten, solange sie die Datei wirklich zusammendrückt.

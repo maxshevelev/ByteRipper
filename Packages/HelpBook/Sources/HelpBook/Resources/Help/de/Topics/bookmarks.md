@@ -14,9 +14,9 @@ Das Kontextmenü (Rechtsklick) wirkt auf die angeklickte Zeile und nennt deren A
 
 Ein Lesezeichen markiert eine **Zeile**, kein Byte: Die Adresse wird auf ein Vielfaches von 16 abgerundet, da die Zeile die Einheit ist, auf der die Markierung sichtbar ist.
 
-Ein Lesezeichen hält eine **absolute Adresse** und gehört zum Fenster, nicht zu einer Datei. In einem Vergleich zeigen beide Bereiche dasselbe Lesezeichen auf derselben Höhe, sodass `0x1FE000` in beiden Dumps auf dieselbe Stelle verweist.
+Ein Lesezeichen speichert eine **absolute Adresse** und gehört zum Fenster, nicht zu einer Datei. In einem Vergleich zeigen beide Bereiche dasselbe Lesezeichen auf derselben Höhe, sodass `0x1FE000` in beiden Dumps auf dieselbe Stelle verweist.
 
-Weil die Adresse absolut ist, verschiebt das Einfügen oder Löschen von Bytes den Inhalt, nicht aber das Lesezeichen. Anders als ein Lesezeichen ist ein [[topic:segments|Segmentschnitt]] eine Markierung, die mit den Bytes wandert, wenn sich Daten in der Datei verschieben.
+Weil die Adresse absolut ist, verschiebt das Einfügen oder Löschen von Bytes den Inhalt, nicht aber das Lesezeichen. Anders als ein Lesezeichen ist ein [[topic:segments|Segmentschnitt]] eine Markierung, die sich mit den Bytes verschiebt, wenn sich Daten in der Datei verschieben.
 
 Lesezeichen bestehen, solange das Fenster besteht, nicht die Datei: Eine Datei zu schließen und wieder zu öffnen behält sie. Ist der [[topic:workspace|Arbeitsbereich]] eingeschaltet, überstehen sie auch einen Neustart des Programms.
 

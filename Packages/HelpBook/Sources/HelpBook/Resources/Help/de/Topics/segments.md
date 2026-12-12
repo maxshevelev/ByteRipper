@@ -45,6 +45,6 @@ Der Befehl wird angeboten, solange die verbundene Datei verfügbar ist; ein Teil
 
 Die Verbindung übersteht das Widerrufen: Der Schritt, der einen Teil zurückbringt, bringt auch seine Verbindung mit.
 
-! Ein Schnitt wandert mit den Bytes: Davor eingefügte Daten verschieben ihn. Ein [[topic:bookmarks|Lesezeichen]] verhält sich umgekehrt und bleibt an seiner Adresse. Ein Schnitt bezeichnet die Grenze eines Bereichs, ein Lesezeichen eine Adresse.
+! Ein Schnitt verschiebt sich mit den Bytes: Davor eingefügte Daten verschieben ihn. Ein [[topic:bookmarks|Lesezeichen]] verhält sich umgekehrt und bleibt an seiner Adresse. Ein Schnitt bezeichnet die Grenze eines Bereichs, ein Lesezeichen eine Adresse.
 
-Segmente leben, solange die Datei offen ist.
+Segmente bestehen, solange die Datei offen ist.

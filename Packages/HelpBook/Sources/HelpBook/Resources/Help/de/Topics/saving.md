@@ -23,6 +23,6 @@ Manche Dokumente haben ihrer Natur nach weder Namen noch Pfad, weshalb ⌘S frag
 - **Ablage ▸ Neue Datei** (⌘N).
 - Das Ergebnis eines [[topic:join-duplicate|Zusammenfügens]]: Zwei Dumps zu verbinden ergibt ein *neues* Image, das ⌘S nicht über eine der Hälften schreiben darf.
 - Das Ergebnis von **Duplizieren**.
-- Ein Fragment, das aus einem Image geholt wurde.
+- Ein Fragment, das aus einem Image entnommen wurde.
 
 ! **Sichern unter…** schreibt das bearbeitete Image in eine neue Datei und lässt die gelesene Datei unverändert. Ist der ursprüngliche Dump überschrieben, lässt er sich mit den Mitteln des Programms nicht wiederherstellen.

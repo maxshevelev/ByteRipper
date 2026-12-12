@@ -661,7 +661,7 @@
 "Keep Local Changes" = "Eigene Änderungen behalten";
 "Keep Pattern Library" = "Musterbibliothek behalten";
 "Keep on This Mac" = "Auf diesem Mac behalten";
-"Keep the pattern library in a folder of your own — a synced one puts it on your other Macs, and one that already has a library joins it" = "Die Musterbibliothek in einem eigenen Ordner halten — ein abgeglichener Ordner bringt sie auf Ihre anderen Macs, und einer, der schon eine Bibliothek enthält, schließt sich ihr an";
+"Keep the pattern library in a folder of your own — a synced one puts it on your other Macs, and one that already has a library joins it" = "Die Musterbibliothek in einem eigenen Ordner speichern — ein abgeglichener Ordner bringt sie auf Ihre anderen Macs, und einer, der schon eine Bibliothek enthält, schließt sich ihr an";
 "Keeping “%1$@” — %2$@." = "Gesichert wird „%1$@“ — %2$@.";
 "Kind" = "Art";
 "Language:" = "Sprache:";
@@ -729,7 +729,7 @@
 "No file open." = "Keine Datei geöffnet.";
 "No FIT signature at %1$@, where the pointer leads" = "Keine FIT-Signatur bei %1$@, wohin der Zeiger führt";
 "No FIT table in this file." = "Keine FIT-Tabelle in dieser Datei.";
-"No FIT table where the pointer leads. A signature sits at %1$@." = "Dort, wohin der Zeiger führt, liegt keine FIT-Tabelle. Eine Signatur sitzt bei %1$@.";
+"No FIT table where the pointer leads. A signature sits at %1$@." = "Dort, wohin der Zeiger führt, liegt keine FIT-Tabelle. Eine Signatur befindet sich bei %1$@.";
 "No ME firmware" = "Keine ME-Firmware";
 "No matches." = "Keine Treffer.";
 "No microcode entry, and there must be at least one" = "Kein Microcode-Eintrag, und es muss mindestens einen geben";
@@ -827,7 +827,7 @@
 "Processor" = "Prozessor";
 "Protected by" = "Geschützt durch";
 "Protection" = "Schutz";
-"Put a microcode in the image and name it in the table" = "Einen Microcode ins Image legen und ihn in der Tabelle nennen";
+"Put a microcode in the image and name it in the table" = "Einen Microcode ins Image legen und ihn in der Tabelle eintragen";
 "Put the caret somewhere in the dump first." = "Setzen Sie den Cursor zuerst an eine Stelle im Dump.";
 "Put “%1$@” back into %2$@?" = "„%1$@“ zurück in %2$@ schreiben?";
 "Quit ByteRipper" = "ByteRipper beenden";
@@ -970,7 +970,7 @@
 "Smart Search — the encoding is whichever one finds a match" = "Intelligente Suche — die Codierung ist die, in der etwas gefunden wird";
 "Smart search." = "Intelligente Suche.";
 "Some files could not be opened" = "Einige Dateien ließen sich nicht öffnen";
-"Something is wrong: the pointer says what" = "Etwas stimmt nicht: der Zeiger sagt, was";
+"Something is wrong: the pointer says what" = "Etwas stimmt nicht: Näheres im Kurzhinweis";
 "Source" = "Quelle";
 "Split Here at %1$@" = "Hier bei %1$@ schneiden";
 "Stack Panes" = "Bereiche übereinander";
@@ -980,7 +980,7 @@
 "Start must not exceed end." = "Der Start darf das Ende nicht überschreiten.";
 "Start:" = "Anfang:";
 "Steppings" = "Steppings";
-"Stop publishing to the folder and keep the pattern library in the app's own storage — your other Macs stop seeing your changes" = "Nicht mehr in den Ordner veröffentlichen und die Musterbibliothek im eigenen Speicher des Programms halten — Ihre anderen Macs sehen Ihre Änderungen dann nicht mehr";
+"Stop publishing to the folder and keep the pattern library in the app's own storage — your other Macs stop seeing your changes" = "Nicht mehr in den Ordner veröffentlichen und die Musterbibliothek im eigenen Speicher des Programms ablegen — Ihre anderen Macs sehen Ihre Änderungen dann nicht mehr";
 "Strict ASCII" = "Nur ASCII";
 "Subtype" = "Subtyp";
 "Summary" = "Übersicht";
@@ -988,7 +988,7 @@
 "Swap Panels" = "Bereiche tauschen";
 "Swap Panes" = "Bereiche tauschen";
 "System" = "System";
-"Tail" = "Schwanz";
+"Tail" = "Schlussteil";
 "Text cannot be encoded in the selected encoding." = "Der Text lässt sich in der gewählten Codierung nicht darstellen.";
 "Text Decoding" = "Textdecodierung";
 "That entry is no longer in the table." = "Dieser Eintrag steht nicht mehr in der Tabelle.";
@@ -1021,13 +1021,13 @@
 "The file's cuts and pieces" = "Die Schnitte und Teile der Datei";
 "The first entry is type %1$@, not the header" = "Der erste Eintrag hat Typ %1$@ und ist nicht der Kopf";
 "The following files have unsaved changes: %1$@." = "Diese Dateien haben ungesicherte Änderungen: %1$@.";
-"The header claims %1$@ entries, which runs past the end of the image" = "Der Kopf behauptet %1$@ Einträge, womit die Tabelle über das Ende des Images hinausläuft";
+"The header claims %1$@ entries, which runs past the end of the image" = "Der Kopf gibt %1$@ Einträge an, womit die Tabelle über das Ende des Images hinausläuft";
 "The header is not an entry." = "Der Kopf ist kein Eintrag.";
-"The header says the table has no entries" = "Der Kopf sagt, die Tabelle habe keine Einträge";
+"The header says the table has no entries" = "Laut Kopf hat die Tabelle keine Einträge";
 "The help changes language now. The menus and windows change when ByteRipper starts again." = "Die Hilfe wechselt sofort die Sprache. Menüs und Fenster wechseln, wenn ByteRipper neu startet.";
 "The image is too small to hold a FIT pointer" = "Das Image ist zu klein für einen FIT-Zeiger";
 "The length changed" = "Die Länge hat sich geändert";
-"The line below says what went wrong." = "Die Zeile darunter sagt, was schiefging.";
+"The line below says what went wrong." = "Die Fehlerursache steht in der Zeile darunter.";
 "The manifest's RSA signature does not check out" = "Die RSA-Signatur des Manifests geht nicht auf";
 "The microcode image cannot be read whole, so its checksum is not checked" = "Das Microcode-Image lässt sich nicht ganz lesen, daher wird seine Prüfsumme nicht geprüft";
 "The microcode run needs 0x%1$@ more bytes than are free after it, in %2$@." = "Der Microcode-Folge fehlen 0x%1$@ Bytes über das hinaus, was dahinter frei ist, in %2$@.";
@@ -1055,7 +1055,7 @@
 "This Mac" = "Dieser Mac";
 "This Mac and the shared library were both changed before either saw the other. Choose which to keep." = "Dieser Mac und die gemeinsame Bibliothek wurden unabhängig voneinander geändert. Wählen Sie, was bleiben soll.";
 "This cannot be put back" = "Das lässt sich nicht zurückschreiben";
-"This checksum is inside a compressed section, which the file holds compressed." = "Diese Prüfsumme liegt in einer komprimierten Section, die die Datei komprimiert hält.";
+"This checksum is inside a compressed section, which the file holds compressed." = "Diese Prüfsumme liegt in einer komprimierten Section, die die Datei komprimiert enthält.";
 "This doubles the content: the same bytes twice, one copy after the other." = "Das verdoppelt den Inhalt: dieselben Bytes zweimal, eine Kopie nach der anderen.";
 "This dump has a segment that came from %1$@, and writing there would replace the file that segment is measured against. Choose another folder." = "Dieser Dump hat ein Segment aus %1$@, und ein Schreiben dorthin würde die Datei ersetzen, gegen die dieses Segment gemessen wird. Wählen Sie einen anderen Ordner.";
 "This dump has a segment that came from %1$@, and writing there would replace the file that segment is measured against. Choose another name." = "Dieser Dump hat ein Segment aus %1$@, und ein Schreiben dorthin würde die Datei ersetzen, gegen die dieses Segment gemessen wird. Wählen Sie einen anderen Namen.";
@@ -1117,7 +1117,7 @@
 "What's new in the new version %1$@" = "Neu in der neuen Version %1$@";
 "Where This Knowledge Comes From" = "Woher dieses Wissen stammt";
 "Where to start reading the help book" = "Wo Sie in der Hilfe anfangen";
-"Whether Boot Guard is enforced is set in the chipset's fuses, not in this image: the marks say what an edit would break if it is. Vendor hashes are checked by the firmware itself." = "Ob Boot Guard erzwungen wird, steht in den Fuses des Chipsatzes, nicht in diesem Image: die Markierungen sagen, was eine Änderung bräche, wenn er es wird. Hersteller-Hashes prüft die Firmware selbst.";
+"Whether Boot Guard is enforced is set in the chipset's fuses, not in this image: the marks say what an edit would break if it is. Vendor hashes are checked by the firmware itself." = "Ob Boot Guard erzwungen wird, steht in den Fuses des Chipsatzes, nicht in diesem Image: die Markierungen zeigen, was eine Änderung ungültig macht, falls er erzwungen wird. Hersteller-Hashes prüft die Firmware selbst.";
 "Whether the minimap shows the bytes around the caret or the whole file" = "Ob die Minimap die Bytes um die Einfügemarke oder die ganze Datei zeigt";
 "Word Size" = "Wortbreite";
 "Word Size:" = "Wortbreite:";
@@ -1196,7 +1196,7 @@
 "“%1$@” has no bytes to join." = "„%1$@“ hat keine Bytes zum Zusammenfügen.";
 "“%1$@” has unsaved changes. Reload and discard them?" = "„%1$@“ hat ungesicherte Änderungen. Neu laden und verwerfen?";
 "“%1$@” has unsaved changes. Save and replace, or replace without saving?" = "„%1$@“ hat ungesicherte Änderungen. Sichern und ersetzen oder ohne Sichern ersetzen?";
-"“%1$@” has unsaved changes. They travel into the joined image; the file on disk keeps its saved bytes." = "„%1$@“ hat ungesicherte Änderungen. Sie wandern in das zusammengefügte Image; die Datei auf dem Volume behält ihre gesicherten Bytes.";
+"“%1$@” has unsaved changes. They travel into the joined image; the file on disk keeps its saved bytes." = "„%1$@“ hat ungesicherte Änderungen. Sie werden in das zusammengefügte Image übernommen; die Datei auf dem Volume behält ihre gesicherten Bytes.";
 "“%1$@” is %2$@ bytes in %3$@, and this tab is %4$@. A part goes back only at its own length: another length would shift every byte after it, and the file structure may be affected." = "„%1$@“ belegt %2$@ Bytes in %3$@, dieser Tab dagegen %4$@. Ein Fragment geht nur in seiner eigenen Länge zurück: bei einer anderen Länge verschöben sich alle Bytes dahinter, und die Dateistruktur kann darunter leiden.";
 "“%1$@” is %2$@ bytes. A tool can be handed at most %3$@ bytes." = "„%1$@“ ist %2$@ Bytes groß. Einem Werkzeug lassen sich höchstens %3$@ Bytes übergeben.";
 "“%1$@” is a segment's source" = "„%1$@“ ist die Quelle eines Segments";
@@ -1204,7 +1204,7 @@
 "“%1$@” is already open in the other pane and cannot be opened twice." = "„%1$@“ ist bereits im anderen Bereich geöffnet und lässt sich nicht zweimal öffnen.";
 "“%1$@” is no longer open, so there is nothing to put “%2$@” back into." = "„%1$@“ ist nicht mehr geöffnet, es gibt also nichts, wohin „%2$@“ zurückkönnte.";
 "“%1$@” is no longer there." = "„%1$@“ ist nicht mehr da.";
-"“%1$@” is no longer where the pattern library lives, and its copy of the patterns will not be updated again.\n\nIf it is in a synced folder, trashing it removes it on your other Macs too — keep it if one of them publishes there." = "„%1$@“ beherbergt die Musterbibliothek nicht mehr, und die dortige Kopie der Muster wird nicht mehr aktualisiert.\n\nLiegt der Ordner in einem Abgleich, entfernt der Papierkorb die Datei auch auf Ihren anderen Macs — behalten Sie sie, wenn einer von dort veröffentlicht.";
+"“%1$@” is no longer where the pattern library lives, and its copy of the patterns will not be updated again.\n\nIf it is in a synced folder, trashing it removes it on your other Macs too — keep it if one of them publishes there." = "„%1$@“ enthält die Musterbibliothek nicht mehr, und die dortige Kopie der Muster wird nicht mehr aktualisiert.\n\nLiegt der Ordner in einem Abgleich, entfernt der Papierkorb die Datei auch auf Ihren anderen Macs — behalten Sie sie, wenn einer von dort veröffentlicht.";
 "“%1$@” is not a file extension. Use letters and digits, for example dump or bin." = "„%1$@“ ist keine Dateiendung. Verwenden Sie Buchstaben und Ziffern, zum Beispiel dump oder bin.";
 "“%1$@” is not hex — use pairs like DE AD BE EF." = "„%1$@“ ist kein Hex — verwenden Sie Paare wie DE AD BE EF.";
 "“%1$@” is open read-only, so nothing can be written into it." = "„%1$@“ ist schreibgeschützt geöffnet; es lässt sich nichts hineinschreiben.";
@@ -1244,7 +1244,7 @@
 "Bits" = "Bits";
 "Setting help" = "Hilfe zur Einstellung";
 "disabled by %1$@" = "außer Kraft bei %1$@";
-"Show what Flash Image Tool says about this setting" = "Zeigt, was Flash Image Tool zu dieser Einstellung sagt";
+"Show what Flash Image Tool says about this setting" = "Zeigt die Beschreibung dieser Einstellung aus Flash Image Tool";
 "Default" = "Standard";
 "Unknown (code %1$@)" = "Unbekannt (Code %1$@)";
 "%1$@ — header marked invalid" = "%1$@ — Header als ungültig markiert";
@@ -1362,7 +1362,7 @@
 "DMI" = "DMI";
 "DMI field" = "DMI-Feld";
 "Show DMI Area" = "DMI-Bereich zeigen";
-"Show in the tree where the image keeps the board's serial number, UUID and model" = "Im Baum zeigen, wo das Abbild Seriennummer, UUID und Modell der Platine hält";
+"Show in the tree where the image keeps the board's serial number, UUID and model" = "Im Baum zeigen, wo das Abbild Seriennummer, UUID und Modell der Platine speichert";
 "Note" = "Hinweis";
 "GPNV store" = "GPNV-Speicher";
 "Text" = "Text";
@@ -1595,7 +1595,7 @@
 "Generation %1$@" = "Generation %1$@";
 "Key is zero" = "Schlüssel ist null";
 "LENV block %1$@" = "LENV-Block %1$@";
-"LENV block %1$@ has no signature where it should start." = "LENV-Block %1$@ trägt an seinem Anfang keine Signatur.";
+"LENV block %1$@ has no signature where it should start." = "LENV-Block %1$@ hat an seinem Anfang keine Signatur.";
 "LENV block %1$@ is stored decoded. Whether the firmware accepts that is not known." = "LENV-Block %1$@ ist dekodiert gespeichert. Ob die Firmware ihn so annimmt, ist nicht bekannt.";
 "LENV block %1$@: the checksum is %2$@, the body adds up to %3$@." = "LENV-Block %1$@: Die gespeicherte Prüfsumme ist %2$@, der Blockinhalt ergibt %3$@.";
 "LENV block %1$@: the entries its header counts do not fit in the block." = "LENV-Block %1$@: Die im Kopf angegebenen Einträge passen nicht in den Block.";
@@ -1721,8 +1721,8 @@
 "Manufacturing code" = "Fertigungscode";
 "Model" = "Modell";
 "UUID" = "UUID";
-"The serial does not hold the factory pattern: the factory ones read 00 at offset 7 and 3400 at the end." = "Die Seriennummer hält das Werksmuster nicht: die Werksnummern lesen 00 an Offset 7 und 3400 am Ende.";
-"The motherboard serial does not hold the factory pattern: the factory ones read 1100 at offset 5 and 3400 at the end." = "Die Seriennummer der Platine hält das Werksmuster nicht: die Werksnummern lesen 1100 an Offset 5 und 3400 am Ende.";
+"The serial does not hold the factory pattern: the factory ones read 00 at offset 7 and 3400 at the end." = "Die Seriennummer entspricht nicht dem Werksmuster: die Werksnummern haben 00 an Offset 7 und 3400 am Ende.";
+"The motherboard serial does not hold the factory pattern: the factory ones read 1100 at offset 5 and 3400 at the end." = "Die Seriennummer der Platine entspricht nicht dem Werksmuster: die Werksnummern haben 1100 an Offset 5 und 3400 am Ende.";
 "The UUID is not a version 1 one, as the factory ones are." = "Die UUID ist keine Version 1, wie die Werks-UUIDs.";
 "The UUID's variant bit is not set, as it is on the factory ones. A cleaned or tampered UUID is the usual reason." = "Das Varianten-Bit der UUID ist nicht gesetzt, wie bei den Werks-UUIDs. Die übliche Ursache ist eine bereinigte oder veränderte UUID.";
 "The constant at +0xF3 is not 02." = "Die Konstante an +0xF3 ist nicht 02.";
@@ -1764,7 +1764,7 @@
 "Build ID" = "Build ID";
 "Feature byte" = "Feature Byte";
 "Asset tracking number" = "Inventarnummer (Asset Tracking Number)";
-"The store marks this copy deleted and keeps no current one. The values are whole, and on most HP boards read so far the store holds them this way; where the firmware takes them from on such a board, the dump does not show." = "Der Speicher markiert diese Kopie als gelöscht und hält keine gültige. Die Werte sind vollständig, und auf den meisten bisher untersuchten HP-Platinen liegen sie so vor; woher die Firmware einer solchen Platine sie tatsächlich nimmt, zeigt der Dump nicht.";
+"The store marks this copy deleted and keeps no current one. The values are whole, and on most HP boards read so far the store holds them this way; where the firmware takes them from on such a board, the dump does not show." = "Der Speicher markiert diese Kopie als gelöscht und enthält keine gültige. Die Werte sind vollständig, und auf den meisten bisher untersuchten HP-Platinen liegen sie so vor; woher die Firmware einer solchen Platine sie tatsächlich nimmt, zeigt der Dump nicht.";
 "The asset tracking number is not the serial number. HP writes the serial number there by default: the owner set another value, or it came over from another machine." = "Die Inventarnummer ist nicht die Seriennummer. HP schreibt dort standardmäßig die Seriennummer ein: Entweder hat der Besitzer einen anderen Wert gesetzt, oder die Nummer stammt von einem anderen Gerät.";
 
 /* UEFI Structure: Update in Parent — the rebuild planner's refusals, warnings and progress. */
@@ -1818,7 +1818,7 @@
 "Configuration code" = "Konfigurationscode";
 "Sales order number" = "Bestellnummer (Sales Order Number)";
 "MLB (board serial)" = "MLB (Seriennummer der Platine)";
-"The store marks the serial invalid and keeps no current copy. The value is whole; where the firmware takes it from on such a board, the dump does not show." = "Der Speicher markiert die Seriennummer als ungültig und hält keine gültige Kopie. Der Wert ist vollständig; woher die Firmware einer solchen Platine ihn tatsächlich nimmt, zeigt der Dump nicht.";
+"The store marks the serial invalid and keeps no current copy. The value is whole; where the firmware takes it from on such a board, the dump does not show." = "Der Speicher markiert die Seriennummer als ungültig und enthält keine gültige Kopie. Der Wert ist vollständig; woher die Firmware einer solchen Platine ihn tatsächlich nimmt, zeigt der Dump nicht.";
 "The configuration code is not the end of the serial, as it is on a Mac's own. The serial was written without its code, or is a placeholder." = "Der Konfigurationscode stimmt nicht mit dem Ende der Seriennummer überein, wie es bei einem original Mac der Fall ist. Die Seriennummer wurde ohne ihren Code geschrieben oder ist ein Platzhalter.";
 "The serial does not begin as the board's serial does. On a Mac's own both begin with the code of the factory; the serial was changed, or came over from another machine." = "Die Seriennummer beginnt nicht wie die der Platine. Bei einem original Mac beginnen beide mit dem Code des Werks; die Seriennummer wurde geändert oder stammt von einem anderen Gerät.";
 
@@ -1910,7 +1910,7 @@
 "Token:" = "Token:";
 "The token made on the server by byteripper-server token add" = "Das Token, das byteripper-server token add auf dem Server erzeugt hat";
 "Connect" = "Verbinden";
-"Keep the analyses on this server and read them from it" = "Die Analysen auf diesem Server halten und von dort lesen";
+"Keep the analyses on this server and read them from it" = "Die Analysen auf diesem Server speichern und von dort lesen";
 "An empty token field keeps the token already stored." = "Bleibt das Token-Feld leer, gilt das bereits gespeicherte Token.";
 "Kept on this Mac" = "Auf diesem Mac gespeichert";
 "Analyses are read from this Mac." = "Die Analysen werden von diesem Mac gelesen.";
@@ -2223,12 +2223,12 @@
 "Writes" = "Schreibt";
 "Reads" = "Liest";
 "Open this address in the code" = "Diese Adresse im Code öffnen";
-"What the review says" = "Was die Analyse sagt";
+"What the review says" = "Angaben der Analyse";
 "%1$@ of %2$@ records written" = "%1$@ von %2$@ Einträgen geschrieben";
 "Record %1$@" = "Eintrag %1$@";
 "The value %1$@ is not a member of %2$@ in the review." = "Der Wert %1$@ ist in der Analyse kein Element von %2$@.";
 "unknown" = "unbekannt";
-"The review does not say what this field holds." = "Die Analyse sagt nicht, was dieses Feld enthält.";
+"The review does not say what this field holds." = "Die Analyse gibt nicht an, was dieses Feld enthält.";
 "Event" = "Ereignis";
 "Slot %1$@ at %2$@" = "Slot %1$@ an %2$@";
 

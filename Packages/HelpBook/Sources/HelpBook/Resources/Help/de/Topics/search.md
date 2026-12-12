@@ -45,7 +45,7 @@ Das Eingegebene wird in einer Form nach der anderen gesucht, bis etwas gefunden 
 
 Die Codierung, die den Treffer geliefert hat, bleibt im Einblendmenü ausgewählt — so wird die Antwort auf die nicht gestellte Frage sichtbar. Wird nichts gefunden, nennt das Programm die Codierungen, die es probiert hat.
 
-Eine von Hand gewählte Codierung legt fest, wo die Suche beginnt; ebenso ein Eintrag aus dem Suchverlauf, der seine eigene Codierung mitbringt. In den seltenen Fällen, in denen die Intelligente Suche danebengreift oder mehr findet als gemeint war, wird sie ausgeschaltet, und es wird nur die gewählte Codierung durchsucht.
+Eine von Hand gewählte Codierung legt fest, wo die Suche beginnt; ebenso ein Eintrag aus dem Suchverlauf, der seine eigene Codierung enthält. In den seltenen Fällen, in denen die Intelligente Suche danebengreift oder mehr findet als gemeint war, wird sie ausgeschaltet, und es wird nur die gewählte Codierung durchsucht.
 
 ## Während eine Suche läuft
 
@@ -59,7 +59,7 @@ Ein Treffer zählt an jeder Adresse, an der das Muster beginnt, auch wenn diese 
 
 Überlappende Treffer werden als ein grauer Streifen gefüllt. **‹ ›** und ⌘G gehen sie Byte für Byte durch, und **Suchergebnisse** führt jeden mit seiner eigenen Adresse auf.
 
-Das Ergebnis hängt nicht davon ab, wo die Suche begonnen wurde: **Nächstes suchen** ab der Einfügemarke landet nur auf Treffern, die auch in der Liste **Suchergebnisse** stehen.
+Das Ergebnis hängt nicht davon ab, wo die Suche begonnen wurde: **Nächstes suchen** ab der Einfügemarke führt nur zu Treffern, die auch in der Liste **Suchergebnisse** stehen.
 
 **Suchergebnisse** in der Suchleiste öffnet eine Liste des Gefundenen, die sich durchklicken lässt; ein erneuter Druck schließt sie.
 
@@ -69,6 +69,6 @@ Das Ergebnis hängt nicht davon ab, wo die Suche begonnen wurde: **Nächstes suc
 
 **Nächstes suchen** (⌘G) und **Vorheriges suchen** (⇧⌘G) im Menü **Bearbeiten** springen wie **‹ ›** zum nächsten und zum vorherigen Treffer des Musters in der Suchleiste und öffnen die Leiste, wenn sie geschlossen ist; die Tastatur bleibt, wo sie war. Außerdem legen ⌘E und jede Suche ihr Muster in der Suchzeichenfolge ab, die macOS für alle Programme gemeinsam führt; über sie enthalten alle Suchfelder von ByteRipper dasselbe Muster: die Suchleiste jedes Tabs und jedes Fragment-Panels, das Feld des [[topic:tool-uefi|UEFI-Baums]] und das Feld, mit dem der Code-Bereich alle Funktionen eines Moduls durchsucht. Wird in einem Feld gesucht, erscheint das Muster sofort in den übrigen geöffneten Feldern; ein geschlossenes Feld übernimmt es beim Öffnen. Ein in einem anderen Programm gesuchtes Muster gelangt in die geöffneten Felder, sobald ByteRipper wieder das aktive Programm ist. ⌘G sucht nach demselben Muster. Ein eingegebenes Muster, nach dem noch nicht gesucht wurde, bleibt im Feld, bis in einem anderen Feld oder in einem anderen Programm eine Suche läuft.
 
-Muster lassen sich benennen und in einer Musterbibliothek halten (**Einstellungen ▸ Suchmuster**) — etwa regelmäßig gebrauchte Signaturen wie `_FVH`, `$FPT` oder `24 00 00 00`. Die Bibliothek lässt sich über einen Ordner abgleichen, sodass mehrere Installationen dieselbe verwenden.
+Muster lassen sich benennen und in einer Musterbibliothek speichern (**Einstellungen ▸ Suchmuster**) — etwa regelmäßig gebrauchte Signaturen wie `_FVH`, `$FPT` oder `24 00 00 00`. Die Bibliothek lässt sich über einen Ordner abgleichen, sodass mehrere Installationen dieselbe verwenden.
 
 Siehe auch: [[topic:bookmarks|Lesezeichen]], um eine gefundene Adresse zu markieren.

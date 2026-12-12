@@ -4,7 +4,7 @@
 > Zwei Dumps öffnen, und das Programm nennt die Adressen, an denen sie sich unterscheiden.
 
 1. Öffnen Sie den Dump, den Sie untersuchen: **Ablage ▸ Öffnen…** (⌘O), oder ziehen Sie die Datei ins Fenster.
-2. Öffnen Sie die zweite Datei auf dieselbe Weise. Sie landet im anderen Dateibereich, und der Vergleich beginnt selbsttätig.
+2. Öffnen Sie die zweite Datei auf dieselbe Weise. Sie öffnet sich im anderen Dateibereich, und der Vergleich beginnt selbsttätig.
 3. Achten Sie auf die Farbe der Bytes. Jedes Byte, das sich zwischen den beiden Dateien unterscheidet, wird **orange** hinterlegt. Eine lange Strecke Farbe bedeutet, dass ein ganzer Bereich abweicht; einzelne verstreute Zellen bedeuten, dass einzelne Bytes abweichen.
 4. Bewegen Sie sich zwischen den Unterschieden: **⌥⌘→** zum nächsten, **⌥⌘←** zum vorherigen. Die Statuszeile nennt den Anteil des Images, der abweicht — `Unterschiede 0.4%` — byteweise gezählt an der Länge der längeren Datei.
 5. Die Statuszeile nennt die Adresse der aktuellen Position der Einfügemarke.

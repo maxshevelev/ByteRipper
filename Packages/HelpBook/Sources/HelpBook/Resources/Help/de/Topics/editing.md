@@ -30,7 +30,7 @@ Drei Vorgänge ändern sie doch, und jeder fragt vor der Ausführung nach:
 
 - **Bearbeiten ▸ Einsetzen mit Verschieben…** — einsetzen und alles dahinter verschieben.
 - **Bearbeiten ▸ Bytes löschen…** — wirklich löschen und alles dahinter verschieben.
-- **Bearbeiten ▸ Einfügemodus** (⌥⌘I) — ein Tippmodus, in dem Tasten einfügen und löschen statt zu überschreiben. Er fragt einmal je Datei statt bei jedem Anschlag, sagt es in der Statuszeile und ändert die Form der Einfügemarke. Ein Klick auf die Anzeige **OVR** / **INS** in der Statuszeile schaltet denselben Modus um ([[topic:hex-view|Die Hex-Ansicht lesen]]).
+- **Bearbeiten ▸ Einfügemodus** (⌥⌘I) — ein Tippmodus, in dem Tasten einfügen und löschen statt zu überschreiben. Er fragt einmal je Datei statt bei jedem Anschlag, zeigt den Modus in der Statuszeile an und ändert die Form der Einfügemarke. Ein Klick auf die Anzeige **OVR** / **INS** in der Statuszeile schaltet denselben Modus um ([[topic:hex-view|Die Hex-Ansicht lesen]]).
 
 Die Rückfragen lassen sich in den [[topic:settings|Einstellungen ▸ Allgemein]] abschalten oder über das Kästchen „Nicht mehr fragen“ im Dialog selbst. Sie sind voreingestellt, weil diese Vorgänge jede Adresse hinter der Stelle ändern, an der sie wirken.
 
