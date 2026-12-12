@@ -13,13 +13,9 @@ And an **agent** — Claude Code, Claude Desktop, Cursor or any other program th
 
 ## Download
 
-[**ByteRipper 0.12**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later.
+[**ByteRipper 0.12.1**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later.
 
-The build is ad-hoc signed and not notarized, so Gatekeeper stops the first launch: right-click the app and choose **Open**, or clear the quarantine flag once.
-
-```sh
-xattr -dr com.apple.quarantine /Applications/ByteRipper.app
-```
+Signed with a Developer ID and notarized by Apple. ByteRipper looks for a newer version at launch and once a day, and **Install and Relaunch** downloads it, checks its signature and starts it in place of the old one.
 
 ## On the bench
 
@@ -267,7 +263,7 @@ These projects are why a repair shop can work on modern firmware at all. Between
 - External changes on disk are detected and offer a reload, keeping local edits; closing a dirty file prompts the standard Save / Don't Save / Cancel.
 - Light and dark themes, all colours dynamic; state is carried by colour *and* form (EOF hatching, outline contours), so it survives a theme switch and colour blindness. Accessibility labels on the grid and document state, frame autosave, **Window > Zoom** to fit the content exactly.
 - **An empty window signs itself** with the app's name and the build it is, and says when a newer one has been published — one question to this repository's latest release, offered as a link under the line. Asked in the background and silent on every failure: a window waiting for a file has no business reporting on an errand of its own.
-- **A newer version is offered once.** At launch, and once a day while the app is in front, it asks for the latest release; a newer one is offered in a dialog with the opening paragraph of its notes and a button to its page, and that version is not offered again. **ByteRipper ▸ Check for Update…** asks at once and always answers. Nothing is downloaded or installed by the app itself.
+- **A newer version is offered once, and installs itself.** At launch, and once a day while the app runs, it asks for the latest release; a newer one is offered when the app is in front, in a dialog with the opening paragraph of its notes, and that version is not offered again. **Install and Relaunch** downloads it, checks that it is signed by the same developer and accepted by macOS, and starts it in place of the old one, which goes to the Trash. **ByteRipper ▸ Check for Update…** asks at once and always answers.
 
 ## Requirements
 
