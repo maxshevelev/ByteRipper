@@ -116,7 +116,7 @@
 "Every function reviewed and the module described" = "Все функции разобраны, модуль описан";
 "Code analysis stored. Open with Code opens it" = "Сохранён разбор кода. «Открыть с кодом» открывает его.";
 "Show how far a module's review has got" = "Показывать степень готовности разбора модуля";
-"In the UEFI tree, a circle after an analysed module: empty, half filled or filled as its review progresses" = "В дереве UEFI после модуля с разбором стоит круг: пустой, наполовину или полностью залитый — по мере готовности разбора";
+"In the UEFI tree, a circle after an analysed module: empty, half filled or filled as its review progresses" = "В дереве UEFI после модуля с разбором показан круг: пустой, наполовину или полностью залитый — по мере готовности разбора";
 "Mark what a new revision changed as New" = "Отмечать изменения новой ревизии как «Новое»";
 "The Code panel marks the functions and descriptions a newer revision changed until they are opened" = "Панель кода отмечает функции и описания, изменённые новой ревизией, пока их не откроют";
 "EDK2: the code matches EDK2" = "EDK2: код совпадает с EDK2";
@@ -1027,12 +1027,12 @@
 "The help changes language now. The menus and windows change when ByteRipper starts again." = "Справка меняет язык сразу. Меню и окна — после перезапуска ByteRipper.";
 "The image is too small to hold a FIT pointer" = "Образ слишком мал, чтобы содержать указатель FIT";
 "The length changed" = "Длина изменилась";
-"The line below says what went wrong." = "Строка ниже говорит, что пошло не так.";
+"The line below says what went wrong." = "Причина ошибки указана в строке ниже.";
 "The manifest's RSA signature does not check out" = "Подпись RSA манифеста не сходится";
 "The microcode image cannot be read whole, so its checksum is not checked" = "Образ микрокода не читается целиком, поэтому его контрольная сумма не проверяется";
 "The microcode run needs 0x%1$@ more bytes than are free after it, in %2$@." = "Последовательности микрокодов не хватает 0x%1$@ байт сверх свободных за ней, в %2$@.";
 "The parent is closed" = "Исходный файл закрыт";
-"The pattern library already in “%1$@” cannot be read yet — if it is in iCloud Drive, wait for it to download and try again." = "Библиотеку шаблонов, уже лежащую в «%1$@», пока не прочитать — если это iCloud Drive, дождитесь загрузки и повторите.";
+"The pattern library already in “%1$@” cannot be read yet — if it is in iCloud Drive, wait for it to download and try again." = "Библиотеку шаблонов, уже находящуюся в «%1$@», пока не прочитать — если это iCloud Drive, дождитесь загрузки и повторите.";
 "The pointer and the table disagree. Double-click a problem to look." = "Указатель и таблица расходятся. Кликните дважды по проблеме, чтобы посмотреть.";
 "The reserved byte is %1$@, and should be zero" = "Зарезервированный байт равен %1$@, а должен быть нулём";
 "The section does not decompress." = "Секция не распаковывается.";
@@ -1062,7 +1062,7 @@
 "This dump has segments that came from %1$@, and writing there would replace the files those segments are measured against. Choose another folder." = "В этом дампе есть сегменты, взятые из %1$@, и запись туда заменит файлы, с которыми эти сегменты сравниваются. Выберите другую папку.";
 "This dump has segments that came from %1$@, and writing there would replace the files those segments are measured against. Choose another name." = "В этом дампе есть сегменты, взятые из %1$@, и запись туда заменит файлы, с которыми эти сегменты сравниваются. Выберите другое имя.";
 "This file is open read-only." = "Файл открыт только для чтения.";
-"This image keeps a Top Swap backup of the boot block at %1$@, and it is not the same as the block the FIT is in, so the change cannot be made in both. Nothing was changed." = "В образе есть резервная копия Top Swap загрузочного блока в диапазоне %1$@, и она не совпадает с блоком, где лежит FIT, поэтому правку нельзя внести в обе копии. Ничего не изменено.";
+"This image keeps a Top Swap backup of the boot block at %1$@, and it is not the same as the block the FIT is in, so the change cannot be made in both. Nothing was changed." = "В образе есть резервная копия Top Swap загрузочного блока в диапазоне %1$@, и она не совпадает с блоком, в котором находится FIT, поэтому правку нельзя внести в обе копии. Ничего не изменено.";
 "This microcode is already in the table, in row #%1$@. Nothing was changed." = "Этот микрокод уже есть в таблице, в строке #%1$@. Ничего не изменено.";
 "This merges every piece into a single segment. The bytes are untouched — only the cuts are removed." = "Все сегменты сольются в один. Байты не меняются — убираются только разрезы.";
 "Those bytes could not be read." = "Эти байты не удалось прочитать.";
@@ -1117,7 +1117,7 @@
 "What's new in the new version %1$@" = "Что нового в новой версии %1$@";
 "Where This Knowledge Comes From" = "Откуда взяты эти знания";
 "Where to start reading the help book" = "С чего начать в справке";
-"Whether Boot Guard is enforced is set in the chipset's fuses, not in this image: the marks say what an edit would break if it is. Vendor hashes are checked by the firmware itself." = "Включён ли Boot Guard, задано в фьюзах чипсета, а не в этом образе: пометки говорят, что сломает правка, если он включён. Хеши вендора проверяет сама прошивка.";
+"Whether Boot Guard is enforced is set in the chipset's fuses, not in this image: the marks say what an edit would break if it is. Vendor hashes are checked by the firmware itself." = "Включён ли Boot Guard, задано в фьюзах чипсета, а не в этом образе: пометки указывают, что нарушит правка, если он включён. Хеши вендора проверяет сама прошивка.";
 "Whether the minimap shows the bytes around the caret or the whole file" = "Показывать на миникарте байты вокруг курсора или весь файл";
 "Word Size" = "Размер слова";
 "Word Size:" = "Размер слова:";
@@ -1244,7 +1244,7 @@
 "Bits" = "Биты";
 "Setting help" = "Справка о настройке";
 "disabled by %1$@" = "не действует при %1$@";
-"Show what Flash Image Tool says about this setting" = "Показать, что Flash Image Tool говорит об этой настройке";
+"Show what Flash Image Tool says about this setting" = "Показать описание этой настройки из Flash Image Tool";
 "Default" = "По умолчанию";
 "Unknown (code %1$@)" = "Неизвестно (код %1$@)";
 "%1$@ — header marked invalid" = "%1$@ — заголовок помечен недействительным";
@@ -1619,7 +1619,7 @@
 "Stored" = "Хранится";
 "System UUID" = "UUID системы";
 "The change log's write offset %1$@ does not fall on an entry boundary." = "Адрес следующей записи журнала %1$@ не совпадает с границей записи.";
-"The change log's write offset %1$@ is outside the log." = "Адрес следующей записи журнала %1$@ лежит за пределами журнала.";
+"The change log's write offset %1$@ is outside the log." = "Адрес следующей записи журнала %1$@ находится за пределами журнала.";
 "The format of the Lenovo DMI store — the LENV blocks, their encoding and checksum, and the LDBG change log — which the UEFI Structure tool reads." = "Формат хранилища Lenovo DMI — блоков LENV, их кодирования и контрольной суммы, а также журнала изменений LDBG, — который читает инструмент «Структура UEFI».";
 "There is no LENV block to decode here." = "Здесь нет блока LENV, который можно декодировать.";
 "The same in LENV block %1$@" = "В блоке LENV %1$@ то же значение";
@@ -1754,7 +1754,7 @@
 "List every place the pattern occurs, compressed sections included" = "Показать все вхождения шаблона, включая сжатые секции";
 "%1$@: %2$@" = "%1$@: %2$@";
 "The node that holds the match, after the node above it and the codecs its bytes came through" = "Узел, содержащий вхождение; перед ним — узел над ним и кодеки, через которые прошли байты";
-"Open the bytes this match is in as a panel, the match selected" = "Открыть байты, в которых лежит вхождение, панелью с выделенным вхождением";
+"Open the bytes this match is in as a panel, the match selected" = "Открыть байты, в которых находится вхождение, панелью с выделенным вхождением";
 "Text or hex bytes" = "Текст или байты hex";
 "HP DMI" = "HP DMI";
 "Serial number" = "Серийный номер";
@@ -2217,7 +2217,7 @@
 "The module's review lists no flash data areas." = "В разборе модуля не перечислено ни одной области данных флеш-памяти.";
 "not in the review" = "нет в разборе";
 "Every byte is erased (FF)." = "Все байты стёрты (FF).";
-"The area lies past the end of the read." = "Область лежит за концом считанных данных.";
+"The area lies past the end of the read." = "Область находится за концом считанных данных.";
 "The review defines no type %1$@." = "В разборе нет типа %1$@.";
 
 "Writes" = "Запись";
@@ -2352,7 +2352,7 @@
 "Opens the place where this is defined" = "Открывает место, где это определено";
 
 "A known build of the firmware" = "Известная сборка прошивки";
-"A record lies in the overflow slot: every later record overwrites it there." = "Запись лежит в слоте переполнения: каждая следующая запись перезаписывает её там же.";
+"A record lies in the overflow slot: every later record overwrites it there." = "Запись находится в слоте переполнения: каждая следующая запись перезаписывает её там же.";
 "An unknown build of the firmware: the meanings of the codes are probable." = "Неизвестная сборка прошивки: значения кодов вероятные.";
 "An unknown build, told by its event log code" = "Неизвестная сборка, опознана по коду журнала событий";
 "Armed by the host" = "Взведён хостом";
@@ -2381,7 +2381,7 @@
 "The machine goes to S5 and is powered on again about 3 seconds later." = "Машина переходит в S5 и снова включается примерно через 3 секунды.";
 "The platform stayed in reset: EC_PLT_RST_N still low after EC_SYS_PWROK at power-on" = "Платформа осталась в сбросе: EC_PLT_RST_N ещё в низком уровне после EC_SYS_PWROK при включении";
 "The power-off countdown the host set ran out in S0" = "Истёк отсчёт до выключения, заданный хостом, в S0";
-"The record lies in the overflow slot, past the log: every record written after it overwrites it there." = "Запись лежит в слоте переполнения за журналом: каждая запись после неё перезаписывает её там же.";
+"The record lies in the overflow slot, past the log: every record written after it overwrites it there." = "Запись находится в слоте переполнения за журналом: каждая запись после неё перезаписывает её там же.";
 "The temperature sensor at SMBus address 0x4D failed 69 reads in a row in S0" = "Датчик температуры по адресу SMBus 0x4D не ответил на 69 чтений подряд в S0";
 "Top Swap forced: every power-on boots from the backup boot block" = "Top Swap задан принудительно: машина каждый раз загружается с резервного загрузочного блока";
 "Top Swap requested; the watchdog is not armed" = "Запрошен Top Swap; таймер не взведён";
