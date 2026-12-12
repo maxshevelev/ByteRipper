@@ -55,7 +55,7 @@ On the **Summary** tab and in the **Firmware** row of the **Full Info** tab alik
 
 ## Manufacturing, Boot Guard and the OEM public key hash
 
-Three further rows answer, from the dump alone, what is asked before an image is written to a board. None of them is the upstream project's; the labels are this tool's own and are translated.
+Three further rows answer, from the dump alone, what is asked before an image is written to a board. None of them is the upstream project's; the rows are this tool's own. On the Summary tab their names and values are in English in every interface language.
 
 **EOM on First Boot** — whether the platform closes End of Manufacturing on the first boot of a board carrying this image. Two things decide it, and manufacturers normally rely on the first:
 
@@ -64,7 +64,7 @@ Three further rows answer, from the dump alone, what is asked before an image is
 
 A clear setting therefore does not mean Manufacturing stays open: it means the descriptor decides. The row takes these values:
 
-- **Will close on the EOM flag** — the setting is enabled. Flash Image Tool was set to close Manufacturing on the first power-on after this image is written, and the row below says what that will lock.
+- **Will close on the EOM flag** — the setting is enabled. Flash Image Tool was set to close Manufacturing on the first power-on after this image is written, and the `FlexibleEomSettings` setting, described below, determines what that will lock.
 - **Will close on the descriptor's rights** — the setting is clear or absent, and the descriptor carries the factory rights: the platform closes Manufacturing on its first boot by itself. This is the serial image, and the one a manufacturer's dump carries.
 - **Will not close** — the setting is clear and the descriptor's access rights are open. This is the image a bench prepares for itself when the machine is to boot and remain open to further work.
 - **Will close on the EOM flag, with the descriptor open** — the setting is enabled while the descriptor's access rights are open. Flash Image Tool refuses to build such an image, so the two were put there by another tool or by hand.
