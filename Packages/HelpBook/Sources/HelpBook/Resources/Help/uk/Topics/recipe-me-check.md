@@ -1,4 +1,4 @@
-@source-sha ae0a46064799daa422f355dc27f5636cc1b91aaf0ee994b6c56c01c4f7a38f94
+@source-sha 7bd1e93859e78c7e4d15e94ac14eac9d8df8cc321f908719c983eaead77ac7b2
 # Звіт про ME-регіон
 
 > Що показано на двох вкладках панелі ME Analyzer і як читати окремі рядки зведення.

@@ -57,7 +57,7 @@ On the **Summary** tab and in the **Firmware** row of the **Full Info** tab alik
 
 Three further rows answer, from the dump alone, what is asked before an image is written to a board. None of them is the upstream project's; the labels are this tool's own and are translated.
 
-**EOM on First Boot** — whether the platform closes End of Manufacturing on the first boot of a board carrying this image. Two things decide it, and the second is the one manufacturers normally rely on:
+**EOM on First Boot** — whether the platform closes End of Manufacturing on the first boot of a board carrying this image. Two things decide it, and manufacturers normally rely on the first:
 
 - the **access rights in the flash descriptor**. A serial image leaves the host CPU / BIOS master with the factory rights rather than the all-ones of a service image that lets the host rewrite every region, and the platform closes Manufacturing on its first boot. This is how End of Manufacturing was done before Flash Image Tool received the setting below, and it is still how serial images that carry no setting are done;
 - the **`EOM on first boot` setting** — `CsePlugin:EomNvar`, bit 0 of the MFS file `/home/mca/eom_config` — an explicit order on top of that. Manufacturers do not set it; it is set deliberately in Flash Image Tool.

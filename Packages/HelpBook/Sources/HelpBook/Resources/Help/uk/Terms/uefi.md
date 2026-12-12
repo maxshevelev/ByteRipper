@@ -1,4 +1,4 @@
-@source-sha d60253565f1a931656a46102c628701625d957b221e4297e96cad35408ad9735
+@source-sha 16d1245ff3d8b7a3b1d8928e819ee19cb337946947c1cf071c870b9cecd4a7de
 @term flash-descriptor
 @name Flash descriptor (дескриптор)
 @short Перші `0x1000` байтів образу флешпам’яті Intel — карта чипа.

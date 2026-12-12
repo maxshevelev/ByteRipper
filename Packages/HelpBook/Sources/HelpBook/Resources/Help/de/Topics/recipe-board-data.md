@@ -1,4 +1,4 @@
-@source-sha baa9859dbbc65ddc13748126e97a40b28c226aaefb935a3fc33583abd1f89b86
+@source-sha 52324881f262a2b9e8f727a006ea82310d3c082c41bd08c14d1c9c23d1f2ea05
 # Platinenspezifische Daten
 
 > Welche Teile eines Firmware-Images einer einzelnen Platine gehören statt dem Modell, und an welcher Stelle des Images sie liegen.
@@ -24,7 +24,7 @@ Dafür gibt es vier voneinander unabhängige Ursachen.
 
 ## Der DMI-Bereich
 
-[[term:dmi|DMI]] ist der einzige Punkt dieser Aufzählung, dem kein Knoten im Baum entspricht: Er hat keine Signatur, an der ein Parser ihn erkennen könnte, und wo er liegt, entscheidet der Hersteller. Geschrieben wird er im Werk, und Betriebssysteme wie Diagnosewerkzeuge lesen ihn, statt die Hardware zu befragen. Üblicherweise enthält er:
+Lage und Format des [[term:dmi|DMI]]-Bereichs legt der Hersteller fest. Erkennt das Programm das Format, enthält der Baum eine Zeile für den Speicher, und die Schaltfläche **DMI-Bereich zeigen** öffnet sie ([[topic:tool-uefi|UEFI-Struktur]]). Geschrieben wird der Bereich im Werk, und Betriebssysteme wie Diagnosewerkzeuge lesen ihn, statt die Hardware zu befragen. Üblicherweise enthält er:
 
 - **Seriennummern** — die der Maschine und die der Platine, und das sind zwei verschiedene Nummern.
 - **MAC-Adressen** der integrierten kabelgebundenen und drahtlosen Adapter. Auf manchen Notebook-Modellen liegen sie hier und nicht in der [[term:gbe-region|GbE-Region]].
@@ -32,7 +32,7 @@ Dafür gibt es vier voneinander unabhängige Ursachen.
 - **Inventarfelder** — Asset Tag, Herstellername, genaue Modellbezeichnung, BIOS-Version.
 - **Den Windows-OEM-Schlüssel**, auf einem Teil der Notebooks im selben Herstellerblock; siehe [[term:slic|SLIC / MSDM]].
 
-Da es keinen Knoten im Baum gibt, wird die Lage des Bereichs über die Suche nach einem unabhängig bekannten Wert bestimmt — einer Seriennummer vom Aufkleber, einer im Betriebssystem ausgelesenen MAC-Adresse ([[topic:search|Bytes und Text finden]]) — und mit einem [[topic:bookmarks|Lesezeichen]] markiert.
+Fehlt eine solche Zeile im Baum, wird die Lage des Bereichs über die Suche nach einem unabhängig bekannten Wert bestimmt — einer Seriennummer vom Aufkleber, einer im Betriebssystem ausgelesenen MAC-Adresse ([[topic:search|Bytes und Text finden]]) — und mit einem [[topic:bookmarks|Lesezeichen]] markiert.
 
 ## Was das Programm dafür bereitstellt
 

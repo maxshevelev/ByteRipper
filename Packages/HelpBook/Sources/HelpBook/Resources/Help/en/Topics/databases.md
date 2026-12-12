@@ -26,4 +26,4 @@ The requests go to fixed addresses of these catalogues, and a request carries no
 
 Neither the bytes of the image nor the identifiers found in it are therefore transmitted. The dump does not leave the machine.
 
-The program additionally checks once a day whether a newer version of itself has been released. That is the fifth and last request it makes of the network.
+The program additionally checks once a day whether a newer version of itself has been released.

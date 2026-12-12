@@ -1,4 +1,4 @@
-@source-sha d7286a4fee228da68d34280712bc517ce99d7ce69c371d20259287395127e6fa
+@source-sha 230e57e7ebe20a8253e644b123b428d6dea97516b5b12b92771ddbbb96ce9619
 # Die Online-Kataloge
 
 > Vier öffentliche Kataloge, die Kennungen aus einem Dump mit Namen versehen. Ohne Zugriff auf sie ist das Programm voll funktionsfähig, zeigt die zusätzlichen Angaben aber nicht an.
@@ -27,4 +27,4 @@ Die Abrufe gehen an feste Adressen dieser Kataloge, und eine Anfrage enthält ni
 
 Daher werden weder die Bytes des Images noch die darin gefundenen Kennungen übertragen. Der Dump verlässt die Maschine nicht.
 
-Einmal am Tag prüft das Programm außerdem, ob eine neuere Fassung von ihm selbst erschienen ist. Das ist das fünfte und letzte, wofür es ans Netz geht.
+Einmal am Tag prüft das Programm außerdem, ob eine neuere Fassung von ihm selbst erschienen ist.

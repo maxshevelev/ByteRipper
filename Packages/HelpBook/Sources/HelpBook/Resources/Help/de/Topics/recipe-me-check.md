@@ -1,4 +1,4 @@
-@source-sha ae0a46064799daa422f355dc27f5636cc1b91aaf0ee994b6c56c01c4f7a38f94
+@source-sha 7bd1e93859e78c7e4d15e94ac14eac9d8df8cc321f908719c983eaead77ac7b2
 # Den ME-Bericht lesen
 
 > Was die beiden Registerkarten des ME Analyzer enthalten und wie die einzelnen Zeilen der Übersicht zu lesen sind.
@@ -57,7 +57,7 @@ Konnte ein Kriterium, das den Zustand hätte anheben können, nicht geprüft wer
 
 Drei weitere Zeilen beantworten allein aus dem Dump, was vor dem Schreiben eines Images auf eine Platine gefragt wird. Keine davon stammt aus dem Ursprungsprojekt; ihre Bezeichnungen sind eigene und werden übersetzt.
 
-**EOM on First Boot** — ob die Plattform Manufacturing beim ersten Start einer Platine mit diesem Image abschließt. Zwei Angaben entscheiden das, und auf die zweite verlassen sich die Hersteller normalerweise:
+**EOM on First Boot** — ob die Plattform Manufacturing beim ersten Start einer Platine mit diesem Image abschließt. Zwei Angaben entscheiden das, und die Hersteller verlassen sich normalerweise auf die erste:
 
 - die **Zugriffsrechte im Flash-Descriptor**. Ein Serien-Image lässt dem Master „Host-CPU / BIOS“ die Werksrechte statt der lauter Einsen eines Service-Images, das dem Host das Überschreiben aller Bereiche erlaubt, und die Plattform schließt Manufacturing beim ersten Start ab. So wurde End of Manufacturing gehandhabt, bevor das Flash Image Tool die Einstellung unten erhielt, und so werden Serien-Images ohne jede Einstellung noch heute gebaut;
 - die **Einstellung `EOM on first boot`** — `CsePlugin:EomNvar`, Bit 0 der MFS-Datei `/home/mca/eom_config` — eine ausdrückliche Anweisung darüber hinaus. Hersteller setzen sie nicht; sie wird bewusst im Flash Image Tool gesetzt.
