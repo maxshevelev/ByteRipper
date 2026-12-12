@@ -2438,6 +2438,25 @@
 "GitHub is limiting requests from this network for now. Try again in about an hour." = "GitHub begrenzt derzeit die Anfragen aus diesem Netz. Versuchen Sie es in etwa einer Stunde erneut.";
 "github.com answered %1$@. Try again in a few minutes." = "github.com hat mit %1$@ geantwortet. Versuchen Sie es in einigen Minuten erneut.";
 "github.com could not be reached. Check the internet connection and try again." = "github.com ist nicht erreichbar. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.";
+"ByteRipper is running from the disk image. Move it to the Applications folder, start it from there, and the update can be installed." = "ByteRipper läuft vom Disk-Image. Bewegen Sie das Programm in den Ordner „Programme“ und starten Sie es von dort, um das Update zu installieren.";
+"Checking the signature…" = "Signatur wird geprüft…";
+"Download version %1$@, check it, and start it in place of this one" = "Version %1$@ laden, prüfen und anstelle der laufenden starten";
+"Install and Relaunch" = "Installieren und neu starten";
+"Loading %1$@" = "%1$@ geladen";
+"Loading %1$@ of %2$@" = "%1$@ von %2$@ geladen";
+"Open the page of version %1$@ on GitHub" = "Die Seite von Version %1$@ auf GitHub öffnen";
+"Release Notes" = "Release-Notizen";
+"Software Update" = "Softwareupdate";
+"The download did not finish. Check the internet connection and try again." = "Der Download wurde nicht abgeschlossen. Prüfen Sie die Internetverbindung und versuchen Sie es erneut.";
+"The downloaded app is not newer than the one running. It was not installed." = "Die geladene Version ist nicht neuer als die laufende. Sie wurde nicht installiert.";
+"The downloaded app is not signed by the developer of ByteRipper. It was not installed." = "Das geladene Programm ist nicht vom Entwickler von ByteRipper signiert. Es wurde nicht installiert.";
+"The downloaded disk image could not be opened." = "Das geladene Disk-Image ließ sich nicht öffnen.";
+"The downloaded disk image holds no ByteRipper." = "Das geladene Disk-Image enthält kein ByteRipper.";
+"The update could not be prepared on this Mac." = "Das Update ließ sich auf diesem Mac nicht vorbereiten.";
+"This copy of ByteRipper cannot install updates itself. Download the new version from the release page." = "Diese Kopie von ByteRipper kann Updates nicht selbst installieren. Laden Sie die neue Version von der Versionsseite.";
+"This release has no disk image to install. Download the new version from the release page." = "Für diese Version gibt es kein Disk-Image, das sich installieren ließe. Laden Sie die neue Version von der Versionsseite.";
+"You do not have permission to change the folder ByteRipper is in. Download the new version from the release page." = "Sie haben keine Berechtigung, den Ordner zu ändern, in dem ByteRipper liegt. Laden Sie die neue Version von der Versionsseite.";
+"macOS does not accept the downloaded app. It was not installed." = "macOS akzeptiert das geladene Programm nicht. Es wurde nicht installiert.";
 
 /* Anonymous usage statistics: Settings ▸ General (Design/ANALYTICS.md) */
 "Send anonymous usage statistics" = "Anonyme Nutzungsstatistik senden";

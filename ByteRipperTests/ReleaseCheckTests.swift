@@ -208,4 +208,113 @@ final class ReleaseCheckTests: XCTestCase {
         XCTAssertNil(Release.firstParagraph(of: "\n\n   \n\n"))
         XCTAssertEqual(Release.firstParagraph(of: "\n\nThe real opening."), "The real opening.")
     }
+
+    // MARK: - The image the updater downloads
+
+    /// The release's own `ByteRipper-<version>.dmg` is the download, with
+    /// the size GitHub states for the progress bar; another file is not.
+    func testTheReleaseImageIsFoundByItsName() throws {
+        let json = Data("""
+        {"tag_name": "v0.9.0", "html_url": "https://github.com/maxshevelev/ByteRipper/releases/tag/v0.9.0",
+         "assets": [
+           {"name": "notes.txt", "browser_download_url": "https://github.com/x/notes.txt", "size": 10},
+           {"name": "ByteRipper-0.9.0.dmg",
+            "browser_download_url": "https://github.com/maxshevelev/ByteRipper/releases/download/v0.9.0/ByteRipper-0.9.0.dmg",
+            "size": 41000000}
+         ]}
+        """.utf8)
+
+        let release = try XCTUnwrap(GitHubReleases.release(fromJSON: json))
+        XCTAssertEqual(release.download?.url.lastPathComponent, "ByteRipper-0.9.0.dmg")
+        XCTAssertEqual(release.download?.size, 41_000_000)
+    }
+
+    /// No image of that name, or one that is not on https, is no download:
+    /// the dialog then sends the reader to the release page.
+    func testAReleaseWithoutItsImageHasNoDownload() throws {
+        let other = Data("""
+        {"tag_name": "v0.9.0", "html_url": "https://github.com/maxshevelev/ByteRipper/releases/tag/v0.9.0",
+         "assets": [{"name": "ByteRipper-0.8.0.dmg", "browser_download_url": "https://github.com/a.dmg", "size": 1}]}
+        """.utf8)
+        XCTAssertNil(try XCTUnwrap(GitHubReleases.release(fromJSON: other)).download)
+
+        let plain = Data("""
+        {"tag_name": "v0.9.0", "html_url": "https://github.com/maxshevelev/ByteRipper/releases/tag/v0.9.0",
+         "assets": [{"name": "ByteRipper-0.9.0.dmg", "browser_download_url": "http://github.com/a.dmg", "size": 1}]}
+        """.utf8)
+        XCTAssertNil(try XCTUnwrap(GitHubReleases.release(fromJSON: plain)).download)
+    }
+
+    // MARK: - Whether this copy can install it
+
+    func testOnlyAnInstalledWritableDeveloperIDCopyInstallsItself() {
+        func judge(path: String = "/Applications/ByteRipper.app", readOnly: Bool = false,
+                   folder: Bool = true, bundle: Bool = true, signed: Bool = true, image: Bool = true) -> UpdateObstacle? {
+            UpdateObstacle.judge(bundlePath: path, onReadOnlyVolume: readOnly, folderWritable: folder,
+                                 bundleWritable: bundle, signedWithDeveloperID: signed, hasImage: image)
+        }
+        XCTAssertNil(judge())
+        XCTAssertEqual(judge(signed: false), .notDeveloperID)
+        XCTAssertEqual(judge(readOnly: true), .notInstalled)
+        XCTAssertEqual(judge(path: "/private/var/folders/x/AppTranslocation/1234/d/ByteRipper.app"), .notInstalled)
+        XCTAssertEqual(judge(folder: false), .notWritable)
+        XCTAssertEqual(judge(bundle: false), .notWritable)
+        XCTAssertEqual(judge(image: false), .noImage)
+    }
+
+    // MARK: - The swap after the quit
+
+    /// Runs the installer's script against folders standing in for the apps,
+    /// with a process id that has already ended.
+    private func swap(new: URL, target: URL, trash: URL, backup: URL) throws -> Int32 {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", UpdateInstaller.swapScript, "swap", "99999999",
+                          new.path, target.path, trash.path, backup.path, "0"]
+        try task.run()
+        task.waitUntilExit()
+        return task.terminationStatus
+    }
+
+    private func folder(_ url: URL, holding mark: String) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try Data(mark.utf8).write(to: url.appendingPathComponent("mark"))
+    }
+
+    private func mark(_ url: URL) -> String? {
+        (try? Data(contentsOf: url.appendingPathComponent("mark"))).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// The new app takes the old one's place, and the old one goes to the
+    /// Trash under its own name.
+    func testTheSwapPutsTheNewAppInPlaceAndTheOldInTheTrash() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("Applications/ByteRipper.app")
+        let new = root.appendingPathComponent("Update/ByteRipper.app")
+        let trash = root.appendingPathComponent("Trash/ByteRipper 0.9.app")
+        try folder(target, holding: "old")
+        try folder(new, holding: "new")
+        try FileManager.default.createDirectory(at: trash.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        XCTAssertEqual(try swap(new: new, target: target, trash: trash,
+                                backup: root.appendingPathComponent("Update/Previous.app")), 0)
+        XCTAssertEqual(mark(target), "new")
+        XCTAssertEqual(mark(trash), "old")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: new.path))
+    }
+
+    /// A new copy that cannot be moved in leaves the old app where it was.
+    func testAFailedSwapPutsTheOldAppBack() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("Applications/ByteRipper.app")
+        let trash = root.appendingPathComponent("Trash/ByteRipper 0.9.app")
+        try folder(target, holding: "old")
+        try FileManager.default.createDirectory(at: trash.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        _ = try swap(new: root.appendingPathComponent("Update/Missing.app"), target: target, trash: trash,
+                     backup: root.appendingPathComponent("Update/Previous.app"))
+        XCTAssertEqual(mark(target), "old")
+    }
 }

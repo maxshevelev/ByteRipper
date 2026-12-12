@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a ByteRipper release — set the version and build number, bring the README in line with what shipped, build the universal ad-hoc .dmg and check it, write the release notes, commit, tag, push and publish the GitHub release. Use when asked to make, cut or publish a release or a new version ("сделай релиз 0.8.5"). Invoke as /release <version>.
+description: Cut a ByteRipper release — set the version and build number, bring the README in line with what shipped, build the universal signed and notarized .dmg and check it, write the release notes, commit, tag, push and publish the GitHub release. Use when asked to make, cut or publish a release or a new version ("сделай релиз 0.8.5"). Invoke as /release <version>.
 ---
 
 # Releasing ByteRipper
@@ -9,7 +9,9 @@ A release is one commit on `main` that sets the version and updates the README,
 an annotated tag on it, and a GitHub release carrying one `.dmg`. The app's own
 update check reads `/releases/latest` and compares its `tag_name` with the
 running version (`ByteRipperApp/Updates/GitHubReleases.swift`), so the tag is
-always `v<version>` and a release is never marked as a prerelease.
+always `v<version>` and a release is never marked as a prerelease. The app
+installs an update itself from the asset named `ByteRipper-<version>.dmg`
+(`UpdateInstaller`), so that name is fixed too.
 
 The mechanical parts are a script; the words — the notes and the README — are
 the work.
@@ -70,12 +72,24 @@ questions, plain words, what the app does rather than how it is built.
 python3 Skills/release/scripts/release.py build
 ```
 
-A universal (arm64 + x86_64) Release build, ad-hoc signed regardless of the
-machine's `Signing.local.xcconfig` — a personal team never ships. Packed as a
-compressed APFS image, volume `ByteRipper <version>`, holding `ByteRipper.app`
-and a link to `/Applications`. The script then mounts the image and checks the
-version, the build number, both architectures and the signature; it stops on
-anything wrong. The `.dmg` lands in `build/release/` (git-ignored).
+A universal (arm64 + x86_64) Release build, signed with the keychain's
+**Developer ID Application** identity, the hardened runtime and a secure
+timestamp, regardless of the machine's `Signing.local.xcconfig`. The team is
+read off the certificate and never written into the repository. The app is
+notarized (`notarytool`, keychain profile `successor-notary`) and stapled,
+then packed as a compressed APFS image, volume `ByteRipper <version>`, holding
+`ByteRipper.app` and a link to `/Applications`; the image is signed, notarized
+and stapled as well. Each submission takes a few minutes. The script then
+mounts the image and checks the version, the build number, both
+architectures, the signature, the team and that Gatekeeper accepts the app
+and the image as notarized; it stops on anything wrong, and a rejected
+submission leaves Apple's log beside the image. The `.dmg` lands in
+`build/release/` (git-ignored).
+
+The app checks a downloaded update against its own signature: same team,
+same bundle identifier, accepted by Gatekeeper. A release signed any other
+way is refused by every installed copy, so never publish an image from
+`--skip-notarization`, which only signs and checks.
 
 ### 6. The release notes
 

@@ -5,9 +5,9 @@ import Localization
 /// When to ask about a newer version, and whether to offer it — the rules,
 /// apart from AppKit and the network, so a test can state them.
 ///
-/// - The app asks at launch, and then once a day while it runs — but only
-///   while it is the active app: a check that ends in a question must not
-///   reach a bench that is looking at something else.
+/// - The app asks at launch, and then once a day while it runs, in front or
+///   not. What it finds is offered only while it is the active app: a
+///   question must not reach a bench that is looking at something else.
 /// - A version is offered once. Whatever the answer, the same version is
 ///   never offered again; the next one is.
 struct UpdateOfferPolicy {
@@ -31,10 +31,11 @@ struct UpdateOfferPolicy {
 /// Asks github.com whether a newer version is published and offers it, once
 /// per version (`UpdateOfferPolicy`).
 ///
-/// The offer is a dialog with the version, the opening paragraph of its
-/// release notes — the same paragraph the landing screen shows — and a button
-/// to its page, where the download is. The app does not download or install
-/// anything itself: it is ad-hoc signed and installed by hand from a `.dmg`.
+/// The offer is a dialog with the version and the opening paragraph of its
+/// release notes — the same paragraph the landing screen shows. A copy signed
+/// with a Developer ID and installed where it can write downloads the
+/// release, checks it and relaunches as it (`UpdateInstaller`); any other
+/// copy is sent to the release page.
 ///
 /// A check that fails says nothing, as the landing screen's does: offline is
 /// the normal state of a bench.
@@ -94,9 +95,8 @@ final class UpdateChecker {
         self.inform = inform ?? UpdateChecker.showAnswer
     }
 
-    /// Checks now — the launch — and from then on whenever the app is active
-    /// and a day has passed: on coming forward, and on an hourly tick for an
-    /// app that stays in front.
+    /// Checks now — the launch — and from then on whenever a day has passed:
+    /// on an hourly tick, and on coming forward.
     func start() {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification,
@@ -128,11 +128,10 @@ final class UpdateChecker {
         checkIfDue()
     }
 
-    /// An offer that waited, and a check, when the app is in front and the
-    /// last answer is a day old.
+    /// An offer that waited, and a check when the last answer is a day old.
     func checkIfDue() {
         offerPendingIfActive()
-        guard isActive(), UpdateOfferPolicy.isDue(lastCheck: lastCheck, now: now()) else { return }
+        guard UpdateOfferPolicy.isDue(lastCheck: lastCheck, now: now()) else { return }
         Task { await check() }
     }
 
@@ -240,21 +239,11 @@ final class UpdateChecker {
         showing { present(release, running) }
     }
 
-    // help: app.update-offer
+    /// The update dialog (`UpdateWindowController`): the offer, and when
+    /// this copy can install the release itself, the download and the
+    /// relaunch.
     private static func showOffer(_ release: Release, running: AppVersion) {
-        let alert = NSAlert()
-        alert.messageText = L("ByteRipper %1$@ is available", release.version.text)
-        var info = L("You have version %1$@.", running.text)
-        if let summary = release.summary {
-            info += "\n\n" + summary
-        }
-        alert.informativeText = info
-        alert.addButton(withTitle: L("Open Release Page"))
-        alert.addButton(withTitle: L("Later"))
-        ControlHelp.describe(alert.buttons[0], L("Open the page of version %1$@ on GitHub, where the download is",
-                                                 release.version.text))
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(release.page)
-        }
+        UpdateWindowController(release: release, running: running,
+                               obstacle: UpdateObstacle.forRunningApp(installing: release)).runModal()
     }
 }

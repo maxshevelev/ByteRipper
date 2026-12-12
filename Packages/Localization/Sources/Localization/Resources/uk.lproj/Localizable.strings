@@ -2438,6 +2438,25 @@
 "GitHub is limiting requests from this network for now. Try again in about an hour." = "GitHub тимчасово обмежує запити з цієї мережі. Повторіть спробу приблизно через годину.";
 "github.com answered %1$@. Try again in a few minutes." = "Відповідь github.com: %1$@. Повторіть спробу через кілька хвилин.";
 "github.com could not be reached. Check the internet connection and try again." = "Не вдалося підключитися до github.com. Перевірте з’єднання з інтернетом і повторіть спробу.";
+"ByteRipper is running from the disk image. Move it to the Applications folder, start it from there, and the update can be installed." = "ByteRipper запущено з образу диска. Щоб установити оновлення, перемістіть програму в папку «Програми» та запустіть її звідти.";
+"Checking the signature…" = "Перевірка підпису…";
+"Download version %1$@, check it, and start it in place of this one" = "Завантажити версію %1$@, перевірити її та запустити замість поточної";
+"Install and Relaunch" = "Установити й перезапустити";
+"Loading %1$@" = "Завантажено: %1$@";
+"Loading %1$@ of %2$@" = "Завантажено: %1$@ з %2$@";
+"Open the page of version %1$@ on GitHub" = "Відкрити сторінку версії %1$@ на GitHub";
+"Release Notes" = "Примітки до випуску";
+"Software Update" = "Оновлення ПЗ";
+"The download did not finish. Check the internet connection and try again." = "Завантаження не завершено. Перевірте з’єднання з інтернетом і повторіть спробу.";
+"The downloaded app is not newer than the one running. It was not installed." = "Завантажена версія не новіша за запущену. Її не встановлено.";
+"The downloaded app is not signed by the developer of ByteRipper. It was not installed." = "Завантажена програма не має підпису розробника ByteRipper. Її не встановлено.";
+"The downloaded disk image could not be opened." = "Не вдалося відкрити завантажений образ диска.";
+"The downloaded disk image holds no ByteRipper." = "На завантаженому образі диска немає ByteRipper.";
+"The update could not be prepared on this Mac." = "Не вдалося підготувати оновлення на цьому Mac.";
+"This copy of ByteRipper cannot install updates itself. Download the new version from the release page." = "Ця копія ByteRipper не може встановлювати оновлення сама. Завантажте нову версію зі сторінки версії.";
+"This release has no disk image to install. Download the new version from the release page." = "Для цієї версії не опубліковано образ диска, тому встановити її автоматично неможливо. Завантажте нову версію зі сторінки версії.";
+"You do not have permission to change the folder ByteRipper is in. Download the new version from the release page." = "Недостатньо прав для змінення папки, у якій розташовано ByteRipper. Завантажте нову версію зі сторінки версії.";
+"macOS does not accept the downloaded app. It was not installed." = "macOS не приймає завантажену програму. Її не встановлено.";
 
 /* Anonymous usage statistics: Settings ▸ General (Design/ANALYTICS.md) */
 "Send anonymous usage statistics" = "Надсилати анонімну статистику використання";

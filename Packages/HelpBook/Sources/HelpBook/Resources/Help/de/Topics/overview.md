@@ -1,4 +1,4 @@
-@source-sha 4149c296a08d6a6bcf52ccdcb670baa29de69e4eece71eb96c81cc01847a87fa
+@source-sha c4b641eefcb92e69cb02172a904f217465fa1fde400ea279b97f481910949f71
 # Wofür ByteRipper da ist
 
 > Ein Hex-Editor für Firmware-Images, aufgebaut um den Vergleich zweier Dumps an gleichen Adressen.
@@ -29,7 +29,7 @@ In einem Fenster ohne geöffnete Datei zeigt der Startbildschirm unter der Versi
 
 ## Neue Versionen
 
-Beim Start und danach einmal täglich, solange das Programm die aktive Anwendung ist, fragt ByteRipper bei github.com nach, ob eine neuere Version veröffentlicht wurde. Ist das der Fall, nennt ein Dialog sie zusammen mit der installierten Version und dem ersten Absatz ihrer Release-Notizen — demselben Absatz, den der Startbildschirm zeigt. **Versionsseite öffnen** öffnet den Release auf github.com, wo der Download liegt; das Programm selbst lädt nichts herunter und installiert nichts. Jede Version wird einmal angeboten: Nach jeder Antwort wird dieselbe Version nicht erneut angeboten, die nächste schon. Ohne Internetverbindung erscheint nichts.
+Beim Start und danach einmal täglich, solange das Programm läuft, fragt ByteRipper bei github.com nach, ob eine neuere Version veröffentlicht wurde. Ist das der Fall, nennt ein Dialog sie, sobald ByteRipper die aktive Anwendung ist, zusammen mit der installierten Version und dem ersten Absatz ihrer Release-Notizen — demselben Absatz, den der Startbildschirm zeigt. **Installieren und neu starten** lädt die neue Version, prüft, ob sie vom Entwickler von ByteRipper signiert ist und von macOS akzeptiert wird, und startet sie anstelle der installierten; diese wird in den Papierkorb gelegt. Nach ungesicherten Änderungen fragt das Programm vorher, wie bei jedem Beenden. Eine Kopie, die sich nicht selbst ersetzen kann, weil sie vom Disk-Image gestartet wurde oder in einem Ordner liegt, den der Benutzer nicht ändern darf, bietet stattdessen **Versionsseite öffnen** an; von dieser Seite auf github.com lässt sich die neue Version laden. Jede Version wird einmal angeboten: Nach jeder Antwort wird dieselbe Version nicht erneut angeboten, die nächste schon. Ohne Internetverbindung erscheint nichts.
 
 **Nach Updates suchen…** im Menü ByteRipper fragt sofort nach und antwortet immer: Es bietet eine neuere Version an, auch eine bereits angebotene, meldet, dass die installierte Version die neueste ist, oder nennt den Grund, aus dem die Prüfung fehlgeschlagen ist.
 

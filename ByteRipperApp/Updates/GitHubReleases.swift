@@ -15,6 +15,10 @@ struct Release: Equatable, Sendable {
     /// (`summary`); the rest is where a click on the line above goes.
     var body: String? = nil
 
+    /// The disk image the release carries — what the app downloads and
+    /// installs — or `nil` when it carries none the app recognises.
+    var download: ReleaseDownload? = nil
+
     /// Whether this release is newer than the version that is running.
     func isNewer(than running: AppVersion) -> Bool { version > running }
 
@@ -59,6 +63,20 @@ struct Release: Equatable, Sendable {
         text = text.trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : text
     }
+}
+
+/// The `.dmg` a release carries: where it is and how many bytes it holds.
+struct ReleaseDownload: Equatable, Sendable {
+    let url: URL
+    /// As GitHub states it; the progress bar's whole. Zero when it states none.
+    let size: Int64
+}
+
+/// One file attached to a release, as github.com lists it.
+private struct ReleaseAsset: Decodable {
+    var name: String
+    var browser_download_url: String
+    var size: Int64?
 }
 
 /// What the landing screen is told about, and which of its two cases it is:
@@ -224,6 +242,7 @@ struct GitHubReleases: ReleaseSource {
             var html_url: String
             /// The notes markdown, or `null` when the release has none.
             var body: String?
+            var assets: [ReleaseAsset]?
         }
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         guard let version = AppVersion(payload.tag_name) else { return nil }
@@ -233,7 +252,21 @@ struct GitHubReleases: ReleaseSource {
         // *relative* URL out of almost anything.
         let page = openable(payload.html_url)
             ?? repository.appendingPathComponent("releases")
-        return Release(version: version, page: page, body: payload.body)
+        return Release(version: version, page: page, body: payload.body,
+                       download: download(in: payload.assets ?? [], version: payload.tag_name))
+    }
+
+    /// The release's disk image: `ByteRipper-<version>.dmg`, the one asset a
+    /// release is published with (`Skills/release`). Matched by name, not by
+    /// being the only `.dmg`, so a release that one day carries a second image
+    /// does not hand the updater the wrong one.
+    private static func download(in assets: [ReleaseAsset], version tag: String) -> ReleaseDownload? {
+        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        guard let asset = assets.first(where: { $0.name == "ByteRipper-\(version).dmg" }),
+              let url = URL(string: asset.browser_download_url),
+              url.scheme?.lowercased() == "https", url.host != nil
+        else { return nil }
+        return ReleaseDownload(url: url, size: asset.size ?? 0)
     }
 
     /// A URL that can be opened in a browser: an absolute `http` or `https` one.

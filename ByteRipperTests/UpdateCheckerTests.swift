@@ -105,14 +105,14 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(checker.offeredVersion, AppVersion("1.0"))
     }
 
-    /// The daily check runs only when a day has passed and the app is in
-    /// front.
-    func testTheDailyCheckNeedsADayAndTheFocus() async {
+    /// The daily check runs once a day has passed, whether or not the app is
+    /// in front: a Mac left running for days is still asked. What it finds
+    /// waits for the focus (`testTheOfferWaitsForTheAppToBeActive`).
+    func testTheDailyCheckNeedsADayButNotTheFocus() async {
         let source = Source()
         var clock = Date(timeIntervalSinceReferenceDate: 0)
-        var active = true
         let checker = UpdateChecker(source: source, defaults: defaults, running: { AppVersion("0.9") },
-                                    now: { clock }, isActive: { active }, present: { _, _ in })
+                                    now: { clock }, isActive: { false }, present: { _, _ in })
         await checker.check()                      // launch
         XCTAssertEqual(source.asked, 1)
 
@@ -122,15 +122,9 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(source.asked, 1, "half a day: not due")
 
         clock = clock.addingTimeInterval(13 * 3600)
-        active = false
-        checker.checkIfDue()
-        await Task.yield()
-        XCTAssertEqual(source.asked, 1, "due, but the app is behind another")
-
-        active = true
         checker.checkIfDue()
         for _ in 0..<20 where source.asked < 2 { await Task.yield() }
-        XCTAssertEqual(source.asked, 2)
+        XCTAssertEqual(source.asked, 2, "due, though the app is behind another")
     }
 
     /// A check that could not be made does not start the day: the next tick

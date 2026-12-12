@@ -790,6 +790,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         agentService.annotationTools.saveNow()
         // The agent's calls since the last summary (`UsageStatistics`).
         Analytics.shared.sendAgentCalls()
+        // A checked update waiting for this quit goes in once the process
+        // has ended (`UpdateInstaller`).
+        UpdateInstaller.shared.finishAtQuit()
         // The last snapshot was taken and written before the quit was
         // agreed to (`applicationShouldTerminate`): nothing is written here,
         // where nothing could be waited for without stopping the main thread.
@@ -866,6 +869,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return quitAfterLastSnapshot(sender)
             case .alertThirdButtonReturn:  // Cancel
                 workspaceRecorder?.thawOrder()
+                UpdateInstaller.shared.quitCancelled()
                 return .terminateCancel
             default:  // Review Changes…
                 break
@@ -875,7 +879,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         var answer: NSApplication.TerminateReply?
         askToClose(windowControllers, keeping: kept) { [weak sender, weak self] agreed in
             guard let self, let sender else { return }
-            if !agreed { self.workspaceRecorder?.thawOrder() }
+            if !agreed { self.workspaceRecorder?.thawOrder(); UpdateInstaller.shared.quitCancelled() }
             let reply = agreed ? self.quitAfterLastSnapshot(sender) : .terminateCancel
             if inThisCall {
                 answer = reply
