@@ -4,6 +4,7 @@ const lang = process.argv[2] ?? "ru", here = import.meta.dirname, dist = process
 const out = path.join(here, "..", "shots", process.env.FILM ?? "", lang); fs.mkdirSync(out, { recursive: true });
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split("?")[0]).replace("/ByteRipperWeb", ""); if (p === "/" || p === "") p = "/index.html";
+  if (p.startsWith("/demo/")) return fs.createReadStream(path.join(here, path.basename(p))).on("error", () => { r.writeHead(404); r.end(); }).pipe(r);
   fs.readFile(path.join(dist, path.normalize(p)), (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": mime[path.extname(p)] ?? "application/octet-stream" }); r.end(d); }); }).listen(0, "127.0.0.1");
 await new Promise((r) => srv.once("listening", r)); const port = srv.address().port;
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), "brshot-"));
