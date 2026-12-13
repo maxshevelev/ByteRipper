@@ -624,3 +624,54 @@ The instruction text, bytes, lengths and flow do not change.
   26 functions, five of them with a name that goes.
 - At a new Ghidra version the script stops at `nds32.sinc`, as for
   `nds32-standby-1`.
+
+# The decompiler patch: pieces of a wide bit-field structure (flat-bitfields-1)
+
+`flat-bitfields-1.patch` is applied after `compare-switch-1`. It changes
+`RuleBitFieldOut::applyOp`, `BitFieldInsertTransform::joinedStorage` and
+`checkOriginalBase` (`bitfield.cc`, `bitfield.hh`) and
+`RuleSplitMergedStore::isBitfieldGlobal` (`ruleaction.cc`), and adds the
+datatest `flatbitfield.xml`.
+
+## What it corrects
+
+A global typed as one flat structure of bit fields wider than a byte is written
+a byte or a halfword at a time. In straight code stock prints the field; in a
+branch, or by a store that branches share, it prints the piece.
+
+| before | after |
+|---|---|
+| `gChgPdcConnFlags._1_1_ = gChgPdcConnFlags._1_1_ & 0xfd;` | `gChgPdcConnFlags.DataHostA = 0;` |
+| `gChgPdcConnFlags._2_2_ = gChgPdcConnFlags._2_2_ & 0xe3ff \| 0x1000;` | `gChgPdcConnFlags.PartnerFlagsB = 4;` |
+| `bVar5 = gChgPdcConnFlags._0_1_ \| 0x80; … gChgPdcConnFlags._0_1_ = bVar5;` | `gChgPdcConnFlags.PowerSourceA = 1;` |
+
+- A value that reaches the storage only through a join takes the bit fields
+  from the join's storage: the type of a part of a structure is not propagated
+  back to the value.
+- The join may be copied into the storage instead of being the storage, when
+  the copy is its only use and nothing between them calls or touches the
+  storage.
+- The value the fields are written into may be a join of its own, when every
+  input is what the storage holds at the end of its path and nothing calls or
+  writes the storage before the final write.
+- A shared store is also split for a byte of a wider structure that only bit
+  fields cover.
+
+A write of part of a field, and one whose old value was read before a call,
+stay whole.
+
+## What it leaves
+
+- Reads of a piece into a local (`uVar1 = gChgPdcConnFlags._2_2_`), and a store
+  whose value is made in a block with two exits (`bVar1 | 1` and `bVar1 | 3` in
+  ChgPdcReadPowerStatus).
+- Where a wider value lives across the write, a field an earlier store already
+  set can print a second time with the same value (`PlugPresentA = 1` in
+  ChgPdcAEventHandle: one store at 0x18FAE, the branches write byte 0 only).
+
+## What depends on it
+
+- The marker names it after `compare-switch-1`.
+- ItEcNmE681: raw pieces from 126 to 31, 12 functions changed. ItEcNmD711: 7
+  functions. ItEcNmD562: 1. PeiVariable, BdsDxe, AmdPspSmmV2, PeiCore and
+  AmdSocFp6CznPei: none.

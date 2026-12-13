@@ -1,0 +1,303 @@
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+index 67e87c9..2858ea9 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+@@ -187,9 +187,13 @@ bool BitFieldInsertTransform::checkOriginalBase(Varnode *vn)
+   }
+   else {
+     if (mappedVn == vn) return false;
++    if (!vn->isAddrTied()) {
++      if (!isStorageJoin(vn)) return false;
++      originalValue = vn;
++      return true;
++    }
+     if (mappedVn->getAddr() != vn->getAddr() || mappedVn->getSize() != vn->getSize())
+       return false;
+-    if (!vn->isAddrTied()) return false;
+   }
+   originalValue = vn;
+   return true;
+@@ -883,7 +887,13 @@ Varnode *BitFieldInsertTransform::joinedStorage(PcodeOp *op)
+     PcodeOp *multi = *iter;
+     if (multi->code() != CPUI_MULTIEQUAL) return (Varnode *)0;
+     Varnode *out = multi->getOut();
+-    if (!out->isAddrTied()) return (Varnode *)0;
++    if (!out->isAddrTied()) {
++      // ByteRipper flat-bitfields-1: the join is copied into the storage. The
++      // value's path must lead only there, or the other would see the write
++      if (bl->sizeOut() != 1) return (Varnode *)0;
++      out = joinCopiedToStorage(multi);
++      if (out == (Varnode *)0) return (Varnode *)0;
++    }
+     if (out->getSize() != vn->getSize()) return (Varnode *)0;
+     if (joined != (Varnode *)0 && joined->getAddr() != out->getAddr()) return (Varnode *)0;
+     joined = out;
+@@ -909,6 +919,99 @@ Varnode *BitFieldInsertTransform::joinedStorage(PcodeOp *op)
+   return joined;
+ }
+ 
++/// \brief The storage a join is copied to, when the copy is the join's only use
++///
++/// The join's output must be read only by a COPY in its own block into address
++/// tied storage of the same size. Nothing between them may call or touch the
++/// storage, and nothing may read what the storage held at the join: that value
++/// would print as a read of the storage, after the write.
++/// (ByteRipper flat-bitfields-1)
++/// \param multi is the MULTIEQUAL
++/// \return the output of the COPY, or null
++Varnode *BitFieldInsertTransform::joinCopiedToStorage(PcodeOp *multi)
++
++{
++  PcodeOp *copy = multi->getOut()->loneDescend();
++  if (copy == (PcodeOp *)0 || copy->code() != CPUI_COPY) return (Varnode *)0;
++  BlockBasic *bl = multi->getParent();
++  if (copy->getParent() != bl) return (Varnode *)0;
++  Varnode *out = copy->getOut();
++  if (!out->isAddrTied() || out->getSize() != multi->getOut()->getSize()) return (Varnode *)0;
++  list<PcodeOp *>::iterator oiter;
++  for(oiter=bl->beginOp();oiter!=bl->endOp();++oiter) {
++    PcodeOp *before = *oiter;
++    if (before == copy) return out;
++    if (before->code() == CPUI_MULTIEQUAL) {
++      if (touches(before->getOut(),out) && !before->getOut()->hasNoDescend()) return (Varnode *)0;
++      continue;
++    }
++    if (before->isCall() || touches(before->getOut(),out)) return (Varnode *)0;
++    for(int4 i=0;i<before->numInput();++i)
++      if (touches(before->getIn(i),out)) return (Varnode *)0;
++  }
++  return (Varnode *)0;
++}
++
++/// \brief Is the value what its storage holds at the end of the block
++///
++/// The last op that touches the storage on the way back must be the one that
++/// defines the value. Where several paths meet with no such op found, the answer
++/// is no. (ByteRipper flat-bitfields-1)
++/// \param vn is the address tied value
++/// \param bl is the block
++/// \return \b true if nothing overwrites the value before the end of the block
++bool BitFieldInsertTransform::isLiveAtEnd(Varnode *vn,const FlowBlock *bl)
++
++{
++  for(int4 depth=0;depth<16;++depth) {
++    if (bl->getType() != FlowBlock::t_basic) return false;
++    list<PcodeOp *>::const_iterator iter = ((const BlockBasic *)bl)->endOp();
++    list<PcodeOp *>::const_iterator biter = ((const BlockBasic *)bl)->beginOp();
++    while(iter != biter) {
++      --iter;
++      Varnode *out = (*iter)->getOut();
++      if (out != (Varnode *)0 && out == vn) return true;
++      if (touches(out,vn)) return false;
++    }
++    if (bl->sizeIn() == 0) return vn->isInput();
++    if (bl->sizeIn() != 1) return false;
++    bl = bl->getIn(0);
++  }
++  return false;
++}
++
++/// \brief Is a value a join of what the container holds at the end of each path, still unchanged
++///
++/// A container read where paths meet can come as a join of its own that is not
++/// address tied. It is the original value when every input is the container's
++/// value at the end of its path and nothing calls or writes the container
++/// between the join and the final write. (ByteRipper flat-bitfields-1)
++/// \param vn is the value
++/// \return \b true if it is the container's value at the final write
++bool BitFieldInsertTransform::isStorageJoin(Varnode *vn) const
++
++{
++  if (!vn->isWritten() || vn->getDef()->code() != CPUI_MULTIEQUAL) return false;
++  if (vn->getSize() != mappedVn->getSize()) return false;
++  PcodeOp *multi = vn->getDef();
++  BlockBasic *bl = multi->getParent();
++  if (bl != finalWriteOp->getParent()) return false;
++  for(int4 i=0;i<multi->numInput();++i) {
++    Varnode *in = multi->getIn(i);
++    if (!in->isAddrTied() || in->getAddr() != mappedVn->getAddr() || in->getSize() != mappedVn->getSize())
++      return false;
++    if (!isLiveAtEnd(in,bl->getIn(i))) return false;
++  }
++  list<PcodeOp *>::iterator iter = multi->getBasicIter();
++  for(++iter;iter!=bl->endOp();++iter) {
++    PcodeOp *between = *iter;
++    if (between == finalWriteOp) return true;
++    if (between->code() == CPUI_MULTIEQUAL) continue;
++    if (between->isCall() || touches(between->getOut(),mappedVn)) return false;
++  }
++  return false;
++}
++
+ /// \brief Whether a Varnode overlaps the storage of another (ByteRipper ram-bitfields-1)
+ bool BitFieldInsertTransform::touches(Varnode *vn,Varnode *storage)
+ 
+@@ -1877,7 +1980,17 @@ int4 RuleBitFieldOut::applyOp(PcodeOp *op,Funcdata &data)
+ {
+   Varnode *outvn = op->getOut();
+   Datatype *dt = outvn->getTypeDefFacing();
+-  if (!dt->hasBitfields()) return 0;
++  if (!dt->hasBitfields()) {
++    // ByteRipper flat-bitfields-1: a value written in a branch to a piece of a
++    // wider global reaches the storage only through a join, and the piece's
++    // type (a part of the structure) is not propagated back to the value; the
++    // join's storage carries it
++    if (outvn->isAddrTied()) return 0;
++    Varnode *joined = BitFieldInsertTransform::joinedStorage(op);
++    if (joined == (Varnode *)0) return 0;
++    dt = joined->getTypeDefFacing();
++    if (dt->getMetatype() != TYPE_PARTIALSTRUCT || !dt->hasBitfields()) return 0;
++  }
+   BitFieldInsertTransform transform(&data,op,dt,0);
+   if (!transform.doTrace())
+     return 0;
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
+index aae58d0..701a340 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
+@@ -83,7 +83,9 @@ class BitFieldInsertTransform : public BitFieldTransform {
+   Varnode *mappedVn;			///< Bitfield container written to
+   bool joinedWrite;			///< The write reaches its container only through a join (ByteRipper ram-bitfields-1)
+   list<InsertRecord> insertList;	///< Insertion actions
+-  static Varnode *joinedStorage(PcodeOp *op);	///< The storage a value only joins (ByteRipper ram-bitfields-1)
++  static Varnode *joinCopiedToStorage(PcodeOp *multi);	///< The storage a join is only copied to (ByteRipper flat-bitfields-1)
++  static bool isLiveAtEnd(Varnode *vn,const FlowBlock *bl);	///< Is the value what its storage holds at the end of the block (ByteRipper flat-bitfields-1)
++  bool isStorageJoin(Varnode *vn) const;	///< Is the value a join of the container's own values (ByteRipper flat-bitfields-1)
+   static bool touches(Varnode *vn,Varnode *storage);	///< Whether \b vn overlaps \b storage (ByteRipper ram-bitfields-1)
+   bool verifyLoadStoreOriginalValue(uintb mask) const;		///< Test for other STORE ops interfering with the \e original \e value
+   bool verifyMappedOriginalValue(uintb mask) const;		///< Test for other ops interfering with the mapped \e original \e value
+@@ -114,6 +116,7 @@ class BitFieldInsertTransform : public BitFieldTransform {
+   void checkRedundancy(const InsertRecord &rec);	///< Check if value is getting INSERTed twice and remove second
+ public:
+   static bool isVolatileAccess(const PcodeOp *op,uint4 type);	///< Is the op a CALLOTHER volatile read or write
++  static Varnode *joinedStorage(PcodeOp *op);	///< The storage a value only joins (ByteRipper ram-bitfields-1)
+   BitFieldInsertTransform(Funcdata *f,PcodeOp *op,Datatype *dt,int4 off);	///< Construct from a terminating op
+   bool doTrace(void);		 			///< Trace bitfields backward from the terminating op
+   void apply(void);					///< Transform recovered expressions into INSERT operations
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
+index 5c0186b..34ed414 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
+@@ -4471,7 +4471,13 @@ bool RuleSplitMergedStore::isBitfieldGlobal(Funcdata &data,const Address &addr,i
+   int8 off = (int8)(addr.getOffset() - entry->getFirst()) + entry->getOffset();
+   while(dt != (Datatype *)0 && dt->getSize() > size) {
+     int8 newoff;
+-    dt = dt->getSubType(off,&newoff);
++    Datatype *sub = dt->getSubType(off,&newoff);
++    // ByteRipper flat-bitfields-1: a byte of a wider structure that only bit
++    // fields cover has no field of its own to descend to
++    if (sub == (Datatype *)0 && dt->getMetatype() == TYPE_STRUCT
++	&& ((TypeStruct *)dt)->hasBitFieldsInRange(off,size))
++      return true;
++    dt = sub;
+     off = newoff;
+   }
+   return dt != (Datatype *)0 && off == 0 && dt->getSize() == size && dt->hasBitfields();
+@@ -4496,8 +4502,8 @@ int4 RuleSplitMergedStore::applyOp(PcodeOp *op,Funcdata &data)
+   if (constantPointer(ptr,fixedOff) != (Varnode *)0) {
+     // Shape 2: one volatile register, the value a MULTIEQUAL of one-bit updates of that register;
+     // or (ByteRipper multibit-fields-1) a RAM byte typed with bit fields, the value a MULTIEQUAL of
+-    // constant writes of its fields.  A wider global is left: its joined writes already reach the
+-    // bitfield rules, and split they do not
++    // constant writes of its fields; (ByteRipper flat-bitfields-1) also a byte of a wider global
++    // that only bit fields cover
+     Address addr(spc,AddrSpace::addressToByte(fixedOff,spc->getWordSize()));
+     Varnode *v = op->getIn(2);
+     bool isVolatile = (data.getArch()->symboltab->getProperty(addr) & Varnode::volatil) != 0;
+diff --git a/Ghidra/Features/Decompiler/src/decompile/datatests/flatbitfield.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/flatbitfield.xml
+new file mode 100644
+index 0000000..c9c646b
+--- /dev/null
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/flatbitfield.xml
+@@ -0,0 +1,91 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   A four byte global typed as one flat structure of bit fields, written a byte
++   or a halfword at a time: in straight code, through a pointer register in one
++   branch, and by one store two branches share, each a field of the structure.
++   A write of part of a field, and one of a value read before a call that
++   may change it, stay whole.
++-->
++<bytechunk space="ram" offset="0x1000">
++a000003000 24fe a200003000 c3
++a003003000 24fd a203003000 c3
++66a102003000 6625ffe3 660d0010 66a302003000 c3
++837c240400 740b ba00003000 8a02 24fe 8802 c3
++837c240400 740b ba01003000 8a02 24fd 8802 c3
++837c240400 740b ba02003000 8a02 24fe 8802 c3
++837c240400 740b ba03003000 8a02 24fd 8802 c3
++837c240400 7413 ba02003000 668b02 6625ffe3 660d0010 668902 c3
++837c240400 7409 a001003000 0c02 eb07 a001003000 24fd a201003000 c3
++837c240400 740b ba00003000 8a02 24fd 8802 c3
++53 837c240800 7414 8a1d01003000 e834ffffff 80e3fd 881d01003000 5b c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="clr0"/>
++<symbol space="ram" offset="0x100d" name="clr3"/>
++<symbol space="ram" offset="0x101a" name="half2"/>
++<symbol space="ram" offset="0x102f" name="branch0"/>
++<symbol space="ram" offset="0x1042" name="branch1"/>
++<symbol space="ram" offset="0x1055" name="branch2"/>
++<symbol space="ram" offset="0x1068" name="branch3"/>
++<symbol space="ram" offset="0x107b" name="branchhalf"/>
++<symbol space="ram" offset="0x1096" name="shared"/>
++<symbol space="ram" offset="0x10b3" name="partial"/>
++<symbol space="ram" offset="0x10c6" name="stale"/>
++</binaryimage>
++<script>
++  <com>parse line struct cf { uint1 pcA:1; uint1 bcA:3; uint1 tcA:3; uint1 psA:1; uint1 ppA:1; uint1 dhA:1; uint1 pfA:3; uint1 hiA:3; uint1 pcB:1; uint1 bcB:3; uint1 tcB:3; uint1 psB:1; uint1 ppB:1; uint1 dhB:1; uint1 pfB:3; uint1 hiB:3; };</com>
++  <com>parse line extern void clr0(void);</com>
++  <com>parse line extern void clr3(void);</com>
++  <com>parse line extern void half2(void);</com>
++  <com>parse line extern void branch0(int4 a);</com>
++  <com>parse line extern void branch1(int4 a);</com>
++  <com>parse line extern void branch2(int4 a);</com>
++  <com>parse line extern void branch3(int4 a);</com>
++  <com>parse line extern void branchhalf(int4 a);</com>
++  <com>parse line extern void shared(int4 a);</com>
++  <com>parse line extern void partial(int4 a);</com>
++  <com>parse line extern void stale(int4 a);</com>
++  <com>map addr r0x300000 cf CONN</com>
++  <com>lo fu clr0</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu clr3</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu half2</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu branch0</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu branch1</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu branch2</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu branch3</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu branchhalf</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu shared</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu partial</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu stale</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Flat bitfield #1" min="2" max="2">CONN\.pcA = 0;</stringmatch>
++<stringmatch name="Flat bitfield #2" min="2" max="2">CONN\.dhA = 0;</stringmatch>
++<stringmatch name="Flat bitfield #3" min="1" max="1">CONN\.pcB = 0;</stringmatch>
++<stringmatch name="Flat bitfield #4" min="2" max="2">CONN\.dhB = 0;</stringmatch>
++<stringmatch name="Flat bitfield #5" min="2" max="2">CONN\.pfB = 4;</stringmatch>
++<stringmatch name="Flat bitfield #6" min="1" max="1">CONN\.dhA = 1;</stringmatch>
++<stringmatch name="Flat bitfield #7" min="1" max="1">CONN\._0_1_ = CONN\._0_1_ &amp; 0xfd;</stringmatch>
++</decompilertest>
