@@ -6,3 +6,5 @@ video/*.jpg
 page/*.mp4
 page/poster-*.jpg
 page/records-*.jpg
+# The manufacturers' update files the films open.
+demo/*.[0-9][0-9][0-9]

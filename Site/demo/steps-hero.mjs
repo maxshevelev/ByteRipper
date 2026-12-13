@@ -19,10 +19,12 @@ export default async ({ cdp, shot, press, sleep, js, click, drop, clicks }) => {
     const f = await field(); clicks.field = [f[0] + 60, f[1] + f[3] / 2]; await cdp("Input.insertText", { text: process.env.QUERY ?? "8265U" }); await sleep(1800); await shot("query");
     const r = await js(`(()=>{const r=[...document.querySelectorAll('tbody tr')].filter(e=>e.getBoundingClientRect().width&&e.closest('dialog,[role=dialog]')).at(0)?.getBoundingClientRect();return r&&[r.x,r.y,r.width,r.height]})()`); clicks.found = r; await on("pick", [r[0] + 330, r[1], 60, r[3]]); await shot("picked");
     await press(/^\|\|?\|?(Заменить|Replace|Обновить|Update)$/, 1, "ok"); await sleep(6000); await shot("done"); }
-  if (scene === "pic") { await tool(/^\|\|(Структура UEFI|UEFI Structure)/); await sleep(4000); await press(/^(Поиск в дереве|Find in Tree|Search)/i, 1, "search"); await shot("bar");
+  if (scene === "pic") { await drop("GL703GE.318"); await shot("open"); await tool(/^\|\|(Структура UEFI|UEFI Structure)/); await sleep(7000); await press(/^(Поиск в дереве|Find in Tree|Search)/i, 1, "search"); await shot("bar");
     await on("contents", await box(/^(Содержание|Contents?)$/)); const f = await field(); clicks.field = [f[0] + 60, f[1] + f[3] / 2]; await shot("mode");
-    await cdp("Input.insertText", { text: "FF D8 FF E0 ?? ?? 4A 46 49 46" }); await sleep(300); await shot("typed"); await enter(); await sleep(15000); await shot("found");
-    await on("result", await box(/^JPEG 36/)); await sleep(1800); await shot("node");
+    await cdp("Input.insertText", { text: "42 4D ?? ?? ?? 00 00 00 00 00" }); await sleep(300); await shot("typed"); await enter(); await sleep(20000); await shot("found");
+    // The first result inside two compressed sections: the maker's logo.
+    clicks.row = await js(`(()=>{const b=[...document.querySelectorAll('*')].filter(e=>e.children.length<2&&e.textContent.trim().endsWith('LZMA')&&e.getBoundingClientRect().x>50&&e.getBoundingClientRect().width).map(e=>e.getBoundingClientRect())[0];return [b.right+4,b.y,20,b.height]})()`);
+    await on("result", clicks.row); await sleep(1800); await shot("node"); clicks.nested = await box(/(вложенность сжатых секций|nested|deep|levels?)/i);
     const b = await js(`(()=>{const e=[...document.querySelectorAll('button')].find(e=>{const r=e.getBoundingClientRect();return r.width&&r.x>380&&r.x<430&&r.y>520&&r.y<560});const r=e?.getBoundingClientRect();return r&&[r.x,r.y,r.width,r.height]})()`); await on("expand", b); await sleep(900); await shot("card");
     clicks.image = await js(`(()=>{const b=[...document.images].map(e=>e.getBoundingClientRect()).filter(b=>b.width>100).pop();return [b.x,b.y,b.width,b.height]})()`); }
   console.log(JSON.stringify(clicks));
