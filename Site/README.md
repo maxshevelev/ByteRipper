@@ -6,7 +6,7 @@ https://maxshevelev.github.io/ByteRipper/ — the page and the short films of By
 
 1. `demo/sanitize_lenovo.py SOURCE demo/Lenovo_BIOS_16MB.bin` — a copy of a dump with a made-up serial number, UUID and Windows key. Never film a real one, never commit either.
 2. `STEPS=$PWD/demo/steps-serial.mjs node demo/shoot.mjs ru` (and `en`) — drives the built web edition (`../../ByteRipperWeb/dist`, or `$BYTERIPPERWEB_DIST`) in headless Chrome and takes the frames into `shots/`.
-   The front page's animation: `SCENE=me FILM=hero/me STEPS=$PWD/demo/steps-hero.mjs node demo/shoot.mjs ru`, the same for `cmp` (with `NODROP=1`; its two dumps are `demo/Board_1.bin` and `demo/Board_2.bin`), `ucode` and `pic` (with `NODROP=1`; it opens `demo/GL703GE.318`, the ASUS update file with the ROG logo); then `FILM=hero node video/render.mjs ru`.
+   The front page's animation: `SCENE=me NODROP=1 FILM=hero/me STEPS=$PWD/demo/steps-hero.mjs node demo/shoot.mjs ru`, the same for `cmp` (its two dumps are `demo/Board_1.bin` and `demo/Board_2.bin`), `ucode` and `pic` (with `NODROP=1`; it opens `demo/GL703GE.318`, the ASUS update file with the ROG logo); `me` opens `demo/CSME_15.bin`; then `FILM=hero node video/render.mjs ru`.
 3. `node video/render.mjs ru` — the film, from `video/stage.html`, into `page/`. With times after the language (`12,32`) it takes single frames into `video/`; the poster is the one at 32 s.
 4. `./publish.sh` — puts `page/` on `gh-pages`.
 

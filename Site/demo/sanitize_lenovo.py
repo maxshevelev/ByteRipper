@@ -43,4 +43,13 @@ for v in old:
         while k >= 0:
             b[k:k+len(w)] = fit(b'X\0' if len(w) != len(v) else b'X', len(w)); left += 1; k = b.find(w)
 print('copies elsewhere replaced:', left)
+# A memory module's own serial number and lot, where the firmware keeps its SPD (module maker, place, date, serial, part number).
+import re
+mods = 0
+for m in list(re.finditer(rb'[\x80-\xff][\x80-\xff].{3}(.{4})(HM|M4|CT|KF|KV)[0-9A-Z][0-9A-Z-]{8,}', bytes(b), re.S)):
+    s = m.group(1); k = b.find(s)
+    while k >= 0: b[k:k+4] = b'\x12\x34\x56\x78'; mods += 1; k = b.find(s, k+4)
+    n = re.compile(rb'\xff?(TH[0-9A-Z]{8,})').search(b, m.end(), m.end() + 40)
+    if n: b[n.start(1)+2:n.end(1)] = b'0' * (n.end(1) - n.start(1) - 2)
+print('memory module serials replaced:', mods)
 open(dst, 'wb').write(b)
