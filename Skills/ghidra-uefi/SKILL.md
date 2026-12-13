@@ -43,7 +43,7 @@ byte, part `all`). The wrong one reads other bytes with no error.
   Why: without a node only the raw image is searched; compressed modules are invisible, so zero matches proves nothing.
 - **F2.** Read the PEI APRIORI order from the APRIORI file's Raw section with `uefi_node_data` (`part: "body"`), as 16-byte GUIDs in dispatch order. A description states it only as a condition.
   Why: the file usually sits in a compressed section `read` cannot reach, and the order is a fact of the image, not of the module.
-- **F3.** Never decode a GUID from hex by hand. Take its string from a tool answer — `ghidra_set_data` with type `EFI_GUID` (a wrong or probe name is refused with the GUID and the registry's name), `find_bytes`, `uefi_node` — and run `ghidra_guid_add` with `dry_run` first.
+- **F3.** Never decode a GUID from hex by hand. Take its string from a tool answer — `ghidra_set_data` with type `EFI_GUID` (a wrong or probe name is refused with the GUID and the registry's name), `find_bytes`, `uefi_node` — and run `ghidra_guid_add` with `dry_run` first. Take its bytes from `ghidra_interfaces`, `ghidra_bytes` or the registry, never from a printed C constant or the Code tab: it may show Data4 as a single little-endian number.
   Why: Data4 is a byte array and is never swapped. A hand-decoded GUID reached the shared registry, which only an administrator can clean.
 - **F4.** Copy a module's full SHA-256 from a tool answer, never rebuild it from a short form.
   Why: ticket tools accept an unknown SHA and open a stray ticket; an answer with no `name` and no `reviewer` means the SHA was wrong.
