@@ -632,6 +632,32 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
                      "a callee the registry does not hold is no holder's")
     }
 
+    /// SetMem's wrapper and ZeroMem's are one body and two entries. The entry
+    /// of a function is the one it is marked with, not the first that holds its
+    /// bytes: a caller of ZeroMem was refused as calling SetMem (issue 8381ceeb).
+    func testACalleeIsTheEntryItIsMarkedWith() throws {
+        let module = String(repeating: "a", count: 64), digest = String(repeating: "b", count: 64)
+        func entry(_ name: String) -> String {
+            #"{"name":"\#(name)","kind":"edk2","entry":"\#(digest)","version":1,"#
+                + #""source":{"module":"\#(module)","address":"0x1","rev":1,"by":"agent"},"#
+                + #""variants":[{"module":"\#(module)","body":{"full":"0000000000000001","size":4,"specific":"0000000000000002"}}]}"#
+        }
+        let first = "4-0000000000000001-0000000000000002", second = first + "-40ec7e00"
+        let index = try JSONDecoder().decode(LibraryIndex.self, from: Data(
+            (#"{"schema":1,"bodies":{"\#(first)":"\#(first)"},"same_body":{"\#(first)":["\#(second)"]},"#
+                + #""entries":{"\#(first)":\#(entry("SetMem_X64")),"\#(second)":\#(entry("ZeroMem_X64"))}}"#).utf8))
+        func match(_ mark: String?) throws -> GhidraHost.LibraryMatch {
+            let marked = mark.map { #","mark":{"id":"\#($0)","version":1,"edited":false}"# } ?? ""
+            return try JSONDecoder().decode(GhidraHost.LibraryMatch.self, from: Data(
+                #"{"address":"0xD3F4","name":"ZeroMem_X64","named":true,"key":"\#(first)","exact":"\#(first)"\#(marked)}"#.utf8))
+        }
+        XCTAssertEqual(Set(index.holders(of: first)), [first, second])
+        XCTAssertEqual(GhidraHost.heldEntry(try match(second), index: index), second)
+        XCTAssertEqual(GhidraHost.heldEntry(try match(nil), index: index), first, "the body alone")
+        XCTAssertEqual(GhidraHost.heldEntry(try match("9-another"), index: index), first,
+                       "a mark of an entry that does not hold the body is none")
+    }
+
     /// A constant that differs in a call — another slot of EFI_PEI_SERVICES —
     /// is another callee, not a constant of the same function (issue 968b956b).
     func testAConstantInACallIsAnotherCallee() {

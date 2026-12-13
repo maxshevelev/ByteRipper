@@ -306,8 +306,7 @@ extension GhidraHost {
             // Of the entries holding the body, the one the function is marked
             // with: the same bytes can be several entries, told apart by what
             // they call (`calleesChecked` picks for an unmarked one).
-            let exact = match.mark.map(\.id).flatMap { index.holders(of: match.key).contains($0) ? $0 : nil }
-                ?? match.exact
+            let exact = heldEntry(match, index: index)
             if let id = exact, let held = index.entries[id] {
                 // One key, other data: another function, whatever it was before.
                 if index.bytesDiffer(id: id, body: match.key, referenceBytes: match.referenceBytes) {
@@ -809,6 +808,14 @@ extension GhidraHost {
         return (plan, index)
     }
 
+    /// The entry a function is: the one it is marked with, when that entry
+    /// holds its body, else the one the body alone names. SetMem's wrapper and
+    /// ZeroMem's are the same bytes and two entries, and the body names only
+    /// the first of them (issue 8381ceeb).
+    static func heldEntry(_ match: LibraryMatch, index: LibraryIndex) -> String? {
+        match.mark.map(\.id).flatMap { index.holders(of: match.key).contains($0) ? $0 : nil } ?? match.exact
+    }
+
     /// The plan with every function whose callees are not the entry's taken
     /// off a link: the body's hash leaves out where its calls go, so a ZeroMem
     /// wrapper has SetMem's body, and only what it calls tells the two apart.
@@ -819,16 +826,23 @@ extension GhidraHost {
         var plan = plan
         var byAddress: [UInt64: LibraryMatch] = [:]
         for match in matches { if let at = CodeAddress(hex: match.address) { byAddress[at.value] = match } }
+        // The entries picked below for functions no mark names yet: a caller
+        // of one is compared with what its callee links to.
+        var picked: [UInt64: String] = [:]
         func entryOf(_ at: UInt64) -> String? {
             guard let match = byAddress[at] else { return nil }
-            return match.exact ?? match.mark?.id
+            return picked[at] ?? Self.heldEntry(match, index: index) ?? match.mark?.id
         }
         // The function's instructions, as many as the code of `id` holds.
+        var listings: [String: [[String: Any]]] = [:]
         func listing(_ address: String, like code: Data) async -> [[String: Any]]? {
             let count = (try? JSONSerialization.jsonObject(with: code) as? [String: Any])?["instructions"] as? [Any]
-            guard let listed = try? await Self.call(port, "GET", "/v1/disassembly/\(address)?limit=\(count?.count ?? 0)").data,
+            let place = "/v1/disassembly/\(address)?limit=\(count?.count ?? 0)"
+            if let known = listings[place] { return known }
+            guard let listed = try? await Self.call(port, "GET", place).data,
                   let read = try? JSONSerialization.jsonObject(with: listed) as? [String: Any] else { return nil }
-            return read["instructions"] as? [[String: Any]]
+            listings[place] = read["instructions"] as? [[String: Any]]
+            return listings[place]
         }
         // Another entry holding the body whose calls the function makes: the
         // same bytes calling other functions are another entry (issue df8c0e9c).
@@ -848,27 +862,34 @@ extension GhidraHost {
         }
         var refused: [String: LibraryStep] = [:]
         var linking: [String: LibraryStep] = [:]
-        for step in plan.toApply + plan.applied + plan.edited {
-            guard refused[step.address] == nil, linking[step.address] == nil, let at = CodeAddress(hex: step.address),
-                  let match = byAddress[at.value],
-                  let digest = index.code(ofBody: match.key, entry: step.id),
-                  let code = try? await writer.readObject(digest) else { continue }
-            let callees = LibraryCode.callees(code: code)
-            guard !callees.isEmpty else { continue }
-            guard let instructions = await listing(step.address, like: code),
-                  let differs = Self.calleeDiffers(code: code, instructions: instructions, entryAt: entryOf) else { continue }
-            if match.mark?.id != step.id, let other = await calledLike(step, match) {
-                linking[step.address] = other
-                continue
+        // Again while an entry was picked: its callers were compared without it.
+        var known = -1
+        while known < picked.count {
+            known = picked.count
+            refused = [:]
+            for step in plan.toApply + plan.applied + plan.edited {
+                guard refused[step.address] == nil, linking[step.address] == nil, let at = CodeAddress(hex: step.address),
+                      let match = byAddress[at.value],
+                      let digest = index.code(ofBody: match.key, entry: step.id),
+                      let code = try? await writer.readObject(digest) else { continue }
+                let callees = LibraryCode.callees(code: code)
+                guard !callees.isEmpty else { continue }
+                guard let instructions = await listing(step.address, like: code),
+                      let differs = Self.calleeDiffers(code: code, instructions: instructions, entryAt: entryOf) else { continue }
+                if match.mark?.id != step.id, let other = await calledLike(step, match) {
+                    linking[step.address] = other
+                    picked[at.value] = other.id
+                    continue
+                }
+                let theirs = byAddress[differs.at]?.name ?? differs.place
+                let wanted = index.entries[differs.key]?.name ?? differs.key
+                var moved = step
+                moved.mode = nil
+                moved.state = "callee_differs"
+                moved.why = "it calls \(theirs) at \(differs.place)\(differs.held.map { " (entry \($0))" } ?? "") where the "
+                    + "entry calls \(wanted): the same body calling another function is another function, and stays the module's"
+                refused[step.address] = moved
             }
-            let theirs = byAddress[differs.at]?.name ?? differs.place
-            let wanted = index.entries[differs.key]?.name ?? differs.key
-            var moved = step
-            moved.mode = nil
-            moved.state = "callee_differs"
-            moved.why = "it calls \(theirs) at \(differs.place)\(differs.held.map { " (entry \($0))" } ?? "") where the "
-                + "entry calls \(wanted): the same body calling another function is another function, and stays the module's"
-            refused[step.address] = moved
         }
         // A candidate's other constant in a call is another callee too: a
         // PEI service called through another slot of EFI_PEI_SERVICES
