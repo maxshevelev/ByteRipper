@@ -1407,7 +1407,7 @@ public enum GhidraTools {
                   + "position, a byte in R7, R5, R3, two bytes in R6R7, R4R5, R2R3, a generic pointer in R1R2R3, "
                   + "four bytes in R4R5R6R7; the result in R7, R6R7, R1R2R3 or R4R5R6R7. Where Keil passes a "
                   + "parameter in memory, `keil_c51_storage` in the answer says which and nothing is placed: give "
-                  + "`storage`. A thunk — a "
+                  + "`storage`, where a place in XDATA is its address and size (`0xF00787:1`). A thunk — a "
                   + "function that is one jump to another — shares its target's prototype: signing it signs "
                   + "the target too, and the answer's `thunk_of` names the target with its signature before "
                   + "and after. Sign the target, not the thunk. A convention "

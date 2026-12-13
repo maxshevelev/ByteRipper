@@ -10739,7 +10739,12 @@ public class Owner {
         return true;
     }
 
-    /** `EDX:4`, `Stack[0x4]:4`, `EDX:4,EAX:4` (high part first), or `void`. */
+    /**
+     * `EDX:4`, `Stack[0x4]:4`, `EDX:4,EAX:4` (high part first), or `void`.
+     * Where a program has data memory apart from its code — the XDATA and
+     * IDATA of an 8051 — also a place there, which Keil passes a fourth
+     * parameter in: `0xF00787:1`, or `EXTMEM:0787:1` as Ghidra writes it.
+     */
     private ghidra.program.model.listing.VariableStorage storage(String text, int length) throws Exception {
         text = text.trim();
         if (text.isEmpty() || text.equalsIgnoreCase("void")) return ghidra.program.model.listing.VariableStorage.VOID_STORAGE;
@@ -10758,9 +10763,19 @@ public class Owner {
                 total += size;
                 continue;
             }
+            Address memory = dataPlace(piece);
+            if (memory != null) {
+                int size = Integer.parseInt(piece.substring(piece.lastIndexOf(':') + 1));
+                pieces.add(new ghidra.program.model.pcode.Varnode(memory, size));
+                total += size;
+                continue;
+            }
             String[] parts = piece.split(":");
             ghidra.program.model.lang.Register register = program.getRegister(parts[0].trim());
-            if (register == null) throw new Failure(400, "no register or stack place " + piece);
+            if (register == null) {
+                throw new Failure(400, "no register or stack place " + piece + ("8051".equals(program.getLanguage().getProcessor().toString())
+                    ? "; a place in XDATA or IDATA is its address and size, as 0xF00787:1 or EXTMEM:0787:1" : ""));
+            }
             int size = parts.length > 1 ? Integer.parseInt(parts[1].trim()) : register.getMinimumByteSize();
             pieces.add(new ghidra.program.model.pcode.Varnode(register.getAddress(), size));
             total += size;
@@ -10770,6 +10785,29 @@ public class Owner {
         }
         return new ghidra.program.model.listing.VariableStorage(program,
             pieces.toArray(new ghidra.program.model.pcode.Varnode[0]));
+    }
+
+    /** The data memory a storage piece names with its size, nil for any other piece. */
+    private Address dataPlace(String piece) throws Failure {
+        java.util.regex.Matcher place = java.util.regex.Pattern
+            .compile("(?i)(?:([a-z]+):)?(0x)?([0-9a-f]+):\\d+").matcher(piece);
+        if (!place.matches() || (place.group(1) == null) == (place.group(2) == null)) return null;
+        Address at;
+        if (place.group(1) == null) {
+            at = address("0x" + place.group(3));
+        } else {
+            ghidra.program.model.address.AddressSpace space = program.getAddressFactory().getAddressSpace(place.group(1));
+            if (space == null) return null;
+            try {
+                at = space.getAddress(Long.parseUnsignedLong(place.group(3), 16));
+            } catch (Exception error) {
+                throw new Failure(400, piece + " is outside " + space.getName());
+            }
+        }
+        if (!at.isMemoryAddress() || at.getAddressSpace().equals(program.getAddressFactory().getDefaultAddressSpace())) {
+            throw new Failure(400, piece + " is in the code's memory: a parameter's place is a register, the stack or data memory");
+        }
+        return at;
     }
 
     private JsonObject setComment(JsonObject body) throws Exception {

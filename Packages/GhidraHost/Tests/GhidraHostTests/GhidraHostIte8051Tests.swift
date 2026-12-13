@@ -143,6 +143,29 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertEqual(carried["storage"] as? [String], ["R7:1"], "\(carried)")
         XCTAssertEqual(carried["return_storage"] as? String, "PSW:1")
 
+        // A fourth parameter has its place in XDATA, by its address or as
+        // Ghidra writes it (issue 5091e96b); a place in the code is refused.
+        func place(_ fourth: String) throws -> Data {
+            try JSONSerialization.data(withJSONObject: [
+                "address": "0x1898D", "storage": ["R7:1", "R5:1", "R3:1", fourth], "return_storage": "R7:1",
+                "signature": "byte PwrDebounceInput(byte Level, byte ActiveLevel, byte Index, byte Count)"])
+        }
+        for fourth in ["0xF00787:1", "EXTMEM:0787:1"] {
+            let answer = try await host.write(module, "/v1/set/signature", body: try place(fourth))
+            let placed = try XCTUnwrap(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
+            XCTAssertEqual((placed["storage"] as? [String])?.last, "EXTMEM:0787:1", "\(placed)")
+        }
+        let debounced = try JSONSerialization.jsonObject(with: try await host.read(module, "/v1/function/0x1898D")) as? [String: Any]
+        XCTAssertTrue((debounced?["c"] as? String ?? "").contains("Count"), "\(debounced?["c"] ?? "")")
+        for wrong in ["0x787:1", "CODE:0787:1"] {
+            do {
+                _ = try await host.write(module, "/v1/set/signature", body: try place(wrong))
+                XCTFail("\(wrong) was taken")
+            } catch {
+                XCTAssertTrue("\(error)".contains("code's memory"), "\(error)")
+            }
+        }
+
         // Bit fields go from the least significant bit, as Keil lays them
         // out: PSW declared P first reads CY as bit 7.
         let psw = "typedef struct _TEST_PSW { UINT8 P:1; UINT8 F1:1; UINT8 OV:1; UINT8 RS:2; UINT8 F0:1; UINT8 AC:1; UINT8 CY:1; } TEST_PSW;"
