@@ -1,11 +1,11 @@
 ---
 name: release
-description: Cut a ByteRipper release — set the version and build number, bring the README in line with what shipped, build the universal signed and notarized .dmg and check it, write the release notes, commit, tag, push and publish the GitHub release. Use when asked to make, cut or publish a release or a new version ("сделай релиз 0.8.5"). Invoke as /release <version>.
+description: Cut a ByteRipper release — set the version and build number, keep the README true, build the universal signed and notarized .dmg and check it, write the release notes, commit, tag, push and publish the GitHub release. Use when asked to make, cut or publish a release or a new version ("сделай релиз 0.8.5"). Invoke as /release <version>.
 ---
 
 # Releasing ByteRipper
 
-A release is one commit on `main` that sets the version and updates the README,
+A release is one commit on `main` that sets the version (README included),
 an annotated tag on it, and a GitHub release carrying one `.dmg`. The app's own
 update check reads `/releases/latest` and compares its `tag_name` with the
 running version (`ByteRipperApp/Updates/GitHubReleases.swift`), so the tag is
@@ -61,12 +61,15 @@ changes the README's download line. It refuses a version that is already set.
 
 ### 4. The README
 
-The README is the page in front of the download, and it describes the app as
-it is now — not a changelog. For each user-visible change from step 2, find
-where the README already talks about that area (*On the bench*, *The tool
-panel*, the feature sections further down) and bring it up to date there; add
-a bullet only for something that has no home yet. Keep its voice: a bench's
-questions, plain words, what the app does rather than how it is built.
+The README is the page in front of the download: short, the main things the
+app is worth having for, and four screenshots. It is not a list of features and
+not a changelog, so most releases change only its download line, which `bump`
+has already done. Edit the text when a change makes a sentence there untrue, or
+when the release brings something that belongs among the main reasons to
+download the app; then rewrite or replace a sentence rather than add one. The
+details of a change go in the release notes and the help book. The screenshots
+are in `Design/readme/`, of dumps with the board's data replaced by samples;
+retake one when the interface it shows has changed.
 
 ### 5. Build and check the image
 
@@ -121,7 +124,7 @@ Pane**`, ⌥⌘C).
 
 ```bash
 git add project.yml README.md
-git commit      # "Set <version>, and say in the README what it is" + a body naming what the README gained
+git commit      # "Set <version>"; if the README text changed, a body saying what
 git tag -a v<version> -m "ByteRipper <version>"
 git push origin main v<version>
 python3 Skills/release/scripts/release.py appcast --notes <notes.md>
