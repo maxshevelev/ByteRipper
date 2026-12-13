@@ -14,3 +14,15 @@ https://maxshevelev.github.io/ByteRipper/ — the page and the short films of By
 The download buttons ask GitHub for the newest release and take its `-setup.exe` and `.dmg`; release assets must keep those endings.
 
 Texts are reviewed by the project's translation rules (`Design/LOCALIZATION.md`) before they are published.
+
+## Rules for every film
+
+1. **An outline sits exactly on its object.** Its rectangle comes from the page (a menu item's own borders) or is measured from the program's own highlight in the frame, never computed from a grid or a label. It leaves the highlight's colour visible.
+2. **The control that is used is in the frame**: a menu is shown together with the button that opened it, and the chosen item is highlighted under the pointer before the click.
+3. **The pointer leads the eye.** At each key step it goes to the place the caption speaks of, and stops beside it without covering it.
+4. **A pause after each key step**, long enough to read the caption and find the place; and 2.2 s of rest on the last frame of a scene before the next title.
+5. **A caption says what the viewer can see.** A comparison ("shorter", "changed") needs a difference visible at a glance; otherwise choose another example.
+6. **A value is brought close**: text or bytes to be read are zoomed until they can be read, then the camera goes back.
+7. **The film ends on the closing card** (`Z.end`): the logo, one sentence on what the film showed, the platforms and the address. It stays to the last frame.
+8. Serial numbers, UUIDs and keys are made up.
+9. Before a render, look at a still of every outline in both languages; after it, at a contact sheet of the whole film.
