@@ -57,6 +57,17 @@ def _safe_recipe(text: str) -> str:
     return cleaned or "unknown"
 
 
+# The longest id, before `-types<n>`, `-ec` or `-plain` goes in, that spells its
+# decompiler patches out: the id names a folder, and a file name holds 255 bytes.
+# `GhidraHost.longestNamedRecipe`.
+LONGEST_NAMED_RECIPE = 245
+
+
+def _patch_code(name: str) -> str:
+    """A decompiler patch in an id too long for its name (`GhidraHost.patchCode`)."""
+    return "p" + sha256_bytes(name.encode("utf-8"))[:6]
+
+
 def recipe_id(exporter: int, ghidra: str | None, language_patch: str | None = None,
               decompiler_patch: str | None = None) -> str:
     """The analysis recipe as a path-safe name.
@@ -70,7 +81,10 @@ def recipe_id(exporter: int, ghidra: str | None, language_patch: str | None = No
     if language_patch:
         recipe += f"-lang-{_safe_recipe(language_patch)}"
     if decompiler_patch:
-        recipe += f"-decomp-{_safe_recipe(decompiler_patch)}"
+        named = f"{recipe}-decomp-{_safe_recipe(decompiler_patch)}"
+        if len(named) <= LONGEST_NAMED_RECIPE:
+            return named
+        recipe += "-decomp-" + "-".join(_patch_code(p) for p in decompiler_patch.split("+"))
     return recipe
 
 

@@ -1532,8 +1532,12 @@ public actor GhidraHost {
         var id = "code-v\(exporter)-ghidra-\(safeRecipe(ghidra ?? "unknown"))"
         // A patched language prints other C from the same Ghidra.
         if let patch = artifact["language_patch"] as? String { id += "-lang-\(safeRecipe(patch))" }
-        // So does a patched decompiler (stack-params-1, equates-1, enum-values-2, volatile-bitfields-1, volatile-reads-1, brace-else-1, split-store-1, ram-bitfields-1, known-zero-1, multibit-fields-1).
-        if let patch = artifact["decompiler_patch"] as? String { id += "-decomp-\(safeRecipe(patch))" }
+        // So does a patched decompiler.
+        if let patch = artifact["decompiler_patch"] as? String {
+            let named = id + "-decomp-\(safeRecipe(patch))"
+            id = named.utf8.count <= longestNamedRecipe ? named
+                : id + "-decomp-" + patch.split(separator: "+").map { patchCode(String($0)) }.joined(separator: "-")
+        }
         if let types {
             if let dash = types.range(of: "-r", options: .backwards),
                let revision = Int(types[dash.upperBound...]) {
@@ -1552,13 +1556,25 @@ public actor GhidraHost {
                               types: types, passes: types == nil ? nil : (passes.isEmpty ? ["ApplyUefi.java"] : passes))
     }
 
+    /// The longest id, before `-types<n>`, `-ec` or `-plain` goes in, that
+    /// spells its decompiler patches out. The id names a folder of the store,
+    /// and a file name holds 255 bytes; past this each patch is its code.
+    static let longestNamedRecipe = 245
+
+    /// A decompiler patch in an id too long for its name: `p` and the first
+    /// six digits of the name's SHA-256. The artifact keeps the names.
+    static func patchCode(_ name: String) -> String {
+        "p" + SHA256Digest(data: Data(name.utf8)).hex.prefix(6)
+    }
+
     /// Why a publish may not follow the module's last one: that one was made
     /// with a language or decompiler patch this Ghidra lacks, so the module's
     /// C would go back to what the patch corrected. nil when it may. This
     /// Ghidra's patches are `language` and `decompiler` as the artifact names
     /// them (`a+b`); the last publish is known only by its recipe, where each
-    /// patch line follows `-lang-` or `-decomp-` with `+` made `-`, so that
-    /// part must be made up entirely of this Ghidra's patch names.
+    /// patch line follows `-lang-` or `-decomp-` with `+` made `-`, each
+    /// patch by its name or its code, so that part must be made up entirely
+    /// of this Ghidra's patches.
     static func languagePatchRefusal(language: String?, decompiler: String?, over last: String?) -> String? {
         guard let last else { return nil }
         let decomp = last.range(of: "-decomp-")
@@ -1570,7 +1586,8 @@ public actor GhidraHost {
         for part in parts {
             guard let made = part.made else { continue }
             let present = (part.here ?? "").split(separator: "+").map(String.init)
-            let names = (present + present.flatMap { supersededPatches[$0] ?? [] }).map(safeRecipe)
+            let patches = present + present.flatMap { supersededPatches[$0] ?? [] }
+            let names = patches.map(safeRecipe) + patches.map(patchCode)
             guard !made.isEmpty, !Self.isMadeOf(String(made), names: names) else { continue }
             let here = part.here.map { "this Ghidra's is \($0)" } ?? "this Ghidra has no \(part.what) patch"
             return "this module was published as \(last), from a Ghidra with the \(part.what) patch \(made), and "

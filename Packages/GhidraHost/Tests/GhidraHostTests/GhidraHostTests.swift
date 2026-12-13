@@ -81,6 +81,35 @@ final class GhidraHostUnitTests: XCTestCase {
         XCTAssertTrue(refused("nds32-standby-1", ecDecompiler, over: "code-v11-ec-ghidra-12.2-lang-nds32-standby-12"))
     }
 
+    /// The id names a folder: with every patch spelled out it passed the 255
+    /// bytes of a file name, and no module could be published.
+    func testALongRecipeNamesItsDecompilerPatchesByCode() {
+        let twelve = "stack-params-1+equates-1+enum-values-2+volatile-bitfields-1+volatile-reads-1+brace-else-1+split-store-1+ram-bitfields-1+known-zero-1+multibit-fields-1+tail-split-1+compare-switch-1"
+        let thirteen = twelve + "+flat-bitfields-1"
+        let nds32 = "nds32-standby-1+nds32-bmski33-1"
+        func id(_ language: String, _ decompiler: String, types: String?, passes: [String]) -> String {
+            GhidraHost.recipe(for: ["script_version": 14, "ghidra": "12.2", "language_patch": language,
+                                    "decompiler_patch": decompiler], types: types, passes: passes).id
+        }
+        let ec = ["ApplyEc.java"]
+        // What is published already keeps its id.
+        let before = id(nds32, twelve, types: nil, passes: ec)
+        XCTAssertTrue(before.hasSuffix("-decomp-" + twelve.replacingOccurrences(of: "+", with: "-")), before)
+        let after = id(nds32, thirteen, types: nil, passes: ec)
+        XCTAssertTrue(after.hasSuffix("-lang-nds32-standby-1-nds32-bmski33-1-decomp-p67be53-p2b2ae0-p5d834b-p740bfa-p120b99-p9dcf76-pc29069-p493ded-p870aca-p7d7a12-p37a9f6-pa37676-pf384e7"), after)
+        XCTAssertLessThan(after.utf8.count, 255)
+        let uefi = id("descriptor-tables-1", thirteen, types: "edk2-stable202608-r5", passes: [])
+        XCTAssertLessThanOrEqual(uefi.utf8.count, 255)
+        // The next publish is held to the codes as it is to the names.
+        func refused(_ decompiler: String, over last: String) -> Bool {
+            GhidraHost.languagePatchRefusal(language: nds32, decompiler: decompiler, over: last) != nil
+        }
+        XCTAssertFalse(refused(thirteen, over: before))
+        XCTAssertFalse(refused(thirteen, over: after))
+        XCTAssertFalse(refused(thirteen + "+another-1", over: after))
+        XCTAssertTrue(refused(twelve, over: after))
+    }
+
     func testTheRecipeIsTheOnePythonNames() {
         let artifact: [String: Any] = ["script_version": 4, "ghidra": "12.1.2"]
         let typed = GhidraHost.recipe(for: artifact, types: "edk2-stable202608", passes: ["ApplyUefi.java"])

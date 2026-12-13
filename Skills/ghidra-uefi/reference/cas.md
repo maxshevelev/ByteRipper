@@ -147,6 +147,10 @@ the module description — the review's Markdown, an object of its own
 - The recipe is the exporter version and the Ghidra version. A new Ghidra may
   find other functions, so it gets a second recipe rather than overwriting the
   first. The server reuses an analysis only from the current exporter.
+- The recipe id names a folder, and a file name holds 255 bytes. An id that
+  would pass 245 with every decompiler patch spelled out names each of them by
+  a code instead: `p` and six digits of its name's SHA-256. The artifact keeps
+  the names (`decompiler_patch`).
 - The same artifact under the same key is the same analysis: a put merges the
   source it names, and takes a newer reading (over none, or a later revision of
   the same project) — a comment changes the review document, and a description

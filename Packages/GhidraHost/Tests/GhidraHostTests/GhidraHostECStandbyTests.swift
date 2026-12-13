@@ -65,14 +65,20 @@ final class GhidraHostECStandbyTests: XCTestCase {
         defer { Task { await host.stop(module) } }
         let hello = try json(try await host.read(module, "/v1/hello"))
         // An NDS32 module names its processor's patch only.
-        XCTAssertEqual(hello["language_patch"] as? String, "nds32-standby-1", "\(hello)")
+        let language = try XCTUnwrap(hello["language_patch"] as? String, "\(hello)")
+        XCTAssertTrue(language.hasPrefix("nds32-standby-1"), language)
         assertGoesOn(try await function(host, module, "0x20CD2"))
         let caller = try await function(host, module, "0x15324")
         XCTAssertTrue("\(caller)".contains("20cd2") || "\(caller)".contains("20CD2"), "the caller reads past the call: \(caller)")
         try await host.take(module)
         let published = try await host.publish(module, by: "t")
-        XCTAssertTrue(published.manifest.recipe.id.hasSuffix("-lang-nds32-standby-1-decomp-stack-params-1-equates-1-enum-values-2-volatile-bitfields-1-volatile-reads-1-brace-else-1-split-store-1"),
-                      published.manifest.recipe.id)
+        let id = published.manifest.recipe.id
+        XCTAssertTrue(id.contains("-lang-" + GhidraHost.safeRecipe(language) + "-decomp-"), id)
+        XCTAssertLessThanOrEqual(id.utf8.count, 255, "the id names a folder of the store")
+        // A second publish from the same Ghidra follows the first.
+        XCTAssertNil(GhidraHost.languagePatchRefusal(language: language,
+                                                     decompiler: try GhidraInstall.find(home: patched).decompilerPatch,
+                                                     over: id))
         XCTAssertFalse(published.manifest.recipe.id.contains("descriptor-tables"), published.manifest.recipe.id)
     }
 
