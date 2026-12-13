@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>ByteRipper – редактор дампов BIOS и EC</title>
+<meta name="description" content="Редактор дампов BIOS и EC для ремонтной мастерской: структура UEFI, регион Intel ME, таблица FIT, серийные номера и ключ Windows, сравнение с донором. Windows, macOS и браузер.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,300..600&family=Newsreader:opsz,wght@6..72,300..600&family=Onest:wght@400;500;600&display=swap">
+<style>
+:root{--serif:"Source Serif 4",Georgia,serif;color-scheme:dark;--bg:#0d2b29;--deep:#092120;--up:#143a37;--line:#ffffff21;--ink:#eef4ef;--soft:#b5cbc4;--hot:#ff9f0a}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:76px}#get{scroll-margin-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 Onest,system-ui,sans-serif;overflow-x:clip}
+/* Newsreader has no Cyrillic, so it sets the English page only */
+html[lang=en]{--serif:Newsreader,Georgia,serif}html[lang=en] h1,html[lang=en] h2{font-weight:400}
+html[lang=ru] [data-en],html[lang=en] [data-ru]{display:none}
+a{color:inherit}.w{width:min(1120px,100% - 40px);margin-inline:auto}
+header{position:sticky;top:0;z-index:2;background:#0d2b29f2;border-bottom:1px solid var(--line)}
+header .w{display:flex;align-items:center;gap:26px;height:64px;font-size:15px}
+header a{text-decoration:none;color:var(--soft);padding-block:10px}header a:hover{color:var(--ink)}
+.logo{display:flex;align-items:center;gap:10px;margin-right:auto;font:600 22px var(--serif);color:var(--ink)}.logo img{width:34px}
+button{font:inherit;cursor:pointer}#lang{background:none;border:1px solid var(--line);border-radius:8px;color:var(--ink);height:40px;min-width:48px}
+h1,h2,h3{font-family:var(--serif);font-weight:350;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,7.7vw,94px);line-height:1.06;letter-spacing:-.025em}h2{font-size:clamp(32px,4.6vw,52px);line-height:1.1;letter-spacing:-.015em}h3{font-size:23px;line-height:1.25;font-weight:450}
+.hero{padding:clamp(44px,8vw,92px) 0 0}.hero p{max-width:39em;margin:28px 0 0;font-size:clamp(17px,1.9vw,20px);color:var(--soft)}
+.go{display:grid;grid-template-columns:repeat(3,minmax(0,250px));gap:22px;margin:34px 0 0}.go .b{width:100%;justify-content:center;padding-inline:12px}.go small{display:block;margin-top:10px;line-height:1.45}
+.b{display:inline-flex;align-items:center;min-height:54px;padding:8px 24px;border-radius:10px;text-decoration:none;font-weight:600;border:1px solid #ffffff4d}.b:hover{background:var(--up)}
+.b.hot{background:var(--hot);border-color:var(--hot);color:#1c1300}.b.hot:hover{background:#ffb13b}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}small{font-size:14px;color:var(--soft)}
+.film{margin:clamp(36px,5vw,64px) auto 0;width:min(1180px,100% - 24px)}video{display:block;width:100%;aspect-ratio:16/9;border-radius:14px;background:var(--deep);box-shadow:0 0 0 1px var(--line),0 30px 70px #0006}
+.film small{display:block;padding:14px 8px 0;text-align:center}
+section{padding:clamp(64px,9vw,120px) 0 0}.band section{padding:0}.lead{max-width:40em;color:var(--soft);margin:18px 0 0}
+.tasks{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tasks li{background:var(--bg);padding:26px 24px 24px;display:flex;flex-direction:column;gap:10px}.tasks p{margin:0;color:var(--soft);font-size:16px}
+.tasks small,.tasks a{margin-top:auto;padding-top:10px;font-size:15px}.tasks li.on{background:var(--up)}.tasks a{color:var(--hot);font-weight:600}
+.two{display:grid;grid-template-columns:5fr 6fr;gap:clamp(28px,5vw,72px);align-items:center}.two img{width:100%;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.band{background:var(--deep);margin-top:clamp(64px,9vw,120px);padding:clamp(56px,7vw,96px) 0}
+dl{margin:36px 0 0}dl>div{display:grid;grid-template-columns:5fr 6fr;gap:8px clamp(28px,5vw,72px);padding:24px 0;border-top:1px solid var(--line)}dt{font:450 22px/1.3 var(--serif)}dd{margin:0;color:var(--soft)}
+footer{border-top:1px solid var(--line);margin-top:80px;padding:30px 0 50px;color:var(--soft);font-size:15px}
+@media(max-width:680px){.go{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){header .n{display:none}.two,dl>div{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body>
+<header><div class="w"><a class="logo" href="#top"><img src="icon.png" alt="">ByteRipper</a>
+<a class="n" href="#tasks"><span data-ru>Задачи</span><span data-en>Tasks</span></a><a class="n" href="#get"><span data-ru>Скачать</span><span data-en>Download</span></a><a class="n" href="#faq"><span data-ru>Вопросы</span><span data-en>Questions</span></a><a class="n" href="https://github.com/maxshevelev/ByteRipperWeb">GitHub</a>
+<button id="lang">EN</button></div></header>
+<main id="top"><div class="hero w">
+<h1><span data-ru>Откройте дамп.<br>Исследуйте его содержимое.</span><span data-en>Open the dump.<br>Explore what is inside.</span></h1>
+<p data-ru>ByteRipper – редактор дампов BIOS и EC для ремонтной мастерской. Программа разбирает образ на регионы, тома, модули и переменные, находит серийный номер и ключ Windows, читает ME-регион и сравнивает дамп с донором.</p>
+<p data-en>ByteRipper is a BIOS and EC dump editor for repair shops. It breaks an image down into regions, volumes, modules and variables, finds the serial number and the Windows key, reads the Intel ME region and compares the dump with a donor dump.</p>
+<div class="go" id="get"><div><a class="b hot" data-dl="win" href="https://github.com/maxshevelev/ByteRipperWeb/releases/latest"><span data-ru>Скачать для Windows</span><span data-en>Download for Windows</span></a><small><span data-ru>Windows x64, установщик. Есть и <a href="https://github.com/maxshevelev/ByteRipperWeb/releases/latest">переносная версия</a></span><span data-en>Windows x64, installer. There is a <a href="https://github.com/maxshevelev/ByteRipperWeb/releases/latest">portable version</a> too</span></small></div><div><a class="b hot" data-dl="mac" href="https://github.com/maxshevelev/ByteRipper/releases/latest"><span data-ru>Скачать для macOS</span><span data-en>Download for macOS</span></a><small><span data-ru>macOS 14 и новее, Apple silicon и Intel</span><span data-en>macOS 14 or later, Apple silicon and Intel</span></small></div><div><a class="b" target="_blank" rel="noopener" href="https://maxshevelev.github.io/ByteRipperWeb/"><span data-ru>Открыть в браузере</span><span data-en>Open in the browser</span></a><small><span data-ru>Лучше в Chrome или Edge: они сохраняют изменения прямо в файл</span><span data-en>Best in Chrome or Edge: they save changes straight to the file</span></small></div></div></div>
+<div class="film" id="film"><video id="v" controls muted playsinline preload="metadata"></video><small><span data-ru>39 секунд: серийный номер, UUID и ключ Windows из дампа Lenovo. Данные вымышленные.</span><span data-en>39 seconds: serial number, UUID and Windows key from a Lenovo dump. The data shown is fictional.</span></small></div>
+
+<section id="tasks" class="w"><h2><span data-ru>Что нужно сделать?</span><span data-en>What do you need to do?</span></h2>
+<p class="lead"><span data-ru>Каждая задача – короткий ролик без звука.</span><span data-en>Each task is a short video without sound.</span></p><ul class="tasks" id="list"></ul></section>
+
+<div class="band"><section class="w two"><div><h2><span data-ru>То, чего поиск не находит</span><span data-en>What a search does not find</span></h2>
+<p class="lead"><span data-ru>На ноутбуках Lenovo с прошивкой InsydeH2O серийный номер записан в закодированном виде, поэтому поиск по дампу его не показывает. Кнопка DMI открывает хранилище с уже декодированными записями.</span><span data-en>On Lenovo laptops with InsydeH2O firmware the serial number is stored encoded, so a search of the dump does not show it. The DMI button opens the store with its entries already decoded.</span></p>
+<p class="lead"><span data-ru>Программа читает и хранилища ASUS, Acer, HP, Panasonic, Insyde и Apple.</span><span data-en>ByteRipper also reads the ASUS, Acer, HP, Panasonic, Insyde and Apple stores.</span></p></div>
+<img id="crop" alt=""></section></div>
+
+<section id="faq" class="w"><h2><span data-ru>Перед тем как открыть дамп</span><span data-en>Before you open a dump</span></h2><dl id="qa"></dl></section></main>
+<footer><div class="w"><span data-ru>Разбор форматов опирается на проекты</span><span data-en>Format support builds on the work of</span> <a href="https://github.com/LongSoft/UEFITool">UEFITool</a>, <a href="https://github.com/platomav/MEAnalyzer">MEAnalyzer</a> <span data-ru>и</span><span data-en>and</span> <a href="https://github.com/platomav/CPUMicrocodes">CPUMicrocodes</a>.</div></footer>
+<script>{
+const T=[
+['Что внутри дампа','Регионы, тома, модули и переменные деревом.','What is inside a dump','Regions, volumes, modules and variables as a tree.'],
+['Серийный номер и ключ Windows','Кнопка DMI ведёт к данным платы.','Serial number and Windows key','The DMI button leads to the board’s data.',1],
+['Цел ли дамп','Миникарта всего чипа и отметки неверных контрольных сумм.','Is the dump intact?','A minimap of the whole chip, with wrong checksums marked.'],
+['Что проверить в ME перед прошивкой','End of Manufacturing, Boot Guard, ключ OEM.','What to check in ME before flashing','End of Manufacturing, Boot Guard, the OEM key.'],
+['Сравнить с донором и перенести блок','Переход по различиям и копирование по тем же адресам.','Compare with a donor and copy a block','Step through the differences, copy to the same addresses.'],
+['BIOS на двух чипах','Объединить два дампа, исправить и разделить обратно.','BIOS split across two chips','Join two dumps, edit, and split them again.'],
+['Добавить микрокод процессора','Таблица FIT и каталог микрокодов Intel.','Add a CPU microcode','The FIT table and a catalogue of Intel microcodes.'],
+['Найти текст в сжатых модулях','Поиск по содержимому дерева, а не только по байтам файла.','Find text in compressed modules','Search the contents of the tree, not only the bytes of the file.'],
+['Изменить сжатую секцию','Распаковать, исправить и записать в исходный файл.','Edit a compressed section','Unpack it, change it and write it back to the dump.'],
+['Журнал событий EC','Что записал контроллер на изученных платах Lenovo Legion.','The EC event log','What the controller recorded on the Lenovo Legion boards studied so far.'],
+['Разобрать дамп вместе с ИИ','Claude читает дамп и показывает в нём нужные места.','Work through a dump with AI','Claude reads the dump and points to the relevant places.']];
+const Q=[
+['Чем программа отличается от версии в браузере?','Разбор дампов одинаковый. В программах для Windows и macOS есть ещё вкладки, проекты и подключение ИИ-агента. В браузере изменения сохраняют прямо в файл Chrome и Edge, а Firefox и Safari скачивают изменённую копию.','How does the app differ from the browser version?','Dumps are read the same way. The Windows and macOS apps add tabs, projects and a connection for an AI agent. In the browser, Chrome and Edge save changes straight to the file; Firefox and Safari download an edited copy.'],
+['Дампы куда-нибудь отправляются?','Нет. Программа разбирает файл на вашем компьютере. Если вы сами подключите ИИ-агента, прочитанные им данные получит модель, на которой он работает.','Are dumps sent anywhere?','No. The program reads the file on your computer. If you connect an AI agent yourself, what it reads from the dump goes to the model behind it.'],
+['Что программа передаёт автору?','Анонимную статистику: какими командами и инструментами пользуются, действующие настройки, размер файла с точностью до класса, версии программы и системы, страну и сведения об ошибках. Имена и содержимое файлов, адреса в дампе и введённый текст не передаются. Статистику можно отключить в настройках.','What does the program send its author?','Anonymous statistics: which commands and tools are used, the settings in force, the size class of files, the program and system versions, the country and error reports. File names and contents, addresses in the dump and typed text are never sent. You can switch it off in Settings.'],
+['Почему Windows показывает предупреждение?','Сборка для Windows пока не подписана, поэтому SmartScreen предупреждает при первом запуске. Выберите «Подробнее», затем «Выполнить в любом случае».','Why does Windows show a warning?','The Windows build is not code-signed yet, so SmartScreen warns on the first launch. Choose More info, then Run anyway.'],
+['Можно ли испортить исходный файл?','Изменения попадают в файл только после сохранения, а до этого отмечены красным и отменяются по шагам.','Can I damage the original file?','Changes reach the file only when you save. Until then they are shown in red and can be undone step by step.']];
+const $=i=>document.getElementById(i),R=document.documentElement;
+function set(l){const e=l==='en'?2:0;R.lang=l;document.title=e?'ByteRipper – BIOS and EC dump editor':'ByteRipper – редактор дампов BIOS и EC';$('lang').textContent=e?'RU':'EN';$('lang').setAttribute('aria-label',e?'Русская версия':'English version');
+$('list').innerHTML=T.map(t=>`<li${t[4]?' class="on"':''}><h3>${t[e]}</h3><p>${t[e+1]}</p>${t[4]?`<a href="#film">${e?'Watch, 39 seconds':'Смотреть, 39 секунд'}</a>`:`<small>${e?'Video coming soon':'Ролик готовится'}</small>`}</li>`).join('')+`<li><h3>${e?'Don’t see your task?':'Нет вашей задачи?'}</h3><p>${e?'Tell us what you do with dumps, and it may become the next video.':'Расскажите, что вы делаете с дампами: это может стать следующим роликом.'}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${e?'Tell us on GitHub':'Написать на GitHub'}</a></li>`;
+$('qa').innerHTML=Q.map(q=>`<div><dt>${q[e]}</dt><dd>${q[e+1]}</dd></div>`).join('');
+$('v').poster=`poster-${l}.jpg`;$('v').src=`serial-${l}.mp4`;$('crop').src=`records-${l}.jpg`;$('crop').alt=e?'The entries of a Lenovo DMI store in ByteRipper':'Записи хранилища Lenovo DMI в ByteRipper'}
+$('lang').onclick=()=>set(R.lang==='ru'?'en':'ru');set((navigator.language||'').match(/^(ru|uk|be|kk)/)?'ru':'en');
+// The buttons hold the latest release's page; its installer takes the place once GitHub names it. Never an old version.
+for(const[k,repo,end]of[['win','ByteRipperWeb','-setup.exe'],['mac','ByteRipper','.dmg']])
+fetch(`https://api.github.com/repos/maxshevelev/${repo}/releases/latest`).then(r=>r.ok?r.json():Promise.reject()).then(r=>{const u=r.assets.find(a=>a.name.endsWith(end))?.browser_download_url;
+if(u?.startsWith(`https://github.com/maxshevelev/${repo}/releases/download/`))for(const a of document.querySelectorAll(`[data-dl=${k}]`)){a.href=u;a.title=u.split('/').pop()}}).catch(()=>{});
+}</script></body></html>

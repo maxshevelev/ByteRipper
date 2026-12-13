@@ -1,0 +1,8 @@
+# Dumps are never committed, not even sanitized ones: they are other people's firmware.
+demo/*.bin
+# Made by the scripts; the published copies are on the gh-pages branch.
+shots/
+video/*.jpg
+page/*.mp4
+page/poster-*.jpg
+page/records-*.jpg

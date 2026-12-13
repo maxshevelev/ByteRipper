@@ -1,0 +1,16 @@
+#!/bin/bash
+# Publishes page/ as the one commit of the gh-pages branch.
+set -euo pipefail
+cd "$(dirname "$0")"
+for f in index.html icon.png {serial,poster,records}-{ru,en}.{mp4,jpg}; do
+  case $f in serial-*.jpg|poster-*.mp4|records-*.mp4) continue;; esac
+  [ -s "page/$f" ] || { echo "missing page/$f" >&2; exit 1; }
+done
+remote=$(git remote get-url origin); name=$(git config user.name); mail=$(git config user.email)
+work=$(mktemp -d); cp page/* "$work/"; touch "$work/.nojekyll"
+cd "$work"
+git init -q -b gh-pages
+git add -A
+git -c user.name="$name" -c user.email="$mail" commit -q -m "Publish the website"
+git push -f "$remote" gh-pages
+echo "published from $work"

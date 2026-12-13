@@ -1,0 +1,14 @@
+# The website
+
+https://maxshevelev.github.io/ByteRipper/ — the page and the short films of ByteRipper. Windows, macOS and browser; Russian and English.
+
+`main` holds what is written by hand. The films and pictures are made by the scripts here and live only on the `gh-pages` branch, which is always one commit, so replaced films do not pile up in the history.
+
+1. `demo/sanitize_lenovo.py SOURCE demo/Lenovo_BIOS_16MB.bin` — a copy of a dump with a made-up serial number, UUID and Windows key. Never film a real one, never commit either.
+2. `STEPS=$PWD/demo/steps-serial.mjs node demo/shoot.mjs ru` (and `en`) — drives the built web edition (`../../ByteRipperWeb/dist`, or `$BYTERIPPERWEB_DIST`) in headless Chrome and takes the frames into `shots/`.
+3. `node video/render.mjs ru` — the film, from `video/stage.html`, into `page/`. With times after the language (`12,32`) it takes single frames into `video/`; the poster is the one at 32 s.
+4. `./publish.sh` — puts `page/` on `gh-pages`.
+
+The download buttons ask GitHub for the newest release and take its `-setup.exe` and `.dmg`; release assets must keep those endings.
+
+Texts are reviewed by the project's translation rules (`Design/LOCALIZATION.md`) before they are published.
