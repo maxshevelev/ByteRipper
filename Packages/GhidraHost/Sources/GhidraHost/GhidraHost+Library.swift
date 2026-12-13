@@ -493,31 +493,82 @@ extension GhidraHost {
                 answer["results"] = []
                 return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
             }
-            var items: [[String: Any]] = []
-            for step in steps {
-                guard let held = index.entries[step.id] else { continue }
-                var item: [String: Any] = [
-                    "address": step.address, "id": step.id, "version": held.version,
-                    "entry": try JSONSerialization.jsonObject(with: try await writer.readObject(held.entry)),
-                    // `take_text` brings the entry's text to the function: its own
-                    // goes, and what the review writes next stands on the entry's.
-                    "mode": request.takeText == true && request.address != nil
-                        ? (step.codes == nil ? "whole" : "variant") : "link"
-                ]
-                item["codes"] = step.codes
-                if request.address != nil {
-                    item["reason"] = request.reason
-                    // One decompile, for the one function a reader asked about;
-                    // applying every match — an open does — pays nothing.
-                    item["leftovers"] = true
-                }
-                items.append(item)
-            }
+            let items = try await linkItems(steps, index: index, request: request)
             let body = try JSONSerialization.data(withJSONObject: ["items": items])
             let path = request.dryRun == true ? "/v1/library/apply?dry_run=1" : "/v1/library/apply"
             let applied = try JSONSerialization.jsonObject(with: try await write(module, path, body: body, byHost: true))
             answer["results"] = (applied as? [String: Any])?["items"] ?? []
             return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+        }
+    }
+
+    /// What the owner's `/v1/library/apply` takes for these steps.
+    private func linkItems(_ steps: [LibraryStep], index: LibraryIndex, request: LibraryRequest) async throws -> [[String: Any]] {
+        var items: [[String: Any]] = []
+        for step in steps {
+            guard let held = index.entries[step.id] else { continue }
+            var item: [String: Any] = [
+                "address": step.address, "id": step.id, "version": held.version,
+                "entry": try JSONSerialization.jsonObject(with: try await writer.readObject(held.entry)),
+                // `take_text` brings the entry's text to the function: its own
+                // goes, and what the review writes next stands on the entry's.
+                "mode": request.takeText == true && request.address != nil
+                    ? (step.codes == nil ? "whole" : "variant") : "link"
+            ]
+            item["codes"] = step.codes
+            if request.address != nil {
+                item["reason"] = request.reason
+                // One decompile, for the one function a reader asked about;
+                // applying every match — an open does — pays nothing.
+                item["leftovers"] = true
+            }
+            items.append(item)
+        }
+        return items
+    }
+
+    /// A function a publish linked: its name is the entry's now, `was` the one
+    /// it had where that was another.
+    public struct LibraryLinked: Codable, Equatable, Sendable {
+        public var address: String
+        public var id: String
+        public var name: String
+        public var was: String?
+    }
+
+    /// Links what `ghidra_library` lists in `to_apply`, as an open does, before
+    /// a publish exports the program. The store keeps a function whose body the
+    /// registry holds as a link either way: left unlinked here, its callers
+    /// would print a name the module does not list (issue 575466e5). A function
+    /// the publish offers the registry is left to that, and one the review
+    /// declined stays its own. A failure never stops the publish.
+    func linkHeldBodies(_ module: SHA256Digest, port: Int) async -> (linked: [LibraryLinked], error: String?) {
+        do {
+            let (plan, index) = try await libraryPlan(module)
+            guard !plan.toApply.isEmpty else { return ([], nil) }
+            let answer = try JSONSerialization.jsonObject(with: try await Self.call(port, "GET", "/v1/library").data) as? [String: Any]
+            let rows = ["entries", "below_bar"].flatMap { answer?[$0] as? [[String: Any]] ?? [] }
+            let offered = Set(rows.filter { $0["linked"] as? Bool != true }
+                .compactMap { ($0["address"] as? String)?.lowercased() })
+            let steps = plan.toApply.filter { !offered.contains($0.address.lowercased()) }
+            guard !steps.isEmpty else { return ([], nil) }
+            let items = try await linkItems(steps, index: index, request: LibraryRequest(action: .apply))
+            let data = try await write(module, "/v1/library/apply",
+                                       body: try JSONSerialization.data(withJSONObject: ["items": items]), byHost: true)
+            let results = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["items"] as? [[String: Any]] ?? []
+            var linked: [LibraryLinked] = [], failed: [String] = []
+            for result in results {
+                guard let address = result["address"] as? String else { continue }
+                guard result["ok"] as? Bool != false, let id = result["id"] as? String, let held = index.entries[id] else {
+                    failed.append("\(address): \(result["error"] as? String ?? "not linked")")
+                    continue
+                }
+                linked.append(LibraryLinked(address: address, id: id, name: held.name,
+                                            was: (result["renamed"] as? [String: Any])?["from"] as? String))
+            }
+            return (linked, failed.isEmpty ? nil : "not linked to the registry: " + failed.joined(separator: "; "))
+        } catch {
+            return ([], "not linked to the registry: \(error)")
         }
     }
 

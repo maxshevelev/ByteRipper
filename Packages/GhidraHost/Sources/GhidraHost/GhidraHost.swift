@@ -109,6 +109,9 @@ public actor GhidraHost {
         /// Entries whose body this module's edit only its C shows, kept in the
         /// module because other modules hold them.
         public var libraryKeptInModule: [String] = []
+        /// The functions this publish linked to their registry entries in the
+        /// project, before it exported it.
+        public var libraryLinked: [LibraryLinked] = []
         /// The kept project the store holds for this revision now.
         public var project: ProjectRecord?
         /// Why the project could not be kept: the revision is stored either way,
@@ -659,6 +662,7 @@ public actor GhidraHost {
         if !byHost { try requireLease(module, holder: holder) }
         let project = self.project(module)
         let record = try await owner(of: module)
+        let linked = (try? project.state())?.reviewed == true ? await linkHeldBodies(module, port: record.port) : (linked: [], error: nil)
         let state = try project.state()
         // The export only: the review's types are merged once the registry has
         // said yes, so a refused publish leaves the shared archive as it was.
@@ -783,6 +787,8 @@ public actor GhidraHost {
         publication.typesTakenAsOrigin = types?.takenAsOrigin ?? []
         publication.libraryTakenAsOrigin = libraryTakenAsOrigin
         publication.libraryKeptInModule = shared.kept
+        publication.libraryLinked = linked.linked
+        if publication.libraryError == nil { publication.libraryError = linked.error }
         publication.project = journal.project
         publication.projectError = journal.projectError
         publication.evidence = evidence.warnings

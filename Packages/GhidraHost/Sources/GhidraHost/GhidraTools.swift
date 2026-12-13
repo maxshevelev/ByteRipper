@@ -2174,7 +2174,10 @@ public enum GhidraTools {
                 and says so in `library_taken_as_origin`; with another holder the refusal names it. A name \
                 or type on a decompiler temporary, which only the C shows, is taken so only from a sole \
                 holder; with other holders it stays in the module and never refuses the publish, named in \
-                `library_kept_in_module` (the dry run too). A \
+                `library_kept_in_module` (the dry run too). A function \
+                whose body the registry holds is linked to its entry first, as `ghidra_create` does, unless the \
+                review declined it: it and its callers take the entry's name, and `library_linked` lists each \
+                with the name it had. A \
                 dirty function short of the \
                 bar of a finished function is refused the same way. Each version names its `module` and \
                 `reason` in the entry's history; `entry_reasons`, an object of entry id to why, says it \

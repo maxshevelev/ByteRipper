@@ -138,6 +138,8 @@ public struct PublishAnswer: Codable, Sendable {
     /// Registry entries this module's edit of a temporary did not change,
     /// because other modules hold them.
     public var libraryKeptInModule: [String]?
+    /// Functions the publish linked to the registry entries that hold their bodies.
+    public var libraryLinked: [GhidraHost.LibraryLinked]?
     /// EDK2 functions whose `Evidence:` line does not hold at the pinned tag.
     public var evidence: [GhidraHost.EvidenceWarning]?
     public var evidenceUnchecked: String?
@@ -170,6 +172,7 @@ public struct PublishAnswer: Codable, Sendable {
         typesTakenAsOrigin = publication.flatMap { $0.typesTakenAsOrigin.isEmpty ? nil : $0.typesTakenAsOrigin }
         libraryTakenAsOrigin = publication.flatMap { $0.libraryTakenAsOrigin.isEmpty ? nil : $0.libraryTakenAsOrigin }
         libraryKeptInModule = publication.flatMap { $0.libraryKeptInModule.isEmpty ? nil : $0.libraryKeptInModule }
+        libraryLinked = publication.flatMap { $0.libraryLinked.isEmpty ? nil : $0.libraryLinked }
         evidence = publication.map(\.evidence).flatMap { $0.isEmpty ? nil : $0 }
         evidenceUnchecked = publication?.evidenceUnchecked
         evidenceChecked = publication.flatMap { $0.evidenceChecked > 0 ? $0.evidenceChecked : nil }
@@ -191,6 +194,7 @@ public struct PublishAnswer: Codable, Sendable {
         case typesTakenAsOrigin = "types_taken_as_origin"
         case libraryTakenAsOrigin = "library_taken_as_origin"
         case libraryKeptInModule = "library_kept_in_module"
+        case libraryLinked = "library_linked"
         case evidence
         case evidenceUnchecked = "evidence_unchecked"
         case evidenceChecked = "evidence_checked"

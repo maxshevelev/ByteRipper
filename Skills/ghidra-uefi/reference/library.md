@@ -117,6 +117,9 @@ its revision stays. Its project does not change.
 `ghidra_publish` offers the candidates and the registry functions that became dirty
 (below), and answers what happened:
 
+- `library_linked`: functions whose body the registry holds, linked to their entry before
+  the export, as `ghidra_create` links them: the function and its callers take the entry's
+  name, and `was` is the name it had. One the review declined is left alone.
 - `library.added`, `library.updated`: the entries this publish made or moved
   to their next version; the ones it matched are a count
   (`library.unchanged_count`) unless `full: true` is given;

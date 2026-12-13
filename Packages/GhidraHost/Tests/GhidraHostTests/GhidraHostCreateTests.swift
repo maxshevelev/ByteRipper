@@ -852,6 +852,63 @@ final class GhidraHostLibraryTests: XCTestCase {
         XCTAssertTrue(said.contains("A step the holder adds.") && said.contains("Written on the current version."), "\(said)")
     }
 
+    /// Issue 575466e5: a body the registry holds is stored as a link, and the
+    /// project says so too: the publish links it first, so its callers print
+    /// the name the module lists. A declined one keeps the review's name.
+    func testAPublishLinksTheBodiesTheRegistryHolds() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
+              paths.count == 2 else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostLibraryTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                   idle: 300, holder: "GhidraHostLibraryTests"), writer: store)
+        let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
+        let first = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
+        _ = try await host.createCached(module: images[0], name: "Reviewed")
+        try await host.take(first)
+        _ = try await host.createCached(module: images[1], name: "Other")
+        try await host.take(other)
+        defer { Task { await host.stop(first); await host.stop(other) } }
+
+        let copyGuid = try await function(of: 25, in: first, host: host)
+        _ = try await host.write(first, "/v1/set/signature", body: body([
+            "address": copyGuid, "signature": "EFI_GUID * CopyGuid(EFI_GUID * DestinationGuid, EFI_GUID * SourceGuid)",
+            "storage": ["ECX:4", "EDX:4"], "by": "agent", "reason": "EDK2 BaseLib CopyGuid"]))
+        _ = try await host.write(first, "/v1/set/comment", body: body([
+            "address": copyGuid, "kind": "plate", "text": "EDK2 BaseLib CopyGuid: four dword moves."]))
+        _ = try await host.write(first, "/v1/set/comment", body: body([
+            "address": copyGuid, "kind": "eol", "text": "first dword of the GUID"]))
+        let added = try await moved(copyGuid, of: first, host: host)
+        let id = try XCTUnwrap(added.added.first { $0.name == "CopyGuid" }?.id)
+
+        let theirs = try await function(of: 25, in: other, host: host)
+        _ = try await host.write(other, "/v1/rename/function", body: body(["address": theirs, "name": "GuidCopy", "by": "agent"]))
+        let published = try await host.publish(other, by: "agent")
+        XCTAssertNil(published.libraryError)
+        XCTAssertEqual(published.libraryLinked, [.init(address: theirs, id: id, name: "CopyGuid", was: "GuidCopy")])
+        let status = try json(await host.library(other, .init(action: .status)))
+        XCTAssertEqual((status["applied"] as? [[String: Any]])?.compactMap { $0["address"] as? String }, [theirs])
+        XCTAssertEqual((status["to_apply"] as? [Any])?.count, 0, "\(status)")
+        let code = try store.artifact(for: published.manifest)
+        XCTAssertFalse(code.functions.contains { ($0.c ?? "").contains("GuidCopy") }, "a caller prints the name it had")
+
+        let again = try await host.publish(other, by: "agent")
+        XCTAssertEqual(again.libraryLinked, [])
+        XCTAssertEqual(again.manifest.reading?.rev, published.manifest.reading?.rev, "nothing changed")
+
+        // Declined: the review's own function, whatever the body.
+        _ = try await host.library(other, .init(action: .decline, address: theirs, reason: "test"))
+        _ = try await host.write(other, "/v1/rename/function", body: body(["address": theirs, "name": "GuidCopy", "by": "agent"]))
+        let declined = try await host.publish(other, by: "agent")
+        XCTAssertEqual(declined.libraryLinked, [])
+        let kept = try json(await host.read(other, "/v1/function/\(theirs)?summary=1"))
+        XCTAssertEqual(kept["name"] as? String, "GuidCopy")
+    }
+
     /// A link reads as its entry's text while the program holds only the link.
     /// A signature written on it — the convention a holder would propose — keeps
     /// the entry's plate and comments: the entry's text goes into the program
