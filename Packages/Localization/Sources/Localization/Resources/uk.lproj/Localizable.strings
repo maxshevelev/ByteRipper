@@ -1030,7 +1030,7 @@
 "The line below says what went wrong." = "Причину помилки вказано в рядку нижче.";
 "The manifest's RSA signature does not check out" = "RSA-підпис маніфесту недійсний";
 "The microcode image cannot be read whole, so its checksum is not checked" = "Образ мікрокоду не вдається прочитати повністю, тому його контрольну суму не перевірено";
-"The microcode run needs 0x%1$@ more bytes than are free after it, in %2$@." = "У %2$@ після послідовності мікрокодів бракує вільного місця: потрібно ще 0x%1$@ Б.";
+"There is not enough room after the last microcode: 0x%1$@ more bytes are needed. Area: %2$@." = "Після останнього мікрокоду недостатньо місця: потрібно ще 0x%1$@ Б. Область: %2$@.";
 "The parent is closed" = "Вихідний файл закрито";
 "The pattern library already in “%1$@” cannot be read yet — if it is in iCloud Drive, wait for it to download and try again." = "Бібліотеку шаблонів, яка вже є в «%1$@», поки що не вдається прочитати. Якщо вона в iCloud Drive, дочекайтеся завантаження й повторіть спробу.";
 "The pointer and the table disagree. Double-click a problem to look." = "Вказівник і таблиця не узгоджуються. Щоб перейти до проблеми, клацніть її двічі.";
@@ -1040,6 +1040,7 @@
 "The tab could not be read" = "Не вдалося прочитати вкладку";
 "The table checksum is %1$@, and should be %2$@" = "Контрольна сума таблиці — %1$@, а має бути %2$@";
 "The table has no empty slot, and the sixteen bytes after it are not free — they are %1$@." = "У таблиці немає порожнього слота, а шістнадцять байтів після неї зайняті: %1$@.";
+"The table has no empty slot, and the image ends right after it." = "У таблиці немає порожнього слота, а образ закінчується одразу після неї.";
 "The tool-module this tab is working with" = "Вибір інструментальної панелі для цієї вкладки";
 "The UEFI Structure tool's item types, NVRAM GUID constants and GUID-name catalogue (common/guids.csv)." = "Типи елементів інструмента «Структура UEFI», константи GUID для NVRAM і каталог відповідності GUID та імен (common/guids.csv).";
 "the zone" = "зону";
