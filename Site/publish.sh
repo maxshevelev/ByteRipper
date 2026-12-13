@@ -2,7 +2,7 @@
 # Publishes page/ as the one commit of the gh-pages branch.
 set -euo pipefail
 cd "$(dirname "$0")"
-for f in index.html icon.png {hero,serial}-{ru,en}.mp4 {poster-hero,poster}-{ru,en}.jpg; do
+for f in index.html icon.png {hero,serial,microcode}-{ru,en}.mp4 {poster-hero,poster-microcode,poster}-{ru,en}.jpg; do
   [ -s "page/$f" ] || { echo "missing page/$f" >&2; exit 1; }
 done
 remote=$(git remote get-url origin); name=$(git config user.name); mail=$(git config user.email)
