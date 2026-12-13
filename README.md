@@ -6,7 +6,7 @@ A hex editor for the repair bench. ByteRipper compares two BIOS or EC dumps byte
 
 It grew out of bench work, so the comparison stays deliberately simple: the byte at offset N against the byte at offset N, nothing more. That is exactly the question a bench asks — *is this chip's content the same as the one that works?*
 
-**[The website](https://maxshevelev.github.io/ByteRipper/)** shows it at work in short videos: comparing two dumps, updating microcode, a BIOS split across two chips. In English and Russian.
+**[The website](https://maxshevelev.github.io/ByteRipper/)** shows it at work in short videos: comparing two dumps, updating microcode, a BIOS split across two chips.
 
 ![Two dumps side by side: the differing bytes in orange, the whole chip in the minimap on the right](Design/readme/compare.png)
 
