@@ -100,6 +100,15 @@ final class GhidraHostUnitTests: XCTestCase {
         XCTAssertLessThan(after.utf8.count, 255)
         let uefi = id("descriptor-tables-1", thirteen, types: "edk2-stable202608-r5", passes: [])
         XCTAssertLessThanOrEqual(uefi.utf8.count, 255)
+        // A code is its name's alone, in every build and beside any other patch:
+        // a changed one would be another recipe.
+        XCTAssertEqual(GhidraHost.patchCode("flat-bitfields-1"), "pf384e7")
+        // Its length does not depend on the name's, and ten more patches fit.
+        let more = (1...10).map { "a-patch-with-a-name-longer-than-any-so-far-\($0)" }
+        let grown = id(nds32, ([thirteen] + more).joined(separator: "+"), types: nil, passes: ec)
+        XCTAssertTrue(grown.hasPrefix(after + "-p"), grown)
+        XCTAssertLessThanOrEqual(grown.utf8.count, 255)
+        XCTAssertEqual(Set((thirteen.split(separator: "+").map(String.init) + more).map(GhidraHost.patchCode)).count, 23)
         // The next publish is held to the codes as it is to the names.
         func refused(_ decompiler: String, over last: String) -> Bool {
             GhidraHost.languagePatchRefusal(language: nds32, decompiler: decompiler, over: last) != nil
