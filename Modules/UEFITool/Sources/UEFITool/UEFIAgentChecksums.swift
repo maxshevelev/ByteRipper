@@ -96,7 +96,7 @@ public enum UEFIAgentChecksums {
         let image = tree.image()
         let readers = tree.spaceReaders
         let nodes = image.allNodes.filter { node in
-            Self.carriesChecksum(node) && Self.isUnder(node.id, under)
+            UEFIChecksumCheck.carriesChecksum(node) && Self.isUnder(node.id, under)
         }
         let ids = Set(nodes.map(\.id))
         return await Task.detached(priority: .userInitiated) {
@@ -129,7 +129,7 @@ public enum UEFIAgentChecksums {
         let image = tree.image()
         let file = tree.imageReader
         let nodes = image.allNodes.filter { node in
-            node.space == .file && Self.carriesChecksum(node) && Self.isUnder(node.id, under)
+            node.space == .file && UEFIChecksumCheck.carriesChecksum(node) && Self.isUnder(node.id, under)
         }
         let ids = Set(nodes.map(\.id))
         let found: (bytes: [UInt64: UInt8], fixed: Set<NodeID>) = await Task.detached(priority: .userInitiated) {
@@ -164,10 +164,6 @@ public enum UEFIAgentChecksums {
             }
         }
         return (writes, nodes.filter { found.fixed.contains($0.id) })
-    }
-
-    nonisolated static func carriesChecksum(_ node: UEFINode) -> Bool {
-        node.kind == .volume || node.kind == .file || node.kind == .microcode || node.kind == .amdDirectory
     }
 
     nonisolated static func isUnder(_ id: NodeID, _ under: NodeID) -> Bool {

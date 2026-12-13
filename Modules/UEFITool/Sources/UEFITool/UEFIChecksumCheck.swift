@@ -39,6 +39,15 @@ public enum UEFIChecksumField: String, Hashable, Sendable {
 /// by hand and carry none, and `UEFIChecksums.repairs` yields the invalid
 /// fields *and* the exact bytes a fix would write.
 public enum UEFIChecksumCheck {
+    /// Whether a node is of a kind `repairs` checks: the one list of them, for
+    /// the panel's pass and the agent's.
+    public static func carriesChecksum(_ node: UEFINode) -> Bool {
+        switch node.kind {
+        case .volume, .file, .microcode, .amdDirectory: return true
+        default: return false
+        }
+    }
+
     /// The revision of the volume a node lives in, or nil when the node has no
     /// volume ancestor (a hand-built fixture, or a node under nothing but a
     /// region). A volume's subtype is its revision (`VolumeParser` stores it
@@ -100,7 +109,7 @@ public enum UEFIChecksumCheck {
     }
 
     /// The writes that put every node's checksum right, keyed by node id. One
-    /// pass over the three kinds that carry checksums, kept so the panel can
+    /// pass over the kinds that carry checksums, kept so the panel can
     /// both flag a node *and* say what each wrong checksum should be — the
     /// repair's own bytes are the value a Fix writes, and the bytes a detail
     /// row quotes as "should be" (§3.3, §5.4, §7.1). Empty for a node whose
@@ -131,9 +140,7 @@ public enum UEFIChecksumCheck {
     ) -> [NodeID: [ChecksumRepair]] {
         var result: [NodeID: [ChecksumRepair]] = [:]
         for node in image.allNodes {
-            guard node.kind == .volume || node.kind == .file || node.kind == .microcode
-                    || node.kind == .amdDirectory
-            else { continue }
+            guard carriesChecksum(node) else { continue }
             if let only, !only.contains(node.id) { continue }
             // A section on the way in that no longer decodes has nothing to read.
             guard let reader = readers.reader(for: node.space) else { continue }

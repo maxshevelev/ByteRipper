@@ -212,6 +212,60 @@ final class UEFIChecksumFlowTests: XCTestCase {
         XCTAssertFalse(note.contains { $0.contains("(Invalid") }, "\(note)")
     }
 
+    /// An 8 MiB AMD flash: the EFS at `0x20000` names the `$PSP` directory at
+    /// `0x31000`, which lists one blob at `0x32000`.
+    private func amdFlash() -> [UInt8] {
+        let mapped: UInt32 = 0xFF80_0000
+        var bytes = [UInt8](repeating: 0xFF, count: 0x80_0000)
+        func put32(_ value: UInt32, at offset: Int) {
+            for index in 0..<4 { bytes[offset + index] = UInt8(truncatingIfNeeded: value >> (8 * index)) }
+        }
+        put32(AMDFirmware.efsSignature, at: 0x2_0000)
+        for field in stride(from: 4, to: 0x50, by: 4) { put32(0, at: 0x2_0000 + field) }
+        put32(mapped + 0x3_1000, at: 0x2_0014)
+        bytes.replaceSubrange(0x3_1000..<0x3_1004, with: Array("$PSP".utf8))
+        for (offset, value) in [(8, 1), (12, 0), (16, 1), (20, 0x100), (24, mapped + 0x3_2000), (28, 0)] as [(Int, UInt32)] {
+            put32(value, at: 0x3_1000 + offset)
+        }
+        put32(AMDFirmware.fletcher32(Array(bytes[0x3_1008..<0x3_1020])), at: 0x3_1004)
+        bytes.replaceSubrange(0x3_2000..<0x3_2100, with: [UInt8](repeating: 0x11, count: 0x100))
+        return bytes
+    }
+
+    /// An AMD PSP directory with a wrong Fletcher-32 is flagged by the panel's
+    /// own pass, and Fix Checksum writes the right value.
+    func testAWrongPSPDirectoryChecksumIsFlaggedAndFixed() throws {
+        let pristine = amdFlash()
+        var corrupt = pristine
+        corrupt[0x3_1004] ^= 0xFF
+        let controller = try open(corrupt)
+        let tree = try XCTUnwrap(controller.windowModel.pane1.uefiState.tree)
+        let session = try session()
+        // The directory is a row under the root it lies in, read once that opens.
+        for _ in 0..<4 where !tree.image().allNodes.contains(where: { $0.kind == .amdDirectory }) {
+            for node in tree.image().allNodes {
+                let opened = expectation(description: "a branch is materialized")
+                tree.expand(node.id) { _ in opened.fulfill() }
+                wait(for: [opened], timeout: 5)
+            }
+        }
+        XCTAssertTrue(tree.image().allNodes.contains { $0.kind == .amdDirectory }, "the directory is in the tree")
+        let flagged = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { !session.checksumProblems.isEmpty } }, object: nil)
+        wait(for: [flagged], timeout: 5)
+        let (directory, fields) = try nodeFlagged(with: .pspDirectory)
+        XCTAssertEqual(fields, [.pspDirectory])
+
+        let fixed = expectation(description: "the fix's re-parse lands")
+        fixed.assertForOverFulfill = false
+        session.onDisplay = { _ in fixed.fulfill() }
+        session.fixChecksum(for: directory)
+        wait(for: [fixed], timeout: 5)
+        session.onDisplay = nil
+        XCTAssertEqual(try controller.windowModel.pane1.byteStorage?.read(at: 0x3_1004, length: 4),
+                       Array(pristine[0x3_1004..<0x3_1008]))
+    }
+
     /// A file the user cannot write is one the tool cannot write either: the
     /// refusal leaves the corrupt byte alone and the flag in place.
     func testAFixRefusesOnAReadOnlyFile() throws {

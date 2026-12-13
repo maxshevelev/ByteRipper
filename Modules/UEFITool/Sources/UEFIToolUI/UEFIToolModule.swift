@@ -1016,9 +1016,7 @@ private struct ChecksumPass: Sendable {
 
         guard let tree, tree.isReady else { return }
         let image = tree.image()
-        let candidates = image.allNodes.filter {
-            $0.kind == .volume || $0.kind == .file || $0.kind == .microcode
-        }
+        let candidates = image.allNodes.filter(UEFIChecksumCheck.carriesChecksum)
         let fresh = Set(candidates.map(\.id)).subtracting(checkedIDs)
         guard !fresh.isEmpty else { return }
         checkedIDs.formUnion(fresh)

@@ -82,7 +82,7 @@ public enum UEFIAgentEdits {
         // `all: true` under it puts the chain right — rather than left for
         // the agent to report the image as fixed.
         let outer = image.allNodes.filter { other in
-            other.space == .file && other.id != id && UEFIAgentChecksums.carriesChecksum(other)
+            other.space == .file && other.id != id && UEFIChecksumCheck.carriesChecksum(other)
                 && UEFIAgentChecksums.isUnder(id, other.id) && other.id != .root
         }
         let broken: [UEFINode] = await Task.detached(priority: .userInitiated) {
