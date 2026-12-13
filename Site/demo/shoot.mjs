@@ -1,7 +1,7 @@
 // Drives the built web edition in headless Chrome and takes frames. node shoot.mjs LANG
 import { spawn } from "node:child_process"; import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import os from "node:os";
 const lang = process.argv[2] ?? "ru", here = import.meta.dirname, dist = process.env.BYTERIPPERWEB_DIST ?? path.join(here, "../../../ByteRipperWeb/dist");
-const out = path.join(here, "..", "shots", lang); fs.mkdirSync(out, { recursive: true });
+const out = path.join(here, "..", "shots", process.env.FILM ?? "", lang); fs.mkdirSync(out, { recursive: true });
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split("?")[0]).replace("/ByteRipperWeb", ""); if (p === "/" || p === "") p = "/index.html";
   fs.readFile(path.join(dist, path.normalize(p)), (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": mime[path.extname(p)] ?? "application/octet-stream" }); r.end(d); }); }).listen(0, "127.0.0.1");
@@ -26,10 +26,10 @@ try {
   await cdp("Emulation.setLocaleOverride", { locale: lang }).catch(() => {});
   await cdp("Emulation.setUserAgentOverride", { userAgent: await js("navigator.userAgent"), acceptLanguage: lang });
   await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/ByteRipperWeb/` }); await sleep(3000); await shot("0-empty");
-  const data = { items: [], files: [path.join(here, "Lenovo_BIOS_16MB.bin")], dragOperationsMask: 1 };
-  for (const type of ["dragEnter", "dragOver", "drop"]) { await cdp("Input.dispatchDragEvent", { type, x: 640, y: 380, data }); await sleep(250); }
-  await sleep(2500); await shot("1-open");
-  fs.writeFileSync(path.join(out, "labels.txt"), await js(`[...document.querySelectorAll('button,[role=button]')].map(e=>[e.getAttribute('aria-label'),e.title,e.textContent.slice(0,60)].join(' | ')).join('\\n')`));
-  if (process.env.STEPS) await (await import(process.env.STEPS)).default({ cdp, js, shot, click, press, find, sleep, lang, clicks }); fs.writeFileSync(path.join(out, 'clicks.json'), JSON.stringify(clicks));
+  const drop = async (name, x = 640, y = 380) => { const data = { items: [], files: [path.join(here, name)], dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"]) { await cdp("Input.dispatchDragEvent", { type, x, y, data }); await sleep(250); } await sleep(2500); };
+  if (!process.env.NODROP) { await drop("Lenovo_BIOS_16MB.bin"); await shot("1-open"); }
+  if (process.env.LABELS) fs.writeFileSync(path.join(out, "labels.txt"), await js(`[...document.querySelectorAll('button,[role=button]')].map(e=>[e.getAttribute('aria-label'),e.title,e.textContent.slice(0,60)].join(' | ')).join('\\n')`));
+  if (process.env.STEPS) await (await import(process.env.STEPS)).default({ cdp, js, shot, click, press, find, sleep, lang, clicks, drop }); fs.writeFileSync(path.join(out, 'clicks.json'), JSON.stringify(clicks));
 } finally { chrome.kill(); srv.close(); await sleep(500); }
 process.exit(0);
