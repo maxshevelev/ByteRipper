@@ -1,5 +1,7 @@
 # ByteRipper
 
+**[Windows](https://github.com/maxshevelev/ByteRipperWeb#download)** · **macOS** (this page) · **[In the browser](https://maxshevelev.github.io/ByteRipperWeb/)**
+
 A macOS hex editor and binary-file comparator, written in Swift/AppKit for macOS 14+. Compare two files byte by byte — by absolute offset, no alignment tricks — and edit either one in place. No third-party dependencies.
 
 ByteRipper grew out of bench work on BIOS and EC dumps, so the comparison model stays deliberately simple: a byte at offset N is compared to the byte at offset N, nothing more. That is exactly the question a repair bench asks — *is this chip's content the same as the one that works?* — and the app is built around answering it fast, on files of the size a programmer clip actually pulls off a board.
@@ -16,6 +18,15 @@ And an **agent** — Claude Code, Claude Desktop, Cursor or any other program th
 [**ByteRipper 0.12.2**](https://github.com/maxshevelev/ByteRipper/releases/latest) — a universal `.dmg` (Apple silicon and Intel), macOS 14 or later.
 
 Signed with a Developer ID and notarized by Apple. ByteRipper looks for a newer version at launch and once a day, downloads it with a progress bar, checks its signature and relaunches as the new version.
+
+### On Windows, or in the browser
+
+**[ByteRipperWeb](https://github.com/maxshevelev/ByteRipperWeb)** is the edition for every other machine in the shop:
+
+- **Windows** — [an installer, a portable `.exe` and a `.zip`](https://github.com/maxshevelev/ByteRipperWeb/releases/latest), x64.
+- **Any system, Linux included** — [open it in the browser](https://maxshevelev.github.io/ByteRipperWeb/): nothing to install, and the dumps stay on your machine.
+
+New features appear in the macOS app first and are then carried over to the web and Windows editions.
 
 ## On the bench
 
