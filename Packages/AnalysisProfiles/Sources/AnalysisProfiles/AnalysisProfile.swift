@@ -572,11 +572,17 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
     /// offset in the image, and a call across banks is a call of the
     /// target through its far-call thunk.
     public static let ecIte8051 = AnalysisProfile(
-        id: "ec-ite-8051", version: 1, title: "ITE EC firmware (8051)", skill: "ghidra-ec",
+        id: "ec-ite-8051", version: 2, title: "ITE EC firmware (8051)", skill: "ghidra-ec",
         typeGroups: ["I8051"], libraryKinds: ["toolchain", "ite"],
         references: ["ghidra-uefi/SKILL.md", "ghidra-ec/SKILL.md", "ghidra-ec/reference/it83xx-registers.tsv",
                      "ghidra-uefi/reference/description.md"],
-        records: ecRecords,
+        // Where the host's EC RAM window lies in XDATA is each firmware's own
+        // choice: no base, so no address is computed from one (issue 640629ec).
+        records: ecRecords.map { record in
+            var record = record
+            record.parameters["ec_ram_base"] = nil
+            return record
+        },
         gates: [
             Gate(id: "levels", summary: "Every function full, linked to the registry or bodiless."),
             Gate(id: "x1_sweep", summary: "The X1 sweep clean in the module's own functions."),

@@ -28,7 +28,7 @@ final class AnalysisProfileTests: XCTestCase {
 
     func testTheCatalogue() {
         let catalogue = AnalysisProfile.catalogue
-        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@1"])
+        XCTAssertEqual(catalogue.map(\.stamp), ["uefi@1", "ec-ite-nds32@3", "ec-ite-8051@2"])
         XCTAssertEqual(Set(catalogue.map(\.id)).count, catalogue.count)
         for profile in catalogue {
             XCTAssertEqual(Set(profile.records.map(\.id)).count, profile.records.count, profile.id)
@@ -255,6 +255,8 @@ final class AnalysisProfileTests: XCTestCase {
         }
         let ram = try XCTUnwrap(ec.records.first { $0.id == "ec_ram" })
         XCTAssertEqual(ram.parameters["ec_ram_base"], "0x80400")
+        // The 8051 firmwares place the window themselves: no base of the NDS32's.
+        XCTAssertEqual(AnalysisProfile.ecIte8051.records.first { $0.id == "ec_ram" }?.parameters, [:])
         XCTAssertEqual(ram.column("address")?.compute, "ec_ram_address")
         XCTAssertEqual(ec.records.first { $0.id == "host_commands" }?.key, ["ports", "cmd", "sub", "mode"])
         XCTAssertEqual(ec.records.first { $0.id == "host_commands" }?.column("ec_ram")?.ref, "ec_ram")

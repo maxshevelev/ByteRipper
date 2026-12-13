@@ -439,7 +439,11 @@ extension ContentStore {
                 throw CodeAnalysisError.analysisMismatch(
                     "the registry names \(guid) \(entry.name), not \(expectName): nothing removed")
             }
-            let references = try guidReferences(guid: guid, name: entry.name)
+            // A use of another GUID the registry holds under the same name is
+            // that entry's: a wrong entry beside the right one (issue 82b32d8a).
+            let references = try guidReferences(guid: guid, name: entry.name).filter { reference in
+                reference.guid == guid || registry.entries[reference.guid]?.name != entry.name
+            }
             if !references.isEmpty {
                 let list = references.map { ref in
                     "\(ref.kind) \(ref.at)\(ref.name.map { " (\($0))" } ?? "")"

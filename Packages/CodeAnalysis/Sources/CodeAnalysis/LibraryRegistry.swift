@@ -25,8 +25,8 @@ public struct LibraryBody: Codable, Hashable, Comparable, Sendable {
     /// A body under Function ID's four instructions, which it does not hash. The
     /// owner hashes its exact bytes instead. One `RET` is many functions, so
     /// bytes alone identify nothing: `full` is the bytes, shared as a shape by
-    /// every entry holding them, and an entry's `specific` is its own at random,
-    /// which makes the entry's id. A review binds a function to one by that id.
+    /// every entry holding them, and an entry's `specific` is drawn from the
+    /// function it is first made of, which makes the entry's id. A review binds a function to one by that id.
     public var isShort: Bool { size < Self.functionIDMinimum }
     public static let functionIDMinimum = 4
 
@@ -35,10 +35,18 @@ public struct LibraryBody: Codable, Hashable, Comparable, Sendable {
         key.split(separator: "-").first.flatMap { Int($0, radix: 16) }.map { $0 < functionIDMinimum } ?? false
     }
 
-    /// The body with a `specific` of its own, for a new short entry.
-    func withOwnIdentity() -> LibraryBody {
+    /// The body with a `specific` of its own, for a new short entry: from the
+    /// function's module and address, so a dry run names the entry the publish
+    /// makes (issue ba552538). `isTaken` says an id is another function's
+    /// already; the next one is drawn then.
+    func withOwnIdentity(module: SHA256Digest, address: String, isTaken: (String) -> Bool) -> LibraryBody {
         var body = self
-        body.specific = String((0..<16).map { _ in "0123456789abcdef".randomElement()! })
+        var round = 0
+        repeat {
+            let seed = "\(key) \(module.hex) \(address.lowercased()) \(round)"
+            body.specific = String(SHA256Digest(data: Data(seed.utf8)).hex.prefix(16))
+            round += 1
+        } while isTaken(body.key)
         return body
     }
 
@@ -1314,13 +1322,6 @@ extension ContentStore {
             : try proposals.map { try putObject($0.entry) }
         return try withLock {
             var index = try libraryIndex()
-            // A decision that names an entry this publish does not offer is a
-            // typo, not a take: refused before anything is written.
-            let named = take.ids.union(entryReasons.keys)
-            if let unknown = named.subtracting(Self.offeredIds(proposals, index)).sorted().first {
-                throw CodeAnalysisError.analysisMismatch(
-                    "no proposal in this publish carries the library entry \(unknown)")
-            }
             var result = LibraryWriteResult()
             var histories: [String: LibraryHistory] = [:]
             var changedIndex = false
@@ -1341,6 +1342,12 @@ extension ContentStore {
             // gave, and must record the entry it becomes, whichever of the two
             // the loop reaches first (issue 38a7f82b).
             var ownIdentity: [String: LibraryBody] = [:]
+            func identity(of proposal: LibraryProposal) -> LibraryBody {
+                proposal.body.withOwnIdentity(module: module, address: proposal.address) { id in
+                    index.entries[id] != nil || index.bodies[id] != nil || index.takenOut?[id] != nil
+                        || FileManager.default.fileExists(atPath: libraryHistoryURL(id).path)
+                }
+            }
             // A short body bound to an entry, with the entry's instructions
             // and only its references' addresses other, reaching data of the
             // same names: another variant of the entry (issue 33cc22d2). It
@@ -1373,12 +1380,20 @@ extension ContentStore {
                     shortJoins[proposal.body.key] = id
                     continue
                 }
-                ownIdentity[proposal.body.key] = proposal.body.withOwnIdentity()
+                ownIdentity[proposal.body.key] = identity(of: proposal)
             }
             // The same bytes offered twice are two functions: neither is the
             // one a caller's key names.
             for (key, count) in Dictionary(proposals.map { ($0.body.key, 1) }, uniquingKeysWith: +) where count > 1 {
                 ownIdentity[key] = nil
+            }
+            // A decision that names an entry this publish does not offer is a
+            // typo, not a take: refused before anything is written.
+            let named = take.ids.union(entryReasons.keys)
+            if let unknown = named.subtracting(Self.offeredIds(proposals, index))
+                .subtracting(ownIdentity.values.map(\.key)).sorted().first {
+                throw CodeAnalysisError.analysisMismatch(
+                    "no proposal in this publish carries the library entry \(unknown)")
             }
             for (offered, digest) in zip(proposals, stored).sorted(by: { $0.0.body < $1.0.body }) {
                 // A short body is the entry its review was made on, or one of
@@ -1411,7 +1426,7 @@ extension ContentStore {
                         changedIndex = true
                         continue
                     } else {
-                        proposal.body = ownIdentity[proposal.body.key] ?? proposal.body.withOwnIdentity()
+                        proposal.body = ownIdentity[proposal.body.key] ?? identity(of: proposal)
                     }
                     proposal.variantOf = nil
                 }

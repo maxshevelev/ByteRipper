@@ -289,6 +289,19 @@ final class GuidRegistryTests: XCTestCase {
         XCTAssertNotNil(try store.guidRegistry().entries[reset])
     }
 
+    /// Issue 82b32d8a: a wrong GUID beside the right one, both under the name
+    /// the module records for the right one. The module uses the right entry.
+    func testAWrongGuidBesideTheRightOneOfItsNameIsRemoved() throws {
+        let wrong = "9C98130A-8921-45EB-CCAA-16041C6BB7AD"
+        _ = try store.offerGuid(offer("gAmdFactoryResetPpiGuid", guid: wrong), by: "First")
+        try record(ccx, [interface(reset, "gAmdFactoryResetPpiGuid", at: "0x2468")])
+        XCTAssertThrowsError(try store.removeGuid(wrong, reason: "x"), "the registry holds no other entry of the name")
+        _ = try store.offerGuid(offer("gAmdFactoryResetPpiGuid"), by: "First")
+        XCTAssertThrowsError(try store.removeGuid(reset, reason: "x"), "the module records this one")
+        XCTAssertTrue(try store.removeGuid(wrong, reason: "wrong").applied)
+        XCTAssertEqual(try store.guidRegistry().entries[reset]?.name, "gAmdFactoryResetPpiGuid")
+    }
+
     func testAMirrorDropsARemovedEntry() throws {
         _ = try store.offerGuid(offer("gAmdFactoryResetPpiGuid"), by: "First")
         let mirror = try ContentStore(root: directory.appendingPathComponent("mirror"))

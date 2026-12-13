@@ -966,6 +966,27 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(Set(again.unchanged.map(\.name)), ["NextDevicePathNode", "ReadUnaligned16"])
     }
 
+    /// A dry run names a new short entry by the id the publish gives it, so a
+    /// reason taken from its answer is not refused as a typo (issue ba552538).
+    func testADryRunNamesTheShortEntryThePublishMakes() throws {
+        let short = LibraryBody(size: 2, full: "cd8c73a1813dd097", specific: "df6943945858f55c")
+        let offered = [proposal("DevicePathType", body: short, address: "0xEB8C")]
+        func put(dryRun: Bool, _ reasons: [String: String] = [:]) throws -> LibraryWriteResult {
+            try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: offered,
+                                        take: LibraryTake.none.with(entryReasons: reasons), dryRun: dryRun)
+        }
+        let id = try XCTUnwrap(put(dryRun: true).added.first?.id)
+        XCTAssertEqual(try put(dryRun: true).added.first?.id, id)
+        XCTAssertThrowsError(try put(dryRun: true, [id: "new"])) {
+            XCTAssertTrue("\($0)".contains("adds it as a new entry"), "\($0)")
+        }
+        XCTAssertEqual(try put(dryRun: false).added.first?.id, id)
+        // The same bytes at another address are another function, and another entry.
+        let other = try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: [
+            proposal("DevicePathSubType", body: short, address: "0xEB90")], dryRun: true)
+        XCTAssertNotEqual(other.added.first?.id, id)
+    }
+
     /// A caller recorded before issue 38a7f82b names its short callee by the
     /// owner's key: it is read, and re-pointed, as the entry that key became.
     func testAStaleShortCalleeIsReadAsTheEntryItBecame() throws {

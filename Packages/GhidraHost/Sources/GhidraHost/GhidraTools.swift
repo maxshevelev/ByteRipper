@@ -1950,8 +1950,7 @@ public enum GhidraTools {
                     there — shown with that branch. `note` says what the record's rows cover, in a \
                     sentence; `not_checked` what the review has not checked yet, so the reader does not \
                     take the rows as whole there (a partial record needs one of the two). Every value is checked first and one wrong value refuses the whole call, \
-                    naming it as `record[row i].column: expected …`. The answer is the record as \
-                    `ghidra_records` reads it.
+                    naming it as `record[row i].column: expected …`.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,

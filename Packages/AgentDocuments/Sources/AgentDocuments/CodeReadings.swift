@@ -595,7 +595,7 @@ public final class CodeReadings {
             "sha256": .string(source.manifest.module.sha256.hex),
             "recipe": .string(source.manifest.recipe.id),
             "origin": originItem(source.manifest.reading?.origin),
-            "interfaces": interfacesItem(source.manifest.reading?.interfaces, guids: guids),
+            "interfaces": interfacesCount(source.manifest.reading?.interfaces),
             "records": recordsItem(source.manifest.reading)
         ]
         if let document = source.document { body["document"] = .string(document) }
@@ -1027,6 +1027,20 @@ private func originItem(_ origin: ModuleOrigin?) -> JSONValue {
     if let confidence = origin.confidence { item["confidence"] = .string(confidence.rawValue) }
     if let vendor = origin.vendor { item["vendor"] = .string(vendor) }
     return .object(item)
+}
+
+/// How many interfaces the module's review recorded, on every `code_query`
+/// answer: the lists themselves were 75 KB on BdsDxe, past the bound of one
+/// answer (issue 7c838ee7), and `code_modules` and `ghidra_interfaces` give
+/// them. Null as `interfacesItem` is.
+private func interfacesCount(_ interfaces: ModuleInterfaces?) -> JSONValue {
+    guard let interfaces else { return .null }
+    func count(_ list: [ModuleInterfaces.Interface]?) -> JSONValue { list.map { .int(Int64($0.count)) } ?? .null }
+    return .object([
+        "installs": count(interfaces.installs), "locates": count(interfaces.locates),
+        "notifies": count(interfaces.notifies),
+        "unanswered": .array(interfaces.unanswered.map(JSONValue.string))
+    ])
 }
 
 /// What the module installs, locates and is notified of, as its review

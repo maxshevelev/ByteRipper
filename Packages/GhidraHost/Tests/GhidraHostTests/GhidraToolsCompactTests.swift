@@ -21,6 +21,24 @@ final class GhidraToolsCompactTests: XCTestCase {
         XCTAssertEqual(GhidraTools.compact(proposal, tool: "ghidra_rename", arguments: [:]), proposal)
     }
 
+    /// A record's write answers the rows it wrote, not the table (issue cb9dd8dd).
+    func testARecordWriteAnswersTheRowsItWrote() throws {
+        let answer = try value("""
+            {\(identity),"unanswered":["gpio"],"warnings":[],"records":[{"id":"host_commands","status":"partial",
+             "key":["ports","cmd"],"columns":[{"id":"cmd"}],"note":"a long note","row_count":3,"next":null,
+             "rows":[{"ports":"62/66","cmd":"0x80","effect":"a"},{"ports":"68/6C","cmd":"0x45","effect":"b"},
+                     {"ports":"68/6C","cmd":"0x46","effect":"c"}]}]}
+            """)
+        let expected = try value("""
+            {"unanswered":["gpio"],"warnings":[],"records":[{"id":"host_commands","status":"partial","row_count":3,
+             "next":null,"rows":[{"ports":"68/6C","cmd":"0x45","effect":"b"}],"rows_left_out":2}]}
+            """)
+        for cmd in [JSONValue.string("0x45"), .int(0x45)] {
+            let patch: JSONValue = .array([.object(["ports": "68/6C", "cmd": cmd, "effect": "b"])])
+            XCTAssertEqual(GhidraTools.compact(answer, tool: "ghidra_set_record", arguments: ["patch": patch]), expected)
+        }
+    }
+
     /// A batch of renames, comments or equates repeats the call's identity in
     /// every item; compact, it is in none, and what each item did stays.
     func testBatchItemsLoseTheIdentityTheyRepeat() throws {

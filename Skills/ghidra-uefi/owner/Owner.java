@@ -9301,7 +9301,9 @@ public class Owner {
             // slot means the storage was split, not named, and the call is
             // refused rather than answered as applied.
             if (type != null) requireTypeTaken(function, applied, type);
-            HighFunction after = decompile(function).getHighFunction();
+            DecompileResults afterResults = decompile(function);
+            HighFunction after = afterResults == null ? null : afterResults.getHighFunction();
+            if (after == null) throw stoppedDecompiling(afterResults, applied, storage, null);
             java.util.List<String> left = new java.util.ArrayList<>();
             String nowStorage = storage;
             if (after != null) {
@@ -9620,6 +9622,7 @@ public class Owner {
         }
         DecompileResults afterResults = decompile(function);
         HighFunction after = afterResults == null ? null : afterResults.getHighFunction();
+        if (after == null) throw stoppedDecompiling(afterResults, applied, askedStorage, askedFirstUse);
         if (after != null) {
             // The decompiler can leave a name out again, as it does for an
             // `in_` value read before this function writes it: not applied.
@@ -9698,6 +9701,21 @@ public class Owner {
             }
         }
         return answer;
+    }
+
+    /**
+     * The refusal of a name the function no longer decompiles with: two names
+     * on values the decompiler joins into one variable stop it ("Symbols …
+     * assigned to the same variable"). Answered as applied, every later write
+     * in the function failed (issue 3da5af2b); refused, it rolls back.
+     */
+    private Failure stoppedDecompiling(DecompileResults results, String name, String storage, Address firstUse) {
+        String why = results == null ? null : results.getErrorMessage();
+        return new Failure(409, "with the name " + name + " on " + storage
+            + (firstUse == null ? "" : " at " + hex(firstUse)) + " the function does not decompile"
+            + (why == null || why.isBlank() ? "" : ": " + why.trim())
+            + ". Nothing was changed. If the decompiler says two names are on the same variable, it joins the two values:"
+            + " keep the name the first one has and say what this one is in an eol comment");
     }
 
     /**

@@ -61,6 +61,9 @@ extension GhidraTools {
         case "ghidra_disassembly":
             note += "; an instruction with no references has no `references`, and a reference gives `to` and "
                 + "`type`, with `function` only when it is another function"
+        case "ghidra_set_record":
+            note += "; the record comes as its `status`, `row_count` and the rows this call wrote, without its "
+                + "columns and the rest of the table (`rows_left_out` counts those), and `ghidra_records` reads them"
         default:
             break
         }
@@ -77,6 +80,8 @@ extension GhidraTools {
             value = compactFunction(value)
         case "ghidra_disassembly":
             value = compactDisassembly(value)
+        case "ghidra_set_record":
+            value = compactRecordWrite(value, arguments: arguments)
         case "ghidra_type_definition":
             // `program` here is the type as the program holds it, not the
             // program's name: identity is taken off first, the type kept.
@@ -113,6 +118,41 @@ extension GhidraTools {
         guard var object = value.objectValue, object["project"] != nil, object["program"] != nil else { return value }
         for key in identityKeys where !(keepLanguage && key == "language") { object[key] = nil }
         return .object(object)
+    }
+
+    /// A record as a write answers it: where it stands and the rows the call
+    /// gave, by their key. One patched row was answered with the whole table,
+    /// 40 KB on a large one (issue cb9dd8dd).
+    static func compactRecordWrite(_ value: JSONValue, arguments: [String: JSONValue]) -> JSONValue {
+        guard var answer = value.objectValue, let records = answer["records"]?.arrayValue else { return value }
+        // Rows may come as the JSON text of a list, as the tool takes them.
+        func given(_ field: String) -> [[String: JSONValue]] {
+            var list = arguments[field]
+            if let text = list?.stringValue { list = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
+            return (list?.arrayValue ?? []).compactMap(\.objectValue)
+        }
+        // A number is one value as `69`, `0x45` and `"0x45"`.
+        func plain(_ value: JSONValue?) -> String {
+            guard let value, value != .null else { return "" }
+            guard let text = value.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() else {
+                return String(decoding: value.encoded(), as: UTF8.self)
+            }
+            if text.hasPrefix("0x"), let number = UInt64(text.dropFirst(2), radix: 16) { return String(number) }
+            return text
+        }
+        let written = given("rows") + given("upsert") + given("patch")
+        answer["records"] = .array(records.map { record in
+            guard var object = record.objectValue, let rows = object["rows"]?.arrayValue else { return record }
+            let key = object["key"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let keys = Set(written.map { row in key.map { plain(row[$0]) } })
+            let kept = rows.filter { row in keys.contains(key.map { plain(row.objectValue?[$0]) }) }
+            object["rows"] = .array(kept)
+            if kept.count < rows.count { object["rows_left_out"] = .int(Int64(rows.count - kept.count)) }
+            for field in ["columns", "key", "parameters"] { object[field] = nil }
+            for field in ["note", "not_checked", "branch_notes"] where arguments[field] == nil { object[field] = nil }
+            return .object(object)
+        })
+        return .object(answer)
     }
 
     /// The live proposals in full; a settled one as what it was and how it
