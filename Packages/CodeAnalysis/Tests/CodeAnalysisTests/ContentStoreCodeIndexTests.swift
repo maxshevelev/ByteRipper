@@ -92,6 +92,28 @@ final class ContentStoreCodeIndexTests: XCTestCase {
         }
     }
 
+    /// An index whose nodes an earlier build wrote is made again by the store
+    /// that makes indexes; a mirror shows it as it is, whichever of the two is
+    /// the older, so an app and a server need not be updated together.
+    func testNodesOfAnEarlierTextAreMadeAgainAndStillReadByAMirror() throws {
+        let server = try ContentStore(root: folder.appendingPathComponent("server"))
+        let digest = try recorded(server, try artifact())
+        let made = try server.codeIndex(of: digest, module: module)
+        let earlier = CodeIndexRecord(version: made.version, artifact: made.artifact, module: made.module,
+                                      registry: made.registry, functions: made.functions, nodes: made.nodes)
+        let kept = server.indexesURL.appendingPathComponent("artifacts/\(digest.hex).json")
+        let data = try JSONEncoder().encode(earlier)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("nodesText"), "as an earlier build wrote it")
+        try data.write(to: kept)
+
+        var mirror = try ContentStore(root: folder.appendingPathComponent("mirror"))
+        mirror.partSource = ContentStore.PartSource(root: { _ in nil }, files: { _ in [:] }, index: { _, _ in data })
+        XCTAssertEqual(try mirror.codeIndex(of: digest, module: module), earlier)
+
+        XCTAssertEqual(try server.codeIndex(of: digest, module: module), made, "made again")
+        XCTAssertEqual(server.storedCodeIndex(of: digest)?.nodesText, CodeIndexRecord.currentNodesText)
+    }
+
     func testANewRevisionMakesOnlyTheUsagesOfWhatItChanged() throws {
         let store = try ContentStore(root: folder)
         let first = try store.codeIndex(of: try recorded(store, try artifact()), module: module)

@@ -16,19 +16,28 @@ import Foundation
 /// - the record naming them for an artifact (`CodeIndexRecord`), in
 ///   `indexes/v<N>/artifacts/`.
 ///
-/// A record is made again when the library registry the functions were
+/// A record is made again when `CodeNodes` writes its nodes otherwise now
+/// (`currentNodesText`), when the library registry the functions were
 /// read through has changed, when the module's bytes have arrived since, or
 /// when an object it names is gone. A mirror makes nothing: it asks the
 /// server, which makes what it lacks.
 public struct CodeIndexRecord: Codable, Equatable, Sendable {
-    /// What the index holds for the same artifact. Raised whenever a node
-    /// or a usage would come out otherwise — `CodeNodes`, `CodeUsages`, the
-    /// parts' format — so every store makes its indexes again: the folders
-    /// are named by it, a function's key and every part carry it, and a
-    /// part of another version is not read.
-    public static let currentVersion = 5
+    /// What a reader has to know to read the index: the parts' format and
+    /// what a usage means. Raised when a reader of the version before would
+    /// read it wrongly, and only then: a server and an app of different
+    /// versions do not read each other's index, so raising it makes both be
+    /// updated at once. The folders are named by it, a function's key and
+    /// every part carry it, and a part of another version is not read.
+    public static let currentVersion = 4
+    /// What the nodes' own C looks like. Raised when `CodeNodes` writes the
+    /// same node otherwise: a store that makes indexes makes them again, and
+    /// a reader of any build shows what it is given.
+    /// 1: an array in a constant is its elements, not one number.
+    public static let currentNodesText = 1
 
     public let version: Int
+    /// The `currentNodesText` the nodes were made by; nil before it was kept.
+    public let nodesText: Int?
     public let artifact: SHA256Digest
     /// The module whose bytes the tables were read from; nil when the store
     /// had none.
@@ -52,8 +61,9 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     }
 
     public init(version: Int, artifact: SHA256Digest, module: SHA256Digest?, registry: String,
-                functions: [Function], nodes: SHA256Digest) {
+                functions: [Function], nodes: SHA256Digest, nodesText: Int? = nil) {
         self.version = version
+        self.nodesText = nodesText
         self.artifact = artifact
         self.module = module
         self.registry = registry
@@ -177,7 +187,7 @@ extension ContentStore {
     }
 
     private func isCurrent(_ record: CodeIndexRecord, module: SHA256Digest) -> Bool {
-        record.registry == registryState()
+        record.nodesText == CodeIndexRecord.currentNodesText && record.registry == registryState()
             && (record.module.map { $0 == module } ?? !hasModuleBytes(module))
             && record.objects.allSatisfy(hasObject)
     }
@@ -212,7 +222,8 @@ extension ContentStore {
         }
         let record = CodeIndexRecord(version: CodeIndexRecord.currentVersion, artifact: digest,
                                      module: bytes == nil ? nil : module, registry: registry,
-                                     functions: functions, nodes: nodesDigest)
+                                     functions: functions, nodes: nodesDigest,
+                                     nodesText: CodeIndexRecord.currentNodesText)
         try atomicWrite(try Self.indexEncoder.encode(record), to: indexRecordURL(digest))
         return record
     }
