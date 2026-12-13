@@ -22,6 +22,9 @@ public enum FITEditProblem: Equatable, Sendable, Error {
     /// cannot grow (§9.1). Carries what is in the way, because "no empty slot"
     /// on its own leaves nobody anywhere to go.
     case theTableCannotGrow(after: String)
+    /// The table has no empty slot and the image ends where the next one would
+    /// be: there are no bytes there to be free or taken.
+    case theTableEndsTheImage
     /// The run would have to grow further than there is room for. Carries how
     /// much more it needs and what it would have to grow through — a refusal
     /// that says neither leaves the user with nowhere to go.
@@ -66,8 +69,10 @@ public enum FITEditProblem: Equatable, Sendable, Error {
         case .theTableCannotGrow(let after):
             return L("The table has no empty slot, and the sixteen bytes after it are not free — they are %1$@.",
                      after)
+        case .theTableEndsTheImage:
+            return L("The table has no empty slot, and the image ends right after it.")
         case .theRunCannotGrow(let needed, let inside):
-            return L("The microcode run needs 0x%1$@ more bytes than are free after it, in %2$@.",
+            return L("There is not enough room after the last microcode: 0x%1$@ more bytes are needed. Area: %2$@.",
                      needed.bareHexNumber, inside)
         case .cannotRemoveTheHeader:
             return L("The header is not an entry.")
@@ -266,6 +271,14 @@ public enum FITEditor {
         guard range.upperBound <= end, let byte = reader.uint8(at: range.lowerBound)
         else { return false }
         return reader.isFilled(range.lowerBound..<end, with: byte)
+    }
+
+    /// How many bytes from `start` are free by the same rule, up to `end`:
+    /// the erased ones, or all of them where a fill runs on to `fillTo`.
+    static func freeBytes(from start: UInt64, upTo end: UInt64, fillTo: UInt64, in reader: ImageReader) -> UInt64 {
+        guard start < end, let bytes = reader.bytes(start..<end) else { return 0 }
+        if isFree(start..<end, upTo: fillTo, in: reader) { return end - start }
+        return UInt64(bytes.prefix { $0 == 0xFF }.count)
     }
 
     /// What this image pads with, at `offset`.
@@ -563,11 +576,11 @@ public enum FITEditor {
         let end = table.range.upperBound
         let needed = end..<(end + FITEntry.size)
         guard reader.has(needed), let bytes = reader.bytes(needed) else {
-            return .taken("past the end of the image")
+            return .pastTheEnd
         }
         func whatIsThere() -> RoomAfterTheTable {
             let head = bytes.prefix(4).map { String(format: "%02X", $0) }.joined(separator: " ")
-            return .taken("\(head)… at " + end.hexNumber)
+            return .taken("\(head)…, " + end.hexNumber)
         }
 
         // Whose are they? Bytes in the same element as the table are nobody
@@ -587,7 +600,7 @@ public enum FITEditor {
             break
         default:
             guard sameElement else {
-                return .taken("inside \(theirs.name) at " + theirs.range.lowerBound.hexNumber)
+                return .taken("\(theirs.name), " + theirs.range.lowerBound.hexNumber)
             }
         }
         // Filler to the end of whatever holds it, whatever byte the tool that
@@ -600,6 +613,16 @@ public enum FITEditor {
     private enum RoomAfterTheTable {
         case free
         case taken(String)
+        case pastTheEnd
+
+        /// Why the table cannot grow, where nothing else helps either.
+        var problem: FITEditProblem? {
+            switch self {
+            case .free: return nil
+            case .taken(let what): return .theTableCannotGrow(after: what)
+            case .pastTheEnd: return .theTableEndsTheImage
+            }
+        }
     }
 
     /// The microcode row whose component is these very bytes.
@@ -680,16 +703,16 @@ public enum FITEditor {
         // Rows do not decrease in type (§3), so a microcode row goes after the
         // last one there is.
         let insertion = (rows.lastIndex { type(of: $0) == FIT.microcodeType } ?? 0) + 1
-        switch roomAfterTheTable(table, image: image, reader: reader) {
-        case .free:
+        let room = roomAfterTheTable(table, image: image, reader: reader)
+        if room.problem == nil {
             // The table grows by a row and the header's count goes up with it
             // (§9.2 step 6), which needs the sixteen bytes after the table to
             // be free.
             rows.insert(entryBytes(address: landed + addressDiff), at: insertion)
-        case .taken(let what):
+        } else {
             guard let slot = rows.indices.first(where: {
                 $0 >= insertion && type(of: rows[$0]) == FIT.emptyType
-            }) else { return .failure(.theTableCannotGrow(after: what)) }
+            }) else { return .failure(room.problem ?? .noSuchEntry) }
             // Nowhere to grow into, so an empty slot is eaten instead (§9.4).
             // The table keeps its length and the count stays as it was — the
             // fallback rather than the first choice, because a slot in the
@@ -1054,11 +1077,14 @@ public enum FITEditor {
         var growth: (write: ToolTransaction.Write, grown: UEFINode)?
         if next > oldEnd {
             let area = spareArea(around: start, image: image, reader: reader, in: language)
-            let where_ = "\(area.name) at \(area.range.hexExtent)"
+            let where_ = "\(area.name), \(area.range.hexExtent)"
             guard next <= reader.count,
                   isFree(oldEnd..<next, upTo: area.range.upperBound, in: reader)
             else {
-                return .failure(.theRunCannotGrow(needed: next - oldEnd, inside: where_))
+                // What is short, not the whole growth: some of it may fit.
+                let free = freeBytes(from: oldEnd, upTo: min(next, area.range.upperBound, reader.count),
+                                     fillTo: area.range.upperBound, in: reader)
+                return .failure(.theRunCannotGrow(needed: next - oldEnd - free, inside: where_))
             }
             if next > area.range.upperBound {
                 guard let found = fileGrowth(

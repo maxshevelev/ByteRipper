@@ -169,6 +169,46 @@ final class FITEditorTests: XCTestCase {
         XCTAssertEqual(needed, 0x100)
     }
 
+    /// What stands behind the table is named by its bytes, or by the element
+    /// that holds them, and where it is; no English word is put into a
+    /// translated sentence.
+    func testWhatStandsBehindTheTableIsNamedWithoutEnglishWords() throws {
+        let bytes = image(contents: [0x1020: [0x4D, 0x5A, 0x90, 0x00]])
+        guard case .failure(let plain) = try add(newMicrocode, to: bytes) else { return XCTFail("expected a refusal") }
+        XCTAssertEqual(plain, .theTableCannotGrow(after: "4D 5A 90 00…, 0x1020"))
+
+        let parsed = UEFIImage(size: UInt64(bytes.count), roots: [
+            UEFINode(kind: .padding, name: "Padding", range: 0x1000..<0x1020),
+            UEFINode(kind: .volume, name: "FvMain", range: 0x1020..<0x1800),
+            UEFINode(kind: .padding, name: "Padding", range: 0x1800..<0x4000)
+        ], addressDiff: 0xFFFF_0000)
+        guard case .failure(let named) = try add(newMicrocode, to: bytes, image: parsed) else {
+            return XCTFail("expected a refusal")
+        }
+        XCTAssertEqual(named, .theTableCannotGrow(after: "FvMain, 0x1020"))
+    }
+
+    /// A table that ends with the image has no bytes after it to be taken.
+    func testATableAtTheImagesEndSaysSo() throws {
+        guard case .failure(let problem) = try add(newMicrocode, to: image(tableOffset: 0xFFE0)) else {
+            return XCTFail("expected a refusal")
+        }
+        XCTAssertEqual(problem, .theTableEndsTheImage)
+    }
+
+    /// Half the room is free: the refusal asks for the other half, and says
+    /// where without an English word in it.
+    func testTheRefusalAsksOnlyForWhatIsShort() throws {
+        let bytes = image(contents: [0x2180: [0x11, 0x22, 0x33, 0x44]])
+        let padding = UEFINode(kind: .padding, name: "Raw", range: 0x1800..<0x2400)
+        let parsed = UEFIImage(size: UInt64(bytes.count), roots: [padding], addressDiff: 0xFFFF_0000)
+
+        guard case .failure(let problem) = try add(newMicrocode, to: bytes, image: parsed) else {
+            return XCTFail("expected a refusal")
+        }
+        XCTAssertEqual(problem, .theRunCannotGrow(needed: 0x80, inside: "Raw, 0x1800–0x23FF"))
+    }
+
     /// The element the run sits in bounds it: past its end is another
     /// structure, or another flash region.
     func testTheRunCannotGrowPastItsElement() throws {
