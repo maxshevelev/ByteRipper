@@ -1,0 +1,225 @@
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+index 2858ea9..9f25cdf 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.cc
+@@ -2020,6 +2020,119 @@ int4 RuleBitFieldLoad::applyOp(PcodeOp *op,Funcdata &data)
+   return 1;
+ }
+ 
++bool RuleJoinedFieldRead::isZeroTest(Varnode *vn)
++
++{
++  list<PcodeOp *>::const_iterator iter;
++  if (vn->hasNoDescend()) return false;
++  for(iter=vn->beginDescend();iter!=vn->endDescend();++iter) {
++    PcodeOp *op = *iter;
++    if (op->code() != CPUI_INT_EQUAL && op->code() != CPUI_INT_NOTEQUAL) return false;
++    if (op->getIn(0) != vn || !op->getIn(1)->constantMatch(0)) return false;
++  }
++  return true;
++}
++
++/// A whole structure of bit fields prints its field after the join as it is. Only
++/// a part of a wider one, which has no data-type of its own to print, is taken,
++/// and only under the mask of exactly one field: a wider mask, as in
++/// (flags & 0xfe), clears a field rather than tests one.
++/// \param dt is the data-type read on one path
++/// \param size is the number of bytes read
++/// \param mask is the mask applied after the join
++bool RuleJoinedFieldRead::isOneField(Datatype *dt,int4 size,uintb mask)
++
++{
++  if (dt->getMetatype() != TYPE_PARTIALSTRUCT) return false;
++  TypePartialStruct *part = (TypePartialStruct *)dt;
++  if (part->getParent()->getMetatype() != TYPE_STRUCT) return false;
++  TypeStruct *st = (TypeStruct *)part->getParent();
++  if (mask == 0 || st->numBitFields() == 0) return false;
++  int4 lsb = leastsigbit_set(mask);
++  uintb bits = mask >> lsb;
++  if ((bits & (bits + 1)) != 0) return false;
++  BitRange range(part->getOffset(),size,lsb,popcount(bits),st->getBitField(0).bits.isBigEndian);
++  return st->findMatchingBitField(range) != (const TypeBitField *)0;
++}
++
++void RuleJoinedFieldRead::getOpList(vector<uint4> &oplist) const
++
++{
++  oplist.push_back(CPUI_MULTIEQUAL);
++}
++
++int4 RuleJoinedFieldRead::applyOp(PcodeOp *op,Funcdata &data)
++
++{
++  Varnode *vn = op->getOut();
++  if (vn->getSize() > 2 || vn->isAddrTied()) return 0;
++  // Every path only joins here
++  BlockBasic *bl = op->getParent();
++  for(int4 i=0;i<op->numInput();++i) {
++    Varnode *in = op->getIn(i);
++    if (in->isConstant() || in == vn) return 0;
++    if (bl->getIn(i)->sizeOut() != 1) return 0;
++  }
++  // Each use is under the mask of one field on at least one path, and they are few: every one becomes a
++  // join of its own
++  vector<PcodeOp *> ands;
++  list<PcodeOp *>::const_iterator iter;
++  for(iter=vn->beginDescend();iter!=vn->endDescend();++iter) {
++    PcodeOp *andOp = *iter;
++    if (andOp->code() != CPUI_INT_AND || andOp->getIn(0) != vn || !andOp->getIn(1)->isConstant()) return 0;
++    uintb mask = andOp->getIn(1)->getOffset();
++    bool anyField = false;
++    for(int4 i=0;i<op->numInput() && !anyField;++i) {
++      Varnode *in = op->getIn(i);
++      anyField = in->isAddrTied() && isOneField(in->getTypeReadFacing(op),vn->getSize(),mask);
++    }
++    if (!anyField) return 0;
++    ands.push_back(andOp);
++  }
++  if (ands.empty() || ands.size() > 2) return 0;
++
++  int4 size = vn->getSize();
++  Datatype *dt = data.getArch()->types->getBase(size,TYPE_UINT);
++  for(int4 j=0;j<ands.size();++j) {
++    PcodeOp *andOp = ands[j];
++    uintb mask = andOp->getIn(1)->getOffset();
++    // Only whether the bits are zero matters: the field's own value serves
++    int4 sa = isZeroTest(andOp->getOut()) ? leastsigbit_set(mask) : 0;
++    vector<Varnode *> joined;
++    for(int4 i=0;i<op->numInput();++i) {
++      BlockBasic *pred = (BlockBasic *)bl->getIn(i);
++      PcodeOp *last = pred->lastOp();
++      bool branches = (last != (PcodeOp *)0 && last->isBranch());
++      Varnode *cur = op->getIn(i);
++      if (sa != 0) {
++	PcodeOp *shift = data.newOp(2,andOp->getAddr());
++	data.opSetOpcode(shift,CPUI_INT_RIGHT);
++	data.newUniqueOut(size,shift)->updateType(dt);
++	data.opSetInput(shift,cur,0);
++	data.opSetInput(shift,data.newConstant(4,sa),1);
++	if (branches) data.opInsertBefore(shift,last); else data.opInsertEnd(shift,pred);
++	cur = shift->getOut();
++      }
++      PcodeOp *test = data.newOp(2,andOp->getAddr());
++      data.opSetOpcode(test,CPUI_INT_AND);
++      data.newUniqueOut(size,test)->updateType(dt);
++      data.opSetInput(test,cur,0);
++      data.opSetInput(test,data.newConstant(size,mask >> sa),1);
++      if (branches) data.opInsertBefore(test,last); else data.opInsertEnd(test,pred);
++      joined.push_back(test->getOut());
++    }
++    PcodeOp *multi = data.newOp(joined.size(),op->getAddr());
++    data.opSetOpcode(multi,CPUI_MULTIEQUAL);
++    data.newUniqueOut(size,multi)->updateType(dt);
++    data.opSetAllInput(multi,joined);
++    data.opInsertBegin(multi,bl);
++    data.totalReplace(andOp->getOut(),multi->getOut());
++    data.opDestroy(andOp);
++  }
++  data.opDestroy(op);
++  return 1;
++}
++
+ void RuleBitFieldIn::getOpList(vector<uint4> &oplist) const
+ 
+ {
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
+index 701a340..3be747d 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/bitfield.hh
+@@ -237,6 +237,24 @@ public:
+ };
+ 
+ /// \brief Collapse bitfield pulls starting with mapped Varnodes
++/// \brief Test a bit field in each branch rather than after the branches meet (ByteRipper joined-reads-1)
++///
++/// Code that picks a byte of one global or another and tests one bit of it after the
++/// paths meet tests a different field on each path, and no one field names the test.
++/// With the mask moved into the branches each path reads its own field.
++class RuleJoinedFieldRead : public Rule {
++  static bool isZeroTest(Varnode *vn);	///< Is the value only compared with zero
++  static bool isOneField(Datatype *dt,int4 size,uintb mask);	///< Is the mask one bit field of a part of a structure
++public:
++  RuleJoinedFieldRead(const string &g) : Rule( g, 0, "joinedfieldread") {}	///< Constructor
++  virtual Rule *clone(const ActionGroupList &grouplist) const {
++    if (!grouplist.contains(getGroup())) return (Rule *)0;
++    return new RuleJoinedFieldRead(getGroup());
++  }
++  virtual void getOpList(vector<uint4> &oplist) const;
++  virtual int4 applyOp(PcodeOp *op,Funcdata &data);
++};
++
+ class RuleBitFieldIn : public Rule {
+ public:
+   RuleBitFieldIn(const string &g) : Rule( g, 0, "bitfield_in") {}	///< Constructor
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+index f481b3f..ceee18e 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/coreaction.cc
+@@ -6112,6 +6112,7 @@ void ActionDatabase::universalAction(Architecture *conf)
+     actcleanup->addRule( new RuleBitFieldVolatile("bitfields"));	// ByteRipper volatile-bitfields-1
+     actcleanup->addRule( new RuleBitFieldOut("bitfields"));
+     actcleanup->addRule( new RuleBitFieldLoad("bitfields"));
++    actcleanup->addRule( new RuleJoinedFieldRead("bitfields"));	// ByteRipper joined-reads-1: before the reads are pulled
+     actcleanup->addRule( new RuleBitFieldIn("bitfields"));
+     actcleanup->addRule( new RulePullAbsorb("bitfields"));
+     actcleanup->addRule( new RuleInsertAbsorb("bitfields"));
+diff --git a/Ghidra/Features/Decompiler/src/decompile/datatests/joinedread.xml b/Ghidra/Features/Decompiler/src/decompile/datatests/joinedread.xml
+new file mode 100644
+index 0000000..ef41bbc
+--- /dev/null
++++ b/Ghidra/Features/Decompiler/src/decompile/datatests/joinedread.xml
+@@ -0,0 +1,54 @@
++<decompilertest>
++<binaryimage arch="x86:LE:32:default:gcc">
++<!--
++   One byte or another of a flat bit field structure picked by a branch and
++   tested where the paths meet: each path reads its own field. A byte used
++   whole stays a read of the piece.
++-->
++<bytechunk space="ram" offset="0x1000">
++837c240400 7407 a001003000 eb05 a003003000 2401 c3
++837c240400 7407 a001003000 eb05 a003003000 a802 7407 c6051000300001 c3
++837c240400 7407 a001003000 eb05 a003003000 241c 3c04 7507 c6051000300001 c3
++837c240400 7407 a001003000 eb05 a003003000 24fe c3
++837c240400 7407 a001003000 eb05 a003003000 c3
++</bytechunk>
++<symbol space="ram" offset="0x1000" name="pick"/>
++<symbol space="ram" offset="0x1016" name="test"/>
++<symbol space="ram" offset="0x1035" name="value"/>
++<symbol space="ram" offset="0x1056" name="clear"/>
++<symbol space="ram" offset="0x106c" name="whole"/>
++</binaryimage>
++<script>
++  <com>parse line struct cf { uint1 pcA:1; uint1 bcA:3; uint1 tcA:3; uint1 psA:1; uint1 ppA:1; uint1 dhA:1; uint1 pfA:3; uint1 hiA:3; uint1 pcB:1; uint1 bcB:3; uint1 tcB:3; uint1 psB:1; uint1 ppB:1; uint1 dhB:1; uint1 pfB:3; uint1 hiB:3; };</com>
++  <com>parse line extern uint1 pick(int4 a);</com>
++  <com>parse line extern void test(int4 a);</com>
++  <com>parse line extern void value(int4 a);</com>
++  <com>parse line extern uint1 clear(int4 a);</com>
++  <com>parse line extern uint1 whole(int4 a);</com>
++  <com>map addr r0x300000 cf CONN</com>
++  <com>map addr r0x300010 uint1 SEEN</com>
++  <com>lo fu pick</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu test</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu value</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu clear</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>lo fu whole</com>
++  <com>decompile</com>
++  <com>print C</com>
++  <com>quit</com>
++</script>
++<stringmatch name="Joined bitfield read #1" min="1" max="1"> = CONN\.ppA;</stringmatch>
++<stringmatch name="Joined bitfield read #2" min="1" max="1"> = CONN\.ppB;</stringmatch>
++<stringmatch name="Joined bitfield read #3" min="1" max="1"> = CONN\.dhA;</stringmatch>
++<stringmatch name="Joined bitfield read #4" min="1" max="1"> = CONN\.dhB;</stringmatch>
++<stringmatch name="Joined bitfield read #5" min="2" max="2"> = CONN\._1_1_;</stringmatch>
++<stringmatch name="Joined bitfield read #6" min="2" max="2"> = CONN\._3_1_;</stringmatch>
++<stringmatch name="Joined bitfield read #7" min="1" max="1">return uVar1 &amp; 0xfe;</stringmatch>
++</decompilertest>

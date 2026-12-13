@@ -675,3 +675,38 @@ stay whole.
 - ItEcNmE681: raw pieces from 126 to 31, 12 functions changed. ItEcNmD711: 7
   functions. ItEcNmD562: 1. PeiVariable, BdsDxe, AmdPspSmmV2, PeiCore and
   AmdSocFp6CznPei: none.
+
+# The decompiler patch: a field tested after the branches meet (joined-reads-1)
+
+`joined-reads-1.patch` is applied after `flat-bitfields-1`. It adds
+`RuleJoinedFieldRead` (`bitfield.cc`, `bitfield.hh`), run in the cleanup before
+`RuleBitFieldIn` (`coreaction.cc`), and the datatest `joinedread.xml`.
+
+## What it corrects
+
+Code that serves several ports picks a byte of one port's flags or another's and
+tests one bit after the paths meet. The test is of a different field on each
+path, so no field was named.
+
+| before | after |
+|---|---|
+| `bVar1 = gChgPdcConnFlags._1_1_; … return bVar1 & 1;` | `bVar1 = gChgPdcConnFlags.PlugPresentA; … return bVar1;` |
+
+The mask moves into every branch, the ones that read other storage included
+(`DAT_ram_000809a7 & 1`). Where the result is only compared with zero, each
+branch reads the field's own value, without the shift.
+
+The rule applies when all of these hold:
+
+- every use of the joined value is under a constant mask, and there are at most
+  two of them;
+- on at least one path the value is a part of a wider structure and the mask is
+  exactly one of its bit fields. A structure read whole prints its field after
+  the join already; a mask such as `0xfe` clears a field rather than tests one;
+- every path leads only to the join.
+
+## What depends on it
+
+- The marker names it after `flat-bitfields-1`.
+- ItEcNmE681: ChgUcsiControlWrite and ChgUcsiPortPlugPresent. ItEcNmD562,
+  ItEcNmD711, PeiVariable, BdsDxe, AmdPspSmmV2, PeiCore and AmdSocFp6CznPei: none.
