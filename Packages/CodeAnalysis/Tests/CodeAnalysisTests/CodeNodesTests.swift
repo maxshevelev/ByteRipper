@@ -281,6 +281,27 @@ final class CodeNodesTableTests: XCTestCase {
         return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
     }
 
+    /// A GUID's last eight bytes are an array: printed as one number they read
+    /// backwards, and a review took that for the GUID (issue 82b32d8a).
+    func testAnArrayFieldReadsInTheOrderOfItsBytes() throws {
+        let types = #"""
+        [{"name": "EFI_GUID", "path": "/EFI_GUID", "kind": "typedef", "size": 16,
+          "c": "typedef struct _GUID {\n    /* 0x00 */ UINT32 Data1;\n    /* 0x04 */ UINT16 Data2;\n    /* 0x06 */ UINT16 Data3;\n    /* 0x08 */ UINT8 Data4[8];\n} /* size 0x10 */ EFI_GUID;"},
+         {"name": "ENTRY", "path": "/ENTRY", "kind": "typedef", "size": 24,
+          "c": "typedef struct _ENTRY {\n    /* 0x00 */ EFI_GUID Name;\n    /* 0x10 */ INT16 Steps[2];\n    /* 0x14 */ UINT32 Size;\n} /* size 0x18 */ ENTRY;"}]
+        """#
+        let symbols = #"[{"address": "0x200", "name": "gBoardGuid", "type": "EFI_GUID", "source": "USER_DEFINED"}, {"address": "0x300", "name": "Entry", "type": "ENTRY", "source": "USER_DEFINED"}]"#
+        let guid: [UInt8] = [0xAB, 0x0D, 0x70, 0xC4, 0xB6, 0x41, 0xDF, 0x4F, 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC]
+        let nodes = CodeNodes(artifact: try artifact(language: "x86:LE:64:default", symbols: symbols, types: types)) { address, _ in
+            address.value == 0x200 ? guid : guid + [0xFF, 0xFF, 2, 0, 0x10, 0, 0, 0]
+        }
+        func c(_ name: String) -> String { nodes.nodes.first { $0.name == name }?.c ?? "" }
+        XCTAssertEqual(c("gBoardGuid"), "const EFI_GUID gBoardGuid = { .Data1 = 0xC4700DAB, .Data2 = 0x41B6, .Data3 = 0x4FDF, "
+                       + ".Data4 = { 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC } }; /* at 0x200 */")
+        XCTAssertEqual(c("Entry"), "const ENTRY Entry = { .Name = { 0xC4700DAB, 0x41B6, 0x4FDF, "
+                       + "{ 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC } }, .Steps = { -1, 2 }, .Size = 0x10 }; /* at 0x300 */")
+    }
+
     /// On x64 a pointer is eight bytes; a field typed with a typedef of a
     /// function pointer names the function; a signed field reads with its
     /// sign; with no processor named a table of pointers is not guessed at;
@@ -323,7 +344,7 @@ final class CodeNodesTableTests: XCTestCase {
     }
 
     /// A field of Ghidra's built-in signed type reads with its sign, an
-    /// array of one unsigned; a function pointer's own pointer parameter or
+    /// array of one is its bytes; a function pointer's own pointer parameter or
     /// an array of them does not hide its name.
     func testBuiltInSignedFieldsAndFunctionPointerArrays() throws {
         let types = #"""
@@ -336,7 +357,7 @@ final class CodeNodesTableTests: XCTestCase {
             count == 8 ? bytes : nil
         }
         let table = try XCTUnwrap(nodes.nodes.first { $0.name == "Recs" })
-        XCTAssertTrue(table.c.contains(".Name = 0x84434241, .Count = -2"), table.c)
+        XCTAssertTrue(table.c.contains(".Name = { 0x41, 0x42, 0x43, 0x84 }, .Count = -2"), table.c)
         let c = "typedef struct _S {\n    /* 0x00 */ EFI_STATUS (*Register)(VOID (*Callback)(VOID));\n    /* 0x04 */ VOID (*Hooks[2])(VOID);\n} S;"
         let parsed = try XCTUnwrap(ECFlashDataDecoder.parseStruct(c, size: 12))
         XCTAssertEqual(parsed.fields.map(\.name), ["Register", "Hooks"])

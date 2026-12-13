@@ -426,6 +426,8 @@ public struct CodeNodes: Codable, Equatable, Sendable {
 
     /// The most elements a table spells out; the rest are counted.
     static let tableRows = 512
+    /// The most elements of an array field one line spells out.
+    static let arrayElements = 64
 
     static func isSigned(_ type: String) -> Bool {
         ["INT8", "INT16", "INT32", "INT64", "INTN", "char", "short", "int", "long", "sbyte", "sword", "sdword",
@@ -479,15 +481,47 @@ public struct CodeNodes: Codable, Equatable, Sendable {
             // A pointer field's width is the processor's: not known, not read.
             if !pointers.isEmpty && context.pointerWidth == nil { return nil }
             // A signed field's width: its type's, Ghidra's built-in ones
-            // (`char`, `int`) included; an array (`char Name[16]`) is not one
-            // number, and is shown unsigned.
+            // (`char`, `int`) included; an array is not one number.
             let widths = Dictionary(parsed.fields.map { field in
                 (field.name, field.count != nil ? 0
                     : ECFlashDataDecoder.width(of: field.type, types: byName) ?? sizes[field.type] ?? 0)
             }, uniquingKeysWith: { a, _ in a })
+            // An array is its elements in the order they stand, and a GUID its
+            // four parts: as one number the bytes would read backwards.
+            let whole = Dictionary(parsed.fields.compactMap { field -> (String, ([UInt8]) -> String?)? in
+                if let count = field.count, count > 0, field.bits == nil, !isPointer(field.type),
+                   let each = ECFlashDataDecoder.width(of: field.type, types: byName) ?? sizes[field.type],
+                   [1, 2, 4, 8].contains(each) {
+                    let names = byName[field.type].flatMap { ECFlashDataDecoder.parseEnum($0, size: each) }
+                    guard names != nil || byName[field.type]?.contains("{") != true else { return nil }
+                    return (field.name, { raw in
+                        guard field.offset + count * each <= raw.count else { return nil }
+                        let shown = (0..<min(count, arrayElements)).map { index -> String in
+                            let at = field.offset + index * each
+                            let value = number(Array(raw[at..<(at + each)]))
+                            return names.flatMap { ECFlashDataDecoder.member($0, value, width: each)?.name }
+                                ?? (Self.isSigned(field.type) && field.type != "char" ? signed(value, bytes: each) : hex(value))
+                        }
+                        let more = count > arrayElements ? " /* … \(count - arrayElements) more */" : ""
+                        return "{ " + shown.joined(separator: ", ") + more + " }"
+                    })
+                }
+                if field.count == nil, ["EFI_GUID", "GUID"].contains(field.type) {
+                    return (field.name, { raw in
+                        guard field.offset + 16 <= raw.count else { return nil }
+                        let guid = Array(raw[field.offset..<(field.offset + 16)])
+                        return "{ " + [hex(number(Array(guid[0..<4]))), hex(number(Array(guid[4..<6]))),
+                                       hex(number(Array(guid[6..<8]))),
+                                       "{ " + guid[8...].map { hex(UInt64($0)) }.joined(separator: ", ") + " }"]
+                            .joined(separator: ", ") + " }"
+                    })
+                }
+                return nil
+            }, uniquingKeysWith: { a, _ in a })
             format = { raw in
                 let fields = ECFlashDataDecoder.fields(of: parsed, raw: raw, types: byName)
                 return "{ " + fields.map { field in
+                    if let value = whole[field.name]?(raw) { return ".\(field.name) = \(value)" }
                     let value = pointers.contains(field.name) ? pointed(field.value)
                         : field.member ?? (Self.isSigned(field.type) && field.bits == nil
                                            ? signed(field.value, bytes: widths[field.name] ?? 0) : hex(field.value))
