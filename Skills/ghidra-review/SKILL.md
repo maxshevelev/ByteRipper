@@ -323,8 +323,8 @@ intermediate state and is reported as one.
   Why: `full` counts plate, signature and locals only; it ignores `DAT_`, labels, temporaries and raw-offset calls. Modules at `partial 0` were reopened with dozens of hits.
 - **X1a.** On a follow-up task to a closed module that changes only some bodies, X1 must be clean in the bodies the task changed. A new review is clean everywhere.
   Why: a narrow task is not a reopened review.
-- **X1b.** Before closing a module, read the C for what neither `full` nor X1 counts: raw numbers where a named value belongs (N4, N9), and globals still called `DAT_`. When a finished sibling exists, read the same functions there: a number in this module where the sibling prints a name is work left.
-  Why: the readiness gate and `full` see neither. One module passed both with 754 unnamed variables.
+- **X1b.** Before closing a module, read the C for what X1 does not count: raw numbers where a named value belongs (N4, N9). When a finished sibling exists, read the same functions there: a number in this module where the sibling prints a name is work left.
+  Why: `full` and X1 do not see numbers. One module was `full` with 6 named values; this pass brought it to 210.
 - **X2.** Put a regex in `code_query`'s `pattern`, never in `search`.
   Why: `search` is a substring; `A|B` answers a false 0.
 - **X3.** Leave a `(code **)` call only where the structure behind it is truly unknown, and name that table in the plate. Type the globals behind such calls.
