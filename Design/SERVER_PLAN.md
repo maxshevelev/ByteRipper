@@ -77,7 +77,7 @@ by SHA must already have a project or be sent its bytes (§6.3).
 
 | package | targets | what it is |
 |---|---|---|
-| `Packages/HTTPService` | `HTTPService` | a small HTTP/1.1 server: listener, request parsing, routes with access and body limits, the authorizer seam, long poll. macOS: Network.framework |
+| `Packages/HTTPService` | `HTTPService` | a small HTTP/1.1 server: listener, request parsing, routes with access and body limits, the authorizer seam, long poll. The sockets are a transport of their own (`HTTPTransport`), one per system. macOS: `HTTPTransportNetwork` over Network.framework |
 | `Packages/AgentDocuments` | `AgentDocuments` | the tools both hosts serve over their own documents: the document rule, a tool-module's query, `code_query`/`code_modules`, `ghidra_create` by a node |
 | `Packages/CodeAnalysis` | + `RemoteStore`, `StoreMirror` | the client of a served store and the mirror the app reads; the store itself as today |
 | `Packages/CASService` | `CASService` | the store's routes over `ContentStore` and its change feed, each naming its right |
@@ -238,10 +238,12 @@ byteripper-server relay [--mcp-socket <path>]
 External packages are acceptable for these (the app itself stays without
 them).
 
-- [ ] **HTTP server**: Network.framework is macOS-only — SwiftNIO behind
-      `HTTPService`'s interface on Linux and Windows.
-- [ ] **SHA-256**: `CryptoKit` is macOS-only — swift-crypto (`Crypto`) on the
-      others, chosen with `#if canImport(CryptoKit)`.
+What differs between systems is asked of `Platform` (`Packages/PlatformKit`) or
+of an `HTTPTransport`, each with a target per system that the manifest picks.
+
+- [ ] **HTTP server**: a transport over SwiftNIO beside `HTTPTransportNetwork`.
+- [ ] **`Platform`** on Linux: the hashes (swift-crypto), processes, the socket's
+      options, archives, the JDK lookup.
 - [ ] **File lock**: `flock` (`ContentStore.swift:716`) on POSIX,
       `LockFileEx` on Windows.
 - [ ] **Change notification**: `CodeStoreWatcher` is FSEvents — inotify on

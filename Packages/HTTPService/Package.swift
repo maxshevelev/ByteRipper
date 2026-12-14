@@ -6,10 +6,10 @@
 //  (`CASService`, the Ghidra host) each register routes on it and must not
 //  depend on one another, and because the app never links it.
 //
-//  Written here rather than taken from SwiftNIO: on macOS Network.framework
-//  gives the sockets, and what the server needs above them is a few hundred
-//  lines. On Linux and Windows SwiftNIO goes behind the same interface
-//  (`Design/SERVER_PLAN.md` §9).
+//  The sockets are a transport's (`HTTPTransport`), one target per system, and
+//  the build links the one for the system it is built for. On macOS that is
+//  Network.framework. What the server needs above them is a few hundred lines,
+//  written here and the same everywhere (`Design/SERVER_PLAN.md` §9).
 //
 import PackageDescription
 
@@ -20,7 +20,14 @@ let package = Package(
         .library(name: "HTTPService", targets: ["HTTPService"])
     ],
     targets: [
-        .target(name: "HTTPService"),
+        // The interface between the server and the sockets.
+        .target(name: "HTTPTransport"),
+        // macOS: Network.framework.
+        .target(name: "HTTPTransportNetwork", dependencies: ["HTTPTransport"]),
+        .target(name: "HTTPService", dependencies: [
+            "HTTPTransport",
+            .target(name: "HTTPTransportNetwork", condition: .when(platforms: [.macOS]))
+        ]),
         .testTarget(name: "HTTPServiceTests", dependencies: ["HTTPService"])
     ]
 )
