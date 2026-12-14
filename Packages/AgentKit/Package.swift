@@ -28,12 +28,15 @@ let package = Package(
         .library(name: "AgentKit", targets: ["AgentKit"])
     ],
     dependencies: [
+        // Hashes, processes and what else differs between systems.
+        .package(path: "../PlatformKit"),
         // How an address or a range is written in a refusal, as the app
         // writes it everywhere else.
         .package(path: "../HexText")
     ],
     targets: [
         .target(name: "AgentKit", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "HexText", package: "HexText")
         ]),
         .testTarget(

@@ -1,4 +1,5 @@
 import Foundation
+import PlatformKit
 
 /// The Unix-domain socket the agent service listens on and the relay connects
 /// to (`Design/AGENT_PLAN.md`, "Transport").
@@ -13,7 +14,7 @@ import Foundation
 /// no partial-write bookkeeping, no readiness sources to keep alive.
 public enum UnixSocket {
     public enum Failure: Error, Equatable, CustomStringConvertible {
-        /// `sun_path` holds 104 bytes on macOS, the terminator included.
+        /// `sun_path` holds about a hundred bytes, the terminator included.
         case pathTooLong(String)
         /// Another process — a second copy of the app — is listening there.
         case inUse(String)
@@ -30,19 +31,19 @@ public enum UnixSocket {
 
     /// Connects to the socket at `path` and returns the open descriptor.
     public static func connect(to path: String) throws -> Int32 {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        let fd = Platform.unixStreamSocket()
         guard fd >= 0 else { throw Failure.system("socket", errno) }
         closeOnExec(fd)
         noSigPipe(fd)
         var address = try address(for: path)
         let result = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                POSIX.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
         guard result == 0 else {
             let code = errno
-            Darwin.close(fd)
+            POSIX.close(fd)
             throw Failure.system("connect", code)
         }
         return fd
@@ -56,7 +57,7 @@ public enum UnixSocket {
             guard var pointer = buffer.baseAddress else { return true }
             var remaining = buffer.count
             while remaining > 0 {
-                let written = Darwin.write(fd, pointer, remaining)
+                let written = POSIX.write(fd, pointer, remaining)
                 if written < 0 {
                     if errno == EINTR { continue }
                     return false
@@ -74,7 +75,7 @@ public enum UnixSocket {
     public static func readSome(_ fd: Int32) -> Data? {
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         while true {
-            let count = Darwin.read(fd, &buffer, buffer.count)
+            let count = POSIX.read(fd, &buffer, buffer.count)
             if count > 0 { return Data(buffer[0..<count]) }
             if count < 0, errno == EINTR { continue }
             return nil
@@ -91,13 +92,10 @@ public enum UnixSocket {
             raw.copyBytes(from: bytes)
             raw[bytes.count] = 0
         }
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        Platform.complete(&address)
         return address
     }
 
-    /// A write to a socket whose reader has gone raises SIGPIPE, and SIGPIPE's
-    /// default is to end the process — the whole app, for one client that
-    /// closed its terminal. This makes such a write fail with EPIPE instead.
     /// A process this one starts does not inherit the descriptor. A Ghidra
     /// owner that did kept the listening socket bound after the server had
     /// exited, and the next start found it taken.
@@ -105,9 +103,11 @@ public enum UnixSocket {
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
     }
 
+    /// A write to a socket whose reader has gone raises SIGPIPE, and SIGPIPE's
+    /// default is to end the process — the whole app, for one client that
+    /// closed its terminal. This makes such a write fail with EPIPE instead.
     static func noSigPipe(_ fd: Int32) {
-        var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        Platform.ignoreBrokenPipe(on: fd)
     }
 }
 
@@ -137,13 +137,13 @@ public final class UnixSocketListener: @unchecked Sendable {
             atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if FileManager.default.fileExists(atPath: path) {
             if let fd = try? UnixSocket.connect(to: path) {
-                Darwin.close(fd)
+                POSIX.close(fd)
                 throw UnixSocket.Failure.inUse(path)
             }
             unlink(path)
         }
 
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        let fd = Platform.unixStreamSocket()
         guard fd >= 0 else { throw UnixSocket.Failure.system("socket", errno) }
         var address = try UnixSocket.address(for: path)
         let bound = withUnsafePointer(to: &address) {
@@ -153,7 +153,7 @@ public final class UnixSocketListener: @unchecked Sendable {
         }
         guard bound == 0 else {
             let code = errno
-            Darwin.close(fd)
+            POSIX.close(fd)
             throw UnixSocket.Failure.system("bind", code)
         }
         chmod(path, 0o600)
@@ -161,7 +161,7 @@ public final class UnixSocketListener: @unchecked Sendable {
         UnixSocket.closeOnExec(fd)
         guard listen(fd, 8) == 0, pipe(&pipeFDs) == 0 else {
             let code = errno
-            Darwin.close(fd)
+            POSIX.close(fd)
             unlink(path)
             throw UnixSocket.Failure.system("listen", code)
         }
@@ -188,8 +188,8 @@ public final class UnixSocketListener: @unchecked Sendable {
             }
             // This thread is the only one that uses these, so it is the one
             // that lets them go.
-            Darwin.close(fd)
-            Darwin.close(wakeFD)
+            POSIX.close(fd)
+            POSIX.close(wakeFD)
         }
         thread.name = "AgentSocket.accept"
         thread.start()
@@ -206,8 +206,8 @@ public final class UnixSocketListener: @unchecked Sendable {
         guard fd >= 0 else { return }
         unlink(path)
         var byte: UInt8 = 1
-        _ = Darwin.write(fd, &byte, 1)
-        Darwin.close(fd)
+        _ = POSIX.write(fd, &byte, 1)
+        POSIX.close(fd)
     }
 }
 
@@ -224,12 +224,7 @@ public final class UnixSocketConnection: @unchecked Sendable {
 
     /// The process at the other end: on this Mac's agent socket, the relay a
     /// client started.
-    public var peerPID: pid_t? {
-        var pid: pid_t = 0
-        var size = socklen_t(MemoryLayout<pid_t>.size)
-        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else { return nil }
-        return pid
-    }
+    public var peerPID: pid_t? { Platform.peerProcess(of: fd) }
 
     /// Reads until the client goes, handing over each chunk as it arrives, and
     /// then calls `onClose` once.
@@ -242,7 +237,7 @@ public final class UnixSocketConnection: @unchecked Sendable {
             // Released here, by the one thread that reads it, and after the
             // writes already queued: nothing can be inside a call on this
             // descriptor when its number goes back to the system.
-            writes.async { [fd] in Darwin.close(fd) }
+            writes.async { [fd] in POSIX.close(fd) }
             onClose()
         }
         thread.name = "AgentSocket.read"
@@ -287,13 +282,9 @@ public struct AgentPeer: Equatable, Sendable {
 
     /// The relay at `pid`, and its parent.
     public static func of(relayPID pid: pid_t) -> AgentPeer {
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else {
+        guard let parent = Platform.parent(of: pid) else {
             return AgentPeer(relayPID: pid, clientPID: nil, clientName: nil)
         }
-        let parent = info.kp_eproc.e_ppid
         guard parent > 1 else { return AgentPeer(relayPID: pid, clientPID: nil, clientName: nil) }
         return AgentPeer(relayPID: pid, clientPID: parent, clientName: name(of: parent))
     }
@@ -301,14 +292,10 @@ public struct AgentPeer: Equatable, Sendable {
     /// A process's name. Claude Code runs as a binary named for its version
     /// (`…/claude/versions/2.1.290`); it is called what it is.
     static func name(of pid: pid_t) -> String? {
-        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
-            let text = String(cString: path)
-            if text.contains("/claude/") || text.hasSuffix("/claude") { return "claude" }
-            return (text as NSString).lastPathComponent
+        if let path = Platform.executablePath(of: pid) {
+            if path.contains("/claude/") || path.hasSuffix("/claude") { return "claude" }
+            return (path as NSString).lastPathComponent
         }
-        var name = [CChar](repeating: 0, count: 256)
-        guard proc_name(pid, &name, UInt32(name.count)) > 0 else { return nil }
-        return String(cString: name)
+        return Platform.processName(of: pid)
     }
 }

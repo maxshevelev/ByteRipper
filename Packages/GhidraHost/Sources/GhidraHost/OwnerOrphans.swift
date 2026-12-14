@@ -1,4 +1,5 @@
 import Foundation
+import PlatformKit
 
 /// Owners of this host's projects that no `owner.json` names: one a host
 /// started in the seconds before it was stopped, before the owner said it
@@ -12,11 +13,10 @@ enum OwnerOrphans {
         let module: String
     }
 
-    /// The owners whose `--project-dir` is a project of `projectsRoot`,
-    /// read from `ps`, less the ones their project's `owner.json` names.
+    /// The owners whose `--project-dir` is a project of `projectsRoot`, less
+    /// the ones their project's `owner.json` names.
     static func find(projectsRoot: URL, module: String? = nil) -> [Orphan] {
-        let lines = output("/bin/ps", ["-axo", "pid=,command="]) ?? ""
-        return parse(lines, projectsRoot: projectsRoot).filter { orphan in
+        owners(in: Platform.processes(), projectsRoot: projectsRoot).filter { orphan in
             if let module, orphan.module != module { return false }
             let record = projectsRoot.appendingPathComponent(orphan.module).appendingPathComponent("owner.json")
             guard let data = try? Data(contentsOf: record),
@@ -25,58 +25,17 @@ enum OwnerOrphans {
         }
     }
 
-    /// The owner processes in `ps` lines: `<pid> <command>` with ` Owner `
-    /// and `--project-dir <root>/<64 hex>`. The root holds spaces
+    /// The owners among the processes: a command with ` Owner ` and
+    /// `--project-dir <root>/<64 hex>`. The root holds spaces
     /// ("Application Support"), so it is matched as text, not split.
-    static func parse(_ lines: String, projectsRoot: URL) -> [Orphan] {
+    static func owners(in processes: [RunningProcess], projectsRoot: URL) -> [Orphan] {
         let marker = "--project-dir " + projectsRoot.standardizedFileURL.path + "/"
-        var found: [Orphan] = []
-        for line in lines.split(separator: "\n") {
-            let text = line.trimmingCharacters(in: .whitespaces)
-            guard text.contains(" Owner "), let range = text.range(of: marker),
-                  let space = text.firstIndex(of: " "), let pid = pid_t(text[..<space]) else { continue }
-            let module = String(text[range.upperBound...].prefix(64))
-            guard module.count == 64, module.allSatisfy(\.isHexDigit) else { continue }
-            found.append(Orphan(pid: pid, module: module.lowercased()))
+        return processes.compactMap { process in
+            guard process.command.contains(" Owner "), let range = process.command.range(of: marker) else { return nil }
+            let module = String(process.command[range.upperBound...].prefix(64))
+            guard module.count == 64, module.allSatisfy(\.isHexDigit) else { return nil }
+            return Orphan(pid: process.pid, module: module.lowercased())
         }
-        return found
-    }
-
-    /// The loopback port the process listens on, from `lsof`.
-    static func port(of pid: pid_t) -> Int? {
-        let text = output("/usr/sbin/lsof", ["-a", "-nP", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"]) ?? ""
-        return parsePort(text)
-    }
-
-    /// `n127.0.0.1:59255` among `lsof -Fn`'s lines.
-    static func parsePort(_ text: String) -> Int? {
-        for line in text.split(separator: "\n") where line.hasPrefix("n") {
-            if let colon = line.lastIndex(of: ":"), let port = Int(line[line.index(after: colon)...]) { return port }
-        }
-        return nil
-    }
-
-    /// The processes that have the file open, from `lsof -t`.
-    static func holders(of file: URL) -> [pid_t] {
-        (output("/usr/sbin/lsof", ["-t", file.path]) ?? "").split(separator: "\n").compactMap { pid_t($0) }
-    }
-
-    /// One process's command line, for a message.
-    static func command(of pid: pid_t) -> String? {
-        output("/bin/ps", ["-p", String(pid), "-o", "command="])?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func output(_ executable: String, _ arguments: [String]) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(data: data, encoding: .utf8)
     }
 }
 
@@ -91,7 +50,7 @@ extension GhidraHost {
         var said: [String] = []
         for orphan in OwnerOrphans.find(projectsRoot: configuration.projectsRoot, module: module) {
             var how = "killed"
-            if let port = OwnerOrphans.port(of: orphan.pid),
+            if let port = Platform.listeningPort(of: orphan.pid),
                (try? await Self.call(port, "POST", "/v1/stop", timeout: 30)) != nil {
                 how = "stopped"
             }
@@ -112,13 +71,13 @@ extension GhidraHost {
     /// the lock file open, or that nobody does.
     func lockHolders(_ project: GhidraProject) -> String {
         let pids = Set(["module.lock", "module.lock~"].flatMap {
-            OwnerOrphans.holders(of: project.folder.appendingPathComponent($0))
+            Platform.processes(holding: project.folder.appendingPathComponent($0))
         }).sorted()
         guard !pids.isEmpty else {
             return "no process has the lock file open now; try again, and report it if it stays"
         }
         return pids.map { pid in
-            "pid \(pid)" + (OwnerOrphans.command(of: pid).map { ": " + String($0.prefix(160)) } ?? "")
+            "pid \(pid)" + (Platform.commandLine(of: pid).map { ": " + String($0.prefix(160)) } ?? "")
         }.joined(separator: "; ")
     }
 }

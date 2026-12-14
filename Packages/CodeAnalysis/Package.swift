@@ -23,6 +23,8 @@ let package = Package(
         .executable(name: "byteripper-cas", targets: ["byteripper-cas"])
     ],
     dependencies: [
+        // Hashes, processes and what else differs between systems.
+        .package(path: "../PlatformKit"),
         // The analysis profiles a revision is stamped with.
         .package(path: "../AnalysisProfiles"),
         // An EC chip's register and interrupt tables, which seed the
@@ -31,6 +33,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "CodeAnalysis", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "AnalysisProfiles", package: "AnalysisProfiles"),
             .product(name: "ECImage", package: "ECImage")
         ]),

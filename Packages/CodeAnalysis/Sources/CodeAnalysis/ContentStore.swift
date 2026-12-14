@@ -1,5 +1,3 @@
-import CryptoKit
-import Darwin
 import Foundation
 
 /// The local content-addressed store for code artifacts.
@@ -18,7 +16,7 @@ import Foundation
 ///
 /// Writes are atomic and the writes that can race — a manifest, a reference, a
 /// collection — take a file lock. Reads verify an object against its hash. The
-/// store links nothing: CryptoKit hashes, Foundation writes, Darwin locks.
+/// store links no library: `Platform` hashes, Foundation writes, `flock` locks.
 public struct ContentStore: Sendable {
     /// Where a missing object comes from, when the store is a mirror of a
     /// served one (`StoreMirror`): asked for the bytes, which the store checks

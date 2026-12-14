@@ -17,6 +17,8 @@ let package = Package(
         .executable(name: "byteripper-server", targets: ["byteripper-server"])
     ],
     dependencies: [
+        // Hashes, processes and what else differs between systems.
+        .package(path: "../PlatformKit"),
         .package(path: "../CodeAnalysis"),
         .package(path: "../HTTPService"),
         .package(path: "../CASService"),
@@ -34,12 +36,14 @@ let package = Package(
         // console's cookies. A target of its own so what decides who a request
         // is can be tested without a listener or a store.
         .target(name: "ServerAuth", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "HTTPService", package: "HTTPService")
         ]),
         // The documents the server holds: snapshots read whole at open, the
         // tree read from each, the ids that survive a restart, the roots and
         // the limits (`Design/SERVER_HEADLESS_PLAN.md` §6).
         .target(name: "DumpHost", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "AgentDocuments", package: "AgentDocuments"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
@@ -64,15 +68,17 @@ let package = Package(
         // its script are resources, read once at start; `icon.png` is the
         // app's own icon (AppIcon, 256 px), so the console looks like it.
         .target(name: "ServerConsole", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             "ServerAuth",
             "DumpHost",
             "ServerMCP",
             .product(name: "HTTPService", package: "HTTPService"),
             .product(name: "AgentKit", package: "AgentKit")
         ], resources: [.copy("Console")]),
-        // The stdio↔socket bridge, and nothing else: a target whose only
-        // import is AgentKit cannot start a role.
+        // The stdio↔socket bridge, and nothing else: a target that imports
+        // AgentKit and PlatformKit alone cannot start a role.
         .target(name: "ServerRelay", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "AgentKit", package: "AgentKit")
         ]),
         .target(name: "ByteRipperServer", dependencies: [

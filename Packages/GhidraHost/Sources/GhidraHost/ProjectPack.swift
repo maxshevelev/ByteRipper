@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import PlatformKit
 
 /// A module's kept project as one file, for the store's private part: the
 /// Ghidra project, `state.json` and the owner's write counts, without what
@@ -32,7 +33,7 @@ enum ProjectPack {
         state.archive = state.archive.map { URL(fileURLWithPath: $0).lastPathComponent }
         try GhidraProject.encoded(state).write(to: stateURL, options: .atomic)
         try? manager.removeItem(at: zip)
-        try ditto(["-c", "-k", "--norsrc", staging.path, zip.path])
+        try archiving { try Platform.zip(staging, into: zip) }
     }
 
     /// `zip` unpacked into a new folder `folder`, which must not exist.
@@ -40,22 +41,13 @@ enum ProjectPack {
         guard !FileManager.default.fileExists(atPath: folder.path) else {
             throw GhidraHostError(.project, "\(folder.path) exists: a kept project is never unpacked over another")
         }
-        try ditto(["-x", "-k", zip.path, folder.path])
+        try archiving { try Platform.unzip(zip, into: folder) }
     }
 
-    private static func ditto(_ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = arguments
-        let error = Pipe()
-        process.standardError = error
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        let said = error.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            throw GhidraHostError(.project, "ditto \(arguments.joined(separator: " ")): "
-                                  + (String(data: said, encoding: .utf8) ?? "status \(process.terminationStatus)"))
+    /// The archiver's refusal as the host's own.
+    private static func archiving(_ work: () throws -> Void) throws {
+        do { try work() } catch let error as PlatformError {
+            throw GhidraHostError(.project, error.description)
         }
     }
 }

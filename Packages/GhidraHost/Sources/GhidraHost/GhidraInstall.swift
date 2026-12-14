@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import PlatformKit
 
 /// What `GhidraHost` refuses, in the words the client shows.
 public struct GhidraHostError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -151,24 +152,10 @@ public struct GhidraInstall: Equatable, Sendable {
         if let named = environment["JAVA_HOME"], !named.isEmpty {
             return URL(fileURLWithPath: named)
         }
-        let finder = Process()
-        finder.executableURL = URL(fileURLWithPath: "/usr/libexec/java_home")
-        finder.arguments = ["-v", "\(jdkFloor)+"]
-        let output = Pipe()
-        finder.standardOutput = output
-        finder.standardError = FileHandle.nullDevice
-        do {
-            try finder.run()
-        } catch {
+        guard let found = Platform.installedJDK(atLeast: jdkFloor) else {
             throw GhidraHostError(.install, "no JDK \(jdkFloor) or newer: install one, or set JAVA_HOME")
         }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        finder.waitUntilExit()
-        let path = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard finder.terminationStatus == 0, !path.isEmpty else {
-            throw GhidraHostError(.install, "no JDK \(jdkFloor) or newer: install one, or set JAVA_HOME")
-        }
-        return URL(fileURLWithPath: path)
+        return found
     }
 
     /// Every jar of the install, which is the owner's classpath.

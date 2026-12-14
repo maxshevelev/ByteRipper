@@ -1,6 +1,6 @@
-import CryptoKit
 import Foundation
 import HTTPService
+import PlatformKit
 
 /// The names the console's cookies go by.
 public enum AdminCookie {
@@ -177,7 +177,7 @@ public final class AdminSessions: @unchecked Sendable {
     }
 
     private static func hash(_ id: String) -> String {
-        SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        Platform.sha256Hex(of: Data(id.utf8))
     }
 
     private static func makeID() -> String {

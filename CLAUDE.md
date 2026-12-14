@@ -49,6 +49,9 @@ Packages:
 - A tool-module's pure target depends on `ToolModuleCore` (no AppKit), its UI
   target on `ToolModuleKit`, both on shared packages. Never on
   `ByteRipperApp`, never on `ByteRipperCore`, never on another tool-module.
+- Code the app and the analysis server share holds no platform: what differs
+  between systems is asked of `Platform` (`Packages/PlatformKit`), where each
+  platform answers in a target of its own.
 - Code two tool-modules both need moves to a shared package under `Packages/`.
 - Every package: `swift-tools-version: 5.9`, `platforms: [.macOS(.v14)]`, and a
   header comment saying what it is and why it is a package of its own.

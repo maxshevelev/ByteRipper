@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import PlatformKit
 
 /// A module in work (`Design/SERVER_PLAN.md`, stage 2.4): one holder at a
 /// time has the right to review it. The holder takes the module into work
@@ -229,7 +230,7 @@ extension GhidraHost {
         guard project.exists else { return }
         _ = await stop(module)
         leaseBaselines[module] = nil
-        try FileManager.default.trashItem(at: project.folder, resultingItemURL: nil)
+        _ = try Platform.trash(project.folder)
     }
 
     /// Every module in work and every lease closed and not yet taken again.

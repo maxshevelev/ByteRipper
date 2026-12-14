@@ -1,5 +1,5 @@
-import CryptoKit
 import Foundation
+import PlatformKit
 
 /// A run of the file whose hash something checks at boot
 /// (`Design/UEFI/BOOT_GUARD_PROTECTED_RANGES.md` §2): change a byte inside it
@@ -252,31 +252,31 @@ public enum TCGHash {
     }
 
     /// The digest of `ranges` concatenated, or nil when the algorithm is not
-    /// one CryptoKit computes — SM3 is in no system library, and the project
+    /// one the platform computes — SM3 is in no system library, and the project
     /// takes no third-party code (§9.1) — or a range is not in the image.
     static func digest(of ranges: [Range<UInt64>], in reader: ImageReader, algorithm: UInt16) -> [UInt8]? {
         switch algorithm {
-        case sha1: return hash(Insecure.SHA1(), ranges, reader)
-        case sha256: return hash(SHA256(), ranges, reader)
-        case sha384: return hash(SHA384(), ranges, reader)
-        case sha512: return hash(SHA512(), ranges, reader)
+        case sha1: return hash(.sha1, ranges, reader)
+        case sha256: return hash(.sha256, ranges, reader)
+        case sha384: return hash(.sha384, ranges, reader)
+        case sha512: return hash(.sha512, ranges, reader)
         default: return nil
         }
     }
 
     /// In chunks: a DXE volume is megabytes.
-    private static func hash<Function: HashFunction>(
-        _ function: Function, _ ranges: [Range<UInt64>], _ reader: ImageReader
+    private static func hash(
+        _ algorithm: HashAlgorithm, _ ranges: [Range<UInt64>], _ reader: ImageReader
     ) -> [UInt8]? {
-        var function = function
+        var hasher = Platform.hasher(algorithm)
         for range in ranges {
             guard reader.has(range) else { return nil }
             reader.forEachChunk(of: range, size: 1 << 20) { chunk in
-                chunk.withUnsafeBytes { function.update(bufferPointer: $0) }
+                chunk.withUnsafeBytes { hasher.update($0) }
                 return true
             }
         }
-        return Array(function.finalize())
+        return hasher.finalize()
     }
 }
 

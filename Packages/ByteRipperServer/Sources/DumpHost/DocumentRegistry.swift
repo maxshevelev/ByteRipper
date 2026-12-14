@@ -1,6 +1,7 @@
 import AgentDocuments
 import AgentKit
 import Foundation
+import PlatformKit
 import ToolModuleCore
 
 /// The documents the server holds, and the ids an agent knows them by
@@ -463,7 +464,7 @@ public final class DocumentRegistry: AgentDocumentSet {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let temporary = folder.appendingPathComponent(".\(target.lastPathComponent).\(UUID().uuidString)")
-        let descriptor = Darwin.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        let descriptor = POSIX.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard descriptor >= 0 else { throw Failure("\(temporary.path) cannot be written: \(String(cString: strerror(errno)))") }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         do {

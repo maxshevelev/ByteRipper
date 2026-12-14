@@ -32,6 +32,8 @@ let package = Package(
         .library(name: "UEFIImage", targets: ["UEFIImage"])
     ],
     dependencies: [
+        // Hashes, processes and what else differs between systems.
+        .package(path: "../PlatformKit"),
         // How an offset or a size is written in hex, shared across the app.
         .package(path: "../HexText"),
         .package(path: "../FirmwareCompression"),
@@ -54,6 +56,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "UEFIImage", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "HexText", package: "HexText"),
             .product(name: "FirmwareCompression", package: "FirmwareCompression"),
             .product(name: "MapData", package: "MapData"),

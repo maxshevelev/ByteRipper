@@ -1,5 +1,5 @@
-import CryptoKit
 import Foundation
+import PlatformKit
 import ToolModuleCore
 import UEFIContentSource
 import UEFIImage
@@ -40,7 +40,7 @@ public final class DocumentHost: ToolReadHost, UEFITreeProviding {
     }
 
     nonisolated static func hash(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        Platform.sha256Hex(of: data)
     }
 
     /// Takes new bytes under the same id, one version on.

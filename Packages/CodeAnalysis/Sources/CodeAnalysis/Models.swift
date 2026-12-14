@@ -1,5 +1,5 @@
-import CryptoKit
 import Foundation
+import PlatformKit
 
 /// The version of the on-disk manifest and bundle shapes. A reader refuses a
 /// number it does not know rather than guessing at a newer file.
@@ -25,9 +25,7 @@ public struct SHA256Digest: Hashable, Sendable, Codable, Comparable, CustomStrin
     }
 
     public init(data: Data) {
-        self.hex = SHA256.hash(data: data)
-            .map { String(format: "%02x", $0) }
-            .joined()
+        self.hex = Platform.sha256Hex(of: data)
     }
 
     public var description: String { hex }

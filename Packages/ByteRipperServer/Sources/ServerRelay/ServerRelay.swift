@@ -1,5 +1,6 @@
 import AgentKit
 import Foundation
+import PlatformKit
 
 /// `byteripper-server relay`: what an agent's client launches to reach the
 /// server's local MCP (`Design/SERVER_HEADLESS_PLAN.md` §7, decision 13).
@@ -12,9 +13,9 @@ import Foundation
 /// stdin. While the server is away it answers the handshake and the tool
 /// list itself, with no tools and the server's instructions from the last
 /// handshake it passed on, and tells the client the list changed when the
-/// server comes (`RelayStandIn`). It imports `AgentKit` and no role of the
-/// server, which is what keeps the mode from starting a listener, a store or
-/// a Ghidra host.
+/// server comes (`RelayStandIn`). It imports `AgentKit`, `PlatformKit` and no
+/// role of the server, which is what keeps the mode from starting a listener, a
+/// store or a Ghidra host.
 public enum ServerRelay {
     /// What the client is told when there has been no socket to talk to: the
     /// server is not running, or listens elsewhere.
@@ -167,7 +168,7 @@ private final class Relay: @unchecked Sendable {
         // Sent before the socket is published: nothing of the client's can come
         // ahead of it. The server answers `initialize` on the spot, in order.
         guard UnixSocket.writeAll(socket, hello) else {
-            Darwin.close(socket)
+            POSIX.close(socket)
             return true
         }
 
@@ -210,7 +211,7 @@ private final class Relay: @unchecked Sendable {
         // so the descriptor's number cannot go to anyone else under it.
         shutdown(socket, SHUT_RDWR)
         writingSocket.lock()
-        Darwin.close(socket)
+        POSIX.close(socket)
         writingSocket.unlock()
         guard reading else { return false }
         for id in unanswered { answerError(id, ServerRelay.restarting) }

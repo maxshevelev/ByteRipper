@@ -1,6 +1,6 @@
 import CodeAnalysis
-import Darwin
 import Foundation
+import PlatformKit
 
 /// The owners of the modules' kept projects, hosted: started on demand,
 /// called over loopback, written to under one lease per module, published
@@ -1349,18 +1349,15 @@ public actor GhidraHost {
         _ = await stop(module)
         leases[module] = nil
         try dropLease(module, reason: "forgotten")
-        var trashed: NSURL?
-        try FileManager.default.trashItem(at: project.folder, resultingItemURL: &trashed)
+        let trashed = try Platform.trash(project.folder)
         // The store's copy goes with it, or the next open would bring the same
         // program back: to the Trash too, as recoverable as the folder.
         var storeCopy: URL?
         if let kept = try await writer.readProject(module: module) {
-            var moved: NSURL?
             let folder = kept.file.deletingLastPathComponent()
-            try FileManager.default.trashItem(at: folder, resultingItemURL: &moved)
-            storeCopy = (moved as URL?) ?? folder
+            storeCopy = try Platform.trash(folder) ?? folder
         }
-        return Forgotten(folder: (trashed as URL?) ?? project.folder, storeCopy: storeCopy)
+        return Forgotten(folder: trashed ?? project.folder, storeCopy: storeCopy)
     }
 
     // MARK: - Owners

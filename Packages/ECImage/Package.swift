@@ -21,8 +21,14 @@ let package = Package(
     products: [
         .library(name: "ECImage", targets: ["ECImage"])
     ],
+    dependencies: [
+        // The hash that is an image's identity.
+        .package(path: "../PlatformKit")
+    ],
     targets: [
-        .target(name: "ECImage"),
+        .target(name: "ECImage", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit")
+        ]),
         .testTarget(name: "ECImageTests", dependencies: ["ECImage"])
     ]
 )

@@ -1,6 +1,6 @@
 import CodeAnalysis
-import Darwin
 import Foundation
+import PlatformKit
 
 /// Where the owner's Java comes from, and where it is built.
 public struct OwnerSources: Equatable, Sendable {
@@ -74,8 +74,9 @@ public struct OwnerSources: Equatable, Sendable {
 /// every owner, and an existing build is reused.
 enum OwnerBuild {
     static func cache(for install: GhidraInstall) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/ByteRipper/ghidra-owner", isDirectory: true)
+        (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent("ByteRipper/ghidra-owner", isDirectory: true)
             .appendingPathComponent(install.home.lastPathComponent, isDirectory: true)
     }
 
@@ -178,29 +179,13 @@ enum Subprocess {
     static func spawn(_ executable: URL, _ arguments: [String], log: URL,
                       environment: [String: String]? = nil, ownSession: Bool) throws -> Spawned {
         FileManager.default.createFile(atPath: log.path, contents: nil)
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_TRUNC, 0o644)
-        posix_spawn_file_actions_adddup2(&actions, 1, 2)
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-        if ownSession {
-            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        do {
+            return Spawned(pid: try Platform.spawn(
+                executable, arguments, log: log,
+                environment: environment ?? ProcessInfo.processInfo.environment, ownSession: ownSession))
+        } catch let error as PlatformError {
+            throw GhidraHostError(.install, error.description)
         }
-        let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
-        defer { argv.forEach { free($0) } }
-        let variables = (environment ?? ProcessInfo.processInfo.environment)
-            .map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer { variables.forEach { free($0) } }
-        var pid: pid_t = 0
-        let result = posix_spawn(&pid, executable.path, &actions, &attributes, argv, variables)
-        guard result == 0 else {
-            throw GhidraHostError(.install, "cannot start \(executable.path): \(String(cString: strerror(result)))")
-        }
-        return Spawned(pid: pid)
     }
 }
 

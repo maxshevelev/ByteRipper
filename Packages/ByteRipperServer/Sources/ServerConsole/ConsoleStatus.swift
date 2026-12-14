@@ -1,7 +1,7 @@
 import AgentKit
-import Darwin
 import DumpHost
 import Foundation
+import PlatformKit
 
 /// What the Status page shows about the server itself
 /// (`Design/SERVER_HEADLESS_PLAN.md` §8). The server fills it at each ask;
@@ -39,16 +39,7 @@ public struct ConsoleStatus: Sendable {
     /// The resident memory of this process: what the snapshots, their trees
     /// and what those decompressed cost together (decision 11 measures it,
     /// it does not cap it).
-    public static func residentBytes() -> UInt64? {
-        var info = mach_task_basic_info()
-        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? UInt64(info.resident_size) : nil
-    }
+    public static func residentBytes() -> UInt64? { Platform.residentBytes() }
 
     func json(limits: DumpLimits, sessions: Int, documents: (open: Int, missing: Int, bytes: UInt64)) -> JSONValue {
         var members: [String: JSONValue] = [

@@ -18,6 +18,8 @@ let package = Package(
         .library(name: "GhidraHost", targets: ["GhidraHost"])
     ],
     dependencies: [
+        // Hashes, processes and what else differs between systems.
+        .package(path: "../PlatformKit"),
         .package(path: "../CodeAnalysis"),
         .package(path: "../AnalysisProfiles"),
         .package(path: "../AgentKit"),
@@ -27,12 +29,14 @@ let package = Package(
     ],
     targets: [
         .target(name: "GhidraHost", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "AnalysisProfiles", package: "AnalysisProfiles"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "ECImage", package: "ECImage")
         ]),
         .testTarget(name: "GhidraHostTests", dependencies: [
+            .product(name: "PlatformKit", package: "PlatformKit"),
             "GhidraHost",
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "AgentKit", package: "AgentKit"),

@@ -1,6 +1,6 @@
-import CryptoKit
 import Foundation
 import HTTPService
+import PlatformKit
 
 /// The server's tokens: one `tokens.json`, holding each token's identity, its
 /// rights and the SHA-256 of its secret — never the secret itself
@@ -336,7 +336,7 @@ public final class TokenStore: @unchecked Sendable {
                                                 withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let temporary = url.path + ".\(UUID().uuidString).new"
-        let descriptor = Darwin.open(temporary, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+        let descriptor = POSIX.open(temporary, O_CREAT | O_EXCL | O_WRONLY, 0o600)
         guard descriptor >= 0 else { throw Failure.unreadable(temporary) }
         let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
         let synced = fsync(descriptor)
@@ -355,7 +355,7 @@ public final class TokenStore: @unchecked Sendable {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let descriptor = Darwin.open(path, O_CREAT | O_RDWR, 0o600)
+        let descriptor = POSIX.open(path, O_CREAT | O_RDWR, 0o600)
         guard descriptor >= 0 else { throw Failure.cannotLock(path) }
         let deadline = Date().addingTimeInterval(Self.lockWait)
         while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
@@ -410,7 +410,7 @@ public final class TokenStore: @unchecked Sendable {
     /// The secret is 32 random bytes, so a slow hash buys nothing; what the
     /// hash buys is that a copied file does not hand over the secrets.
     static func hash(_ secret: String) -> String {
-        SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
+        Platform.sha256Hex(of: Data(secret.utf8))
     }
 
     static func equal(_ a: String, _ b: String) -> Bool {

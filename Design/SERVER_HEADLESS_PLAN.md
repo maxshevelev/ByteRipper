@@ -188,7 +188,7 @@ them (the package is already listed). Its `dependencies:` gain
 | `DumpHost` | `DocumentRegistry` (an `AgentDocumentSet`), `DocumentHost`, `SnapshotReader`, `documents.json`, uploads, limits | `AgentDocuments`, `AgentKit`, `UEFIImage`, `UEFIContentSource`, `ToolModuleCore` |
 | `ServerMCP` | the `AgentServer`, `documents`/`read`/`find_bytes`, the tool assembly, headless descriptions, the activity registry | `AgentKit`, `AgentDocuments`, `DumpHost`, `UEFITool`, `ToolModuleCore`, `BytePattern`, `GhidraHost`, `CodeAnalysis` |
 | `ServerConsole` | `/admin`: pages, JSON, sign-in, tokens, activity, status | `HTTPService`, `ServerAuth`, `DumpHost`, `ServerMCP` (the socket's activity rows), `AgentKit` |
-| `ServerRelay` | the stdio↔socket bridge; `AgentKit` only, which is what keeps the roles out of it | `AgentKit` |
+| `ServerRelay` | the stdio↔socket bridge; `AgentKit` and `PlatformKit` only, which is what keeps the roles out of it | `AgentKit`, `PlatformKit` |
 | `ByteRipperServer` | role composition, CLI, the removal of `MCPEndpoint` | all of the above + `CASService`, `GhidraHost`, `HTTPService` |
 
 `Modules/UEFITool` is a pure target and stands on `ToolModuleCore`, the half of

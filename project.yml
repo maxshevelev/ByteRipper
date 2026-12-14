@@ -45,6 +45,9 @@ packages:
     path: Packages/Find
   ALSplitView:
     path: Packages/ALSplitView
+  # What shared code asks of the system: hashes, processes, the Trash.
+  PlatformKit:
+    path: Packages/PlatformKit
   # The half of the seam that draws nothing; the analysis server links it.
   ToolModuleCore:
     path: Packages/ToolModuleCore

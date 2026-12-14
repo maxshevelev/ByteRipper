@@ -1,5 +1,5 @@
-import CryptoKit
 import Foundation
+import PlatformKit
 
 /// An EC firmware image read from a slice of a dump: where the linked image
 /// ends, its identity, and what of the slice is not the image.
@@ -273,7 +273,7 @@ public struct ECFirmware: Equatable, Sendable {
     public var layout: ECLayout { ECLayout(image, family: family, startup: startup) }
 
     static func hex(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        Platform.sha256Hex(of: data)
     }
 }
 

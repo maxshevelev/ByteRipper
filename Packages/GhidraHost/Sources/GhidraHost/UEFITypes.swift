@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import PlatformKit
 
 /// The EDK2 type archives and the GUID table `ApplyUefi.java` names a module
 /// with, built once into a cache every owner shares.
@@ -87,9 +88,9 @@ public enum UEFITypes {
         let log = partial.appendingPathExtension("log")
         defer { try? FileManager.default.removeItem(at: log) }
         let status = try Subprocess.run(
-            URL(fileURLWithPath: "/usr/bin/tar"),
-            ["-xzf", file.path, "-C", partial.path, "--strip-components", "1",
-             "--include", "*/MdePkg/Include/*"] + decFiles.flatMap { ["--include", "*/\($0)"] },
+            Platform.tar,
+            Platform.tarExtraction(of: file, into: partial,
+                                   including: ["*/MdePkg/Include/*"] + decFiles.map { "*/\($0)" }, excluding: []),
             log: log, timeout: 600)
         guard status == 0,
               FileManager.default.fileExists(atPath: partial.appendingPathComponent("MdePkg/Include").path) else {
@@ -114,15 +115,15 @@ public enum UEFITypes {
         try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: true)
         let log = partial.appendingPathExtension("log")
         defer { try? FileManager.default.removeItem(at: log) }
-        let tar = URL(fileURLWithPath: "/usr/bin/tar")
         let status = try Subprocess.run(
-            tar, ["-xzf", file.path, "-C", partial.path, "--strip-components", "1",
-                  "--include", "*/*Pkg/Library/*", "--include", "*/*Pkg/Core/*", "--include", "*/*Pkg/Universal/*",
-                  "--exclude", "*/CryptoPkg/*"],
+            Platform.tar,
+            Platform.tarExtraction(of: file, into: partial,
+                                   including: ["*/*Pkg/Library/*", "*/*Pkg/Core/*", "*/*Pkg/Universal/*"],
+                                   excluding: ["*/CryptoPkg/*"]),
             log: log, timeout: 900)
         let listing = partial.appendingPathExtension("list")
         defer { try? FileManager.default.removeItem(at: listing) }
-        let listed = try Subprocess.run(tar, ["-tzf", file.path], log: listing, timeout: 900)
+        let listed = try Subprocess.run(Platform.tar, ["-tzf", file.path], log: listing, timeout: 900)
         guard status == 0, listed == 0,
               FileManager.default.fileExists(atPath: partial.appendingPathComponent("MdePkg/Library").path) else {
             throw GhidraHostError(.install, "unpacking \(edk2Tag)'s libraries failed: "
