@@ -2,7 +2,7 @@
 
 **[Website](https://maxshevelev.github.io/ByteRipper/)** · **[Windows](https://github.com/maxshevelev/ByteRipperWeb#download)** · **macOS** (this page) · **[In the browser](https://maxshevelev.github.io/ByteRipperWeb/)**
 
-A hex editor for the repair bench. ByteRipper compares two BIOS or EC dumps byte by byte, shows what the firmware is made of, and lets you change it: the board's serial number, a microcode, a region taken from a working board.
+A hex editor for the repair bench. ByteRipper compares two BIOS or EC dumps byte by byte, shows what the firmware is made of, and lets you change it: the board's serial number, a microcode, a region taken from a working board. It is free, and its source code is public.
 
 It grew out of bench work, so the comparison stays deliberately simple: the byte at offset N against the byte at offset N, nothing more. That is exactly the question a bench asks — *is this chip's content the same as the one that works?*
 
