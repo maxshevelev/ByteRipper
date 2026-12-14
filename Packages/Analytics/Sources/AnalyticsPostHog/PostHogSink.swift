@@ -48,8 +48,12 @@ public final class PostHogSink: AnalyticsSink {
             config.errorTrackingConfig.autoCapture = true
             config.preloadFeatureFlags = false
             config.setBeforeSend { event in
-                guard event.event == "$exception" else { return event }
-                event.properties = Self.redactingPaths(event.properties)
+                if event.event == "$exception" {
+                    event.properties = Self.redactingPaths(event.properties)
+                } else {
+                    event.properties = Self.launchProperties(event.properties, of: event.event,
+                                                             with: superProperties)
+                }
                 return event
             }
             sdk.setup(config)
@@ -75,6 +79,17 @@ public final class PostHogSink: AnalyticsSink {
         }
         sdk.close()
         isSetUp = false
+    }
+
+    /// The properties of an event the SDK sends from inside `setup`, before
+    /// anything can be registered: a first launch would report its install
+    /// with no language and no edition, and an update with those the launch
+    /// before left on disk. Both get this launch's. Any other event keeps its
+    /// own — a crash above all, which belongs to an earlier launch.
+    nonisolated static func launchProperties(_ properties: [String: Any], of event: String,
+                                             with superProperties: [String: AnalyticsValue]) -> [String: Any] {
+        guard event == "Application Installed" || event == "Application Updated" else { return properties }
+        return properties.merging(superProperties.mapValues(\.object)) { $1 }
     }
 
     /// Where the SDK keeps its state for this project: Application Support,
