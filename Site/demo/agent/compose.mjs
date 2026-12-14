@@ -26,4 +26,4 @@ for (const s of spec.frames) {
   for (const [k, [a, b]] of Object.entries(s.marks ?? {})) { const p = idx(a, s.row), q = b ? idx(b, p) : p, z = 1.18, ls = scr.slice(p, q + 1).filter((l) => l.trim()), x0 = Math.min(...ls.map((l) => l.search(/\S/))), x1 = Math.max(...ls.map((l) => l.trimEnd().length)), CW = cw;
     rows[k] = [143 + 14 + x0 * CW * z - 5, 16 + 30 + 14 + (p - s.row) * rh * z - 2, (x1 - x0) * CW * z + 10, (q - p + 1) * rh * z + 4].map((v) => Math.round(v * 10) / 10); if (rows[k][1] + rows[k][3] > 704) console.log("outside", s.n, k, rows[k]); }
 }
-fs.writeFileSync(path.join(out, "clicks.json"), JSON.stringify(rows)); ws.close(); ch.kill(); console.log("frames", spec.frames.length); process.exit(0);
+fs.writeFileSync(path.join(out, "clicks.json"), JSON.stringify(rows)); ws.close(); ch.kill(); await new Promise((r) => setTimeout(r, 500)); fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); console.log("frames", spec.frames.length); process.exit(0);

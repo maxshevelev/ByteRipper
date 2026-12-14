@@ -12,4 +12,4 @@ git init -q -b gh-pages
 git add -A
 git -c user.name="$name" -c user.email="$mail" commit -q -m "Publish the website"
 git push -f "$remote" gh-pages
-echo "published from $work"
+cd /; rm -rf "$work"; echo "published"

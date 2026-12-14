@@ -32,5 +32,5 @@ try {
   if (!process.env.NODROP) { await drop("Lenovo_BIOS_16MB.bin"); await shot("1-open"); }
   if (process.env.LABELS) fs.writeFileSync(path.join(out, "labels.txt"), await js(`[...document.querySelectorAll('button,[role=button]')].map(e=>[e.getAttribute('aria-label'),e.title,e.textContent.slice(0,60)].join(' | ')).join('\\n')`));
   if (process.env.STEPS) await (await import(process.env.STEPS)).default({ cdp, js, shot, click, press, find, sleep, lang, clicks, drop }); fs.writeFileSync(path.join(out, 'clicks.json'), JSON.stringify(clicks));
-} finally { chrome.kill(); srv.close(); await sleep(500); }
+} finally { chrome.kill(); srv.close(); await sleep(500); fs.rmSync(prof, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 process.exit(0);
