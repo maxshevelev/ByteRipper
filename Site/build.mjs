@@ -57,7 +57,7 @@ for (const l of langs) {
       { "@type": "WebSite", "@id": SITE + "#site", name: "ByteRipper", url: SITE, inLanguage: langs }, app(l)]),
     // The front page sends a visitor to the page of the language chosen before, or else of the browser's first language that has one.
     choose: l !== MAIN ? "" : `<script>{const T=${JSON.stringify(Object.fromEntries(langs.flatMap((x) => L[x].takes.map((b) => [b, x]))))},A=${JSON.stringify(langs)};let k;try{k=localStorage.getItem('lang')}catch{}
-if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}')location.replace(k+'/'+location.search+location.hash)}</script>\n`,
+if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}'){let h='';try{h=document.referrer?new URL(document.referrer).host:'direct'}catch{}const q=new URLSearchParams(location.search);if(h&&h!==location.host)q.set('from',h);location.replace(k+'/'+(q.size?'?'+q:'')+location.hash)}}</script>\n`,
     switch: `<a id="lang" lang="${to}" hreflang="${to}" href="${to === MAIN ? "../" : up + to + "/"}" aria-label="${L[to].name}">${to.toUpperCase()}</a>`,
     tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3>${page(x[4]?.[0]) ? `<a href="${page(x[4][0]).slug}/">${x[e]}</a>` : x[e]}</h3><p>${x[e + 1]}</p>${x[4] ? `<button data-film="${x[4][0]}">${t.watch}, ${x[4][e ? 2 : 1]}</button>` : `<small>${t.soon}</small>`}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
     questions: Q.map((q) => `<div><dt>${q[e]}</dt><dd>${q[e + 1]}</dd></div>`).join("\n"),
