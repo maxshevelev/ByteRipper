@@ -3,6 +3,8 @@ demo/*.bin
 # Made by the scripts; the published copies are on the gh-pages branch.
 shots/
 video/*.jpg
+page/index.html
+page/ru/
 page/*.mp4
 page/poster-*.jpg
 page/records-*.jpg

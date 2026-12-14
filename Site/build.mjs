@@ -1,0 +1,51 @@
+// node build.mjs: makes the pages of every language from site.html into page/. English is the front page, the others have folders of their own.
+// In site.html an element with data-LANG is kept in that language's page only, and {{name}} is filled in here.
+import fs from "node:fs"; import path from "node:path";
+const root = import.meta.dirname, SITE = "https://maxshevelev.github.io/ByteRipper/", MAIN = "en";
+const url = (l) => SITE + (l === MAIN ? "" : l + "/");
+// The words of one language that are not in site.html. `takes`: the browser languages this page is the best answer to.
+const L = {
+  en: { name: "English version", takes: ["en"], title: "ByteRipper – BIOS and EC dump editor", description: "BIOS and EC dump editor for repair shops: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.",
+    over: "Start over", play: "Play", pause: "Pause", close: "Close", watch: "Watch", soon: "Video coming soon", own: ["Don’t see your task?", "Tell us what you do with dumps, and it may become the next feature.", "Tell us on GitHub"],
+    film: "ME region check, Lenovo board data, comparison with the minimap, search inside compressed sections, microcode update" },
+  ru: { name: "Русская версия", takes: ["ru", "uk", "be", "kk"], title: "ByteRipper – редактор дампов BIOS и EC", description: "Редактор дампов BIOS и EC для ремонтной мастерской: структура UEFI, регион Intel ME, таблица FIT, серийные номера и ключ Windows, сравнение дампов. Windows, macOS и браузер.",
+    over: "Начать сначала", play: "Воспроизвести", pause: "Пауза", close: "Закрыть", watch: "Смотреть", soon: "Ролик готовится", own: ["Нет вашей задачи?", "Расскажите, что вы делаете с дампами: это может стать следующей фичей.", "Написать на GitHub"],
+    film: "Проверка ME-региона, данные платы Lenovo, сравнение с миникартой, поиск внутри сжатых секций, обновление микрокода" },
+};
+// The tasks and the questions: Russian, then English; a task with a film has its name and its length in both.
+const T=[
+['Что внутри дампа','Регионы, тома и модули в виде дерева, сжатые и закодированные данные, панели фрагментов.','What is inside a dump','Regions, volumes and modules as a tree, compressed and encoded data, fragment panels.',['inside','3 мин 42 с','3 min 42 s']],
+['Серийный номер и ключ Windows','Где хранятся данные платы в дампах Lenovo, ASUS, Acer, HP, Huawei, Panasonic и Apple.','Serial number and Windows key','Where the board’s data is stored in dumps of Lenovo, ASUS, Acer, HP, Huawei, Panasonic and Apple.',['dmi','4 мин 21 с','4 min 21 s']],
+['Цел ли дамп','Миникарта всего чипа и отметки неверных контрольных сумм.','Is the dump intact?','A minimap of the whole chip, with wrong checksums marked.'],
+['Что проверить в ME-регионе','Версия, состояние файловой системы, EOM, Boot Guard, RPMC и конфигурация.','What to check in the ME region','The version, file system state, EOM, Boot Guard, RPMC and the configuration.',['me','2 мин 12 с','2 min 12 s']],
+['Сравнить два дампа и перенести блок','Переход по различиям и копирование по тем же адресам.','Compare two dumps and copy a block','Step through the differences, copy to the same addresses.'],
+['BIOS на двух чипах','Объединить два дампа, исправить образ и сохранить файл для каждого чипа.','BIOS on two chips','Join two dumps, edit the image and save a file for each chip.',['segments','2 мин 35 с','2 min 35 s']],
+['Обновить, добавить или удалить микрокод','Таблица FIT и каталог микрокодов Intel.','Update, add or remove microcode','The FIT table and a catalogue of Intel microcodes.',['microcode','2 мин 53 с','2 min 53 s']],
+['Найти текст в сжатых модулях','Поиск по содержимому дерева, а не только по байтам файла.','Find text in compressed modules','Search the contents of the tree, not only the bytes of the file.'],
+['Изменить сжатую секцию','Распаковать, исправить и записать в исходный файл.','Edit a compressed section','Unpack it, change it and write it back to the dump.'],
+['Журнал событий EC','Почему плата выключалась: записи контроллера в дампе, снятом с самого EC.','The EC event log','Why the board switched off: the controller’s own records, in a dump read from the EC itself.',['eclog','2 мин 18 с','2 min 18 s']],
+['Разобрать дамп вместе с ИИ','Claude находит повреждение в дампе платы и восстанавливает BIOS, сохраняя её данные.','Work through a dump with AI','Claude finds the damage in a board’s dump and repairs the BIOS, keeping the board’s own data.',['agent','4 мин 17 с','4 min 17 s']]];
+const Q=[
+['Чем программа отличается от версии в браузере?','Структуру прошивки, ME-регион и таблицу FIT показывают все версии. В программах для Windows и macOS есть ещё вкладки, проекты и подключение ИИ-агента. В браузере изменения записывают прямо в файл Chrome и Edge, а в Firefox и Safari скачивается изменённая копия.','How does the app differ from the browser version?','All versions show the firmware structure, the ME region and the FIT table. The Windows and macOS apps add tabs, projects and a connection for an AI agent. In the browser, Chrome and Edge save changes straight to the file, while Firefox and Safari download an edited copy.'],
+['Дампы куда-нибудь отправляются?','Нет. Программа разбирает файл на вашем компьютере. Если вы сами подключите ИИ-агента, прочитанные им данные получит модель, на которой он работает.','Are dumps sent anywhere?','No. The program reads the file on your computer. If you connect an AI agent yourself, what it reads from the dump goes to the model behind it.'],
+['Что программа передаёт автору?','Анонимную статистику: какими командами и инструментами пользуются, действующие настройки, размер файла с точностью до класса, версии программы и системы, страну и сведения об ошибках. Имена и содержимое файлов, адреса в дампе и введённый текст не передаются. Статистику можно отключить в настройках.','What does the program send its author?','Anonymous statistics: which commands and tools are used, the settings in force, the size class of files, the program and system versions, the country and error reports. File names and contents, addresses in the dump and typed text are never sent. You can switch it off in Settings.'],
+['Почему Windows показывает предупреждение?','Сборка для Windows пока не подписана, поэтому SmartScreen предупреждает при первом запуске. Выберите «Подробнее», затем «Выполнить в любом случае».','Why does Windows show a warning?','The Windows build is not code-signed yet, so SmartScreen warns on the first launch. Choose More info, then Run anyway.'],
+['Можно ли испортить исходный файл?','Изменения попадают в файл только после сохранения, а до этого отмечены красным и отменяются по шагам.','Can I damage the original file?','Changes reach the file only when you save. Until then they are shown in red and can be undone step by step.']];
+const langs = Object.keys(L), src = fs.readFileSync(path.join(root, "site.html"), "utf8");
+for (const l of langs) {
+  const t = L[l], e = l === "en" ? 2 : 0, up = l === MAIN ? "" : "../", to = langs.find((x) => x !== l);
+  const fill = {
+    lang: l, up, title: t.title, description: t.description,
+    links: [`<link rel="canonical" href="${url(l)}">`, ...langs.map((x) => `<link rel="alternate" hreflang="${x}" href="${url(x)}">`), `<link rel="alternate" hreflang="x-default" href="${url(MAIN)}">`].join("\n"),
+    // The front page sends a visitor to the page of the language chosen before, or else of the browser's first language that has one.
+    choose: l !== MAIN ? "" : `<script>{const T=${JSON.stringify(Object.fromEntries(langs.flatMap((x) => L[x].takes.map((b) => [b, x]))))},A=${JSON.stringify(langs)};let k;try{k=localStorage.getItem('lang')}catch{}
+if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}')location.replace(k+'/'+location.search+location.hash)}</script>\n`,
+    switch: `<a id="lang" lang="${to}" hreflang="${to}" href="${to === MAIN ? "../" : up + to + "/"}" aria-label="${L[to].name}">${to.toUpperCase()}</a>`,
+    tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3>${x[e]}</h3><p>${x[e + 1]}</p>${x[4] ? `<button data-film="${x[4][0]}">${t.watch}, ${x[4][e ? 2 : 1]}</button>` : `<small>${t.soon}</small>`}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
+    questions: Q.map((q) => `<div><dt>${q[e]}</dt><dd>${q[e + 1]}</dd></div>`).join("\n"),
+  };
+  const html = src.replace(/<(span|p) data-(\w\w)>([\s\S]*?)<\/\1>/g, (_, tag, x, inner) => (x !== l ? "" : tag === "p" ? `<p>${inner}</p>` : inner))
+    .replace(/\{\{(t\.)?(\w+)\}\}/g, (m, own, k) => { const v = own ? t[k] : fill[k]; if (v === undefined) throw Error("no " + m); return v; }).replace(/\n{2,}/g, "\n");
+  if (/data-(ru|en)>/.test(html)) throw Error("a text of another language is left in " + l);
+  const dir = path.join(root, "page", l === MAIN ? "" : l); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "index.html"), html);
+}
