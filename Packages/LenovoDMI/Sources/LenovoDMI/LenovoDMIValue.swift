@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 import PartCodec
 
 /// What an entry's bytes say, read the way its type is known to be read.

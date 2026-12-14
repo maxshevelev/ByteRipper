@@ -28,14 +28,21 @@ let package = Package(
     // is the app's one language setting, which a user can override in
     // Settings. The pure half of that lives here.
     dependencies: [
-        .package(path: "../Localization")
+        .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
+        // The names of the pages and the terms.
+        .package(path: "../HelpIDs")
     ],
     targets: [
         // `.copy` rather than `.process`: the directory tree *is* the format —
         // `Help/<language>/Topics/<id>.md` — and processing is free to flatten
         // it, which would put two languages' `overview.md` in one place.
         .target(name: "HelpBook",
-                dependencies: [.product(name: "Localization", package: "Localization")],
+                dependencies: [
+                    .product(name: "HelpIDs", package: "HelpIDs"),
+                    .product(name: "LocalizedText", package: "LocalizedText"),
+                    .product(name: "Localization", package: "Localization")
+                ],
                 resources: [.copy("Resources/Help")]),
         .testTarget(name: "HelpBookTests", dependencies: [
             "HelpBook",

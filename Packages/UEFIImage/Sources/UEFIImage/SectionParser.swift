@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// `EFI_COMMON_SECTION_HEADER` and the section types (§6).
 enum Section {

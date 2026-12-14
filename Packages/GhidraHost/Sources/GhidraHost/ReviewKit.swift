@@ -265,11 +265,12 @@ public actor ReviewKitCache {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(kit.manifest).write(to: staged.appendingPathComponent("manifest.json"))
-        if manager.fileExists(atPath: folder.path) {
-            _ = try manager.replaceItemAt(folder, withItemAt: staged)
-        } else {
-            try manager.moveItem(at: staged, to: folder)
-        }
+        // Aside and not `replaceItemAt`, which refuses a folder on Linux. Cut
+        // short between the two moves, the cache is empty and is fetched again.
+        let old = staged.appendingPathExtension("old")
+        if manager.fileExists(atPath: folder.path) { try manager.moveItem(at: folder, to: old) }
+        try manager.moveItem(at: staged, to: folder)
+        try? manager.removeItem(at: old)
     }
 
     private func load() -> ReviewKit? {

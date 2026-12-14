@@ -12,7 +12,7 @@ import XCTest
 /// (`Design/SERVER_HEADLESS_PLAN.md` §4.1).
 @MainActor
 final class AgentDocumentsTests: XCTestCase {
-    func testAnIdNamesItsDocumentAndAnUnknownOneIsRefused() throws {
+    func testAnIdNamesItsDocumentAndAnUnknownOneIsRefused() async throws {
         let set = Documents([Document("d1", "a.bin"), Document("d3", "b.bin")])
         XCTAssertEqual(try set.resolve("d3").id, "d3")
         XCTAssertThrowsError(try set.resolve("d2")) { error in
@@ -21,7 +21,7 @@ final class AgentDocumentsTests: XCTestCase {
         }
     }
 
-    func testOneOpenIsImpliedSeveralMustBeNamedNoneIsTheHostsToSay() throws {
+    func testOneOpenIsImpliedSeveralMustBeNamedNoneIsTheHostsToSay() async throws {
         XCTAssertEqual(try Documents([Document("d1", "a.bin")]).resolve(nil).id, "d1")
         XCTAssertThrowsError(try Documents([Document("d1", "a.bin"), Document("d2", "b.bin")]).resolve(nil)) { error in
             let message = (error as? AgentToolError)?.message ?? ""
@@ -75,7 +75,7 @@ final class AgentDocumentsTests: XCTestCase {
     /// A module is named after its FFS file, even when the image sits in a
     /// compressed section: FatPei came out as `LZMA-section`.
     @MainActor
-    func testAModuleIsNamedAfterItsFileThroughACompressedSection() {
+    func testAModuleIsNamedAfterItsFileThroughACompressedSection() async {
         let image = UEFINode(kind: .section, subtype: 0x10, name: "PE32 image", header: 0..<4, body: 4..<64)
         let lzma = UEFINode(kind: .section, subtype: 0x02, name: "LZMA section", header: 0..<24, body: 24..<200)
         let ui = UEFINode(kind: .section, subtype: 0x15, name: "FatPei", header: 0..<4, body: 4..<20)
@@ -89,7 +89,7 @@ final class AgentDocumentsTests: XCTestCase {
     }
 
     /// One `ghidra_create` in the list, and it is the one by a node.
-    func testGhidraOpenIsReplacedNotAdded() {
+    func testGhidraOpenIsReplacedNotAdded() async {
         let tools = GhidraNodeOpen.tools(backend: NoGhidra(), documents: Documents([]),
                                          description: "Opens by node.", document: "The dump.")
         let names = tools.map(\.name)
@@ -152,12 +152,12 @@ private final class RecordingGhidra: GhidraBackendWithoutServer, @unchecked Send
 final class CodeReadingsTests: XCTestCase {
     private var directory: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CodeReadingsTests-\(UUID().uuidString)", isDirectory: true)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         try? FileManager.default.removeItem(at: directory)
     }
 

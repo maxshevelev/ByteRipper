@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import PartCodec
 import UEFIImage
 

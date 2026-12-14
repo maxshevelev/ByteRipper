@@ -901,7 +901,7 @@ extension LibraryProposal {
         let compared: Set<String> = ["body", "constants", "function", "equates", "params", "signature", "locals",
                                      "plate", "comments"]
         func rest(_ object: [String: Any]) -> NSDictionary {
-            object.filter { !compared.contains($0.key) } as NSDictionary
+            NSDictionary(dictionary: object.filter { !compared.contains($0.key) })
         }
         guard rest(old).isEqual(rest(new)) else { return false }
         guard nameChanges(from: held, to: offered).allSatisfy({ $0.hasPrefix("equate +") || $0.hasPrefix("label +") })
@@ -957,7 +957,7 @@ extension LibraryProposal {
             object["constants"] = nil
             object["function"] = nil
             object["equates"] = nil
-            return object as NSDictionary
+            return NSDictionary(dictionary: object)
         }
         guard let reviewed = review(left), let other = review(right) else { return false }
         return reviewed.isEqual(other) && nameChanges(from: left, to: right).isEmpty

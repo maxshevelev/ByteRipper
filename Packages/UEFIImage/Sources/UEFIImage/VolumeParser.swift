@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// `EFI_FIRMWARE_VOLUME_HEADER` and what follows from it (§3).
 enum FV {

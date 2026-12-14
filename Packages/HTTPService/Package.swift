@@ -13,21 +13,46 @@
 //
 import PackageDescription
 
+// The system the manifest is read on is the one built for; see PlatformKit's
+// for why it is asked here.
+#if os(Linux)
+let transport = "HTTPTransportNIO"
+let packages: [Package.Dependency] = [
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0")
+]
+let transportTarget: Target = .target(name: "HTTPTransportNIO", dependencies: [
+    "HTTPTransport",
+    .product(name: "NIOCore", package: "swift-nio"),
+    .product(name: "NIOPosix", package: "swift-nio")
+])
+#else
+let transport = "HTTPTransportNetwork"
+let packages: [Package.Dependency] = []
+let transportTarget: Target = .target(name: "HTTPTransportNetwork", dependencies: ["HTTPTransport"])
+#endif
+
 let package = Package(
     name: "HTTPService",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "HTTPService", targets: ["HTTPService"])
     ],
+    dependencies: packages + [
+        // The tests alone, for a socket of their own.
+        .package(path: "../PlatformKit")
+    ],
     targets: [
         // The interface between the server and the sockets.
         .target(name: "HTTPTransport"),
-        // macOS: Network.framework.
-        .target(name: "HTTPTransportNetwork", dependencies: ["HTTPTransport"]),
+        // Network.framework on macOS, SwiftNIO on Linux.
+        transportTarget,
         .target(name: "HTTPService", dependencies: [
             "HTTPTransport",
-            .target(name: "HTTPTransportNetwork", condition: .when(platforms: [.macOS]))
+            .target(name: transport)
         ]),
-        .testTarget(name: "HTTPServiceTests", dependencies: ["HTTPService"])
+        .testTarget(name: "HTTPServiceTests", dependencies: [
+            "HTTPService",
+            .product(name: "PlatformKit", package: "PlatformKit")
+        ])
     ]
 )

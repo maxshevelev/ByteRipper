@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 
 /// The store as found in one image: the change log, the two `LENV` blocks,
 /// and which block the firmware reads.

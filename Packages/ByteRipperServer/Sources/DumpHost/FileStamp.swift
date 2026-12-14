@@ -1,4 +1,5 @@
 import Foundation
+import PlatformKit
 
 /// What a `stat` says of a file, for telling whether it is still the one
 /// read (`Design/SERVER_HEADLESS_PLAN.md` decision 9).
@@ -29,9 +30,10 @@ public struct FileStamp: Codable, Equatable, Sendable {
     public static func of(_ url: URL) -> FileStamp? {
         var info = stat()
         guard stat(url.path, &info) == 0 else { return nil }
+        let times = Platform.times(of: info)
         return FileStamp(inode: UInt64(info.st_ino),
-                         ctime: Int64(info.st_ctimespec.tv_sec), ctimeNanoseconds: Int64(info.st_ctimespec.tv_nsec),
-                         mtime: Int64(info.st_mtimespec.tv_sec), mtimeNanoseconds: Int64(info.st_mtimespec.tv_nsec),
+                         ctime: Int64(times.changed.tv_sec), ctimeNanoseconds: Int64(times.changed.tv_nsec),
+                         mtime: Int64(times.modified.tv_sec), mtimeNanoseconds: Int64(times.modified.tv_nsec),
                          size: UInt64(info.st_size))
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import PlatformKit
 
 /// How an object lies on disk.
 ///
@@ -627,13 +628,13 @@ enum PartedObject {
     }
 }
 
-/// gzip files, with what Foundation has: its `zlib` algorithm is raw DEFLATE,
-/// which a gzip file wraps in a header and a trailer. `gzip -d` reads them.
+/// gzip files: the platform's raw DEFLATE, which a gzip file wraps in a header
+/// and a trailer. `gzip -d` reads them.
 enum Gzip {
     private static let header = Data([0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0xFF])
 
     static func compress(_ data: Data) throws -> Data {
-        let deflated = try (data as NSData).compressed(using: .zlib) as Data
+        let deflated = try Platform.deflate(data)
         var file = header
         file.reserveCapacity(deflated.count + 18)
         file.append(deflated)
@@ -646,7 +647,7 @@ enum Gzip {
     static func decompress(_ file: Data) -> Data? {
         guard file.count >= 18, file.starts(with: header) else { return nil }
         let body = file.subdata(in: (file.startIndex + 10)..<(file.endIndex - 8))
-        guard let inflated = try? (body as NSData).decompressed(using: .zlib) as Data else { return nil }
+        guard let inflated = try? Platform.inflate(body) else { return nil }
         return inflated
     }
 

@@ -1,6 +1,6 @@
 import AgentKit
 import Foundation
-import Localization
+import LocalizedText
 import ToolModuleCore
 import UEFIImage
 

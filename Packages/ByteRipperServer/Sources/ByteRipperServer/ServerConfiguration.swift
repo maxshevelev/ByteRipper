@@ -1,8 +1,8 @@
 import CodeAnalysis
-import CoreFoundation
 import DumpHost
 import Foundation
 import GhidraHost
+import PlatformKit
 import ServerAuth
 
 /// What `byteripper-server` was asked to do, read from its arguments.
@@ -508,7 +508,7 @@ public struct ServerConfiguration: Equatable, Sendable {
         }
         func number(_ key: String) throws -> Int? {
             guard let value = object[key] else { return nil }
-            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
+            guard let number = value as? NSNumber, !number.isBoolean else {
                 throw ServerCommand.Failure(description: "\(file.path): \(key) is a number, not \(value)")
             }
             let double = number.doubleValue

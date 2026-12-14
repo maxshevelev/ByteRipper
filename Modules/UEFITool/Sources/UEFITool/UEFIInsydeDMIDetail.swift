@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// What the details say of InsydeH2O's `$DMI` store (`InsydeDMIStore`): the

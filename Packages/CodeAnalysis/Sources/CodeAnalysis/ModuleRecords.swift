@@ -1,5 +1,6 @@
 import AnalysisProfiles
 import Foundation
+import PlatformKit
 
 /// A review's records — the tables an analysis profile declares (`irq_map`,
 /// `host_commands`, `ec_ram`, …) — as the review document carries them under
@@ -180,9 +181,9 @@ public enum RecordValue: Hashable, Sendable {
 
     public init(_ any: Any) {
         switch any {
-        case let value as NSNumber where CFGetTypeID(value) == CFBooleanGetTypeID(): self = .bool(value.boolValue)
+        case let value as NSNumber where value.isBoolean: self = .bool(value.boolValue)
         case let value as NSNumber:
-            if CFNumberIsFloatType(value) { self = .double(value.doubleValue) } else { self = .int(value.intValue) }
+            if value.isFloatingPoint { self = .double(value.doubleValue) } else { self = .int(value.intValue) }
         case let value as String: self = .string(value)
         case let value as [Any]: self = .array(value.map(RecordValue.init))
         case let value as [String: Any]: self = .object(value.mapValues(RecordValue.init))

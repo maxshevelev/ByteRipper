@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 import FirmwareCompression
 
 /// Putting an edited part back into the image it came out of

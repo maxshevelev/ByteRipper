@@ -315,7 +315,9 @@ public enum ModuleFormat {
                     function["review_level"] = ((function["review_gaps"] as? [Any]) ?? []).isEmpty ? "full" : "partial"
                 }
             }
-            if !NSDictionary(dictionary: function).isEqual(to: functions[position]) {
+            // Two dictionaries, not `isEqual(to:)`: given a Swift one, that calls
+            // equal values different on Linux.
+            if !NSDictionary(dictionary: function).isEqual(NSDictionary(dictionary: functions[position])) {
                 functions[position] = function
                 changed = true
             }

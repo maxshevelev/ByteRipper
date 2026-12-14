@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// Where HP's firmware keeps the machine's identity (`UEFI_IMAGE_FORMAT.md`
 /// §9): NVRAM variables in the main VSS2 store, not a block of their own.

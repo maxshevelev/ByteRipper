@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 
 /// The arithmetic every layer of this format checks itself with
 /// (`Design/UEFI/UEFI_IMAGE_FORMAT.md` §0).

@@ -1,6 +1,6 @@
 import Foundation
 import ECImage
-import Localization
+import LocalizedText
 
 /// What the embedded controller wrote in its own flash, read from a dump of
 /// the controller's chip: the boot-retry counter, the host's persistent flag,

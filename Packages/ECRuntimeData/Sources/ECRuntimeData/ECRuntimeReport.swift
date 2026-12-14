@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// The run-time data in words: each value's contents, what it means in a few
 /// words and in full, and the event log a row per record — what every place

@@ -1,7 +1,7 @@
 import Foundation
 import HexText
 import LenovoDMI
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// What the structure tree says about each node, decided here so the view

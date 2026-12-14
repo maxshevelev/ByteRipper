@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// `EFI_FFS_FILE_HEADER` and its variants (§5).
 enum FFS {

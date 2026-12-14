@@ -29,12 +29,14 @@ let package = Package(
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
         .package(path: "../../Packages/Localization"),
+        .package(path: "../../Packages/LocalizedText"),
         .package(path: "../../Packages/ALSplitView"),
         // The help book: a tool-module names the page its panel header's `?`
         // opens (`ToolModule.helpTopic`), and the firmware panels key a row's
         // term to a glossary entry. The pure half only — the `?` itself and
         // the popover are drawn by the app and by `ToolModuleKit`.
         .package(path: "../../Packages/HelpBook"),
+        .package(path: "../../Packages/HelpIDs"),
         // The `?` button, the per-term popover and `ControlHelp` — the one way
         // a control says what it does.
         .package(path: "../../Packages/HelpUI"),
@@ -63,6 +65,7 @@ let package = Package(
         .target(name: "FITTool", dependencies: [
             .product(name: "HexText", package: "HexText"),
             .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "AgentKit", package: "AgentKit"),
@@ -73,7 +76,9 @@ let package = Package(
             .product(name: "HexText", package: "HexText"),
             .product(name: "HelpUI", package: "HelpUI"),
             .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "FreshData", package: "FreshData"),
             .product(name: "AppPalette", package: "AppPalette"),
             "FITTool",

@@ -1,4 +1,4 @@
-import Localization
+import LocalizedText
 
 // A word this target says is put into words by whoever shows it, in that
 // reader's language — a sentence (`LocalizedText`), or a word asked for in a

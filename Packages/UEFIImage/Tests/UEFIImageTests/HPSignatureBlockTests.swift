@@ -1,4 +1,4 @@
-import CryptoKit
+import PlatformKit
 import XCTest
 @testable import UEFIImage
 
@@ -50,7 +50,7 @@ final class HPSignatureBlockTests: XCTestCase {
     }
 
     private func sha384(_ bytes: [UInt8], _ range: Range<UInt64>) -> [UInt8] {
-        Array(SHA384.hash(data: bytes[Int(range.lowerBound)..<Int(range.upperBound)]))
+        Platform.digest(.sha384, of: Data(bytes[Int(range.lowerBound)..<Int(range.upperBound)]))
     }
 
     func testABlockIsARowAndItsDigestOfTheSecondRangeIsChecked() throws {

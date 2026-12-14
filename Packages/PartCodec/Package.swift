@@ -33,12 +33,12 @@ let package = Package(
         .package(path: "../HexText"),
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
-        .package(path: "../Localization")
+        .package(path: "../LocalizedText")
     ],
     targets: [
         .target(name: "PartCodec", dependencies: [
             .product(name: "HexText", package: "HexText"),
-            .product(name: "Localization", package: "Localization")
+            .product(name: "LocalizedText", package: "LocalizedText")
         ]),
         .testTarget(name: "PartCodecTests", dependencies: ["PartCodec"])
     ]

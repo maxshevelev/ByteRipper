@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// A checksum a node of a known kind carries, so a caller can say which one of

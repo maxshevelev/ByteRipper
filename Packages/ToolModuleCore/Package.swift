@@ -22,7 +22,7 @@ let package = Package(
     dependencies: [
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
-        .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         // The shape of an agent's tool (`ToolAgent.swift`).
         .package(path: "../AgentKit"),
         // What a part panel's bytes are to the file's (`CodePartOpening`).
@@ -33,14 +33,14 @@ let package = Package(
     ],
     targets: [
         .target(name: "ToolModuleCore", dependencies: [
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "PartCodec", package: "PartCodec"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis")
         ]),
         .testTarget(name: "ToolModuleCoreTests", dependencies: [
             "ToolModuleCore",
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "PartCodec", package: "PartCodec"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis")

@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import ToolModuleCore
 import UEFIImage
 
@@ -431,7 +431,7 @@ public enum UEFIPresenter {
     /// `body` and `with header` are English in every language, as in a saved
     /// file's name: the name is the file's, and a file's name is not translated.
     public static func partName(of node: UEFINode, body: Bool = false, image: UEFIImage? = nil,
-                                in language: AppLanguage = Localization.appLanguage) -> String {
+                                in language: AppLanguage = AppLanguage.current) -> String {
         let shown = fileName(node, in: language) ?? node.displayName(in: language)
         let name = shown.isEmpty ? L("Node", in: language) : shown
         if node.kind == .section, let image, let module = moduleName(above: node.id, in: image, language: language) {
@@ -444,7 +444,7 @@ public enum UEFIPresenter {
     /// The name of the FFS file at or above node `id`, as the tree shows it;
     /// nil when there is none or it has no name.
     static func moduleName(above id: NodeID, in image: UEFIImage,
-                           language: AppLanguage = Localization.appLanguage) -> String? {
+                           language: AppLanguage = AppLanguage.current) -> String? {
         var path = id.path
         while true {
             if let file = image.node(NodeID(path)), file.kind == .file {

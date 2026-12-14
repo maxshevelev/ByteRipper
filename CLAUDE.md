@@ -22,6 +22,10 @@ Stack:
   contract of what may be sent.
   Sparkle (`github.com/sparkle-project/Sparkle`), the app's updater: the app
   target links it, and `Skills/release` signs each release for it.
+  On Linux only, for the analysis server: SwiftNIO
+  (`github.com/apple/swift-nio`), the HTTP transport, and Swift Crypto
+  (`github.com/apple/swift-crypto`), the hashes. The manifests name them under
+  `#if os(Linux)`, so the app's build never fetches them.
 - Swift Concurrency.
 - UI on MainActor.
 - Long-running operations in background.
@@ -52,6 +56,9 @@ Packages:
 - Code the app and the analysis server share holds no platform: what differs
   between systems is asked of `Platform` (`Packages/PlatformKit`), where each
   platform answers in a target of its own.
+- Translations and the help's pages are the app's, never the server's: shared
+  code says a sentence with `LocalizedText` and names a page with `HelpIDs`, and
+  links neither `Localization` nor `HelpBook`.
 - Code two tool-modules both need moves to a shared package under `Packages/`.
 - Every package: `swift-tools-version: 5.9`, `platforms: [.macOS(.v14)]`, and a
   header comment saying what it is and why it is a package of its own.

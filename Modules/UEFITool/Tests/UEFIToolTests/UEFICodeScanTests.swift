@@ -4,7 +4,7 @@ import CodeAnalysis
 import FirmwareCompressionTestSupport
 import UEFIImage
 import ECImage
-import Localization
+import LocalizedText
 import ToolModuleCore
 @testable import UEFITool
 

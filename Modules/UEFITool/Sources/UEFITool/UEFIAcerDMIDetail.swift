@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// What the details say of Acer's DMI area (`AcerDMIStore`): what the

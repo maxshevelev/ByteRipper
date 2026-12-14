@@ -1,7 +1,7 @@
 import Foundation
 import HexText
 import LenovoDMI
-import Localization
+import LocalizedText
 import ToolModuleCore
 import UEFIImage
 

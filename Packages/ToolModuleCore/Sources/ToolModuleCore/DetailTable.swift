@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// A place a detail table leads to — a node, a range, an address in the
 /// code — as the panel that draws the table names it, and what the pointer

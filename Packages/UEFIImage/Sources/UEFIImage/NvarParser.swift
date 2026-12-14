@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// AMI's NVAR variable store (§9): the format Aptio firmware keeps its
 /// variables in, and the one most laptops and desktop boards in a repair shop

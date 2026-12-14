@@ -31,19 +31,19 @@ let package = Package(
         .package(path: "../HexText"),
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
-        .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         // The codec a block opened decoded goes back into the file through.
         .package(path: "../PartCodec")
     ],
     targets: [
         .target(name: "LenovoDMI", dependencies: [
             .product(name: "HexText", package: "HexText"),
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "PartCodec", package: "PartCodec")
         ]),
         .testTarget(name: "LenovoDMITests", dependencies: [
             "LenovoDMI",
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "PartCodec", package: "PartCodec")
         ])
     ]

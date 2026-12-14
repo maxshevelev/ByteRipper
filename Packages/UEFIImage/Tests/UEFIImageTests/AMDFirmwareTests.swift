@@ -1,5 +1,6 @@
 import Foundation
-import Localization
+import LocalizedText
+import PlatformKit
 import XCTest
 @testable import UEFIImage
 
@@ -61,7 +62,7 @@ final class AMDFirmwareTests: XCTestCase {
 
     /// A zlib stream: the two-byte header, raw deflate, Adler-32.
     private func zlib(_ bytes: [UInt8]) throws -> [UInt8] {
-        let deflated = [UInt8](try (Data(bytes) as NSData).compressed(using: .zlib) as Data)
+        let deflated = [UInt8](try Platform.deflate(Data(bytes)))
         var a: UInt32 = 1, b: UInt32 = 0
         for byte in bytes {
             a = (a + UInt32(byte)) % 65521

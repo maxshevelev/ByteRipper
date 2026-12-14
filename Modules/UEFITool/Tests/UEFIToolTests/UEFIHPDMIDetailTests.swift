@@ -1,5 +1,5 @@
-import HelpBook
-import Localization
+import HelpIDs
+import LocalizedText
 import UEFIImage
 import XCTest
 @testable import UEFITool

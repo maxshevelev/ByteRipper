@@ -1,7 +1,7 @@
 import CodeAnalysis
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 import ToolModuleCore
 import UEFIImage
 

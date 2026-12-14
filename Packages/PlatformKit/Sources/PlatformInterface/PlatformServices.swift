@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// What shared code asks of the system (`Platform`). A platform answers all of
 /// it or does not build: there is no default to fall back on silently.
@@ -34,8 +37,10 @@ public protocol PlatformServices {
     /// The memory this process has resident.
     static func residentBytes() -> UInt64?
 
-    // MARK: Unix sockets
+    // MARK: Sockets
 
+    /// `SOCK_STREAM`, as `socket` takes it.
+    static var streamSocketType: Int32 { get }
     /// A stream socket of the Unix domain, or a negative number and `errno`.
     static func unixStreamSocket() -> Int32
     /// Fills in what the system wants in an address beside its path.
@@ -47,6 +52,16 @@ public protocol PlatformServices {
     static func peerProcess(of socket: Int32) -> pid_t?
 
     // MARK: Files
+
+    /// When the file's record, and when its contents, last changed.
+    static func times(of info: stat) -> (changed: timespec, modified: timespec)
+
+    /// Calls `onChange` on the main queue when something at `path` or under it
+    /// was written, whoever wrote it, until the watch is stopped. The path may
+    /// not exist yet. What comes within `latency` is one call, and a call is a
+    /// hint: it may come for a change that was none.
+    static func watch(_ path: URL, latency: TimeInterval,
+                      onChange: @escaping @Sendable () -> Void) -> any PlatformWatch
 
     /// Puts a file or a folder where the person can take it back from, and
     /// says where that is when the system does.
@@ -61,6 +76,17 @@ public protocol PlatformServices {
     /// component left off.
     static func tarExtraction(of archive: URL, into folder: URL,
                               including: [String], excluding: [String]) -> [String]
+
+    // MARK: What a Foundation lacks
+
+    /// Raw DEFLATE, with no header and no checksum: what a gzip file wraps.
+    static func deflate(_ data: Data) throws -> Data
+    static func inflate(_ data: Data) throws -> Data
+
+    /// An answer taken line by line while it comes, and not once it is whole;
+    /// empty lines may be left out. Ending the reading ends the request.
+    static func lines(of request: URLRequest, in session: URLSession) async throws
+        -> (lines: AsyncThrowingStream<String, any Error>, response: URLResponse)
 
     // MARK: Java
 
@@ -79,6 +105,30 @@ public extension PlatformServices {
     static func sha256Hex(of data: Data) -> String {
         digest(.sha256, of: data).map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// A watch that runs until it is stopped or released.
+public protocol PlatformWatch: AnyObject, Sendable {
+    /// Safe to call twice.
+    func stop()
+}
+
+/// The nearest folder of `path` that exists, with no links in it, and `path`
+/// itself written from there: what a system's events are named by.
+public func resolvedForWatch(_ path: URL) -> (folder: String, path: String) {
+    var existing = path.standardizedFileURL
+    var missing: [String] = []
+    while !FileManager.default.fileExists(atPath: existing.path), existing.path != "/" {
+        missing.insert(existing.lastPathComponent, at: 0)
+        existing.deleteLastPathComponent()
+    }
+    let real = existing.withUnsafeFileSystemRepresentation { name in
+        name.flatMap { realpath($0, nil) }.map { resolved in
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+    } ?? existing.path
+    return (real, ([real] + missing).joined(separator: "/").replacingOccurrences(of: "//", with: "/"))
 }
 
 public enum HashAlgorithm: CaseIterable, Sendable {

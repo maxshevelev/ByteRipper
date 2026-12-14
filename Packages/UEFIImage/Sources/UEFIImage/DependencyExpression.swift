@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// A module's dependency expression — the bytecode a PEI, DXE or MM driver
 /// carries to say which PPIs or protocols must exist before the dispatcher

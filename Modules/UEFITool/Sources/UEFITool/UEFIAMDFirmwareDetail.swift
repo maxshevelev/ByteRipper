@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// What the details say of the AMD PSP's map (`AMDFirmware`): the EFS and

@@ -23,7 +23,9 @@ let package = Package(
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
         .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         .package(path: "../HelpBook"),
+        .package(path: "../HelpIDs"),
         .package(path: "../AppPalette"),
         .package(path: "../ALSplitView"),
         // Which pages are read and how they are reached is counted
@@ -35,7 +37,9 @@ let package = Package(
     targets: [
         .target(name: "HelpUI", dependencies: [
             .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "AppPalette", package: "AppPalette"),
             .product(name: "ALSplitView", package: "ALSplitView"),
             .product(name: "Analytics", package: "Analytics")
@@ -43,6 +47,7 @@ let package = Package(
         .testTarget(name: "HelpUITests", dependencies: [
             "HelpUI",
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "Analytics", package: "Analytics"),
             .product(name: "TestWindowHiding", package: "TestWindowHiding")
         ])

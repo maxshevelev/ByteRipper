@@ -15,7 +15,7 @@ final class DumpHostTests: XCTestCase {
     private var uploads: URL!
     private var file: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DumpHostTests-\(UUID().uuidString)", isDirectory: true)
         roots = directory.appendingPathComponent("dumps", isDirectory: true)
@@ -24,7 +24,7 @@ final class DumpHostTests: XCTestCase {
         try FileManager.default.createDirectory(at: roots, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         try? FileManager.default.removeItem(at: directory)
     }
 

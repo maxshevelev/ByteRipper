@@ -1,5 +1,5 @@
 import AgentKit
-import Localization
+import LocalizedText
 
 /// A question a tool-module answers an agent from the bytes alone — the
 /// children of a node, a node's fields, what holds an address

@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// The map the AMD Platform Security Processor reads the flash by
 /// (`UEFI_IMAGE_FORMAT.md` §9): the Embedded Firmware Structure, the

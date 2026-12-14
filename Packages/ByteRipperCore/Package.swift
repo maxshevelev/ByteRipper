@@ -16,6 +16,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         // The masked pattern and its scan, shared with the UEFI Structure's
         // search, which may not link this package. Re-exported: to everyone
         // here it is the search engine's own.
@@ -34,6 +35,7 @@ let package = Package(
             name: "ByteRipperCore",
             dependencies: [
                 .product(name: "Localization", package: "Localization"),
+                .product(name: "LocalizedText", package: "LocalizedText"),
                 .product(name: "BytePattern", package: "BytePattern"),
                 .product(name: "Find", package: "Find"),
                 .product(name: "HexText", package: "HexText")
@@ -44,6 +46,7 @@ let package = Package(
             dependencies: [
                 "ByteRipperCore",
                 .product(name: "Localization", package: "Localization"),
+                .product(name: "LocalizedText", package: "LocalizedText"),
                 .product(name: "Find", package: "Find"),
                 .product(name: "HexText", package: "HexText")
             ],

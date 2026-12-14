@@ -1,6 +1,9 @@
 import CodeAnalysis
 import Foundation
 import PlatformKit
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// The EDK2 type archives and the GUID table `ApplyUefi.java` names a module
 /// with, built once into a cache every owner shares.

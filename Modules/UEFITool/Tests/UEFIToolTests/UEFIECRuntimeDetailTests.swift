@@ -1,5 +1,5 @@
 @testable import CodeAnalysis
-import Localization
+import LocalizedText
 @testable import UEFITool
 import UEFIImage
 import XCTest

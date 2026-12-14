@@ -1,7 +1,7 @@
 import ECImage
 @testable import ECRuntimeData
 import Foundation
-import Localization
+import LocalizedText
 import XCTest
 
 final class ECRuntimeDataTests: XCTestCase {

@@ -64,12 +64,16 @@ A site is localized by wrapping the literal it already had. There is no key to
 invent and none to get wrong, and a string nobody has translated yet falls back
 to **correct English** rather than to `settings.language.caption`.
 
-- **`Packages/Localization`** holds the lookup and one catalogue per language:
+- **`Packages/LocalizedText`** holds the sentence — `L`, `LocalizedText` and the
+  substitution — and no translations. A module the analysis server shares links
+  this one: the server speaks English, which is the key.
+- **`Packages/Localization`** is the app's: the language chosen and one
+  catalogue per language, handed to the sentences at launch (`Words.source`):
   `Resources/<lang>.lproj/Localizable.strings`. English ships no file — the
   keys are the English.
 - **Placeholders are positional** — `%1$@`, `%2$@` — because a German or a
   Russian sentence puts the subject and the object where its own grammar wants
-  them. `Localization.format` substitutes them; it takes whatever the call site
+  them. `Words.format` substitutes them; it takes whatever the call site
   used to interpolate, because interpolation is what it replaces.
 - **One English word, two words elsewhere**: `L("Edit", context: "menu")` looks
   up `menu|Edit`. Russian's Edit *menu* is «Правка» and its Edit *button* is

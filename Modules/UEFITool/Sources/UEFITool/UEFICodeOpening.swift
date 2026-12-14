@@ -1,6 +1,6 @@
 import CodeAnalysis
 import Foundation
-import Localization
+import LocalizedText
 import ToolModuleCore
 import UEFIImage
 

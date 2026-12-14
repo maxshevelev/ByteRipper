@@ -6,4 +6,8 @@ import HTTPTransport
 import HTTPTransportNetwork
 
 typealias SystemTransport = NetworkTransport
+#elseif canImport(HTTPTransportNIO)
+import HTTPTransportNIO
+
+typealias SystemTransport = NIOTransport
 #endif

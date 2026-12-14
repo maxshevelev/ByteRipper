@@ -54,8 +54,41 @@ final class PlatformTests: XCTestCase {
         XCTAssertTrue(Platform.processes(holding: file).contains(getpid()))
     }
 
+    func testWhatIsDeflatedInflates() throws {
+        for data in [Data(), Data("a".utf8), Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* $0 >> 7) })] {
+            XCTAssertEqual(try Platform.inflate(Platform.deflate(data)), data)
+        }
+        XCTAssertThrowsError(try Platform.inflate(Data([0xFF, 0xFF, 0xFF])))
+    }
+
+    func testABooleanIsNotANumber() throws {
+        let read = try XCTUnwrap(JSONSerialization.jsonObject(with: Data("[true,false,1,0,1.5]".utf8)) as? [NSNumber])
+        XCTAssertEqual(read.map(\.isBoolean), [true, true, false, false, false])
+        XCTAssertEqual(read.map(\.isFloatingPoint), [false, false, false, false, true])
+    }
+
+    /// A folder that is not there yet, made and written into: seen.
+    func testAWriteUnderAPathThatWasNotThereIsSeen() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let made = expectation(description: "made")
+        made.assertForOverFulfill = false
+        let first = Platform.watch(root.appendingPathComponent("a/b"), latency: 0.05) { made.fulfill() }
+        let folder = root.appendingPathComponent("a/b/c", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        wait(for: [made], timeout: 10)
+        first.stop()
+
+        let written = expectation(description: "written")
+        written.assertForOverFulfill = false
+        let second = Platform.watch(root.appendingPathComponent("a/b"), latency: 0.05) { written.fulfill() }
+        defer { second.stop() }
+        try Data([1]).write(to: folder.appendingPathComponent("file"), options: .atomic)
+        wait(for: [written], timeout: 10)
+    }
+
     func testAListeningPortIsFound() throws {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        let fd = socket(AF_INET, Platform.streamSocketType, 0)
         defer { close(fd) }
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)

@@ -1,4 +1,6 @@
 import Foundation
+// The book and the names of its pages are one thing to whoever reads it.
+@_exported import HelpIDs
 
 /// The help, loaded: every page, every term, and the contents that order them.
 ///

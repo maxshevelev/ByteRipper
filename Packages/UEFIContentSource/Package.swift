@@ -27,14 +27,14 @@ let package = Package(
         .library(name: "UEFIContentSource", targets: ["UEFIContentSource"])
     ],
     dependencies: [
-        .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         .package(path: "../PartCodec"),
         .package(path: "../ToolModuleCore"),
         .package(path: "../UEFIImage")
     ],
     targets: [
         .target(name: "UEFIContentSource", dependencies: [
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "PartCodec", package: "PartCodec"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage")

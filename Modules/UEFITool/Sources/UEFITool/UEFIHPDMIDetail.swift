@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// What the details say of HP's identity (`HPDMIArea`), on the `HP_MUD`

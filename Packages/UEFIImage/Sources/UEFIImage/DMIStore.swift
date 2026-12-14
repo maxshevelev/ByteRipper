@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// Where an image keeps the board's identity — the serial numbers, the UUID,
 /// the model, the Windows key — in a store the tree reads as a row of its

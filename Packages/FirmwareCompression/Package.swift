@@ -27,9 +27,9 @@
 //  - `CBZip2` — not vendored: the `libbz2` macOS itself ships, for the one
 //    bzip2 stream a Mac's firmware keeps (Apple's `overrides`). A system
 //    library target, so there is no source here and nothing to keep in step.
-//  - `zlib` — not a target at all: the SDK already declares the module for
-//    the `libz` macOS ships, so `FirmwareCompression` imports it as it is,
-//    for AMD's Zlib sections.
+//  - `zlib` — for AMD's Zlib sections. Not a target on macOS: the SDK already
+//    declares the module for the `libz` it ships. Elsewhere a system library
+//    target of the same name declares it, so the import is the same.
 //  - `FirmwareCompression` — the API: `FirmwareDecompression`, whole buffers in
 //    and whole buffers or a reason out under a size limit the caller sets, and
 //    `FirmwareCompression`, which decodes every stream it writes back before
@@ -41,6 +41,12 @@
 
 import PackageDescription
 
+#if os(macOS)
+let zlib: [Target] = []
+#else
+let zlib: [Target] = [.systemLibrary(name: "zlib", path: "Sources/zlib")]
+#endif
+
 let package = Package(
     name: "FirmwareCompression",
     platforms: [
@@ -50,7 +56,7 @@ let package = Package(
         .library(name: "FirmwareCompression", targets: ["FirmwareCompression"]),
         .library(name: "FirmwareCompressionTestSupport", targets: ["FirmwareCompressionTestSupport"])
     ],
-    targets: [
+    targets: zlib + [
         .systemLibrary(name: "CBZip2", path: "Sources/CBZip2"),
         .target(name: "CLZMA", exclude: ["SDK/README.md"]),
         .target(name: "CLZMAEncoder", exclude: ["SDK/README.md"]),
@@ -59,6 +65,7 @@ let package = Package(
         .target(
             name: "FirmwareCompression",
             dependencies: ["CBZip2", "CLZMA", "CLZMAEncoder", "CTiano", "CTianoEncoder"]
+                + zlib.map { .target(name: $0.name) }
         ),
         .target(
             name: "FirmwareCompressionTestSupport",

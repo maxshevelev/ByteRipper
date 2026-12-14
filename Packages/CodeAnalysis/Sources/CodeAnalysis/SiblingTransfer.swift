@@ -710,7 +710,7 @@ public enum SiblingTransfer {
     static func equal(_ a: Any?, _ b: Any?) -> Bool {
         switch (a, b) {
         case (nil, nil): return true
-        case let (a?, b?): return (a as AnyObject).isEqual(b)
+        case let (a?, b?): return NSDictionary(dictionary: ["": a]).isEqual(NSDictionary(dictionary: ["": b]))
         default: return false
         }
     }

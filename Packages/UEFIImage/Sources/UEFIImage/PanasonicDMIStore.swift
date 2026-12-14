@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// Panasonic's DMI region, where the firmware of a Toughbook keeps what the
 /// factory wrote of the machine (`UEFI_IMAGE_FORMAT.md` §9): the asset tag,

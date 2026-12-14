@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// Where Apple's firmware keeps the machine's identity (`UEFI_IMAGE_FORMAT.md`
 /// §9): in the SysF store, the `Fsys` variables of the NVRAM, not in a block

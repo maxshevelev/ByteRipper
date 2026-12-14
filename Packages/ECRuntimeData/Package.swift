@@ -23,17 +23,17 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../ECImage"),
-        .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
     ],
     targets: [
         .target(name: "ECRuntimeData", dependencies: [
             .product(name: "ECImage", package: "ECImage"),
-            .product(name: "Localization", package: "Localization")
+            .product(name: "LocalizedText", package: "LocalizedText")
         ]),
         .testTarget(name: "ECRuntimeDataTests", dependencies: [
             "ECRuntimeData",
             .product(name: "ECImage", package: "ECImage"),
-            .product(name: "Localization", package: "Localization")
+            .product(name: "LocalizedText", package: "LocalizedText")
         ])
     ]
 )

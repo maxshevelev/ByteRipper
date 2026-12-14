@@ -123,7 +123,7 @@ final class DellSetupFormsTests: XCTestCase {
 
     /// A question is tied to the variable the opcode right after it names, and
     /// reads as its page words it — keyword, prompt, help and page.
-    func testAQuestionIsTiedToTheVariableTheOpcodeAfterItNames() throws {
+    func testAQuestionIsTiedToTheVariableTheOpcodeAfterItNames() async throws {
         let settings = DellSetup.settings(in: TestDellSetup.driver())
         let downgrade = try XCTUnwrap(settings[key(0x535)])
         XCTAssertEqual(downgrade.prompt, "Allow BIOS Downgrade")
@@ -136,7 +136,7 @@ final class DellSetupFormsTests: XCTestCase {
 
     /// A list's values are called what its options say; the keyword leaves
     /// out the condition some carry after it.
-    func testAListsValuesAreItsOptions() throws {
+    func testAListsValuesAreItsOptions() async throws {
         let mode = try XCTUnwrap(DellSetup.settings(in: TestDellSetup.driver())[key(0x40)])
         XCTAssertEqual(mode.kind, .oneOf)
         XCTAssertEqual(mode.keyword, "BootMode")
@@ -147,14 +147,14 @@ final class DellSetupFormsTests: XCTestCase {
 
     /// Dell's opcode after some other opcode is about that one, not about the
     /// question before both.
-    func testAnOpcodeAfterSomethingElseTiesNothing() {
+    func testAnOpcodeAfterSomethingElseTiesNothing() async {
         let settings = DellSetup.settings(in: TestDellSetup.driver())
         XCTAssertNil(settings[key(0x600)])
         XCTAssertEqual(settings.count, 2)
     }
 
     /// Without keywords the prompt names the row.
-    func testWithoutKeywordsThePromptNamesIt() throws {
+    func testWithoutKeywordsThePromptNamesIt() async throws {
         var driver = TestDellSetup.driver()
         let tag = Array("x-UEFI".utf8)
         let at = try XCTUnwrap((0...(driver.count - tag.count)).first { driver[$0..<($0 + tag.count)].elementsEqual(tag) })

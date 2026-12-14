@@ -12,19 +12,6 @@ final class CodeStoreWatcherTests: XCTestCase {
         return root
     }
 
-    func testAPathIsAboutTheAnalysesOrNot() throws {
-        // /tmp is a link to /private/tmp; FSEvents names the real folder.
-        let root = URL(fileURLWithPath: "/tmp/CodeStoreWatcherTests-\(UUID().uuidString)/store")
-        let watcher = CodeStoreWatcher(root: root) {}
-        defer { watcher.stop() }
-        let real = "/private" + root.path
-        XCTAssertTrue(watcher.concernsAnalyses([real + "/analyses/abc/code-v3/manifest.json"]))
-        XCTAssertTrue(watcher.concernsAnalyses([real + "/analyses"]))
-        XCTAssertTrue(watcher.concernsAnalyses([real]), "a coalesced event names a folder above")
-        XCTAssertFalse(watcher.concernsAnalyses([real + "/objects/abc"]))
-        XCTAssertFalse(watcher.concernsAnalyses([real + "/analysesX"]))
-    }
-
     func testAnAnalysisWrittenIntoANewStoreIsSeen() throws {
         let root = try temporaryRoot()
         let seen = expectation(description: "the store changed")

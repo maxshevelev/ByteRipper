@@ -1,0 +1,138 @@
+import Foundation
+import Glibc
+import PlatformInterface
+
+extension LinuxPlatform {
+    public static func spawn(_ executable: URL, _ arguments: [String], log: URL,
+                             environment: [String: String], ownSession: Bool) throws -> pid_t {
+        var actions = posix_spawn_file_actions_t()
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        posix_spawn_file_actions_adddup2(&actions, 1, 2)
+        var attributes = posix_spawnattr_t()
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // The program gets SIGPIPE back, which `ignoreBrokenPipe` may have
+        // turned off in this process: an ignored signal is inherited.
+        var defaults = sigset_t()
+        sigemptyset(&defaults)
+        sigaddset(&defaults, SIGPIPE)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        let setsid: Int16 = 0x80   // POSIX_SPAWN_SETSID, a GNU extension
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF) | (ownSession ? setsid : 0))
+        let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { variables.forEach { free($0) } }
+        var pid: pid_t = 0
+        let result = posix_spawn(&pid, executable.path, &actions, &attributes, argv, variables)
+        guard result == 0 else {
+            throw PlatformError("cannot start \(executable.path): \(String(cString: strerror(result)))")
+        }
+        return pid
+    }
+
+    static func pids() -> [pid_t] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []).compactMap { pid_t($0) }.sorted()
+    }
+
+    public static func processes() -> [RunningProcess] {
+        pids().compactMap { pid in
+            // A kernel thread has no command line.
+            guard let command = commandLine(of: pid), !command.isEmpty else { return nil }
+            return RunningProcess(pid: pid, command: command)
+        }
+    }
+
+    public static func commandLine(of pid: pid_t) -> String? {
+        guard let data = proc("\(pid)/cmdline") else { return nil }
+        return data.split(separator: 0, omittingEmptySubsequences: false)
+            .map { String(decoding: $0, as: UTF8.self) }
+            .joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    public static func parent(of pid: pid_t) -> pid_t? {
+        procText("\(pid)/stat").flatMap(parseParent)
+    }
+
+    /// `93 (a name) S 1 …`: the name may hold spaces and brackets, so what
+    /// follows it starts after the last one.
+    static func parseParent(_ stat: String) -> pid_t? {
+        guard let end = stat.lastIndex(of: ")") else { return nil }
+        let fields = stat[stat.index(after: end)...].split(separator: " ")
+        return fields.count > 1 ? pid_t(fields[1]) : nil
+    }
+
+    public static func executablePath(of pid: pid_t) -> String? {
+        try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(pid)/exe")
+    }
+
+    public static func processName(of pid: pid_t) -> String? {
+        procText("\(pid)/comm")?.trimmingCharacters(in: .newlines)
+    }
+
+    /// What the process's descriptors are: a path, or `socket:[inode]`.
+    private static func descriptors(of pid: pid_t) -> [String] {
+        let folder = "/proc/\(pid)/fd"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).compactMap {
+            try? FileManager.default.destinationOfSymbolicLink(atPath: folder + "/" + $0)
+        }
+    }
+
+    public static func listeningPort(of pid: pid_t) -> Int? {
+        let sockets = Set(descriptors(of: pid).compactMap { name -> String? in
+            guard name.hasPrefix("socket:["), name.hasSuffix("]") else { return nil }
+            return String(name.dropFirst("socket:[".count).dropLast())
+        })
+        for table in ["\(pid)/net/tcp", "\(pid)/net/tcp6"] {
+            if let port = parsePort(procText(table) ?? "", sockets: sockets) { return port }
+        }
+        return nil
+    }
+
+    /// The port of the first row of `/proc/net/tcp` that listens (state `0A`)
+    /// and whose inode is one of `sockets`.
+    static func parsePort(_ table: String, sockets: Set<String>) -> Int? {
+        for line in table.split(separator: "\n").dropFirst() {
+            let fields = line.split(separator: " ")
+            guard fields.count > 9, fields[3] == "0A", sockets.contains(String(fields[9])),
+                  let port = fields[1].split(separator: ":").last.flatMap({ Int($0, radix: 16) }) else { continue }
+            return port
+        }
+        return nil
+    }
+
+    public static func processes(holding file: URL) -> [pid_t] {
+        let path = file.resolvingSymlinksInPath().path
+        return pids().filter { descriptors(of: $0).contains(path) }
+    }
+
+    public static func residentBytes() -> UInt64? {
+        guard let fields = procText("self/statm")?.split(separator: " "), fields.count > 1,
+              let pages = UInt64(fields[1]) else { return nil }
+        return pages * UInt64(sysconf(Int32(_SC_PAGESIZE)))
+    }
+
+    // MARK: Sockets
+
+    public static var streamSocketType: Int32 { Int32(SOCK_STREAM.rawValue) }
+
+    public static func unixStreamSocket() -> Int32 { socket(AF_UNIX, streamSocketType, 0) }
+
+    /// The path and the family are the whole of an address here.
+    public static func complete(_ address: inout sockaddr_un) {}
+
+    /// Linux has no such option on a socket: the signal is ignored for the
+    /// process, and every write then reports `EPIPE`.
+    public static func ignoreBrokenPipe(on socket: Int32) { signal(SIGPIPE, SIG_IGN) }
+
+    public static func peerProcess(of socket: Int32) -> pid_t? {
+        // `struct ucred`: the process, the user, the group.
+        var peer: (pid: Int32, uid: UInt32, gid: UInt32) = (0, 0, 0)
+        var size = socklen_t(MemoryLayout.size(ofValue: peer))
+        guard getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &size) == 0, peer.pid > 0 else { return nil }
+        return peer.pid
+    }
+}

@@ -261,7 +261,7 @@ public final class UnixSocketConnection: @unchecked Sendable {
         guard first else { return }
         // Wakes the reading thread, which ends, releases the descriptor and
         // reports the close.
-        shutdown(fd, SHUT_RDWR)
+        shutdown(fd, Int32(SHUT_RDWR))
     }
 }
 

@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// The table an identity area's details list its values in — Acer's block,

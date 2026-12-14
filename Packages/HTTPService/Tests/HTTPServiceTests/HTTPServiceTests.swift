@@ -1,5 +1,9 @@
+import PlatformKit
 import XCTest
 @testable import HTTPService
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 final class HTTPParserTests: XCTestCase {
     func testARequestSplitAcrossReadsIsReadWhole() {
@@ -192,22 +196,44 @@ final class HTTPServerTests: XCTestCase {
             }
         }
         defer { server.stop() }
-        var request = URLRequest(url: base.appendingPathComponent("stream"))
-        request.setValue("Bearer s3cret", forHTTPHeaderField: "Authorization")
-        let reading = Task { () -> [String] in
-            let (bytes, _) = try await URLSession.shared.bytes(for: request)
-            var lines: [String] = []
-            for try await line in bytes.lines {
-                lines.append(line)
-                // Told only once the first piece is here: it did not wait for
-                // the rest of the answer.
-                if lines.count == 1 { open.yield() }
-                if lines.count == 2 { break }
+        // A plain socket: `URLSession` gives a stream piece by piece on macOS
+        // alone.
+        let port = UInt16(base.port!)
+        let answer = try await Task.detached { () -> String in
+            let fd = socket(AF_INET, Platform.streamSocketType, 0)
+            defer { close(fd) }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            let connected = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
             }
-            return lines
-        }
-        let lines = try await reading.value
-        XCTAssertEqual(lines, ["data: first", "data: more"])
+            XCTAssertEqual(connected, 0)
+            var timeout = timeval(tv_sec: 10, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            let request = "GET /stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer s3cret\r\n\r\n"
+            _ = request.withCString { write(fd, $0, strlen($0)) }
+            var text = ""
+            func read(until words: String) {
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while !text.contains(words) {
+                    let count = recv(fd, &buffer, buffer.count, 0)
+                    guard count > 0 else { return }
+                    text += String(decoding: buffer[0..<count], as: UTF8.self)
+                }
+            }
+            read(until: "data: first")
+            XCTAssertFalse(text.contains("data: more"))
+            // Told only once the first piece is here: it did not wait for the
+            // rest of the answer.
+            open.yield()
+            read(until: "data: more")
+            return text
+        }.value
+        XCTAssertTrue(answer.contains("data: first") && answer.contains("data: more"), answer)
         for _ in 0..<500 where !ended.isEnded { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(ended.isEnded, "nobody is listening any more")
     }

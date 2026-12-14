@@ -5,6 +5,7 @@ import DumpHost
 import Foundation
 import GhidraHost
 @testable import ServerMCP
+import PlatformKit
 import ServerRelay
 import XCTest
 @testable import ByteRipperServer
@@ -30,7 +31,7 @@ final class ServerMCPTests: XCTestCase {
         try await registry.open(path: url)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -44,7 +45,7 @@ final class ServerMCPTests: XCTestCase {
 
     /// What the server serves, and what it must not: a tool that acts on a
     /// screen or edits a dump is not here (decision 7).
-    func testTheToolListIsTheServersAndNothingElse() throws {
+    func testTheToolListIsTheServersAndNothingElse() async throws {
         let tools = tools()
         let names = tools.map(\.name)
         XCTAssertEqual(names.count, Set(names).count, "two tools of one name")
@@ -67,7 +68,7 @@ final class ServerMCPTests: XCTestCase {
 
     /// With Ghidra, its review tools are there — one `ghidra_create`, the one by
     /// a node, and the list pins the document rule in its words.
-    func testWithGhidraTheReviewToolsAreThere() throws {
+    func testWithGhidraTheReviewToolsAreThere() async throws {
         let tools = tools(ghidra: NoGhidra())
         let names = tools.map(\.name)
         XCTAssertEqual(names.filter { $0 == "ghidra_create" }.count, 1)
@@ -97,7 +98,7 @@ final class ServerMCPTests: XCTestCase {
     /// `ghidra_function_extend` and a since removed list tool each were, for
     /// every agent connected through the app. The calls are read from the
     /// tools' source, where each is written once.
-    func testEveryCallAGhidraToolMakesIsARouteOfTheBridge() throws {
+    func testEveryCallAGhidraToolMakesIsARouteOfTheBridge() async throws {
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("GhidraHost/Sources/GhidraHost")
@@ -398,7 +399,7 @@ final class ServerMCPTests: XCTestCase {
 
     /// No description the server serves sends an agent to what only the app
     /// has: a panel, a part, the focus, a survey, an edit.
-    func testNoDescriptionNamesWhatTheServerHasNot() {
+    func testNoDescriptionNamesWhatTheServerHasNot() async {
         let forbidden = ["survey", "reveal", "open_part", "annotate", "open_panel", "_fix_checksum", "panel",
                          "focus", "unsaved", "`write`", "open_code", "counterpart", "open_dump",
                          // Not served before the next stage (decision 15).
@@ -418,7 +419,7 @@ final class ServerMCPTests: XCTestCase {
     /// Every rewording is of a query the server serves, and is what it serves:
     /// a query renamed in the module would otherwise bring the panel's text
     /// back without a word.
-    func testEveryRewordingIsServed() throws {
+    func testEveryRewordingIsServed() async throws {
         let served = Dictionary(uniqueKeysWithValues: tools().map { ($0.name, $0.description) })
         let queries = Set(ServerTools.queries.map(\.name))
         for (name, text) in ServerToolText.overrides {
@@ -440,7 +441,7 @@ final class ServerMCPTests: XCTestCase {
         defer { socket.stop() }
 
         let fd = try UnixSocket.connect(to: socket.path)
-        defer { Darwin.close(fd) }
+        defer { POSIX.close(fd) }
         let listed = try await Self.ask(Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8), at: fd)
         XCTAssertTrue(listed.contains("\"tools\""), listed)
         XCTAssertTrue(listed.contains("uefi_tree"), listed)
@@ -487,7 +488,7 @@ final class ServerMCPTests: XCTestCase {
 
     /// The relay mode starts none of the roles: it copies bytes, and with no
     /// server to copy to it answers every request with the reason.
-    func testTheRelayModeStartsNoRole() throws {
+    func testTheRelayModeStartsNoRole() async throws {
         guard case .relay(let path) = try ServerCommand.parse(["relay", "--mcp-socket", "/tmp/x.sock"]) else {
             return XCTFail("not a relay")
         }
@@ -498,21 +499,21 @@ final class ServerMCPTests: XCTestCase {
     }
 
     /// With no server, the relay still answers the tool list (`RelayStandIn`).
-    func testTheRelayAnswersWhenNothingListens() throws {
+    func testTheRelayAnswersWhenNothingListens() async throws {
         var input: [Int32] = [-1, -1]
         var output: [Int32] = [-1, -1]
         XCTAssertEqual(pipe(&input), 0)
         XCTAssertEqual(pipe(&output), 0)
         defer {
-            Darwin.close(input[0])
-            Darwin.close(output[0])
+            POSIX.close(input[0])
+            POSIX.close(output[0])
         }
         let request = Data(#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#.utf8) + Data("\n".utf8)
-        _ = request.withUnsafeBytes { Darwin.write(input[1], $0.baseAddress, $0.count) }
-        Darwin.close(input[1])
+        _ = request.withUnsafeBytes { POSIX.write(input[1], $0.baseAddress, $0.count) }
+        POSIX.close(input[1])
         let code = ServerRelay.run(path: "/tmp/no-server-\(UUID().uuidString).sock",
                                    input: input[0], output: output[1])
-        Darwin.close(output[1])
+        POSIX.close(output[1])
         XCTAssertEqual(code, 1)
         let answer = String(decoding: UnixSocket.readSome(output[0]) ?? Data(), as: UTF8.self)
         // The stand-in answers the list itself, with no tools, and the code

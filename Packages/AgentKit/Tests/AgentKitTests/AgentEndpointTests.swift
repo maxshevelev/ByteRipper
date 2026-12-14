@@ -9,7 +9,8 @@ final class AgentEndpointTests: XCTestCase {
     /// copy of the app is running.
     func testTheRelaySitsBesideTheSocketInApplicationSupport() {
         let socket = AgentEndpoint.socketPath(environment: [:])
-        XCTAssertTrue(socket.hasSuffix("/Library/Application Support/ByteRipper/agent.sock"), socket)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+        XCTAssertEqual(socket, support + "/ByteRipper/agent.sock")
         XCTAssertEqual(AgentEndpoint.relayPath(environment: [:]),
                        socket.replacingOccurrences(of: "/agent.sock", with: "/\(AgentEndpoint.relayName)"))
         XCTAssertFalse(AgentEndpoint.relayPath(environment: [:]).contains(".app/"),

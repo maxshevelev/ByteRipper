@@ -1,4 +1,4 @@
-import HelpBook
+import HelpIDs
 import UEFIImage
 import XCTest
 @testable import UEFITool

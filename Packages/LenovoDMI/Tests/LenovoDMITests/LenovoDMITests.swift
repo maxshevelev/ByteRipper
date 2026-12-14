@@ -1,4 +1,4 @@
-import Localization
+import LocalizedText
 import XCTest
 import PartCodec
 @testable import LenovoDMI

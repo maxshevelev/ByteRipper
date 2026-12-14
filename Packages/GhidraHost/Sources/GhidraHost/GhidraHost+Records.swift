@@ -1,6 +1,7 @@
 import AnalysisProfiles
 import CodeAnalysis
 import Foundation
+import PlatformKit
 
 /// A review's records — an analysis profile's tables (`irq_map`, `ec_ram`, …)
 /// kept in the program and harvested into the review document. The owner
@@ -123,7 +124,7 @@ extension GhidraHost {
                     func text(_ value: Any?) -> String? {
                         switch value {
                         case let text as String: text
-                        case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID():
+                        case let number as NSNumber where number.isBoolean:
                             number.boolValue ? "true" : "false"
                         case let number as NSNumber: number.stringValue
                         default: nil

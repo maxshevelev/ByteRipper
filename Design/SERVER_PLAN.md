@@ -241,17 +241,18 @@ them).
 What differs between systems is asked of `Platform` (`Packages/PlatformKit`) or
 of an `HTTPTransport`, each with a target per system that the manifest picks.
 
-- [ ] **HTTP server**: a transport over SwiftNIO beside `HTTPTransportNetwork`.
-- [ ] **`Platform`** on Linux: the hashes (swift-crypto), processes, the socket's
-      options, archives, the JDK lookup.
-- [ ] **File lock**: `flock` (`ContentStore.swift:716`) on POSIX,
-      `LockFileEx` on Windows.
-- [ ] **Change notification**: `CodeStoreWatcher` is FSEvents — inotify on
-      Linux, `ReadDirectoryChangesW` on Windows, or the server's own writes
-      plus a poll.
-- [ ] **Paths**: Application Support → `$XDG_DATA_HOME` / `%LOCALAPPDATA%`.
-- [ ] **Ghidra and JDK discovery**: `/usr/libexec/java_home` is macOS-only;
-      `JAVA_HOME`, the PATH and `ghidraRun`'s own lookup elsewhere.
+`Scripts/linux/build.sh <work folder>` builds the server's packages for Linux in
+Docker and runs their tests. It also refuses a server that links `Localization`
+or `HelpBook`, which are the app's.
+
+- [x] **HTTP server**: `HTTPTransportNIO`, over SwiftNIO, on Linux.
+- [x] **`Platform`** on Linux (`PlatformLinux`): the hashes (swift-crypto),
+      processes, the socket's options, archives, the JDK lookup, the folders and
+      the change notification (inotify).
+- [ ] **Windows**: the same two, with `LockFileEx`, `ReadDirectoryChangesW` and
+      `%LOCALAPPDATA%`.
+- [ ] **Ghidra on Linux**: the decompiler built with our patches, and the
+      artifacts compared with the ones macOS makes.
 - [ ] **`analyzeHeadless`**: a `.bat` on Windows.
 - [ ] **Service definition**: systemd unit, Windows service.
 - [ ] **CI**: build and the package tests on Linux.

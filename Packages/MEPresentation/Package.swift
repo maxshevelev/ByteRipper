@@ -30,6 +30,7 @@ let package = Package(
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
         .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         .package(path: "../MEFirmware"),
         .package(path: "../ToolModuleCore"),
         // The glossary a row points at. A `HelpTermID` on the node rather than
@@ -37,6 +38,7 @@ let package = Package(
         // is the one place that knows what a row *is*, and a title is a label
         // that may be translated while an id is not.
         .package(path: "../HelpBook"),
+        .package(path: "../HelpIDs"),
         // What a row opens as in a fragment panel (`MEAParts`): a copy, or a
         // file's chunks gathered.
         .package(path: "../PartCodec")
@@ -45,15 +47,18 @@ let package = Package(
         .target(name: "MEPresentation", dependencies: [
             .product(name: "HexText", package: "HexText"),
             .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "MEFirmware", package: "MEFirmware"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "PartCodec", package: "PartCodec")
         ]),
         .testTarget(name: "MEPresentationTests", dependencies: [
             "MEPresentation",
             .product(name: "HexText", package: "HexText"),
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "MEFirmware", package: "MEFirmware"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "PartCodec", package: "PartCodec")

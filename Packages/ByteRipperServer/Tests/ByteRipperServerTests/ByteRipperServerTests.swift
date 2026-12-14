@@ -6,6 +6,9 @@ import HTTPService
 import ServerAuth
 import XCTest
 @testable import ByteRipperServer
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 final class ServerCommandTests: XCTestCase {
     /// The route reads the reasons for the entries a publish moves from the
@@ -180,7 +183,8 @@ final class ServerCommandTests: XCTestCase {
         XCTAssertThrowsError(try ServerCommand.parse([], home: home)) { error in
             let text = "\(error)"
             XCTAssertTrue(text.contains(file.path), "the file is named: \(text)")
-            XCTAssertTrue(text.lowercased().contains("line"), "the parser's place is kept: \(text)")
+            // "line 2" on macOS, "character 13" on Linux.
+            XCTAssertTrue(text.range(of: "(line|character) [0-9]+", options: [.regularExpression, .caseInsensitive]) != nil, "the parser's place is kept: \(text)")
         }
         try #"[1, 2]"#.write(to: file, atomically: true, encoding: .utf8)
         XCTAssertThrowsError(try ServerCommand.parse([], home: home)) { error in
@@ -294,12 +298,12 @@ final class ServerCommandTests: XCTestCase {
 final class ServerTests: XCTestCase {
     private var directory: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ServerTests-\(UUID().uuidString)", isDirectory: true)
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -760,7 +764,7 @@ final class ServerTests: XCTestCase {
 
     /// This Mac's client token is said nothing about when it is one of the
     /// server's, and named — never as a file to delete — when it is not.
-    func testTheClientTokenIsCheckedNotDeleted() throws {
+    func testTheClientTokenIsCheckedNotDeleted() async throws {
         let tokens = try TokenStore.open(at: directory.appendingPathComponent("tokens.json"))
         let (_, app) = try tokens.add(name: "app", rights: TokenPreset.app.rights)
         let client = directory.appendingPathComponent("token")

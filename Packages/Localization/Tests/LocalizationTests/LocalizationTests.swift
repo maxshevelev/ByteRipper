@@ -120,39 +120,6 @@ final class CatalogueTests: XCTestCase {
         }
     }
 
-    /// A translation must be free to reorder what is put into it, which is
-    /// what the positional placeholders are for.
-    func testArgumentsCanBeReorderedByATranslation() {
-        XCTAssertEqual(Localization.format("%1$@ into %2$@", ["S1", "S0"]), "S1 into S0")
-        XCTAssertEqual(Localization.format("%2$@ enthält %1$@", ["S1", "S0"]), "S0 enthält S1")
-    }
-
-    /// Whatever a call site used to interpolate, it can still pass: a count, an
-    /// offset, a name. Interpolation is what this replaces, so it behaves the
-    /// way interpolation did.
-    func testAnyArgumentIsPutInTheWayInterpolationWouldHave() {
-        XCTAssertEqual(Localization.format("%1$@ bytes", [4096]), "4096 bytes")
-        XCTAssertEqual(Localization.format("at %1$@", ["0x1000"]), "at 0x1000")
-    }
-
-    /// A language may need to say the same thing twice, and may need none of
-    /// it at all.
-    func testAPlaceholderMayRepeatOrBeLeftOut() {
-        XCTAssertEqual(Localization.format("%1$@ and %1$@", ["it"]), "it and it")
-        XCTAssertEqual(Localization.format("nothing here", ["unused"]), "nothing here")
-    }
-
-    /// A placeholder with no argument behind it stays visible. A translator's
-    /// mistake that can be seen is one that gets fixed; a silently swallowed
-    /// one is a sentence missing a word in one language only.
-    func testAPlaceholderWithNoArgumentIsLeftAsWritten() {
-        XCTAssertEqual(Localization.format("%1$@ then %3$@", ["a", "b"]), "a then %3$@")
-    }
-
-    func testADoubledPercentIsALiteralOne() {
-        XCTAssertEqual(Localization.format("100%% of %1$@", ["it"]), "100% of it")
-    }
-
     func testTheStringsFormatIsRead() {
         let parsed = StringsFile.parse("""
         /* a comment */

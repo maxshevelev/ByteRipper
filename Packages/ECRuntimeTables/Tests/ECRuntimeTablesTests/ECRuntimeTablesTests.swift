@@ -1,7 +1,7 @@
 import ECRuntimeData
 import ECRuntimeTables
 import Foundation
-import Localization
+import LocalizedText
 import ToolModuleCore
 import XCTest
 

@@ -108,7 +108,7 @@ private final class Relay: @unchecked Sendable {
         clientClosed = true
         // The half-close tells the server the client is done; its last answers
         // still come, and then the socket ends.
-        if let socket { shutdown(socket, SHUT_WR) }
+        if let socket { shutdown(socket, Int32(SHUT_WR)) }
         state.broadcast()
         state.unlock()
     }
@@ -178,7 +178,7 @@ private final class Relay: @unchecked Sendable {
         state.lock()
         self.socket = socket
         everConnected = true
-        if clientClosed { shutdown(socket, SHUT_WR) }
+        if clientClosed { shutdown(socket, Int32(SHUT_WR)) }
         let told = !spoke || writeToClient(RelayStandIn.listsChanged(.tools))
         state.unlock()
         guard told else { return false }
@@ -209,7 +209,7 @@ private final class Relay: @unchecked Sendable {
         state.unlock()
         // Wakes a write blocked on this socket; the lock then says it has left,
         // so the descriptor's number cannot go to anyone else under it.
-        shutdown(socket, SHUT_RDWR)
+        shutdown(socket, Int32(SHUT_RDWR))
         writingSocket.lock()
         POSIX.close(socket)
         writingSocket.unlock()

@@ -23,8 +23,10 @@ let package = Package(
         .package(path: "../ECRuntimeTables"),
         .package(path: "../Find"),
         .package(path: "../HelpBook"),
+        .package(path: "../HelpIDs"),
         .package(path: "../HelpUI"),
         .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         .package(path: "../ToolModuleCore"),
         .package(path: "../ToolModuleKit"),
         // Only the tests below: they put windows on the screen, and this makes
@@ -41,8 +43,10 @@ let package = Package(
             .product(name: "ECRuntimeTables", package: "ECRuntimeTables"),
             .product(name: "Find", package: "Find"),
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "HelpUI", package: "HelpUI"),
             .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "ToolModuleKit", package: "ToolModuleKit")
         ]),
@@ -54,6 +58,7 @@ let package = Package(
             .product(name: "ECRuntimeData", package: "ECRuntimeData"),
             .product(name: "Find", package: "Find"),
             .product(name: "HelpBook", package: "HelpBook"),
+            .product(name: "HelpIDs", package: "HelpIDs"),
             .product(name: "HelpUI", package: "HelpUI"),
             .product(name: "TestWindowHiding", package: "TestWindowHiding")
         ])

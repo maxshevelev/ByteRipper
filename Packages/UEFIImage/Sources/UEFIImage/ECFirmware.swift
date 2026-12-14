@@ -1,7 +1,7 @@
 import ECImage
 import ECRuntimeData
 import Foundation
-import Localization
+import LocalizedText
 
 /// An embedded controller's firmware image, recognised by what it carries
 /// (`UEFI_IMAGE_FORMAT.md` §9): an ITE image by the signature block and

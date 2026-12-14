@@ -28,6 +28,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         .package(path: "../MEFirmware"),
         .package(path: "../MEPresentation"),
         .package(path: "../ToolModuleCore")
@@ -35,6 +36,7 @@ let package = Package(
     targets: [
         .target(name: "MEReads", dependencies: [
             .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "MEFirmware", package: "MEFirmware"),
             .product(name: "MEPresentation", package: "MEPresentation"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore")

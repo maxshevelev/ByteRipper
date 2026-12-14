@@ -1,7 +1,7 @@
 import CodeAnalysis
-import CryptoKit
 import Foundation
 @testable import GhidraHost
+import PlatformKit
 
 /// Ghidra's analysis of a module, made once and copied into each test.
 ///
@@ -23,10 +23,10 @@ enum TestProjectCache {
         .appendingPathComponent("ByteRipperGhidraTestProjects", isDirectory: true)
 
     static func key(host: GhidraHost, blob: Data, name: String, phase: GhidraHost.Phase?, uefi: Bool) async throws -> String {
-        var hash = SHA256()
+        var hash = Data()
         let install = try await host.ghidra()
         let scripts = await host.configuration.sources.scripts
-        func add(_ text: String) { hash.update(data: Data((text + "\n").utf8)) }
+        func add(_ text: String) { hash.append(Data((text + "\n").utf8)) }
         add(SHA256Digest(data: blob).hex)
         add(name)
         add(phase?.rawValue ?? "-")
@@ -40,9 +40,9 @@ enum TestProjectCache {
             .sorted { $0.path < $1.path }
         for file in files {
             add(file.lastPathComponent)
-            hash.update(data: (try? Data(contentsOf: file)) ?? Data())
+            hash.append((try? Data(contentsOf: file)) ?? Data())
         }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return Platform.sha256Hex(of: hash)
     }
 }
 

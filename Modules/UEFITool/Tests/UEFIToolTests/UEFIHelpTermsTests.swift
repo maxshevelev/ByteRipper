@@ -1,4 +1,7 @@
+import HelpIDs
+#if os(macOS)
 import HelpBook
+#endif
 import UEFIImage
 import XCTest
 @testable import UEFITool
@@ -119,6 +122,7 @@ final class UEFIHelpTermsTests: XCTestCase {
         }
     }
 
+#if os(macOS)
     /// The test that matters: every node kind the parser can produce maps to a
     /// term the book holds. A `?` that opens nothing is worse than no `?`.
     func testEveryKindMapsToATermTheBookHolds() {
@@ -128,4 +132,5 @@ final class UEFIHelpTermsTests: XCTestCase {
                             "\(kind) points at “\(term.rawValue)”, which is not in the glossary")
         }
     }
+#endif
 }

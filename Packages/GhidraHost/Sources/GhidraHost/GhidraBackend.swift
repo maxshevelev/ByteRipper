@@ -1,5 +1,8 @@
 import CodeAnalysis
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// What the agent's tools need of a Ghidra host: the host in this process, or
 /// a `byteripper-server` reached over the network. The answers are the owner's

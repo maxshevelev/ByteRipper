@@ -96,6 +96,8 @@ extension ApplePlatform {
 
     // MARK: Unix sockets
 
+    public static var streamSocketType: Int32 { SOCK_STREAM }
+
     public static func unixStreamSocket() -> Int32 { socket(AF_UNIX, SOCK_STREAM, 0) }
 
     public static func complete(_ address: inout sockaddr_un) {

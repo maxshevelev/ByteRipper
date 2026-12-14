@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// One element of a firmware image: a volume, a file, a section, a stretch of
 /// padding (`Design/UEFI/UEFI_IMAGE_FORMAT.md`, "Рекомендуемая модель данных").

@@ -2,7 +2,7 @@ import BytePattern
 import Foundation
 import LenovoDMI
 import UEFIImage
-import Localization
+import LocalizedText
 
 /// A search through what a firmware's tree holds, not through the file as it
 /// is stored (`Design/UEFI_STRUCTURE_TOOL.md`, "Searching the contents").

@@ -1,4 +1,8 @@
 import Foundation
+import PlatformKit
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// The client of a served store (`byteripper-server --cas`, `/cas/v1`).
 ///
@@ -363,14 +367,14 @@ public struct RemoteStore: Sendable {
     public func listenToHeartbeat(_ beat: @escaping @Sendable () async -> Void) async throws {
         let request = try request("GET", "heartbeat", query: [:], body: nil, timeout: 60)
         do {
-            let (bytes, response) = try await session.bytes(for: request)
+            let (lines, response) = try await Platform.lines(of: request, in: session)
             guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true else {
-                var refusal = Data()
-                for try await byte in bytes { refusal.append(byte) }
-                _ = try checked(refusal, response)
+                var refusal = ""
+                for try await line in lines { refusal += line + "\n" }
+                _ = try checked(Data(refusal.utf8), response)
                 return
             }
-            for try await line in bytes.lines where line.hasPrefix("data:") {
+            for try await line in lines where line.hasPrefix("data:") {
                 await beat()
             }
         } catch let failure as Failure {

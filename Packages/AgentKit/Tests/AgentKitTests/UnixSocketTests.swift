@@ -73,7 +73,8 @@ final class UnixSocketTests: XCTestCase {
         defer { kill(pid, SIGKILL); waitpid(pid, nil, 0) }
         Thread.sleep(forTimeInterval: 0.2)
         let lsof = Process()
-        lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        lsof.executableURL = URL(fileURLWithPath: ["/usr/sbin/lsof", "/usr/bin/lsof"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/sbin/lsof")
         lsof.arguments = ["-a", "-U", "-p", String(pid)]
         let output = Pipe()
         lsof.standardOutput = output

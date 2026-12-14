@@ -1,6 +1,6 @@
 import CodeAnalysis
 import Foundation
-import Localization
+import LocalizedText
 
 /// What a firmware panel says about one row besides its text
 /// (`Design/ROW_MARKS.md`): a value, decided in a tool-module's pure target

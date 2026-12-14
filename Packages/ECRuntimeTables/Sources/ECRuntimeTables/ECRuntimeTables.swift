@@ -1,6 +1,6 @@
 import ECRuntimeData
 import Foundation
-import Localization
+import LocalizedText
 import ToolModuleCore
 
 // help: panel.uefi.ec-runtime-data

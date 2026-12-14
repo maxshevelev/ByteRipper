@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 import UEFIImage
 
 /// What the structure panel says about the Top Swap copy of the boot block

@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// Acer's DMI region, where the firmware keeps the machine's identity
 /// (`UEFI_IMAGE_FORMAT.md` §9): the system serial number, the motherboard

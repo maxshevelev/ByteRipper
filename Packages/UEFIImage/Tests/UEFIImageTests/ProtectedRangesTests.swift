@@ -1,5 +1,5 @@
-import CryptoKit
 import FirmwareCompressionTestSupport
+import PlatformKit
 import XCTest
 @testable import UEFIImage
 
@@ -17,8 +17,8 @@ enum TestBootGuard {
     static let txts: UInt64 = 0x5F5F_5354_5854_5F5F
     static let zero32 = [UInt8](repeating: 0, count: 32)
 
-    static func sha256(_ bytes: [UInt8]) -> [UInt8] { Array(SHA256.hash(data: bytes)) }
-    static func sha384(_ bytes: [UInt8]) -> [UInt8] { Array(SHA384.hash(data: bytes)) }
+    static func sha256(_ bytes: [UInt8]) -> [UInt8] { Platform.digest(.sha256, of: Data(bytes)) }
+    static func sha384(_ bytes: [UInt8]) -> [UInt8] { Platform.digest(.sha384, of: Data(bytes)) }
 
     static func hashV1(_ digest: [UInt8], algorithm: UInt16 = TCGHash.sha256) -> [UInt8] {
         var writer = BinaryWriter()

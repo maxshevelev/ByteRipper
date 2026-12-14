@@ -1,4 +1,4 @@
-import HelpBook
+import HelpIDs
 import UEFIImage
 
 /// Which glossary entry explains the node the reader is looking at.

@@ -1,5 +1,5 @@
 import XCTest
-import Localization
+import LocalizedText
 import FirmwareCompression
 import FirmwareCompressionTestSupport
 @testable import UEFIImage
@@ -557,7 +557,8 @@ final class UEFIRebuildTests: XCTestCase {
         XCTAssertTrue(phases[0].hasPrefix("Reading"), phases[0])
         XCTAssertTrue(phases[1].contains("LZMA compressed section"), phases[1])
         XCTAssertTrue(phases[2].hasPrefix("Checking"), phases[2])
-        XCTAssertNotEqual(reports.last?.phase.text(in: .german), phases[2], "shown in the reader's language")
+        let german = speaking(German()) { reports.last?.phase.text(in: .german) }
+        XCTAssertNotEqual(german, phases[2], "shown in the reader's language")
         XCTAssertEqual(reports.map(\.fraction), reports.map(\.fraction).sorted(), "never backwards")
         XCTAssertEqual(reports.last?.fraction, 1)
     }
@@ -583,8 +584,8 @@ final class UEFIRebuildTests: XCTestCase {
         }
         let message = refusal.message.text(in: .english)
         XCTAssertTrue(message.contains("IBB segment 1"), message)
-        let russian = refusal.message.text(in: .russian)
-        XCTAssertTrue(russian.contains("«IBB segment 1»"), "shown in the reader's language: \(russian)")
+        let german = speaking(German()) { refusal.message.text(in: .german) }
+        XCTAssertTrue(german.contains("„IBB segment 1“"), "shown in the reader's language: \(german)")
     }
 
     func testAChangeInsideAVendorHashIsWarnedAbout() {
@@ -596,7 +597,7 @@ final class UEFIRebuildTests: XCTestCase {
         }
         let warnings = plan.warnings.map { $0.text(in: .english) }
         XCTAssertTrue(warnings.contains { $0.contains("AMI hash of DXE") }, "\(warnings)")
-        let german = plan.warnings.map { $0.text(in: .german) }
+        let german = speaking(German()) { plan.warnings.map { $0.text(in: .german) } }
         XCTAssertTrue(german.contains { $0.contains("„AMI hash of DXE“") }, "shown in the reader's language: \(german)")
         XCTAssertFalse(plan.warnings.contains(UEFIRebuild.rangesNotChecked), "they were checked")
     }
@@ -636,4 +637,20 @@ private extension ByteSpace {
     static func inside(_ section: UEFINode) -> ByteSpace {
         section.space.inside(sectionAt: section.header.lowerBound)
     }
+}
+
+/// The translations are the app's; here a sentence that has reached them is
+/// told by its quotation marks.
+private struct German: WordSource {
+    let language = AppLanguage.german
+    func word(for key: String, in language: AppLanguage) -> String? {
+        guard language == .german else { return nil }
+        return "DE: " + key.replacingOccurrences(of: "“", with: "„").replacingOccurrences(of: "”", with: "“")
+    }
+}
+
+private func speaking<Result>(_ source: any WordSource, _ body: () -> Result) -> Result {
+    Words.source = source
+    defer { Words.source = nil }
+    return body()
 }

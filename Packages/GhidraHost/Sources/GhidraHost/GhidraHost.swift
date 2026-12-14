@@ -1,6 +1,9 @@
 import CodeAnalysis
 import Foundation
 import PlatformKit
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// The owners of the modules' kept projects, hosted: started on demand,
 /// called over loopback, written to under one lease per module, published

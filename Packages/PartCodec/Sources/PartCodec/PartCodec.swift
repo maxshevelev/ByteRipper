@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 
 /// Bytes that do not change under the reader, from any thread: the parent a
 /// part is decoded from and encoded into.

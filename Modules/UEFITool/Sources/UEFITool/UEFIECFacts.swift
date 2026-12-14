@@ -1,7 +1,7 @@
 import ECImage
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 
 /// What the (i) on an EC image's row says of it (`ECImage.ECFirmware`): the
 /// family, the version, where the image ends and how that was found, the

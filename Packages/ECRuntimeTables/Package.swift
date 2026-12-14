@@ -22,22 +22,20 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../ECRuntimeData"),
-        .package(path: "../Localization"),
-        .package(path: "../ToolModuleCore"),
-        .package(path: "../TestWindowHiding"),
+        .package(path: "../LocalizedText"),
+        .package(path: "../ToolModuleCore")
     ],
     targets: [
         .target(name: "ECRuntimeTables", dependencies: [
             .product(name: "ECRuntimeData", package: "ECRuntimeData"),
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "ToolModuleCore", package: "ToolModuleCore")
         ]),
         .testTarget(name: "ECRuntimeTablesTests", dependencies: [
             "ECRuntimeTables",
             .product(name: "ECRuntimeData", package: "ECRuntimeData"),
-            .product(name: "Localization", package: "Localization"),
-            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
-            .product(name: "TestWindowHiding", package: "TestWindowHiding")
+            .product(name: "LocalizedText", package: "LocalizedText"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore")
         ])
     ]
 )

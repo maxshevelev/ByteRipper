@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 import UEFIImage
 
 // help: panel.uefi.variable-value

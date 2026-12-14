@@ -1,5 +1,6 @@
 import AgentKit
 import Foundation
+import PlatformKit
 import ServerRelay
 import XCTest
 
@@ -90,7 +91,7 @@ final class ServerRelayReconnectTests: XCTestCase {
     }
 
     override func tearDown() {
-        pipes.forEach { Darwin.close($0) }
+        pipes.forEach { POSIX.close($0) }
         unlink(path)
     }
 
@@ -172,7 +173,7 @@ final class ServerRelayReconnectTests: XCTestCase {
         XCTAssertFalse(client.seen.contains { $0["id"]?.stringValue?.hasPrefix("byteripper-relay") == true },
                        "the answer to the relay's own initialize stays with it")
 
-        Darwin.close(client.input)
+        POSIX.close(client.input)
         second.stop()
         wait(for: [ended], timeout: 15)
         XCTAssertEqual(code(), 0)
@@ -195,7 +196,7 @@ final class ServerRelayReconnectTests: XCTestCase {
         }
         XCTAssertEqual(answer["result"]?["connection"], 1)
         XCTAssertFalse(server.messages.contains { $0["method"]?.stringValue == "initialize" })
-        Darwin.close(client.input)
+        POSIX.close(client.input)
         server.stop()
         wait(for: [ended], timeout: 15)
         XCTAssertEqual(code(), 0)
@@ -229,7 +230,7 @@ final class ServerRelayReconnectTests: XCTestCase {
         XCTAssertEqual(answer["result"]?["connection"], 1, "the list is the server's now")
         XCTAssertEqual(server.messages.first?["method"]?.stringValue, "initialize",
                        "the server hears the opening the relay answered")
-        Darwin.close(client.input)
+        POSIX.close(client.input)
         server.stop()
         wait(for: [ended], timeout: 15)
         XCTAssertEqual(code(), 0)

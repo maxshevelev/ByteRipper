@@ -125,12 +125,19 @@ packages:
   # that shows a word links it — the app, the panels, the shared views.
   Localization:
     path: Packages/Localization
+  # The sentences themselves, with no translations: what the modules the
+  # analysis server shares say things with.
+  LocalizedText:
+    path: Packages/LocalizedText
   # The help: what the app has to say about itself, and what the words in the
   # firmware panels mean. Two packages, because one is pure content a test can
   # walk without a window and the other draws it. The app and every panel that
   # carries a `?` link the UI half; the pure half comes with it.
   HelpBook:
     path: Packages/HelpBook
+  # The names of its pages and terms, for what has no book to open.
+  HelpIDs:
+    path: Packages/HelpIDs
   HelpUI:
     path: Packages/HelpUI
   # What the app says to an agent and how: JSON, the line framing, the Model
@@ -268,12 +275,14 @@ targets:
       - package: Workspace
       # The language the app speaks, and every word it says in it.
       - package: Localization
+      - package: LocalizedText
       # The help window and the `?` buttons that open it at a page.
       - package: HelpUI
       # The shortcut profiles the menu bar takes its keys from.
       - package: KeyBindings
       # The book itself: the app names the pages its `?` buttons open.
       - package: HelpBook
+      - package: HelpIDs
       # One line per tool-module the app ships. The registry lists them; this is
       # what puts them in the binary.
       - package: ZoneSketch
@@ -533,9 +542,11 @@ targets:
       - package: HexText
       - package: UEFIImage
       - package: HelpBook
+      - package: HelpIDs
       - package: HelpUI
       - package: KeyBindings
       - package: Localization
+      - package: LocalizedText
       - package: ZoneSketch
         product: ZoneSketchUI
       - package: FITTool

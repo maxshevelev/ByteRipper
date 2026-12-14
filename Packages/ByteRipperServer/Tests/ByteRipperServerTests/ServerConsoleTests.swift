@@ -3,11 +3,15 @@ import CodeAnalysis
 import DumpHost
 import Foundation
 import HTTPService
+import PlatformKit
 import ServerAuth
 @testable import ServerConsole
 @testable import ServerMCP
 import XCTest
 @testable import ByteRipperServer
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// The console over loopback (`Design/SERVER_HEADLESS_PLAN.md` §5, §8,
 /// phase 7): the shell open and its data behind a session, sign-in and its
@@ -102,7 +106,8 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertTrue(session.isHTTPOnly, "the session is out of a script's reach")
         XCTAssertFalse(csrf.isHTTPOnly, "the page reads the CSRF value to send it back")
         XCTAssertEqual(session.path, "/admin")
-        XCTAssertNotNil(session.expiresDate, "the browser keeps the session after it closes")
+        // The header and not `expiresDate`, which Linux leaves out for Max-Age.
+        XCTAssertTrue(fields["Set-Cookie"]?.contains("Max-Age=") == true, "the browser keeps the session after it closes")
         return Signed(session: session.value, csrf: csrf.value)
     }
 
@@ -182,7 +187,7 @@ final class ServerConsoleTests: XCTestCase {
 
     /// One request over a plain TCP socket, its whole answer back.
     private static func raw(_ request: String, port: Int) throws -> String {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        let fd = socket(AF_INET, Platform.streamSocketType, 0)
         defer { close(fd) }
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
@@ -190,7 +195,7 @@ final class ServerConsoleTests: XCTestCase {
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
         let connected = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                POSIX.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         guard connected == 0 else { throw HTTPError(.internalError, "cannot connect") }
@@ -443,7 +448,7 @@ final class ServerConsoleTests: XCTestCase {
 
     /// The version a start writes down is the install's, from `VERSION`
     /// beside the binary's folder; a checkout's build has none.
-    func testTheVersionComesFromTheInstallsVersionFile() throws {
+    func testTheVersionComesFromTheInstallsVersionFile() async throws {
         let install = directory.appendingPathComponent("install")
         try FileManager.default.createDirectory(at: install.appendingPathComponent("bin"), withIntermediateDirectories: true)
         try "version: v0.10-686-g746207a7\ncommit: 746207a7\nbranch: main\n"
@@ -457,7 +462,7 @@ final class ServerConsoleTests: XCTestCase {
 
     /// The shell words the console prints survive a path with a space — the
     /// server's own folder has one on every Mac.
-    func testTheAgentConfigurationQuotesItsPaths() {
+    func testTheAgentConfigurationQuotesItsPaths() async {
         let agent = ConsoleAgent(
             socket: "/Users/a b/Library/Application Support/ByteRipper/Server/mcp.sock",
             binary: "/Users/a b/Tools/byteripper-server")
@@ -474,7 +479,7 @@ final class ServerConsoleTests: XCTestCase {
 
     /// The activity rows carry the request itself, not only a count: a call is
     /// listed while it runs, and the answer takes the running line's place.
-    func testActivityKeepsTheRequestsOfACall() throws {
+    func testActivityKeepsTheRequestsOfACall() async throws {
         let activity = RESTActivity()
         let principal = HTTPPrincipal(id: "t-1", name: "studio", rights: [.casRead])
         let id = UUID()
@@ -500,7 +505,7 @@ final class ServerConsoleTests: XCTestCase {
 
     /// A connection that has called no tool is not listed: a Claude Code
     /// session connects at start whether or not it ever uses the server.
-    func testAnAgentShowsFromItsFirstCall() throws {
+    func testAnAgentShowsFromItsFirstCall() async throws {
         let activity = ServerActivity()
         activity.opened(number: 1, about: "test")
         activity.spoke(1)
@@ -514,7 +519,7 @@ final class ServerConsoleTests: XCTestCase {
 
     /// The same for an agent connection: its log shows the tool while it works
     /// and what came of it when it ends.
-    func testAnAgentsCallLogShowsTheRunningCall() throws {
+    func testAnAgentsCallLogShowsTheRunningCall() async throws {
         let activity = ServerActivity()
         activity.opened(number: 1, about: "test")
         let id = UUID()
@@ -558,7 +563,7 @@ final class ServerConsoleTests: XCTestCase {
     /// Every agent on the socket holds a lease as the one local holder, so
     /// the console says which connection took a module and which last named
     /// it, and the agent behind a connection by its Claude Code session name.
-    func testALeaseSaysWhichConnectionWorksOnTheModule() throws {
+    func testALeaseSaysWhichConnectionWorksOnTheModule() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("ServerActivity-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
         try FileManager.default.createDirectory(at: home.appendingPathComponent(".claude/sessions"), withIntermediateDirectories: true)

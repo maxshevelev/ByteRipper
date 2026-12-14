@@ -1,5 +1,8 @@
 import XCTest
 @testable import CodeAnalysis
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// `objectBlocking` is called from inside tasks, each blocking a thread of the
 /// cooperative pool; its wait must not need that pool.

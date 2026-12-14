@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// A sound kept in a firmware image: a WAV file, as ASUS keeps the sound its
 /// boards play on POST — the whole body of a Freeform file, where a body of

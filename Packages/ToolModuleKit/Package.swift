@@ -33,8 +33,10 @@ let package = Package(
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
         .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         .package(path: "../AppPalette"),
         .package(path: "../HelpBook"),
+        .package(path: "../HelpIDs"),
         // The `?` the shared detail list carries for the row in focus, and the
         // popover it opens. Here rather than in each panel so that "what is
         // this row" is the same button in the same corner in both of them —
@@ -67,8 +69,10 @@ let package = Package(
                 dependencies: [
                     .product(name: "ToolModuleCore", package: "ToolModuleCore"),
                     .product(name: "Localization", package: "Localization"),
+                    .product(name: "LocalizedText", package: "LocalizedText"),
                     .product(name: "AppPalette", package: "AppPalette"),
                     .product(name: "HelpBook", package: "HelpBook"),
+                    .product(name: "HelpIDs", package: "HelpIDs"),
                     .product(name: "HelpUI", package: "HelpUI"),
                     .product(name: "ALSplitView", package: "ALSplitView"),
                     .product(name: "AgentKit", package: "AgentKit"),
@@ -86,8 +90,10 @@ let package = Package(
                 "ToolModuleKit",
                 .product(name: "ToolModuleCore", package: "ToolModuleCore"),
                 .product(name: "HelpBook", package: "HelpBook"),
+                .product(name: "HelpIDs", package: "HelpIDs"),
                 .product(name: "HelpUI", package: "HelpUI"),
                 .product(name: "Localization", package: "Localization"),
+                .product(name: "LocalizedText", package: "LocalizedText"),
                 .product(name: "ALSplitView", package: "ALSplitView"),
                 .product(name: "AgentKit", package: "AgentKit"),
                 .product(name: "PartCodec", package: "PartCodec"),

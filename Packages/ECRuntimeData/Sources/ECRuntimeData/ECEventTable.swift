@@ -1,4 +1,4 @@
-import Localization
+import LocalizedText
 
 /// What an event code of the log means: what happened, and what the EC did
 /// about it when it did more than record it.

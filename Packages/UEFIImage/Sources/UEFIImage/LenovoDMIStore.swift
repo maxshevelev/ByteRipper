@@ -1,6 +1,6 @@
 import Foundation
 import LenovoDMI
-import Localization
+import LocalizedText
 
 /// The store Lenovo's InsydeH2O firmware keeps a machine's identity in
 /// (`UEFI_IMAGE_FORMAT.md` §9, `LenovoDMI`): the `LDBG` change log and the

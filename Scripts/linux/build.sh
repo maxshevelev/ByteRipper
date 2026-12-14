@@ -1,0 +1,55 @@
+#!/bin/bash
+# Builds the analysis server's packages for Linux, in Docker, and tests them.
+#
+#   Scripts/linux/build.sh <work folder> [<package> …]
+#
+# The work folder may be on any disk. It holds `toolchain` — a Swift release
+# for Ubuntu 24.04 from swift.org, unpacked — and gets `src`, a copy of the
+# packages, and `build`. Nothing is written to the repository.
+set -euo pipefail
+
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+work="${1:?usage: $0 <work folder> [<package> …]}"
+shift
+if [ ! -x "$work/toolchain/usr/bin/swift" ]; then
+    echo "$work/toolchain holds no Swift: unpack swift-<version>-RELEASE-ubuntu24.04.tar.gz there," >&2
+    echo "with its signature checked (https://www.swift.org/install/linux/tarball/)" >&2
+    exit 1
+fi
+if [ $# -eq 0 ]; then
+    # Leaves first, so that an error is met where it is.
+    set -- Packages/PlatformKit Packages/LocalizedText Packages/HexText Packages/PartCodec Packages/BytePattern \
+        Packages/FirmwareCompression Packages/HTTPService Packages/AgentKit Packages/ECImage \
+        Packages/AnalysisProfiles Packages/CodeAnalysis Packages/LenovoDMI Packages/ECRuntimeData \
+        Packages/UEFIImage Packages/ToolModuleCore Packages/ECRuntimeTables \
+        Packages/UEFIContentSource Modules/UEFITool Packages/CASService Packages/GhidraHost \
+        Packages/AgentDocuments Packages/ByteRipperServer
+fi
+
+mkdir -p "$work/src" "$work/build"
+for folder in Packages Modules Skills; do
+    rsync -a --delete --exclude .build --exclude Package.resolved "$repo/$folder" "$work/src/"
+done
+# How a test knows the repository's root.
+cp "$repo/project.yml" "$work/src/"
+docker build -t byteripper-linux-build "$repo/Scripts/linux"
+
+failed=0
+for package in "$@"; do
+    echo "##### $package"
+    # `--init`: a test that looks for a process that has gone needs its parent
+    # to reap it, as a system's first process does.
+    docker run --rm --init --mount "type=bind,source=$work,target=/work" byteripper-linux-build \
+        swift test --package-path "$package" --scratch-path "/work/build/$(basename "$package")" \
+        || failed=1
+done
+
+# The translations and the help's pages are the app's. Asked of the packages the
+# server is built from, not of what an earlier build left.
+if docker run --rm --mount "type=bind,source=$work,target=/work" byteripper-linux-build \
+    swift package --package-path Packages/ByteRipperServer --scratch-path /work/build/ByteRipperServer \
+    show-dependencies --format flatlist | grep -ixE 'localization|helpbook'; then
+    echo "the server links what is the app's alone" >&2
+    failed=1
+fi
+exit $failed

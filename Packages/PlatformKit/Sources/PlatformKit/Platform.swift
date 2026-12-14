@@ -6,4 +6,8 @@
 import PlatformApple
 
 public typealias Platform = ApplePlatform
+#elseif canImport(PlatformLinux)
+import PlatformLinux
+
+public typealias Platform = LinuxPlatform
 #endif

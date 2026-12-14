@@ -92,7 +92,8 @@ let package = Package(
             .product(name: "HTTPService", package: "HTTPService"),
             .product(name: "CASService", package: "CASService"),
             .product(name: "GhidraHost", package: "GhidraHost"),
-            .product(name: "AgentKit", package: "AgentKit")
+            .product(name: "AgentKit", package: "AgentKit"),
+            .product(name: "PlatformKit", package: "PlatformKit")
         ]),
         .executableTarget(name: "byteripper-server", dependencies: [
             "ByteRipperServer",
@@ -117,7 +118,8 @@ let package = Package(
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "GhidraHost", package: "GhidraHost"),
             .product(name: "HTTPService", package: "HTTPService"),
-            .product(name: "AgentKit", package: "AgentKit")
+            .product(name: "AgentKit", package: "AgentKit"),
+            .product(name: "PlatformKit", package: "PlatformKit")
         ])
     ]
 )

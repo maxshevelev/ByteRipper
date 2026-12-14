@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// InsydeH2O's `$DMI` store, where the firmware keeps the values written over
 /// its own SMBIOS tables (`UEFI_IMAGE_FORMAT.md` §9): the serial numbers,

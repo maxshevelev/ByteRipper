@@ -1,5 +1,5 @@
 import Foundation
-import Localization
+import LocalizedText
 
 /// The NVRAM volume body: a run of stores, each recognisable by a signature
 /// that is not a byte the tree can read back (§9).

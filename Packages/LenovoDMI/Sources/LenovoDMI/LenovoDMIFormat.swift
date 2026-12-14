@@ -1,6 +1,6 @@
 import Foundation
 import HexText
-import Localization
+import LocalizedText
 
 /// The fixed numbers of the store, as `LenovoVariableDxe` hard-codes them.
 ///

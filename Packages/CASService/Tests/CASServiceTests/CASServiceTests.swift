@@ -3,6 +3,9 @@ import Foundation
 import HTTPService
 import XCTest
 @testable import CASService
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// The store served on a loopback port and used through `RemoteStore` and a
 /// `StoreMirror` — the same calls the app and the skill make.

@@ -42,7 +42,7 @@ let package = Package(
         .package(path: "../MapData"),
         // The parser names the gaps it finds — "Free space", "Padding" — and
         // those names are what the tree's Name column shows a reader.
-        .package(path: "../Localization"),
+        .package(path: "../LocalizedText"),
         // Lenovo's DMI store is read into the tree in the format's own terms,
         // so the tree and whatever else reads the store cannot drift apart.
         .package(path: "../LenovoDMI"),
@@ -60,7 +60,7 @@ let package = Package(
             .product(name: "HexText", package: "HexText"),
             .product(name: "FirmwareCompression", package: "FirmwareCompression"),
             .product(name: "MapData", package: "MapData"),
-            .product(name: "Localization", package: "Localization"),
+            .product(name: "LocalizedText", package: "LocalizedText"),
             .product(name: "LenovoDMI", package: "LenovoDMI"),
             .product(name: "ECImage", package: "ECImage"),
             .product(name: "ECRuntimeData", package: "ECRuntimeData")
@@ -75,8 +75,9 @@ let package = Package(
             name: "UEFIImageTests",
             dependencies: [
                 "UEFIImage",
+                .product(name: "PlatformKit", package: "PlatformKit"),
                 .product(name: "FirmwareCompression", package: "FirmwareCompression"),
-                .product(name: "Localization", package: "Localization"),
+                .product(name: "LocalizedText", package: "LocalizedText"),
                 .product(name: "ECImage", package: "ECImage"),
                 .product(name: "ECRuntimeData", package: "ECRuntimeData"),
                 // The encoders, to build a compressed section byte by byte.
