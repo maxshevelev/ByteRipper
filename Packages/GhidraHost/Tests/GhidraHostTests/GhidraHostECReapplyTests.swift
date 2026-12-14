@@ -43,7 +43,7 @@ final class GhidraHostECReapplyTests: XCTestCase {
 
         // 1. A project as a build before 866 made it.
         await host.setECCreatesAsBefore866(true)
-        let made = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        let made = try await host.create(module: image, name: "IT5507E EC test", source: .init(document: "dump", node: "0.0.3"))
         await host.setECCreatesAsBefore866(false)
         defer { Task { await host.stop(module) } }
         XCTAssertNil(made.module.ec?.refsPastExtent)
@@ -91,6 +91,21 @@ final class GhidraHostECReapplyTests: XCTestCase {
         XCTAssertTrue("\(oldIsr160)".contains("IT83XX_IRQ_PECI"), "\(oldIsr160)")
         _ = try await post("/v1/set/comment", ["address": "0x53E8", "kind": "plate", "text":
             "INTC interrupt 160, source PECI (the register map's IT83XX_IRQ_PECI).\nReviewer line kept."])
+        // Register comments on labels still the pass's: one an earlier build
+        // wrote, which named the map's chip on every module, and one a
+        // reviewer reworded in the pass's own form.
+        let configured = await host.configuration.ecReference
+        let reference = try XCTUnwrap(configured)
+        let mapped = try XCTUnwrap(GhidraHost.ecMapInput(reference: reference)["registers"] as? [[String: Any]])
+        let watchdog = try XCTUnwrap(mapped.first { $0["name"] as? String == "ETWD_EWDKEYR" })
+        let plain = try XCTUnwrap(watchdog["block_plain"] as? String)
+        let earlier = "ETWD (\(try XCTUnwrap(watchdog["block_full"] as? String))): "
+            + plain.prefix(1).lowercased() + plain.dropFirst()
+            + " ETWD_EWDKEYR: \(try XCTUnwrap(watchdog["full"] as? String)). IT8320 name, not verified for IT8227E."
+        let reworded = "GPIO (General Purpose Input/Output): single pins. GPIO_GPDRA: Port Data Register of port A. "
+            + "Nets: PWR_LED_PWM_W (GPA0). IT8320 name, not verified for IT8227E."
+        _ = try await post("/v1/set/comment", ["address": "0xF01F07", "kind": "eol", "text": earlier])
+        _ = try await post("/v1/set/comment", ["address": "0xF01601", "kind": "eol", "text": reworded])
         let oldData = try await read("/v1/data?limit=5000")
         XCTAssertTrue("\(oldData)".contains("SMB_4P7USL"), "the old map's name at 0xF01C00")
         // What the earlier rule (by value) left: FlashRef_249F0 from the
@@ -151,7 +166,11 @@ final class GhidraHostECReapplyTests: XCTestCase {
         let isr027 = "\(try await read("/v1/function/0x5A28"))"
         XCTAssertTrue(isr027.contains("Reviewer: PM2 input."), isr027)
         let isr152 = "\(try await read("/v1/function/0x53C8"))"
-        XCTAssertTrue(isr152.contains("not verified for IT8227E"), isr152)
+        XCTAssertTrue(isr152.contains("IT8320 name from the IT8227E map, not verified for IT5507E"), isr152)
+        // The reviewer's comment is kept and listed, the pass's own rewritten.
+        XCTAssertEqual(namesKept.first { $0["address"] as? String == "0xF01601" }?["comment"] as? String, reworded,
+                       "\(namesKept)")
+        XCTAssertEqual(namesKept.filter { $0["comment"] != nil }.count, 1, "\(namesKept)")
         let newData = "\(try await read("/v1/data?limit=5000"))"
         XCTAssertTrue(newData.contains("SMB_HOSTA_A") && newData.contains("SMB_HOCTL2_E"), "the new map's names")
         XCTAssertFalse(newData.contains("SMB_4P7USL"), "the old map's name is gone")

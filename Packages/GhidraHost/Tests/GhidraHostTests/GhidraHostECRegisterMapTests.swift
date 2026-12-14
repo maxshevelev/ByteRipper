@@ -30,6 +30,14 @@ final class GhidraHostECRegisterMapTests: XCTestCase {
         XCTAssertNil(map.register(at: 0xF01602)?.status)
     }
 
+    /// The chip a module's name gives it, which the notes name.
+    func testAModulesNameGivesItsChip() {
+        XCTAssertEqual(GhidraHost.ecModuleChip("IT5507E EC (Legion 7 NM-E681)"), "IT5507E")
+        XCTAssertEqual(GhidraHost.ecModuleChip("EC IT8227E-192.bin"), "IT8227E")
+        XCTAssertNil(GhidraHost.ecModuleChip("ItEcNmD562"))
+        XCTAssertNil(GhidraHost.ecModuleChip("ITE8380-EC-V0.00"))
+    }
+
     /// The pass's input carries the glossary's words for a register's block
     /// and for the register itself, where the glossary has them; a build
     /// before the overlays gets none, so its notes keep the older form.
@@ -77,7 +85,7 @@ final class GhidraHostECRegisterMapTests: XCTestCase {
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostECRegisterMapTests"), writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.create(module: image, name: "IT8227E EC NM-D562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         func read(_ call: String) async throws -> [String: Any] {
             let answer = try await host.read(module, call)

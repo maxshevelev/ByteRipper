@@ -250,7 +250,7 @@ public class ApplyIte8051 extends GhidraScript {
                 DataType type = width == 4 ? DWordDataType.dataType : width == 2 ? WordDataType.dataType : ByteDataType.dataType;
                 data(at, type, -1);
                 currentProgram.getListing().setComment(at, CommentType.EOL,
-                    ApplyItEc.registerNote(register) + " — the IT83xx map, not verified for this part");
+                    ApplyItEc.registerNote(register, ApplyItEc.moduleChip(input)));
                 registers++;
             }
         }

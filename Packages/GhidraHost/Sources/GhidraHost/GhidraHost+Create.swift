@@ -200,7 +200,7 @@ extension GhidraHost {
         let imageURL = work.appendingPathComponent(programName)
         try firmware.image.write(to: imageURL)
         let layoutURL = work.appendingPathComponent("ec-layout.json")
-        var passInput = try Self.ecPassInput(firmware, reference: configuration.ecReference)
+        var passInput = try Self.ecPassInput(firmware, name: name, reference: configuration.ecReference)
         // The chip's register bits, from the register registry: ApplyItEc
         // types each register that has them with the chip's own structure.
         if !ecCreatesAsBefore866, let chip = ECRegisterChip.all.first(where: { $0.family == family }),
@@ -324,9 +324,15 @@ extension GhidraHost {
         }.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
+    /// The chip an EC module's name gives it (`IT5507E EC (Legion 7 NM-E681)`):
+    /// the image tells only the family, and the register map is one chip's.
+    static func ecModuleChip(_ name: String) -> String? {
+        name.range(of: #"\bIT[0-9]{4}[A-Z]{0,2}\b"#, options: .regularExpression).map { String(name[$0]) }
+    }
+
     /// What the EC pass reads: the family's memory map, the layout read from
     /// the image, and the register and interrupt maps of the family.
-    static func ecPassInput(_ firmware: ECFirmware, reference: URL?) throws -> Data {
+    static func ecPassInput(_ firmware: ECFirmware, name: String, reference: URL?) throws -> Data {
         let family = firmware.family
         var input: [String: Any] = ecFlashReferenceInput(firmware)
         input.merge([
@@ -342,6 +348,7 @@ extension GhidraHost {
             "known_labels": (ecKnownLabels[firmware.sha256] ?? []).map { ["name": $0.name, "address": $0.address] }
         ]) { _, new in new }
         input["layout"] = try JSONSerialization.jsonObject(with: try firmware.layout.json())
+        if let chip = ecModuleChip(name) { input["module_chip"] = chip }
         if let reference {
             input.merge(try ecMapInput(reference: reference)) { _, new in new }
         }

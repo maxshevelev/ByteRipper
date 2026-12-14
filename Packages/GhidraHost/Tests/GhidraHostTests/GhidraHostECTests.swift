@@ -86,7 +86,7 @@ final class GhidraHostECTests: XCTestCase {
         // The flash past the extent the code points at: in the pass's input,
         // and labelled with its plate.
         let input = try XCTUnwrap(JSONSerialization.jsonObject(
-            with: try GhidraHost.ecPassInput(try ECFirmware(slice: image), reference: nil)) as? [String: Any])
+            with: try GhidraHost.ecPassInput(try ECFirmware(slice: image), name: "ItEcNmD562", reference: nil)) as? [String: Any])
         let references = try XCTUnwrap(input["refs_past_extent"] as? [[String: Int]])
         XCTAssertTrue(references.contains(["address": 0x2A600, "from": 0x718C]), "\(references)")
         // The label, in the eflash_data block, and the code that uses it;

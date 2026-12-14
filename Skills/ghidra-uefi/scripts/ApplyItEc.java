@@ -193,7 +193,7 @@ public class ApplyItEc extends GhidraScript {
                 int width = register.get("width").getAsInt();
                 DataType type = width == 4 ? DWordDataType.dataType : width == 2 ? WordDataType.dataType : ByteDataType.dataType;
                 data(address, type);
-                currentProgram.getListing().setComment(at(address), CommentType.EOL, registerNote(register));
+                currentProgram.getListing().setComment(at(address), CommentType.EOL, registerNote(register, moduleChip(input)));
                 registers++;
             }
         }
@@ -231,18 +231,17 @@ public class ApplyItEc extends GhidraScript {
      * `ETWD (External Timer and Watchdog): timers outside the processor core,
      * … . ETWD_EWDKEYR: External WDT Key Register. IT8320 name, not verified
      * for IT8227E.` Without them, the form before the glossary: its block, its
-     * description, and where the name comes from — `(IT8320 name, not
-     * verified for IT8227E)` or `(from the firmware: <source>)` by the map's
-     * status.
+     * description, and where the name comes from in brackets. `chip` is the
+     * module's own (`moduleChip`): the map is the IT8227E's, so on another
+     * chip the note says so and names that chip (`nameOrigin`).
      */
-    public static String registerNote(JsonObject register) {
+    public static String registerNote(JsonObject register, String chip) {
         String block = register.get("block").getAsString();
         String status = has(register, "status") ? register.get("status").getAsString() : "";
         if (!has(register, "block_full") && !has(register, "full")) {
             String note = block + (has(register, "description") ? ": " + register.get("description").getAsString() : "");
-            if (status.equals("unverified")) note += " (IT8320 name, not verified for IT8227E)";
-            else if (status.equals("firmware")) note += " (from the firmware: " + register.get("source").getAsString() + ")";
-            return note;
+            String from = nameOrigin(status, has(register, "source") ? register.get("source").getAsString() : "", chip);
+            return from == null ? note : note + " (" + lowerFirst(from) + ")";
         }
         StringBuilder note = new StringBuilder(block);
         if (has(register, "block_full")) {
@@ -259,19 +258,47 @@ public class ApplyItEc extends GhidraScript {
             String words = own != null && description != null ? own + "; " + description : own != null ? own : description;
             note.append(sentence(words));
         }
-        if (status.equals("unverified")) note.append(" IT8320 name, not verified for IT8227E.");
-        else if (status.equals("firmware")) note.append(" From the firmware: ").append(sentence(register.get("source").getAsString()));
+        String from = nameOrigin(status, has(register, "source") ? register.get("source").getAsString() : "", chip);
+        if (from != null) note.append(" ").append(sentence(from));
         return note.toString();
     }
 
-    /** The names, each quoted, as alternatives of a pattern. */
-    static String nameAlternatives(java.util.Collection<String> names) {
-        StringBuilder alternatives = new StringBuilder();
-        for (String name : new java.util.TreeSet<>(names)) {
-            if (alternatives.length() > 0) alternatives.append('|');
-            alternatives.append(java.util.regex.Pattern.quote(name));
+    /** The chip the register and IRQ maps are checked for. */
+    static final String MAP_CHIP = "IT8227E";
+    /** What a note says in place of a chip nobody named. */
+    static final String UNNAMED_CHIP = "this module's chip";
+
+    /** The module's own chip, as its name gives it (the host's `module_chip`). */
+    static String moduleChip(JsonObject input) {
+        return has(input, "module_chip") ? input.get("module_chip").getAsString() : UNNAMED_CHIP;
+    }
+
+    /**
+     * Where a map's name comes from, by its status, for a module of `chip`;
+     * null when the map does not say. What was checked was checked on the
+     * map's chip: on any other, the words name both.
+     */
+    static String nameOrigin(String status, String source, String chip) {
+        boolean own = chip.equals(MAP_CHIP);
+        if (status.equals("unverified")) {
+            return own ? "IT8320 name, not verified for " + MAP_CHIP
+                : "IT8320 name from the " + MAP_CHIP + " map, not verified for " + chip;
         }
-        return alternatives.toString();
+        if (status.equals("firmware")) {
+            return own ? "From the firmware: " + source
+                : "Name from the " + MAP_CHIP + " firmware, not verified for " + chip + ": " + source;
+        }
+        return null;
+    }
+
+    /**
+     * `text` with the chip a note of another chip's module names put as
+     * `chip`: a module renamed since the pass wrote the note still has the
+     * pass's own.
+     */
+    static String forChip(String text, String chip) {
+        return text.replaceAll("(from the " + MAP_CHIP + " (?:map|firmware), not verified for )(?:IT\\d{4}[A-Z]*|"
+            + UNNAMED_CHIP + ")", "$1" + java.util.regex.Matcher.quoteReplacement(chip));
     }
 
     /** `text` ending in a full stop. */
@@ -300,41 +327,62 @@ public class ApplyItEc extends GhidraScript {
         JsonObject notes = has(input, "irq_notes") ? input.getAsJsonObject("irq_notes") : null;
         if (notes != null && notes.has(key)) {
             JsonObject note = notes.getAsJsonObject(key);
-            String name = note.get("name").getAsString();
-            String status = has(note, "status") ? note.get("status").getAsString() : "";
-            String source = has(note, "source") ? note.get("source").getAsString() : "";
-            boolean fromFirmware = !source.isEmpty() && !source.startsWith("registers.h");
-            String where;
-            if (status.equals("firmware")) where = "from the firmware: " + source;
-            else if (status.equals("published")) where = "IT83XX_IRQ_" + name + ", verified for IT8227E";
-            else where = "IT8320 name, not verified for IT8227E"
-                + (fromFirmware ? "; the note from the firmware: " + source : "");
-            return "INTC interrupt " + irq + ", source " + name
-                + (has(note, "description") ? ": " + note.get("description").getAsString() : "")
-                + " (" + where + ").";
+            return irqPlate(irq, note, has(note, "status") ? note.get("status").getAsString() : "", moduleChip(input));
         }
         JsonObject sources = has(input, "irq_sources") ? input.getAsJsonObject("irq_sources") : new JsonObject();
-        String source = sources.has(key) ? sources.get(key).getAsString() : null;
+        return olderIrqPlate(irq, sources.has(key) ? sources.get(key).getAsString() : null);
+    }
+
+    /** The plate by one entry of the IRQ list, under `status`, for a module of `chip`. */
+    static String irqPlate(int irq, JsonObject note, String status, String chip) {
+        String name = note.get("name").getAsString();
+        String source = has(note, "source") ? note.get("source").getAsString() : "";
+        boolean fromFirmware = !source.isEmpty() && !source.startsWith("registers.h");
+        String where;
+        if (status.equals("firmware")) where = lowerFirst(nameOrigin(status, source, chip));
+        else if (status.equals("published")) where = "IT83XX_IRQ_" + name + ", verified for " + MAP_CHIP;
+        else where = nameOrigin("unverified", source, chip)
+            + (fromFirmware ? "; the note from the firmware: " + source : "");
+        return "INTC interrupt " + irq + ", source " + name
+            + (has(note, "description") ? ": " + note.get("description").getAsString() : "")
+            + " (" + where + ").";
+    }
+
+    /** The plate before the IRQ list had notes, or of an interrupt it does not name. */
+    static String olderIrqPlate(int irq, String source) {
         return "INTC interrupt " + irq
             + (source != null ? ", source " + source + " (the register map's IT83XX_IRQ_" + source + ")" : "")
             + ".";
     }
 
     /**
-     * Whether `line` is a first plate line this pass wrote for interrupt
-     * `irq`, under any map: `INTC interrupt <irq>.`, the older
-     * `…, source <name> (the register map's IT83XX_IRQ_<name>).`, or
-     * `…, source <name>[: <description>] (<where>).` with one of the `where`
-     * forms `irqPlate` writes.
+     * Every plate line this pass writes or wrote for interrupt `irq`, from
+     * the list's entry and the ones it replaced, under any status: compared
+     * whole, so a line a review worded in the pass's form is the review's.
      */
-    static boolean isPassIrqLine(int irq, String line) {
-        String head = "INTC interrupt " + irq;
-        if (line.equals(head + ".")) return true;
-        if (!line.startsWith(head + ", source ")) return false;
-        String rest = line.substring((head + ", source ").length());
-        if (rest.matches("[A-Za-z0-9_]+ \\(the register map's IT83XX_IRQ_[A-Za-z0-9_]+\\)\\.")) return true;
-        return rest.matches("[A-Za-z0-9_]+(: .*)? \\((IT8320 name, not verified for IT8227E(; the note from the firmware: .*)?"
-            + "|from the firmware: .*|IT83XX_IRQ_[A-Za-z0-9_]+, verified for IT8227E)\\)\\.");
+    static java.util.Set<String> passIrqLines(int irq, JsonObject input) {
+        String key = String.valueOf(irq);
+        java.util.Set<String> lines = new java.util.HashSet<>();
+        lines.add(olderIrqPlate(irq, null));
+        if (has(input, "irq_sources") && input.getAsJsonObject("irq_sources").has(key)) {
+            lines.add(olderIrqPlate(irq, input.getAsJsonObject("irq_sources").get(key).getAsString()));
+        }
+        List<JsonObject> entries = new ArrayList<>();
+        if (has(input, "irq_notes") && input.getAsJsonObject("irq_notes").has(key)) {
+            entries.add(input.getAsJsonObject("irq_notes").getAsJsonObject(key));
+        }
+        if (has(input, "irqs_replaced")) {
+            for (JsonElement each : input.getAsJsonArray("irqs_replaced")) {
+                if (each.getAsJsonObject().get("irq").getAsInt() == irq) entries.add(each.getAsJsonObject());
+            }
+        }
+        for (JsonObject entry : entries) {
+            lines.add(olderIrqPlate(irq, entry.get("name").getAsString()));
+            for (String status : new String[] {"unverified", "published", "firmware"}) {
+                for (String chip : new String[] {MAP_CHIP, moduleChip(input)}) lines.add(irqPlate(irq, entry, status, chip));
+            }
+        }
+        return lines;
     }
 
     /**
@@ -349,16 +397,15 @@ public class ApplyItEc extends GhidraScript {
      *   it before (`registers` and `registers_replaced`, the `# replaced:`
      *   lines); it is renamed to the first name the map gives the address
      *   now. An address with no symbol gets the label, its data and note.
-     *   The EOL note is rewritten when it is empty or one the pass wrote
-     *   for any of those names (`registerNote`, with or without a status,
-     *   in the glossary's form or the one before it), any
-     *   `<block>[: …] (from the firmware: …)`, or the glossary's form under
-     *   earlier glossary words: `<block> (…)` then `<name>: …` for one of
-     *   those names, the status's ending, or both.
-     * - an ISR plate is the pass's when it is one line and that line is
-     *   (`isPassIrqLine`); it is replaced. A plate a review added lines to
-     *   is the review's, its first line included: a review writes in the
-     *   pass's form too.
+     *   The EOL note is rewritten when it is empty or, word for word, one
+     *   the pass writes or wrote for any of those names (`registerNote`,
+     *   under any status, for the map's chip or the module's, in the
+     *   glossary's form or the one before it). The form alone proves
+     *   nothing: a review corrects a note by rewording it in that form and
+     *   leaves the label as it is.
+     * - an ISR plate is the pass's when it is one line and that line is,
+     *   word for word (`passIrqLines`); it is replaced. A plate a review
+     *   reworded or added lines to is the review's, whole.
      *
      * Anything else at those places was a review's: it stays, listed in
      * `kept` with why. In the caller's transaction; a second run changes
@@ -372,6 +419,7 @@ public class ApplyItEc extends GhidraScript {
         JsonArray plates = new JsonArray();
         int notes = 0;
         AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+        String chip = moduleChip(input);
         MemoryBlock regs = program.getMemory().getBlock("regs");
         SymbolTable symbols = program.getSymbolTable();
         ghidra.program.model.listing.Listing listing = program.getListing();
@@ -413,7 +461,8 @@ public class ApplyItEc extends GhidraScript {
                                 variant.remove("full");
                             }
                             if (status != null) variant.addProperty("status", status);
-                            passNotes.add(registerNote(variant));
+                            passNotes.add(registerNote(variant, MAP_CHIP));
+                            passNotes.add(registerNote(variant, chip));
                         }
                     }
                 }
@@ -464,23 +513,19 @@ public class ApplyItEc extends GhidraScript {
                     continue;
                 }
                 if (!ours) continue;
-                String note = registerNote(register);
+                String note = registerNote(register, chip);
                 String eol = listing.getComment(CommentType.EOL, at);
-                boolean passNote = eol == null || passNotes.contains(eol)
-                    || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
-                        + "(: .*)? \\(from the firmware: .*\\)")
-                    // The glossary's form under any earlier glossary words:
-                    // the block spelled out, then the register's words under
-                    // a name the map gives or gave this address, or the
-                    // status's ending, or both.
-                    || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
-                        + " \\(.*\\)(: .*|\\.)( (" + nameAlternatives(names) + "): .*)?"
-                        + "( IT8320 name, not verified for IT8227E\\.| From the firmware: .*\\.)")
-                    || eol.matches(java.util.regex.Pattern.quote(register.get("block").getAsString())
-                        + " \\(.*\\)(: .*|\\.) (" + nameAlternatives(names) + "): .*\\.");
-                if (!note.equals(eol) && passNote) {
+                if (note.equals(eol)) continue;
+                if (eol == null || passNotes.contains(forChip(eol, chip))) {
                     listing.setComment(at, CommentType.EOL, note);
                     notes++;
+                } else {
+                    JsonObject row = new JsonObject();
+                    row.addProperty("address", "0x" + Long.toHexString(entry.getKey()).toUpperCase());
+                    row.addProperty("name", name);
+                    row.addProperty("comment", eol);
+                    row.addProperty("why", "a comment the pass did not write");
+                    kept.add(row);
                 }
             }
         }
@@ -505,7 +550,7 @@ public class ApplyItEc extends GhidraScript {
                 row.addProperty("address", "0x" + Long.toHexString(entry.getKey()).toUpperCase());
                 row.addProperty("irq", irq);
                 row.addProperty("function", function.getName());
-                if (first != null && old.indexOf('\n') < 0 && isPassIrqLine(irq, first)) {
+                if (first != null && old.indexOf('\n') < 0 && passIrqLines(irq, input).contains(forChip(first, chip))) {
                     function.setComment(plate);
                     row.addProperty("was", first);
                     plates.add(row);
