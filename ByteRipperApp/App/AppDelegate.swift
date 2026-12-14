@@ -1,4 +1,5 @@
 import Analytics
+import ByteRipperCore
 import Cocoa
 import CodeView
 import HelpBook
@@ -132,6 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // would otherwise keep a deleted file's row for ever — prune it once,
         // at launch, before the menu is first built from it.
         RecentFilesStore.pruneMissing()
+        // What a copy that crashed left in the temporary folder: it can be
+        // gigabytes, so off the main actor.
+        Task.detached(priority: .utility) { TemporarySession.removeAbandoned() }
         // The pattern library reads itself and, when it is published to a
         // shared file, merges what is there and starts watching it (§11). At
         // launch rather than on first use: a Mac that has not opened the Find

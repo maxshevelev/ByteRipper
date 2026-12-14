@@ -3,7 +3,8 @@ import Foundation
 /// Creates and tracks temporary files for copy-on-write materialization
 /// (§13 of REQUIREMENTS.md: "Use file-backed temporary storage for edits when
 /// necessary"). All files live in a private per-instance directory that is
-/// removed when the store is deallocated.
+/// removed when the store is deallocated, inside the process's own folder,
+/// which goes with the process (`TemporarySession`).
 public final class TemporaryFileStore: @unchecked Sendable {
     private let lock = NSLock()
     /// The private directory this store's files live in. Internal rather than
@@ -13,8 +14,8 @@ public final class TemporaryFileStore: @unchecked Sendable {
     private var created: [URL] = []
 
     public init() {
-        self.directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ByteRipper-\(UUID().uuidString)", isDirectory: true)
+        self.directory = TemporarySession.shared.folder
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
     /// Creates and returns a new (empty) temporary file URL.
