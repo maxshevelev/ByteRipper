@@ -1,26 +1,31 @@
-// The film on a BIOS in two chips: one chip alone, the two joined, an edit in the whole image, a file for each chip.
-async function scenes(){const m=`segments/${L}/`,C=await J(m),r=(a,b,x)=>[a,b,...x],near=[2,640,360],left=[1.3,400,280],form=[1.4,640,330],all=[1,640,360],item=b=>[b[0]+40,b[1]+b[3]/2],map=[1164,96,113,620];
-const out=b=>[b[0]-8,b[1]-4,b[2]+16,b[3]+8];
-return [
-{d:10.4,t:R?['BIOS на двух чипах','Два файла с программатора: 8 и 16 МБ']:['BIOS on two chips','Two files from the programmer, 8 and 16 MB'],
-f:[[0,m+'one'],[4,m+'onetree']],k:[[0,...left],[9,...left]],p:[[0,700,420]],c:[],
-h:[[.8,3.6,8,46,222,22],[5,10.4,9,131,421,46]],
-s:[[0,R?'Первый чип, 8 МБ: файл, который сохранил программатор':'The first chip, 8 MB: the file the programmer saved'],[4,R?'Дескриптор и ME-регион. Региона BIOS здесь нет':'The descriptor and the ME region. There is no BIOS region here']]},
-{d:19.4,t:R?['Объединение в один образ','Второй файл дописывается в конец первого']:['Joining them into one image','The second file goes after the first'],
-f:[[0,m+'shut'],[2.2,m+'file'],[5.2,m+'joined'],[11,m+'seg'],[13.6,m+'form']],
-k:[[0,...left],[5.1,...left],[6.2,...all],[10.8,...all],[11.6,...left],[13.5,...left],[14.6,...near]],
-p:[[0,500,420],[2,...C.menu],[5,...item(C.fileitem)],[6.6,800,560],[10.8,...C.menu],[13.4,...item(C.segitem)],[15,960,560]],c:[2.1,5.1,10.9,13.5],
-h:[r(2.8,4.6,out(C.fileitem)),[6.6,8.4,9,698,421,18],[8.6,10.6,...map],r(11.8,13.2,out(C.segitem)),[14.9,19.4,398,C.form[1]+49,484,56]],
-s:[[0,R?'Меню «Файл», команда «Дописать файл в конец»':'The File menu, the Append File command'],[5.2,R?'Один образ: 24 МБ':'One image of 24 MB'],[8.4,R?'У каждого чипа свой цвет в дампе и на миникарте':'Each chip has its colour in the dump and on the minimap'],[10.9,R?'Меню «Сегменты»: список частей':'The Segments menu: the list of parts'],[13.6,R?'Каждая часть помнит свой файл':'Each part remembers its file']]},
-{d:25,t:R?['Правка целого образа','Структура UEFI и таблица FIT']:['Editing the whole image','UEFI structure and the FIT table'],
-f:[[0,m+'closed'],[2,m+'toolmenu0'],[4,m+'tree'],[8,m+'toolmenu'],[10,m+'fit'],[13.4,m+'context'],[15.2,m+'picked'],[18.2,m+'updated'],[22.2,m+'after']],
-k:[[0,...left],[15.1,...left],[16.2,...form],[18.1,...form],[19.2,...near],[22.1,...near],[23.2,...all]],
-p:[[0,500,420],[1.8,...C.tools2],[3.8,...C.uefiItem],[5.2,560,480],[7.8,...C.tools3],[9.8,...C.fitItem],[13.2,...C.rowc],[15,...C.replace],[18,...C.ok],[19.4,960,540],[22,...C.okd]],c:[1.9,3.9,7.9,9.9,13.3,15.1,18.1,22.1],
-h:[[4.8,7.4,9,131,421,68],[10.8,13,9,C.row[1]-23,421,46],r(16.4,17.8,C.found),r(19.4,21.8,C.updated),[23.3,25,...map]],
-s:[[0,R?'Инструменты видят оба чипа как одну прошивку':'The tools see both chips as one firmware'],[4,R?'Теперь на месте и регион BIOS':'Now the BIOS region is there too'],[10,R?'Таблица FIT: для 806D1 есть более новая ревизия':'The FIT table: 806D1 has a newer revision'],[13.2,R?'Обновляем микрокод':'Updating the microcode'],[18.2,R?'Микрокод заменён и в резервной копии Top Swap':'Replaced, in the Top Swap backup as well'],[22.2,R?'Изменённые места на миникарте красные':'The changed places are red on the minimap']]},
-{d:17,t:R?['Файл для каждого чипа','Сохранение ровно по границе']:['A file for each chip','Saved exactly at the boundary'],
-f:[[0,m+'seg2'],[2.2,m+'form2'],[8.6,m+'saving'],[13,m+'saved']],
-k:[[0,...left],[2.1,...left],[3.2,...near],[12.9,...near],[14,...all]],
-p:[[0,120,240],[2,...item(C.seg2item)],[3.6,960,560],[8.4,...C.save],[12.8,...C.saveOk]],c:[2.1,8.5,12.9],
-h:[[3.6,7.6,398,C.changed[1]-4,484,28],r(9.2,12.3,C.saving)],
-s:[[0,R?'Снова список сегментов':'The list of segments again'],[2.2,R?'Изменён только второй чип. Первый прошивать не нужно':'Only the second chip has changed. The first needs no flashing'],[8.2,R?'Сохраняем всё отдельными файлами: 8 и 16 МБ':'Saving everything as separate files, 8 and 16 MB'],[13,R?'Готово: у каждого чипа свой файл':'Done: each chip has its own file']]}]}
+// The film on a BIOS in two chips: one chip alone, the two joined, the list of segments, an edit in the whole image, a file for each chip.
+async function scenes(){const m=`segments/${L}/`,C=await J(m),r=(a,b,x)=>[a,b,...x],all=[1,640,360],top=[1.35,474,200],near=[2,640,360],form=[1.4,640,330],rows=[2.2,291,250],side=[1.6,880,560];
+const out=(b,e=3)=>[b[0]-e,b[1]-e,b[2]+2*e,b[3]+2*e],mid=b=>[b[0]+b[2]/2,b[1]+b[3]*.75],on=b=>[b[0]+b[2]*.7,b[1]+b[3]*.6],mc=[9,C.row[1]-23,421,47];
+const Z=[
+{d:14,t:R?['BIOS на двух чипах','Два файла с программатора: 8 и 16 МБ']:['BIOS on two chips','Two files from the programmer, 8 and 16 MB'],
+f:[[0,m+'one'],[5,m+'onemenu'],[7.4,m+'onetree']],k:[[0,...top],[8.6,...top],[9.8,1.9,337,200],[14,1.9,337,200]],p:[[0,620,330],[4.8,...C.tools],[7.1,...on(C.toolsitem)],[9.4,470,215]],c:[4.9,7.3],
+h:[[1,4,...TAB],r(5.5,7.3,out(C.toolsitem)),[9.8,13.8,9,131,421,44]],
+s:[[0,R?'Файл с первого чипа, 8 МБ':'The file from the first chip, 8 MB'],[4.9,R?'Инструменты ▸ Структура UEFI':'Tools ▸ UEFI Structure'],[7.5,R?'Дескриптор и ME-регион. BIOS-региона здесь нет':'The descriptor and the ME region. No BIOS region here']]},
+{d:34.2,t:R?['Два файла – один образ','Второй файл дописывается в конец первого']:['Two files, one image','The second file is appended to the first'],
+f:[[0,m+'shut'],[2.4,m+'file'],[5.5,m+'joined'],[24.9,m+'bar1'],[30,m+'bar2']],k:[[0,...top],[5.6,...top],[6.8,1.9,337,600],[9.8,1.9,337,600],[11,1.9,337,394],[14.4,1.9,337,394],[15.6,...all],[18.6,...all],[19.8,3,1180,304],[23.8,3,1180,304],[25,1.6,880,330],[28.6,1.6,880,330],[30.2,1.6,880,500],[34.2,1.6,880,500]],
+p:[[0,620,330],[2.2,...C.menu],[5.2,...on(C.fileitem)],[7,520,660],[11,670,430],[15.8,760,470],[19.8,1196,330],[24.8,1266,200],[29.9,1266,520]],c:[2.3,5.4],
+h:[r(3,5.4,out(C.fileitem)),[7,9.6,...STATUS],[11.2,14.2,...FIRST],[19.9,23.6,1258,190,16,230]],
+s:[[0,R?'Файл ▸ Дописать файл в конец…':'File ▸ Append File…'],[5.6,R?'Один образ: 24 МБ':'One image of 24 MB'],[10.2,R?'С адреса 0x800000 – содержимое второго чипа':'From 0x800000 on: the contents of the second chip'],[14.8,R?'В дампе у каждого сегмента свой цвет':'In the dump each segment has its own colour'],[18.7,R?'На миникарте сегменты – цветные полосы справа':'On the minimap, segments are the coloured bars on the right'],[24.2,R?'Под курсором полоса подсвечивается: первый чип, 8 МБ':'Point at a bar and it lights up: the first chip, 8 MB'],[29.8,R?'Второй чип: диапазон адресов, размер и имя файла':'The second chip: its address range, size and file name']]},
+{d:11,t:R?['Сегменты','Программа помнит, из какого файла взяты байты']:['Segments','The program remembers which file the bytes came from'],
+f:[[0,m+'joined'],[2.4,m+'seg'],[5.5,m+'form']],k:[[0,...top],[5.6,...top],[6.8,...near],[11,...near]],p:[[0,620,330],[2.2,...C.menu],[5.2,...on(C.segitem)],[7,C.rowS1[0]+400,C.rowS1[1]+52]],c:[2.3,5.4],
+h:[r(3,5.4,out(C.segitem)),[7,10.8,C.rowS0[0]-3,C.rowS0[1]-3,C.rowS0[2]+6,C.rowS0[3]*2+6]],
+s:[[0,R?'Сегменты ▸ Сегменты…':'Segments ▸ Segments…'],[5.6,R?'S0 и S1: адрес, размер и исходный файл':'S0 and S1: the address, the size and the source file']]},
+{d:43.4,t:R?['Правка целого образа','Структура UEFI и таблица FIT']:['Editing the whole image','UEFI Structure and the FIT Table'],
+f:[[0,m+'closed'],[2.4,m+'toolmenu0'],[5,m+'tree'],[11,m+'toolmenu'],[13.4,m+'fit'],[20,m+'context'],[22.6,m+'picked'],[28.2,m+'updated'],[34.6,m+'after']],
+k:[[0,...top],[5.1,...top],[6.3,1.9,337,200],[9.4,1.9,337,200],[10.5,...top],[13.5,...top],[14.7,...rows],[18.6,...rows],[19.7,...top],[22.7,...top],[23.9,...form],[28.3,...form],[29.5,...near],[34.6,...near],[35.8,...rows],[39.2,...rows],[40.4,...side],[43.4,...side]],
+p:[[0,620,330],[2.2,...C.tools2],[4.7,...on(C.tools2item)],[6.5,470,215],[10.8,...C.tools3],[13.1,...on(C.tools3item)],[14.9,455,300],[19.8,...C.rowc],[22.3,...on(C.replace)],[24.2,700,310],[28,...mid(C.ok)],[29.7,C.updated[0]+330,C.updated[1]+C.updated[3]+22],[34.4,...mid(C.okd)],[36,455,300],[40.6,1130,560]],c:[2.3,4.9,10.9,13.3,19.9,22.5,28.1,34.5],
+h:[r(3,4.9,out(C.tools2item)),r(6.5,9.2,out(C.biosrow,1)),r(11.5,13.3,out(C.tools3item)),[14.9,18.4,...mc],r(20.5,22.5,out(C.replace)),r(24.1,27.2,out(C.found)),r(29.7,33.6,out(C.updated,1)),[36,39,...mc],[40.6,43.2,...RED]],
+s:[[0,R?'Инструменты ▸ Структура UEFI':'Tools ▸ UEFI Structure'],[5.1,R?'Теперь в дереве есть и BIOS-регион':'Now the tree has the BIOS region too'],[10.6,R?'Инструменты ▸ Таблица FIT':'Tools ▸ FIT Table'],[13.6,R?'Микрокод 806D1: ревизия 44, 2022 год':'Microcode 806D1: revision 44, from 2022'],[19.8,R?'Правый клик ▸ Заменить микрокод':'Right-click ▸ Replace Microcode'],[22.8,R?'В каталоге есть ревизия 58, 2025 год':'The catalogue has revision 58, from 2025'],[28.3,R?'Микрокод заменён, и в резервной копии Top Swap тоже':'The microcode is replaced, in the Top Swap backup too'],[34.8,R?'В таблице FIT – ревизия 58':'Revision 58 is in the FIT table'],[39.6,R?'Изменения отмечены красным, все они на втором чипе':'The changes are red, all on the second chip']]},
+{d:21,t:R?['Файл для каждого чипа','Образ делится по границе сегментов']:['A file for each chip','The image is split at the segment boundary'],
+f:[[0,m+'after'],[2.4,m+'seg2'],[5,m+'form2'],[13,m+'saving'],[19,m+'saved']],k:[[0,...top],[5.1,...top],[6.3,...near],[19,...near],[20.1,...all],[21,...all]],
+p:[[0,620,330],[2.2,...C.menu],[4.7,...on(C.seg2item)],[6.5,C.row2S1[0]+400,C.row2S1[1]+48],[12.7,...mid(C.save)],[14.2,C.saving[0]+300,C.saving[1]+C.saving[3]+20],[18.7,...mid(C.saveOk)]],c:[2.3,4.9,12.9,18.9],
+h:[r(3,4.9,out(C.seg2item)),r(6.5,10.6,out(C.row2S1)),r(11.2,12.9,out(C.save)),[14.2,17.6,...NAMES]],
+s:[[0,R?'Сегменты ▸ Сегменты…':'Segments ▸ Segments…'],[5.1,R?'Изменён только сегмент S1: первый чип прошивать не нужно':'Only S1 has changed: the first chip needs no flashing'],[10.9,R?'Сохранить всё отдельными файлами…':'Save All as Separate Files…'],[13.1,R?'Два файла: 8 и 16 МБ':'Two files, 8 and 16 MB'],[19.1,R?'Файлы сохранены, по одному на каждый чип':'The files are saved, one for each chip']]}].map(z=>({...z,d:z.d+2.2})); // 2.2 s of rest before the next title
+Z.end={d:8,t:R?['ByteRipper','BIOS на двух чипах: объединить два файла,\nисправить образ и сохранить файл для каждого чипа.\n\nWindows, macOS и браузер\nmaxshevelev.github.io/ByteRipper']:['ByteRipper','BIOS on two chips: join two files,\nedit the image and save a file for each chip.\n\nWindows, macOS and browser\nmaxshevelev.github.io/ByteRipper']};return Z}
+// Measured in the frames: the file's tab, the status line, the first row of the second chip, the red bands of the minimap, the names of the two files.
+const TAB=[6,46,226,22],STATUS=[6,697,474,20],FIRST=[8,386,630,15],RED=[1160,510,117,135],NAMES=[466,331,368,44];

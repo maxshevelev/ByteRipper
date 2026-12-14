@@ -1,0 +1,2 @@
+import { page } from "./cdp.mjs"; const p = await page(); const v = JSON.parse(process.argv[2]);
+console.log(await p.js(`new Promise((ok,no)=>{const q=indexedDB.open('byteripper-settings');q.onerror=()=>no(q.error);q.onsuccess=()=>{const d=q.result,s=[...d.objectStoreNames][0];const t=d.transaction(s,'readwrite'),o=t.objectStore(s);for(const [k,v] of Object.entries(${JSON.stringify(v)}))o.keyPath?o.put({[o.keyPath]:k,value:v}):o.put(v,k);const g=o.getAllKeys();t.oncomplete=()=>ok(s+' keyPath='+o.keyPath+' '+g.result.join(','));t.onerror=()=>no(t.error)}})`)); p.close();

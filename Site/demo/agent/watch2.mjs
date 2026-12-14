@@ -1,0 +1,10 @@
+// watch2.mjs DIR : the Agent window (a window of its own), every change with its time, until the session ends
+import fs from "node:fs"; const dir = process.argv[2], S = import.meta.dirname, sleep = (m) => new Promise((r) => setTimeout(r, m));
+const open = async (t) => { const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0; const w = new Map(); ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) w.get(d.id)(d.result ?? d); };
+  const c = (method, params = {}) => new Promise((r) => { w.set(++id, r); ws.send(JSON.stringify({ id, method, params })); }); return { ws, c, js: async (e) => (await c("Runtime.evaluate", { expression: e, returnByValue: true })).result?.value }; };
+let A; for (let k = 0; k < 120 && !A; k++) { for (const t of (await (await fetch("http://127.0.0.1:9333/json")).json()).filter((x) => x.url.endsWith("index.html"))) { const p = await open(t), s = await p.js("document.body.innerText"); if (/Очистить журнал|Clear Log/i.test(s ?? "")) { A = p; break; } p.ws.close(); } if (!A) await sleep(500); }
+if (!A) { console.log("no agent window"); process.exit(1); }
+console.log("agent window", await A.js("innerWidth+'x'+innerHeight")); await A.c("Emulation.setDeviceMetricsOverride", { width: 1120, height: 600, deviceScaleFactor: 2, mobile: false }); await sleep(500);
+const mark = () => { try { return fs.readFileSync(S + "/mark", "utf8"); } catch { return ""; } }, log = []; let last = "", n = 0; const t0 = Date.now();
+const take = async () => { const p = Buffer.from((await A.c("Page.captureScreenshot", { format: "png" })).data ?? "", "base64"), s = p.toString("base64"); if (p.length && s !== last) { last = s; const f = String(++n).padStart(3, "0"); fs.writeFileSync(`${dir}/${f}.png`, p); log.push([f, mark(), Date.now()]); fs.writeFileSync(dir + "/log.json", JSON.stringify(log)); } };
+while (mark() !== "done2" && Date.now() - t0 < 900000) { await take(); await sleep(300); } await sleep(1500); await take(); console.log("frames", n); process.exit(0);

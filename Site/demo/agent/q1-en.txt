@@ -1,0 +1,1 @@
+Board won't start. Can you see what's wrong with the dump? There's a clean BIOS next to it. What can be fixed?
