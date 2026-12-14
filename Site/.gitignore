@@ -5,6 +5,7 @@ shots/
 video/*.jpg
 page/index.html
 page/ru/
+page/sitemap.xml
 page/*.mp4
 page/poster-*.jpg
 page/records-*.jpg

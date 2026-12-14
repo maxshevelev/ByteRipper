@@ -2,7 +2,7 @@
 
 https://maxshevelev.github.io/ByteRipper/ — the page and the short films of ByteRipper. Windows, macOS and browser; English is the front page, Russian is at `/ru/`, and every further language gets a folder of its own, so that a search engine sees each as a page in one language. The front page sends a visitor whose browser asks for another language we have to that page; a choice made with the button is kept.
 
-The page is written once, in `site.html`: an element with `data-en` or `data-ru` is kept in that language's page only. `build.mjs` holds the tasks, the questions and the remaining words, and writes `page/index.html` and `page/ru/index.html`, which are never edited by hand.
+The page is written once, in `site.html`: an element with `data-en` or `data-ru` is kept in that language's page only. `build.mjs` holds the tasks, the questions and the remaining words, and writes `page/index.html`, `page/ru/index.html` and `page/sitemap.xml`, which are never edited by hand.
 
 `main` holds what is written by hand. The films and pictures are made by the scripts here and live only on the `gh-pages` branch, which is always one commit, so replaced films do not pile up in the history.
 

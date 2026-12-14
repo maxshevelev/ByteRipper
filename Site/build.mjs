@@ -5,10 +5,10 @@ const root = import.meta.dirname, SITE = "https://maxshevelev.github.io/ByteRipp
 const url = (l) => SITE + (l === MAIN ? "" : l + "/");
 // The words of one language that are not in site.html. `takes`: the browser languages this page is the best answer to.
 const L = {
-  en: { name: "English version", takes: ["en"], title: "ByteRipper – BIOS and EC dump editor", description: "BIOS and EC dump editor for repair shops: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.",
+  en: { name: "English version", locale: "en_US", author: "Maxim Shevelev", takes: ["en"], title: "ByteRipper – BIOS and EC dump editor", description: "BIOS and EC dump editor for repair shops: UEFI structure, Intel ME region, FIT table, serial numbers and Windows key, dump comparison. For Windows, macOS and the browser.",
     over: "Start over", play: "Play", pause: "Pause", close: "Close", watch: "Watch", soon: "Video coming soon", own: ["Don’t see your task?", "Tell us what you do with dumps, and it may become the next feature.", "Tell us on GitHub"],
     film: "ME region check, Lenovo board data, comparison with the minimap, search inside compressed sections, microcode update" },
-  ru: { name: "Русская версия", takes: ["ru", "uk", "be", "kk"], title: "ByteRipper – редактор дампов BIOS и EC", description: "Редактор дампов BIOS и EC для ремонтной мастерской: структура UEFI, регион Intel ME, таблица FIT, серийные номера и ключ Windows, сравнение дампов. Windows, macOS и браузер.",
+  ru: { name: "Русская версия", locale: "ru_RU", author: "Максим Шевелев", takes: ["ru", "uk", "be", "kk"], title: "ByteRipper – редактор дампов BIOS и EC", description: "Редактор дампов BIOS и EC для ремонтной мастерской: структура UEFI, регион Intel ME, таблица FIT, серийные номера и ключ Windows, сравнение дампов. Windows, macOS и браузер.",
     over: "Начать сначала", play: "Воспроизвести", pause: "Пауза", close: "Закрыть", watch: "Смотреть", soon: "Ролик готовится", own: ["Нет вашей задачи?", "Расскажите, что вы делаете с дампами: это может стать следующей фичей.", "Написать на GitHub"],
     film: "Проверка ME-региона, данные платы Lenovo, сравнение с миникартой, поиск внутри сжатых секций, обновление микрокода" },
 };
@@ -36,7 +36,15 @@ for (const l of langs) {
   const t = L[l], e = l === "en" ? 2 : 0, up = l === MAIN ? "" : "../", to = langs.find((x) => x !== l);
   const fill = {
     lang: l, up, title: t.title, description: t.description,
-    links: [`<link rel="canonical" href="${url(l)}">`, ...langs.map((x) => `<link rel="alternate" hreflang="${x}" href="${url(x)}">`), `<link rel="alternate" hreflang="x-default" href="${url(MAIN)}">`].join("\n"),
+    links: [`<link rel="canonical" href="${url(l)}">`, ...langs.map((x) => `<link rel="alternate" hreflang="${x}" href="${url(x)}">`), `<link rel="alternate" hreflang="x-default" href="${url(MAIN)}">`,
+      // The card a messenger or a forum shows for a link, and what the page is about in the form search engines read.
+      ...Object.entries({ type: "website", site_name: "ByteRipper", title: t.title, description: t.description, url: url(l), image: `${SITE}poster-inside-${l}.jpg`, "image:width": 1920, "image:height": 1080, locale: t.locale }).map(([k, v]) => `<meta property="og:${k}" content="${v}">`),
+      ...langs.filter((x) => x !== l).map((x) => `<meta property="og:locale:alternate" content="${L[x].locale}">`),
+      '<meta name="twitter:card" content="summary_large_image">', '<meta name="robots" content="max-image-preview:large">',
+      `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": [
+        { "@type": "WebSite", "@id": SITE + "#site", name: "ByteRipper", url: SITE, inLanguage: langs },
+        { "@type": "SoftwareApplication", "@id": SITE + "#app", name: "ByteRipper", description: t.description, url: url(l), image: SITE + "icon.png", screenshot: `${SITE}poster-inside-${l}.jpg`, applicationCategory: "UtilitiesApplication", operatingSystem: "Windows, macOS 14+, Web",
+          downloadUrl: ["https://github.com/maxshevelev/ByteRipperWeb/releases/latest", "https://github.com/maxshevelev/ByteRipper/releases/latest"], author: { "@type": "Person", name: t.author, url: "https://github.com/maxshevelev" } } ] })}</script>`].join("\n"),
     // The front page sends a visitor to the page of the language chosen before, or else of the browser's first language that has one.
     choose: l !== MAIN ? "" : `<script>{const T=${JSON.stringify(Object.fromEntries(langs.flatMap((x) => L[x].takes.map((b) => [b, x]))))},A=${JSON.stringify(langs)};let k;try{k=localStorage.getItem('lang')}catch{}
 if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}')location.replace(k+'/'+location.search+location.hash)}</script>\n`,
@@ -49,3 +57,6 @@ if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.s
   if (/data-(ru|en)>/.test(html)) throw Error("a text of another language is left in " + l);
   const dir = path.join(root, "page", l === MAIN ? "" : l); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "index.html"), html);
 }
+// The list of the pages for search engines; every entry names the page in the other languages too.
+const alt = langs.map((x) => `<xhtml:link rel="alternate" hreflang="${x}" href="${url(x)}"/>`).join("") + `<xhtml:link rel="alternate" hreflang="x-default" href="${url(MAIN)}"/>`;
+fs.writeFileSync(path.join(root, "page", "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${langs.map((l) => `<url><loc>${url(l)}</loc>${alt}</url>`).join("\n")}\n</urlset>\n`);
