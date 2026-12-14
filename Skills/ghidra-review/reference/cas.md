@@ -399,7 +399,7 @@ script; a missing store is not an error, only a prompt to analyze again.
 python3 -m unittest discover -s tests
 ```
 
-(The paths here are the skill's own: run them from its directory.)
+(The paths here are the `ghidra-uefi` skill's: run them from its directory.)
 
 The suite runs the skill's client against the real tool and covers duplicate
 and corrupt objects, recipe separation, replacement by reading, unknown fields,

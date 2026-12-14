@@ -32,7 +32,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     private let tokenField = NSSecureTextField()
     private let connectButton = NSButton(title: "", target: nil, action: nil)
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
-    /// How to start the review pair's sessions: shown while the server is
+    /// How to start the review session: shown while the server is
     /// connected and gives this token the review kit.
     let reviewAgents = NSStackView()
     /// The commands and what each role is, under the block's disclosure
@@ -168,10 +168,9 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         reviewCheck?.cancel()
     }
 
-    /// The two commands that start the review pair, and what each session
-    /// is, under a disclosure triangle. What the roles are for, what they
-    /// need, why a session is named at the start and why its command is typed
-    /// in it is the help page's to say.
+    /// How to start the session that runs this Mac's reviews, under a
+    /// disclosure triangle. What it does, what it needs and why its command
+    /// is typed in it is the help page's to say.
     // help: settings.code-analysis.review-agents
     private func buildReviewAgents() {
         reviewAgentsDisclosure.bezelStyle = .disclosure
@@ -189,26 +188,10 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         func copyable(_ text: String) -> CopyableTextView {
             CopyableTextView(text: text, copyHelp: L("Copy to the clipboard"))
         }
-        func command(_ text: String, _ role: String) -> NSView {
-            let what = small(role)
-            let column = NSStackView(views: [copyable(text), what])
-            column.orientation = .vertical
-            column.alignment = .leading
-            column.spacing = 4
-            for view in column.arrangedSubviews {
-                view.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
-            }
-            return column
-        }
-        let start = small(L("1. Start Claude Code in Terminal, one window for each role, under the role's name:"))
-        let mac = AgentService.macName
-        let claude = copyable(Self.startCommand(role: "Reviewer", mac: mac))
-        let claudeVerifier = copyable(Self.startCommand(role: "Verifier", mac: mac))
-        let then = small(L("2. In each session, type the command of its role:"))
-        let reviewer = command(Self.reviewerCommand, L("Reviewer: reviews modules and publishes them."))
-        let verifier = command(Self.verifierCommand,
-                               L("Verifier: checks the Reviewer's results and changes nothing."))
-        let body = [start, claude, claudeVerifier, then, reviewer, verifier]
+        let body = [small(L("1. Start Claude Code in Terminal:")), copyable(Self.startCommand),
+                    small(L("2. In the session, type the command of the review, then say which module to review:")),
+                    copyable(Self.reviewCommand),
+                    small(L("The session gives each module to an agent of its own and checks the result."))]
         for view in body {
             reviewAgentsBody.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: reviewAgentsBody.widthAnchor).isActive = true
@@ -243,25 +226,19 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         (view.window?.windowController as? SettingsWindowController)?.fitToCurrentTab()
     }
 
-    /// Started in Terminal under the role's session name; the role's prompt
-    /// is then typed in its session. Claude Code knows an MCP server's prompts
-    /// only after connecting to it, so `claude "/mcp__…"` at the start answers
-    /// "Unknown command". The name is how the pair finds each other with
-    /// `ListAgents` and `SendMessage`, and a session cannot set it itself: the
-    /// roles name their peer as `Verifier · <Mac>` and `Reviewer · <Mac>`.
-    static func startCommand(role: String, mac: String) -> String {
-        "claude -n '" + "\(role) · \(mac)".replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-    /// The role's prompt, which the app's MCP gives from the server's kit.
-    static let reviewerCommand = "/mcp__byteripper__reviewer"
-    static let verifierCommand = "/mcp__byteripper__verifier"
+    /// The prompt is typed in the session: Claude Code knows an MCP server's
+    /// prompts only after connecting to it, so `claude "/mcp__…"` at the start
+    /// answers "Unknown command".
+    static let startCommand = "claude"
+    /// The lead's role, which the app's MCP gives from the server's kit.
+    static let reviewCommand = "/mcp__byteripper__review"
 
-    /// Whether the review pair can be started: the server is connected, and
-    /// the last fetch of its kit took it — a token without `ghidra.use` is
-    /// refused it.
-    static func showsReviewAgents(state: CodeAnalysisLocation.State, kitFetched: Bool?, hasKit: Bool) -> Bool {
+    /// Whether a review can be started: the server is connected, and the last
+    /// fetch of its kit took it — a token without `ghidra.use` is refused it —
+    /// with the role in it, which an older server's kit has not got.
+    static func showsReviewAgents(state: CodeAnalysisLocation.State, kitFetched: Bool?, hasRole: Bool) -> Bool {
         guard case .connected = state else { return false }
-        return kitFetched == true && hasKit
+        return kitFetched == true && hasRole
     }
 
     /// Asks the server for its kit again and shows or hides the commands.
@@ -283,7 +260,7 @@ final class CodeAnalysisSettingsViewController: NSViewController {
             await MainActor.run {
                 guard let self else { return }
                 let hidden = !Self.showsReviewAgents(state: self.location.state, kitFetched: fetched,
-                                                     hasKit: current != nil)
+                                                     hasRole: current?.prompts.isEmpty == false)
                 guard self.reviewAgents.isHidden != hidden else { return }
                 self.reviewAgents.isHidden = hidden
                 // The block's height comes and goes with it: the window follows.

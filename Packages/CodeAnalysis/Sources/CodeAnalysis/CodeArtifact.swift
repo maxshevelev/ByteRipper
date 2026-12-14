@@ -93,7 +93,7 @@ public enum LibraryKind: String, Codable, Sendable, CaseIterable {
     case toolchain
 }
 
-/// The typed form of `code.json` (`Skills/ghidra-uefi/reference/code-artifact.md`).
+/// The typed form of `code.json` (`Skills/ghidra-review/reference/code-artifact.md`).
 ///
 /// The artifact is the one-time result of Ghidra reading a module. This type is
 /// a reader: it keeps what the panel and an agent ask for, validates the fields

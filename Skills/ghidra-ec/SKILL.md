@@ -1,6 +1,6 @@
 ---
 name: ghidra-ec
-description: Review an embedded-controller (EC) firmware image in Ghidra through ByteRipper's `ghidra_` tools — an ITE IT83xx/IT8227E image on the Andes NDS32 core or an IT85xx/IT557x image on an 8051 core, opened as a module of kind EC — into C that reads like source, with register names, interrupt handlers, the host interface and a module description published into the code store. Use when a person asks what an EC firmware does, which register or pin a function drives, what an EC RAM offset or host command means, or why a laptop's EC misbehaves (power, battery, fan, keyboard).
+description: Review an embedded-controller (EC) firmware image in Ghidra through ByteRipper's `ghidra_` tools — an ITE IT83xx/IT8227E image on the Andes NDS32 core or an IT85xx/IT557x image on an 8051 core, opened as a module of kind EC — into C that reads like source, with register names, interrupt handlers, the host interface and a module description published into the code store. Use when a person asks what an EC firmware does, which register or pin a function drives, what an EC RAM offset or host command means, or why a laptop's EC misbehaves (power, battery, fan, keyboard). Read together with ghidra-review, the common rules.
 ---
 
 # An EC firmware image in Ghidra
@@ -11,12 +11,18 @@ An EC image is a bare microcontroller program: no PE header, no GUIDs, no
 protocols, no EDK2. What it exposes and listens to are hardware registers,
 interrupts and the host interface. Those take the place of UEFI interfaces.
 
-**`ghidra-uefi` is the base. Read it first.** These parts of it apply unchanged
-and are not repeated here: §2 (G1–G6), §3 rules 2–7 with S2–S6, S10, S11, S14,
-V1–V15, C1–C4, K1–K8, K10, D1, D2, D3, D5, D7, §4 with X1–X7, §6, §7, and W1,
-W2, W4, W5. These do **not** apply to EC: F2, F3, N1, N2, N7, N10, S1, S7–S9,
-S12, S13, I1–I4, X8 in its edk2/amd/intel form, W3, W6, and every rule about
-GUIDs, PPIs, protocols, depex, PCDs, POST codes and x86.
+**Read the common rules first**: `ghidra-review` (`SKILL.md` and
+`reference/description.md`), what every review follows. This file holds what is
+different or added for an EC. Where they disagree, this file wins:
+
+- a peripheral register is named by its label from the register map (E8),
+  never by an equate as N9 says; the EC's RAM (0x80000 and up on NDS32,
+  DATA/IDATA and XDATA on an 8051) is the module's own data, not an address
+  outside the image;
+- groups follow rule 9 below, not what rule 3, V16 and X9 say of shared things.
+
+An EC review has no use for the `ghidra-uefi` rules: GUIDs, PPIs, protocols,
+depex, PCDs, POST codes and x86 are not here.
 
 | reference | what it holds |
 |---|---|
@@ -83,7 +89,7 @@ ITE's older ECs run an 8051 core. Their images are Keil C51 builds: `LJMP` at 0,
 - **Interrupts are the 8051's vectors**: ResetEntry at 0, then Isr_Int0, Isr_Timer0, Isr_Int1, Isr_Timer1, Isr_Serial and Isr_Timer2. How ITE's INTC drives them is read from the handlers, not assumed. The `irq_map` record names what a handler serves.
 - **C51's conventions**: arguments in R7, R5, R3 (bytes) or R6:R7, R4:R5, R2:R3 (words), a generic pointer in R1–R3; the result in R7 or R6:R7. `ghidra_signature` places them so by itself; give `storage` only where its answer's `keil_c51_storage` says Keil passes a parameter in memory. Bit fields are allocated from bit 0: declare a register's bits from the least significant up (PSW: `P`, `F1`, `OV`, `RS`, `F0`, `AC`, `CY`), and `ghidra_type` lays them out so; a bit-field type defined before 2026-12-08 read from the top and is defined again with the same C. `int` is 16 bits. Locals and globals live in DATA/IDATA (0xE000xx) or XDATA. A pointer can be generic (3 bytes: space tag and address), so read what space a pointer's tag selects before typing it.
 
-## 4. What a review makes of the code (EC deltas to ghidra-uefi §3)
+## 4. What a review makes of the code (additions to the common rules, §3)
 
 **Rule 1: names, not constants.** Most constants here are hardware registers.
 - **E8.** A register gets its name only from the label ApplyItEc put at its address, which comes from the map. Never name one from memory or from another chip's datasheet. Give every register write an `eol` comment: the register, the bits set or cleared, the effect. A register with no label is `Reg_F0xxxx`, with "unmapped" in its comment. `GCTRL_WNCKR` written with 0 is a wait or sync step, not a state change. Its comment is "delay: N writes"; no time unit is claimed. Keep `Reg_F0xxxx` even when its position makes the role obvious (GPDRD between GPDRC and GPDRE). The comment says "by position, inference". List it in the report with the code that shows its role. EC Manager passes names on to the map.
@@ -104,7 +110,7 @@ ITE's older ECs run an 8051 core. Their images are Keil C51 builds: `LJMP` at 0,
 
 **Rule 2: structures.** Pin descriptor tables, command tables and the EC RAM layout are structures. Prove every stride and field from the code that walks them. A layout goes into the shared Nds32 archive by proposal once a second EC build confirms it (S14).
 
-**Rule 7: the description.** It keeps the eight fixed sections of `ghidra-uefi` reference/description.md and is written for a bench technician.
+**Rule 7: the description.** It keeps the eight fixed sections of the common `reference/description.md` and is written for a bench technician.
 
 **Rule 8: records.** The six records — irq_map, host_commands, ec_ram, smbus_peers, gpio, eflash_area — are tables written with `ghidra_set_record`, never `###` subsections of the description; `Interactions` describes them in prose only (what talks to what, and what the tables leave out). Read a record's columns with `ghidra_records {record}`. Every row carries confidence: `established` when the code shows it, `inference` otherwise, with a note saying what it rests on. Code columns take an address inside a function, data columns an address in memory; computed columns (ec_ram.address, smbus_peers.address_8bit) are never written. Refs name rows by key; a ref to a row not yet written is a warning. Fill a record as you go with `upsert`; rows without a status leave it partial. Close each as `complete` (plus a note for what the rows leave out) or `none` with the reason. The review is not complete while a record is neither.
 
@@ -116,10 +122,10 @@ Where a remark goes: the record's `note` is the only text the app shows about th
 5. gpio: the pin by port and bit as its registers address it (`GPD3` = GPDRD bit 3), never read as a BGA ball; a keyboard-scan pin used as GPIO by its scan name (`KSO7`, `KSI0`). The board's net goes in the `net` column (an EC firmware is built for one board, so the net is part of the reading), taken from that board's schematic and boardview as named there; the package pin number goes in the row's note ("NM-D562: pin 30"). A role taken only from the net name is inference and the note says so. In every comment, plate, note and description text a pin is written as its board net with the pin in brackets: `DCIN_ATTACHED_EC (GPI3)`, `SUSP_N (GPC6)`, `PBTN_OUT_N (GPF1)`; a bare `GPI3` only where the pin has no net in the gpio record, or where the text is about the register bit itself (`GPDRF bit 0`). The same for a RAM address: a variable that has a real name is written as the name with the address in brackets, `gAdapterClass (0x8022F)`, `gEcRam.Pwm7DutyLow (EC RAM 0x40)`, an element as `gAdcCh7History[1] (0x80326)`; a placeholder name (`gUnk…`, `UnknownNN`, `UnkFlagsNN`, `DAT_…`) does not count, and such an address stays bare. A function name never holds a pin index (`J5`, `Kso4`): it names the signal by its net in CamelCase without `EC_`, `_R`, `_N` (`GpioEnableVrOn_S5ToS0` for EC_VR_ON on GPJ5).
 6. eflash_area: every address past the extent that the code reads, writes or erases → writers, readers → format → host commands that reach it → meaning, only from the code (E2).
 
-**Rule 9: groups are part of a full review.** Every named entity goes in a group: each function (stubs included), each RAM global, each type and enum. A group has a description that says, for a technician, what the subsystem does. Put an entity in its group when it is named (`group` on the naming call), not afterwards. An EC review is not complete, whatever the records and review levels show, while any named function, global, type or enum has no group; check with `ghidra_groups` before the last publish.
+**Rule 9: groups are part of a full review.** For an EC this replaces what rule 3, V16 and X9 say of things several subsystems share: they go in the group `Shared`, not outside every group. A closed module is not reopened for this alone, but it is not called fully reviewed while it lacks groups, and gets them the next time it is taken. Every named entity goes in a group: each function (stubs included), each RAM global, each type and enum. A group has a description that says, for a technician, what the subsystem does. Put an entity in its group when it is named (`group` on the naming call), not afterwards. An EC review is not complete, whatever the records and review levels show, while any named function, global, type or enum has no group; check with `ghidra_groups` before the last publish.
 - The groups follow NM-D562's set (its 33 groups, `Shared` and `Stubs` included). A sibling board repeats them, and adds a group only for a subsystem NM-D562 does not have (for example the USB-C PD patch loader).
 - A field type of a structure joins the group of its container (EC_RAM → EcRam). A pin type follows the gpio rule: the same net is in the same group on every board.
-- Carrying names from a sibling (`ghidra_sibling_transfer`) does not carry groups: set them in the same pass.
+- A carry between two boards' firmwares (pairs of `ghidra_similar_match`) carries no groups; a carry between two builds does, except a group with a member that has no place (`unplaced`). After any carry, check `ghidra_groups` and fill what is missing in the same pass.
   Why: NM-E681 reached 825 full functions and six complete records with no entity in any group, and so was reported finished when it was not.
 
 ## 5. Library functions
@@ -128,7 +134,7 @@ The Nds32 registry is separate from the x86 one. Its kinds:
 - `toolchain`: the compiler's runtime: libgcc/newlib from the Andes toolchain (memcpy, memset, division, shifts) in an NDS32 image, Keil C51's `?C?` routines (`?C?CCASE`, `?C?ICASE`, `?C?IMUL`, …) in an 8051 image;
 - `ite`: ITE EC SDK or kernel code that is the same across ITE builds. It depends on `toolchain`.
 
-There is no source to cite. The evidence is a byte-identical body in another EC build, or the routine's standard semantics read from its instructions, and it goes in the plate. Code that touches this firmware's own state is the firmware's. The criteria and rules L1, L2, L4–L6 and L8 are as in `ghidra-uefi` §5.
+There is no source to cite. The evidence is a byte-identical body in another EC build, or the routine's standard semantics read from its instructions, and it goes in the plate. Code that touches this firmware's own state is the firmware's. The rules L1, L2, L4–L6 and L8 are the common ones, §5.
 
 ## 6. Origin
 
@@ -140,15 +146,53 @@ An EC image is one module of about 1000 functions. It is reviewed in batches, an
 - **E13.** A batch writes only in the functions its task lists: names, signatures, locals, comments, equates, labels. A callee outside the list is read, never written. A name it needs goes into the report as a proposal. A callee's `FUN_` left in a batch's C is not a gap of that batch; X1 counts only what the batch's own writes can remove. The rodata tables the listed code indexes belong to the batch only when the task lists them.
   Why: nothing on the server keeps two batches in one module apart. Batches run bottom-up so callees are mostly named before their callers are read.
 - **E13a.** Every function body needs a `pre` comment, a 4-byte wrapper or empty hook included. The plate alone leaves the function at `partial` ("comments"). This was missed in 3 of 6 batches.
-- **E14.** Types and enums (equate enums included), `ram` globals and the description are written only by the batch whose task says it owns them. Other batches propose in their report. Running `ghidra_xrefs` on every RAM byte a batch touches costs more than it gives. A batch names a RAM global only when its task names that address as owned; otherwise it proposes. The same holds for groups (`ghidra_group`, ghidra-uefi rule 3): the owning batch puts its subsystem's functions, globals, types and enums in a group with a description, each as it is named (`group` on the naming call). EC Manager applies the proposals at the checkpoint. A constant that the C prints as a nearby label (`SmbChanPinsInAltFunc` in place of 15000) is a pointer-typed parameter of the callee. Report it; the callee's batch types the parameter.
+- **E14.** Types and enums (equate enums included), `ram` globals and the description are written only by the batch whose task says it owns them. Other batches propose in their report. Running `ghidra_xrefs` on every RAM byte a batch touches costs more than it gives. A batch names a RAM global only when its task names that address as owned; otherwise it proposes. The same holds for groups (`ghidra_group`, common rule 3): the owning batch puts its subsystem's functions, globals, types and enums in a group with a description, each as it is named (`group` on the naming call). EC Manager applies the proposals at the checkpoint. A constant that the C prints as a nearby label (`SmbChanPinsInAltFunc` in place of 15000) is a pointer-typed parameter of the callee. Report it; the callee's batch types the parameter.
 - **E15.** A batch never calls `ghidra_publish`, `ghidra_done`, `ghidra_forget` or `ghidra_function_locals_reset`. The coordinator takes the lease, publishes at checkpoints and closes the module.
   Why: a publish takes in the other batch's half-done work, and `done` ends the lease for everyone.
 
 ## 8. Another build of the same firmware
 
-Two boards often carry two builds of one EC firmware: the same SDK and the same code, shifted where one build added or dropped a few bytes. When one build is reviewed, the other starts from its review: `ghidra_sibling_match`, then `ghidra_sibling_transfer` (ghidra-uefi §2, "Another build of a reviewed firmware", G7–G10).
-A firmware for another board is matched with `ghidra_similar_match` (ghidra-uefi §2). A new firmware nobody has reviewed is read from what its first `ghidra_publish` stored, so publish it once before matching.
+Two boards often carry two builds of one EC firmware: the same SDK and the same code, shifted where one build added or dropped a few bytes. When one build is reviewed, the other starts from its review: `ghidra_sibling_match`, then `ghidra_sibling_transfer` (G7–G11 below).
+A firmware for another board is matched with `ghidra_similar_match` (G12, G13 below). A new firmware nobody has reviewed is read from what its first `ghidra_publish` stored, so publish it once before matching.
 - **E16.** Pair two builds only when `ghidra_sibling_match` finds the shifts in runs and leaves few functions `unpaired`. A firmware for another board is not another build, even of the same chip.
   Why: the carry places every name by the pairing; two firmwares that only share an SDK pair their library functions, and the board's own code gets names from a different machine.
 - **E17.** After a carry, the coordinator assigns `changed_functions` and the `target_only` functions as batches of their own (E13). They are the only new review work in the build.
   Why: everything else is the source's code at a new address, and the carry has already placed its review.
+
+### Another build of a reviewed firmware
+
+Two builds of one EC firmware share most of their code at shifted addresses.
+Do not review the second from scratch: `ghidra_sibling_match` (`module` the
+new build, `source` the reviewed one) pairs the source's last published
+revision with the new program function by function — `identical`,
+`relocated`, `changed`, `unpaired` — and `ghidra_sibling_transfer` carries the
+review there: the functions the new build's analysis lacks, then names,
+signatures, locals, data, equates, comments, groups, records, interfaces,
+origin and the description, each at its paired place.
+
+- **G7.** Run `ghidra_sibling_transfer` with `dry_run: true` first, then under the lease; publish only after the follow-up below.
+  Why: the answer lists what was carried and what was not; the review is the source's until someone reads it in the new build.
+- **G8.** After a carry, review every function in `changed_functions` as new work, re-read each place in `comments_naming_moved_addresses` and glance over `comments_with_placed_addresses`, settle every `conflicts` row by hand, and remove the plate line "The function changed in this build" once a function is checked.
+  Why: a changed function gets only its name, signature and that plate; a comment that names an address still names the source's.
+- **G9.** Leave a function only the new build has (`target_only` in the pairing) to a normal review; never delete it to match the source.
+  Why: the carry never deletes, and a function only one build has is a real difference between them.
+- **G10.** Re-run `ghidra_sibling_transfer` after the source publishes again, instead of copying its changes by hand.
+  Why: the new build remembers the revision it carried, and a re-run carries only what changed since, over what it wrote before, never over the new build's own edits.
+- **G11.** To keep a name or comment the analysis gave the new build against the source's, change it to a word of your own; setting it back to the analysis's value does not keep it.
+  Why: the carry treats what the analysis gave as no one's decision and writes the source's over it. A value equal to the analysis's is not part of the review, so a later carry overwrites it too.
+
+### Another board's firmware for the same chip
+
+Two boards' EC firmwares for one chip share subsystems, not builds: no shift
+places them. `ghidra_similar_match` (`module` the new firmware, `source` the
+reviewed one) proposes the pairs from what the code does — registers, RAM,
+constants, calls, pointer tables — with a `score`, `found_by` and `evidence`
+each, and the data map; it reads both last published revisions and names
+neither. Its answer is the pair list `ghidra_sibling_transfer` takes
+(`pairs_file` keeps it on the server; `current: true` makes that list the one
+`ghidra_sibling_hint` reads for the module).
+
+- **G12.** Read both functions of a `similar` pair before carrying more than its name, and give every pair you settled back as `confirmed` or `rejected` on the next `ghidra_similar_match`.
+  Why: a `similar` pair is a proposal from features; a confirmed pair anchors the matching and grows it along the calls, a rejected one is never proposed again.
+- **G13.** Carry `similar` pairs with `similar: "names"`, and read each one's partner with `ghidra_sibling_hint` (`c: true` for its C) while you review it. A plate an earlier full carry wrote is the source's: replace it with the target's own.
+  Why: the source's plate and comments describe the source's board — its nets, values and callers — and cleaning them out of the target costs more than writing the target's own; the name and signature are what carry true.

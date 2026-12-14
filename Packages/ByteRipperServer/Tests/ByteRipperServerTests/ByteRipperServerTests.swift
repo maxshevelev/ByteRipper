@@ -634,7 +634,7 @@ final class ServerTests: XCTestCase {
         let cache = ReviewKitCache(folder: directory.appendingPathComponent("kit"), source: { remote.kitSource })
         let kit = await cache.current()
         XCTAssertEqual(kit, expected)
-        XCTAssertTrue(kit?.prompt(named: "reviewer", mac: "Bench")?.text.contains("Reviewer · Bench") ?? false)
+        XCTAssertTrue(kit?.prompt(named: "review", mac: "Bench")?.text.contains("Review · Bench") ?? false)
     }
 
     func testEachRouteAsksForItsRight() async throws {

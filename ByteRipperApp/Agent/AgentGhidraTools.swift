@@ -44,8 +44,9 @@ final class AgentGhidraTools {
             otherwise. Then read, rename, type and comment with the other `ghidra_` tools and \
             `ghidra_publish`: every ByteRipper reading shows the result. A review aims at C that reads \
             like source — enums for constants, structures for pointer walks, comments a source would \
-            have; the rules are the review kit's `ghidra-uefi/SKILL.md`, offered as the resource \
-            `byteripper://kit/ghidra-uefi/SKILL.md` when an analysis server is named.
+            have; the rules are the review kit's, offered as resources when an analysis server is \
+            named: `byteripper://kit/ghidra-review/SKILL.md`, then the module's kind's \
+            (`ghidra-uefi/SKILL.md` or `ghidra-ec/SKILL.md`).
             """
 }
 

@@ -21,6 +21,7 @@ else
 fi
 [ -f "$dir/ghidra/owner/Owner.java" ] && ok "Ghidra scripts: owner/" || no "ghidra/owner/Owner.java is missing"
 [ -f "$dir/ghidra/scripts/ApplyUefi.java" ] && ok "Ghidra scripts: scripts/" || no "ghidra/scripts/ApplyUefi.java is missing"
+[ -f "$dir/skills/ghidra-review/SKILL.md" ] && ok "common review rules" || no "skills/ghidra-review/SKILL.md is missing"
 [ -f "$dir/skills/ghidra-uefi/SKILL.md" ] && ok "skill" || no "skills/ghidra-uefi/SKILL.md is missing"
 [ -f "$dir/ghidra/scripts/ApplyItEc.java" ] && ok "Ghidra scripts: EC pass" || no "ghidra/scripts/ApplyItEc.java is missing"
 [ -f "$dir/ghidra/scripts/ApplyIte8051.java" ] && ok "Ghidra scripts: 8051 EC pass" || no "ghidra/scripts/ApplyIte8051.java is missing"

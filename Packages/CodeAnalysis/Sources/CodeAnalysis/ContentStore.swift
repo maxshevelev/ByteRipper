@@ -4,7 +4,7 @@ import Foundation
 
 /// The local content-addressed store for code artifacts.
 ///
-/// The layout is the one `Skills/ghidra-uefi/reference/cas.md` describes:
+/// The layout is the one `Skills/ghidra-review/reference/cas.md` describes:
 /// immutable objects under `objects/<sha256>`, a manifest for each analysis
 /// under `analyses/<module-sha>/<recipe>/manifest.json`, and named references
 /// under `refs/`, another project's reading of an analysis kept aside under

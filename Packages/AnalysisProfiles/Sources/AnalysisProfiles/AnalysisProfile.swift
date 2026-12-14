@@ -506,8 +506,9 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
     public static let uefi = AnalysisProfile(
         id: "uefi", version: 1, title: "UEFI module (PEI, DXE, SMM)", skill: "ghidra-uefi",
         typeGroups: ["Ia32", "X64"], libraryKinds: ["edk2", "amd", "intel"],
-        references: ["cas.md", "code-artifact.md", "description.md", "ghidra.md", "library.md",
-                     "uefi-images.md", "uefi-pass.md"].map { "ghidra-uefi/reference/\($0)" },
+        references: ["ghidra-review/SKILL.md"]
+            + ["cas.md", "code-artifact.md", "description.md", "ghidra.md", "library.md"].map { "ghidra-review/reference/\($0)" }
+            + ["interfaces.md", "uefi-images.md", "uefi-pass.md"].map { "ghidra-uefi/reference/\($0)" },
         records: [
             Record(id: "interfaces", title: "Interfaces",
                    summary: "What the module installs, locates and is notified of (ghidra_set_interfaces).",
@@ -535,8 +536,8 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
     public static let ecIteNds32 = AnalysisProfile(
         id: "ec-ite-nds32", version: 3, title: "ITE EC firmware (NDS32)", skill: "ghidra-ec",
         typeGroups: ["Nds32"], libraryKinds: ["toolchain", "ite"],
-        references: ["ghidra-uefi/SKILL.md", "ghidra-ec/reference/it83xx-registers.tsv", "ghidra-ec/reference/it83xx-irqs.tsv",
-                     "ghidra-uefi/reference/description.md"],
+        references: ["ghidra-review/SKILL.md", "ghidra-ec/reference/it83xx-registers.tsv", "ghidra-ec/reference/it83xx-irqs.tsv",
+                     "ghidra-review/reference/description.md"],
         records: ecRecords,
         gates: [
             Gate(id: "levels", summary: "Every function full, linked to the registry or bodiless."),
@@ -574,8 +575,8 @@ public struct AnalysisProfile: Codable, Equatable, Hashable, Sendable {
     public static let ecIte8051 = AnalysisProfile(
         id: "ec-ite-8051", version: 2, title: "ITE EC firmware (8051)", skill: "ghidra-ec",
         typeGroups: ["I8051"], libraryKinds: ["toolchain", "ite"],
-        references: ["ghidra-uefi/SKILL.md", "ghidra-ec/SKILL.md", "ghidra-ec/reference/it83xx-registers.tsv",
-                     "ghidra-uefi/reference/description.md"],
+        references: ["ghidra-review/SKILL.md", "ghidra-ec/SKILL.md", "ghidra-ec/reference/it83xx-registers.tsv",
+                     "ghidra-review/reference/description.md"],
         // Where the host's EC RAM window lies in XDATA is each firmware's own
         // choice: no base, so no address is computed from one (issue 640629ec).
         records: ecRecords.map { record in

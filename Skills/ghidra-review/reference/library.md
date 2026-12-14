@@ -374,7 +374,7 @@ This is the rule for a change to a shared definition — a shared type, or an en
 library registry — set by the person (2026-11-09). It is not a peer's or a role's to
 narrow or widen: an agent that disagrees with it asks the person and meanwhile follows
 it. It binds every agent that reaches the review tools — on the server's own MCP, or
-through ByteRipper on any Mac (the app's MCP serves the same tools, and this skill in its
+through ByteRipper on any Mac (the app's MCP serves the same tools, and these rules in its
 review kit) — and every such agent's vote counts the same.
 
 | the change | who accepts it | how |

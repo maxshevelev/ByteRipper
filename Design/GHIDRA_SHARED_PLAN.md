@@ -708,7 +708,7 @@ harvests to the same bytes whatever revision names it.
 | `Skills/ghidra-uefi/scripts/code_artifact.py` | refuses to put a mechanical artifact over a reading; `--review` in phase 5 |
 | `Skills/ghidra-uefi/scripts/cas_cli.py` | `gh projects list/purge`, `review list/export`; `review import/diff` in phase 5 |
 | `Skills/ghidra-uefi/reference/review.md` | new: the review document's contract |
-| `Skills/ghidra-uefi/reference/ghidra.md`, `SKILL.md` | the owner, the bridge, the loop |
+| `Skills/ghidra-review/reference/ghidra.md`, `SKILL.md` | the owner, the bridge, the loop |
 | `ByteRipperApp/Pane/CodeAnalysisStore.swift` | report skipped and conflicting keys of a project's bundle |
 | Code panel (`Packages/CodeView`, `MainViewController+CodeScreen.swift`) | an open panel reloads when its analysis's manifest changes, keeping the function, the place and the history by address |
 | Code screen state (`ByteRipperApp/Fragments/FragmentPanels.swift`, `Packages/Workspace`) | done: the place is also kept by address (`CodeScreenState.place`) — an added optional field beside the indices |

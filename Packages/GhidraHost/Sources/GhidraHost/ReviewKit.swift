@@ -3,32 +3,31 @@ import CodeAnalysis
 import Foundation
 
 /// The review kit: what an agent on another Mac needs to review on this
-/// server — the roles of a review pair and the review rules
-/// (`Skills/review-roles`, `Skills/ghidra-uefi`) — served by the server that
-/// runs the tools the rules describe, so the two never drift apart.
+/// server — the roles (`Skills/review-roles`) and the review rules
+/// (`Skills/ghidra-review`, `ghidra-uefi`, `ghidra-ec`) — served by the server
+/// that runs the tools the rules describe, so the two never drift apart.
 ///
-/// Only Markdown goes out: the two roles, `ghidra-uefi/SKILL.md` and its
+/// Only Markdown goes out: the roles, and each rules folder's `SKILL.md` and
 /// `reference/`. A file is named by its path under the skills folder
-/// (`ghidra-uefi/reference/description.md`), and the kit's version is a digest
-/// of every path and its content, so a client knows by one string whether its
-/// copy is current.
+/// (`ghidra-review/reference/description.md`), and the kit's version is a
+/// digest of every path and its content, so a client knows by one string
+/// whether its copy is current.
 public struct ReviewKit: Equatable, Sendable {
-    /// The roles, as prompts: the file under `review-roles/roles/` by the
-    /// prompt's name.
+    /// The prompts: the file under `review-roles/roles/` by the prompt's name.
+    /// One, the session a person starts; it starts the others as subagents.
     public static let roles: [(name: String, title: String, description: String)] = [
-        ("reviewer", "Reviewer",
-         "Start this session as the Reviewer of a review pair: review firmware modules through ByteRipper, publish them, report to the Verifier."),
-        ("verifier", "Verifier",
-         "Start this session as the Verifier of a review pair: check the Reviewer's results against the store, ask for fixes, report to the person.")
+        ("review", "Review",
+         "Start this session as the lead of this Mac's firmware reviews: it gives each module to a reviewer subagent, checks the result and reports to the person. Choose the module afterwards.")
     ]
-    /// Where the prompts' texts and the rules' files sit under the skills folder.
+    /// The roles a subagent is held to: it reads its own as a resource.
+    static let subagentRoles = ["reviewer", "verifier"]
     static let roleFolder = "review-roles/roles"
-    static let rulesFolder = "ghidra-uefi"
-    /// The rules of the other kinds of module: an EC firmware's
-    /// (`Skills/ghidra-ec`). Served when the skills folder has them — a
-    /// folder from before them is still a kit.
+    /// The rules every review follows, and a UEFI module's.
+    static let commonRules = "ghidra-review"
+    static let rulesFolders = [commonRules, "ghidra-uefi"]
+    /// The rules of the other kinds of module: an EC firmware's. Served when
+    /// the skills folder has them.
     static let otherRulesFolders = ["ghidra-ec"]
-    static var allRulesFolders: [String] { [rulesFolder] + otherRulesFolders }
     /// The URI a file is offered at as an MCP resource.
     public static let resourceScheme = "byteripper://kit/"
 
@@ -73,19 +72,18 @@ public struct ReviewKit: Equatable, Sendable {
             let url = root.appendingPathComponent(relative)
             texts[relative] = try String(contentsOf: url, encoding: .utf8)
         }
-        for role in roles { try add("\(roleFolder)/\(role.name).md") }
-        try add("\(rulesFolder)/SKILL.md")
-        let reference = root.appendingPathComponent("\(rulesFolder)/reference", isDirectory: true)
-        for name in (try? manager.contentsOfDirectory(atPath: reference.path)) ?? [] where name.hasSuffix(".md") {
-            try add("\(rulesFolder)/reference/\(name)")
-        }
-        for folder in otherRulesFolders
-        where manager.fileExists(atPath: root.appendingPathComponent("\(folder)/SKILL.md").path) {
+        func addRules(_ folder: String) throws {
             try add("\(folder)/SKILL.md")
             let reference = root.appendingPathComponent("\(folder)/reference", isDirectory: true)
             for name in (try? manager.contentsOfDirectory(atPath: reference.path)) ?? [] where name.hasSuffix(".md") {
                 try add("\(folder)/reference/\(name)")
             }
+        }
+        for role in roles.map(\.name) + subagentRoles { try add("\(roleFolder)/\(role).md") }
+        for folder in rulesFolders { try addRules(folder) }
+        for folder in otherRulesFolders
+        where manager.fileExists(atPath: root.appendingPathComponent("\(folder)/SKILL.md").path) {
+            try addRules(folder)
         }
         return ReviewKit(texts: texts)
     }
@@ -100,7 +98,7 @@ public struct ReviewKit: Equatable, Sendable {
         if let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() {
             let beside = executable.deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("skills", isDirectory: true)
-            if FileManager.default.fileExists(atPath: beside.appendingPathComponent("\(roleFolder)/reviewer.md").path) {
+            if FileManager.default.fileExists(atPath: beside.appendingPathComponent("\(roleFolder)/review.md").path) {
                 return beside
             }
         }
@@ -115,39 +113,54 @@ public struct ReviewKit: Equatable, Sendable {
 
     // MARK: - As an agent sees it
 
-    /// A role's text for this Mac: `{{mac}}` is the Mac's name, so the pair's
-    /// sessions are told apart on the server's console.
+    /// The prompts this kit can give: none from a server older than the role,
+    /// whose kit has the roles of two sessions.
+    public var prompts: [AgentPrompt] {
+        Self.roles.filter { texts["\(Self.roleFolder)/\($0.name).md"] != nil }
+            .map { AgentPrompt(name: $0.name, title: $0.title, description: $0.description) }
+    }
+
+    /// A role's text for this Mac: `{{mac}}` is the Mac's name, so the agents
+    /// of different Macs are told apart on the server's console.
     public func prompt(named name: String, mac: String) -> AgentPromptText? {
         guard let role = Self.roles.first(where: { $0.name == name }),
               let text = texts["\(Self.roleFolder)/\(name).md"] else { return nil }
-        return AgentPromptText(description: role.description, text: text.replacingOccurrences(of: "{{mac}}", with: mac))
+        return AgentPromptText(description: role.description, text: Self.naming(mac, in: text))
     }
 
-    /// The rules, as MCP resources.
-    public var resources: [AgentResource] {
-        manifest.files.filter { Self.isRule($0.path) }.map { file in
+    private static func naming(_ mac: String, in text: String) -> String {
+        text.replacingOccurrences(of: "{{mac}}", with: mac)
+    }
+
+    /// Every file of the kit, as an MCP resource: the rules, and the roles —
+    /// a subagent reads its own, and the lead its own again after its context
+    /// was compacted.
+    public func resources(mac: String) -> [AgentResource] {
+        manifest.files.map { file in
             AgentResource(uri: Self.resourceScheme + file.path, name: (file.path as NSString).lastPathComponent,
-                          title: file.path, description: Self.describe(file.path), size: file.size)
+                          title: file.path, description: Self.describe(file.path),
+                          size: texts[file.path].map { Self.naming(mac, in: $0).utf8.count } ?? file.size)
         }
     }
 
-    public func resource(uri: String) -> AgentResourceText? {
-        guard uri.hasPrefix(Self.resourceScheme) else { return nil }
-        let path = String(uri.dropFirst(Self.resourceScheme.count))
-        guard Self.isRule(path), let text = texts[path] else { return nil }
-        return AgentResourceText(uri: uri, text: text)
-    }
-
-    static func isRule(_ path: String) -> Bool {
-        allRulesFolders.contains { path.hasPrefix("\($0)/") }
+    public func resource(uri: String, mac: String) -> AgentResourceText? {
+        guard uri.hasPrefix(Self.resourceScheme),
+              let text = texts[String(uri.dropFirst(Self.resourceScheme.count))] else { return nil }
+        return AgentResourceText(uri: uri, text: Self.naming(mac, in: text))
     }
 
     private static func describe(_ path: String) -> String {
-        if path == "\(rulesFolder)/SKILL.md" {
-            return "The review rules: how a module is reviewed in Ghidra through ByteRipper. Read before the first review."
-        }
-        if path == "ghidra-ec/SKILL.md" {
-            return "The review rules of an EC firmware module (kind EC): read before reviewing one."
+        switch path {
+        case "\(commonRules)/SKILL.md":
+            return "The rules every review follows, whatever the module. Read first."
+        case "ghidra-uefi/SKILL.md":
+            return "The rules of a UEFI module (a PE32 or TE image). Read once such a module is chosen, after the common rules."
+        case "ghidra-ec/SKILL.md":
+            return "The rules of an embedded controller's firmware (kind EC). Read once such a module is chosen, after the common rules."
+        case "\(roleFolder)/review.md": return "The lead session's role."
+        case "\(roleFolder)/reviewer.md": return "What a reviewer subagent is held to."
+        case "\(roleFolder)/verifier.md": return "How a review is checked and closed."
+        default: break
         }
         return "Reference of the review rules: \((path as NSString).lastPathComponent)."
     }
@@ -272,8 +285,8 @@ public actor ReviewKitCache {
     }
 }
 
-/// The kit as an MCP server's prompts and resources: the roles for this Mac,
-/// the rules of the server the app is connected to.
+/// The kit as an MCP server's prompts and resources: the lead's role for this
+/// Mac as a prompt, the subagents' roles and the rules as resources, of the server the app is connected to.
 public struct ReviewKitContent: AgentContent {
     private let cache: ReviewKitCache
     private let mac: @Sendable () async -> String
@@ -284,27 +297,28 @@ public struct ReviewKitContent: AgentContent {
     }
 
     public func prompts() async -> [AgentPrompt] {
-        guard let kit = await cache.current() else { return [] }
-        return ReviewKit.roles.filter { kit.texts["\(ReviewKit.roleFolder)/\($0.name).md"] != nil }
-            .map { AgentPrompt(name: $0.name, title: $0.title, description: $0.description) }
+        await cache.current()?.prompts ?? []
     }
 
     public func prompt(named name: String, arguments: [String: String]) async throws -> AgentPromptText {
         guard let kit = await cache.current() else { throw AgentToolError(Self.noKit) }
         guard let text = kit.prompt(named: name, mac: await mac()) else {
-            throw AgentToolError("No prompt named \(name). The analysis server's kit has: "
-                + ReviewKit.roles.map(\.name).joined(separator: ", ") + ".")
+            let names = kit.prompts.map(\.name)
+            throw AgentToolError("No prompt named \(name). " + (names.isEmpty
+                ? "The analysis server is older than this ByteRipper and offers none it can use: update the server."
+                : "The analysis server's kit has: " + names.joined(separator: ", ") + "."))
         }
         return text
     }
 
     public func resources() async -> [AgentResource] {
-        await cache.current()?.resources ?? []
+        guard let kit = await cache.current() else { return [] }
+        return kit.resources(mac: await mac())
     }
 
     public func resource(uri: String) async throws -> AgentResourceText {
         guard let kit = await cache.current() else { throw AgentToolError(Self.noKit) }
-        guard let text = kit.resource(uri: uri) else {
+        guard let text = kit.resource(uri: uri, mac: await mac()) else {
             throw AgentToolError("No resource \(uri). resources/list names the review kit's files.")
         }
         return text

@@ -335,7 +335,7 @@ public struct AnalysisStats: Codable, Equatable, Sendable {
 }
 
 /// Whose code a module is: the category a review gives it from the module's
-/// own bytes (`Skills/ghidra-uefi/reference/description.md`, "Origin"), how
+/// own bytes (`Skills/ghidra-review/reference/description.md`, "Origin"), how
 /// sure that is, and the vendor's name where the category has one. It travels
 /// in the review document (`origin`) and is copied into the reading, so a list
 /// shows it without reading the description.
@@ -398,7 +398,7 @@ public struct AnalysisReading: Codable, Equatable, Sendable {
     /// The review document harvested with this publish, when there is one.
     public var review: SHA256Digest?
     /// The module's description — Markdown, what the module is for, how it
-    /// works and how it is built (`Skills/ghidra-uefi/reference/description.md`)
+    /// works and how it is built (`Skills/ghidra-review/reference/description.md`)
     /// — as this publish left it; nil while nobody has written one.
     public var description: SHA256Digest?
     /// Whose code the module is, as the review established it; nil while the

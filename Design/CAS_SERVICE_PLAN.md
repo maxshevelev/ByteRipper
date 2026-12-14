@@ -126,7 +126,7 @@ byteripper-cas [--store <root>] [--no-create] <command>
   source it names and takes a newer reading — over none, or a later revision of
   the same project.
 - Another artifact under the same key is decided by the readings — the table is
-  in `Skills/ghidra-uefi/reference/cas.md` and in the Ghidra plan §5.6.
+  in `Skills/ghidra-review/reference/cas.md` and in the Ghidra plan §5.6.
 - A bundle import goes analysis by analysis and reports what it did with each;
   one entry the store cannot take does not stop the rest. Every object that
   matches its hash is stored, so a workspace naming a skipped artifact still

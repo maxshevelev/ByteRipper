@@ -23,12 +23,14 @@ speaks to the running server over `var/support/mcp.sock`. It carries:
 A module is named by the SHA-256 of its bytes; `ghidra_create` takes its image
 `node` and `document`, and the server sends the bytes.
 
-## The skill
+## The skills
 
-`skills/ghidra-uefi/SKILL.md` is the review discipline — finding the module,
-opening it, and what a review makes of the code, with `reference/` for the
-structures, the artifact and the store. Read it before the first review;
-`/ghidra-uefi` loads it.
+`skills/ghidra-review/SKILL.md` is the review discipline, whatever the module:
+opening it, what a review makes of the code, with `reference/` for the tools,
+the description, the registry and the store. Read it before the first review;
+`/ghidra-review` loads it. Then read the rules of the module's kind:
+`skills/ghidra-uefi/SKILL.md` (`/ghidra-uefi`) for a PE32 or TE image,
+`skills/ghidra-ec/SKILL.md` (`/ghidra-ec`) for an EC firmware.
 
 ## The server
 

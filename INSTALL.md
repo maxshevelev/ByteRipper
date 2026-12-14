@@ -111,8 +111,9 @@ finds:
 
 - the MCP server `byteripper` — the tools listed at the top of the session.
   Claude asks once whether to use a project's MCP server; say yes;
-- the skill `skills/ghidra-uefi/SKILL.md`, which `/ghidra-uefi` loads. It is
-  the review discipline: how a module is found, opened and reviewed;
+- the skill `skills/ghidra-review/SKILL.md`, which `/ghidra-review` loads: how a
+  module is opened and reviewed, whatever its kind; and the rules of one kind,
+  `/ghidra-uefi` for a UEFI module and `/ghidra-ec` for an EC firmware;
 - `CLAUDE.md`, which tells the agent what this folder is and that `var/` is
   its data.
 

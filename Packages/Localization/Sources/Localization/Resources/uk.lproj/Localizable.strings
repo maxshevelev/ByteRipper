@@ -1966,12 +1966,11 @@
 "The code of this analysis on the server is damaged." = "Код цього розбору на сервері пошкоджено.";
 "The code of this analysis in the analysis store on this Mac is damaged." = "Код цього розбору в сховищі розборів на цьому Mac пошкоджено.";
 "Review agents" = "Агенти розбору";
-"1. Start Claude Code in Terminal, one window for each role, under the role's name:" = "1. Запустіть Claude Code у Терміналі: для кожної ролі окреме вікно з іменем цієї ролі:";
-"2. In each session, type the command of its role:" = "2. У кожному сеансі введіть команду відповідної ролі:";
+"1. Start Claude Code in Terminal:" = "1. Запустіть Claude Code у Терміналі:";
+"2. In the session, type the command of the review, then say which module to review:" = "2. У сеансі введіть команду розбору, а потім укажіть, який модуль розібрати:";
 "Display" = "Відображення";
 "Show or hide how to start the review agents" = "Показати або сховати порядок запуску агентів розбору";
-"Reviewer: reviews modules and publishes them." = "Reviewer: розбирає модулі та публікує їх.";
-"Verifier: checks the Reviewer's results and changes nothing." = "Verifier: перевіряє результати Reviewer і нічого не змінює.";
+"The session gives each module to an agent of its own and checks the result." = "Кожен модуль сеанс доручає окремому агентові й перевіряє результат.";
 /* ME Analyzer: завершення виробництва, Boot Guard і ключ OEM (Skills/me-eom-structures). */
 "Boot Guard" = "Boot Guard";
 "No profile record in this image" = "У цьому дампі запису про профіль немає";

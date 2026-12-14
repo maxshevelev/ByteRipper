@@ -226,15 +226,14 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertTrue(CodeRevisionSeen.tracksNewMarks)
     }
 
-    /// The commands that start a review pair show while the server is
+    /// The commands that start a review show while the server is
     /// connected and gives this token its kit, and only then: a token the
     /// kit is refused to, and the analyses on this Mac, show none.
     func testTheReviewAgentsShowWhenTheServerGivesTheirRoles() async throws {
         try location.choose(.server, server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
-        let kit = ReviewKit(texts: ["review-roles/roles/reviewer.md": "Reviewer · {{mac}}",
-                                    "review-roles/roles/verifier.md": "Verifier · {{mac}}",
-                                    "ghidra-uefi/SKILL.md": "# Rules"])
+        let kit = ReviewKit(texts: ["review-roles/roles/review.md": "Review · {{mac}}",
+                                    "ghidra-review/SKILL.md": "# Rules"])
         let manifest = try JSONEncoder().encode(kit.manifest)
         func cache(refused: Bool) -> ReviewKitCache {
             ReviewKitCache(folder: directory.appendingPathComponent("kit-\(refused)"), source: {
@@ -253,14 +252,10 @@ final class CodeAnalysisLocationTests: XCTestCase {
         await wait("the commands") { !settings.reviewAgents.isHidden }
         if !settings.reviewAgentsExpanded { settings.toggleReviewAgentsForTesting() }
         let texts = Self.labels(in: settings.reviewAgents).map(\.stringValue)
-        for role in ["Reviewer", "Verifier"] {
-            let start = CodeAnalysisSettingsViewController.startCommand(role: role, mac: AgentService.macName)
-            XCTAssertTrue(texts.contains(start), "each session starts under its role's name: \(texts)")
-        }
-        XCTAssertTrue(texts.contains(CodeAnalysisSettingsViewController.reviewerCommand), "\(texts)")
+        XCTAssertTrue(texts.contains(CodeAnalysisSettingsViewController.startCommand), "\(texts)")
+        XCTAssertTrue(texts.contains(CodeAnalysisSettingsViewController.reviewCommand), "\(texts)")
         XCTAssertFalse(texts.contains { $0.hasPrefix("claude \"/") },
                        "a prompt is typed in the session, never given to claude at the start: \(texts)")
-        XCTAssertTrue(texts.contains(CodeAnalysisSettingsViewController.verifierCommand), "\(texts)")
         settings.view.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(settings.reviewAgents.frame.height, 60, "the block is laid out, not collapsed")
         if let path = ProcessInfo.processInfo.environment["BR_SNAPSHOT_DIR"] {
@@ -279,7 +274,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         await wait("the commands again") { !settings.reviewAgents.isHidden }
         try location.choose(.thisMac, server: address, token: nil)
         settings.refresh()
-        XCTAssertTrue(settings.reviewAgents.isHidden, "no review pair with the analyses on this Mac")
+        XCTAssertTrue(settings.reviewAgents.isHidden, "no review with the analyses on this Mac")
     }
 
     /// The tab fits a laptop's screen in its fullest state — a connected
@@ -291,9 +286,8 @@ final class CodeAnalysisLocationTests: XCTestCase {
         defer { AppDefaults.store.removeObject(forKey: key) }
         try location.choose(.server, server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
-        let kit = ReviewKit(texts: ["review-roles/roles/reviewer.md": "Reviewer · {{mac}}",
-                                    "review-roles/roles/verifier.md": "Verifier · {{mac}}",
-                                    "ghidra-uefi/SKILL.md": "# Rules"])
+        let kit = ReviewKit(texts: ["review-roles/roles/review.md": "Review · {{mac}}",
+                                    "ghidra-review/SKILL.md": "# Rules"])
         let manifest = try JSONEncoder().encode(kit.manifest)
         let settings = CodeAnalysisSettingsViewController()
         settings.location = location
@@ -323,23 +317,16 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertFalse(settings.reviewAgentsExpanded)
     }
 
-    /// The pair finds each other by session name, which only the start sets:
-    /// the role's name and the Mac's, quoted for the shell whatever the Mac
-    /// is called.
-    func testTheStartCommandNamesTheSessionForItsRole() {
-        typealias Settings = CodeAnalysisSettingsViewController
-        XCTAssertEqual(Settings.startCommand(role: "Reviewer", mac: "Bench-Mac"), "claude -n 'Reviewer · Bench-Mac'")
-        XCTAssertEqual(Settings.startCommand(role: "Verifier", mac: "Max's Mac"), "claude -n 'Verifier · Max'\\''s Mac'")
-    }
-
     func testWhenTheReviewAgentsShow() {
         typealias Settings = CodeAnalysisSettingsViewController
-        XCTAssertTrue(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: true, hasKit: true))
-        XCTAssertFalse(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: false, hasKit: true),
+        XCTAssertTrue(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: true, hasRole: true))
+        XCTAssertFalse(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: false, hasRole: true),
                        "a kept copy is not a right the token has now")
-        XCTAssertFalse(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: nil, hasKit: false))
-        XCTAssertFalse(Settings.showsReviewAgents(state: .unreachable(reason: "x"), kitFetched: true, hasKit: true))
-        XCTAssertFalse(Settings.showsReviewAgents(state: .local, kitFetched: true, hasKit: true))
+        XCTAssertFalse(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: true, hasRole: false),
+                       "an older server's kit has no such role")
+        XCTAssertFalse(Settings.showsReviewAgents(state: .connected(store: "s"), kitFetched: nil, hasRole: false))
+        XCTAssertFalse(Settings.showsReviewAgents(state: .unreachable(reason: "x"), kitFetched: true, hasRole: true))
+        XCTAssertFalse(Settings.showsReviewAgents(state: .local, kitFetched: true, hasRole: true))
     }
 
     private static func labels(in view: NSView) -> [NSTextField] {

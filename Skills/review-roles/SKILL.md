@@ -1,31 +1,36 @@
 ---
 name: review-roles
-description: The two roles of a review pair on a Mac that works on a remote analysis server through the ByteRipper app — Reviewer and Verifier. Not run as a skill on this Mac: byteripper-server serves these texts, with ghidra-uefi's rules, as the review kit, and the app's MCP offers them as prompts and resources.
+description: The review roles of a Mac that reviews firmware modules on a remote analysis server through the ByteRipper app — one session, the lead, that runs reviewer and checker subagents. Not run as a skill on this Mac: byteripper-server serves these texts, with the rules of ghidra-review, ghidra-uefi and ghidra-ec, as the review kit, and the app's MCP offers them as a prompt and resources.
 ---
 
 # Review roles
 
 A Mac with ByteRipper and no checkout reviews modules on a remote
-`byteripper-server` through the app's MCP server `byteripper`. Its pair of
-agent sessions gets its roles and its rules from that server, so both are
-always of the version the server's tools run:
+`byteripper-server` through the app's MCP server `byteripper`. It runs one
+Claude Code session, the lead, which starts a reviewer subagent for each
+module or pass and checks what it reports. Its role and its rules come from
+the server, so they are always of the version the server's tools run:
 
 | file | served as | what it is |
 |---|---|---|
-| `roles/reviewer.md` | prompt `reviewer` (`/mcp__byteripper__reviewer`) | the session that reviews, takes the module, publishes, reports |
-| `roles/verifier.md` | prompt `verifier` (`/mcp__byteripper__verifier`) | the session that checks the reports and keeps the work moving; writes nothing |
-| `../ghidra-uefi/SKILL.md`, `../ghidra-uefi/reference/*.md` | resources `byteripper://kit/ghidra-uefi/…` | the review rules both roles read first |
+| `roles/review.md` | prompt `review` (`/mcp__byteripper__review`) | the lead: orders, briefs, checks, remarks, closes, reports; writes no review |
+| `roles/reviewer.md` | resource `byteripper://kit/review-roles/roles/reviewer.md` | what a reviewer subagent is held to: takes the module, reviews, publishes, reports back |
+| `roles/verifier.md` | resource `byteripper://kit/review-roles/roles/verifier.md` | how a review is checked and closed, by the lead or a checker subagent |
+| `../ghidra-review/SKILL.md`, `reference/*.md` | resources `byteripper://kit/ghidra-review/…` | the rules every review follows, read first by every agent |
+| `../ghidra-uefi/…`, `../ghidra-ec/…` | resources `byteripper://kit/…` | the rules of one kind of module, read once the module is chosen |
 
 `{{mac}}` in a role is replaced by the Mac's name when the app gives the
-prompt, so the sessions are told apart on the server's console
-("Reviewer · Bench-Mac").
+prompt or the resource. It names the agents on the server's console: a
+reviewer writes as `Reviewer · <mac>`, the lead remarks and closes as
+`Verifier · <mac>`. The two names keep the rule that the agent which took a
+module never verifies or closes its own review.
 
-The server's own Mac has its pair in the install's `.claude/skills`:
-`analyzis` is an ordinary reviewer, held to the Reviewer's rules here, and
-`review-manager` verifies for it and grants the Coder its deploy windows. A
-remote pair has no Coder beside it and grants no deploy windows; no reviewer,
-here or there, replaces what other reviews share.
+The server's own Mac runs the same pattern in its install's
+`.claude/skills/review-manager`: one session that briefs reviewer subagents,
+checks them, and also grants ByteRipper Coder its deploy windows. A remote
+Mac has no Coder and grants no deploy windows. No reviewer, here or there,
+replaces what other reviews share.
 
-The server reads this folder and `ghidra-uefi` from `skills/` beside its
-binary (`Scripts/make-agent-dist.sh` puts them there), or from the checkout it
-was built from. Only Markdown is served.
+The server reads this folder, `ghidra-review`, `ghidra-uefi` and `ghidra-ec` from `skills/`
+beside its binary (`Scripts/make-agent-dist.sh` puts them there), or from the
+checkout it was built from. Only Markdown is served.

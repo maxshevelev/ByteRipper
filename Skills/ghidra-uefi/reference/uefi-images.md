@@ -175,7 +175,7 @@ before it is imported.
 
 ## What the tree tells an agent
 
-Rules for searching a dump (`find_bytes` with `node: "root"`, the APRIORI order, GUIDs from tool answers) are in `SKILL.md`, F1–F5.
+Rules for searching a dump (`find_bytes` with `node: "root"`, the APRIORI order, GUIDs from tool answers) are in `SKILL.md` (F2, F3) and in `ghidra-review` (F1, F4, F5).
 
 - `uefi_find` matches `name` (part of the label), `guid` (a file's GUID) and
   `type` (`"Section"`, `"File"`, `"Volume"`, …). A module section's label is

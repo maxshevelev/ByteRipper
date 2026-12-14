@@ -71,8 +71,8 @@ final class AgentService {
         limits: .init(maxAnswerBytes: 96 << 10))
 
     /// The review kit of the analysis server Settings ▸ Code Analysis names —
-    /// the roles of a review pair as prompts, the review rules as resources
-    /// (`ReviewKit`) — kept beside the store so a session started while the
+    /// the lead's role as a prompt, its subagents' roles and the review rules as
+    /// resources (`ReviewKit`) — kept beside the store so a session started while the
     /// server cannot be reached still has the last copy. Nothing is offered
     /// with the analyses on this Mac: the kit describes a server's tools.
     // help: agent.review-kit
@@ -89,8 +89,8 @@ final class AgentService {
             }
         })
 
-    /// This Mac's name, which a role puts in the session's name
-    /// ("Reviewer · Bench-Mac").
+    /// This Mac's name, which a role puts in the name its agents give the
+    /// server ("Reviewer · Bench-Mac").
     nonisolated static var macName: String {
         Host.current().localizedName ?? ProcessInfo.processInfo.hostName
     }

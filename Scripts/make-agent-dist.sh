@@ -23,7 +23,7 @@ swift build -c release --package-path "$repo/Packages/ByteRipperServer" --produc
 swift build -c release --package-path "$repo/Packages/CodeAnalysis" --product byteripper-cas
 
 rm -rf "$stage"
-mkdir -p "$stage"/{bin,ghidra/owner,ghidra/scripts,skills/ghidra-uefi/scripts,skills/ghidra-ec,scripts,var/store,var/projects,var/support,var/dumps,var/log,.claude/skills}
+mkdir -p "$stage"/{bin,ghidra/owner,ghidra/scripts,skills/ghidra-review,skills/ghidra-uefi/scripts,skills/ghidra-ec,scripts,var/store,var/projects,var/support,var/dumps,var/log,.claude/skills}
 
 cp "$repo/Packages/ByteRipperServer/.build/release/byteripper-server" "$stage/bin/"
 cp "$repo/Packages/CodeAnalysis/.build/release/byteripper-cas" "$stage/bin/"
@@ -43,7 +43,10 @@ cp "$repo/Skills/ghidra-uefi/scripts/"*.java "$stage/ghidra/scripts/"
 mkdir -p "$stage/ghidra/language-patch"
 cp "$repo/Skills/ghidra-uefi/language-patch/"* "$stage/ghidra/language-patch/"
 
-# What the agent reads: the skill, its reference, and the store's client.
+# What the agent reads: the rules every review follows, a UEFI module's, and
+# the store's client.
+cp "$repo/Skills/ghidra-review/SKILL.md" "$stage/skills/ghidra-review/"
+cp -R "$repo/Skills/ghidra-review/reference" "$stage/skills/ghidra-review/"
 cp "$repo/Skills/ghidra-uefi/SKILL.md" "$stage/skills/ghidra-uefi/"
 cp -R "$repo/Skills/ghidra-uefi/reference" "$stage/skills/ghidra-uefi/"
 cp "$repo/Skills/ghidra-uefi/scripts/cas.py" "$repo/Skills/ghidra-uefi/scripts/cas_cli.py" \
@@ -63,6 +66,7 @@ cp "$repo/INSTALL.md" "$stage/"
 cp "$repo/Scripts/make-patched-ghidra.sh" "$stage/scripts/"
 chmod 755 "$stage"/scripts/{start-server,stop-server,restart-server,agent,doctor,make-patched-ghidra}.sh
 
+ln -s ../../skills/ghidra-review "$stage/.claude/skills/ghidra-review"
 ln -s ../../skills/ghidra-uefi "$stage/.claude/skills/ghidra-uefi"
 ln -s ../../skills/ghidra-ec "$stage/.claude/skills/ghidra-ec"
 
