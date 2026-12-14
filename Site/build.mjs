@@ -86,5 +86,7 @@ ${parts}
 const entry = (slug) => langs.map((l) => `<url><loc>${url(l, slug)}</loc>${langs.map((x) => `<xhtml:link rel="alternate" hreflang="${x}" href="${url(x, slug)}"/>`).join("")}<xhtml:link rel="alternate" hreflang="x-default" href="${url(MAIN, slug)}"/></url>`).join("\n");
 fs.writeFileSync(path.join(root, "page", "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${["", ...ARTICLES.map((a) => a.slug)].map(entry).join("\n")}\n</urlset>\n`);
 // The statistics: the script of this folder, and PostHog's SDK as the web edition installs it, served from this site.
+// PostHog answers "Ok" to a wrong key and drops the events, so a cut key has to fail here.
+if (!/TOKEN = "phc_\w{44}"/.test(fs.readFileSync(path.join(root, "stat.js"), "utf8"))) throw new Error("stat.js: the PostHog key is not whole");
 fs.copyFileSync(path.join(root, "stat.js"), path.join(root, "page", "stat.js"));
 fs.copyFileSync(path.join(root, "../../ByteRipperWeb/node_modules/posthog-js/dist/array.no-external.js"), path.join(root, "page", "posthog.js"));

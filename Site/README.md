@@ -54,7 +54,7 @@ the dashboard "ByteRipper website" shows only it. The film on the front page
 starts by itself, so `front` is not a reader's choice. Nothing is stored in the
 browser, so a person cannot be followed from page to page: visits are counted by
 `entry`, true on a page not opened from another page of the site. The country
-comes from the IP address, which the project does not keep; PostHog's
+and the city come from the IP address, which the project does not keep; PostHog's
 "Cookieless tracking" would lose it. With an empty `TOKEN` nothing is loaded or sent.
 
 Not counted: robots that name themselves, browsers driven by a program, any

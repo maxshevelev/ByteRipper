@@ -1,7 +1,7 @@
-// The site's statistics: page views, films watched, downloads. No cookie and nothing stored in the visitor's browser: the identifier lives as long as the open page. PostHog finds the country by the IP address and does not keep the address. (Its own cookieless mode drops the address before the country is found.)
+// The site's statistics: page views, films watched, downloads. No cookie and nothing stored in the visitor's browser: the identifier lives as long as the open page. PostHog finds the approximate location (country, city) by the IP address and does not keep the address. (Its own cookieless mode drops the address before the country is found.)
 // Loaded by every page after the page itself. The SDK (posthog.js, from this site) sends nothing for known robots and for browsers driven by a program.
 (() => {
-  const TOKEN = "phc_"; // the app's PostHog project; empty: nothing is loaded or sent
+  const TOKEN = "phc_oAgeUoiUcPhX7ETgzCFYx3FRpREqwWgi4WcDcap9AJoY"; // the app's PostHog project; empty: nothing is loaded or sent
   const me = document.currentScript, lang = document.documentElement.lang, say = [];
   // ?nostat=1 leaves the author's own browser out of the numbers, ?nostat=0 puts it back.
   const params = new URLSearchParams(location.search), q = params.get("nostat"); let out = false;
