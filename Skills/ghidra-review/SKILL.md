@@ -325,6 +325,8 @@ intermediate state and is reported as one.
   Why: a narrow task is not a reopened review.
 - **X1b.** Before closing a module, read the C for what X1 does not count: raw numbers where a named value belongs (N4, N9). When a finished sibling exists, read the same functions there: a number in this module where the sibling prints a name is work left.
   Why: `full` and X1 do not see numbers. One module was `full` with 6 named values; this pass brought it to 210.
+- **X1c.** Before closing a module, after the last publish, `code_query {what: "functions", search: "FUN_"}` must be empty. Name every function it lists, stubs included (X4a).
+  Why: a stub counts as done without a name, and X1 reads only the C, so a stub reached from a table shows in neither. One module closed with 131 such stubs.
 - **X2.** Put a regex in `code_query`'s `pattern`, never in `search`.
   Why: `search` is a substring; `A|B` answers a false 0.
 - **X3.** Leave a `(code **)` call only where the structure behind it is truly unknown, and name that table in the plate. Type the globals behind such calls.
