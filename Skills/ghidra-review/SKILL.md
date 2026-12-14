@@ -157,8 +157,11 @@ module follows a function from its C alone. Every review applies eight rules.
    with, with status and error numbers spelled out; a `pre` comment at the
    first instruction of every step — each read, walk, loop, meaning-changing
    branch and error exit — so the C reads top to bottom; an `eol` comment
-   where one line needs a hardware or firmware meaning. Never paraphrase a
-   line; mark what is uncertain.
+   where one line needs a hardware or firmware meaning. A body of at most 48
+   instructions with its plate, name and every parameter and local named needs
+   no step comment (`reference/code-artifact.md`, `full`), though a step that
+   is not obvious still gets one. Never paraphrase a line; mark what is
+   uncertain.
 5. **Read it again.** Read a rename back at once in the function's C; `ok`
    alone does not show it took. After a publish read the function and its
    callers again; what still reads as a constant, cast or `local_` is the next

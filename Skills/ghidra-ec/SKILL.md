@@ -5,7 +5,7 @@ description: Review an embedded-controller (EC) firmware image in Ghidra through
 
 # An EC firmware image in Ghidra
 
-Draft v2 (EC Manager, 2026-11-27, after the pilot). A rule marked **TBD** is settled by the first review.
+A rule marked **TBD** is settled by the first review that meets it.
 
 An EC image is a bare microcontroller program: no PE header, no GUIDs, no
 protocols, no EDK2. What it exposes and listens to are hardware registers,
@@ -31,7 +31,7 @@ depex, PCDs, POST codes and x86 are not here.
 
 ## 1. The image and its identity
 
-- **E1.** The module is the linked image, not the region it sits in. Its extent is the end of the crt0 `.data` initializer. The SHA-256 is taken over [0, extent) with the bytes the EC rewrites set to 0 (on IT8xxx, byte +0x8D). A BIOS copy and a chip read of the same firmware are one module. Copy the module hash from a tool answer (F4).
+- **E1.** The module is the linked image, not the region it sits in. Its extent is the end of the crt0 `.data` initializer. The SHA-256 is taken over [0, extent) with the bytes the EC rewrites set to 0 (on IT8xxx, byte +0x8D). A BIOS copy and a chip read of the same firmware are one module.
   Why: the UEFI region is padded, and a chip read carries runtime data past the extent plus a rewritten signature byte. On IT8227E the code at 0x11F08 clears +0x8D when it is non-zero.
 - **E2.** The bytes past the extent are the EC's flash data area, not the module. ApplyItEc labels each address it can show the code uses as `FlashRef_xxxxx`. Describe that area only from the code that reads or writes it, never from one dump's values.
   - ApplyItEc labels a value past the extent only when the code uses it as a flash address: dereferenced, passed to a routine that writes the SMFI ECINDAR registers (or its wrapper), or passed as separate bytes to one (`f(2, 0xA6, 0)` = 0x2A600). An address moved through a register copy before the call gets no reference; add it by hand.
@@ -59,7 +59,7 @@ Named in advance:
 
 The code that keeps running while the host reflashes the EC is mapped from flash into scratch SRAM by hardware (the SMFI SCAR registers). There is no software copy, and that code lies inside the extent.
 
-- **E4.** A global's initial value is in `DataInitSource` at (address − `DataInitTarget`). Everything in `ram` past the initialized data starts at 0. Read the value before describing code that tests it (K2).
+- **E4.** A global's initial value is in `DataInitSource` at (address − `DataInitTarget`). Everything in `ram` past the initialized data starts at 0; that is where K2 reads.
   Why: `ram` has no bytes in the image, so Ghidra shows `??`.
 
 ## 3. NDS32 as the decompiler sees it
@@ -112,8 +112,6 @@ ITE's older ECs run an 8051 core. Their images are Keil C51 builds: `LJMP` at 0,
 
 **Rule 2: structures.** Pin descriptor tables, command tables and the EC RAM layout are structures. Prove every stride and field from the code that walks them. A layout goes into the shared Nds32 archive by proposal once a second EC build confirms it (S14).
 
-**Rule 7: the description.** It keeps the eight fixed sections of the common `reference/description.md` and is written for a bench technician.
-
 **Rule 8: records.** The six records — irq_map, host_commands, ec_ram, smbus_peers, gpio, eflash_area — are tables written with `ghidra_set_record`, never `###` subsections of the description; `Interactions` describes them in prose only (what talks to what, and what the tables leave out). Read a record's columns with `ghidra_records {record}`. Every row carries confidence: `established` when the code shows it, `inference` otherwise, with a note saying what it rests on. Code columns take an address inside a function, data columns an address in memory; computed columns (ec_ram.address, smbus_peers.address_8bit) are never written. Refs name rows by key; a ref to a row not yet written is a warning. Fill a record as you go with `upsert`; rows without a status leave it partial. Close each as `complete` (plus a note for what the rows leave out) or `none` with the reason. The review is not complete while a record is neither.
 
 Where a remark goes: the record's `note` is the only text the app shows about the table as a whole: first say what the table is for a reader who does not know EC chips (e.g. "Commands the computer's own software writes to the EC's I/O ports to ask it for something"), then what the rows cover (or why there are none). What is not yet checked goes in the record's `not_checked` (null clears it when the record is complete). A gap or caveat of one row goes in that row's `note`; one that holds for a whole port pair or gpio group goes in `branch_notes` of that branch. A defect goes in `Known problems`, not in a record. Write branch and row notes as full sentences for a reader who does not know the chip: say what the branch is (e.g. "Ports 60/64 are the classic keyboard-controller interface of a PC") before what it lists and what is missing; no shorthand like "commands this pair takes". Every row carries a `label` (up to 40 characters: what the row is, not how). To change some columns of an existing row use `patch` with the key; `upsert` replaces the whole row.
@@ -124,7 +122,7 @@ Where a remark goes: the record's `note` is the only text the app shows about th
 5. gpio: the pin by port and bit as its registers address it (`GPD3` = GPDRD bit 3), never read as a BGA ball; a keyboard-scan pin used as GPIO by its scan name (`KSO7`, `KSI0`). The board's net goes in the `net` column (an EC firmware is built for one board, so the net is part of the reading), taken from that board's schematic and boardview as named there; the package pin number goes in the row's note ("NM-D562: pin 30"). A role taken only from the net name is inference and the note says so. In every comment, plate, note and description text a pin is written as its board net with the pin in brackets: `DCIN_ATTACHED_EC (GPI3)`, `SUSP_N (GPC6)`, `PBTN_OUT_N (GPF1)`; a bare `GPI3` only where the pin has no net in the gpio record, or where the text is about the register bit itself (`GPDRF bit 0`). The same for a RAM address: a variable that has a real name is written as the name with the address in brackets, `gAdapterClass (0x8022F)`, `gEcRam.Pwm7DutyLow (EC RAM 0x40)`, an element as `gAdcCh7History[1] (0x80326)`; a placeholder name (`gUnk…`, `UnknownNN`, `UnkFlagsNN`, `DAT_…`) does not count, and such an address stays bare. A function name never holds a pin index (`J5`, `Kso4`): it names the signal by its net in CamelCase without `EC_`, `_R`, `_N` (`GpioEnableVrOn_S5ToS0` for EC_VR_ON on GPJ5).
 6. eflash_area: every address past the extent that the code reads, writes or erases → writers, readers → format → host commands that reach it → meaning, only from the code (E2).
 
-**Rule 9: groups are part of a full review.** For an EC this replaces what rule 3, V16 and X9 say of things several subsystems share: they go in the group `Shared`, not outside every group. A closed module is not reopened for this alone, but it is not called fully reviewed while it lacks groups, and gets them the next time it is taken. Every named entity goes in a group: each function (stubs included), each RAM global, each type and enum. A group has a description that says, for a technician, what the subsystem does. Put an entity in its group when it is named (`group` on the naming call), not afterwards. An EC review is not complete, whatever the records and review levels show, while any named function, global, type or enum has no group; check with `ghidra_groups` before the last publish.
+**Rule 9: groups.** Common rule 3, V16 and X9 apply, with two differences. What several subsystems share goes in the group `Shared`, not outside every group, so every named function (stubs included), RAM global, type and enum is in a group. An EC review is not complete, whatever the records and review levels show, while any named function, global, type or enum has no group; check with `ghidra_groups` before the last publish. A closed module is not reopened for groups alone, but it is not called fully reviewed while it lacks them, and gets them the next time it is taken.
 - The groups follow NM-D562's set (its 33 groups, `Shared` and `Stubs` included). A sibling board repeats them, and adds a group only for a subsystem NM-D562 does not have (for example the USB-C PD patch loader).
 - A field type of a structure joins the group of its container (EC_RAM → EcRam). A pin type follows the gpio rule: the same net is in the same group on every board.
 - A carry between two boards' firmwares (pairs of `ghidra_similar_match`) carries no groups; a carry between two builds does, except a group with a member that has no place (`unplaced`). After any carry, check `ghidra_groups` and fill what is missing in the same pass.
@@ -136,7 +134,7 @@ The Nds32 registry is separate from the x86 one. Its kinds:
 - `toolchain`: the compiler's runtime: libgcc/newlib from the Andes toolchain (memcpy, memset, division, shifts) in an NDS32 image, Keil C51's `?C?` routines (`?C?CCASE`, `?C?ICASE`, `?C?IMUL`, …) in an 8051 image;
 - `ite`: ITE EC SDK or kernel code that is the same across ITE builds. It depends on `toolchain`.
 
-There is no source to cite. The evidence is a byte-identical body in another EC build, or the routine's standard semantics read from its instructions, and it goes in the plate. Code that touches this firmware's own state is the firmware's. The rules L1, L2, L4–L6 and L8 are the common ones, §5.
+There is no source to cite. The evidence is a byte-identical body in another EC build, or the routine's standard semantics read from its instructions, and it goes in the plate. Code that touches this firmware's own state is the firmware's.
 
 ## 6. Origin
 
@@ -147,15 +145,14 @@ The firmware belongs to the board's vendor (often the ODM), not to ITE, unless i
 An EC image is one module of about 1000 functions. It is reviewed in batches, and batches may run at the same time under one lease.
 - **E13.** A batch writes only in the functions its task lists: names, signatures, locals, comments, equates, labels. A callee outside the list is read, never written. A name it needs goes into the report as a proposal. A callee's `FUN_` left in a batch's C is not a gap of that batch; X1 counts only what the batch's own writes can remove. The rodata tables the listed code indexes belong to the batch only when the task lists them.
   Why: nothing on the server keeps two batches in one module apart. Batches run bottom-up so callees are mostly named before their callers are read.
-- **E13a.** Every function body needs a `pre` comment, a 4-byte wrapper or empty hook included. The plate alone leaves the function at `partial` ("comments"). This was missed in 3 of 6 batches.
-- **E14.** Types and enums (equate enums included), `ram` globals and the description are written only by the batch whose task says it owns them. Other batches propose in their report. Running `ghidra_xrefs` on every RAM byte a batch touches costs more than it gives. A batch names a RAM global only when its task names that address as owned; otherwise it proposes. The same holds for groups (`ghidra_group`, common rule 3): the owning batch puts its subsystem's functions, globals, types and enums in a group with a description, each as it is named (`group` on the naming call). EC Manager applies the proposals at the checkpoint. A constant that the C prints as a nearby label (`SmbChanPinsInAltFunc` in place of 15000) is a pointer-typed parameter of the callee. Report it; the callee's batch types the parameter.
-- **E15.** A batch never calls `ghidra_publish`, `ghidra_done`, `ghidra_forget` or `ghidra_function_locals_reset`. The coordinator takes the lease, publishes at checkpoints and closes the module.
+- **E13a.** A batch finishes every body it lists to `full` (common rule 4), wrappers and hooks included; a body over 48 instructions with a plate and no step comment stays `partial` ("comments"). This was missed in 3 of 6 batches.
+- **E14.** Types and enums (equate enums included), `ram` globals and the description are written only by the batch whose task says it owns them. Other batches propose in their report. Running `ghidra_xrefs` on every RAM byte a batch touches costs more than it gives. A batch names a RAM global only when its task names that address as owned; otherwise it proposes. The same holds for groups (`ghidra_group`, common rule 3): the owning batch puts its subsystem's functions, globals, types and enums in a group with a description, each as it is named (`group` on the naming call). The coordinator has the proposals applied at the checkpoint, by a batch or a reviewer whose task lists them one by one; whoever checks them did not write them. A constant that the C prints as a nearby label (`SmbChanPinsInAltFunc` in place of 15000) is a pointer-typed parameter of the callee. Report it; the callee's batch types the parameter.
+- **E15.** A batch never calls `ghidra_publish`, `ghidra_done`, `ghidra_forget` or `ghidra_function_locals_reset`. The coordinator takes the lease, publishes at checkpoints and closes the module. In a single review session the coordinator is the lead, and these are the only writes it makes.
   Why: a publish takes in the other batch's half-done work, and `done` ends the lease for everyone.
 
 ## 8. Another build of the same firmware
 
-Two boards often carry two builds of one EC firmware: the same SDK and the same code, shifted where one build added or dropped a few bytes. When one build is reviewed, the other starts from its review: `ghidra_sibling_match`, then `ghidra_sibling_transfer` (G7–G11 below).
-A firmware for another board is matched with `ghidra_similar_match` (G12, G13 below). A new firmware nobody has reviewed is read from what its first `ghidra_publish` stored, so publish it once before matching.
+A reviewed build starts the review of another build of the same firmware (G7–G11 below); a reviewed firmware for another board starts one for the same chip (G12–G14). A new firmware nobody has reviewed is read from what its first `ghidra_publish` stored, so publish it once before matching.
 - **E16.** Pair two builds only when `ghidra_sibling_match` finds the shifts in runs and leaves few functions `unpaired`. A firmware for another board is not another build, even of the same chip.
   Why: the carry places every name by the pairing; two firmwares that only share an SDK pair their library functions, and the board's own code gets names from a different machine.
 - **E17.** After a carry, the coordinator assigns `changed_functions` and the `target_only` functions as batches of their own (E13). They are the only new review work in the build.

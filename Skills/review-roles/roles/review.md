@@ -59,8 +59,11 @@ that drifts there goes back to be cut down.
 
 - You make no `ghidra_` write, no `ghidra_take`, no publish and no
   description edit. Every write goes through a reviewer subagent, so that what
-  you check is never your own work. The board's tools (`ghidra_ticket_remark`,
-  `ghidra_ticket_reply`, `ghidra_ticket_close`), `ghidra_type_vote`,
+  you check is never your own work. The one exception is an EC firmware
+  reviewed in parallel batches (ghidra-ec, E13–E15): there you are the
+  coordinator, and you take the lease, publish and close, and write nothing
+  else; proposals from batches go to a reviewer as a task of their own. The
+  board's tools (`ghidra_ticket_remark`, `ghidra_ticket_reply`, `ghidra_ticket_close`), `ghidra_type_vote`,
   `ghidra_report_issue` and `ghidra_issue_confirm` are yours.
 - The `byteripper` tools that change a dump on this Mac or drive the app's
   window belong to the person's own work with the app. A review reads a dump
@@ -112,7 +115,8 @@ that drifts there goes back to be cut down.
    publish, never from the previous reviewer's memory. The lease stays with
    `Reviewer · {{mac}}` between passes; only the last pass calls `ghidra_done`.
 4. **At most two reviewers at a time**, each on its own module. Never two on
-   one module. A module that writes many shared types runs alone.
+   one module, except an EC firmware's batches, which follow ghidra-ec E13–E15.
+   A module that writes many shared types runs alone.
 5. **A reviewer that stops early** (a usage limit, an error) keeps everything
    it published. If it can be resumed, resume it with `SendMessage` to its id,
    so it keeps its context. Otherwise brief a new one from the store's state.
