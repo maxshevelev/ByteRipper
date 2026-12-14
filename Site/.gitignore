@@ -6,6 +6,10 @@ video/*.jpg
 page/index.html
 page/ru/
 page/sitemap.xml
+page/stat.js
+page/posthog.js
+page/serial-number-windows-key/
+page/intel-me-region/
 page/*.mp4
 page/poster-*.jpg
 page/records-*.jpg

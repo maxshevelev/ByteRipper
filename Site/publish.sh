@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node build.mjs
-for f in index.html ru/index.html sitemap.xml icon.png boardripper.png {hero,dmi,microcode,segments,inside,agent,eclog,me}-{ru,en}.mp4 poster-{hero,dmi,microcode,segments,inside,agent,eclog,me}-{ru,en}.jpg; do
+for f in index.html ru/index.html {,ru/}{serial-number-windows-key,intel-me-region}/index.html sitemap.xml stat.js posthog.js icon.png boardripper.png {hero,dmi,microcode,segments,inside,agent,eclog,me}-{ru,en}.mp4 poster-{hero,dmi,microcode,segments,inside,agent,eclog,me}-{ru,en}.jpg; do
   [ -s "page/$f" ] || { echo "missing page/$f" >&2; exit 1; }
 done
 remote=$(git remote get-url origin); name=$(git config user.name); mail=$(git config user.email)

@@ -42,6 +42,10 @@ footer{border-top:1px solid var(--line);margin-top:80px;padding:30px 0 50px;colo
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 /* Phones and tablets get no desktop builds. By the device, not the width: a narrow window on a computer keeps them. */
 .go .ph{display:none}@media(hover:none) and (pointer:coarse){.go .pc,nav a[href="#get"],a[href="#get"]{display:none!important}.go .ph{display:block}}
+/* A film's own page */
+.tasks h3 a{font:inherit;color:inherit;margin:0;padding:0;text-decoration:underline;text-decoration-color:#ffffff59;text-underline-offset:5px}.tasks h3 a:hover{text-decoration-color:var(--hot)}
+.art{padding-top:clamp(36px,5vw,64px)}.art h1{font-size:clamp(34px,5vw,60px);max-width:17em}.art video{margin:36px 0 12px;background:var(--deep);box-shadow:0 0 0 1px var(--line)}.art section{padding:40px 0 0;max-width:44em}.art h2{font-size:clamp(23px,2.6vw,30px);line-height:1.2;letter-spacing:0}.art section p,.art aside p{margin:10px 0 0;color:var(--soft)}.art code{font:500 .92em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
+.art section button{margin-top:10px;padding:6px 0;border:0;background:none;color:var(--hot);text-decoration:underline;text-underline-offset:3px}.art aside{margin-top:64px;padding:30px 28px;background:var(--up);border:1px solid var(--line);border-radius:14px}.art aside .b{margin-top:20px}.art nav{margin-top:56px}.art nav ul{margin:14px 0 0;padding:0;list-style:none}.art nav li{padding:6px 0}.art nav a{color:var(--hot);text-underline-offset:3px}
 </style></head><body>
 <header><div class="w"><a class="logo" href="#top"><img src="{{up}}icon.png" alt="">ByteRipper</a>
 <a class="n" href="#tasks"><span data-ru>Задачи</span><span data-en>Tasks</span></a><a class="n" href="#get"><span data-ru>Скачать</span><span data-en>Download</span></a><a class="n" href="#faq"><span data-ru>Вопросы</span><span data-en>Questions</span></a><a class="n" href="https://github.com/maxshevelev/ByteRipperWeb">GitHub</a>
@@ -60,7 +64,7 @@ footer{border-top:1px solid var(--line);margin-top:80px;padding:30px 0 50px;colo
 <section id="faq" class="w"><h2><span data-ru>Вопросы</span><span data-en>Questions</span></h2><dl>{{questions}}</dl></section>
 <section id="friends" class="w"><h2><span data-ru>Дружественный проект</span><span data-en>Our friends’ project</span></h2>
 <a class="friend" href="https://www.ripperdoc.de/boardripper/"><img src="{{up}}boardripper.png" alt="" width="104" height="104"><div><h3>BoardRipper</h3><p><span data-ru>Просмотр boardview плат в браузере, рядом со схемой в PDF. Открывает файлы пятнадцати форматов, никуда их не отправляя. Бесплатный.</span><span data-en>A boardview viewer in the browser, with the PDF schematic beside the board. Opens files of fifteen formats and uploads none of them. Free.</span></p><u><span data-ru>Открыть сайт BoardRipper</span><span data-en>Visit BoardRipper</span></u></div></a></section></main>
-<footer><div class="w"><span data-ru>Разбор форматов опирается на проекты</span><span data-en>Format support builds on the work of</span> <a href="https://github.com/LongSoft/UEFITool">UEFITool</a>, <a href="https://github.com/platomav/MEAnalyzer">MEAnalyzer</a> <span data-ru>и</span><span data-en>and</span> <a href="https://github.com/platomav/CPUMicrocodes">CPUMicrocodes</a>.<p class="own"><span data-ru>© 2026 Максим Шевелев, автор ByteRipper</span><span data-en>© 2026 Maxim Shevelev, author of ByteRipper</span></p></div></footer>
+<footer><div class="w"><span data-ru>Разбор форматов опирается на проекты</span><span data-en>Format support builds on the work of</span> <a href="https://github.com/LongSoft/UEFITool">UEFITool</a>, <a href="https://github.com/platomav/MEAnalyzer">MEAnalyzer</a> <span data-ru>и</span><span data-en>and</span> <a href="https://github.com/platomav/CPUMicrocodes">CPUMicrocodes</a>.<p class="own"><span data-ru>Сайт считает посещения, просмотры роликов и скачивания анонимно: без cookie, через PostHog на серверах в ЕС.</span><span data-en>This site counts visits, video views and downloads anonymously: without cookies, with PostHog on servers in the EU.</span></p><p class="own"><span data-ru>© 2026 Максим Шевелев, автор ByteRipper</span><span data-en>© 2026 Maxim Shevelev, author of ByteRipper</span></p></div></footer>
 <script>{
 const $=i=>document.getElementById(i);
 // The animation plays once, from the moment half of it is on the screen, waits while it is scrolled away, and ends on its last frame with an offer to watch it again.
@@ -80,4 +84,5 @@ $('lang').onclick=()=>{try{localStorage.setItem('lang',$('lang').lang)}catch{}};
 for(const[k,repo,end]of[['win','ByteRipperWeb','-setup.exe'],['mac','ByteRipper','.dmg']])
 fetch(`https://api.github.com/repos/maxshevelev/${repo}/releases/latest`).then(r=>r.ok?r.json():Promise.reject()).then(r=>{const u=r.assets.find(a=>a.name.endsWith(end))?.browser_download_url;
 if(u?.startsWith(`https://github.com/maxshevelev/${repo}/releases/download/`))for(const a of document.querySelectorAll(`[data-dl=${k}]`)){a.href=u;a.title=u.split('/').pop()}}).catch(()=>{});
-}</script></body></html>
+}</script>
+<script src="{{up}}stat.js" defer></script></body></html>

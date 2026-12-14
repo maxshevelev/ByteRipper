@@ -34,3 +34,28 @@ Texts are reviewed by the project's translation rules (`Design/LOCALIZATION.md`)
 8. Serial numbers, UUIDs and keys are made up.
 9. Before a render, look at a still of every outline in both languages; after it, at a contact sheet of the whole film.
 10. All texts, the captions, the titles, the closing card and the card on the site, go to the Translator session for review before the render.
+
+## Pages of the films
+
+`articles.mjs` holds the pages of single films, in English and Russian: the
+heading, the text and the second each part starts at. `build.mjs` makes them
+from the head and the footer of `site.html`; a new page also goes into
+`.gitignore` and into the list `publish.sh` checks. `?t=60` starts the film at
+that second.
+
+## Statistics
+
+`stat.js` counts page views, films and downloads in PostHog: `$pageview`,
+`$pageleave`, `film_started` and `film_watched` (`film`, `place`: `front`,
+`dialog` or `page`, `percent`: 25, 50, 75, 95 of the film really played) and
+`download_clicked` (`to`). They go to the app's
+project with `edition: "site"`: the app's dashboard leaves that edition out,
+the dashboard "ByteRipper website" shows only it. The film on the front page
+starts by itself, so `front` is not a reader's choice. Nothing is stored in the
+browser: the project needs "Cookieless tracking" switched on, or PostHog drops
+the events. With an empty `TOKEN` nothing is loaded or sent.
+
+Not counted: robots that name themselves, browsers driven by a program, any
+address but the published one, and a browser that once opened the site with
+`?nostat=1` (`?nostat=0` counts it again). The SDK, `posthog.js`, is copied
+from the web edition's `node_modules` by the build.

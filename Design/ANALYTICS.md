@@ -142,6 +142,18 @@ event sends a kind of data its list does not name yet — then in every
 language, as any help edit. An event that only adds another command, tool or
 search to the kinds already named leaves the help alone.
 
+## The website
+
+The site (`Site/`) sends its own events to the same project, with
+`edition: "site"`: `$pageview`, `$pageleave`, `film_started`, `film_watched`,
+`download_clicked` (`Site/README.md`, "Statistics"). They are not the app's and
+are not cases of `AnalyticsEvent`. The site works without cookies, so the
+project has "Cookieless tracking" on; the app does not use it.
+
+The app's dashboard leaves the site out with a filter of its own (`edition` is
+not `site`), so its insights need none. An insight read outside that dashboard,
+or put on a new one, needs the filter.
+
 ## Configuration
 
 `ByteRipperApp/App/UsageStatistics.swift`: the project token (`phc_…`, public
