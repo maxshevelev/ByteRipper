@@ -1,5 +1,5 @@
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 
 /// What the server's tools say (`Design/SERVER_HEADLESS_PLAN.md` §7). A
 /// tool-module's text names the app's panels and the person at them; this host

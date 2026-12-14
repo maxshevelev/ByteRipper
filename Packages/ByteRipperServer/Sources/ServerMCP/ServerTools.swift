@@ -4,7 +4,7 @@ import CodeAnalysis
 import DumpHost
 import Foundation
 import GhidraHost
-import ToolModuleKit
+import ToolModuleCore
 import UEFITool
 
 /// Every tool the server serves (`Design/SERVER_HEADLESS_PLAN.md` §7): the

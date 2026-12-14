@@ -1,7 +1,7 @@
 import Foundation
 import MEFirmware
 import MEPresentation
-import ToolModuleKit
+import ToolModuleCore
 
 /// The ME region's bytes, and the reads both tool-modules make over them
 /// (`Design/ME_REGION_IN_UEFI_TREE_PLAN.md`).

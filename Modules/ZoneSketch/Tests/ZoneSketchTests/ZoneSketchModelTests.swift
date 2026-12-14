@@ -1,5 +1,5 @@
 import XCTest
-import ToolModuleKit
+import ToolModuleCore
 @testable import ZoneSketch
 
 /// The sketch's decisions, without a window.

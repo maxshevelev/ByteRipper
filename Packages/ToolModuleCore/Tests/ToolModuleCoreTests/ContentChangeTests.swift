@@ -1,5 +1,5 @@
 import XCTest
-@testable import ToolModuleKit
+@testable import ToolModuleCore
 
 /// Coalescing what the session is told, so a host can hold a change back
 /// briefly rather than waking a parse per keystroke.

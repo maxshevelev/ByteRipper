@@ -1,6 +1,6 @@
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// The decisions the UEFI structure panel makes, built and tested without a

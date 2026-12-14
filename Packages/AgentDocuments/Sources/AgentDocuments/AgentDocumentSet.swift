@@ -1,5 +1,5 @@
 import AgentKit
-import ToolModuleKit
+import ToolModuleCore
 
 /// One open document as a tool reaches it: what an agent names it by, what
 /// the person calls it, and a host that reads its bytes.

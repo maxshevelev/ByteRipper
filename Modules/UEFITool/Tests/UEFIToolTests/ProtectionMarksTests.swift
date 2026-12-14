@@ -1,4 +1,4 @@
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 import UEFITool
 import XCTest

@@ -2,7 +2,7 @@ import Foundation
 import HexText
 import LenovoDMI
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What the details and the tree say of Lenovo's DMI store (`LenovoDMI`):

@@ -1,6 +1,6 @@
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// The Top Swap backup of the block the FIT lives in: `UEFIImage`'s

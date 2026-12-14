@@ -1,5 +1,5 @@
 import XCTest
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 @testable import UEFITool
 

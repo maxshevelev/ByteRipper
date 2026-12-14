@@ -4,7 +4,7 @@ import HexText
 import MEFirmware
 import MEPresentation
 import MEReads
-import ToolModuleKit
+import ToolModuleCore
 
 /// Two dumps' ME file systems compared file by file for an agent
 /// (`Design/AGENT_PLAN.md`, stage 9). The comparison is `MEFileComparison`,

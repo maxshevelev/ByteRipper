@@ -1,5 +1,5 @@
 import XCTest
-import ToolModuleKit
+import ToolModuleCore
 @testable import UEFIContentSource
 
 /// A reader over bytes held in memory, which can be told to fail — the one

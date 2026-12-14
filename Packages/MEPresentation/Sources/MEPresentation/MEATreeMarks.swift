@@ -1,7 +1,7 @@
 import Foundation
 import Localization
 import MEFirmware
-import ToolModuleKit
+import ToolModuleCore
 
 /// What a row of the ME Full Info tree wears besides its text (`Design/ROW_MARKS.md`
 /// §5.3), decided here so it is tested without a window, in the icons of the one

@@ -22,7 +22,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../AgentKit"),
-        .package(path: "../ToolModuleKit"),
+        .package(path: "../ToolModuleCore"),
         .package(path: "../UEFIImage"),
         .package(path: "../CodeAnalysis"),
         .package(path: "../GhidraHost"),
@@ -31,7 +31,7 @@ let package = Package(
     targets: [
         .target(name: "AgentDocuments", dependencies: [
             .product(name: "AgentKit", package: "AgentKit"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "UEFITool", package: "UEFITool"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
@@ -41,7 +41,7 @@ let package = Package(
             "AgentDocuments",
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "UEFIImage", package: "UEFIImage"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "GhidraHost", package: "GhidraHost")
         ])

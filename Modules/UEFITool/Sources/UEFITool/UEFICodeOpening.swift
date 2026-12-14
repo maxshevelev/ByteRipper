@@ -1,7 +1,7 @@
 import CodeAnalysis
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// Everything a Code panel is opened with, read and checked: the module's

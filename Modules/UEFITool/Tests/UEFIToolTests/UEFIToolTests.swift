@@ -1,6 +1,6 @@
 import XCTest
 @testable import UEFITool
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What the selected node publishes: the node, and its body inside it — the

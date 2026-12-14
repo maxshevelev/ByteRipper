@@ -4,7 +4,7 @@ import HexText
 import MEFirmware
 import MEPresentation
 import MEReads
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What the ME Analyzer answers an agent from the bytes alone, with its panel

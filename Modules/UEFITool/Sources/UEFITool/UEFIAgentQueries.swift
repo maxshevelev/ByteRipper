@@ -1,7 +1,7 @@
 import AgentKit
 import Foundation
 import HexText
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What the UEFI Structure answers an agent from the bytes alone, with its

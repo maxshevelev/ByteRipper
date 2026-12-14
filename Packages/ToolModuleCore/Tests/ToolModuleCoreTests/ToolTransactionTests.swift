@@ -1,5 +1,5 @@
 import XCTest
-@testable import ToolModuleKit
+@testable import ToolModuleCore
 
 /// What a transaction has to be before anything is written
 /// (`ToolTransaction.validated()`).

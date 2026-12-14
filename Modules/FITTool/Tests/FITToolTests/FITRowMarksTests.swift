@@ -1,6 +1,6 @@
 import XCTest
 @testable import FITTool
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What a FIT row wears, in the shared catalogue's icons (`ROW_MARKS.md` §5.2).

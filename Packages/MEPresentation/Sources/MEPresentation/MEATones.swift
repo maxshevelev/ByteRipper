@@ -1,6 +1,6 @@
 import Foundation
 import MEFirmware
-import ToolModuleKit
+import ToolModuleCore
 
 /// The tone for each ME fact that carries a status rather than just a value.
 ///

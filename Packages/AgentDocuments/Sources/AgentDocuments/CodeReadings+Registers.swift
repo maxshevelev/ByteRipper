@@ -75,8 +75,13 @@ extension CodeReadings {
                                              "stamp": .string(file.stamp)]
             if address != nil || irq != nil {
                 let kind: ECRegisterKind = address != nil ? .register : .irq
-                guard let key = address.map({ ECRegisterFile.key(.register, parsing: $0) })
-                        ?? irq.flatMap({ $0 >= 0 ? ECRegisterFile.key(.irq, UInt64($0)) : nil }) else {
+                // An address that does not parse is refused, never passed over for the irq.
+                let named: String? = if let address {
+                    ECRegisterFile.key(.register, parsing: address)
+                } else {
+                    irq.flatMap { $0 >= 0 ? ECRegisterFile.key(.irq, UInt64($0)) : nil }
+                }
+                guard let key = named else {
                     throw AgentToolError(address != nil ? "`address` is a hex address." : "`irq` is a number from 0.")
                 }
                 guard let entry = file.entries(kind)[key] else {

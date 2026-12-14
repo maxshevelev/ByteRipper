@@ -1,7 +1,7 @@
 import CodeAnalysis
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 // help: panel.uefi.ec-runtime-data

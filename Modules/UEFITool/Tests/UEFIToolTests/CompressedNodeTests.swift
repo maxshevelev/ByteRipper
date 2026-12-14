@@ -1,6 +1,6 @@
 import XCTest
 import FirmwareCompressionTestSupport
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 @testable import UEFITool
 

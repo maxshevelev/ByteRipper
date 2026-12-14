@@ -5,7 +5,7 @@ import FirmwareCompressionTestSupport
 import UEFIImage
 import ECImage
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 @testable import UEFITool
 
 /// The background scan: image nodes whose body has a usable analysis in the

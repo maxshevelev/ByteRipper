@@ -2,7 +2,7 @@ import AgentKit
 import BytePattern
 import Foundation
 import HexText
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// `find_bytes`, once: the app's agent and the analysis server answer it with

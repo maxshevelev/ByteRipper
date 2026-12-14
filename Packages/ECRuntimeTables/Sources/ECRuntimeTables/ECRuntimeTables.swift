@@ -1,7 +1,7 @@
 import ECRuntimeData
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 
 // help: panel.uefi.ec-runtime-data
 /// An EC chip read's run-time data as a detail list shows it, read by the

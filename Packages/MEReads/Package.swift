@@ -30,20 +30,20 @@ let package = Package(
         .package(path: "../Localization"),
         .package(path: "../MEFirmware"),
         .package(path: "../MEPresentation"),
-        .package(path: "../ToolModuleKit")
+        .package(path: "../ToolModuleCore")
     ],
     targets: [
         .target(name: "MEReads", dependencies: [
             .product(name: "Localization", package: "Localization"),
             .product(name: "MEFirmware", package: "MEFirmware"),
             .product(name: "MEPresentation", package: "MEPresentation"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit")
+            .product(name: "ToolModuleCore", package: "ToolModuleCore")
         ]),
         .testTarget(name: "MEReadsTests", dependencies: [
             "MEReads",
             .product(name: "MEFirmware", package: "MEFirmware"),
             .product(name: "MEPresentation", package: "MEPresentation"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit")
+            .product(name: "ToolModuleCore", package: "ToolModuleCore")
         ])
     ]
 )

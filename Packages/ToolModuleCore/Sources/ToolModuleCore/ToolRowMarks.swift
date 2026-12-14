@@ -188,6 +188,29 @@ public enum ToolRowMark: CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// The SF Symbol an icon mark is drawn with; nil for the background and the
+    /// rail, which are paint.
+    public var symbol: String? {
+        switch self {
+        case .protectedIBB, .protectedFirmware, .decompressed: return nil
+        // The verdicts: outline shapes, so none of them is ever a problem's —
+        // no exclamation mark, which is the problems' (ROW_MARKS.md §4).
+        case .newest: return "checkmark.seal.fill"
+        // Down: a newer revision is there to be brought down into the image.
+        case .newerListed: return "arrow.down.circle"
+        case .newerMaybe: return "questionmark.circle"
+        case .error: return "exclamationmark.octagon.fill"
+        case .caution: return "exclamationmark.circle.fill"
+        // Half filled: the legend shows the middle of the three.
+        case .codeAnalysis: return ToolRowMarks.CodeReadiness.partial.symbol
+        case .compressed, .compressedUndecoded: return "zipper.page"
+        case .holdsChecks: return "lock.shield"
+        case .partlyProtected: return "shield.lefthalf.filled"
+        case .encoded: return "lock"
+        case .decoded: return "lock.open"
+        }
+    }
+
     /// What the legend says the mark means.
     public var meaning: String {
         switch self {

@@ -2,7 +2,7 @@ import AgentKit
 import Foundation
 import HexText
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What the FIT panel answers an agent from the bytes alone, with the panel

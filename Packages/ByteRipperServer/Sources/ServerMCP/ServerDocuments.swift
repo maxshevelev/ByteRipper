@@ -3,7 +3,7 @@ import AgentKit
 import BytePattern
 import DumpHost
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 import UEFITool
 
 /// The tools the server answers itself (`Design/SERVER_HEADLESS_PLAN.md`

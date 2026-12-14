@@ -2,7 +2,7 @@ import CodeAnalysis
 import Foundation
 import HexText
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What a row of the UEFI tree wears besides its name (`Design/ROW_MARKS.md`

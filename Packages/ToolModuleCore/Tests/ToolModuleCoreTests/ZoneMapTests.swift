@@ -1,5 +1,5 @@
 import XCTest
-@testable import ToolModuleKit
+@testable import ToolModuleCore
 
 /// The repair a published map goes through before the dump draws it
 /// (`ZoneMap.normalized(contentSize:)`).

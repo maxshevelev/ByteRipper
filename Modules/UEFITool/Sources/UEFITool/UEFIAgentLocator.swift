@@ -1,5 +1,5 @@
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// Where ranges of the file are in the UEFI structure, for answers that are

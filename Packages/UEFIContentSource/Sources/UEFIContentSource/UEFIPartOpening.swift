@@ -1,5 +1,5 @@
 import PartCodec
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// A host that opens a part of an image and is told what a UEFI panel opened

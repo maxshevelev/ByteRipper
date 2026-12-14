@@ -1,11 +1,11 @@
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// The host's snapshot of the open file, seen as bytes a parser can read.
 ///
 /// The two sides were written not to know about each other — `UEFIImage`
-/// depends on nothing, and `ToolModuleKit` is the seam — so the ten lines that
+/// depends on nothing, and `ToolModuleCore` is the seam — so the ten lines that
 /// introduce them live here, in a package of their own that both tool-modules
 /// reading firmware can link.
 public struct ToolContentByteSource: ByteSource {

@@ -1,7 +1,7 @@
 import AgentKit
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// The changes the UEFI Structure works out for an agent

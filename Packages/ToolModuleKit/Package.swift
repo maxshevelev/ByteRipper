@@ -1,6 +1,7 @@
 // swift-tools-version: 5.9
 //
-//  ToolModuleKit — the whole of what a tool-module and the app agree on.
+//  ToolModuleKit — the whole of what a tool-module and the app agree on. The
+//  half that draws nothing is `ToolModuleCore`, re-exported here.
 //
 //  Both sides import this and nothing else of each other's: a tool-module never
 //  sees `ByteRipperApp` or `ByteRipperCore`, and the app never sees a
@@ -28,6 +29,7 @@ let package = Package(
     // compile-time name and a test failure in the book rather than an empty
     // window on a bench. The pure half only — nothing here draws the help.
     dependencies: [
+        .package(path: "../ToolModuleCore"),
         // Every word this shows the user comes from the one catalogue the
         // whole app is translated in.
         .package(path: "../Localization"),
@@ -63,6 +65,7 @@ let package = Package(
     targets: [
         .target(name: "ToolModuleKit",
                 dependencies: [
+                    .product(name: "ToolModuleCore", package: "ToolModuleCore"),
                     .product(name: "Localization", package: "Localization"),
                     .product(name: "AppPalette", package: "AppPalette"),
                     .product(name: "HelpBook", package: "HelpBook"),
@@ -81,6 +84,7 @@ let package = Package(
             // reports (measured — `swift build` was green).
             dependencies: [
                 "ToolModuleKit",
+                .product(name: "ToolModuleCore", package: "ToolModuleCore"),
                 .product(name: "HelpBook", package: "HelpBook"),
                 .product(name: "HelpUI", package: "HelpUI"),
                 .product(name: "Localization", package: "Localization"),

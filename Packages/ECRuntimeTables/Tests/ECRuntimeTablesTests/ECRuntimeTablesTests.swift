@@ -2,7 +2,7 @@ import ECRuntimeData
 import ECRuntimeTables
 import Foundation
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import XCTest
 
 /// A place to link to, for the tests: an address in the code.

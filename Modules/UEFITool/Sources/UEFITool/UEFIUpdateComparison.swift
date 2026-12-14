@@ -1,7 +1,7 @@
 import Foundation
 import HexText
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// A dump's BIOS region held against the region a vendor's update file carries

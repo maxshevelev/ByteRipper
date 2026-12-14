@@ -39,6 +39,7 @@ let package = Package(
         // How an offset or a size is written in hex: one copy for the app and
         // every tool-module, with no format string to read 32 bits of 64.
         .package(path: "../../Packages/HexText"),
+        .package(path: "../../Packages/ToolModuleCore"),
         .package(path: "../../Packages/ToolModuleKit"),
         // The usage statistics: which of the panel's controls are used
         // (`Design/ANALYTICS.md`, `tool_action`). The events only, no SDK.
@@ -81,7 +82,7 @@ let package = Package(
             .product(name: "HexText", package: "HexText"),
             .product(name: "Localization", package: "Localization"),
             .product(name: "HelpBook", package: "HelpBook"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "AgentKit", package: "AgentKit"),
             .product(name: "LenovoDMI", package: "LenovoDMI"),
@@ -101,6 +102,7 @@ let package = Package(
             .product(name: "AppPalette", package: "AppPalette"),
             "UEFITool",
             .product(name: "ALSplitView", package: "ALSplitView"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "ToolModuleKit", package: "ToolModuleKit"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "UEFIContentSource", package: "UEFIContentSource"),
@@ -119,7 +121,7 @@ let package = Package(
         .testTarget(name: "UEFIToolTests", dependencies: [
             "UEFITool",
             .product(name: "HelpBook", package: "HelpBook"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "FirmwareCompressionTestSupport", package: "FirmwareCompression"),
             .product(name: "AgentKit", package: "AgentKit"),

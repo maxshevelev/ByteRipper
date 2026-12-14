@@ -1,6 +1,6 @@
 import XCTest
 import MEFirmware
-import ToolModuleKit
+import ToolModuleCore
 @testable import MEPresentation
 
 /// What the ME Full Tree's rows wear (`ROW_MARKS.md` §5.3), read off the tree

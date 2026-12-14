@@ -161,7 +161,7 @@ server both link:
 | the code readings | `AgentCodeTools` query and modules tools | `CodeReadings`: `code_query` and `code_modules` over an `AgentDocumentSet`, each document's `ToolReadHost`, the store's root as a closure (the app's follows its setting) and the GUID catalogue as a closure (as `UEFIAgentQueries.all(catalogue:)` takes it). `open_code` stays in the app — it opens a panel |
 | `ghidra_create` by a node | `AgentGhidraTools.openTool` | `GhidraNodeOpen`: reads the node's body through `UEFIAgentNodeData.bytes` and opens it on a `GhidraBackend`; by `module` for a project already made. Both hosts use `GhidraTools.tools(backend:includeOpenByImage: false)` and **replace** its `ghidra_create` with this one — two tools of one name in one list is a defect. The answer names the document it read and carries its `disk` mark, as a query's does: an agent works in `ghidra_create` after calling `documents` once (decision 9) |
 
-Depends on `AgentKit`, `ToolModuleKit`, `UEFIImage`, `UEFITool` (the pure
+Depends on `AgentKit`, `ToolModuleCore`, `UEFIImage`, `UEFITool` (the pure
 target), `CodeAnalysis`, `GhidraHost`. It is listed in `packages:` in
 `project.yml`; `xcodegen generate` after adding it. A shared package that
 depends on a tool-module's pure target is a new edge in the graph; the rule
@@ -180,19 +180,19 @@ answer keys (`id`, `name`, `size`, `version`, `link`; the server adds
 New targets go into its `Package.swift`; `project.yml` needs no new entry for
 them (the package is already listed). Its `dependencies:` gain
 `../AgentDocuments`, `../UEFIImage`, `../UEFIContentSource`,
-`../ToolModuleKit` and `../../Modules/UEFITool`. The app links none of it.
+`../ToolModuleCore` and `../../Modules/UEFITool`. The app links none of it.
 
 | target | what | depends on |
 |---|---|---|
 | `ServerAuth` | `HTTPPrincipal`, `HTTPAuthorizer`, `TokenStore`, hashes, presets, one-time secrets, console cookie and CSRF | `HTTPService`, CryptoKit, Foundation |
-| `DumpHost` | `DocumentRegistry` (an `AgentDocumentSet`), `DocumentHost`, `SnapshotReader`, `documents.json`, uploads, limits | `AgentDocuments`, `AgentKit`, `UEFIImage`, `UEFIContentSource`, `ToolModuleKit` |
-| `ServerMCP` | the `AgentServer`, `documents`/`read`/`find_bytes`, the tool assembly, headless descriptions, the activity registry | `AgentKit`, `AgentDocuments`, `DumpHost`, `UEFITool`, `ToolModuleKit`, `BytePattern`, `GhidraHost`, `CodeAnalysis` |
+| `DumpHost` | `DocumentRegistry` (an `AgentDocumentSet`), `DocumentHost`, `SnapshotReader`, `documents.json`, uploads, limits | `AgentDocuments`, `AgentKit`, `UEFIImage`, `UEFIContentSource`, `ToolModuleCore` |
+| `ServerMCP` | the `AgentServer`, `documents`/`read`/`find_bytes`, the tool assembly, headless descriptions, the activity registry | `AgentKit`, `AgentDocuments`, `DumpHost`, `UEFITool`, `ToolModuleCore`, `BytePattern`, `GhidraHost`, `CodeAnalysis` |
 | `ServerConsole` | `/admin`: pages, JSON, sign-in, tokens, activity, status | `HTTPService`, `ServerAuth`, `DumpHost`, `ServerMCP` (the socket's activity rows), `AgentKit` |
 | `ServerRelay` | the stdio↔socket bridge; `AgentKit` only, which is what keeps the roles out of it | `AgentKit` |
 | `ByteRipperServer` | role composition, CLI, the removal of `MCPEndpoint` | all of the above + `CASService`, `GhidraHost`, `HTTPService` |
 
-`Modules/UEFITool` is a pure target, but it depends on `ToolModuleKit`, which
-imports AppKit in several files: the server stays macOS-only in v1.
+`Modules/UEFITool` is a pure target and stands on `ToolModuleCore`, the half of
+the seam without AppKit, so nothing the server links brings AppKit in.
 
 ## 5. HTTP authorization and tokens
 
@@ -636,8 +636,8 @@ Every phase ends with its packages' tests green and the server starting.
 - **No GUID names** on the server in v1: `uefi_node` gives GUIDs where the app
   gives the catalogue's names. Follow-up: bundle the catalogue, or read the
   app's copy.
-- **AppKit**: `ToolModuleKit` brings AppKit; the server is macOS-only and must
-  keep the main-actor executor alive.
+- **The main actor**: the tools read documents on it, so the server must keep
+  the main-actor executor alive.
 - **The socket**: file permissions are the only guard; any process of the user
   can connect, and that includes publishing to the store and driving Ghidra.
   Accepted by decision 13.

@@ -2,7 +2,7 @@ import Foundation
 import Localization
 import MEFirmware
 import MEPresentation
-import ToolModuleKit
+import ToolModuleCore
 
 /// The «Configuration» tab: the ME configuration file by file, as MFIT's own
 /// settings database lays it out for this generation (`MEConfigurationMap`) —

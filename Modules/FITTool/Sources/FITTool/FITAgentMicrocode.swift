@@ -3,7 +3,7 @@ import AgentKit
 import Foundation
 import IntelCPUID
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// Microcode for an agent: what the catalogue offers for the image, and the

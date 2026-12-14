@@ -41,8 +41,12 @@ Settled before writing this, and the reasoning belongs with each.
 
 **`ToolModuleKit`** — the whole of what the two sides agree on. Small, and the
 only thing both the app and every tool-module import. Imports AppKit, because a
-session vends a view controller; every value type in it is AppKit-free, so a
-pure logic target can depend on it without dragging a window in.
+session vends a view controller.
+
+**`ToolModuleCore`** — the half of the seam that draws nothing: the read host,
+transactions, zones, tables, row marks and the agent's questions. No AppKit, so
+a module's pure target and the analysis server link it without a window;
+`ToolModuleKit` re-exports it.
 
 **`UEFIImage`** — the domain model of a UEFI image: the tree of
 `Design/UEFI/UEFI_IMAGE_FORMAT.md` and both parsing passes. **Not a

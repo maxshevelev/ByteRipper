@@ -1,5 +1,5 @@
 import AgentKit
-import ToolModuleKit
+import ToolModuleCore
 
 /// A tool-module's query as a tool of a host: the `document` argument added,
 /// resolved by the host's rule, the query run on that document's read host,

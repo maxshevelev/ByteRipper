@@ -46,7 +46,8 @@ Packages:
   app suite. Also wire it into `ByteRipperApp/Tools/ToolRegistry.swift`.
 - A target declares every product it imports. Linking something because the
   host app happens to link it too compiles until the app stops.
-- A tool-module depends on `ToolModuleKit` and on shared packages. Never on
+- A tool-module's pure target depends on `ToolModuleCore` (no AppKit), its UI
+  target on `ToolModuleKit`, both on shared packages. Never on
   `ByteRipperApp`, never on `ByteRipperCore`, never on another tool-module.
 - Code two tool-modules both need moves to a shared package under `Packages/`.
 - Every package: `swift-tools-version: 5.9`, `platforms: [.macOS(.v14)]`, and a

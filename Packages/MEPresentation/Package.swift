@@ -31,7 +31,7 @@ let package = Package(
         // whole app is translated in.
         .package(path: "../Localization"),
         .package(path: "../MEFirmware"),
-        .package(path: "../ToolModuleKit"),
+        .package(path: "../ToolModuleCore"),
         // The glossary a row points at. A `HelpTermID` on the node rather than
         // a lookup by title in the panel: the tree is hand-named here, so this
         // is the one place that knows what a row *is*, and a title is a label
@@ -46,7 +46,7 @@ let package = Package(
             .product(name: "HexText", package: "HexText"),
             .product(name: "Localization", package: "Localization"),
             .product(name: "MEFirmware", package: "MEFirmware"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "HelpBook", package: "HelpBook"),
             .product(name: "PartCodec", package: "PartCodec")
         ]),
@@ -55,7 +55,7 @@ let package = Package(
             .product(name: "HexText", package: "HexText"),
             .product(name: "HelpBook", package: "HelpBook"),
             .product(name: "MEFirmware", package: "MEFirmware"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "PartCodec", package: "PartCodec")
         ])
     ]

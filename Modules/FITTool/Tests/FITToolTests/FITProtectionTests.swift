@@ -1,6 +1,6 @@
 import XCTest
 @testable import FITTool
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// Edits to the table checked against the image's protected ranges

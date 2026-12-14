@@ -1,7 +1,7 @@
 import XCTest
 import MEFirmware
 import MEPresentation
-import ToolModuleKit
+import ToolModuleCore
 @testable import MEReads
 
 /// `MEReads` — the bytes both panels hand the engine.

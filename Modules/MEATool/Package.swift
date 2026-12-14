@@ -43,6 +43,7 @@ let package = Package(
         // How an offset or a size is written in hex: one copy for the app and
         // every tool-module, with no format string to read 32 bits of 64.
         .package(path: "../../Packages/HexText"),
+        .package(path: "../../Packages/ToolModuleCore"),
         .package(path: "../../Packages/ToolModuleKit"),
         // The usage statistics: which of the panel's controls are used
         // (`Design/ANALYTICS.md`, `tool_action`). The events only, no SDK.
@@ -67,7 +68,7 @@ let package = Package(
             // The tone a value is drawn by — the shared vocabulary in
             // `ToolValueTone`, which the UEFI Structure's pure target links for
             // the same reason.
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             // An agent's questions (`MEAAgentQueries`): the reading every panel
             // makes of the region, the region from the shared tree, and the
             // answers' shape.
@@ -86,6 +87,7 @@ let package = Package(
             .product(name: "MEPresentation", package: "MEPresentation"),
             .product(name: "MEReads", package: "MEReads"),
             .product(name: "ALSplitView", package: "ALSplitView"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "ToolModuleKit", package: "ToolModuleKit"),
             .product(name: "PartCodec", package: "PartCodec"),
             .product(name: "UEFIImage", package: "UEFIImage")

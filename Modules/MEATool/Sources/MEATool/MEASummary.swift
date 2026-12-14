@@ -1,7 +1,7 @@
 import Foundation
 import MEFirmware
 import MEPresentation
-import ToolModuleKit
+import ToolModuleCore
 
 /// The value a summary row carries: the fact the analysis answered, or the
 /// placeholder that names a row upstream MEA prints but this engine does not

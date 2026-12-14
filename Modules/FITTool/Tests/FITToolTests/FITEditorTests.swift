@@ -1,6 +1,6 @@
 import XCTest
 @testable import FITTool
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// Adding a microcode entry (§9.2) and taking one out (§10).

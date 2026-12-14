@@ -23,7 +23,7 @@ let package = Package(
         .package(path: "../GhidraHost"),
         .package(path: "../AgentKit"),
         .package(path: "../AgentDocuments"),
-        .package(path: "../ToolModuleKit"),
+        .package(path: "../ToolModuleCore"),
         .package(path: "../UEFIImage"),
         .package(path: "../UEFIContentSource"),
         .package(path: "../BytePattern"),
@@ -42,7 +42,7 @@ let package = Package(
         .target(name: "DumpHost", dependencies: [
             .product(name: "AgentDocuments", package: "AgentDocuments"),
             .product(name: "AgentKit", package: "AgentKit"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             .product(name: "UEFIContentSource", package: "UEFIContentSource")
         ]),
@@ -56,7 +56,7 @@ let package = Package(
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "GhidraHost", package: "GhidraHost"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFITool", package: "UEFITool")
         ]),
         // The web console at /admin: its pages, sign-in and the JSON behind
@@ -105,7 +105,7 @@ let package = Package(
             "ServerConsole",
             "ServerRelay",
             .product(name: "AgentDocuments", package: "AgentDocuments"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             "ServerAuth",
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),

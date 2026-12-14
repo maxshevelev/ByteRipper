@@ -1,7 +1,7 @@
 import Foundation
 import HexText
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 
 /// The zones the user has sketched, and everything decided about them.
 ///

@@ -1,7 +1,7 @@
 import Foundation
 import HexText
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What a row of the FIT table wears besides its text (`Design/ROW_MARKS.md`

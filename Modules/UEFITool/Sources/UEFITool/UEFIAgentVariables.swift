@@ -1,7 +1,7 @@
 import AgentKit
 import Foundation
 import HexText
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// The NVRAM variables of an image for an agent, and two images' variables set

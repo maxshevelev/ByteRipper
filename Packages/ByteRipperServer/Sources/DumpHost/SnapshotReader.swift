@@ -1,5 +1,5 @@
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 
 /// A document's bytes as they were read at open: the snapshot of
 /// `Design/SERVER_HEADLESS_PLAN.md` decision 9.

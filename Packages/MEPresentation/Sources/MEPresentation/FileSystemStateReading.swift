@@ -1,6 +1,6 @@
 import Foundation
 import MEFirmware
-import ToolModuleKit
+import ToolModuleCore
 
 /// The File System State row, read once: its word, its colour and its
 /// evidence come from here and nowhere else, so the Summary tab, the Full Info

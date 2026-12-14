@@ -1,7 +1,7 @@
 import AgentKit
 import Foundation
 import HexText
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// What the nodes the parser cannot name hold (`Design/AGENT_PLAN.md`,

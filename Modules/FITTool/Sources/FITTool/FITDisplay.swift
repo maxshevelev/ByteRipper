@@ -2,7 +2,7 @@ import Foundation
 import HexText
 import IntelCPUID
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// One row as the panel shows it.

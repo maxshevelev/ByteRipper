@@ -45,6 +45,9 @@ packages:
     path: Packages/Find
   ALSplitView:
     path: Packages/ALSplitView
+  # The half of the seam that draws nothing; the analysis server links it.
+  ToolModuleCore:
+    path: Packages/ToolModuleCore
   ToolModuleKit:
     path: Packages/ToolModuleKit
   # The app's colours. Everything that draws links it; it links nothing — see
@@ -223,6 +226,8 @@ targets:
       # The app links it; each tool-module package links it too, and that is the
       # whole of what the two sides share.
       - package: ToolModuleKit
+      # The half that draws nothing, which ToolModuleKit re-exports.
+      - package: ToolModuleCore
       # The app's colour palette: what a colour in this app is allowed to mean.
       - package: AppPalette
       # How an offset or a size is written in hex.
@@ -519,6 +524,8 @@ targets:
       - package: Find
       - package: ALSplitView
       - package: ToolModuleKit
+      # The half that draws nothing, which ToolModuleKit re-exports.
+      - package: ToolModuleCore
       - package: AppPalette
       - package: HexText
       - package: UEFIImage

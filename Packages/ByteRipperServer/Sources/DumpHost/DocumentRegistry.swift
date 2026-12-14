@@ -1,7 +1,7 @@
 import AgentDocuments
 import AgentKit
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 
 /// The documents the server holds, and the ids an agent knows them by
 /// (`Design/SERVER_HEADLESS_PLAN.md` §6, decisions 9–12 and 18).

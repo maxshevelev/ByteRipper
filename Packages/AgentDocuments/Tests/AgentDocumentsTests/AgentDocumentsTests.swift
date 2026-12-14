@@ -2,7 +2,7 @@ import AgentKit
 import CodeAnalysis
 import Foundation
 import GhidraHost
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 import XCTest
 @testable import AgentDocuments

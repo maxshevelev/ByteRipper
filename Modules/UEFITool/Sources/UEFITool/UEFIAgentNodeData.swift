@@ -2,7 +2,7 @@ import AgentKit
 import BytePattern
 import Foundation
 import HexText
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// A node's own bytes for an agent, wherever the node lives — in the file, or

@@ -1,6 +1,6 @@
 import Foundation
 import HelpBook
-import ToolModuleKit
+import ToolModuleCore
 
 /// One label/value row of a node's detail list — the panel's lower pane, the
 /// same shape as `UEFIDetailField` in the UEFI tool-module.

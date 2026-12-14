@@ -1,6 +1,6 @@
 import Foundation
 import MEPresentation
-import ToolModuleKit
+import ToolModuleCore
 
 /// Where ranges of the ME region are in the structure the ME engine decoded,
 /// for answers that are not the module's own — the runs a byte comparison

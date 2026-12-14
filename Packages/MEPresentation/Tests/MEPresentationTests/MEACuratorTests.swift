@@ -1,7 +1,7 @@
 import XCTest
 import HelpBook
 import MEFirmware
-import ToolModuleKit
+import ToolModuleCore
 @testable import MEPresentation
 
 /// `MEACurator` / `MEAZones` — the pure, hand-curated tree over the engine's

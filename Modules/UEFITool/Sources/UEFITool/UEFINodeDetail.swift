@@ -1,7 +1,7 @@
 import Foundation
 import HexText
 import Localization
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// One label/value row in the detail list.

@@ -25,6 +25,7 @@ let package = Package(
         .package(path: "../HelpBook"),
         .package(path: "../HelpUI"),
         .package(path: "../Localization"),
+        .package(path: "../ToolModuleCore"),
         .package(path: "../ToolModuleKit"),
         // Only the tests below: they put windows on the screen, and this makes
         // them invisible while keeping them windows.
@@ -42,6 +43,7 @@ let package = Package(
             .product(name: "HelpBook", package: "HelpBook"),
             .product(name: "HelpUI", package: "HelpUI"),
             .product(name: "Localization", package: "Localization"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "ToolModuleKit", package: "ToolModuleKit")
         ]),
         .testTarget(name: "CodeViewTests", dependencies: [

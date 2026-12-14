@@ -1,7 +1,7 @@
 import AgentKit
 import Foundation
 import HexText
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 
 /// Where the image keeps the board's identity, for an agent: the stores the

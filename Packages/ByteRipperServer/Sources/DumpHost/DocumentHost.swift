@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 import UEFIContentSource
 import UEFIImage
 

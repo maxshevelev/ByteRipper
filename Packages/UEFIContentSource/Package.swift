@@ -2,7 +2,7 @@
 //
 //  UEFIContentSource — the host's open file, seen as bytes a parser can read.
 //
-//  Ten lines that belong to neither side of the seam. `ToolModuleKit` is what a
+//  Ten lines that belong to neither side of the seam. `ToolModuleCore` is what a
 //  tool-module and the app agree on and must not drag a firmware parser behind
 //  it, and `UEFIImage`'s whole claim is that it depends on nothing — so the
 //  introduction between `ToolContentReader` and `ByteSource` cannot live in
@@ -12,7 +12,7 @@
 //  package.
 //
 //  It also holds the codec a UEFI part goes back into its image through
-//  (`UEFIPartCodec`): `ToolModuleKit`'s side of a part panel, the rebuild
+//  (`UEFIPartCodec`): `ToolModuleCore`'s side of a part panel, the rebuild
 //  planner's side of the image — the same introduction, one level up.
 //
 
@@ -29,14 +29,14 @@ let package = Package(
     dependencies: [
         .package(path: "../Localization"),
         .package(path: "../PartCodec"),
-        .package(path: "../ToolModuleKit"),
+        .package(path: "../ToolModuleCore"),
         .package(path: "../UEFIImage")
     ],
     targets: [
         .target(name: "UEFIContentSource", dependencies: [
             .product(name: "Localization", package: "Localization"),
             .product(name: "PartCodec", package: "PartCodec"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit"),
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage")
         ]),
         .testTarget(

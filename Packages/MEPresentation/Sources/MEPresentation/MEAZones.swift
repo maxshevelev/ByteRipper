@@ -1,5 +1,5 @@
 import Foundation
-import ToolModuleKit
+import ToolModuleCore
 
 /// The zones the panel publishes while a tree row is selected — one focused
 /// zone for the row's bytes, `.empty` when the row (or nothing) is picked.

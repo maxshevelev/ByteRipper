@@ -38,13 +38,14 @@ let package = Package(
         // How an offset or a size is written in hex: one copy for the app and
         // every tool-module, with no format string to read 32 bits of 64.
         .package(path: "../../Packages/HexText"),
+        .package(path: "../../Packages/ToolModuleCore"),
         .package(path: "../../Packages/ToolModuleKit")
     ],
     targets: [
         .target(name: "ZoneSketch", dependencies: [
             .product(name: "HexText", package: "HexText"),
             .product(name: "Localization", package: "Localization"),
-            .product(name: "ToolModuleKit", package: "ToolModuleKit")
+            .product(name: "ToolModuleCore", package: "ToolModuleCore")
         ]),
         .target(name: "ZoneSketchUI", dependencies: [
             .product(name: "HexText", package: "HexText"),
@@ -52,6 +53,7 @@ let package = Package(
             .product(name: "Localization", package: "Localization"),
             .product(name: "HelpBook", package: "HelpBook"),
             "ZoneSketch",
+            .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "ToolModuleKit", package: "ToolModuleKit")
         ]),
         .testTarget(name: "ZoneSketchTests", dependencies: ["ZoneSketch"])

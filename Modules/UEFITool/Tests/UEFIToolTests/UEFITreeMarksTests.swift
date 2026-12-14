@@ -1,6 +1,6 @@
 import XCTest
 import CodeAnalysis
-import ToolModuleKit
+import ToolModuleCore
 import UEFIImage
 @testable import UEFITool
 

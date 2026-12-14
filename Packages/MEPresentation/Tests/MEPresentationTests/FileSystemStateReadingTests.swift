@@ -1,6 +1,6 @@
 import XCTest
 import MEFirmware
-import ToolModuleKit
+import ToolModuleCore
 @testable import MEPresentation
 
 /// The File System State's word and colour are one reading: a state is never
