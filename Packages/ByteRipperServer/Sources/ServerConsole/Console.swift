@@ -168,7 +168,10 @@ public struct Console: Sendable {
 
         // Documents.
         let registry = self.registry
-        add("GET", "/admin/api/documents") { _ in Self.json(await Self.documents(registry)) }
+        add("GET", "/admin/api/documents") { _ in
+            let sources = await leases?.sources()
+            return Self.json(await Self.documents(registry, sources: sources))
+        }
         // A dump comes by upload alone: on a remote host the console's user
         // has no view of the server's disk, so no route lists a folder or
         // opens a path.
@@ -188,16 +191,6 @@ public struct Console: Sendable {
             struct Body: Decodable { var name: String?; var note: String? }
             let body = try request.json(Body.self)
             try await Self.refusing { try await MainActor.run { try registry.describe(id, name: body.name, note: body.note) } }
-            return Self.json(["id": .string(id)])
-        }
-        add("POST", "/admin/api/documents/:id/close") { request in
-            let id = request.parameters["id"] ?? ""
-            try await Self.refusing { try await MainActor.run { try registry.close(id) } }
-            return Self.json(["id": .string(id)])
-        }
-        add("POST", "/admin/api/documents/:id/forget") { request in
-            let id = request.parameters["id"] ?? ""
-            try await Self.refusing { try await MainActor.run { try registry.forget(id) } }
             return Self.json(["id": .string(id)])
         }
         add("DELETE", "/admin/api/documents/:id") { request in
@@ -406,10 +399,10 @@ public struct Console: Sendable {
     // MARK: - Shapes
 
     @MainActor
-    static func documents(_ registry: DocumentRegistry) -> JSONValue {
+    static func documents(_ registry: DocumentRegistry, sources: [ConsoleModuleSource]? = nil) -> JSONValue {
         let open = registry.rows.compactMap(\.host)
         return [
-            "documents": .array(registry.rows.map(document)),
+            "documents": .array(registry.rows.map { document($0, sources: sources) }),
             "limits": [
                 "documents": .count(registry.limits.documents),
                 "open_bytes": .uint(registry.limits.openBytes),
@@ -423,7 +416,7 @@ public struct Console: Sendable {
     }
 
     @MainActor
-    static func document(_ row: DocumentRegistry.Row) -> JSONValue {
+    static func document(_ row: DocumentRegistry.Row, sources: [ConsoleModuleSource]? = nil) -> JSONValue {
         var members: [String: JSONValue] = [
             "id": .string(row.id),
             "name": .string(row.name),
@@ -433,6 +426,16 @@ public struct Console: Sendable {
             "sha256": .string(row.sha256),
             "version": .count(row.version)
         ]
+        // The modules made from it, by the document's name each recorded: two
+        // documents of one name both show them.
+        if let sources {
+            let made = sources.filter { $0.document == row.name || $0.document == row.file }
+            members["modules"] = .count(made.count)
+            members["in_work"] = .array(made.compactMap { module in
+                module.holder.map { ["module": .string(module.module), "name": .string(module.name),
+                                     "holder": .string($0)] }
+            })
+        }
         switch row.state {
         case .open(let host):
             members["state"] = "open"

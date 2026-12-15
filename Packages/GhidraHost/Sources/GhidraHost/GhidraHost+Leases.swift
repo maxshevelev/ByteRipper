@@ -243,6 +243,34 @@ extension GhidraHost {
         _ = try Platform.trash(project.folder)
     }
 
+    /// A module with a project here and the document it was made from, named
+    /// as it was called then.
+    public struct ModuleSource: Sendable {
+        public let module: String
+        public let name: String
+        public let document: String
+        public let holder: String?
+    }
+
+    /// The modules made from a document, for the console, which asks every
+    /// two seconds: only a module in work has its state read again, for its
+    /// name.
+    public func moduleSources() -> [ModuleSource] {
+        let projects = GhidraProject.all(in: configuration.projectsRoot)
+        let here = Set(projects.map(\.module.hex))
+        sourceDocuments = sourceDocuments.filter { here.contains($0.key) }
+        return projects.compactMap { project in
+            let hex = project.module.hex
+            if sourceDocuments[hex] == nil, let state = try? project.state() {
+                sourceDocuments[hex] = .some(state.source?.document)
+            }
+            guard let document = sourceDocuments[hex] ?? nil else { return nil }
+            let holder = leaseBook.leases[hex]?.holder
+            let name = holder == nil ? nil : try? project.state().module.name
+            return ModuleSource(module: hex, name: name ?? String(hex.prefix(8)), document: document, holder: holder)
+        }
+    }
+
     /// Every module in work and every lease closed and not yet taken again.
     public func leaseRows() -> [LeaseRow] {
         let modules = Set(leaseBook.leases.keys).union(leaseBook.closed.keys).sorted()

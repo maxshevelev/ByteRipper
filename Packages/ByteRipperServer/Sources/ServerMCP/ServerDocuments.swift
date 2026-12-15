@@ -34,7 +34,7 @@ public enum ServerDocuments {
                 differs), `note` (what the operator wrote of it: board, chip, where it was read), `size` \
                 and `version`, raised only if a restart finds other bytes under the id, so a node id read \
                 before is not silently read against them. Only these documents exist; the operator \
-                uploads, names and closes them in the console.
+                uploads, names and deletes them in the console.
                 """
         ) { _ in
             await MainActor.run { .json(["documents": .array(documents.rows.compactMap(entry))]) }

@@ -203,6 +203,9 @@ public actor GhidraHost {
     private var leases: [SHA256Digest: String] = [:]
     /// The modules in work and the leases closed (`GhidraHost+Leases.swift`).
     var leaseBook: LeaseBook
+    /// The document each module was made from, read once: it never changes
+    /// while the project is there (`moduleSources`).
+    var sourceDocuments: [String: String?] = [:]
     var leaseWaiters: [SHA256Digest: [UUID: CheckedContinuation<Void, Never>]] = [:]
     /// What a publish would store when a module's lease was taken, for a done to
     /// compare: a write can count and change nothing, as a signature written

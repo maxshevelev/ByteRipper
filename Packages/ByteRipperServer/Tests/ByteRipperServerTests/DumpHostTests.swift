@@ -68,16 +68,16 @@ final class DumpHostTests: XCTestCase {
         XCTAssertTrue(tree === host.uefiTree(), "the tree lives with the document")
     }
 
-    /// Ids come from `next_id`: a closed document's id is not given to the
+    /// Ids come from `next_id`: a deleted document's id is not given to the
     /// next upload, before or after a restart, and bytes still open answer
     /// the id they have.
     func testAnIdIsNeverGivenToAnotherFile() async throws {
         var registry = try await registry()
         try await upload(registry, "a.bin", marker: 1)
         let second = try await upload(registry, "b.bin", marker: 2)
-        try registry.close(second)
+        try registry.delete(second)
         let third = try await upload(registry, "c.bin", marker: 3)
-        XCTAssertEqual(third, "d3", "the closed document's id is not given to the third")
+        XCTAssertEqual(third, "d3", "the deleted document's id is not given to the third")
 
         registry = try await self.registry()
         XCTAssertEqual(registry.rows.map(\.id), ["d1", "d3"])
@@ -85,12 +85,12 @@ final class DumpHostTests: XCTestCase {
         XCTAssertEqual(fourth, "d4")
         let again = try await upload(registry, "a again.bin", marker: 1)
         XCTAssertEqual(again, "d1", "open bytes answer their id")
-        let closed = try await upload(registry, "b again.bin", marker: 2)
-        XCTAssertEqual(closed, "d5", "a closed document's bytes come back under a new id")
+        let deleted = try await upload(registry, "b again.bin", marker: 2)
+        XCTAssertEqual(deleted, "d5", "a deleted document's bytes come back under a new id")
     }
 
     /// An upload is kept under its hash, 0600, under the name it was given;
-    /// it is closed without its copy going, and deleted with it.
+    /// and its copy is deleted with it.
     func testAnUploadIsNamedByItsHash() async throws {
         let registry = try await registry()
         let data = SyntheticDump.image(marker: 7)
@@ -110,6 +110,71 @@ final class DumpHostTests: XCTestCase {
         small.uploadBytes = 16
         let narrow = try await self.registry(limits: small)
         await assertThrows("an upload past its own limit") { try await narrow.upload(data, name: "big") }
+    }
+
+    private func files() throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: uploads.path))
+    }
+
+    /// The uploads no row names go at the next start; a row that is listed and
+    /// not served keeps its file, and so does a file the server did not name.
+    func testUploadsNoDocumentNamesAreDeletedAtStart() async throws {
+        let first = try await registry()
+        try await upload(first, "a.bin", marker: 1)
+        try await upload(first, "b.bin", marker: 2)
+        let kept = Set(first.rows.map(\.sha256))
+        let orphan = String(repeating: "ab", count: 32)
+        try Data([1]).write(to: uploads.appendingPathComponent(orphan))
+        try Data([1]).write(to: uploads.appendingPathComponent("notes.txt"))
+
+        var limits = DumpLimits()
+        limits.documents = 1
+        let again = DocumentRegistry(uploads: uploads, file: file, limits: limits)
+        try again.load()
+        let swept = try await again.openLoaded()
+        XCTAssertEqual(swept, 1)
+        XCTAssertEqual(try files(), kept.union(["notes.txt"]))
+        XCTAssertNil(again.rows[1].host, "the second is past the limit and listed still")
+    }
+
+    /// A list moved aside, as a start refused over an unreadable one advises,
+    /// does not take the dumps with it.
+    func testAnEmptyListDeletesNoUploads() async throws {
+        try await upload(try await registry(), "a.bin", marker: 1)
+        try FileManager.default.removeItem(at: file)
+        for _ in 0..<2 { _ = try await registry() }
+        XCTAssertEqual(try files().count, 1)
+    }
+
+    /// Two rows of the same bytes share one file: it goes with the last.
+    func testAFileGoesWithItsLastRow() async throws {
+        var limits = DumpLimits()
+        limits.documents = 1
+        let first = try await registry()
+        try await upload(first, "a.bin", marker: 1)
+        try await upload(first, "b.bin", marker: 2)
+        let sha256 = first.rows[1].sha256
+        let narrow = try await registry(limits: limits)
+        try narrow.delete("d1")
+        let twice = try await upload(narrow, "b again.bin", marker: 2)
+        XCTAssertEqual(twice, "d3")
+        try narrow.delete("d2")
+        XCTAssertEqual(try files(), [sha256])
+        try narrow.delete("d3")
+        XCTAssertEqual(try files(), [])
+    }
+
+    /// A document renamed keeps its uploaded file's name, which is what a
+    /// module made from it recorded.
+    func testARenamedDocumentKeepsItsFileName() async throws {
+        let registry = try await registry()
+        let id = try await upload(registry, "a.bin")
+        try registry.describe(id, name: "Board", note: nil)
+        XCTAssertEqual(registry.rows[0].file, "a.bin")
+        try registry.describe(id, name: "Board 2", note: nil)
+        XCTAssertEqual(registry.rows[0].file, "a.bin")
+        try registry.describe(id, name: "a.bin", note: nil)
+        XCTAssertNil(registry.rows[0].file)
     }
 
     /// The server's folder moved — to another path, another machine — keeps
@@ -160,7 +225,7 @@ final class DumpHostTests: XCTestCase {
     }
 
     /// A row an earlier build opened by path is listed, keeps its id and is
-    /// not opened: the server serves uploads only. Forget retires it.
+    /// not opened: the server serves uploads only. Delete retires it.
     func testARowOpenedByPathIsNotServed() async throws {
         let registry = try await registry()
         try await upload(registry, "a.bin", marker: 1)
@@ -186,23 +251,22 @@ final class DumpHostTests: XCTestCase {
             let message = (error as? AgentToolError)?.message ?? ""
             XCTAssertTrue(message.contains("upload it again"), message)
         }
-        XCTAssertThrowsError(try restored.delete("d2"), "only an upload is deleted")
-        try restored.forget("d2")
+        try restored.delete("d2")
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path), "a file outside the uploads is never touched")
         XCTAssertEqual(restored.rows.map(\.id), ["d1"])
     }
 
     /// An upload whose copy went keeps its id as a missing row until it is
-    /// forgotten.
-    func testAGoneUploadKeepsItsIdUntilForgotten() async throws {
+    /// deleted.
+    func testAGoneUploadKeepsItsIdUntilDeleted() async throws {
         var registry = try await registry()
         try await upload(registry, "a.bin")
         try FileManager.default.removeItem(at: registry.rows[0].path)
         registry = try await self.registry()
         XCTAssertEqual(state(registry, "d1"), MissingReason.gone.message)
-        try registry.forget("d1")
+        try registry.delete("d1")
         let again = try await upload(registry, "a.bin")
-        XCTAssertEqual(again, "d2", "the forgotten id is retired, the next is new")
+        XCTAssertEqual(again, "d2", "the deleted id is retired, the next is new")
     }
 
     /// Rows are restored in their stored order and each is admitted if the
@@ -294,8 +358,8 @@ final class DumpHostTests: XCTestCase {
         XCTAssertThrowsError(try registry.resolve("d1")) {
             XCTAssertTrue("\($0)".contains("still being opened"), "\($0)")
         }
-        // A row forgotten during the read stays forgotten.
-        try registry.forget("d2")
+        // A row deleted during the read stays deleted.
+        try registry.delete("d2")
         held.release()
         try await opening.value
         XCTAssertEqual(registry.rows.map(\.id), ["d1", "d3"])

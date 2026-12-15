@@ -123,8 +123,11 @@
     otherwise it stays missing with the limit named as the reason, its id held.
     The server does not watch the disk: a row comes back only at start, when
     the rows are restored, or when the operator reopens it from the console.
-    The console's **Forget** removes a missing row for good; its id is retired
-    with it, not freed.
+    The console's **Delete** removes a row, served or missing, for good, with
+    its upload; its id is retired with it, not freed. There is no Close
+    (2026-12-15): it left a file nobody could reach. At start, once the rows
+    are read, the files in `Uploads/` no row names are deleted — none while
+    the list is empty, so a `documents.json` moved aside loses no dump.
 11. Simple limits: document count and the total size of open files. Only
     open documents count; a missing row holds no bytes and counts toward
     neither. Decompressed buffers are measured, not capped.
@@ -341,7 +344,7 @@ the seam without AppKit, so nothing the server links brings AppKit in.
   `stat` is taken before the read (decision 10). `documents.json` itself is
   written on the main actor — it is small. Those four run one at a time, so
   one file opened twice at once is one id and two opens cannot both take
-  the last place under a limit; Close, Forget and Delete do not wait, and a
+  the last place under a limit; Delete does not wait, and a
   Reopen finds its row again by id after the read — one closed meanwhile is
   refused, never written over another. A restore empties the rows before it
   fills them, so the server finishes it before it opens the socket or the
@@ -351,7 +354,9 @@ the seam without AppKit, so nothing the server links brings AppKit in.
   atomically to `Uploads/<sha256>` mode 0600 — the file is named by its hash,
   and `name` is kept only as the document's display name, so nothing a client
   sends becomes a path. An open hash discards the copy and answers the
-  existing id. `DELETE` only for uploaded documents.
+  existing id. `DELETE` deletes the file of an uploaded document only. The
+  Documents page shows each document's modules, and which are in work and by
+  whom, by the document's name a module recorded when it was made.
 
 ## 7. The local MCP and the relay
 
@@ -436,8 +441,8 @@ the seam without AppKit, so nothing the server links brings AppKit in.
   path are gone — on a remote host the operator has no view of the server's
   disk; rows a dump root held before stay served). Actions: `POST
   /admin/api/uploads?name=…`, `POST /admin/api/documents/:id/reopen`
-  (an open document or a missing row), `…/close`, `…/forget` (a missing row),
-  `DELETE /admin/api/documents/:id` (uploads only), `PUT
+  (an open document or a missing row),
+  `DELETE /admin/api/documents/:id` (its upload goes with it), `PUT
   /admin/api/documents/order`, `POST /admin/api/tokens` (a preset or rights),
   `POST /admin/api/tokens/:id/rotate`, `…/revoke` — the last live admin token
   is not revoked, the console and the next start need one — and `POST

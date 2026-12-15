@@ -8,6 +8,8 @@ import Foundation
 /// here: that is a proposal, on the Proposals page, voted by agents or decided
 /// there by an administrator.
 public struct ConsoleLeases: Sendable {
+    /// Every module here with the document it was made from.
+    public let sources: @Sendable () async -> [ConsoleModuleSource]
     /// The rows `GET /ghidra/v1/leases` answers.
     public let list: @Sendable () async -> Data
     /// The module's lease closed by `by`: the holder's unpublished changes go,
@@ -19,9 +21,27 @@ public struct ConsoleLeases: Sendable {
 
     public init(list: @escaping @Sendable () async -> Data,
                 close: @escaping @Sendable (_ module: String, _ by: String) async throws -> Data,
-                localHolder: String) {
+                localHolder: String,
+                sources: @escaping @Sendable () async -> [ConsoleModuleSource] = { [] }) {
+        self.sources = sources
         self.list = list
         self.close = close
         self.localHolder = localHolder
+    }
+}
+
+/// A module and the document it was made from, for the Documents page: the
+/// document's name as it was then, and who has the module in work.
+public struct ConsoleModuleSource: Sendable {
+    public let module: String
+    public let name: String
+    public let document: String
+    public let holder: String?
+
+    public init(module: String, name: String, document: String, holder: String?) {
+        self.module = module
+        self.name = name
+        self.document = document
+        self.holder = holder
     }
 }

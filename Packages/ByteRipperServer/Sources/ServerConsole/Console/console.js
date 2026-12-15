@@ -763,7 +763,7 @@
         h("thead", {}, h("tr", {},
           h("th", { text: "Order" }), h("th", { text: "Document" }), h("th", { text: "Id" }),
           h("th", { class: "num", text: "Size" }), h("th", { class: "num", text: "Version" }),
-          h("th", { text: "State" }), h("th", {}))),
+          h("th", { text: "State" }), h("th", { text: "Review" }), h("th", {}))),
         h("tbody", {}, rows))));
     }
     return { root, update };
@@ -788,25 +788,24 @@
         if (described) act(() => call("POST", `/admin/api/documents/${doc.id}/describe`, described), "Saved");
       }),
     ];
-    if (!missing) {
-      actions.push(iconButton("x", "Close", async () => {
-        const sure = await confirmAction({ title: `Close ${doc.name}?`, label: "Close",
-          text: `${doc.id} is retired with it: an agent that still holds it is told it is not served. The uploaded copy stays on the server until it is deleted.` });
-        if (sure) act(() => call("POST", `/admin/api/documents/${doc.id}/close`), `${doc.id} closed`);
-      }));
-    } else {
-      actions.push(iconButton("ban", "Forget — retire the id for good", async () => {
-        const sure = await confirmAction({ title: `Forget ${doc.id}?`, label: "Forget",
-          text: "The row goes and its id is retired with it, not freed. The file, if it is anywhere, is not touched." });
-        if (sure) act(() => call("POST", `/admin/api/documents/${doc.id}/forget`), `${doc.id} forgotten`);
-      }, "danger"));
-    }
-    if (doc.uploaded) {
-      actions.push(iconButton("trash", "Delete the upload", async () => {
-        const sure = await confirmAction({ title: `Delete ${doc.name}?`, label: "Delete", iconName: "trash",
-          text: "The document is closed and its copy in Uploads is deleted from the server's disk. This cannot be undone." });
-        if (sure) act(() => call("DELETE", `/admin/api/documents/${doc.id}`), `${doc.name} deleted`);
-      }, "danger"));
+    const inWork = doc.in_work || [];
+    const holders = inWork.map((m) => `${m.name} (${m.holder})`).join(", ");
+    actions.push(iconButton("trash", doc.uploaded ? "Delete" : "Remove from the list", async () => {
+      const work = inWork.length
+        ? `In work now: ${holders}. These reviews keep their modules, but can no longer read this dump. ` : "";
+      const file = doc.uploaded
+        ? "The document leaves the list and its copy is deleted from the server's disk. This cannot be undone: keep the original file if you may need it. "
+        : "The document leaves the list. Its file is not touched. ";
+      const sure = await confirmAction({ title: `Delete ${doc.name}?`, label: "Delete", iconName: "trash",
+        text: `${work}${file}Modules already made from it stay.` });
+      if (sure) act(() => call("DELETE", `/admin/api/documents/${doc.id}`), `${doc.name} deleted`);
+    }, "danger"));
+    let useCell = null;
+    if (inWork.length) {
+      useCell = h("div", {}, h("span", { class: "pill warn", text: "In work" }), h("div", { class: "doc-note", text: holders }));
+    } else if (doc.modules !== undefined) {
+      useCell = h("div", {}, h("span", { class: "pill plain", text: "Not in work" }),
+        h("div", { class: "doc-note", text: doc.modules ? `${doc.modules} ${doc.modules === 1 ? "module" : "modules"} made from it` : "no module made from it" }));
     }
 
     return h("tr", {},
@@ -825,6 +824,7 @@
       h("td", { class: "num", text: bytes(doc.size) }),
       h("td", { class: "num" }, h("span", { class: "pill plain", text: `v${doc.version}` })),
       h("td", {}, stateCell),
+      h("td", {}, useCell),
       h("td", { class: "actions" }, actions));
   }
 

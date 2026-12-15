@@ -262,10 +262,32 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(status5, 200)
         let status7 = try await call("DELETE", "/admin/api/documents/d2", signed: signed).status
         XCTAssertEqual(status7, 200)
-        let status8 = try await call("POST", "/admin/api/documents/d1/close", signed: signed).status
+        let status8 = try await call("DELETE", "/admin/api/documents/d1", signed: signed).status
         XCTAssertEqual(status8, 200)
         list = try await call("GET", "/admin/api/documents", signed: signed)
         XCTAssertEqual(list.body?["documents"]?.arrayValue?.count, 0)
+    }
+
+    /// A document shows the modules made from it, under the name it has or the
+    /// file's, and who has one in work.
+    @MainActor
+    func testADocumentShowsItsModulesInWork() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let registry = DocumentRegistry(uploads: folder.appendingPathComponent("Uploads", isDirectory: true),
+                                        file: folder.appendingPathComponent("documents.json"))
+        try await registry.upload(SyntheticDump.image(marker: 1), name: "Board", file: "a.bin")
+        try await registry.upload(SyntheticDump.image(marker: 2), name: "b.bin")
+        let rows = Console.documents(registry, sources: [
+            .init(module: "01", name: "BdsDxe", document: "a.bin", holder: "macbook"),
+            .init(module: "02", name: "Other", document: "Board", holder: nil)
+        ])["documents"]?.arrayValue ?? []
+        XCTAssertEqual(rows[0]["modules"], .count(2))
+        XCTAssertEqual(rows[0]["in_work"]?.arrayValue?.map { $0["name"]?.stringValue }, ["BdsDxe"])
+        XCTAssertEqual(rows[0]["in_work"]?.arrayValue?.first?["holder"]?.stringValue, "macbook")
+        XCTAssertEqual(rows[1]["modules"], .count(0))
+        let without = Console.documents(registry)["documents"]?.arrayValue?.first
+        XCTAssertNil(without?["modules"], "a server without Ghidra says nothing of modules")
     }
 
     /// A secret is answered once, at making or rotating, never listed; the

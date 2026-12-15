@@ -7,11 +7,11 @@ import ToolModuleCore
 /// The documents the server holds, and the ids an agent knows them by
 /// (`Design/SERVER_HEADLESS_PLAN.md` §6, decisions 9–12 and 18).
 ///
-/// Only the operator changes the set — upload, close, delete, forget,
-/// reorder — and every change is written to `documents.json` at once, so ids,
+/// Only the operator changes the set — upload, describe, delete, reorder — and every change is written to `documents.json` at once, so ids,
 /// hashes and versions survive a restart. A dump comes by upload alone and is
 /// kept as `Uploads/<sha256>`: the server opens no other path, so on a remote
-/// host nothing of its disk is reachable through a document. An id is never
+/// host nothing of its disk is reachable through a document. The uploads hold
+/// the listed documents and nothing else (`sweepUploads`). An id is never
 /// given to another file: new ones come from `next_id`, and a row that cannot
 /// be served keeps its id as a "missing" row with the reason.
 @MainActor
@@ -29,10 +29,10 @@ public final class DocumentRegistry: AgentDocumentSet {
         /// one the operator gave it ("NM-D711 BIOS working").
         public fileprivate(set) var name: String
         /// The file's own name as it was uploaded, when it differs from `name`.
-        public let file: String?
+        public fileprivate(set) var file: String?
         /// What the operator wrote of it: the board, the chip, where it was read.
         public fileprivate(set) var note: String?
-        /// Uploaded through the console: the one kind the server may delete.
+        /// Uploaded through the console: the one kind whose file the server may delete.
         public let uploaded: Bool
         public fileprivate(set) var sha256: String
         public fileprivate(set) var version: Int
@@ -68,6 +68,9 @@ public final class DocumentRegistry: AgentDocumentSet {
     /// main actor, so without this a second could start from rows the first
     /// is about to change: one file under two ids, or a limit passed twice.
     private var inFlight: Task<Void, Never>?
+    /// The uploads being written, by their hash: a delete of a row of the
+    /// same bytes leaves their file.
+    private var arriving: Set<String> = []
 
     /// - Parameters:
     ///   - uploads: `<Server>/Uploads`, the one place a document's file is.
@@ -118,9 +121,14 @@ public final class DocumentRegistry: AgentDocumentSet {
     /// an upload, read, hashed and admitted if the limits still allow; a row
     /// that is not keeps its id as a missing one. A read may wait on the system
     /// for as long as it likes, so a server serves while this runs. A row is
-    /// looked up again after its read: it may have been forgotten meanwhile.
-    public func openLoaded() async throws {
-        try await oneAtATime { try await self.openLoadedNow() }
+    /// looked up again after its read: it may have been deleted meanwhile.
+    /// Then the uploads no row names are deleted; answers how many.
+    @discardableResult
+    public func openLoaded() async throws -> Int {
+        try await oneAtATime {
+            try await self.openLoadedNow()
+            return self.sweepUploads()
+        }
     }
 
     private func openLoadedNow() async throws {
@@ -166,6 +174,10 @@ public final class DocumentRegistry: AgentDocumentSet {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { throw Failure("no document \(id)") }
         if let name {
             let checked = try Self.checkedName(name)
+            // The uploaded file's name stays with the row: a module names the
+            // document it was made from by it.
+            let file = rows[index].file ?? rows[index].name
+            rows[index].file = file == checked ? nil : file
             rows[index].name = checked
             rows[index].host?.name = checked
         }
@@ -200,6 +212,8 @@ public final class DocumentRegistry: AgentDocumentSet {
             throw Failure("opening \(name) would pass \(limit)")
         }
         let target = uploads.appendingPathComponent(sha256, isDirectory: false)
+        arriving.insert(sha256)
+        defer { arriving.remove(sha256) }
         try await Self.writeOffMain(data, to: target)
         return try await openUpload(target, name: name, file: file, note: note)
     }
@@ -218,33 +232,44 @@ public final class DocumentRegistry: AgentDocumentSet {
         return try await task.value
     }
 
-    /// Closes an open document. Its id is retired with it, not freed.
-    public func close(_ id: String) throws {
-        guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].host != nil else {
-            throw Failure("no open document \(id)")
-        }
-        rows.remove(at: index)
-        try save()
-    }
-
-    /// Closes an uploaded document and deletes its file — the only file the
-    /// server deletes.
+    /// Takes a document, served or missing, off the list for good; its id is
+    /// retired with it, not freed. Its upload is deleted from the disk unless
+    /// another row or an upload under way is of the same bytes. A file outside
+    /// the uploads, which an earlier build opened by path, is never touched.
     public func delete(_ id: String) throws {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { throw Failure("no document \(id)") }
-        guard rows[index].uploaded else { throw Failure("\(id) was not uploaded; only an upload is deleted") }
-        let path = rows[index].path
-        rows.remove(at: index)
-        try save()
-        try? FileManager.default.removeItem(at: path)
+        let row = rows.remove(at: index)
+        do { try save() } catch {
+            rows.insert(row, at: index)
+            throw error
+        }
+        guard row.uploaded, row.path.deletingLastPathComponent().standardizedFileURL == uploads.standardizedFileURL,
+              !namedUploads.contains(row.path.lastPathComponent) else { return }
+        try? FileManager.default.removeItem(at: row.path)
     }
 
-    /// Removes a missing row for good; its id is retired with it.
-    public func forget(_ id: String) throws {
-        guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].host == nil else {
-            throw Failure("no missing document \(id)")
-        }
-        rows.remove(at: index)
-        try save()
+    /// The files in the uploads a row or an upload under way names.
+    private var namedUploads: Set<String> {
+        Set(rows.flatMap { [$0.sha256, $0.path.lastPathComponent] }).union(arriving)
+    }
+
+    /// Deletes the uploads no row names: what an earlier build's Close left,
+    /// or a stop between a write and its row. Only names the server itself
+    /// gives a file are touched. An empty list deletes nothing: a
+    /// `documents.json` moved aside would otherwise take every dump with it.
+    private func sweepUploads() -> Int {
+        guard !rows.isEmpty else { return 0 }
+        let manager = FileManager.default
+        let named = namedUploads
+        let names = (try? manager.contentsOfDirectory(atPath: uploads.path)) ?? []
+        return names.filter { name in
+            guard name.count == 64, name.allSatisfy({ "0123456789abcdef".contains($0) }),
+                  !named.contains(name) else { return false }
+            let file = uploads.appendingPathComponent(name, isDirectory: false)
+            guard (try? manager.attributesOfItem(atPath: file.path)[.type]) as? FileAttributeType == .typeRegular
+            else { return false }
+            return (try? manager.removeItem(at: file)) != nil
+        }.count
     }
 
     /// Puts the rows in the order given — the order a restore admits them in.
