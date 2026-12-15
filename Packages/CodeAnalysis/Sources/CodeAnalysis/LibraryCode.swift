@@ -110,6 +110,18 @@ public enum LibraryCode {
         return Set(source.instructions.flatMap { ($0["references"] as? [[String: Any]] ?? []).compactMap { $0["entry"] as? String } })
     }
 
+    /// The registry numbers the code calls, by the number of the calling
+    /// instruction. Nil for data that is no code object.
+    public static func placedCallees(code: Data) -> [Int: Set<String>]? {
+        guard let source = read(code) else { return nil }
+        var placed: [Int: Set<String>] = [:]
+        for (place, instruction) in source.instructions.enumerated() {
+            let called = (instruction["references"] as? [[String: Any]] ?? []).compactMap { $0["entry"] as? String }
+            if !called.isEmpty { placed[place] = Set(called) }
+        }
+        return placed
+    }
+
     /// The function's instructions in a module: the registry's code at the
     /// module's addresses. Nil when a target it needs is not given.
     public static func instructions(code: Data, entry: UInt64, targets: [String: String]) -> [[String: Any]]? {
