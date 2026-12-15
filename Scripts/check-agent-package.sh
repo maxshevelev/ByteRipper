@@ -49,7 +49,7 @@ def result(good, text):
     print(("ok    " if good else "FAIL  ") + text)
     failed += 0 if good else 1
 def call(tool, arguments):
-    relay = subprocess.Popen([server, "relay", "--mcp-socket", socket], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    relay = subprocess.Popen([server, "relay", "--no-config", "--mcp-socket", socket], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True)
     def rpc(number, method, params):
         relay.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
