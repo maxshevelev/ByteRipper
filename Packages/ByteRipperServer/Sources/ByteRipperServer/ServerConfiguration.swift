@@ -24,7 +24,7 @@ public enum ServerCommand: Equatable {
                                  [--support <dir>] [--max-documents <n>] [--remote-mcp]
                                  [--max-open-bytes <n>] [--max-upload-bytes <n>] [--mcp-socket <path>]
                                  [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>]
-               byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|admin>]
+               byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|agent|admin>]
                byteripper-server token list | rotate <id|name> | revoke <id|name>
                byteripper-server relay [--mcp-socket <path>]
                byteripper-server pack-projects [--apply] [--store <dir>] [--projects <dir>]

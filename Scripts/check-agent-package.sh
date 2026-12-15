@@ -37,7 +37,8 @@ json.dump({"documents": [document], "next_id": 2}, open(root + "/support/documen
 server = root + "/bin/byteripper-server"
 socket = root + "/support/mcp.sock"
 log = open(root + "/server.log", "w")
-subprocess.run([server, "token", "add", "--name", "admin", "--rights", "admin", "--tokens", root + "/support/tokens.json"],
+subprocess.run([server, "token", "add", "--no-config", "--name", "admin", "--rights", "admin",
+                "--tokens", root + "/support/tokens.json"],
                stdout=subprocess.DEVNULL, stderr=log, check=True)
 process = subprocess.Popen([server, "serve", "--no-config", "--support", root + "/support", "--store", root + "/store",
                             "--projects", root + "/projects", "--listen", "127.0.0.1:" + port,
