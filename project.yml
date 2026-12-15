@@ -498,8 +498,8 @@ targets:
         BYTERIPPER_UPDATE_KEY: "4F3y7qjx0/bLN89GPCzp+7WtPn+TlhC1iTq6aZVDuxM="
         PRODUCT_BUNDLE_IDENTIFIER: $(BYTERIPPER_APP_BUNDLE_ID)
         PRODUCT_NAME: ByteRipper
-        MARKETING_VERSION: "0.12.2"
-        CURRENT_PROJECT_VERSION: "30"
+        MARKETING_VERSION: "0.12.3"
+        CURRENT_PROJECT_VERSION: "31"
         # The icon lives in Assets.xcassets; Design/render-appicon.sh regenerates
         # its images from Design/AppIcon.swift.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
