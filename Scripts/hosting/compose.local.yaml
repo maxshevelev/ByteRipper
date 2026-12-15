@@ -15,6 +15,8 @@ services:
     image: byteripper-server:${BYTERIPPER_VERSION:-latest}
     init: true
     restart: unless-stopped
+    # Kept for it when something beside it on this Docker wants the memory.
+    mem_reservation: 4g
     stop_grace_period: 2m
     environment:
       BYTERIPPER_DOMAIN: ${BYTERIPPER_NAMES:-localhost}
