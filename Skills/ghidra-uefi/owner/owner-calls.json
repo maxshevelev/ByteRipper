@@ -1,0 +1,58 @@
+{
+  "about": "The calls between the host (Packages/GhidraHost) and a module's owner (Owner.java): Design/TOOL_CONTRACTS.md §5. Scripts/owner-calls.py writes both sides' types from it. A type is one of string, int, bool, json (passed on unread), another type of this file, [T] or {T} (by name). A trailing ? on the field's name: it may be absent.",
+  "types": {
+    "Identity": {
+      "about": "What every answer is about.",
+      "fields": {
+        "module": "string",
+        "project?": "string",
+        "program": "string",
+        "language": "string",
+        "image_base": "string"
+      }
+    },
+    "Hello": {
+      "about": "The owner, its build, and where its program stands.",
+      "include": "Identity",
+      "fields": {
+        "protocol": "int",
+        "schema": "string",
+        "build": "int",
+        "ghidra": "string",
+        "language_patch?": "string",
+        "decompiler_patch?": "string",
+        "functions": "int",
+        "changed": "bool",
+        "modification": "int",
+        "writes": "int",
+        "writes_lost?": "string",
+        "lease_holder?": "string",
+        "lease_expires_in?": "int"
+      }
+    },
+    "LeaseRequest": {
+      "about": "Who writes, and for how many seconds without a call.",
+      "fields": { "holder": "string", "ttl": "int" }
+    },
+    "Lease": {
+      "about": "The token every write carries in X-Lease.",
+      "include": "Identity",
+      "fields": { "token": "string", "expires_in": "int" }
+    },
+    "Released": {
+      "about": "The lease given back, the program saved.",
+      "include": "Identity",
+      "fields": { "released": "bool" }
+    },
+    "Stopping": {
+      "about": "The owner saves and ends after this answer.",
+      "fields": { "stopping": "bool" }
+    }
+  },
+  "calls": {
+    "hello": { "method": "GET", "path": "/v1/hello", "answer": "Hello" },
+    "takeLease": { "method": "POST", "path": "/v1/lease", "body": "LeaseRequest", "answer": "Lease" },
+    "releaseLease": { "method": "DELETE", "path": "/v1/lease", "answer": "Released" },
+    "stop": { "method": "POST", "path": "/v1/stop", "answer": "Stopping" }
+  }
+}

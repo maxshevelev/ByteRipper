@@ -4,7 +4,7 @@ import PlatformKit
 
 /// Where the owner's Java comes from, and where it is built.
 public struct OwnerSources: Equatable, Sendable {
-    /// `Owner.java`, `Harvest.java`, `TypeText.java`, `ExportCode.java`,
+    /// `Owner.java`, `OwnerCalls.java` (what its calls carry), `Harvest.java`, `TypeText.java`, `ExportCode.java`,
     /// `ApplyUefi.java` (its typing runs in the owner too: `/v1/uefi/retype`) and
     /// `ApplyItEc.java` (its flash references: `/v1/ec/reapply`) and
     /// `ApplyIte8051.java` (an 8051 module's Keil switches, the same call).
@@ -26,6 +26,7 @@ public struct OwnerSources: Equatable, Sendable {
         let scripts = root.appendingPathComponent("scripts", isDirectory: true)
         let owner = root.appendingPathComponent("owner", isDirectory: true)
         return OwnerSources(files: [owner.appendingPathComponent("Owner.java"),
+                                    owner.appendingPathComponent("OwnerCalls.java"),
                                     owner.appendingPathComponent("Harvest.java"),
                                     owner.appendingPathComponent("TypeText.java"),
                                     scripts.appendingPathComponent("ExportCode.java"),

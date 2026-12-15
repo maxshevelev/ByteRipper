@@ -1,0 +1,357 @@
+// Written by Scripts/owner-calls.py from owner-calls.json. Change that file, not this one.
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** What the calls between host and owner carry (Design/TOOL_CONTRACTS.md §5). */
+final class OwnerCalls {
+    private OwnerCalls() {}
+
+    /** What both sides must agree on; said in `hello`. */
+    static final String SCHEMA = "7a0b8cc65fcf";
+
+    /** What every answer is about. */
+    static final class Identity {
+        String module;
+        String project;
+        String program;
+        String language;
+        String imageBase;
+
+        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base");
+
+        static Identity read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            Identity read = new Identity();
+            read.module = take(from, place, "module", true, OwnerCalls::string);
+            read.project = take(from, place, "project", false, OwnerCalls::string);
+            read.program = take(from, place, "program", true, OwnerCalls::string);
+            read.language = take(from, place, "language", true, OwnerCalls::string);
+            read.imageBase = take(from, place, "image_base", true, OwnerCalls::string);
+            return read;
+        }
+
+        static Identity read(JsonElement value) {
+            return read(value, "Identity");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "Identity", "module", true, module, JsonPrimitive::new);
+            put(out, "Identity", "project", false, project, JsonPrimitive::new);
+            put(out, "Identity", "program", true, program, JsonPrimitive::new);
+            put(out, "Identity", "language", true, language, JsonPrimitive::new);
+            put(out, "Identity", "image_base", true, imageBase, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The owner, its build, and where its program stands. */
+    static final class Hello {
+        String module;
+        String project;
+        String program;
+        String language;
+        String imageBase;
+        Long protocol;
+        String schema;
+        Long build;
+        String ghidra;
+        String languagePatch;
+        String decompilerPatch;
+        Long functions;
+        Boolean changed;
+        Long modification;
+        Long writes;
+        String writesLost;
+        String leaseHolder;
+        Long leaseExpiresIn;
+
+        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base", "protocol", "schema", "build", "ghidra", "language_patch", "decompiler_patch", "functions", "changed", "modification", "writes", "writes_lost", "lease_holder", "lease_expires_in");
+
+        static Hello read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            Hello read = new Hello();
+            read.module = take(from, place, "module", true, OwnerCalls::string);
+            read.project = take(from, place, "project", false, OwnerCalls::string);
+            read.program = take(from, place, "program", true, OwnerCalls::string);
+            read.language = take(from, place, "language", true, OwnerCalls::string);
+            read.imageBase = take(from, place, "image_base", true, OwnerCalls::string);
+            read.protocol = take(from, place, "protocol", true, OwnerCalls::integer);
+            read.schema = take(from, place, "schema", true, OwnerCalls::string);
+            read.build = take(from, place, "build", true, OwnerCalls::integer);
+            read.ghidra = take(from, place, "ghidra", true, OwnerCalls::string);
+            read.languagePatch = take(from, place, "language_patch", false, OwnerCalls::string);
+            read.decompilerPatch = take(from, place, "decompiler_patch", false, OwnerCalls::string);
+            read.functions = take(from, place, "functions", true, OwnerCalls::integer);
+            read.changed = take(from, place, "changed", true, OwnerCalls::bool);
+            read.modification = take(from, place, "modification", true, OwnerCalls::integer);
+            read.writes = take(from, place, "writes", true, OwnerCalls::integer);
+            read.writesLost = take(from, place, "writes_lost", false, OwnerCalls::string);
+            read.leaseHolder = take(from, place, "lease_holder", false, OwnerCalls::string);
+            read.leaseExpiresIn = take(from, place, "lease_expires_in", false, OwnerCalls::integer);
+            return read;
+        }
+
+        static Hello read(JsonElement value) {
+            return read(value, "Hello");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "Hello", "module", true, module, JsonPrimitive::new);
+            put(out, "Hello", "project", false, project, JsonPrimitive::new);
+            put(out, "Hello", "program", true, program, JsonPrimitive::new);
+            put(out, "Hello", "language", true, language, JsonPrimitive::new);
+            put(out, "Hello", "image_base", true, imageBase, JsonPrimitive::new);
+            put(out, "Hello", "protocol", true, protocol, JsonPrimitive::new);
+            put(out, "Hello", "schema", true, schema, JsonPrimitive::new);
+            put(out, "Hello", "build", true, build, JsonPrimitive::new);
+            put(out, "Hello", "ghidra", true, ghidra, JsonPrimitive::new);
+            put(out, "Hello", "language_patch", false, languagePatch, JsonPrimitive::new);
+            put(out, "Hello", "decompiler_patch", false, decompilerPatch, JsonPrimitive::new);
+            put(out, "Hello", "functions", true, functions, JsonPrimitive::new);
+            put(out, "Hello", "changed", true, changed, JsonPrimitive::new);
+            put(out, "Hello", "modification", true, modification, JsonPrimitive::new);
+            put(out, "Hello", "writes", true, writes, JsonPrimitive::new);
+            put(out, "Hello", "writes_lost", false, writesLost, JsonPrimitive::new);
+            put(out, "Hello", "lease_holder", false, leaseHolder, JsonPrimitive::new);
+            put(out, "Hello", "lease_expires_in", false, leaseExpiresIn, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** Who writes, and for how many seconds without a call. */
+    static final class LeaseRequest {
+        String holder;
+        Long ttl;
+
+        private static final Set<String> KNOWN = Set.of("holder", "ttl");
+
+        static LeaseRequest read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            LeaseRequest read = new LeaseRequest();
+            read.holder = take(from, place, "holder", true, OwnerCalls::string);
+            read.ttl = take(from, place, "ttl", true, OwnerCalls::integer);
+            return read;
+        }
+
+        static LeaseRequest read(JsonElement value) {
+            return read(value, "LeaseRequest");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "LeaseRequest", "holder", true, holder, JsonPrimitive::new);
+            put(out, "LeaseRequest", "ttl", true, ttl, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The token every write carries in X-Lease. */
+    static final class Lease {
+        String module;
+        String project;
+        String program;
+        String language;
+        String imageBase;
+        String token;
+        Long expiresIn;
+
+        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base", "token", "expires_in");
+
+        static Lease read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            Lease read = new Lease();
+            read.module = take(from, place, "module", true, OwnerCalls::string);
+            read.project = take(from, place, "project", false, OwnerCalls::string);
+            read.program = take(from, place, "program", true, OwnerCalls::string);
+            read.language = take(from, place, "language", true, OwnerCalls::string);
+            read.imageBase = take(from, place, "image_base", true, OwnerCalls::string);
+            read.token = take(from, place, "token", true, OwnerCalls::string);
+            read.expiresIn = take(from, place, "expires_in", true, OwnerCalls::integer);
+            return read;
+        }
+
+        static Lease read(JsonElement value) {
+            return read(value, "Lease");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "Lease", "module", true, module, JsonPrimitive::new);
+            put(out, "Lease", "project", false, project, JsonPrimitive::new);
+            put(out, "Lease", "program", true, program, JsonPrimitive::new);
+            put(out, "Lease", "language", true, language, JsonPrimitive::new);
+            put(out, "Lease", "image_base", true, imageBase, JsonPrimitive::new);
+            put(out, "Lease", "token", true, token, JsonPrimitive::new);
+            put(out, "Lease", "expires_in", true, expiresIn, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The lease given back, the program saved. */
+    static final class Released {
+        String module;
+        String project;
+        String program;
+        String language;
+        String imageBase;
+        Boolean released;
+
+        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base", "released");
+
+        static Released read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            Released read = new Released();
+            read.module = take(from, place, "module", true, OwnerCalls::string);
+            read.project = take(from, place, "project", false, OwnerCalls::string);
+            read.program = take(from, place, "program", true, OwnerCalls::string);
+            read.language = take(from, place, "language", true, OwnerCalls::string);
+            read.imageBase = take(from, place, "image_base", true, OwnerCalls::string);
+            read.released = take(from, place, "released", true, OwnerCalls::bool);
+            return read;
+        }
+
+        static Released read(JsonElement value) {
+            return read(value, "Released");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "Released", "module", true, module, JsonPrimitive::new);
+            put(out, "Released", "project", false, project, JsonPrimitive::new);
+            put(out, "Released", "program", true, program, JsonPrimitive::new);
+            put(out, "Released", "language", true, language, JsonPrimitive::new);
+            put(out, "Released", "image_base", true, imageBase, JsonPrimitive::new);
+            put(out, "Released", "released", true, released, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The owner saves and ends after this answer. */
+    static final class Stopping {
+        Boolean stopping;
+
+        private static final Set<String> KNOWN = Set.of("stopping");
+
+        static Stopping read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            Stopping read = new Stopping();
+            read.stopping = take(from, place, "stopping", true, OwnerCalls::bool);
+            return read;
+        }
+
+        static Stopping read(JsonElement value) {
+            return read(value, "Stopping");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "Stopping", "stopping", true, stopping, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** A message that is not what the schema says: a defect of ours, never a refusal. */
+    static final class Mismatch extends RuntimeException {
+        Mismatch(String message) { super(message); }
+    }
+
+    private interface Reader<T> { T read(JsonElement value, String place); }
+    private interface Writer<T> { JsonElement write(T value); }
+
+    private static JsonPrimitive primitive(JsonElement value, String place, String wanted) {
+        if (value.isJsonPrimitive()) return value.getAsJsonPrimitive();
+        throw new Mismatch(place + " is not " + wanted);
+    }
+
+    private static String string(JsonElement value, String place) {
+        JsonPrimitive held = primitive(value, place, "a string");
+        if (!held.isString()) throw new Mismatch(place + " is not a string");
+        return held.getAsString();
+    }
+
+    private static Long integer(JsonElement value, String place) {
+        JsonPrimitive held = primitive(value, place, "a whole number");
+        try {
+            if (held.isNumber()) return held.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException notWhole) {
+            // Said below.
+        }
+        throw new Mismatch(place + " is not a whole number");
+    }
+
+    private static Boolean bool(JsonElement value, String place) {
+        JsonPrimitive held = primitive(value, place, "true or false");
+        if (!held.isBoolean()) throw new Mismatch(place + " is not true or false");
+        return held.getAsBoolean();
+    }
+
+    private static JsonElement json(JsonElement value, String place) {
+        return value;
+    }
+
+    private static <T> Reader<List<T>> list(Reader<T> each) {
+        return (value, place) -> {
+            if (!value.isJsonArray()) throw new Mismatch(place + " is not a list");
+            List<T> all = new ArrayList<>();
+            for (JsonElement item : value.getAsJsonArray()) all.add(each.read(item, place + "[" + all.size() + "]"));
+            return all;
+        };
+    }
+
+    private static <T> Reader<Map<String, T>> map(Reader<T> each) {
+        return (value, place) -> {
+            if (!value.isJsonObject()) throw new Mismatch(place + " is not an object");
+            Map<String, T> all = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> item : value.getAsJsonObject().entrySet()) {
+                all.put(item.getKey(), each.read(item.getValue(), place + "." + item.getKey()));
+            }
+            return all;
+        };
+    }
+
+    private static <T> Writer<List<T>> listOut(Writer<T> each) {
+        return all -> {
+            JsonArray out = new JsonArray();
+            for (T item : all) out.add(each.write(item));
+            return out;
+        };
+    }
+
+    private static <T> Writer<Map<String, T>> mapOut(Writer<T> each) {
+        return all -> {
+            JsonObject out = new JsonObject();
+            for (Map.Entry<String, T> item : all.entrySet()) out.add(item.getKey(), each.write(item.getValue()));
+            return out;
+        };
+    }
+
+    private static JsonObject object(JsonElement value, String place, Set<String> known) {
+        if (value == null || !value.isJsonObject()) throw new Mismatch(place + " is not an object");
+        for (String name : value.getAsJsonObject().keySet()) {
+            if (!known.contains(name)) throw new Mismatch(place + "." + name + " is not a field of the schema");
+        }
+        return value.getAsJsonObject();
+    }
+
+    private static <T> T take(JsonObject from, String place, String name, boolean needed, Reader<T> reader) {
+        JsonElement value = from.get(name);
+        if (value != null) return reader.read(value, place + "." + name);
+        if (needed) throw new Mismatch(place + "." + name + " is missing");
+        return null;
+    }
+
+    private static <T> void put(JsonObject into, String type, String name, boolean needed, T value, Writer<T> writer) {
+        if (value != null) into.add(name, writer.write(value));
+        else if (needed) throw new Mismatch(type + "." + name + " was not set");
+    }
+}

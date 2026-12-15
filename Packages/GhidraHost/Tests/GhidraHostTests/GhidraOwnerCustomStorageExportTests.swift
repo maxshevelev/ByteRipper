@@ -65,15 +65,15 @@ final class GhidraOwnerCustomStorageExportTests: XCTestCase {
             "signature": "EFI_STATUS Dispatch(UINT32 Type, UINT32 Value, UINT32 Instance, EFI_GUID * CallerId, void * Data)",
             "storage": ["ECX:4", "EDX:4", "R8D:4", "R9:8", "Stack[0x28]:8"], "return_storage": "RAX:8"])
         // As the review did: RCX as a whole, from the entry, named and typed.
-        // Ghidra would settle the overlap with ECX:4 by deleting Type, so the
-        // rename is refused and nothing changes.
+        // Ghidra would settle the overlap with ECX:4 by deleting Type, and the
+        // body sets no value of it to name, so the rename is refused.
         do {
             try await post("/v1/rename/variable", ["function": entry, "first_use": entry, "storage": "RCX:8",
                                                     "name": "TypeOrAlignPad", "type": "UINT64"])
             XCTFail("a local over a parameter's register from the entry is refused")
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.status, 409, "\(error)")
-            XCTAssertTrue("\(error)".contains("would delete the parameter Type (ECX:4)"), "\(error)")
+            XCTAssertTrue("\(error)".contains("is a piece of a parameter"), "\(error)")
         }
         let live = try await read("/v1/function/\(entry)")
         let liveSignature = try XCTUnwrap(live["signature"] as? String)

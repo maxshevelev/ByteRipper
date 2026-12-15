@@ -324,10 +324,9 @@ extension GhidraHost {
             // The number the program stood at when this publish stored it: a
             // later one is a write the store has not got. Read after the marks,
             // which save the program themselves.
-            let hello = (try? await Self.call(record.port, "GET", "/v1/hello", timeout: 10).data)
-                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            let number = hello.flatMap { $0["modification"] as? Int }
-            let writes = hello.flatMap { $0["writes"] as? Int }
+            let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
+            let number = hello?.modification
+            let writes = hello?.writes
             // A publish that stored nothing new keeps its time: `at` says when
             // this revision was published, and a release with no writes
             // publishes none.

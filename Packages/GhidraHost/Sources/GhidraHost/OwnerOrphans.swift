@@ -51,7 +51,7 @@ extension GhidraHost {
         for orphan in OwnerOrphans.find(projectsRoot: configuration.projectsRoot, module: module) {
             var how = "killed"
             if let port = Platform.listeningPort(of: orphan.pid),
-               (try? await Self.call(port, "POST", "/v1/stop", timeout: 30)) != nil {
+               (try? await Self.ask(port, OwnerCalls.stop, timeout: 30)) != nil {
                 how = "stopped"
             }
             let deadline = Date().addingTimeInterval(wait)

@@ -130,8 +130,7 @@ extension GhidraHost {
             moduleC[name] = definition.program
             sharedC[name] = definition.shared
         }
-        let language = ((try? JSONSerialization.jsonObject(with: try await read(module, "/v1/hello", holder: holder)))
-            as? [String: Any])?["language"] as? String ?? ""
+        let language = try await ownerLanguage(module) ?? ""
         let offer = try Self.libraryOffer(try await Self.call(record.port, "GET", "/v1/library").data, artifact: raw,
                                          guids: try? await writer.readGuidRegistry())
         let entries = try await libraryReplacements(module, raw: raw, offer: offer.proposals,

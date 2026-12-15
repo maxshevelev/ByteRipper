@@ -185,19 +185,33 @@ public class Owner {
         new Owner(options).run();
     }
 
+    /** How long each part of the start took, for the log: an open waits for all of them. */
+    private final StringBuilder startParts = new StringBuilder();
+    private long partBegan = System.nanoTime();
+
+    private void partDone(String name) {
+        long now = System.nanoTime();
+        startParts.append(startParts.length() == 0 ? "" : ", ").append(name).append(' ')
+                  .append((now - partBegan) / 1_000_000);
+        partBegan = now;
+    }
+
     private void run() throws Exception {
         Application.initializeApplication(new GhidraApplicationLayout(),
                                           new HeadlessGhidraApplicationConfiguration());
+        partDone("Ghidra");
         project = GhidraProject.openProject(options.get("project-dir"), options.get("project-name"));
         DomainFile file = project.getProject().getProjectData().getFile("/" + options.get("program"));
         if (file == null) throw new IllegalStateException("no program " + options.get("program") + " in the project");
         program = (Program) file.getDomainObject(this, true, false, TaskMonitor.DUMMY);
+        partDone("program");
         // The program's one-number addresses: an 8051 EC's banks and spaces.
         ExportCode.addressMap = ExportCode.AddressMap.of(program);
         decompiler = new DecompInterface();
         decompiler.setOptions(ExportCode.decompileOptions(program));
         decompiler.openProgram(program);
         decompilers = new ExportCode.Decompilers(program, decompiler);
+        partDone("decompiler");
         if (options.containsKey("types")) {
             archive = FileDataTypeManager.openFileArchive(new File(options.get("types")), false);
         }
@@ -207,6 +221,7 @@ public class Owner {
             repairSharedArchive();
             refreshReviewArchive();
         }
+        partDone("type archives");
         // What the program held before anyone reviewed it — the loader's
         // comments, ApplyUefi's types — so a harvest holds only the review.
         int transaction = program.startTransaction("baseline");
@@ -249,6 +264,7 @@ public class Owner {
             program.endTransaction(transaction, scalars > 0);
         }
         if (scalars > 0) saveProgram("EDK2 BOOLEAN, UINT8, INT8 (" + scalars + " types)");
+        partDone("preparation" + (recorded || efiApi + enumValues + scalars > 0 ? " with its saves" : ""));
         ExportCode.analysisComments = Harvest.baselineComments(program);
         // From here a change counts; the count goes on from the last session's.
         writesFile = new File(options.get("project-dir"), "writes");
@@ -295,6 +311,8 @@ public class Owner {
         Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate(() -> {
             server.getExecutor().execute(this::saveInWork);
         }, SAVE_EVERY_SECONDS, SAVE_EVERY_SECONDS, TimeUnit.SECONDS);
+        partDone("the rest");
+        System.out.println("OWNER STARTED in ms: " + startParts);
         System.out.println("OWNER READY " + server.getAddress().getPort());
         System.out.flush();
     }
@@ -437,9 +455,9 @@ public class Owner {
                 };
                 if (write != null) { json(exchange, 200, write); return; }
                 if (path.equals("/v1/stop")) {
-                    JsonObject answer = new JsonObject();
-                    answer.addProperty("stopping", true);
-                    json(exchange, 200, answer);
+                    OwnerCalls.Stopping answer = new OwnerCalls.Stopping();
+                    answer.stopping = true;
+                    json(exchange, 200, answer.json());
                     new Thread(() -> { close(); System.exit(0); }).start();
                     return;
                 }
@@ -493,30 +511,34 @@ public class Owner {
     }
 
     private JsonObject hello() {
-        JsonObject answer = identity();
-        answer.addProperty("protocol", PROTOCOL);
-        answer.addProperty("build", BUILD);
-        answer.addProperty("ghidra", Application.getApplicationVersion());
-        String languagePatch = languagePatch();
-        if (languagePatch != null) answer.addProperty("language_patch", languagePatch);
-        String decompilerPatch = decompilerPatch();
-        if (decompilerPatch != null) answer.addProperty("decompiler_patch", decompilerPatch);
-        answer.addProperty("functions", program.getFunctionManager().getFunctionCount());
-        answer.addProperty("changed", program.isChanged());
-        answer.addProperty("modification", modification());
-        answer.addProperty("writes", writes());
+        OwnerCalls.Hello answer = new OwnerCalls.Hello();
+        answer.module = options.get("module");
+        answer.project = options.get("project-id");
+        answer.program = program.getName();
+        answer.language = program.getLanguageID().toString();
+        answer.imageBase = hex(program.getImageBase());
+        answer.protocol = (long) PROTOCOL;
+        answer.schema = OwnerCalls.SCHEMA;
+        answer.build = BUILD;
+        answer.ghidra = Application.getApplicationVersion();
+        answer.languagePatch = languagePatch();
+        answer.decompilerPatch = decompilerPatch();
+        answer.functions = (long) program.getFunctionManager().getFunctionCount();
+        answer.changed = program.isChanged();
+        answer.modification = modification();
+        answer.writes = writes();
         if (lostFile != null && lostFile.isFile()) {
             try {
-                answer.addProperty("writes_lost", Files.readString(lostFile.toPath()).trim());
+                answer.writesLost = Files.readString(lostFile.toPath()).trim();
             } catch (Exception error) {
                 System.err.println("OWNER lost: " + error);
             }
         }
         if (leaseToken != null) {
-            answer.addProperty("lease_holder", leaseHolder);
-            answer.addProperty("lease_expires_in", Math.max(0, (leaseExpires - System.currentTimeMillis()) / 1000));
+            answer.leaseHolder = leaseHolder;
+            answer.leaseExpiresIn = Math.max(0, (leaseExpires - System.currentTimeMillis()) / 1000);
         }
-        return answer;
+        return answer.json();
     }
 
     /** What every answer is about. */
@@ -941,20 +963,22 @@ public class Owner {
                     ghidra.program.model.scalar.Scalar scalar = instruction.getScalar(index);
                     if (scalar == null || !holds(scalar, value)) continue;
                     Address at = instruction.getAddress();
-                    if (!isImmediate(instruction, index) && !immediateTakenForAddress(instruction, index)) {
-                        JsonObject item = new JsonObject();
-                        item.addProperty("address", hex(at));
-                        item.addProperty("operand", index);
-                        item.addProperty("text", instruction.toString());
-                        notImmediate.add(item);
-                        continue;
-                    }
+                    // Before the immediates: the analysis can take a frame's
+                    // size 0 for an address in an image based at zero.
                     if (onlyAdjustsStack(instruction, scalar)) {
                         JsonObject item = new JsonObject();
                         item.addProperty("address", hex(at));
                         item.addProperty("operand", index);
                         item.addProperty("text", instruction.toString());
                         stackAdjust.add(item);
+                        continue;
+                    }
+                    if (!isImmediate(instruction, index) && !immediateTakenForAddress(instruction, index)) {
+                        JsonObject item = new JsonObject();
+                        item.addProperty("address", hex(at));
+                        item.addProperty("operand", index);
+                        item.addProperty("text", instruction.toString());
+                        notImmediate.add(item);
                         continue;
                     }
                     String held = null;
@@ -6585,8 +6609,9 @@ public class Owner {
     // MARK: - The lease
 
     private void lease(HttpExchange exchange, JsonObject body) throws Exception {
+        OwnerCalls.LeaseRequest asked = OwnerCalls.LeaseRequest.read(body);
         expireLease();
-        String holder = string(body, "holder", "a client");
+        String holder = asked.holder;
         // The same holder asking again is a host that lost its token — a
         // server restarted while this owner ran on: it takes the lease over.
         if (leaseToken != null && leaseToken.length() > 0 && holder.equals(leaseHolder)) {
@@ -6602,7 +6627,7 @@ public class Owner {
             json(exchange, 409, refused);
             return;
         }
-        leaseTtl = Math.max(30, Math.min(integer(body, "ttl", 900), 86400)) * 1000L;
+        leaseTtl = Math.max(30, Math.min(asked.ttl, 86400)) * 1000L;
         leaseToken = UUID.randomUUID().toString();
         leaseHolder = holder;
         leaseExpires = System.currentTimeMillis() + leaseTtl;
@@ -6610,7 +6635,7 @@ public class Owner {
         JsonObject answer = identity();
         answer.addProperty("token", leaseToken);
         answer.addProperty("expires_in", leaseTtl / 1000);
-        json(exchange, 200, answer);
+        json(exchange, 200, OwnerCalls.Lease.read(answer).json());
     }
 
     private JsonObject release(HttpExchange exchange) throws Exception {
@@ -6621,7 +6646,7 @@ public class Owner {
         leaseHolder = null;
         JsonObject answer = identity();
         answer.addProperty("released", true);
-        return answer;
+        return OwnerCalls.Released.read(answer).json();
     }
 
     private void expireLease() {
@@ -9644,6 +9669,8 @@ public class Owner {
             throw new Failure(409, "Ghidra could not name " + asked + " (" + askedStorage
                 + (askedFirstUse == null ? "" : " at " + hex(askedFirstUse)) + "): the decompiler holds no variable"
                 + " it can keep the name on. Nothing was changed; say what it is in an eol comment");
+        } catch (Failure refused) {
+            throw refused;
         } catch (Exception error) {
             throw new Failure(400, error.getMessage() + holderOf(applied, function));
         }

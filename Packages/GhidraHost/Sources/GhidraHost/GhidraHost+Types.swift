@@ -329,8 +329,6 @@ extension GhidraHost {
     /// The program's language as its owner says.
     func ownerLanguage(_ module: SHA256Digest) async throws -> String? {
         let record = try await owner(of: module)
-        let hello = try? JSONSerialization.jsonObject(with: try await Self.call(record.port, "GET", "/v1/hello",
-                                                                              timeout: 10).data) as? [String: Any]
-        return hello?["language"] as? String
+        return try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).language
     }
 }

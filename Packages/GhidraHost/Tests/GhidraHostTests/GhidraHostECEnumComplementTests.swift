@@ -39,7 +39,7 @@ final class GhidraHostECEnumComplementTests: XCTestCase {
                                                    idle: 300, holder: "GhidraHostECEnumComplementTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
 
@@ -62,29 +62,29 @@ final class GhidraHostECEnumComplementTests: XCTestCase {
         let codes = try await c()
         XCTAssertTrue(codes.contains("EcCmd_AcpiWrEc_81"), "the premise: the enum prints \(codes)")
         XCTAssertFalse(codes.contains("~EcCmd_"), "\(codes)")
-        XCTAssertTrue(codes.contains("Command < 0x85"), "\(codes)")
+        XCTAssertTrue(codes.contains("case 0x84:"), "\(codes)")
 
-        // A list of values whose members OR to the bound (0x80 | 0x05): still a number, not
+        // A list of values whose members OR to a case (0x80 | 0x04): still a number, not
         // two members ORed (issue ed3655a2).
         try await post("/v1/type", ["c": """
             typedef enum _EC_TEST_STATE : unsigned char {
-                TestState_05 = 0x05, TestState_80 = 0x80, TestState_7A = 0x7A
+                TestState_04 = 0x04, TestState_80 = 0x80, TestState_7A = 0x7A
             } EC_TEST_STATE;
             """])
         try await post("/v1/set/signature", ["address": "0x1E42C", "signature": "void HostCommand(EC_TEST_STATE Command)"])
         let states = try await c()
-        XCTAssertFalse(states.contains("TestState_05|") || states.contains("|TestState_05"), "\(states)")
-        XCTAssertTrue(states.contains("Command < 0x85"), "\(states)")
+        XCTAssertFalse(states.contains("TestState_04|") || states.contains("|TestState_04"), "\(states)")
+        XCTAssertTrue(states.contains("case 0x84:"), "\(states)")
 
-        // Single-bit flags whose OR is 0x7A: the bound still reads as their complement.
+        // Single-bit flags whose OR is 0x0F: the case 0xF0 still reads as their complement.
         try await post("/v1/type", ["c": """
             typedef enum _EC_TEST_FLAGS : unsigned char {
-                TestFlag02 = 0x02, TestFlag08 = 0x08, TestFlag10 = 0x10, TestFlag20 = 0x20, TestFlag40 = 0x40
+                TestFlag01 = 0x01, TestFlag02 = 0x02, TestFlag04 = 0x04, TestFlag08 = 0x08
             } EC_TEST_FLAGS;
             """])
         try await post("/v1/set/signature", ["address": "0x1E42C", "signature": "void HostCommand(EC_TEST_FLAGS Command)"])
         let flags = try await c()
-        XCTAssertTrue(flags.contains("Command < ~("), "\(flags)")
-        XCTAssertTrue(flags.contains("TestFlag40"), "\(flags)")
+        XCTAssertTrue(flags.contains("case ~("), "\(flags)")
+        XCTAssertTrue(flags.contains("TestFlag08"), "\(flags)")
     }
 }

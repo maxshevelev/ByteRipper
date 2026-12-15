@@ -33,7 +33,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
                                                    idle: 300, holder: "GhidraOwnerEquateByteEnumTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
 
@@ -120,7 +120,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
                                                    idle: 300, holder: "GhidraOwnerEquateByteEnumTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
 
@@ -157,7 +157,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
                                                    idle: 300, holder: "GhidraOwnerEquateByteEnumTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
         let data = try await host.write(module, "/v1/set/equate", body: try JSONSerialization.data(withJSONObject: [
@@ -188,7 +188,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
                                                    idle: 300, holder: "GhidraOwnerEquateByteEnumTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
         func post(_ body: [String: Any]) async throws -> [String: Any] {

@@ -138,23 +138,18 @@ final class GhidraHostUnitTests: XCTestCase {
     /// The count survives an owner's restart, where the modification number
     /// starts again and a number from the session before compares with nothing.
     func testUnpublishedWritesAreReadFromTheCount() {
-        func published(modification: Int?, writes: Int?) -> ProjectState.Published {
-            ProjectState.Published(artifact: "a", recipe: "r", at: "now", modification: modification, writes: writes)
+        func published(writes: Int?) -> ProjectState.Published {
+            ProjectState.Published(artifact: "a", recipe: "r", at: "now", modification: 834, writes: writes)
         }
-        let afterRestart: [String: Any] = ["modification": 6, "writes": 501, "changed": false]
-        XCTAssertEqual(GhidraHost.holdsUnpublishedWrites(hello: afterRestart,
-                                                         published: published(modification: 834, writes: 500)), true)
-        XCTAssertEqual(GhidraHost.holdsUnpublishedWrites(hello: ["modification": 4, "writes": 500, "changed": false],
-                                                         published: published(modification: 834, writes: 500)), false)
+        func unpublished(_ writes: Int, changed: Bool = false, _ published: ProjectState.Published?) -> Bool {
+            GhidraHost.holdsUnpublishedWrites(writes: writes, changed: changed, published: published)
+        }
+        XCTAssertTrue(unpublished(501, published(writes: 500)))
+        XCTAssertFalse(unpublished(500, published(writes: 500)))
         // A publish made before the count: only what was counted since is work.
-        XCTAssertEqual(GhidraHost.holdsUnpublishedWrites(hello: ["modification": 4, "writes": 0, "changed": false],
-                                                         published: published(modification: 834, writes: nil)), false)
-        XCTAssertEqual(GhidraHost.holdsUnpublishedWrites(hello: ["modification": 5, "writes": 1, "changed": false],
-                                                         published: published(modification: 834, writes: nil)), true)
-        // An owner of an older build has no count.
-        XCTAssertEqual(GhidraHost.holdsUnpublishedWrites(hello: ["modification": 9, "changed": false],
-                                                         published: published(modification: 8, writes: nil)), true)
-        XCTAssertEqual(GhidraHost.holdsUnpublishedWrites(hello: ["changed": true], published: nil), true)
+        XCTAssertFalse(unpublished(0, published(writes: nil)))
+        XCTAssertTrue(unpublished(1, published(writes: nil)))
+        XCTAssertTrue(unpublished(0, changed: true, nil))
     }
 
     /// Two hosts share the cache: only the same sources may share a jar.

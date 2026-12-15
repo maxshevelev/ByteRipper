@@ -455,13 +455,13 @@ public actor GhidraHost {
             }
             if !held {
                 leases[module] = nil
-                _ = try? await Self.call(record.port, "DELETE", "/v1/lease", lease: token)
+                _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
             }
             return answer
         } catch {
             if !held {
                 leases[module] = nil
-                _ = try? await Self.call(record.port, "DELETE", "/v1/lease", lease: token)
+                _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
             }
             throw error
         }
@@ -526,7 +526,7 @@ public actor GhidraHost {
             // that stopped part way has written under.
             if !held, await holdsNoWrites(project, record) {
                 leases[module] = nil
-                _ = try? await Self.call(record.port, "DELETE", "/v1/lease", lease: token)
+                _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
             }
             throw error
         }
@@ -554,15 +554,13 @@ public actor GhidraHost {
     /// Whether the owner's count of changes stands where the last publish left
     /// it. An owner that does not answer has not said so.
     private func holdsNoWrites(_ project: GhidraProject, _ record: OwnerRecord) async -> Bool {
-        guard let data = try? await Self.call(record.port, "GET", "/v1/hello", timeout: 10).data,
-              let hello = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return Self.holdsUnpublishedWrites(hello: hello, published: try? project.state().published) == false
+        guard let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10) else { return false }
+        return Self.holdsUnpublishedWrites(writes: hello.writes, changed: hello.changed,
+                                           published: try? project.state().published) == false
     }
 
     private func ownerWrites(_ record: OwnerRecord) async -> Int? {
-        guard let data = try? await Self.call(record.port, "GET", "/v1/hello", timeout: 10).data,
-              let hello = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return hello["writes"] as? Int
+        try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes
     }
 
     /// Writes a done found to have changed nothing are not the store's to get:
@@ -577,13 +575,13 @@ public actor GhidraHost {
     /// project already holding writes the store has not got takes none: they are
     /// what a done is there to publish, and comparing against them would hide them.
     private func keepLeaseBaseline(_ module: SHA256Digest, _ record: OwnerRecord) async {
-        let data = try? await Self.call(record.port, "GET", "/v1/hello", timeout: 10).data
-        let hello = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        if let hello, Self.holdsUnpublishedWrites(hello: hello, published: try? project(module).state().published) != false {
+        let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
+        if let hello, Self.holdsUnpublishedWrites(writes: hello.writes, changed: hello.changed,
+                                                  published: try? project(module).state().published) {
             leaseBaselines[module] = nil
             return
         }
-        let writes = hello?["writes"] as? Int
+        let writes = hello?.writes
         if let writes, leaseBaselines[module]?.writes == writes { return }
         leaseBaselinesTaken += 1
         leaseBaselines[module] = await leaseBaseline(record).map { (writes, $0) }
@@ -599,7 +597,7 @@ public actor GhidraHost {
         }
         guard let text = try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8),
               let writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
-        return Self.holdsUnpublishedWrites(hello: ["writes": writes], published: state.published) == true
+        return Self.holdsUnpublishedWrites(writes: writes, changed: false, published: state.published)
     }
 
     /// nil when the owner does not answer: a done then publishes as it would.
@@ -615,12 +613,8 @@ public actor GhidraHost {
 
     private func lease(_ module: SHA256Digest, _ record: OwnerRecord) async throws -> String {
         if let token = leases[module] { return token }
-        let body = try JSONSerialization.data(withJSONObject: ["holder": configuration.holder, "ttl": 3600])
-        let data = try await Self.call(record.port, "POST", "/v1/lease", body: body).data
-        guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = answer["token"] as? String else {
-            throw GhidraHostError(.owner, "the owner gave no lease token")
-        }
+        let token = try await Self.ask(record.port, OwnerCalls.takeLease,
+                                       .init(holder: configuration.holder, ttl: 3600)).token
         leases[module] = token
         return token
     }
@@ -629,7 +623,7 @@ public actor GhidraHost {
     /// this host keeps its token: for the tests of a stale token.
     func lapseOwnerLease(_ module: SHA256Digest) async {
         guard let token = leases[module], let record = await runningOwner(project(module)) else { return }
-        _ = try? await Self.call(record.port, "DELETE", "/v1/lease", lease: token)
+        _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
     }
 
     // MARK: - Publish
@@ -1284,7 +1278,7 @@ public actor GhidraHost {
         if unchanged, quiet() {
             leases[module] = nil
             leaseBaselines[module] = nil
-            _ = try? await Self.call(record.port, "DELETE", "/v1/lease", lease: token)
+            _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
             await releaseStep?(.givenBack)
             // After the lease: giving it back saves, and the count moves with that.
             let writes = await ownerWrites(record)
@@ -1294,7 +1288,7 @@ public actor GhidraHost {
         let publication = try await publish(module, by: by, byHost: true)
         leases[module] = nil
         leaseBaselines[module] = nil
-        _ = try? await Self.call(record.port, "DELETE", "/v1/lease", lease: token)
+        _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
         return publication
     }
 
@@ -1320,7 +1314,7 @@ public actor GhidraHost {
         let project = self.project(module)
         guard let record = await runningOwner(project) else { return false }
         leases[module] = nil
-        if (try? await Self.call(record.port, "POST", "/v1/stop", timeout: 30)) == nil {
+        if (try? await Self.ask(record.port, OwnerCalls.stop, timeout: 30)) == nil {
             kill(record.pid, SIGTERM)
         }
         for _ in 0..<100 where Subprocess.isAlive(record.pid) {
@@ -1442,9 +1436,11 @@ public actor GhidraHost {
         guard replacingStale, let current = try? OwnerBuild.build(for: ghidra(), sources: configuration.sources) else {
             return record
         }
-        let running = (try? JSONSerialization.jsonObject(with: hello.data) as? [String: Any])?["build"] as? Int
-        guard running != current else { return record }
-        _ = try? await Self.call(record.port, "POST", "/v1/stop", timeout: 60)
+        // An owner of another schema answers what this host cannot read: it is
+        // an older build's, whatever it says of itself (contracts, M12).
+        let running = try? OwnerCalls.hello.answer(hello.data)
+        guard running?.build != current || running?.schema != OwnerCalls.schema else { return record }
+        _ = try? await Self.ask(record.port, OwnerCalls.stop, timeout: 60)
         for _ in 0..<120 where Subprocess.isAlive(record.pid) {
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
