@@ -1,40 +1,93 @@
 #!/bin/bash
 # Builds the hosting image, byteripper-server:<version> and :latest, for
-# linux/amd64, from the repository's root.
+# linux/amd64.
 #
-#   Scripts/hosting/build-image.sh [--save <file.tar.gz>]
+#   Scripts/hosting/build-image.sh [--work <folder>] [--save <file.tar.gz>]
 #
-# It builds in a builder of its own, `byteripper-build`, which takes at most 8 GB
-# of memory; BUILD_MEMORY=<size> sets another ceiling when it is made.
+# The work folder may be on any disk and is the one `Scripts/linux/build.sh`
+# uses: it holds `toolchain`, a Swift release for Ubuntu 24.04, and gets what is
+# compiled and downloaded. Kept, the next build compiles only what changed. Name
+# it once for this clone instead of on every call:
+#   git config byteripper.linuxWork "/Volumes/Some Disk/ByteRipper Linux Build"
+#
+# The server and Ghidra's patches are compiled in a container of its own that
+# takes at most 8 GB of memory (BUILD_MEMORY=<size> for another ceiling), never
+# in `docker build`: that one takes what the machine has, and starves a server
+# running beside it. The images only copy files: `byteripper-base:<key>` — Ubuntu,
+# a JDK, the patched Ghidra — once for each set of patches, and the server over it.
 #
 # --save writes the image to a file, to carry to the host without a registry:
 #   ssh host 'docker load' < file.tar.gz
 set -euo pipefail
 
+ghidra_url=https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip
+ghidra_sha=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
+ghidra_folder=ghidra_12.2_PUBLIC
+
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
+work="$(git -C "$repo" config byteripper.linuxWork || true)"
 save=""
 while [ $# -gt 0 ]; do
     case "$1" in
+        --work) work="${2:?--work takes a folder}"; shift 2 ;;
         --save) save="${2:?--save takes a file}"; shift 2 ;;
-        *) echo "usage: $0 [--save <file.tar.gz>]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--work <folder>] [--save <file.tar.gz>]" >&2; exit 2 ;;
     esac
 done
+if [ ! -x "$work/toolchain/usr/bin/swift" ]; then
+    echo "${work:-no work folder named}: no toolchain with Swift there; see the head of this script" >&2
+    exit 1
+fi
 version="$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)"
+memory="${BUILD_MEMORY:-8g}"
 
-# A builder of its own, with a ceiling on its memory: Docker's built-in one
-# takes what the machine has, and the compiler then starves the containers
-# beside it — a running server was killed so once.
-builder=byteripper-build
-docker buildx inspect "$builder" >/dev/null 2>&1 || docker buildx create --name "$builder" \
-    --driver docker-container --driver-opt "memory=${BUILD_MEMORY:-8g}" \
-    --driver-opt "memory-swap=${BUILD_MEMORY:-8g}" >/dev/null
+contained() { # a command in the build container, with the work folder as /work
+    docker run --rm --init --platform linux/amd64 --memory "$memory" --memory-swap "$memory" \
+        --mount "type=bind,source=$work,target=/work" byteripper-linux-build "$@"
+}
 
-docker buildx build --builder "$builder" --load --platform linux/amd64 \
-    -f "$repo/Scripts/hosting/Dockerfile" \
-    --build-arg VERSION="$version" \
-    -t "byteripper-server:$version" -t byteripper-server:latest \
-    "$repo"
-echo "built byteripper-server:$version"
+mkdir -p "$work/src/Scripts" "$work/build" "$work/download" "$work/ghidra"
+for folder in Packages Modules Skills; do
+    rsync -a --delete --exclude .build --exclude Package.resolved "$repo/$folder" "$work/src/"
+done
+cp -p "$repo/project.yml" "$work/src/"
+cp -p "$repo/Scripts/make-patched-ghidra.sh" "$work/src/Scripts/"
+docker build --platform linux/amd64 -t byteripper-linux-build "$repo/Scripts/linux"
+
+# ---------- The base, once for each set of patches ----------
+key="$( { cat "$repo/Scripts/make-patched-ghidra.sh" "$repo"/Skills/ghidra-uefi/language-patch/*.patch; echo "$ghidra_sha"; } \
+    | shasum -a 256 | cut -c1-12)"
+ghidra="$work/ghidra/hosting-$key"
+base="byteripper-base:$( { echo "$key"; cat "$repo/Scripts/hosting/Dockerfile.base"; } | shasum -a 256 | cut -c1-12)"
+if ! docker image inspect "$base" >/dev/null 2>&1; then
+    if [ ! -d "$ghidra" ]; then
+        zip="$work/download/$(basename "$ghidra_url")"
+        [ -f "$zip" ] || { curl -fL --retry 3 -o "$zip.part" "$ghidra_url" && mv "$zip.part" "$zip"; }
+        echo "$ghidra_sha  $zip" | shasum -a 256 -c -
+        # Made under another name, so a build cut off leaves no half install.
+        half="making-$key-$$"
+        contained bash -c "set -e; mkdir /tmp/stock; unzip -q '/work/download/$(basename "$zip")' -d /tmp/stock
+            /work/src/Scripts/make-patched-ghidra.sh /tmp/stock/$ghidra_folder /tmp/patched
+            rm -rf /tmp/patched/docs; cp -a /tmp/patched '/work/ghidra/$half'"
+        mv "$work/ghidra/$half" "$ghidra"
+    fi
+    docker build --platform linux/amd64 -f "$repo/Scripts/hosting/Dockerfile.base" \
+        --build-context ghidra="$ghidra" -t "$base" "$repo/Scripts/hosting"
+fi
+
+# ---------- The server ----------
+# The Swift runtime and Foundation linked in, so the image needs no toolchain.
+contained swift build -c release --static-swift-stdlib --package-path Packages/ByteRipperServer \
+    --scratch-path /work/build/hosting --product byteripper-server
+out="$work/build/hosting-out"
+mkdir -p "$out"
+rsync -aL --delete --include '/byteripper-server' --include '/*.resources' --include '/*.resources/**' --exclude '*' \
+    "$work/build/hosting/release/" "$out/"
+chmod 755 "$out/byteripper-server"
+docker build --platform linux/amd64 -f "$repo/Scripts/hosting/Dockerfile" \
+    --build-arg BASE_IMAGE="$base" --build-arg VERSION="$version" --build-context server="$out" \
+    -t "byteripper-server:$version" -t byteripper-server:latest "$repo"
+echo "built byteripper-server:$version on $base"
 
 if [ -n "$save" ]; then
     docker save "byteripper-server:$version" | gzip > "$save"

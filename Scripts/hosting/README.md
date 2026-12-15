@@ -28,6 +28,20 @@ JDK. Everything the server keeps lives in one folder of the host, mounted at
 On a machine with the repository and Docker (an Apple-silicon Mac builds for
 amd64 under emulation, slowly):
 
+The build keeps what it compiles and downloads in a work folder, which may be on
+any disk and takes about 15 GB; the next build compiles only what changed. The
+folder holds `toolchain`, a Swift release for Ubuntu 24.04 unpacked from
+swift.org. Name it once for the clone, or with `--work` on a call:
+
+```bash
+git config byteripper.linuxWork "/path/to/the/work folder"
+```
+
+The compiler runs in a container that takes at most 8 GB of memory
+(`BUILD_MEMORY`), so a server on the same Docker keeps running. The image is a
+base — Ubuntu, a JDK, the patched Ghidra, rebuilt when the patches change — and
+the server's files over it.
+
 ```bash
 Scripts/hosting/build-image.sh --save byteripper-server.tar.gz
 scp byteripper-server.tar.gz Scripts/hosting/compose.yaml Scripts/hosting/Caddyfile host:/opt/byteripper/

@@ -1,0 +1,18 @@
+# What the analysis server runs on and an update leaves alone: Ubuntu, a JDK and
+# the patched Ghidra. `build-image.sh` builds it when this file, the patches or
+# Ghidra's release change, and names it by them; the server's image
+# (`Dockerfile`) is this one and the server's own files.
+#
+# The context `ghidra` is the patched install, made outside the image.
+
+ARG UBUNTU_IMAGE=ubuntu:24.04
+FROM ${UBUNTU_IMAGE}
+# A JDK, not a JRE: the server compiles its owner against the Ghidra it runs.
+# curl answers the health check; tar and gzip unpack EDK2 into the cache;
+# zip and unzip pack a module's kept project with each revision and restore it.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates curl gzip openjdk-25-jdk-headless tar tzdata unzip zip \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --user-group --home-dir /data/home --no-create-home byteripper
+COPY --from=ghidra --chown=root:root . /opt/ghidra
+ENV PATH="/opt/byteripper/bin:${PATH}" LANG=C.UTF-8 GHIDRA_HOME=/opt/ghidra
