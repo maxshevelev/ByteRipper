@@ -15,7 +15,7 @@ final class OwnerCalls {
     private OwnerCalls() {}
 
     /** What both sides must agree on; said in `hello`. */
-    static final String SCHEMA = "7a0b8cc65fcf";
+    static final String SCHEMA = "af953322e341";
 
     /** What every answer is about. */
     static final class Identity {
@@ -232,6 +232,294 @@ final class OwnerCalls {
             put(out, "Released", "language", true, language, JsonPrimitive::new);
             put(out, "Released", "image_base", true, imageBase, JsonPrimitive::new);
             put(out, "Released", "released", true, released, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The shapes, size-full, whose bodies are to list their constants. */
+    static final class FactsRequest {
+        List<String> constantsOf;
+
+        private static final Set<String> KNOWN = Set.of("constants_of");
+
+        static FactsRequest read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FactsRequest read = new FactsRequest();
+            read.constantsOf = take(from, place, "constants_of", true, list(OwnerCalls::string));
+            return read;
+        }
+
+        static FactsRequest read(JsonElement value) {
+            return read(value, "FactsRequest");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FactsRequest", "constants_of", true, constantsOf, listOut(JsonPrimitive::new));
+            return out;
+        }
+    }
+
+    /** What one reading of the program says of every function (TOOL_CONTRACTS §7.1). */
+    static final class Facts {
+        String module;
+        String project;
+        String program;
+        String language;
+        String imageBase;
+        List<FunctionFact> functions;
+
+        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base", "functions");
+
+        static Facts read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            Facts read = new Facts();
+            read.module = take(from, place, "module", true, OwnerCalls::string);
+            read.project = take(from, place, "project", false, OwnerCalls::string);
+            read.program = take(from, place, "program", true, OwnerCalls::string);
+            read.language = take(from, place, "language", true, OwnerCalls::string);
+            read.imageBase = take(from, place, "image_base", true, OwnerCalls::string);
+            read.functions = take(from, place, "functions", true, list(FunctionFact::read));
+            return read;
+        }
+
+        static Facts read(JsonElement value) {
+            return read(value, "Facts");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "Facts", "module", true, module, JsonPrimitive::new);
+            put(out, "Facts", "project", false, project, JsonPrimitive::new);
+            put(out, "Facts", "program", true, program, JsonPrimitive::new);
+            put(out, "Facts", "language", true, language, JsonPrimitive::new);
+            put(out, "Facts", "image_base", true, imageBase, JsonPrimitive::new);
+            put(out, "Facts", "functions", true, functions, listOut(FunctionFact::json));
+            return out;
+        }
+    }
+
+    /** One function. A thunk has no body here; a short body, under four instructions, lists its rows. */
+    static final class FunctionFact {
+        String address;
+        String name;
+        Boolean named;
+        Boolean thunk;
+        String body;
+        List<FactRow> rows;
+        String referenceBytes;
+        List<FactGlobal> globals;
+        List<FactCall> calls;
+        List<FactConstant> constants;
+        FactMark mark;
+        List<String> declined;
+
+        private static final Set<String> KNOWN = Set.of("address", "name", "named", "thunk", "body", "rows", "reference_bytes", "globals", "calls", "constants", "mark", "declined");
+
+        static FunctionFact read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FunctionFact read = new FunctionFact();
+            read.address = take(from, place, "address", true, OwnerCalls::string);
+            read.name = take(from, place, "name", true, OwnerCalls::string);
+            read.named = take(from, place, "named", true, OwnerCalls::bool);
+            read.thunk = take(from, place, "thunk", true, OwnerCalls::bool);
+            read.body = take(from, place, "body", false, OwnerCalls::string);
+            read.rows = take(from, place, "rows", false, list(FactRow::read));
+            read.referenceBytes = take(from, place, "reference_bytes", false, OwnerCalls::string);
+            read.globals = take(from, place, "globals", true, list(FactGlobal::read));
+            read.calls = take(from, place, "calls", true, list(FactCall::read));
+            read.constants = take(from, place, "constants", false, list(FactConstant::read));
+            read.mark = take(from, place, "mark", false, FactMark::read);
+            read.declined = take(from, place, "declined", true, list(OwnerCalls::string));
+            return read;
+        }
+
+        static FunctionFact read(JsonElement value) {
+            return read(value, "FunctionFact");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FunctionFact", "address", true, address, JsonPrimitive::new);
+            put(out, "FunctionFact", "name", true, name, JsonPrimitive::new);
+            put(out, "FunctionFact", "named", true, named, JsonPrimitive::new);
+            put(out, "FunctionFact", "thunk", true, thunk, JsonPrimitive::new);
+            put(out, "FunctionFact", "body", false, body, JsonPrimitive::new);
+            put(out, "FunctionFact", "rows", false, rows, listOut(FactRow::json));
+            put(out, "FunctionFact", "reference_bytes", false, referenceBytes, JsonPrimitive::new);
+            put(out, "FunctionFact", "globals", true, globals, listOut(FactGlobal::json));
+            put(out, "FunctionFact", "calls", true, calls, listOut(FactCall::json));
+            put(out, "FunctionFact", "constants", false, constants, listOut(FactConstant::json));
+            put(out, "FunctionFact", "mark", false, mark, FactMark::json);
+            put(out, "FunctionFact", "declined", true, declined, listOut(JsonPrimitive::new));
+            return out;
+        }
+    }
+
+    /** One instruction and the targets of its references but a fallthrough. */
+    static final class FactRow {
+        String address;
+        String bytes;
+        List<String> references;
+
+        private static final Set<String> KNOWN = Set.of("address", "bytes", "references");
+
+        static FactRow read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FactRow read = new FactRow();
+            read.address = take(from, place, "address", true, OwnerCalls::string);
+            read.bytes = take(from, place, "bytes", true, OwnerCalls::string);
+            read.references = take(from, place, "references", true, list(OwnerCalls::string));
+            return read;
+        }
+
+        static FactRow read(JsonElement value) {
+            return read(value, "FactRow");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FactRow", "address", true, address, JsonPrimitive::new);
+            put(out, "FactRow", "bytes", true, bytes, JsonPrimitive::new);
+            put(out, "FactRow", "references", true, references, listOut(JsonPrimitive::new));
+            return out;
+        }
+    }
+
+    /** A datum the body reads at an offset from its entry; shared says whether its type is a shared one. */
+    static final class FactGlobal {
+        String offset;
+        String address;
+        String name;
+        String type;
+        String guid;
+        String text;
+        Boolean shared;
+
+        private static final Set<String> KNOWN = Set.of("offset", "address", "name", "type", "guid", "text", "shared");
+
+        static FactGlobal read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FactGlobal read = new FactGlobal();
+            read.offset = take(from, place, "offset", true, OwnerCalls::string);
+            read.address = take(from, place, "address", true, OwnerCalls::string);
+            read.name = take(from, place, "name", false, OwnerCalls::string);
+            read.type = take(from, place, "type", false, OwnerCalls::string);
+            read.guid = take(from, place, "guid", false, OwnerCalls::string);
+            read.text = take(from, place, "text", false, OwnerCalls::string);
+            read.shared = take(from, place, "shared", true, OwnerCalls::bool);
+            return read;
+        }
+
+        static FactGlobal read(JsonElement value) {
+            return read(value, "FactGlobal");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FactGlobal", "offset", true, offset, JsonPrimitive::new);
+            put(out, "FactGlobal", "address", true, address, JsonPrimitive::new);
+            put(out, "FactGlobal", "name", false, name, JsonPrimitive::new);
+            put(out, "FactGlobal", "type", false, type, JsonPrimitive::new);
+            put(out, "FactGlobal", "guid", false, guid, JsonPrimitive::new);
+            put(out, "FactGlobal", "text", false, text, JsonPrimitive::new);
+            put(out, "FactGlobal", "shared", true, shared, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** A call or a jump out of the body by the number of its instruction: the callee behind every thunk, or an external function's library and name. */
+    static final class FactCall {
+        Long place;
+        String to;
+        String external;
+
+        private static final Set<String> KNOWN = Set.of("place", "to", "external");
+
+        static FactCall read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FactCall read = new FactCall();
+            read.place = take(from, place, "place", true, OwnerCalls::integer);
+            read.to = take(from, place, "to", false, OwnerCalls::string);
+            read.external = take(from, place, "external", false, OwnerCalls::string);
+            return read;
+        }
+
+        static FactCall read(JsonElement value) {
+            return read(value, "FactCall");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FactCall", "place", true, place, JsonPrimitive::new);
+            put(out, "FactCall", "to", false, to, JsonPrimitive::new);
+            put(out, "FactCall", "external", false, external, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** A value an instruction holds that is no address; argument_of is the function it is handed to. */
+    static final class FactConstant {
+        String offset;
+        Long operand;
+        String value;
+        String argumentOf;
+
+        private static final Set<String> KNOWN = Set.of("offset", "operand", "value", "argument_of");
+
+        static FactConstant read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FactConstant read = new FactConstant();
+            read.offset = take(from, place, "offset", true, OwnerCalls::string);
+            read.operand = take(from, place, "operand", true, OwnerCalls::integer);
+            read.value = take(from, place, "value", true, OwnerCalls::string);
+            read.argumentOf = take(from, place, "argument_of", false, OwnerCalls::string);
+            return read;
+        }
+
+        static FactConstant read(JsonElement value) {
+            return read(value, "FactConstant");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FactConstant", "offset", true, offset, JsonPrimitive::new);
+            put(out, "FactConstant", "operand", true, operand, JsonPrimitive::new);
+            put(out, "FactConstant", "value", true, value, JsonPrimitive::new);
+            put(out, "FactConstant", "argument_of", false, argumentOf, JsonPrimitive::new);
+            return out;
+        }
+    }
+
+    /** The entry the project links the function to, and whether its review changed since. */
+    static final class FactMark {
+        String id;
+        Long version;
+        Boolean edited;
+        List<String> codes;
+
+        private static final Set<String> KNOWN = Set.of("id", "version", "edited", "codes");
+
+        static FactMark read(JsonElement value, String place) {
+            JsonObject from = object(value, place, KNOWN);
+            FactMark read = new FactMark();
+            read.id = take(from, place, "id", true, OwnerCalls::string);
+            read.version = take(from, place, "version", true, OwnerCalls::integer);
+            read.edited = take(from, place, "edited", true, OwnerCalls::bool);
+            read.codes = take(from, place, "codes", false, list(OwnerCalls::string));
+            return read;
+        }
+
+        static FactMark read(JsonElement value) {
+            return read(value, "FactMark");
+        }
+
+        JsonObject json() {
+            JsonObject out = new JsonObject();
+            put(out, "FactMark", "id", true, id, JsonPrimitive::new);
+            put(out, "FactMark", "version", true, version, JsonPrimitive::new);
+            put(out, "FactMark", "edited", true, edited, JsonPrimitive::new);
+            put(out, "FactMark", "codes", false, codes, listOut(JsonPrimitive::new));
             return out;
         }
     }

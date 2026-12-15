@@ -44,6 +44,60 @@
       "include": "Identity",
       "fields": { "released": "bool" }
     },
+    "FactsRequest": {
+      "about": "The shapes, size-full, whose bodies are to list their constants.",
+      "fields": { "constants_of": "[string]" }
+    },
+    "Facts": {
+      "about": "What one reading of the program says of every function (TOOL_CONTRACTS §7.1).",
+      "include": "Identity",
+      "fields": { "functions": "[FunctionFact]" }
+    },
+    "FunctionFact": {
+      "about": "One function. A thunk has no body here; a short body, under four instructions, lists its rows.",
+      "fields": {
+        "address": "string",
+        "name": "string",
+        "named": "bool",
+        "thunk": "bool",
+        "body?": "string",
+        "rows?": "[FactRow]",
+        "reference_bytes?": "string",
+        "globals": "[FactGlobal]",
+        "calls": "[FactCall]",
+        "constants?": "[FactConstant]",
+        "mark?": "FactMark",
+        "declined": "[string]"
+      }
+    },
+    "FactRow": {
+      "about": "One instruction and the targets of its references but a fallthrough.",
+      "fields": { "address": "string", "bytes": "string", "references": "[string]" }
+    },
+    "FactGlobal": {
+      "about": "A datum the body reads at an offset from its entry; shared says whether its type is a shared one.",
+      "fields": {
+        "offset": "string",
+        "address": "string",
+        "name?": "string",
+        "type?": "string",
+        "guid?": "string",
+        "text?": "string",
+        "shared": "bool"
+      }
+    },
+    "FactCall": {
+      "about": "A call or a jump out of the body by the number of its instruction: the callee behind every thunk, or an external function's library and name.",
+      "fields": { "place": "int", "to?": "string", "external?": "string" }
+    },
+    "FactConstant": {
+      "about": "A value an instruction holds that is no address; argument_of is the function it is handed to.",
+      "fields": { "offset": "string", "operand": "int", "value": "string", "argument_of?": "string" }
+    },
+    "FactMark": {
+      "about": "The entry the project links the function to, and whether its review changed since.",
+      "fields": { "id": "string", "version": "int", "edited": "bool", "codes?": "[string]" }
+    },
     "Stopping": {
       "about": "The owner saves and ends after this answer.",
       "fields": { "stopping": "bool" }
@@ -53,6 +107,7 @@
     "hello": { "method": "GET", "path": "/v1/hello", "answer": "Hello" },
     "takeLease": { "method": "POST", "path": "/v1/lease", "body": "LeaseRequest", "answer": "Lease" },
     "releaseLease": { "method": "DELETE", "path": "/v1/lease", "answer": "Released" },
+    "facts": { "method": "POST", "path": "/v1/facts", "body": "FactsRequest", "answer": "Facts" },
     "stop": { "method": "POST", "path": "/v1/stop", "answer": "Stopping" }
   }
 }

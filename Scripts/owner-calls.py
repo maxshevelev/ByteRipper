@@ -91,12 +91,12 @@ def java_name(name):
     return camel(name) + "_" if camel(name) in JAVA_WORDS else camel(name)
 
 
-def swift_type(kind):
+def swift_type(kind, scope=""):
     if kind.startswith("["):
-        return f"[{swift_type(kind[1:-1])}]"
+        return f"[{swift_type(kind[1:-1], scope)}]"
     if kind.startswith("{"):
-        return f"[String: {swift_type(kind[1:-1])}]"
-    return PLAIN[kind][0] if kind in PLAIN else kind
+        return f"[String: {swift_type(kind[1:-1], scope)}]"
+    return PLAIN[kind][0] if kind in PLAIN else scope + kind
 
 
 def swift(schema):
@@ -122,7 +122,7 @@ def swift(schema):
                 "        try OwnerStrict.onlyKnown(CodingKeys.self, in: decoder)",
                 "        let fields = try decoder.container(keyedBy: CodingKeys.self)"]
         for f, o, k in schema.fields(name):
-            read = f"try fields.decode({swift_type(k)}.self, forKey: .{camel(f)})"
+            read = f"try fields.decode({swift_type(k, 'OwnerCalls.')}.self, forKey: .{camel(f)})"
             # A null is a value of another type, not an absent field.
             out.append(f"        {swift_name(f)} = " + (f"fields.contains(.{camel(f)}) ? {read} : nil" if o else read))
         out += ["    }", "}", ""]

@@ -408,6 +408,10 @@ public class Owner {
                 if (path.equals("/v1/published")) { json(exchange, 200, published()); return; }
                 if (path.equals("/v1/lease")) { lease(exchange, body(exchange)); return; }
                 // The registry's reads take a body (the keys) and write nothing.
+                if (path.equals("/v1/facts")) {
+                    json(exchange, 200, facts(OwnerCalls.FactsRequest.read(body(exchange))).json());
+                    return;
+                }
                 if (path.equals("/v1/library/match")) { json(exchange, 200, libraryMatch(body(exchange))); return; }
                 if (path.equals("/v1/library/compare")) { json(exchange, 200, libraryCompare(body(exchange))); return; }
                 if (path.equals("/v1/library/apply")) { json(exchange, 200, libraryApply(exchange)); return; }
@@ -4493,7 +4497,6 @@ public class Owner {
                                                      : "the bodies hold different numbers of constants");
             return answer;
         }
-        ghidra.feature.fid.service.FidService fid = new ghidra.feature.fid.service.FidService();
         JsonArray differences = new JsonArray();
         boolean allAssert = true;
         for (int index = 0; index < ours.size(); index++) {
@@ -4505,7 +4508,7 @@ public class Owner {
             }
             if (own.get("value").equals(other.get("value"))) continue;
             Address at = function.getEntryPoint().add(relative(own.get("offset").getAsString()));
-            boolean code = assertArgument(program.getListing().getInstructionAt(at), assertKeys, assertIds, fid);
+            boolean code = assertArgument(program.getListing().getInstructionAt(at), assertKeys, assertIds);
             allAssert &= code;
             JsonObject item = own.deepCopy();
             item.addProperty("entry_value", other.get("value").getAsString());
@@ -4518,29 +4521,140 @@ public class Owner {
         return answer;
     }
 
-    private boolean assertArgument(Instruction instruction, java.util.Set<String> keys, java.util.Set<String> ids,
-                                   ghidra.feature.fid.service.FidService fid) throws Exception {
-        if (instruction == null) return false;
+    private boolean assertArgument(Instruction instruction, java.util.Set<String> keys, java.util.Set<String> ids)
+            throws Exception {
+        Function callee = argumentOf(instruction);
+        if (callee == null) return false;
+        JsonObject mark = libraryMark(callee);
+        if (mark != null && ids.contains(mark.get("id").getAsString())) return true;
+        ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(callee);
+        return hash != null && keys.contains(bodyKey(hash));
+    }
+
+    /**
+     * The function the instruction hands its value to: a `PUSH` or a `MOV` into
+     * a register, followed within a few instructions, with no branch between,
+     * by a call to one function. Null for any other.
+     */
+    private Function argumentOf(Instruction instruction) {
+        if (instruction == null) return null;
         String mnemonic = instruction.getMnemonicString().toUpperCase(java.util.Locale.ROOT);
         boolean argument = mnemonic.equals("PUSH")
             || (mnemonic.equals("MOV") && instruction.getRegister(0) != null);
-        if (!argument) return false;
+        if (!argument) return null;
         Instruction next = instruction.getNext();
         for (int step = 0; step < 6 && next != null; step++, next = next.getNext()) {
             ghidra.program.model.symbol.FlowType flow = next.getFlowType();
             if (flow.isCall()) {
                 Address[] targets = next.getFlows();
-                if (targets.length != 1) return false;
-                Function callee = program.getFunctionManager().getFunctionAt(targets[0]);
-                if (callee == null) return false;
-                JsonObject mark = libraryMark(callee);
-                if (mark != null && ids.contains(mark.get("id").getAsString())) return true;
-                ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(callee);
-                return hash != null && keys.contains(bodyKey(hash));
+                return targets.length == 1 ? program.getFunctionManager().getFunctionAt(targets[0]) : null;
             }
-            if (flow.isJump() || flow.isTerminal()) return false;
+            if (flow.isJump() || flow.isTerminal()) return null;
         }
-        return false;
+        return null;
+    }
+
+    /**
+     * `POST /v1/facts`: what the rule of which entry a function is reads
+     * (`LibraryIndex.identify`), of every function, from one reading of the
+     * program. Says nothing of the registry and writes nothing.
+     */
+    private OwnerCalls.Facts facts(OwnerCalls.FactsRequest asked) throws Exception {
+        java.util.Set<String> shapes = new java.util.HashSet<>(asked.constantsOf);
+        OwnerCalls.Facts answer = new OwnerCalls.Facts();
+        identify(answer);
+        answer.functions = new java.util.ArrayList<>();
+        for (Function function : program.getFunctionManager().getFunctions(true)) {
+            if (function.isExternal()) continue;
+            OwnerCalls.FunctionFact fact = new OwnerCalls.FunctionFact();
+            fact.address = hex(function.getEntryPoint());
+            fact.name = function.getName();
+            fact.named = function.getSymbol().getSource() == SourceType.USER_DEFINED;
+            fact.thunk = function.isThunk();
+            fact.globals = new java.util.ArrayList<>();
+            fact.calls = new java.util.ArrayList<>();
+            fact.declined = declined(function);
+            answer.functions.add(fact);
+            ghidra.feature.fid.hash.FidHashQuad hash = fact.thunk ? null : ExportCode.bodyHash(function);
+            JsonObject mark = libraryMark(function);
+            if (mark != null) {
+                fact.mark = new OwnerCalls.FactMark();
+                fact.mark.id = mark.get("id").getAsString();
+                fact.mark.version = mark.get("version").getAsLong();
+                fact.mark.edited = !atItsMark(function, hash, mark);
+                if (mark.has("codes")) {
+                    fact.mark.codes = new java.util.ArrayList<>();
+                    for (JsonElement code : mark.getAsJsonArray("codes")) fact.mark.codes.add(code.getAsString());
+                }
+            }
+            if (hash == null) continue;
+            fact.body = bodyKey(hash);
+            fact.referenceBytes = ExportCode.referenceBytes(function);
+            java.util.Map<String, Address> read = new java.util.LinkedHashMap<>();
+            libraryOutside(function, read, new java.util.HashSet<>());
+            for (JsonElement each : libraryGlobals(function, read)) {
+                fact.globals.add(OwnerCalls.FactGlobal.read(each));
+            }
+            boolean rows = hash.getCodeUnitSize() < 4;
+            if (rows) fact.rows = new java.util.ArrayList<>();
+            readCalls(function, fact, rows);
+            if (shapes.contains(shapeKey(hash))) fact.constants = factConstants(function);
+        }
+        return answer;
+    }
+
+    private void identify(OwnerCalls.Facts answer) {
+        answer.module = options.get("module");
+        answer.project = options.get("project-id");
+        answer.program = program.getName();
+        answer.language = program.getLanguageID().toString();
+        answer.imageBase = hex(program.getImageBase());
+    }
+
+    /** The calls of the body by the number of their instruction, and its rows when asked. */
+    private void readCalls(Function function, OwnerCalls.FunctionFact fact, boolean rows) throws Exception {
+        long place = 0;
+        for (Instruction instruction : program.getListing().getInstructions(function.getBody(), true)) {
+            java.util.List<String> references = new java.util.ArrayList<>();
+            java.util.Set<String> called = new java.util.HashSet<>();
+            for (Reference reference : instruction.getReferencesFrom()) {
+                ghidra.program.model.symbol.RefType type = reference.getReferenceType();
+                if (type.isFallthrough()) continue;
+                references.add(hex(reference.getToAddress()));
+                Address to = reference.getToAddress();
+                if (!type.isCall() && !type.isJump() || function.getBody().contains(to)) continue;
+                OwnerCalls.FactCall call = new OwnerCalls.FactCall();
+                call.place = place;
+                Function target = program.getFunctionManager().getFunctionAt(to);
+                if (target != null && target.isThunk()) target = target.getThunkedFunction(true);
+                if (target != null && target.isExternal()) {
+                    call.external = target.getExternalLocation().getLibraryName() + "!" + target.getName();
+                } else {
+                    call.to = hex(target != null ? target.getEntryPoint() : to);
+                }
+                if (called.add(call.to + " " + call.external)) fact.calls.add(call);
+            }
+            if (rows) {
+                OwnerCalls.FactRow row = new OwnerCalls.FactRow();
+                row.address = hex(instruction.getAddress());
+                row.bytes = hexBytes(instruction.getBytes());
+                row.references = references;
+                fact.rows.add(row);
+            }
+            place++;
+        }
+    }
+
+    private java.util.List<OwnerCalls.FactConstant> factConstants(Function function) throws Exception {
+        java.util.List<OwnerCalls.FactConstant> list = new java.util.ArrayList<>();
+        for (JsonElement each : constants(function)) {
+            OwnerCalls.FactConstant constant = OwnerCalls.FactConstant.read(each);
+            Function to = argumentOf(program.getListing().getInstructionAt(
+                function.getEntryPoint().add(relative(constant.offset))));
+            if (to != null) constant.argumentOf = hex(to.getEntryPoint());
+            list.add(constant);
+        }
+        return list;
     }
 
     /**

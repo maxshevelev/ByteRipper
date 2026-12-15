@@ -20,6 +20,15 @@ public struct FunctionFacts: Equatable, Sendable {
         }
     }
 
+    /// The digest of what the body's data references point at.
+    public enum ReferenceBytes: Equatable, Sendable {
+        /// The reading did not say.
+        case unknown
+        /// The body has no such reference: other than an entry that has some.
+        case none
+        case digest(String)
+    }
+
     public var address: UInt64
     public var name: String
     /// A thunk or an external function: it has no entry.
@@ -28,7 +37,7 @@ public struct FunctionFacts: Equatable, Sendable {
     public var body: String?
     /// A short body's instructions with their displacements masked (`LibraryShortShape`).
     public var shortShape: String?
-    public var referenceBytes: String?
+    public var referenceBytes: ReferenceBytes
     public var globals: [LibraryGlobal]?
     public var calls: [Call]
     /// The entry the project says the function is linked to.
@@ -39,7 +48,7 @@ public struct FunctionFacts: Equatable, Sendable {
     public var variantOf: Set<String>
 
     public init(address: UInt64, name: String = "", standsForAnother: Bool = false, body: String? = nil,
-                shortShape: String? = nil, referenceBytes: String? = nil, globals: [LibraryGlobal]? = nil,
+                shortShape: String? = nil, referenceBytes: ReferenceBytes = .unknown, globals: [LibraryGlobal]? = nil,
                 calls: [Call] = [], mark: String? = nil, declined: Set<String> = [], variantOf: Set<String> = []) {
         self.address = address
         self.name = name
@@ -171,9 +180,12 @@ private struct IdentityRule {
         if index.entries[id] == nil { return .takenOut }
         if foreign.contains(id) { return .otherLanguage }
         if function.declined.contains(id) { return .declined }
-        if let here = function.referenceBytes, index.bytesDiffer(id: id, body: body, referenceBytes: here) {
-            return .referenceBytes
+        let differ = switch function.referenceBytes {
+        case .unknown: false
+        case .none: index.bytesDiffer(id: id, body: body, referenceBytes: nil)
+        case .digest(let here): index.bytesDiffer(id: id, body: body, referenceBytes: here)
         }
+        if differ { return .referenceBytes }
         if let globals = function.globals, let why = index.globalsDiffer(id: id, body: body, globals: globals) {
             return .global(why)
         }

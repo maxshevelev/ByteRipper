@@ -107,6 +107,31 @@ final class GhidraHostLibraryTests: XCTestCase {
         let plan = try json(await host.library(other, .init(action: .status)))
         let toApply = (plan["to_apply"] as? [[String: Any]] ?? []).compactMap { $0["address"] as? String }
         XCTAssertTrue(toApply.contains(theirs), "\(plan.keys.sorted())")
+
+        // The one rule says the same of it, linked or not, and a decline takes it.
+        let index = try store.libraryIndex()
+        let at = try XCTUnwrap(CodeAddress(hex: theirs)).value
+        let id = try XCTUnwrap(index.entries.first { $0.value.name == "CopyGuid" }).key
+        let open = try await host.identity(other, index: index)
+        XCTAssertEqual(open.answers[at]?.answer, .entry(id))
+        XCTAssertNil(open.facts.functions.first { $0.address == theirs }?.mark)
+        _ = try await host.library(other, .init(action: .apply, address: theirs, takeText: true))
+        let linked = try await host.identity(other, index: index)
+        XCTAssertEqual(linked.answers[at]?.answer, .entry(id))
+        XCTAssertEqual(linked.facts.functions.first { $0.address == theirs }?.mark?.id, id)
+        XCTAssertNil(linked.answers[at]?.refuted)
+        _ = try await host.library(other, .init(action: .decline, address: theirs, id: id))
+        let declined = try await host.identity(other, index: index)
+        XCTAssertEqual(declined.answers[at]?.out[id], .declined)
+
+        // A call's place is its instruction's number in the body.
+        let caller = try XCTUnwrap(open.facts.functions.first { !$0.calls.isEmpty })
+        let rows = try json(await host.read(other, "/v1/disassembly/\(caller.address)?limit=2000"))["instructions"]
+            as? [[String: Any]] ?? []
+        for call in caller.calls {
+            let text = rows[call.place]["text"] as? String ?? ""
+            XCTAssertTrue(text.hasPrefix("CALL") || text.hasPrefix("J"), "\(call): \(text)")
+        }
     }
 
     /// With the registry reading through, `ghidra_function` and `ghidra_functions`

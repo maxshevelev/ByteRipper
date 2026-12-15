@@ -604,6 +604,17 @@ Before step 2 replaces anything, the old and the new identity are both run over 
 the stored modules, once, and each difference is explained. This is a check of the rework,
 not a permanent step of a deploy.
 
+Done on 2026-12-15 over a copy of the live server's 245 modules, 26,235 functions: 56
+differ, each explained, and in each the new answer is the one §7.2 asks for.
+
+- 40 lose an entry: a function they call, directly or further down, is not the entry's
+  callee. Today's code compares a caller with the callee's body alone and does not ask
+  whether that callee was refused; it also never compares an entry that lists its callees
+  but has no code (four functions calling another `IsDevicePathValid`).
+- 14 gain one: 13 call an unmarked short body, which now counts as possible; one calls its
+  callee through a thunk, which now stands for its target.
+- 2 carry a mark the old plan passed over in silence: one declined, one taken out.
+
 ## 13. What the code does today against this contract
 
 Found by reading; the ones marked * were not reproduced.

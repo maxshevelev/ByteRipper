@@ -74,10 +74,14 @@ final class LibraryIdentityTests: XCTestCase {
         let id = hold(body(1), referenceBytes: "aa")
         var here = function(0x10, body(1))
         XCTAssertEqual(identify([here])[0x10]?.answer, .entry(id))
-        here.referenceBytes = "aa"
+        here.referenceBytes = .digest("aa")
         XCTAssertEqual(identify([here])[0x10]?.answer, .entry(id))
-        here.referenceBytes = "bb"
-        XCTAssertEqual(identify([here])[0x10]?.out[id], .referenceBytes)
+        for other in [FunctionFacts.ReferenceBytes.digest("bb"), .none] {
+            here.referenceBytes = other
+            XCTAssertEqual(identify([here])[0x10]?.out[id], .referenceBytes)
+        }
+        let unlearned = hold(body(2))
+        XCTAssertEqual(identify([function(0x20, body(2))])[0x20]?.answer, .entry(unlearned))
     }
 
     func testAGlobalOfAnotherTypeTakesTheEntryOut() {
