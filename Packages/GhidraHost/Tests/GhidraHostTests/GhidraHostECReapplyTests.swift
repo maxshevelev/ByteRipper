@@ -107,18 +107,26 @@ final class GhidraHostECReapplyTests: XCTestCase {
         _ = try await post("/v1/set/comment", ["address": "0xF01F07", "kind": "eol", "text": earlier])
         // And one the pass wrote on another board's module, carried here by
         // a sibling transfer, which put that board after its addresses.
-        let command = try XCTUnwrap(mapped.first { $0["name"] as? String == "SMB_HOCMD_A" })
         func sentence(_ text: String) -> String { text.hasSuffix(".") ? text : text + "." }
-        let commandPlain = try XCTUnwrap(command["block_plain"] as? String)
-        let commandWords = [command["full"] as? String, command["description"] as? String].compactMap { $0 }
-            .joined(separator: "; ")
-        let commandSource = try XCTUnwrap(command["source"] as? String)
-        XCTAssertTrue(commandSource.contains("fw 0x239F8+"), commandSource)
-        let carried = "SMB (\(try XCTUnwrap(command["block_full"] as? String))): "
-            + sentence(commandPlain.prefix(1).lowercased() + commandPlain.dropFirst())
-            + " SMB_HOCMD_A: " + sentence(commandWords)
-            + " " + sentence("From the firmware: " + commandSource.replacingOccurrences(of: "fw 0x239F8+", with: "fw 0x239F8 (NM-D711)+"))
+        func carriedNote(_ name: String) throws -> String {
+            let register = try XCTUnwrap(mapped.first { $0["name"] as? String == name })
+            let plain = try XCTUnwrap(register["block_plain"] as? String)
+            let words = [register["full"] as? String, register["description"] as? String].compactMap { $0 }
+                .joined(separator: "; ")
+            let source = try XCTUnwrap(register["source"] as? String)
+            XCTAssertTrue(source.contains("fw 0x239F8+"), source)
+            return "SMB (\(try XCTUnwrap(register["block_full"] as? String))): "
+                + sentence(plain.prefix(1).lowercased() + plain.dropFirst())
+                + " \(name): " + sentence(words)
+                + " " + sentence("From the firmware: " + source.replacingOccurrences(of: "fw 0x239F8+", with: "fw 0x239F8 (NM-D711)+"))
+        }
+        let carried = try carriedNote("SMB_HOCMD_A")
         _ = try await post("/v1/set/comment", ["address": "0xF01C02", "kind": "eol", "text": carried])
+        // A carried note a reviewer then edited is the review's, mark or not.
+        let ownCarried = try carriedNote("SMB_HOCMD_B")
+        let edited = ownCarried.replacingOccurrences(of: "SMB_HOCMD_B: ", with: "SMB_HOCMD_B: the command byte of a transfer; ")
+        XCTAssertNotEqual(edited, ownCarried)
+        _ = try await post("/v1/set/comment", ["address": "0xF01C13", "kind": "eol", "text": edited])
         _ = try await post("/v1/set/comment", ["address": "0xF01601", "kind": "eol", "text": reworded])
         let oldData = try await read("/v1/data?limit=5000")
         XCTAssertTrue("\(oldData)".contains("SMB_4P7USL"), "the old map's name at 0xF01C00")
@@ -184,7 +192,9 @@ final class GhidraHostECReapplyTests: XCTestCase {
         // The reviewer's comment is kept and listed, the pass's own rewritten.
         XCTAssertEqual(namesKept.first { $0["address"] as? String == "0xF01601" }?["comment"] as? String, reworded,
                        "\(namesKept)")
-        XCTAssertEqual(namesKept.filter { $0["comment"] != nil }.count, 1, "\(namesKept)")
+        XCTAssertEqual(namesKept.first { $0["address"] as? String == "0xF01C13" }?["comment"] as? String, edited,
+                       "a carried note a reviewer edited is kept: \(namesKept)")
+        XCTAssertEqual(namesKept.filter { $0["comment"] != nil }.count, 2, "\(namesKept)")
         XCTAssertFalse(namesKept.contains { $0["address"] as? String == "0xF01C02" },
                        "a carried note of the pass's is the pass's: \(namesKept)")
         let newData = "\(try await read("/v1/data?limit=5000"))"
