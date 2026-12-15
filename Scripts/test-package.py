@@ -6,8 +6,8 @@
 For a package whose tests spend their time waiting on processes of their own:
 GhidraHost's each start a Ghidra. `swift test --parallel` gives every test a
 process, which ends before its owner is stopped, and then waits five minutes for
-that owner. Here a class is a process with a temporary folder of its own; what it
-leaves running in that folder is stopped when it ends. The longest classes of the
+that owner. Here a class is a process, and what it leaves running is stopped when
+it ends. The longest classes of the
 last run go first. Logs: <package>/.build/test-classes/. Exit 1 when one failed.
 """
 import argparse
@@ -17,28 +17,31 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
+MARK = "BYTERIPPER_TEST_RUN"
 DONE = re.compile(r"Test Case '-\[(\S+) (\w+)\]' (passed|failed|skipped) \(([\d.]+) seconds\)")
 
 
-def left_running(folder):
-    """The processes that name the folder in their command."""
-    rows = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
-    return [int(row.split(None, 1)[0]) for row in rows.splitlines() if folder.name in row
-            and int(row.split(None, 1)[0]) != os.getpid()]
+def left_running(mark):
+    """The processes the class started: they carry its mark in their environment.
+
+    An owner has a session of its own and outlives its parent, so neither names it.
+    """
+    rows = subprocess.run(["ps", "-Ewwxo", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
+    return [int(row.split(None, 1)[0]) for row in rows.splitlines() if f"{MARK}={mark}" in row.split()]
 
 
 def run(name, bundle, logs, cache):
-    folder = pathlib.Path(tempfile.mkdtemp(prefix="ByteRipperTests-"))
+    mark = uuid.uuid4().hex
     log = logs / f"{name}.log"
     started = time.time()
-    environment = {**os.environ, "TMPDIR": f"{folder}/", "BYTERIPPER_TEST_PROJECTS": str(cache)}
+    environment = {**os.environ, MARK: mark, "BYTERIPPER_TEST_PROJECTS": str(cache)}
     # A test's Ghidra lives for seconds: the second compiler costs more than it
     # gives back (166 s of processor against 61 for the same ten tests).
     environment.setdefault("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=1")
@@ -46,16 +49,15 @@ def run(name, bundle, logs, cache):
         code = subprocess.run(["xcrun", "xctest", "-XCTest", name, str(bundle)], stdin=subprocess.DEVNULL,
                               stdout=out, stderr=subprocess.STDOUT, env=environment).returncode
     for wanted in (signal.SIGTERM, signal.SIGKILL):
-        for pid in left_running(folder):
+        for pid in left_running(mark):
             try:
                 os.kill(pid, wanted)
             except ProcessLookupError:
                 pass
         for _ in range(50):
-            if not left_running(folder):
+            if not left_running(mark):
                 break
             time.sleep(0.2)
-    shutil.rmtree(folder, ignore_errors=True)
     return name, code, time.time() - started, log.read_text(errors="replace")
 
 
