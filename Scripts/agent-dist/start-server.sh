@@ -13,6 +13,12 @@ log="$dir/var/log/server.log"
 port="${BYTERIPPER_PORT:-}"
 
 source "$dir/scripts/common.sh"
+# A copy that works with a server elsewhere starts none of its own: a second
+# server would keep its own diverging store.
+if remote_server; then
+    echo "this copy works with the server at $BYTERIPPER_SERVER_URL (remote.env); it starts none of its own" >&2
+    exit 1
+fi
 support="$(support_for "$dir/var/support")"
 support_named="$(config_value support)"
 socket="$support/mcp.sock"

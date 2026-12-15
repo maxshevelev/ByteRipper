@@ -45,6 +45,23 @@ The console is at `http://127.0.0.1:<port>/admin` — the first free port from
 `var/admin-token.txt`. Upload a dump there — choose the file or drop it on
 Documents ▸ Add a dump — and the agent's tools see it.
 
+## With a server elsewhere
+
+When the server runs somewhere else — in Docker (`Scripts/hosting` in the
+repository), on another machine — this folder needs only its skills and a
+session. Write `remote.env` beside `scripts/`:
+
+```
+BYTERIPPER_SERVER_URL=http://analysis-host:8780
+BYTERIPPER_AGENT_TOKEN_FILE=~/ByteRipperDocker/agent-token.txt
+```
+
+The token is one with the `agent` right, made in that server's console.
+`scripts/agent.sh` then checks the server answers and opens the session on its
+`/mcp`; the token goes into the session's environment, never into
+`.mcp.json`. `start-server.sh` refuses to start this copy's own server while
+`remote.env` is there, and `var/` is not used.
+
 ## Configuration
 
 The server reads **`~/.byteripper-server.json`** — a file you make in your home
@@ -86,6 +103,7 @@ ghidra/         the Ghidra scripts the server compiles and runs
 skills/         the review skill the agent reads (SKILL.md, reference/)
 scripts/        start-server, stop-server, restart-server, agent, doctor
 var/            everything this install keeps: store, projects, support, log
+remote.env      a server elsewhere, when there is one (you write it)
 CLAUDE.md       what the agent is told about this folder
 VERSION         what was built, from which commit
 ```

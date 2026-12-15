@@ -109,11 +109,14 @@ server reuses one that is still running. Neither script removes anything from
 ```
 
 starts the server if it is not up, writes `.mcp.json` with this folder's
-absolute paths, and opens a Claude Code session in the folder. The session
+absolute paths, and opens a Claude Code session in the folder. With a server
+elsewhere — in Docker, on another machine — a `remote.env` in the folder names
+it, and the session goes to that server's `/mcp` instead (`README.md`, "With a
+server elsewhere"). The session
 finds:
 
-- the MCP server `byteripper` — the tools listed at the top of the session.
-  Claude asks once whether to use a project's MCP server; say yes;
+- the MCP server `byteripper-server` — the tools listed at the top of the
+  session. Claude asks once whether to use a project's MCP server; say yes;
 - the skill `skills/ghidra-review/SKILL.md`, which `/ghidra-review` loads: how a
   module is opened and reviewed, whatever its kind; and the rules of one kind,
   `/ghidra-uefi` for a UEFI module and `/ghidra-ec` for an EC firmware;

@@ -53,3 +53,27 @@ support_for() {
     esac
     printf '%s\n' "$named"
 }
+
+# Whether this copy works with a server elsewhere: `remote.env` beside
+# scripts/ names it with BYTERIPPER_SERVER_URL and the agent token's file with
+# BYTERIPPER_AGENT_TOKEN_FILE (`~` allowed). Sets both when it does; a copy
+# with such a file starts no server of its own.
+remote_server() {
+    local file line key value
+    file="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/remote.env"
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in ''|'#'*) continue ;; esac
+        key="${line%%=*}"; value="${line#*=}"
+        case "$value" in "~/"*) value="$HOME/${value#\~/}" ;; esac
+        case "$key" in
+            BYTERIPPER_SERVER_URL) BYTERIPPER_SERVER_URL="${value%/}" ;;
+            BYTERIPPER_AGENT_TOKEN_FILE) BYTERIPPER_AGENT_TOKEN_FILE="$value" ;;
+        esac
+    done < "$file"
+    if [ -z "${BYTERIPPER_SERVER_URL:-}" ] || [ -z "${BYTERIPPER_AGENT_TOKEN_FILE:-}" ]; then
+        echo "remote.env needs BYTERIPPER_SERVER_URL and BYTERIPPER_AGENT_TOKEN_FILE" >&2
+        exit 1
+    fi
+    export BYTERIPPER_SERVER_URL BYTERIPPER_AGENT_TOKEN_FILE
+}
