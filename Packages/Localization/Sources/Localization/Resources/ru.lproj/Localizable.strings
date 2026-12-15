@@ -423,6 +423,7 @@
 "Deleted here" = "Удалено здесь";
 "Deleted on another Mac" = "Удалено на другом Mac";
 "Description" = "Описание";
+"License" = "Лицензия";
 "Show or hide the module's description" = "Показать или скрыть описание модуля";
 "Close the description" = "Закрыть описание";
 "Sections of the description" = "Разделы описания";
@@ -433,6 +434,7 @@
 "Downloading revision r%1$@…" = "Загрузка ревизии r%1$@ с сервера…";
 "Reading revision r%1$@…" = "Чтение ревизии r%1$@…";
 "Reading the module's revisions…" = "Чтение ревизий модуля…";
+"Third-party components" = "Сторонние компоненты";
 "This revision (r%1$@)" = "Эта ревизия (r%1$@)";
 "This revision" = "Эта ревизия";
 "No decompiled C for this function in either revision." = "Ни в этой, ни в предыдущей ревизии у функции нет декомпилированного C.";

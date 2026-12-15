@@ -52,7 +52,17 @@ enum AboutCredits {
         ),
     ]
 
-    /// The credits the About panel shows, centred, one short block per project.
+    /// The app's licence and the notices of the work it contains, copied into
+    /// the app from the repository's `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+    static var licenceTexts: [(title: String, file: URL)] {
+        [(L("License"), "LICENSE"), (L("Third-party components"), "THIRD_PARTY_NOTICES")]
+            .compactMap { title, name in
+                Bundle.main.url(forResource: name, withExtension: "txt").map { (title, $0) }
+            }
+    }
+
+    /// The credits the About panel shows, centred: one short block per
+    /// project, then the licence texts.
     static func text() -> NSAttributedString {
         let body = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         let lead = NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)
@@ -82,6 +92,10 @@ enum AboutCredits {
             plain(project.taken + "\n", colour: .secondaryLabelColor)
             link(project.repository.host! + project.repository.path, to: project.repository)
             plain("\n\n")
+        }
+        for (index, text) in licenceTexts.enumerated() {
+            if index > 0 { plain("  ·  ", colour: .secondaryLabelColor) }
+            link(text.title, to: text.file)
         }
 
         let style = NSMutableParagraphStyle()

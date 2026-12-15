@@ -224,6 +224,21 @@ targets:
       Release: Signing.xcconfig
     sources:
       - path: ByteRipperApp
+    # The licence and the notices of the work the app contains go with every
+    # copy of it. They are the repository's own files; `.txt`, so that a text
+    # editor opens them from the About panel (`AboutCredits`).
+    postBuildScripts:
+      - name: Copy the licence texts
+        script: |
+          set -e
+          cp "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
+          cp "$SCRIPT_INPUT_FILE_1" "$SCRIPT_OUTPUT_FILE_1"
+        inputFiles:
+          - $(SRCROOT)/LICENSE
+          - $(SRCROOT)/THIRD_PARTY_NOTICES.md
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/LICENSE.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/THIRD_PARTY_NOTICES.txt
     dependencies:
       - package: ByteRipperCore
       # The masked pattern the find bar and `find_bytes` build, which

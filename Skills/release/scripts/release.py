@@ -46,6 +46,8 @@ PROJECT_YML = ROOT / "project.yml"
 README = ROOT / "README.md"
 APP_NAME = "ByteRipper"
 ARCHS = {"arm64", "x86_64"}
+# What the app and the image carry beside the program: name there, file here.
+LICENCE_TEXTS = {"LICENSE.txt": "LICENSE", "THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.md"}
 IDENTITY = "Developer ID Application"
 NOTARY_PROFILE = "successor-notary"
 REPOSITORY = "https://github.com/maxshevelev/ByteRipper"
@@ -229,6 +231,8 @@ def build(out: Path, notarized: bool = True) -> Path:
     stage.mkdir()
     run(["ditto", str(app), str(stage / app.name)])
     os.symlink("/Applications", stage / "Applications")
+    for name, source in LICENCE_TEXTS.items():
+        shutil.copyfile(ROOT / source, stage / name)
     if dmg.exists():
         dmg.unlink()
     run(["hdiutil", "create",
@@ -247,6 +251,14 @@ def build(out: Path, notarized: bool = True) -> Path:
     return dmg
 
 
+def check_licence_texts(folder: Path, what: str) -> None:
+    """The licence and the notices go with every copy, as the repository has them."""
+    for name, source in LICENCE_TEXTS.items():
+        text = folder / name
+        if not text.is_file() or text.read_bytes() != (ROOT / source).read_bytes():
+            die(f"{what} does not hold {source} as {name}")
+
+
 def check_app(app: Path, version: str, build_number: int, team: str, notarized: bool) -> None:
     """What a release promises about the app, read off the app itself."""
     with (app / "Contents/Info.plist").open("rb") as handle:
@@ -257,6 +269,7 @@ def check_app(app: Path, version: str, build_number: int, team: str, notarized: 
         die(f"the app's build is {info.get('CFBundleVersion')}, not {build_number}")
     if info.get("SUFeedURL") != UPDATE_FEED or not info.get("SUPublicEDKey"):
         die("the app does not name the update feed and its key")
+    check_licence_texts(app / "Contents/Resources", "the app")
     sparkle = app / "Contents/Frameworks/Sparkle.framework"
     framework = run(["codesign", "-dv", "--verbose=4", str(sparkle)], capture_output=True).stderr
     if f"TeamIdentifier={team}" not in framework or "(runtime)" not in framework:
@@ -299,8 +312,9 @@ def check_dmg(dmg: Path, version: str, build_number: int, team: str, notarized: 
         stdout=subprocess.DEVNULL)
     try:
         entries = sorted(p.name for p in mount.iterdir() if not p.name.startswith("."))
-        if entries != ["Applications", f"{APP_NAME}.app"]:
+        if entries != sorted(["Applications", f"{APP_NAME}.app", *LICENCE_TEXTS]):
             die(f"the image holds {entries}")
+        check_licence_texts(mount, "the image")
         if os.readlink(mount / "Applications") != "/Applications":
             die("Applications is not a link to /Applications")
         check_app(mount / f"{APP_NAME}.app", version, build_number, team, notarized)

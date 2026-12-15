@@ -423,6 +423,7 @@
 "Deleted here" = "Видалено тут";
 "Deleted on another Mac" = "Видалено на іншому Mac";
 "Description" = "Опис";
+"License" = "Ліцензія";
 "Show or hide the module's description" = "Показати або сховати опис модуля";
 "Close the description" = "Закрити опис";
 "Sections of the description" = "Розділи опису";
@@ -433,6 +434,7 @@
 "Downloading revision r%1$@…" = "Завантаження ревізії r%1$@ із сервера…";
 "Reading revision r%1$@…" = "Читання ревізії r%1$@…";
 "Reading the module's revisions…" = "Читання ревізій модуля…";
+"Third-party components" = "Сторонні компоненти";
 "This revision (r%1$@)" = "Ця ревізія (r%1$@)";
 "This revision" = "Ця ревізія";
 "No decompiled C for this function in either revision." = "Декомпільованого C цієї функції немає в жодній із двох ревізій.";

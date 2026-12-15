@@ -423,6 +423,7 @@
 "Deleted here" = "Hier gelöscht";
 "Deleted on another Mac" = "Auf einem anderen Mac gelöscht";
 "Description" = "Beschreibung";
+"License" = "Lizenz";
 "Show or hide the module's description" = "Beschreibung des Moduls ein- oder ausblenden";
 "Close the description" = "Beschreibung schließen";
 "Sections of the description" = "Abschnitte der Beschreibung";
@@ -433,6 +434,7 @@
 "Downloading revision r%1$@…" = "Revision r%1$@ wird vom Server geladen…";
 "Reading revision r%1$@…" = "Revision r%1$@ wird gelesen…";
 "Reading the module's revisions…" = "Revisionen des Moduls werden gelesen…";
+"Third-party components" = "Komponenten von Drittanbietern";
 "This revision (r%1$@)" = "Diese Revision (r%1$@)";
 "This revision" = "Diese Revision";
 "No decompiled C for this function in either revision." = "In keiner der beiden Revisionen hat die Funktion dekompilierten C.";

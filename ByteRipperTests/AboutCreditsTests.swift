@@ -45,6 +45,22 @@ final class AboutCreditsTests: XCTestCase {
         XCTAssertTrue(links.contains(URL(string: "https://github.com/platomav")!))
     }
 
+    /// The licence and the notices are files of the app, and the panel opens
+    /// them: nothing to download, and the texts are the repository's own.
+    func testTheLicenceTextsAreInTheAppAndLinked() throws {
+        let attributed = AboutCredits.text()
+        var links: [URL] = []
+        attributed.enumerateAttribute(.link, in: NSRange(location: 0, length: attributed.length)) { value, _, _ in
+            if let url = value as? URL { links.append(url) }
+        }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for (name, source) in [("LICENSE", "LICENSE"), ("THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md")] {
+            let file = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "txt"), name)
+            XCTAssertTrue(links.contains(file), "\(name) is linked")
+            XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: root.appendingPathComponent(source)), name)
+        }
+    }
+
     /// The credits render inside the standard About panel under whichever of
     /// the app's two themes is on, so no run may be painted a fixed colour.
     func testEveryRunUsesASemanticColour() throws {

@@ -83,7 +83,8 @@ timestamp, regardless of the machine's `Signing.local.xcconfig`. The team is
 read off the certificate and never written into the repository. The app is
 notarized (`notarytool`, keychain profile `successor-notary`) and stapled,
 then packed as a compressed APFS image, volume `ByteRipper <version>`, holding
-`ByteRipper.app` and a link to `/Applications`; the image is signed, notarized
+`ByteRipper.app`, a link to `/Applications`, and the texts of `LICENSE` and
+`THIRD_PARTY_NOTICES.md`, which are in the app too; the image is signed, notarized
 and stapled as well. Each submission takes a few minutes. The script then
 mounts the image and checks the version, the build number, both
 architectures, the signature, the team and that Gatekeeper accepts the app
