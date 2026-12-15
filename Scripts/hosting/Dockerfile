@@ -45,9 +45,10 @@ RUN curl -fsSL -o /tmp/ghidra.zip "$GHIDRA_URL" \
 FROM ${UBUNTU_IMAGE}
 ARG VERSION=dev
 # A JDK, not a JRE: the server compiles its owner against the Ghidra it runs.
-# curl answers the health check; tar and gzip unpack EDK2 into the cache.
+# curl answers the health check; tar and gzip unpack EDK2 into the cache;
+# zip and unzip pack a module's kept project with each revision and restore it.
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        ca-certificates curl gzip openjdk-25-jdk-headless tar tzdata \
+        ca-certificates curl gzip openjdk-25-jdk-headless tar tzdata unzip zip \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --user-group --home-dir /data/home --no-create-home byteripper
 COPY --from=ghidra /opt/ghidra /opt/ghidra
