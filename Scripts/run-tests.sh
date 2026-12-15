@@ -288,6 +288,13 @@ if [ "$packages" = yes ] && [ -z "$only" ] && [ -z "$only_group" ]; then
                      | sed 's|/Package.swift$||' | sort); do
         echo "── ${package#./}"
         log="$logs/package-${package##*/}.log"
+        if [ "${package##*/}" = GhidraHost ]; then
+            # Its tests each wait on a Ghidra of their own: several at a time.
+            python3 -I Scripts/test-package.py "$package" 2>&1 | tee "$log"
+            [ "${PIPESTATUS[0]:-0}" -ne 0 ] && failed=1
+            sweep_package_test_prefs
+            continue
+        fi
         ( cd "$package" && swift test 2>&1 ) | report "$log" summary
         if [ "${PIPESTATUS[0]:-0}" -ne 0 ]; then
             failed=1

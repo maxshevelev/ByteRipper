@@ -85,7 +85,7 @@ final class GhidraHostECRegisterMapTests: XCTestCase {
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostECRegisterMapTests"), writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "IT8227E EC NM-D562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "IT8227E EC NM-D562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         func read(_ call: String) async throws -> [String: Any] {
             let answer = try await host.read(module, call)

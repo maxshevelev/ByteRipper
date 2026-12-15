@@ -55,7 +55,7 @@ final class GhidraHostECChipTypesTests: XCTestCase {
                                                    ghidraHome: patched, idle: 300, holder: "GhidraHostECChipTypesTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         // PwrButtonPressEvent tests the lid on GPB1.
         let c = try json(try await host.read(module, "/v1/function/0xE77A"))["c"] as? String ?? ""

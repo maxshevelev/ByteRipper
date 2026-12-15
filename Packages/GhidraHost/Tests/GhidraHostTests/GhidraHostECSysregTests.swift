@@ -41,7 +41,7 @@ final class GhidraHostECSysregTests: XCTestCase {
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostECSysregTests"), writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
 
         func json(_ data: Data) throws -> [String: Any] {

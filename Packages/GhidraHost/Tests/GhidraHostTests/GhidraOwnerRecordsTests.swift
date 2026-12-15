@@ -31,7 +31,7 @@ final class GhidraOwnerRecordsTests: XCTestCase {
         host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                idle: 300, holder: "GhidraOwnerRecordsTests"), writer: store)
         module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         try await host.take(module)
     }
 

@@ -30,7 +30,7 @@ final class GhidraHostIte8051Tests: XCTestCase {
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostIte8051Tests"), writer: store)
         let module = GhidraHost.moduleDigest(of: firmware.image)
-        let state = try await host.create(module: image, name: firmware.moduleName, source: .init(document: "dump", node: "0"))
+        let state = try await host.createCached(module: image, name: firmware.moduleName, source: .init(document: "dump", node: "0"))
         defer { Task { await host.stop(module) } }
         XCTAssertEqual(state.module.kind, "EC")
         XCTAssertEqual(state.module.ec?.family, "ite-8051")

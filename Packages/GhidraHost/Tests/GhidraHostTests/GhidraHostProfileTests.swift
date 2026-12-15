@@ -30,7 +30,7 @@ final class GhidraHostProfileTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostProfileTests"), writer: store)
-        _ = try await host.create(module: image, name: name, source: .init(document: "dump", node: "0.0.1"))
+        _ = try await host.createCached(module: image, name: name, source: .init(document: "dump", node: "0.0.1"))
         return (host, store, GhidraHost.moduleDigest(of: image))
     }
 

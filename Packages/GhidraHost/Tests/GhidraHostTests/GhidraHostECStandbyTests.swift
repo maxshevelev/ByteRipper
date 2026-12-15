@@ -61,7 +61,7 @@ final class GhidraHostECStandbyTests: XCTestCase {
                                                    ghidraHome: patched, idle: 300, holder: "GhidraHostECStandbyTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         let hello = try json(try await host.read(module, "/v1/hello"))
         // An NDS32 module names its processor's patch only.
@@ -96,7 +96,7 @@ final class GhidraHostECStandbyTests: XCTestCase {
         // 1. Made on stock: the function ends at the standby.
         let stock = GhidraHost(configuration: .init(projectsRoot: projects, idle: 300, holder: "GhidraHostECStandbyTests"),
                                writer: store)
-        _ = try await stock.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await stock.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         let before = try await function(stock, module, "0x20CD2")
         XCTAssertFalse((before["c"] as? String ?? "").contains("standby(1)"), "\(before)")
         await stock.stop(module)

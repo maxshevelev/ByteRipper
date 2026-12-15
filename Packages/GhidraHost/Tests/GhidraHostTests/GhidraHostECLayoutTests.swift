@@ -35,7 +35,7 @@ final class GhidraHostECLayoutTests: XCTestCase {
                                                    holder: "GhidraHostECLayoutTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD711", source: .init(document: "dump", node: "0.2.1.5"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD711", source: .init(document: "dump", node: "0.2.1.5"))
         defer { Task { await host.stop(module) } }
 
         let data = "\(try json(try await host.read(module, "/v1/data?limit=5000")))"

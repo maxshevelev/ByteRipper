@@ -1,4 +1,5 @@
 import CodeAnalysis
+import ECImage
 import Foundation
 @testable import GhidraHost
 import PlatformKit
@@ -16,10 +17,15 @@ import PlatformKit
 /// The copy is kept between runs, under a key of everything the analysis
 /// depends on: the module's bytes, the name and phase it is opened with, the
 /// Ghidra install, the EDK2 type set, and the bytes of every Ghidra script the
-/// pass runs. A change to any of them makes a new key, so a stale project is
+/// pass runs; for an EC image also what its pass is given — the layout, the
+/// register maps, the chip's bits — and the code that makes the project. A change to any of them makes a new key, so a stale project is
 /// never handed out; old keys are simply left behind in the temporary folder.
 enum TestProjectCache {
-    static let root = FileManager.default.temporaryDirectory
+    /// `Scripts/test-package.py` gives each class a temporary folder of its own
+    /// and names the one cache they share.
+    static let root = ProcessInfo.processInfo.environment["BYTERIPPER_TEST_PROJECTS"].map {
+        URL(fileURLWithPath: $0, isDirectory: true)
+    } ?? FileManager.default.temporaryDirectory
         .appendingPathComponent("ByteRipperGhidraTestProjects", isDirectory: true)
 
     static func key(host: GhidraHost, blob: Data, name: String, phase: GhidraHost.Phase?, uefi: Bool) async throws -> String {
@@ -42,6 +48,15 @@ enum TestProjectCache {
             add(file.lastPathComponent)
             hash.append((try? Data(contentsOf: file)) ?? Data())
         }
+        // An EC project is made by `createEC`: its pass's input, and its own code,
+        // which picks Ghidra's arguments and writes the state that is kept.
+        if ECFirmware.isEC(blob) {
+            hash.append(try await host.ecPassInput(try ECFirmware(slice: blob), name: name))
+            let code = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Sources/GhidraHost/GhidraHost+Create.swift")
+            hash.append(try Data(contentsOf: code))
+        }
         return Platform.sha256Hex(of: hash)
     }
 }
@@ -57,10 +72,20 @@ extension GhidraHost {
         let key = try await TestProjectCache.key(host: self, blob: blob, name: name, phase: phase, uefi: uefi)
         let kept = TestProjectCache.root.appendingPathComponent(key, isDirectory: true)
         let manager = FileManager.default
+        // Tests run side by side: the first to want a project makes it, the others
+        // wait for it instead of analysing the same bytes beside it.
+        try manager.createDirectory(at: TestProjectCache.root, withIntermediateDirectories: true)
+        let lock = open(TestProjectCache.root.appendingPathComponent("\(key).lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lock >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { close(lock) }
+        while flock(lock, LOCK_EX | LOCK_NB) != 0 { try await Task.sleep(nanoseconds: 200_000_000) }
         if manager.fileExists(atPath: kept.appendingPathComponent("state.json").path) {
             try manager.createDirectory(at: project.folder.deletingLastPathComponent(), withIntermediateDirectories: true)
             // A copy on the same APFS volume is a clone: no bytes move.
             try manager.copyItem(at: kept, to: project.folder)
+            // `create` keeps the module's bytes in the store, for the code index.
+            let bytes = ECFirmware.isEC(blob) ? (try? ECFirmware(slice: blob))?.image ?? blob : blob
+            try? await writer.writeModuleBytes(bytes, module: GhidraHost.moduleDigest(of: blob))
             var state = try project.state()
             // A fresh project is no other test's: its own identity, its source.
             state.project = UUID().uuidString.lowercased()
@@ -71,7 +96,6 @@ extension GhidraHost {
         let state = try await create(module: blob, name: name, source: source, phase: phase, uefi: uefi)
         // Kept under a temporary name first, so a run stopped halfway never
         // leaves a half-copied project under the key.
-        try manager.createDirectory(at: TestProjectCache.root, withIntermediateDirectories: true)
         let staging = TestProjectCache.root.appendingPathComponent("staging-\(UUID().uuidString)", isDirectory: true)
         try manager.copyItem(at: project.folder, to: staging)
         if (try? manager.moveItem(at: staging, to: kept)) == nil { try? manager.removeItem(at: staging) }

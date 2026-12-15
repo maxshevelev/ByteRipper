@@ -20,7 +20,7 @@ final class GhidraJoinedTempsTests: XCTestCase {
                               writer: try ContentStore(root: directory.appendingPathComponent("store")))
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "Bds", source: .init(document: "dump", node: "0.0.1"))
+        _ = try await host.createCached(module: image, name: "Bds", source: .init(document: "dump", node: "0.0.1"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
 

@@ -35,7 +35,7 @@ final class GhidraOwnerGroupTests: XCTestCase {
             _ = try await host.createCached(module: image, name: "Module")
         } else {
             module = GhidraHost.moduleDigest(of: image)
-            _ = try await host.create(module: image, name: "EcModule", source: .init(document: "dump", node: "0.0.3"))
+            _ = try await host.createCached(module: image, name: "EcModule", source: .init(document: "dump", node: "0.0.3"))
         }
         try await host.take(module)
         return store

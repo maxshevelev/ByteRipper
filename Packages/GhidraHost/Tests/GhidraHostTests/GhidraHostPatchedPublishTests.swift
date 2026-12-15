@@ -28,7 +28,7 @@ final class GhidraHostPatchedPublishTests: XCTestCase {
                                                    ghidraHome: patched, idle: 300, holder: "GhidraHostPatchedPublishTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "Patched", source: .init(document: "dump", node: "0.0.1"))
+        _ = try await host.createCached(module: image, name: "Patched", source: .init(document: "dump", node: "0.0.1"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
 

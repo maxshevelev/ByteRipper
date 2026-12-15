@@ -30,7 +30,7 @@ final class GhidraOwnerECStoreWidthTests: XCTestCase {
                                                    idle: 300, holder: "GhidraOwnerECStoreWidthTests"),
                               writer: store)
         let module = GhidraHost.moduleDigest(of: image)
-        _ = try await host.create(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
         defer { Task { await host.stop(module) } }
         try await host.take(module)
         func post(_ call: String, _ body: [String: Any]) async throws -> [String: Any] {

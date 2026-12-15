@@ -821,18 +821,31 @@ final class GhidraHostCandidateTests: XCTestCase {
     /// starts, the owner's when the module is opened. What it leaves is what
     /// the same publish leaves when nothing stops it.
     func testAPublishStoppedAtAnyStepIsFinishedAsIfItHadNotStopped() async throws {
+        // The review is made once; each stop publishes a copy of it.
+        let (made, _, reviewed, other, source, _, original) = try await aullshrReviewed()
+        defer { try? FileManager.default.removeItem(at: original) }
+        try await propose(made, reviewed, source)
+        // A type of the review's own, so the shared types get a version.
+        _ = try await made.write(reviewed, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _STOP_TYPE { int Count; } STOP_TYPE;"]))
+        _ = await made.stop(reviewed)
+        _ = await made.stop(other)
+
         func run(_ stop: PublishStop?) async throws -> [String: String] {
-            let (host, store, reviewed, other, source, _, directory) = try await aullshrReviewed()
+            let directory = original.deletingLastPathComponent()
+                .appendingPathComponent("GhidraHostCandidateTests-stop-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: directory) }
-            try await propose(host, reviewed, source)
-            // A type of the review's own, so the shared types get a version.
-            _ = try await host.write(reviewed, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
-                "c": "typedef struct _STOP_TYPE { int Count; } STOP_TYPE;"]))
+            try FileManager.default.copyItem(at: original, to: directory)
+            let store = try ContentStore(root: directory.appendingPathComponent("store"))
+            let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                       idle: 300, holder: "GhidraHostCandidateTests",
+                                                       ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                  writer: store)
+            try await host.take(reviewed)
             guard let stop else {
                 _ = try await host.publish(reviewed, by: "agent")
                 let state = try await publishedState(store, reviewed, host)
                 _ = await host.stop(reviewed)
-                _ = await host.stop(other)
                 return state
             }
             await host.setPublishStop(stop)
@@ -844,7 +857,6 @@ final class GhidraHostCandidateTests: XCTestCase {
             XCTAssertEqual(try store.journals().count, 1, "\(stop): the journal stays")
             // As a server that stopped: its owners gone, a new host on the same folders.
             _ = await host.stop(reviewed)
-            _ = await host.stop(other)
             let again = GhidraHost(configuration: await host.configuration, writer: store)
             let found = try await again.recoverPublishes()
             XCTAssertEqual(found, .init(finished: 1), "\(stop)")
@@ -864,12 +876,24 @@ final class GhidraHostCandidateTests: XCTestCase {
         if let only = ProcessInfo.processInfo.environment["PUBLISH_STOP_ONLY"] {
             stops = stops.filter { "\($0.step.rawValue)\($0.marked ? "" : "-unmarked")" == only }
         }
-        for (index, stop) in stops.enumerated() {
-            // Minutes in all: a line for each, so a run that hangs is told from one that works.
-            print("STOP \(index + 1)/\(stops.count) \(stop.step.rawValue)\(stop.marked ? "" : " unmarked")")
-            let state = try await run(stop)
-            for key in Set(whole.keys).union(state.keys).sorted() where whole[key] != state[key] {
-                XCTFail("\(stop.step.rawValue)\(stop.marked ? "" : " unmarked"): \(key): \(state[key] ?? "nil") instead of \(whole[key] ?? "nil")")
+        // Four at a time: each is a store and a project of its own.
+        try await withThrowingTaskGroup(of: (PublishStop, [String: String]).self) { group in
+            var waiting = stops[...]
+            func start() {
+                guard let stop = waiting.popFirst() else { return }
+                group.addTask { (stop, try await run(stop)) }
+            }
+            for _ in 0..<4 { start() }
+            var done = 0
+            while let (stop, state) = try await group.next() {
+                start()
+                done += 1
+                let name = "\(stop.step.rawValue)\(stop.marked ? "" : " unmarked")"
+                // Minutes in all: a line for each, so a run that hangs is told from one that works.
+                print("STOP \(done)/\(stops.count) \(name)")
+                for key in Set(whole.keys).union(state.keys).sorted() where whole[key] != state[key] {
+                    XCTFail("\(name): \(key): \(state[key] ?? "nil") instead of \(whole[key] ?? "nil")")
+                }
             }
         }
     }

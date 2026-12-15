@@ -200,26 +200,7 @@ extension GhidraHost {
         let imageURL = work.appendingPathComponent(programName)
         try firmware.image.write(to: imageURL)
         let layoutURL = work.appendingPathComponent("ec-layout.json")
-        var passInput = try Self.ecPassInput(firmware, name: name, reference: configuration.ecReference)
-        // The chip's register bits, from the register registry: ApplyItEc
-        // types each register that has them with the chip's own structure.
-        if !ecCreatesAsBefore866, let chip = ECRegisterChip.all.first(where: { $0.family == family }),
-           let file = try? await writer.readRegisterFile(chip.id),
-           var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
-            object["register_bits"] = Self.ecRegisterBits(file, chip: chip)
-            object["chip"] = chip.id
-            passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
-        }
-        if ecCreatesAsBefore866, var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
-            object["refs_past_extent"] = nil
-            // Nor the eflash_data block, which ApplyItEc makes only up to
-            // host_update_size.
-            object["host_update_size"] = nil
-            object["flash_data_end"] = nil
-            // Nor the IT8227E overlays of the register and IRQ maps.
-            object = Self.ecMapInputBeforeOverlays(object)
-            passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
-        }
+        var passInput = try await ecPassInput(firmware, name: name)
         let pass = family.architecture == .i8051 ? Self.ec8051Pass : Self.ecPass
         if let banking = family.banking, var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
             // ApplyIte8051 lays the banks from the image itself, and maps
@@ -272,6 +253,33 @@ extension GhidraHost {
             source: source, archive: nil, createdAt: Self.now(), reviewed: false, published: nil)
         try project.write(state)
         return state
+    }
+
+    /// All the EC pass reads besides the image: the layout, the register and
+    /// IRQ maps, and the chip's register bits as the registry holds them.
+    func ecPassInput(_ firmware: ECFirmware, name: String) async throws -> Data {
+        let family = firmware.family
+        var passInput = try Self.ecPassInput(firmware, name: name, reference: configuration.ecReference)
+        // The chip's register bits, from the register registry: ApplyItEc
+        // types each register that has them with the chip's own structure.
+        if !ecCreatesAsBefore866, let chip = ECRegisterChip.all.first(where: { $0.family == family }),
+           let file = try? await writer.readRegisterFile(chip.id),
+           var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
+            object["register_bits"] = Self.ecRegisterBits(file, chip: chip)
+            object["chip"] = chip.id
+            passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
+        }
+        if ecCreatesAsBefore866, var object = try JSONSerialization.jsonObject(with: passInput) as? [String: Any] {
+            object["refs_past_extent"] = nil
+            // Nor the eflash_data block, which ApplyItEc makes only up to
+            // host_update_size.
+            object["host_update_size"] = nil
+            object["flash_data_end"] = nil
+            // Nor the IT8227E overlays of the register and IRQ maps.
+            object = Self.ecMapInputBeforeOverlays(object)
+            passInput = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
+        }
+        return passInput
     }
 
     /// What the EC pass's flash references read (`ApplyItEc.flashReferences`),

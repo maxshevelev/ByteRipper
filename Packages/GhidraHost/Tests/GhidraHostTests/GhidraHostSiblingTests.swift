@@ -30,9 +30,9 @@ final class GhidraHostSiblingTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
                                                    holder: "GhidraHostSiblingTests"), writer: store)
-        let a = try await host.create(module: try Data(contentsOf: URL(fileURLWithPath: sourcePath)), name: "Build A",
+        let a = try await host.createCached(module: try Data(contentsOf: URL(fileURLWithPath: sourcePath)), name: "Build A",
                                       source: .init(document: "a", node: "0"))
-        let b = try await host.create(module: try Data(contentsOf: URL(fileURLWithPath: targetPath)), name: "Build B",
+        let b = try await host.createCached(module: try Data(contentsOf: URL(fileURLWithPath: targetPath)), name: "Build B",
                                       source: .init(document: "b", node: "0"))
         let source = try XCTUnwrap(SHA256Digest(hex: a.module.sha256))
         let target = try XCTUnwrap(SHA256Digest(hex: b.module.sha256))
