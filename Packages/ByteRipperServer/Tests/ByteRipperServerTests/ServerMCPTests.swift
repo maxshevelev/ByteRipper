@@ -140,6 +140,15 @@ final class ServerMCPTests: XCTestCase {
         for absent in ["slot", "focused", "tab", "part_of", "link", "disk"] {
             XCTAssertNil(entry[absent], absent)
         }
+        XCTAssertNil(entry["note"], "no note was written")
+
+        try registry.describe("d1", name: "NM-D711 BIOS", note: "Legion 5 Pro, read by CH341A")
+        let named = try await tool("documents", tools())
+            .run(AgentCall(tool: "documents", arguments: AgentArguments([:])))
+        guard case .json(.object(let after)) = named else { return XCTFail("not an object: \(named)") }
+        let row = try XCTUnwrap(after["documents"]?.arrayValue?.first)
+        XCTAssertEqual(row["name"]?.stringValue, "NM-D711 BIOS")
+        XCTAssertEqual(row["note"]?.stringValue, "Legion 5 Pro, read by CH341A")
     }
 
     /// The tree of the synthetic image, and its bytes, read through the same

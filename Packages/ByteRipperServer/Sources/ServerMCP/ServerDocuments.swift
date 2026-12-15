@@ -29,10 +29,12 @@ public enum ServerDocuments {
             title: "Open documents",
             description: """
                 Lists the firmware images this server holds: its `id` (pass it as `document` to the other \
-                tools — never show it to the person), `name` (what to call it to the person), `size` and \
-                `version`, raised only if a restart finds other bytes under the id, so a node id read \
+                tools — never show it to the person), `name` (what to call it to the person: the file's \
+                name or a short one the operator gave it), `file` (the uploaded file's own name, when it \
+                differs), `note` (what the operator wrote of it: board, chip, where it was read), `size` \
+                and `version`, raised only if a restart finds other bytes under the id, so a node id read \
                 before is not silently read against them. Only these documents exist; the operator \
-                uploads and closes them in the console.
+                uploads, names and closes them in the console.
                 """
         ) { _ in
             await MainActor.run { .json(["documents": .array(documents.rows.compactMap(entry))]) }
@@ -48,6 +50,8 @@ public enum ServerDocuments {
             "size": hex(host.contentSize),
             "version": .count(host.version)
         ]
+        if let file = row.file { entry["file"] = .string(file) }
+        if let note = row.note { entry["note"] = .string(note) }
         return .object(entry)
     }
 

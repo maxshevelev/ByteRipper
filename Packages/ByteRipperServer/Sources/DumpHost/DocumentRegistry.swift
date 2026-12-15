@@ -25,7 +25,13 @@ public final class DocumentRegistry: AgentDocumentSet {
     public struct Row {
         public let id: String
         public let path: URL
-        public let name: String
+        /// What the document is called: the uploaded file's name, or a short
+        /// one the operator gave it ("NM-D711 BIOS working").
+        public fileprivate(set) var name: String
+        /// The file's own name as it was uploaded, when it differs from `name`.
+        public let file: String?
+        /// What the operator wrote of it: the board, the chip, where it was read.
+        public fileprivate(set) var note: String?
         /// Uploaded through the console: the one kind the server may delete.
         public let uploaded: Bool
         public fileprivate(set) var sha256: String
@@ -103,7 +109,7 @@ public final class DocumentRegistry: AgentDocumentSet {
         nextID = max(saved.nextID, highest + 1)
         rows = saved.documents.map { entry in
             Row(id: entry.id, path: URL(fileURLWithPath: entry.path), name: entry.name,
-                uploaded: entry.uploaded, sha256: entry.sha256, version: entry.version,
+                file: entry.file, note: entry.note, uploaded: entry.uploaded, sha256: entry.sha256, version: entry.version,
                 stamp: entry.stamp, state: .missing(.opening))
         }
     }
@@ -130,26 +136,61 @@ public final class DocumentRegistry: AgentDocumentSet {
     // MARK: - Changes
 
     /// Opens an upload's file under a new id.
-    private func openUpload(_ path: URL, name: String) async throws -> String {
+    private func openUpload(_ path: URL, name: String, file: String?, note: String?) async throws -> String {
         guard let stamp = FileStamp.of(path) else { throw Failure("\(path.path) cannot be read") }
         guard let data = await reader(path) else { throw Failure("\(path.path) cannot be read") }
         let id = mint()
         let host = DocumentHost(id: id, name: name, data: data, version: 1)
-        rows.append(Row(id: id, path: path, name: name, uploaded: true,
+        rows.append(Row(id: id, path: path, name: name, file: file == name ? nil : file, note: note, uploaded: true,
                         sha256: host.sha256, version: 1, stamp: stamp, state: .open(host)))
         try save()
         return id
     }
 
-    /// Keeps `data` as `Uploads/<sha256>` and opens it under `name`. Nothing
-    /// a client sends becomes a path: the file is named by its hash. Bytes
-    /// already open answer the id they have, and the copy is not kept.
+    /// Keeps `data` as `Uploads/<sha256>` and opens it under `name`, with the
+    /// uploaded `file`'s own name and a `note` beside it. Nothing a client
+    /// sends becomes a path: the file is named by its hash. Bytes already
+    /// open answer the id they have, their name and note left as they are.
     @discardableResult
-    public func upload(_ data: Data, name: String) async throws -> String {
-        try await oneAtATime { try await self.uploadNow(data, name: name) }
+    public func upload(_ data: Data, name: String, file: String? = nil, note: String? = nil) async throws -> String {
+        let name = try Self.checkedName(name)
+        let note = try Self.checkedNote(note)
+        let file = file.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLimit)) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        return try await oneAtATime { try await self.uploadNow(data, name: name, file: file, note: note) }
     }
 
-    private func uploadNow(_ data: Data, name: String) async throws -> String {
+    /// Names a document anew and writes its note; nil leaves either as it is,
+    /// an empty note removes it.
+    public func describe(_ id: String, name: String?, note: String?) throws {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { throw Failure("no document \(id)") }
+        if let name {
+            let checked = try Self.checkedName(name)
+            rows[index].name = checked
+            rows[index].host?.name = checked
+        }
+        if let note { rows[index].note = try Self.checkedNote(note) }
+        try save()
+    }
+
+    static let nameLimit = 200
+    static let noteLimit = 2000
+
+    static func checkedName(_ name: String) throws -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw Failure("a document needs a name") }
+        guard name.count <= nameLimit else { throw Failure("a name is \(nameLimit) characters at most") }
+        return name
+    }
+
+    /// nil or blank: no note.
+    static func checkedNote(_ note: String?) throws -> String? {
+        guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else { return nil }
+        guard note.count <= noteLimit else { throw Failure("a note is \(noteLimit) characters at most") }
+        return note
+    }
+
+    private func uploadNow(_ data: Data, name: String, file: String?, note: String?) async throws -> String {
         guard UInt64(data.count) <= limits.uploadBytes else {
             throw Failure("an upload is limited to \(DumpLimits.words(limits.uploadBytes))")
         }
@@ -160,7 +201,7 @@ public final class DocumentRegistry: AgentDocumentSet {
         }
         let target = uploads.appendingPathComponent(sha256, isDirectory: false)
         try await Self.writeOffMain(data, to: target)
-        return try await openUpload(target, name: name)
+        return try await openUpload(target, name: name, file: file, note: note)
     }
 
     /// `body` once every change before it has finished, failed or not.
@@ -347,7 +388,8 @@ public final class DocumentRegistry: AgentDocumentSet {
 
     private func save() throws {
         let saved = Saved(nextID: nextID, documents: rows.map { row in
-            SavedRow(id: row.id, path: row.path.path, name: row.name, uploaded: row.uploaded,
+            SavedRow(id: row.id, path: row.path.path, name: row.name, file: row.file, note: row.note,
+                     uploaded: row.uploaded,
                      sha256: row.sha256, version: row.version, stamp: row.stamp)
         })
         let encoder = JSONEncoder()
@@ -369,6 +411,8 @@ public final class DocumentRegistry: AgentDocumentSet {
         var id: String
         var path: String
         var name: String
+        var file: String?
+        var note: String?
         var uploaded: Bool
         var sha256: String
         var version: Int

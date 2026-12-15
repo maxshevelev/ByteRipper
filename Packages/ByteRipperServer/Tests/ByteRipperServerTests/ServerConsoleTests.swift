@@ -227,8 +227,8 @@ final class ServerConsoleTests: XCTestCase {
         let first = try await call("POST", "/admin/api/uploads?name=a.bin", signed: signed,
                                    body: SyntheticDump.image(marker: 1))
         XCTAssertEqual(first.body?["id"]?.stringValue, "d1")
-        let uploaded = try await call("POST", "/admin/api/uploads?name=board%20one.bin", signed: signed,
-                                      body: SyntheticDump.image(marker: 2))
+        let uploaded = try await call("POST", "/admin/api/uploads?name=board%20one&file=SPI_C22019.bin&note=Getac%20V110",
+                                      signed: signed, body: SyntheticDump.image(marker: 2))
         XCTAssertEqual(uploaded.body?["id"]?.stringValue, "d2")
         let unnamed = try await call("POST", "/admin/api/uploads", signed: signed, body: Data([1]))
         XCTAssertEqual(unnamed.status, 400)
@@ -239,7 +239,17 @@ final class ServerConsoleTests: XCTestCase {
         var list = try await call("GET", "/admin/api/documents", signed: signed)
         let rows = list.body?["documents"]?.arrayValue ?? []
         XCTAssertEqual(rows.map { $0["id"]?.stringValue }, ["d1", "d2"])
-        XCTAssertEqual(rows[1]["name"]?.stringValue, "board one.bin")
+        XCTAssertEqual(rows[1]["name"]?.stringValue, "board one")
+        XCTAssertEqual(rows[1]["file"]?.stringValue, "SPI_C22019.bin")
+        XCTAssertEqual(rows[1]["note"]?.stringValue, "Getac V110")
+        let described = try await call("POST", "/admin/api/documents/d1/describe", signed: signed,
+                                       json: ["name": "Getac V110 EC", "note": "ITE 557102"])
+        XCTAssertEqual(described.status, 200)
+        let renamed = try await call("GET", "/admin/api/documents", signed: signed).body?["documents"]?.arrayValue?.first
+        XCTAssertEqual(renamed?["name"]?.stringValue, "Getac V110 EC")
+        XCTAssertEqual(renamed?["note"]?.stringValue, "ITE 557102")
+        let nameless = try await call("POST", "/admin/api/documents/d1/describe", signed: signed, json: ["name": " "])
+        XCTAssertEqual(nameless.status, 422)
         XCTAssertEqual(rows[1]["uploaded"], true)
         XCTAssertEqual(rows[0]["state"]?.stringValue, "open")
         XCTAssertNil(rows[0]["path"], "a document has no path to show")

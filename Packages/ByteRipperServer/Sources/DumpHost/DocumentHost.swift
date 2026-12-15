@@ -12,9 +12,9 @@ import UEFIImage
 @MainActor
 public final class DocumentHost: ToolReadHost, UEFITreeProviding {
     public let id: String
-    /// What the console and an agent call it: the file's name, or the name an
-    /// upload was given.
-    public let name: String
+    /// What the console and an agent call it: the uploaded file's name, or
+    /// the one the operator gave it.
+    public internal(set) var name: String
     public let bytes: SnapshotReader
     /// The SHA-256 of the snapshot, in hex.
     public let sha256: String

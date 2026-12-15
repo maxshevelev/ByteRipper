@@ -176,7 +176,18 @@ public struct Console: Sendable {
             let name = (request.query["name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw HTTPError(.badRequest, "give the upload a name: ?name=") }
             guard !request.body.isEmpty else { throw HTTPError(.badRequest, "the upload is empty") }
-            let id = try await Self.refusing { try await registry.upload(request.body, name: String(name.prefix(200))) }
+            let file = request.query["file"]
+            let note = request.query["note"]
+            let id = try await Self.refusing {
+                try await registry.upload(request.body, name: name, file: file, note: note)
+            }
+            return Self.json(["id": .string(id)])
+        }
+        add("POST", "/admin/api/documents/:id/describe", maxBodyBytes: 32 << 10) { request in
+            let id = request.parameters["id"] ?? ""
+            struct Body: Decodable { var name: String?; var note: String? }
+            let body = try request.json(Body.self)
+            try await Self.refusing { try await MainActor.run { try registry.describe(id, name: body.name, note: body.note) } }
             return Self.json(["id": .string(id)])
         }
         add("POST", "/admin/api/documents/:id/close") { request in
@@ -417,6 +428,8 @@ public struct Console: Sendable {
             "id": .string(row.id),
             "name": .string(row.name),
             "uploaded": .bool(row.uploaded),
+            "file": row.file.map(JSONValue.string) ?? .null,
+            "note": row.note.map(JSONValue.string) ?? .null,
             "sha256": .string(row.sha256),
             "version": .count(row.version)
         ]

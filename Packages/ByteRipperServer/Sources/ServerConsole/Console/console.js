@@ -90,6 +90,7 @@
     folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
     refresh: "M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6",
     x: "M18 6 6 18 M6 6l12 12",
+    pencil: "M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z",
     trash: "M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14 M10 11v6 M14 11v6",
     up: "M12 19V5 M5 12l7-7 7 7",
     down: "M12 5v14 M19 12l-7 7-7-7",
@@ -229,10 +230,12 @@
   }
 
   // An upload goes by XMLHttpRequest, which reports its progress.
-  function upload(file, name, onProgress) {
+  function upload(file, name, note, onProgress) {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
-      request.open("POST", `/admin/api/uploads?name=${encodeURIComponent(name)}`);
+      const query = `name=${encodeURIComponent(name)}&file=${encodeURIComponent(file.name)}`
+        + (note ? `&note=${encodeURIComponent(note)}` : "");
+      request.open("POST", `/admin/api/uploads?${query}`);
       request.setRequestHeader("X-CSRF-Token", csrf());
       request.setRequestHeader("Content-Type", "application/octet-stream");
       request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); };
@@ -652,6 +655,31 @@
 
   // ---------- Documents ----------
 
+  // A document's name and note: asked before an upload and when a row is
+  // edited. Files read by a programmer have names alike, so the name is
+  // what tells one board's dump from another's.
+  async function describeDocument({ title, text, name, note, label }) {
+    const nameField = h("input", { class: "field", value: name, maxlength: "200", autocomplete: "off", spellcheck: "false",
+      placeholder: "A short name, e.g. NM-D711 BIOS working" });
+    const noteField = h("textarea", { class: "field", rows: 3, maxlength: "2000", autocomplete: "off",
+      placeholder: "What it is: the board, the chip, how and when it was read" });
+    noteField.value = note || "";
+    const answer = await dialog({
+      icon: "pencil", title, text,
+      body: h("div", { class: "stack" },
+        h("label", { class: "stack-label", text: "Name" }), nameField,
+        h("label", { class: "stack-label", text: "Note" }), noteField),
+      actions: [
+        { label: "Cancel", kind: "ghost", value: null },
+        { label, kind: "primary", focus: true, run: () => {
+          if (!nameField.value.trim()) { toast("A document needs a name.", "error"); return false; }
+          return { name: nameField.value.trim(), note: noteField.value.trim() };
+        } },
+      ],
+    });
+    return answer;
+  }
+
   function mountDocuments() {
     const openTile = tile("chip", "Open");
     const bytesTile = tile("layers", "Snapshots");
@@ -665,10 +693,14 @@
       onkeydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fileInput.click(); } } },
       h("div", { class: "drop-icon" }, icon("upload", 22)),
       h("div", {}, h("strong", { text: "Drop a dump here" }), " or click to choose one"),
-      h("div", { class: "hint" }, "Kept in Uploads under its SHA-256 and opened at once · ", limitText));
+      h("div", { class: "hint" }, "Named and noted before it goes, kept in Uploads under its SHA-256 · ", limitText));
     let uploading = false;
     async function send(file) {
       if (!file || uploading) return;
+      const described = await describeDocument({ title: `Upload ${file.name}`, label: "Upload",
+        text: `${bytes(file.size)}. The name is what the console and an agent call it; the file's own name is kept beside it.`,
+        name: file.name, note: "" });
+      if (!described) { fileInput.value = ""; return; }
       uploading = true;
       const bar = h("span", {});
       const percent = h("span", { text: "0%" });
@@ -676,11 +708,11 @@
         h("div", { class: "progress-label" }, h("span", { text: `Uploading ${file.name} · ${bytes(file.size)}` }), percent),
         h("div", { class: "meter" }, bar)));
       try {
-        const made = await upload(file, file.name, (share) => {
+        const made = await upload(file, described.name, described.note, (share) => {
           bar.style.width = `${Math.round(share * 100)}%`;
           percent.textContent = `${Math.round(share * 100)}%`;
         });
-        toast(`${file.name} is ${made.id}`, "ok");
+        toast(`${described.name} is ${made.id}`, "ok");
         refresh();
       } catch (error) {
         if (error.status !== 401) toast(error.message, "error");
@@ -749,7 +781,13 @@
     if (missing) stateCell = h("span", { class: "pill danger", text: "Missing" });
     else stateCell = h("span", { class: "pill ok", text: "Served" });
 
-    const actions = [];
+    const actions = [
+      iconButton("pencil", "Name and note", async () => {
+        const described = await describeDocument({ title: `Name and note of ${doc.id}`, label: "Save",
+          text: doc.file ? `Uploaded as ${doc.file}.` : null, name: doc.name, note: doc.note });
+        if (described) act(() => call("POST", `/admin/api/documents/${doc.id}/describe`, described), "Saved");
+      }),
+    ];
     if (!missing) {
       actions.push(iconButton("x", "Close", async () => {
         const sure = await confirmAction({ title: `Close ${doc.name}?`, label: "Close",
@@ -779,7 +817,9 @@
         h("div", { class: `doc-icon ${missing ? "missing" : doc.uploaded ? "upload" : ""}` }, icon(doc.uploaded ? "upload" : "chip", 17)),
         h("div", { class: "grow" },
           h("div", { class: "doc-title", text: doc.name }),
-          h("div", { class: "doc-path", title: `SHA-256 ${doc.sha256}`, text: `SHA-256 ${doc.sha256.slice(0, 16)}…` }),
+          doc.note ? h("div", { class: "doc-note", text: doc.note }) : null,
+          h("div", { class: "doc-path", title: `SHA-256 ${doc.sha256}`,
+            text: `${doc.file ? `${doc.file} · ` : ""}SHA-256 ${doc.sha256.slice(0, 16)}…` }),
           missing ? h("div", { class: "doc-reason", text: doc.reason }) : null))),
       h("td", {}, h("button", { class: "chip", type: "button", title: "Copy the id an agent passes as `document`", onclick: () => copy(doc.id, doc.id) }, doc.id)),
       h("td", { class: "num", text: bytes(doc.size) }),

@@ -112,6 +112,36 @@ final class DumpHostTests: XCTestCase {
         await assertThrows("an upload past its own limit") { try await narrow.upload(data, name: "big") }
     }
 
+    /// A document is called by a short name and carries a note; the uploaded
+    /// file's own name is kept beside a name that differs. Both survive a
+    /// restart, are changed by `describe`, and reach an agent.
+    func testADocumentHasANameAndANote() async throws {
+        var registry = try await registry()
+        let id = try await registry.upload(SyntheticDump.image(marker: 1), name: "  NM-D711 BIOS working ",
+                                           file: "SPI_W25Q256.bin", note: "Lenovo Legion 5 Pro NM-D711 / BIOS")
+        XCTAssertEqual(registry.rows[0].name, "NM-D711 BIOS working")
+        XCTAssertEqual(registry.rows[0].file, "SPI_W25Q256.bin")
+        XCTAssertEqual(registry.rows[0].note, "Lenovo Legion 5 Pro NM-D711 / BIOS")
+        let same = try await registry.upload(SyntheticDump.image(marker: 2), name: "a.bin", file: "a.bin", note: "  ")
+        XCTAssertNil(registry.rows[1].file, "a file named as the document is not repeated")
+        XCTAssertNil(registry.rows[1].note, "a blank note is none")
+
+        registry = try await self.registry()
+        XCTAssertEqual(registry.rows[0].name, "NM-D711 BIOS working")
+        XCTAssertEqual(registry.rows[0].note, "Lenovo Legion 5 Pro NM-D711 / BIOS")
+        try registry.describe(id, name: "NM-D711 BIOS orig", note: nil)
+        XCTAssertEqual(registry.rows[0].name, "NM-D711 BIOS orig")
+        XCTAssertEqual(registry.rows[0].note, "Lenovo Legion 5 Pro NM-D711 / BIOS", "nil leaves the note")
+        XCTAssertEqual(try registry.resolve(id).label, "NM-D711 BIOS orig", "an agent sees the new name")
+        try registry.describe(id, name: nil, note: "")
+        XCTAssertNil(registry.rows[0].note, "an empty note removes it")
+        XCTAssertThrowsError(try registry.describe(id, name: " ", note: nil), "a name is never empty")
+        XCTAssertThrowsError(try registry.describe(same, name: nil, note: String(repeating: "x", count: 2001)))
+        await assertThrows("an upload without a name") {
+            try await registry.upload(SyntheticDump.image(marker: 3), name: "")
+        }
+    }
+
     /// A row an earlier build opened by path is listed, keeps its id and is
     /// not opened: the server serves uploads only. Forget retires it.
     func testARowOpenedByPathIsNotServed() async throws {
