@@ -40,7 +40,7 @@ import sys
 import urllib.request
 
 SOURCE_URL = (
-    "https://raw.githubusercontent.com/LongSoft/UEFITool/new_engine/"
+    "https://raw.githubusercontent.com/LongSoft/UEFITool/HEAD/"
     "common/descriptor.cpp"
 )
 LINUX_RAW = "https://raw.githubusercontent.com/torvalds/linux/master/drivers/mtd/spi-nor/"

@@ -43,7 +43,8 @@ public enum GuidsSourceError: LocalizedError, Equatable {
     }
 }
 
-/// `github.com/LongSoft/UEFITool`, branch `new_engine`, `common/guids.csv`.
+/// `github.com/LongSoft/UEFITool`, `common/guids.csv` of its default branch —
+/// `HEAD`, whatever the project calls it: it has been renamed once.
 ///
 /// One request for the whole catalogue, and — because 680 KB of CSV is also a
 /// parse — the parsed catalogue is held for the life of the process and
@@ -55,7 +56,7 @@ public enum GuidsSourceError: LocalizedError, Equatable {
 /// degrades to the baseline rather than to a stale file on disk.
 public struct LongSoftGuidsRepository: GuidsSource {
     static let guidsURL = URL(
-        string: "https://raw.githubusercontent.com/LongSoft/UEFITool/new_engine/common/guids.csv"
+        string: "https://raw.githubusercontent.com/LongSoft/UEFITool/HEAD/common/guids.csv"
     )!
 
     private let session: URLSession

@@ -29,7 +29,7 @@ import sys
 import tempfile
 import urllib.request
 
-REPO = "https://raw.githubusercontent.com/LongSoft/UEFITool/new_engine/common/"
+REPO = "https://raw.githubusercontent.com/LongSoft/UEFITool/HEAD/common/"
 
 NVRAM_GUIDS_SWIFT = "Packages/UEFIImage/Sources/UEFIImage/NvramGuids.swift"
 

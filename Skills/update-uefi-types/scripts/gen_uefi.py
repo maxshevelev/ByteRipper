@@ -28,7 +28,7 @@ import sys
 import tempfile
 import urllib.request
 
-REPO = "https://raw.githubusercontent.com/LongSoft/UEFITool/new_engine/common/"
+REPO = "https://raw.githubusercontent.com/LongSoft/UEFITool/HEAD/common/"
 
 TYPES_SWIFT = "Packages/UEFIImage/Sources/UEFIImage/UEFITypes.swift"
 
