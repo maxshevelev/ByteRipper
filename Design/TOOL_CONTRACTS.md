@@ -87,7 +87,10 @@ project. Such changes are stored, but a review has not written them.
 The number is kept **in the program, in the same transaction as the change**. A rollback
 takes it back, and a program that lost its last minutes has lost the count with them: the
 two can never disagree. Beside it each function keeps the number of the last write that
-touched it.
+touched it: its body, name, signature, variables or comments. A change of a type or a
+global moves only the module's number, though the C of many functions follows from it, and
+so makes no linked function `edited`. **Text of a review** means: the function's own number
+is above 0. What Ghidra named by itself never counts.
 
 The store's record of the module says `published_through = N`: every write up to N
 is in the last revision. **Unpublished** means `writes > N`; a function is unpublished when
@@ -247,7 +250,8 @@ it is asked.
 Each function starts with a set of *possible* entries, and facts only take entries out:
 
 1. A thunk or an external function has no entry.
-2. The set is the entries holding the body key, without those taken out, those of another
+2. The set is the entries holding the body key or having the body as a variant that links by
+   itself (§7.3), without those taken out, those of another
    language (processor and size, as Ghidra names it: x86 32, x86 64, NDS32, 8051) and
    those the review declined.
 3. An entry goes out if its referenced bytes differ, or its global there has another
@@ -257,14 +261,17 @@ Each function starts with a set of *possible* entries, and facts only take entri
    external function when library and name are the same. This is repeated over the whole
    module until no entry goes out any more. So functions that call each other keep their
    entries as long as nothing refutes one of them.
-5. Where a mark names an entry still in the set, the set becomes that entry. Then step 4
-   once more, over the module.
+5. All marks are applied at once, to the sets steps 2–4 left: where a mark names an entry
+   still in the set, the set becomes that entry. Then step 4 once more, over the module. A
+   mark whose entry is gone, before or after, is refuted (R2).
 
 The answer for a function:
 
-- one entry is left, and each callee's set is one entry as well → **that entry**;
-- one is left, but a callee still has several → `waits_for`, naming the callee. Choosing
-  the callee settles the caller;
+- one entry is left, and so it is for every registry callee reachable through its calls →
+  **that entry**;
+- one is left, but a function reachable through its calls still has several → `waits_for`,
+  naming the nearest such callee. Only the direct callees are not enough: a choice further
+  down would refute a link already made;
 - several are left → **several**, listed for the review. No consistent choice is searched
   for and none is made silently;
 - none is left → **none**, with the step and the fact that took the last one out.
@@ -297,7 +304,8 @@ another function and no reason changes that.
 
 `ghidra_create`, `library_apply` without `address`, and a publish link every function
 for which §7.2 gives one entry and whose state is `own` with no text of a review.
-One with such text is not linked silently: it is listed in `to_link` as `has_text`, the
+One whose text says what the entry says (verdict `same`, §7.5) links too, since nothing is
+lost. Other text is not dropped silently: the function is listed in `to_link` as `has_text`, the
 publish warns of it, and the review either takes the entry's text (D1) or offers its own
 (F14). A further copy of a routine
 keeps its own name and is stored as a link. A `candidate` is not linked
@@ -358,7 +366,7 @@ enters in the plan, and the others are refused with the callee that stopped them
 - **P3.** The dry run and the publish make the same plan with the same code.
 - **P4.** The stored revision holds the links the plan named, no more and no fewer. So do
   the revisions of other modules that a new entry links.
-- **P5.** An unchanged program is the same revision.
+- **P5.** With no write since the last publish, and the same exporter, the revision is the same.
 - **P6.** Once stored, it is finished even if the server or the owner stops.
 - **P7.** What a publish took is `linked` and published; what it did not take is as before.
 
@@ -397,6 +405,9 @@ the analysis. The commit is done when the analysis names the new revision.
   take-out, restore and split, a proposal, the links in other modules, an import: each
   takes the commit lock for its write, once, at its outermost call. Today only some do:
   the others take the store's inner lock and can write between two steps of a publish.
+  The HTTP routes that write (`ghidra_library_cite`, the console, `byteripper-cas`) take
+  it on the server's side. The lock is not reentrant: who holds it passes the hold on as a
+  parameter, and an inner function that needs one cannot be called without it.
   Planning is done without the lock, so it is held for the time of the store's writes only.
 - **P10. Every step may be repeated.** A step done twice gives the same store as done
   once. This has its own tests.
@@ -532,7 +543,7 @@ and refusal codes that no case names, and fails when there is one.
 | Writes during a publish | in each phase, on an offered function and on another one |
 | Stops | after each step of the commit and of the project phase, before and after the step is noted; the result compared with a publish that was not stopped |
 | Failures | each store and owner call failing once, and always |
-| Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it |
+| Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |
 | `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |
 | Leases | every row of §2.1; the owner's token lapsed |
