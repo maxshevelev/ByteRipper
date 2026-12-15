@@ -3,7 +3,11 @@
 #
 #   BYTERIPPER_DATA=~/ByteRipperDocker docker compose -f compose.local.yaml up -d
 #
-# The console and /mcp answer on http://localhost:8780 and nowhere else.
+# The console and /mcp answer on http://localhost:8780 and nowhere else. To
+# answer on a private network instead — a Tailscale address — name the address
+# and the names browsers reach it by:
+#
+#   BYTERIPPER_ADDRESS=100.97.247.75 BYTERIPPER_NAMES=admins-imac,admins-imac.example.ts.net ...
 name: byteripper-local
 
 services:
@@ -13,8 +17,8 @@ services:
     restart: unless-stopped
     stop_grace_period: 2m
     environment:
-      BYTERIPPER_DOMAIN: localhost
+      BYTERIPPER_DOMAIN: ${BYTERIPPER_NAMES:-localhost}
     volumes:
       - ${BYTERIPPER_DATA:?set BYTERIPPER_DATA to a folder for the server's data}:/data
     ports:
-      - "127.0.0.1:${BYTERIPPER_PORT:-8780}:8765"
+      - "${BYTERIPPER_ADDRESS:-127.0.0.1}:${BYTERIPPER_PORT:-8780}:8765"
