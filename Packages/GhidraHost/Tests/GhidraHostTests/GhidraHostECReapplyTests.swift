@@ -105,6 +105,20 @@ final class GhidraHostECReapplyTests: XCTestCase {
         let reworded = "GPIO (General Purpose Input/Output): single pins. GPIO_GPDRA: Port Data Register of port A. "
             + "Nets: PWR_LED_PWM_W (GPA0). IT8320 name, not verified for IT8227E."
         _ = try await post("/v1/set/comment", ["address": "0xF01F07", "kind": "eol", "text": earlier])
+        // And one the pass wrote on another board's module, carried here by
+        // a sibling transfer, which put that board after its addresses.
+        let command = try XCTUnwrap(mapped.first { $0["name"] as? String == "SMB_HOCMD_A" })
+        func sentence(_ text: String) -> String { text.hasSuffix(".") ? text : text + "." }
+        let commandPlain = try XCTUnwrap(command["block_plain"] as? String)
+        let commandWords = [command["full"] as? String, command["description"] as? String].compactMap { $0 }
+            .joined(separator: "; ")
+        let commandSource = try XCTUnwrap(command["source"] as? String)
+        XCTAssertTrue(commandSource.contains("fw 0x239F8+"), commandSource)
+        let carried = "SMB (\(try XCTUnwrap(command["block_full"] as? String))): "
+            + sentence(commandPlain.prefix(1).lowercased() + commandPlain.dropFirst())
+            + " SMB_HOCMD_A: " + sentence(commandWords)
+            + " " + sentence("From the firmware: " + commandSource.replacingOccurrences(of: "fw 0x239F8+", with: "fw 0x239F8 (NM-D711)+"))
+        _ = try await post("/v1/set/comment", ["address": "0xF01C02", "kind": "eol", "text": carried])
         _ = try await post("/v1/set/comment", ["address": "0xF01601", "kind": "eol", "text": reworded])
         let oldData = try await read("/v1/data?limit=5000")
         XCTAssertTrue("\(oldData)".contains("SMB_4P7USL"), "the old map's name at 0xF01C00")
@@ -171,6 +185,8 @@ final class GhidraHostECReapplyTests: XCTestCase {
         XCTAssertEqual(namesKept.first { $0["address"] as? String == "0xF01601" }?["comment"] as? String, reworded,
                        "\(namesKept)")
         XCTAssertEqual(namesKept.filter { $0["comment"] != nil }.count, 1, "\(namesKept)")
+        XCTAssertFalse(namesKept.contains { $0["address"] as? String == "0xF01C02" },
+                       "a carried note of the pass's is the pass's: \(namesKept)")
         let newData = "\(try await read("/v1/data?limit=5000"))"
         XCTAssertTrue(newData.contains("SMB_HOSTA_A") && newData.contains("SMB_HOCTL2_E"), "the new map's names")
         XCTAssertFalse(newData.contains("SMB_4P7USL"), "the old map's name is gone")

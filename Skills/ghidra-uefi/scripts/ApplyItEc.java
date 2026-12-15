@@ -301,6 +301,21 @@ public class ApplyItEc extends GhidraScript {
             + UNNAMED_CHIP + ")", "$1" + java.util.regex.Matcher.quoteReplacement(chip));
     }
 
+    /**
+     * `text` without the board a carry between firmwares put after an
+     * address (`fw 0x239F8 (NM-D711)+0xC`): a note the pass wrote on the
+     * source module and the transfer brought over is still the pass's.
+     * Both sides of a comparison go through it.
+     */
+    static String unmarked(String text) {
+        return text.replaceAll("(0[xX][0-9A-Fa-f]{4,8}) \\([^()\\s]+\\)", "$1");
+    }
+
+    /** `text` as the pass's own notes are compared: the module's chip, no board marks. */
+    static String asPass(String text, String chip) {
+        return unmarked(forChip(text, chip));
+    }
+
     /** `text` ending in a full stop. */
     static String sentence(String text) {
         String trimmed = text.trim();
@@ -379,7 +394,7 @@ public class ApplyItEc extends GhidraScript {
         for (JsonObject entry : entries) {
             lines.add(olderIrqPlate(irq, entry.get("name").getAsString()));
             for (String status : new String[] {"unverified", "published", "firmware"}) {
-                for (String chip : new String[] {MAP_CHIP, moduleChip(input)}) lines.add(irqPlate(irq, entry, status, chip));
+                for (String chip : new String[] {MAP_CHIP, moduleChip(input)}) lines.add(unmarked(irqPlate(irq, entry, status, chip)));
             }
         }
         return lines;
@@ -400,11 +415,12 @@ public class ApplyItEc extends GhidraScript {
      *   The EOL note is rewritten when it is empty or, word for word, one
      *   the pass writes or wrote for any of those names (`registerNote`,
      *   under any status, for the map's chip or the module's, in the
-     *   glossary's form or the one before it). The form alone proves
+     *   glossary's form or the one before it; the board a carry between
+     *   firmwares put after an address aside, `unmarked`). The form alone proves
      *   nothing: a review corrects a note by rewording it in that form and
      *   leaves the label as it is.
      * - an ISR plate is the pass's when it is one line and that line is,
-     *   word for word (`passIrqLines`); it is replaced. A plate a review
+     *   word for word (`passIrqLines`, board marks aside); it is replaced. A plate a review
      *   reworded or added lines to is the review's, whole.
      *
      * Anything else at those places was a review's: it stays, listed in
@@ -461,8 +477,8 @@ public class ApplyItEc extends GhidraScript {
                                 variant.remove("full");
                             }
                             if (status != null) variant.addProperty("status", status);
-                            passNotes.add(registerNote(variant, MAP_CHIP));
-                            passNotes.add(registerNote(variant, chip));
+                            passNotes.add(unmarked(registerNote(variant, MAP_CHIP)));
+                            passNotes.add(unmarked(registerNote(variant, chip)));
                         }
                     }
                 }
@@ -516,7 +532,7 @@ public class ApplyItEc extends GhidraScript {
                 String note = registerNote(register, chip);
                 String eol = listing.getComment(CommentType.EOL, at);
                 if (note.equals(eol)) continue;
-                if (eol == null || passNotes.contains(forChip(eol, chip))) {
+                if (eol == null || passNotes.contains(asPass(eol, chip))) {
                     listing.setComment(at, CommentType.EOL, note);
                     notes++;
                 } else {
@@ -550,7 +566,7 @@ public class ApplyItEc extends GhidraScript {
                 row.addProperty("address", "0x" + Long.toHexString(entry.getKey()).toUpperCase());
                 row.addProperty("irq", irq);
                 row.addProperty("function", function.getName());
-                if (first != null && old.indexOf('\n') < 0 && passIrqLines(irq, input).contains(forChip(first, chip))) {
+                if (first != null && old.indexOf('\n') < 0 && passIrqLines(irq, input).contains(asPass(first, chip))) {
                     function.setComment(plate);
                     row.addProperty("was", first);
                     plates.add(row);
