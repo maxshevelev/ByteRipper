@@ -798,7 +798,11 @@
         : "The document leaves the list. Its file is not touched. ";
       const sure = await confirmAction({ title: `Delete ${doc.name}?`, label: "Delete", iconName: "trash",
         text: `${work}${file}Modules already made from it stay.` });
-      if (sure) act(() => call("DELETE", `/admin/api/documents/${doc.id}`), `${doc.name} deleted`);
+      if (!sure) return;
+      // A dump under review is asked about twice.
+      if (inWork.length && !await confirmAction({ title: `${doc.name} is in work. Delete it anyway?`, label: "Delete anyway",
+        iconName: "trash", text: `In work now: ${holders}. An agent that still reads this dump will be refused.` })) return;
+      act(() => call("DELETE", `/admin/api/documents/${doc.id}`), `${doc.name} deleted`);
     }, "danger"));
     let useCell = null;
     if (inWork.length) {

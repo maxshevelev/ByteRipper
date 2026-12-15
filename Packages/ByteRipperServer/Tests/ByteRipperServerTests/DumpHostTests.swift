@@ -132,7 +132,7 @@ final class DumpHostTests: XCTestCase {
         let again = DocumentRegistry(uploads: uploads, file: file, limits: limits)
         try again.load()
         let swept = try await again.openLoaded()
-        XCTAssertEqual(swept, 1)
+        XCTAssertEqual(swept, [orphan])
         XCTAssertEqual(try files(), kept.union(["notes.txt"]))
         XCTAssertNil(again.rows[1].host, "the second is past the limit and listed still")
     }

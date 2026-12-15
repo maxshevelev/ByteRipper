@@ -122,9 +122,9 @@ public final class DocumentRegistry: AgentDocumentSet {
     /// that is not keeps its id as a missing one. A read may wait on the system
     /// for as long as it likes, so a server serves while this runs. A row is
     /// looked up again after its read: it may have been deleted meanwhile.
-    /// Then the uploads no row names are deleted; answers how many.
+    /// Then the uploads no row names are deleted; answers their names.
     @discardableResult
-    public func openLoaded() async throws -> Int {
+    public func openLoaded() async throws -> [String] {
         try await oneAtATime {
             try await self.openLoadedNow()
             return self.sweepUploads()
@@ -257,8 +257,8 @@ public final class DocumentRegistry: AgentDocumentSet {
     /// or a stop between a write and its row. Only names the server itself
     /// gives a file are touched. An empty list deletes nothing: a
     /// `documents.json` moved aside would otherwise take every dump with it.
-    private func sweepUploads() -> Int {
-        guard !rows.isEmpty else { return 0 }
+    private func sweepUploads() -> [String] {
+        guard !rows.isEmpty else { return [] }
         let manager = FileManager.default
         let named = namedUploads
         let names = (try? manager.contentsOfDirectory(atPath: uploads.path)) ?? []
@@ -269,7 +269,7 @@ public final class DocumentRegistry: AgentDocumentSet {
             guard (try? manager.attributesOfItem(atPath: file.path)[.type]) as? FileAttributeType == .typeRegular
             else { return false }
             return (try? manager.removeItem(at: file)) != nil
-        }.count
+        }.sorted()
     }
 
     /// Puts the rows in the order given — the order a restore admits them in.

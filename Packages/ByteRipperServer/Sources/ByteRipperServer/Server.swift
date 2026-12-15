@@ -236,7 +236,8 @@ public final class Server {
         opening = Task { [log] in
             do {
                 let swept = try await registry.openLoaded()
-                if swept > 0 { log("documents: \(swept) uploads no document names deleted") }
+                log("documents: \(swept.count) uploads no document names deleted"
+                    + (swept.isEmpty ? "" : ": " + swept.joined(separator: ", ")))
             } catch {
                 log("documents: \(error)")
             }
