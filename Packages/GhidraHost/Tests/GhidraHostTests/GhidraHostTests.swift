@@ -497,6 +497,21 @@ final class GhidraHostOwnerTests: XCTestCase {
             address: "0x9A910A9", name: "LibAmdIoWrite", kind: "amd", gaps: ["params", "comments"])])
         XCTAssertThrowsError(try GhidraHost.libraryOffer(Data(#"{"entries": [{"name": "X"}]}"#.utf8)))
     }
+
+    /// The owner says which entry a callee is linked to, and the registry needs
+    /// it where two entries hold the callee's bytes: dropped on the way, a
+    /// ZeroMem was recorded as SetMem (issues 8381ceeb, f2573d29).
+    func testAnOfferKeepsTheEntryACalleeIsLinkedTo() throws {
+        let answer = Data(#"""
+        {"entries": [{"address": "0xE9E4", "name": "AllocateZeroPool_X64", "kind": "edk2", "linked": true,
+          "body": {"size": 12, "full": "a06af3ebbd151d37", "specific": "7e7b85a016838054"}, "entry": {},
+          "callees": [{"name": "ZeroMem_X64", "body": "4-c11c9afe2fbaa619-e6776fce5ecf1661",
+                       "entry": "4-c11c9afe2fbaa619-e6776fce5ecf1661-40ec7e00"}]}]}
+        """#.utf8)
+        XCTAssertEqual(try GhidraHost.libraryOffer(answer).proposals.first?.callees,
+                       [LibraryCallee(name: "ZeroMem_X64", body: "4-c11c9afe2fbaa619-e6776fce5ecf1661",
+                                      entry: "4-c11c9afe2fbaa619-e6776fce5ecf1661-40ec7e00")])
+    }
 }
 
 /// What each match of a module with the library registry calls for
