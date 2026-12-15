@@ -317,6 +317,7 @@ public class Owner {
         try {
             if (program == null) return;
             if (program.isChanged()) saveProgram("owner");
+            else sayOnDisk("CLOSES with nothing left to save");
             keepWrites();
             keepSaved();
             if (decompilers != null) decompilers.dispose();
@@ -6732,6 +6733,20 @@ public class Owner {
         program.save(why, TaskMonitor.DUMMY);
         keepWrites();
         keepSaved();
+        sayOnDisk("SAVED (" + why + ")");
+    }
+
+    /**
+     * The log's evidence that the program is on the disk: the module, the time
+     * and how many writes `ghidra_unpublished` lists. Before the list is read,
+     * as the owner starts, there is no count to give.
+     */
+    private void sayOnDisk(String what) {
+        long listed = journal.values().stream().flatMap(kinds -> kinds.values().stream()).mapToLong(Long::longValue).sum();
+        System.out.println("OWNER " + what + " " + options.get("module")
+            + (journalFile == null ? "" : ", unpublished writes: " + listed)
+            + ", " + java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+        System.out.flush();
     }
 
     private static final long SAVE_EVERY_SECONDS = 300;

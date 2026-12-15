@@ -70,6 +70,10 @@ final class GhidraOwnerUnpublishedTests: XCTestCase {
         }
         try await check()
         await host.stop(module)
+        // The log says the stop left the program on the disk, and with how many writes.
+        let log = try String(contentsOf: directory.appendingPathComponent("projects")
+            .appendingPathComponent(module.hex).appendingPathComponent("owner.log"), encoding: .utf8)
+        XCTAssertTrue(log.contains("OWNER SAVED (owner) \(module.hex), unpublished writes: 4, "), log)
         try await check()
 
         // An export the host never said is stored leaves the writes listed
