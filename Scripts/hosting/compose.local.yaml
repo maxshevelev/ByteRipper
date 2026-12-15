@@ -1,0 +1,20 @@
+# The analysis server alone, on this machine, without the HTTPS proxy: for
+# trying the image before a host has it.
+#
+#   BYTERIPPER_DATA=~/ByteRipperDocker docker compose -f compose.local.yaml up -d
+#
+# The console and /mcp answer on http://localhost:8780 and nowhere else.
+name: byteripper-local
+
+services:
+  byteripper:
+    image: byteripper-server:${BYTERIPPER_VERSION:-latest}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 2m
+    environment:
+      BYTERIPPER_DOMAIN: localhost
+    volumes:
+      - ${BYTERIPPER_DATA:?set BYTERIPPER_DATA to a folder for the server's data}:/data
+    ports:
+      - "127.0.0.1:${BYTERIPPER_PORT:-8780}:8765"

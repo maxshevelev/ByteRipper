@@ -1,0 +1,14 @@
+# The hosting image (Scripts/hosting) is built from the repository's root and
+# takes the packages, the skills and two scripts; nothing else is sent.
+*
+!Packages
+!Modules
+!Skills
+!project.yml
+!Scripts/make-patched-ghidra.sh
+!Scripts/hosting/entrypoint.sh
+**/.build
+**/.swiftpm
+**/Package.resolved.orig
+**/*.xcodeproj
+**/.DS_Store

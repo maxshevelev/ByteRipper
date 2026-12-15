@@ -10,6 +10,9 @@ It is installed as one folder that carries everything it needs except Ghidra
 and a JDK. Nothing in that folder points at this repository or at the app's
 own data.
 
+On a hosted Linux machine it runs as a Docker image with Ghidra and the JDK
+inside instead: `Scripts/hosting/README.md`.
+
 ## What you need
 
 - macOS 14 or later, on the Mac that runs the analyses;

@@ -1,0 +1,23 @@
+# HTTPS in front of the analysis server: a certificate from Let's Encrypt for
+# BYTERIPPER_DOMAIN, renewed by Caddy, and every path passed through — the
+# server asks a token of everything but the console's sign-in page.
+{$BYTERIPPER_DOMAIN} {
+	# An upload is one request of up to the server's limit (256 MiB by default).
+	request_body {
+		max_size 300MB
+	}
+	reverse_proxy byteripper:8765 {
+		# A publish or a module's first analysis answers after minutes, and
+		# GET /mcp is a stream: no proxy timeout cuts them.
+		flush_interval -1
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+			response_header_timeout 30m
+		}
+	}
+	encode zstd gzip
+	log {
+		output stdout
+	}
+}

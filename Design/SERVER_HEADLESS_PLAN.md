@@ -16,6 +16,14 @@
 > never changes. A row an earlier build opened by path stays missing ("upload
 > it again") until it is forgotten. Where this plan says otherwise below
 > (decisions 1, 9 and 18, §6), it describes the earlier build.
+>
+> 2026-12-15: a hosted server is a Docker image (`Scripts/hosting`): the
+> server, the patched Ghidra and a JDK, with everything kept in one host
+> folder mounted at `/data`, and Caddy in front for HTTPS. The container
+> stops each Ghidra owner with the server, so a review's unsaved writes are
+> written out on an update. An owner recorded under a pid that now runs
+> something else is no owner: pids are given out again in a container started
+> anew.
 
 ## 1. The decision in one page
 

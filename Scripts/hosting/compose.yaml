@@ -1,0 +1,38 @@
+# The analysis server and its HTTPS proxy on one host.
+#
+#   BYTERIPPER_DOMAIN=analysis.example.org BYTERIPPER_DATA=/srv/byteripper \
+#       docker compose -f compose.yaml up -d
+#
+# Only the proxy has ports; the server is reached through it alone. See README.md.
+name: byteripper
+
+services:
+  byteripper:
+    image: byteripper-server:${BYTERIPPER_VERSION:-latest}
+    init: true                 # reaps the Ghidra owners the server outlives
+    restart: unless-stopped
+    stop_grace_period: 2m      # the owners write their programs out first
+    environment:
+      BYTERIPPER_DOMAIN: ${BYTERIPPER_DOMAIN:?set BYTERIPPER_DOMAIN to the server's domain}
+    volumes:
+      - ${BYTERIPPER_DATA:-/srv/byteripper}:/data
+    expose:
+      - "8765"
+
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    depends_on:
+      - byteripper
+    environment:
+      BYTERIPPER_DOMAIN: ${BYTERIPPER_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data       # the certificates
+
+volumes:
+  caddy-data:

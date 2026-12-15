@@ -1,0 +1,101 @@
+# The analysis server on a hosted machine
+
+One image holds the server, Ghidra 12.2 with the repository's patches, and a
+JDK. Everything the server keeps lives in one folder of the host, mounted at
+`/data`: the image is replaced whole on every update, the folder stays.
+
+| In `/data` | What it is |
+|---|---|
+| `store/` | the analysis store: published revisions, reviews, descriptions, the function and GUID registries, the shared types |
+| `projects/` | the modules' kept Ghidra projects, with their leases |
+| `support/` | tokens, console sessions, `documents.json`, `Uploads/` with the uploaded dumps |
+| `home/` | the server's cache: EDK2 at the pinned tag, the type archives, the owner's compiled jar. Rebuilt when lost, at the cost of a download and a few minutes |
+| `config.json` | optional: the server's settings — `idle`, `maxDocuments`, `maxOpenBytes`, `maxUploadBytes` (`INSTALL.md`). The folders, the address and `/mcp` are the container's |
+| `admin-token.txt` | the first admin token, written on the first start |
+
+`store/` and `projects/` are the work of every review: back them up off the host.
+
+## Requirements
+
+- x86_64 Linux with Docker and the compose plugin.
+- A domain name pointing at the host; ports 80 and 443 open (Let's Encrypt).
+- Memory: about 1 GB for the server and up to 1.5 GB for each module open at
+  once (Ghidra's heap is capped at 4 GB). 16 GB serves several reviews at a
+  time; 32 GB, ten or more.
+
+## Build and carry
+
+On a machine with the repository and Docker (an Apple-silicon Mac builds for
+amd64 under emulation, slowly):
+
+```bash
+Scripts/hosting/build-image.sh --save byteripper-server.tar.gz
+scp byteripper-server.tar.gz Scripts/hosting/compose.yaml Scripts/hosting/Caddyfile host:/opt/byteripper/
+ssh host 'gunzip -c /opt/byteripper/byteripper-server.tar.gz | docker load'
+```
+
+## First start
+
+```bash
+sudo mkdir -p /srv/byteripper
+cd /opt/byteripper
+BYTERIPPER_DOMAIN=analysis.example.org BYTERIPPER_DATA=/srv/byteripper docker compose up -d
+sudo cat /srv/byteripper/admin-token.txt
+```
+
+Open `https://analysis.example.org/admin`, sign in with the token, and make
+the other tokens there: `app` for a Mac's ByteRipper, `agent` for an agent's
+MCP at `https://analysis.example.org/mcp`. Delete `admin-token.txt` once the
+token is kept somewhere safe.
+
+Keep the two variables in `/opt/byteripper/.env` instead of the command line:
+
+```
+BYTERIPPER_DOMAIN=analysis.example.org
+BYTERIPPER_DATA=/srv/byteripper
+```
+
+## On this machine, without the proxy
+
+`compose.local.yaml` runs the server alone, on `http://localhost:8780`
+(`BYTERIPPER_PORT` picks another port), reachable from this machine only:
+
+```bash
+BYTERIPPER_DATA=~/ByteRipperDocker docker compose -f compose.local.yaml up -d
+```
+
+The console is `http://localhost:8780/admin`, an agent's MCP
+`http://localhost:8780/mcp`.
+
+## Update
+
+```bash
+gunzip -c byteripper-server.tar.gz | docker load
+BYTERIPPER_VERSION=<version> docker compose up -d     # or :latest
+```
+
+`docker compose` stops the old container with up to two minutes for the
+owners to write their programs out. Tell the reviewers before: a module in
+work is written out, not lost, but its owner is restarted.
+
+## Moving an existing server here
+
+Stop the server on the old machine, then copy its three folders:
+
+```bash
+rsync -a <old store>/    host:/srv/byteripper/store/
+rsync -a <old projects>/ host:/srv/byteripper/projects/
+rsync -a <old support>/  host:/srv/byteripper/support/
+```
+
+The first start gives the folder to the container's user. Uploaded dumps
+follow by their hash; the tokens and the console sessions carry over. Leave
+`mcp.sock` behind, if one was copied: the container serves MCP over HTTPS
+only.
+
+## What is open to the internet
+
+Only the proxy: ports 80 and 443. Every path the server answers asks for a
+token — the console's sign-in page and its assets alone do not — and `/mcp`
+takes only a token with the `agent` right. The admin console is reachable
+from the internet: keep admin tokens few.
