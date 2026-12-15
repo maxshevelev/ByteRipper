@@ -6,6 +6,11 @@
 # The work folder may be on any disk. It holds `toolchain` — a Swift release
 # for Ubuntu 24.04 from swift.org, unpacked — and gets `src`, a copy of the
 # packages, and `build`. Nothing is written to the repository.
+#
+# The tests that need Ghidra are skipped unless the work folder holds
+# `ghidra.env`, what they are told of as `NAME=value` lines, with the work folder
+# as `/work`: `GHIDRA_HOME=/work/ghidra/<folder>`, made there by
+# `make-patched-ghidra.sh`, and the modules they read (`GHIDRA_TYPE_MODULE`, …).
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -34,13 +39,15 @@ done
 cp "$repo/project.yml" "$work/src/"
 docker build -t byteripper-linux-build "$repo/Scripts/linux"
 
+told=()
+[ ! -f "$work/ghidra.env" ] || told=(--env-file "$work/ghidra.env")
 failed=0
 for package in "$@"; do
     echo "##### $package"
     # `--init`: a test that looks for a process that has gone needs its parent
     # to reap it, as a system's first process does.
-    docker run --rm --init --mount "type=bind,source=$work,target=/work" byteripper-linux-build \
-        swift test --package-path "$package" --scratch-path "/work/build/$(basename "$package")" \
+    docker run --rm --init ${told[@]+"${told[@]}"} --mount "type=bind,source=$work,target=/work" byteripper-linux-build \
+        stdbuf -oL swift test --package-path "$package" --scratch-path "/work/build/$(basename "$package")" \
         || failed=1
 done
 
