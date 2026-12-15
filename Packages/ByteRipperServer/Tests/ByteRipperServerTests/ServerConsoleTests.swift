@@ -43,7 +43,6 @@ final class ServerConsoleTests: XCTestCase {
         configuration.tokensFile = directory.appendingPathComponent("tokens.json")
         configuration.uploads = directory.appendingPathComponent("Uploads")
         configuration.documentsFile = directory.appendingPathComponent("documents.json")
-        configuration.dumpRoots = [dumps]
         // `sun_path` holds 104 bytes: a socket in /tmp, not under the test folder.
         configuration.mcpSocket = URL(fileURLWithPath: "/tmp/br-\(UUID().uuidString.prefix(8)).sock")
         configuration.clientTokenFile = directory.appendingPathComponent("token")
@@ -214,23 +213,20 @@ final class ServerConsoleTests: XCTestCase {
 
     // MARK: - What the console does
 
-    /// Upload, reopen, the order, closing, deleting an upload — the
-    /// registry's rules, through the routes. A dump is added only by upload:
-    /// the console opens no path of the server's disk and lists no folder.
-    /// One a dump root held before (here opened by the registry itself) is
-    /// served and handled as before.
+    /// Upload, the order, closing, deleting an upload — the registry's rules,
+    /// through the routes. A dump is added only by upload: the console opens
+    /// no path of the server's disk, lists no folder and reads no file again.
     func testDocumentsThroughTheConsole() async throws {
         let signed = try await signIn()
-        try SyntheticDump.image(marker: 1).write(to: dumps.appendingPathComponent("a.bin"))
-        let registry = try XCTUnwrap(server.documents)
-        let opened = try await registry.open(path: dumps.appendingPathComponent("a.bin"))
-        XCTAssertEqual(opened, "d1")
         let byPath = try await call("POST", "/admin/api/documents", signed: signed,
                                     json: ["path": dumps.appendingPathComponent("a.bin").path])
         XCTAssertEqual(byPath.status, 405, "no route opens a path: the documents are only listed")
         let browse = try await call("GET", "/admin/api/browse", signed: signed)
         XCTAssertEqual(browse.status, 404, "no route lists the server's folders")
 
+        let first = try await call("POST", "/admin/api/uploads?name=a.bin", signed: signed,
+                                   body: SyntheticDump.image(marker: 1))
+        XCTAssertEqual(first.body?["id"]?.stringValue, "d1")
         let uploaded = try await call("POST", "/admin/api/uploads?name=board%20one.bin", signed: signed,
                                       body: SyntheticDump.image(marker: 2))
         XCTAssertEqual(uploaded.body?["id"]?.stringValue, "d2")
@@ -246,22 +242,14 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(rows[1]["name"]?.stringValue, "board one.bin")
         XCTAssertEqual(rows[1]["uploaded"], true)
         XCTAssertEqual(rows[0]["state"]?.stringValue, "open")
-        XCTAssertEqual(list.body?["roots"]?.arrayValue?.first?["present"], true)
+        XCTAssertNil(rows[0]["path"], "a document has no path to show")
+        XCTAssertNil(list.body?["roots"])
         XCTAssertEqual(list.body?["used"]?["documents"], .count(2))
-
-        try SyntheticDump.image(marker: 9).write(to: dumps.appendingPathComponent("a.bin"))
-        list = try await call("GET", "/admin/api/documents", signed: signed)
-        XCTAssertEqual(list.body?["documents"]?.arrayValue?.first?["disk"]?.stringValue, "changed")
-        let status4 = try await call("POST", "/admin/api/documents/d1/reopen", signed: signed).status
-        XCTAssertEqual(status4, 200)
-        list = try await call("GET", "/admin/api/documents", signed: signed)
-        XCTAssertEqual(list.body?["documents"]?.arrayValue?.first?["version"], .count(2))
+        let reopen = try await call("POST", "/admin/api/documents/d1/reopen", signed: signed).status
+        XCTAssertEqual(reopen, 404, "an upload is never read again")
 
         let status5 = try await call("PUT", "/admin/api/documents/order", signed: signed, json: ["ids": ["d2", "d1"]]).status
         XCTAssertEqual(status5, 200)
-        let status6 = try await call("DELETE", "/admin/api/documents/d1", signed: signed).status
-        XCTAssertEqual(status6, 422,
-                       "only an upload is deleted")
         let status7 = try await call("DELETE", "/admin/api/documents/d2", signed: signed).status
         XCTAssertEqual(status7, 200)
         let status8 = try await call("POST", "/admin/api/documents/d1/close", signed: signed).status

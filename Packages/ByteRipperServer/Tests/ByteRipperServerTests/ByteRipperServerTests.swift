@@ -122,7 +122,6 @@ final class ServerCommandTests: XCTestCase {
         {
           "support": "\(support.path)",
           "store": "\(home.path)/store",
-          "dumpRoots": ["\(home.path)/dumps"],
           "idle": 60,
           "maxOpenBytes": "64 MiB",
           "listen": ["127.0.0.1:18765"]
@@ -136,7 +135,6 @@ final class ServerCommandTests: XCTestCase {
         XCTAssertEqual(configuration.documentsFile, support.appendingPathComponent("documents.json"))
         XCTAssertEqual(configuration.uploads.path, support.appendingPathComponent("Uploads").path)
         XCTAssertEqual(configuration.store, home.appendingPathComponent("store"))
-        XCTAssertEqual(configuration.dumpRoots, [home.appendingPathComponent("dumps")])
         XCTAssertEqual(configuration.idle, 60)
         XCTAssertEqual(configuration.limits.openBytes, UInt64(64 << 20))
         XCTAssertEqual(configuration.port, 18765)
@@ -255,17 +253,29 @@ final class ServerCommandTests: XCTestCase {
     func testTheFilesPathsNumbersAndLists() throws {
         let home = emptyHome()
         let file = ServerConfiguration.defaultFile(in: home)
-        try #"{"store": "store", "dumpRoots": ["dumps"], "listen": ["127.0.0.1:9000", "127.0.0.1:9000"]}"#
+        try #"{"store": "store", "listen": ["127.0.0.1:9000", "127.0.0.1:9000"]}"#
             .write(to: file, atomically: true, encoding: .utf8)
         guard case .serve(let relative) = try ServerCommand.parse([], home: home) else { return XCTFail() }
         XCTAssertEqual(relative.store.path, home.appendingPathComponent("store").standardizedFileURL.path)
-        XCTAssertEqual(relative.dumpRoots.map(\.path),
-                       [home.appendingPathComponent("dumps").standardizedFileURL.path])
         XCTAssertEqual(relative.listens, [.init(host: "127.0.0.1", port: 9000)], "one address is bound once")
 
         for broken in [#"{"idle": true}"#, #"{"idle": -5}"#, #"{"idle": 1.5}"#, #"{"maxDocuments": 0}"#] {
             try broken.write(to: file, atomically: true, encoding: .utf8)
             XCTAssertThrowsError(try ServerCommand.parse([], home: home), broken)
+        }
+    }
+
+    /// A setting that named folders of dumps is refused with what to do: a
+    /// dump is uploaded in the console.
+    func testFoldersOfDumpsAreNoSetting() throws {
+        let home = emptyHome()
+        try #"{"dumpRoots": ["dumps"]}"#.write(to: ServerConfiguration.defaultFile(in: home),
+                                              atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try ServerCommand.parse([], home: home)) { error in
+            XCTAssertTrue("\(error)".contains("uploaded in the console"), "\(error)")
+        }
+        XCTAssertThrowsError(try ServerCommand.parse(["--no-config", "--dump-roots", "/x"], home: home)) { error in
+            XCTAssertTrue("\(error)".contains("uploaded in the console"), "\(error)")
         }
     }
 
@@ -346,23 +356,18 @@ final class ServerTests: XCTestCase {
         let tokens = try TokenStore.open(at: directory.appendingPathComponent("tokens.json"))
         try tokens.add(name: "admin", rights: TokenPreset.admin.rights)
         let (_, secret) = try tokens.add(name: "app", rights: TokenPreset.app.rights)
-        let dumps = directory.appendingPathComponent("dumps", isDirectory: true)
-        try FileManager.default.createDirectory(at: dumps, withIntermediateDirectories: true)
-        let dump = dumps.appendingPathComponent("held.bin")
-        try SyntheticDump.image().write(to: dump)
         var configuration = ServerConfiguration()
         configuration.roles = [.cas]
         configuration.port = 0
-        configuration.dumpRoots = [dumps]
         configuration.store = directory.appendingPathComponent("store")
         configuration.tokensFile = directory.appendingPathComponent("tokens.json")
         configuration.uploads = directory.appendingPathComponent("Uploads")
         configuration.documentsFile = directory.appendingPathComponent("documents.json")
         configuration.mcpSocket = URL(fileURLWithPath: "/tmp/br-\(UUID().uuidString.prefix(8)).sock")
         configuration.clientTokenFile = directory.appendingPathComponent("token")
-        let saved = DocumentRegistry(roots: [dumps], uploads: configuration.uploads,
-                                     file: configuration.documentsFile)
-        try await saved.open(path: dump)
+        let saved = DocumentRegistry(uploads: configuration.uploads, file: configuration.documentsFile)
+        try await saved.upload(SyntheticDump.image(), name: "held.bin")
+        let dump = try XCTUnwrap(saved.rows.first?.path)
         try FileManager.default.removeItem(at: dump)
         XCTAssertEqual(mkfifo(dump.path, 0o600), 0)
 

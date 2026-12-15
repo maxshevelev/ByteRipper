@@ -19,16 +19,11 @@ public struct DumpLimits: Equatable, Sendable {
     }
 }
 
-/// Why a row holds its id and serves nothing (decision 18): the file is gone,
-/// its path is outside the roots, the root it was opened under is not there,
-/// or a limit refused it.
-public enum MissingReason: Codable, Equatable, Sendable {
+/// Why a row holds its id and serves nothing: the file is gone, it is not an
+/// upload (a row an earlier build opened by path), or a limit refused it.
+public enum MissingReason: Equatable, Sendable {
     case gone
-    case outsideRoots
-    /// A `--dump-roots` directory that does not resolve: the document is
-    /// untouched, the volume is not mounted or the root is mistyped. Named,
-    /// because "the file is gone" would send the operator looking at the file.
-    case rootMissing(String)
+    case notUploaded
     /// The limit, in words: `the limit of 8 open documents`.
     case limit(String)
     /// Listed at start and not read yet: a file on a cloud drive, or one macOS
@@ -40,8 +35,7 @@ public enum MissingReason: Codable, Equatable, Sendable {
         switch self {
         case .gone: return "the file is gone"
         case .opening: return "it is still being opened"
-        case .outsideRoots: return "its path is outside the dump roots"
-        case .rootMissing(let root): return "the dump root \(root) is not there"
+        case .notUploaded: return "it was opened from a path, and the server serves only uploads; upload it again"
         case .limit(let limit): return "opening it would pass \(limit)"
         }
     }

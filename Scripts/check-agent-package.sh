@@ -22,13 +22,15 @@ root = tempfile.mkdtemp(prefix="check-agent-package-")
 shutil.copytree(os.path.join(package, "bin"), root + "/bin")
 if without:
     shutil.rmtree(f"{root}/bin/{without}")
-for folder in ("support", "store", "projects", "dumps"):
+for folder in ("support/Uploads", "store", "projects"):
     os.makedirs(f"{root}/{folder}")
-copy = root + "/dumps/dump.bin"
+# Where an upload is kept: under its hash in the server's Uploads.
+sha256 = hashlib.sha256(open(dump, "rb").read()).hexdigest()
+copy = root + "/support/Uploads/" + sha256
 shutil.copy(dump, copy)
 stat = os.stat(copy)
-document = {"id": "d1", "name": "dump.bin", "path": copy, "uploaded": False, "version": 1,
-            "sha256": hashlib.sha256(open(copy, "rb").read()).hexdigest(),
+document = {"id": "d1", "name": "dump.bin", "path": copy, "uploaded": True, "version": 1,
+            "sha256": sha256,
             "stamp": {"ctime": int(stat.st_ctime), "ctime_ns": stat.st_ctime_ns % 10**9, "inode": stat.st_ino,
                       "mtime": int(stat.st_mtime), "mtime_ns": stat.st_mtime_ns % 10**9, "size": stat.st_size}}
 json.dump({"documents": [document], "next_id": 2}, open(root + "/support/documents.json", "w"))
@@ -39,7 +41,7 @@ subprocess.run([server, "token", "add", "--name", "admin", "--rights", "admin", 
                stdout=subprocess.DEVNULL, stderr=log, check=True)
 process = subprocess.Popen([server, "serve", "--no-config", "--support", root + "/support", "--store", root + "/store",
                             "--projects", root + "/projects", "--listen", "127.0.0.1:" + port,
-                            "--dump-roots", root + "/dumps", "--mcp-socket", socket], stdout=log, stderr=log)
+                            "--mcp-socket", socket], stdout=log, stderr=log)
 failed = 0
 def result(good, text):
     global failed

@@ -68,7 +68,7 @@ if [ -n "$other" ]; then
     echo "stop it first: $dir/scripts/stop-server.sh" >&2
     exit 1
 fi
-mkdir -p "$dir/var/store" "$dir/var/projects" "$dir/var/dumps" "$dir/var/log" "$support"
+mkdir -p "$dir/var/store" "$dir/var/projects" "$dir/var/log" "$support"
 
 # A port of its own: the ByteRipper app's server usually has 8765 on a Mac
 # that analyses dumps, so the first free one from 8765 on is taken.
@@ -93,7 +93,7 @@ if [ ! -f "$tokens_file" ]; then
     echo "  the console's token is in $dir/var/admin-token.txt"
 fi
 
-args=(--dump-roots "$dir/var/dumps" --listen "127.0.0.1:$port")
+args=(--listen "127.0.0.1:$port")
 # What the configuration names is left to it; a flag here would override it.
 if [ -z "$support_named" ]; then args+=(--support "$support"); fi
 if [ -z "$(config_value store)" ]; then args+=(--store "$dir/var/store"); fi

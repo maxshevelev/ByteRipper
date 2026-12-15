@@ -8,8 +8,14 @@
 > beside it, and the person keeps no app running to relay one, so the same
 > tools are served at `/mcp` behind a token with the `agent` right
 > (`ServerMCP/MCPOverHTTP.swift`); a module such an agent takes is held by the
-> token's name. The local socket stays as it is. Dumps reach a remote server
-> only by upload in the console.
+> token's name. The local socket stays as it is.
+>
+> 2026-12-15: dumps come by upload alone, on every host. `--dump-roots`, the
+> folder browser, open by path, Reopen, the disk mark (`changed`/`gone`) and
+> the `link` in `documents` are gone: an upload is kept under its hash and
+> never changes. A row an earlier build opened by path stays missing ("upload
+> it again") until it is forgotten. Where this plan says otherwise below
+> (decisions 1, 9 and 18, §6), it describes the earlier build.
 
 ## 1. The decision in one page
 

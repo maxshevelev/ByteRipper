@@ -42,8 +42,8 @@ the secret is written to `var/admin-token.txt`.
 
 The console is at `http://127.0.0.1:<port>/admin` — the first free port from
 8765, written to `var/port`, or `BYTERIPPER_PORT`; the token is in
-`var/admin-token.txt`. Open a dump from it — the dumps it may open are
-under `var/dumps` — and the agent's tools see it.
+`var/admin-token.txt`. Upload a dump there — choose the file or drop it on
+Documents ▸ Add a dump — and the agent's tools see it.
 
 ## Configuration
 
@@ -54,20 +54,19 @@ so nothing in the file stands in the way of what you type.
 ```json
 {
   "ghidraHome": "~/Projects/ghidra-patched/ghidra_12.2_PUBLIC",
-  "dumpRoots": ["~/Dumps"],
   "listen": ["127.0.0.1:8765"],
   "idle": 1800
 }
 ```
 
 Every flag of `byteripper-server --help` is a key without its `--`: `support`,
-`store`, `projects`, `dumpRoots`, `ghidraHome`, `ghidraScripts`, `tokens`,
+`store`, `projects`, `ghidraHome`, `ghidraScripts`, `tokens`,
 `mcpSocket`, `listen`, `serverName`, `idle`, `maxDocuments`, `maxOpenBytes`,
 `maxUploadBytes`. Paths are strings (`~` is expanded, and a relative one is
 read from the file's folder), lists are arrays, sizes
 are numbers or `"512 MiB"`, and `serverName` is a name or a list of names;
 `idle` is whole seconds, 0 or more, and `maxDocuments` a count, 1 or more.
-`listen` and `dumpRoots` are lists a flag adds to:
+`listen` is a list a flag adds to:
 the launchers' `--listen 127.0.0.1:<port>` does not drop the tailnet address
 the file names. A `tokens` (or `mcpSocket`) in the file outlives the
 launchers' `--support`: it keeps the store's credentials where the app keeps
@@ -86,7 +85,7 @@ bin/            byteripper-server, byteripper-cas
 ghidra/         the Ghidra scripts the server compiles and runs
 skills/         the review skill the agent reads (SKILL.md, reference/)
 scripts/        start-server, stop-server, restart-server, agent, doctor
-var/            everything this install keeps: store, projects, support, dumps, log
+var/            everything this install keeps: store, projects, support, log
 CLAUDE.md       what the agent is told about this folder
 VERSION         what was built, from which commit
 ```

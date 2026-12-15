@@ -84,8 +84,8 @@ background and waits for its socket. The first free port from 8765 is taken
 answers at `http://127.0.0.1:<port>/admin`, and its token is in
 `var/admin-token.txt`.
 
-Put a dump in `var/dumps` — the one folder the console may open dumps from —
-and open it in the console. The agent's tools see what the console has open.
+Upload a dump in the console: Documents ▸ Add a dump, then choose the file or
+drop it there. The agent's tools see what the console has open.
 
 ```bash
 ./scripts/doctor.sh       # now says the server is up and reads var/.../ghidra/scripts
@@ -132,7 +132,6 @@ backing up `var/`:
 var/store/      the code store: artifacts, analyses, reviews, descriptions
 var/projects/   the kept Ghidra project of each module, when `projects` names it
 var/support/    tokens.json, sessions.json, documents.json, Uploads/, mcp.sock
-var/dumps/      the dumps the console may open
 var/log/        server.log
 var/port        the console's port, as last started
 ```
@@ -162,7 +161,6 @@ none.) Each key is a flag without its `--`:
   "support": "~/ByteRipperAnalysis/byteripper-analysis-<version>/var/support",
   "store": "~/ByteRipperAnalysis/byteripper-analysis-<version>/var/store",
   "projects": "~/ByteRipperAnalysis/byteripper-analysis-<version>/var/projects",
-  "dumpRoots": ["/Volumes/HDD 10Tb/Dump Samples"],
   "ghidraHome": "~/Projects/ghidra/ghidra_12.2_PUBLIC",
   "listen": ["127.0.0.1:8765"],
   "idle": 1800,
@@ -175,7 +173,6 @@ none.) Each key is a flag without its `--`:
 | `support` | the server's own folder: tokens, sessions, socket, documents, uploads, the client token |
 | `store` | the code store's directory |
 | `projects` | the kept Ghidra projects' folder |
-| `dumpRoots` | folders the documents of an earlier setup were opened from; new dumps come by upload |
 | `ghidraHome` | the Ghidra install; `GHIDRA_HOME`, else the newest `ghidra_*` in `~/Projects/ghidra`, `~/ghidra`, `/Applications`, `/opt` |
 | `ghidraScripts` | the folder of the Ghidra scripts, if not the `ghidra/` beside the binary |
 | `tokens`, `mcpSocket` | files, when they are not inside `support` |
@@ -186,7 +183,7 @@ none.) Each key is a flag without its `--`:
 
 `byteripper-server --config <file>` reads another file, `--no-config` reads
 none. A key the server does not know is refused with its name rather than
-dropped, and `--help` lists every flag. `listen` and `dumpRoots` are lists:
+dropped, and `--help` lists every flag. `listen` is a list:
 what the file names is kept and a flag on the line adds to it, so the
 launchers' own `--listen 127.0.0.1:<port>` does not take the tailnet address
 away. A `tokens` or `mcpSocket` named in the file survives the launchers'

@@ -42,7 +42,8 @@ the description, the registry and the store. Read it before the first review;
   its token is `var/admin-token.txt`.
 - Ghidra is not shipped. `GHIDRA_HOME` names an install; otherwise the newest
   `~/Projects/ghidra/ghidra_*` is used. A JDK is needed for the owner.
-- Dumps go in `var/dumps`, the one folder the console may open dumps from.
+- A dump is uploaded in the console (Documents ▸ Add a dump); the server opens
+  no folder of dumps.
 
 ## Rules
 

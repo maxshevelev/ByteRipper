@@ -186,12 +186,6 @@
     return `${seconds} s`;
   }
 
-  // A path shown from its end (the file's name is what matters): the marks
-  // keep its slashes where they are under right-to-left clipping.
-  function tail(path) {
-    return `\u200E${path}\u200E`;
-  }
-
   function plural(n, one, many) {
     return `${n} ${n === 1 ? one : many}`;
   }
@@ -549,7 +543,7 @@
       if (!el) return;
       el.className = `count${hot && value > 0 ? " hot" : ""}`;
       fill(el, value === null ? "" : String(value),
-        extra ? h("span", { class: "count-extra", title: `${extra} missing on disk`, text: ` +${extra}` }) : null);
+        extra ? h("span", { class: "count-extra", title: `${extra} missing`, text: ` +${extra}` }) : null);
     };
     const docs = status.status === "fulfilled" && status.value && status.value.documents;
     show("documents", docs ? docs.open : null, false, docs && docs.missing ? docs.missing : 0);
@@ -753,18 +747,13 @@
     };
     let stateCell;
     if (missing) stateCell = h("span", { class: "pill danger", text: "Missing" });
-    else if (doc.disk === "changed") stateCell = h("span", { class: "pill warn", title: "The file on disk is no longer the one read; Reopen reads it again", text: "Changed on disk" });
-    else if (doc.disk === "gone") stateCell = h("span", { class: "pill danger", title: "The file is not on disk; the snapshot goes on answering", text: "Gone from disk" });
     else stateCell = h("span", { class: "pill ok", text: "Served" });
 
-    const actions = [
-      iconButton("refresh", missing ? "Reopen — check the roots and the limits again" : "Reopen — read the file again",
-        () => act(() => call("POST", `/admin/api/documents/${doc.id}/reopen`), `${doc.id} read again`)),
-    ];
+    const actions = [];
     if (!missing) {
       actions.push(iconButton("x", "Close", async () => {
         const sure = await confirmAction({ title: `Close ${doc.name}?`, label: "Close",
-          text: `${doc.id} is retired with it: an agent that still holds it is told it is not served. The file on disk is not touched.` });
+          text: `${doc.id} is retired with it: an agent that still holds it is told it is not served. The uploaded copy stays on the server until it is deleted.` });
         if (sure) act(() => call("POST", `/admin/api/documents/${doc.id}/close`), `${doc.id} closed`);
       }));
     } else {
@@ -790,7 +779,7 @@
         h("div", { class: `doc-icon ${missing ? "missing" : doc.uploaded ? "upload" : ""}` }, icon(doc.uploaded ? "upload" : "chip", 17)),
         h("div", { class: "grow" },
           h("div", { class: "doc-title", text: doc.name }),
-          h("div", { class: "doc-path", title: doc.path, text: tail(doc.uploaded ? `Uploads/${doc.sha256}` : doc.path) }),
+          h("div", { class: "doc-path", title: `SHA-256 ${doc.sha256}`, text: `SHA-256 ${doc.sha256.slice(0, 16)}…` }),
           missing ? h("div", { class: "doc-reason", text: doc.reason }) : null))),
       h("td", {}, h("button", { class: "chip", type: "button", title: "Copy the id an agent passes as `document`", onclick: () => copy(doc.id, doc.id) }, doc.id)),
       h("td", { class: "num", text: bytes(doc.size) }),

@@ -21,7 +21,7 @@ public enum ServerCommand: Equatable {
     public static let usage = """
         usage: byteripper-server [serve] [--cas] [--ghidra] [--listen <host>:<port>]
                                  [--server-name <name>] [--store <dir>] [--tokens <file>]
-                                 [--support <dir>] [--dump-roots <dir>] [--max-documents <n>]
+                                 [--support <dir>] [--max-documents <n>]
                                  [--max-open-bytes <n>] [--max-upload-bytes <n>] [--mcp-socket <path>]
                                  [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>]
                byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|admin>]
@@ -62,9 +62,6 @@ public enum ServerCommand: Equatable {
                           addresses — a LAN or tailnet name; repeat it for
                           several. A browser that reached the server under any
                           other name is refused
-          --dump-roots    a folder the console may open dumps from; repeat it
-                          for several. A path outside every root and the
-                          server's Uploads is refused
           --max-documents open documents at once, 8 by default
           --max-open-bytes
                           bytes of open documents together, 512 MiB by default
@@ -78,7 +75,7 @@ public enum ServerCommand: Equatable {
 
           ~/.byteripper-server.json takes the flags above as its keys — support,
           store, projects, ghidraHome, ghidraScripts, tokens, mcpSocket,
-          dumpRoots, serverName, listen, idle, maxDocuments, maxOpenBytes,
+          serverName, listen, idle, maxDocuments, maxOpenBytes,
           maxUploadBytes — paths as strings, lists as arrays, sizes as numbers
           or "512 MiB"; serverName is a name or a list of names.
 
@@ -87,6 +84,14 @@ public enum ServerCommand: Equatable {
                           The socket is --mcp-socket, else
                           $BYTERIPPER_SERVER_SOCKET, else the default
         """
+
+    /// What a setting of an earlier build that named folders of dumps is told:
+    /// a dump is uploaded in the console, and no path of the server's disk is
+    /// opened.
+    static func noDumpRoots(_ setting: String) -> String {
+        "\(setting) is not a setting of the server: a dump is uploaded in the console, "
+            + "and the server opens no folder of dumps; remove it"
+    }
 
     public struct Failure: Error, Equatable, CustomStringConvertible {
         public let description: String
@@ -247,7 +252,7 @@ public enum ServerCommand: Equatable {
                 case "--server-name":
                     configuration.serverNames.append(try value(flag))
                 case "--dump-roots":
-                    configuration.dumpRoots.append(try path(flag))
+                    throw Failure(description: Self.noDumpRoots("--dump-roots"))
                 case "--max-documents":
                     let text = try value(flag)
                     guard let count = Int(text), count > 0 else {
@@ -324,8 +329,7 @@ public struct ServerConfiguration: Equatable, Sendable {
     /// Every address the server listens on, the same routes behind each.
     public var listens = [Listen(host: "127.0.0.1", port: 8765)]
     /// Whether the configuration file named its `listen` list: a `--listen`
-    /// on the line then adds to it instead of replacing it, as `--dump-roots`
-    /// adds to the file's roots.
+    /// on the line then adds to it instead of replacing it.
     public var listensFromFile = false
 
     /// The first address — the one a single `--listen` names.
@@ -358,9 +362,6 @@ public struct ServerConfiguration: Equatable, Sendable {
     /// Whether the configuration file named `tokens` itself: a `--support` on
     /// the line then leaves it alone, as the file's own `support` would.
     public var tokensFromFile = false
-    /// The `--dump-roots` a document's path must resolve inside. A root that
-    /// is not there is kept and reported (`DocumentRegistry.absentRoots`).
-    public var dumpRoots: [URL] = []
     /// `--server-name`: the names the console answers under besides the
     /// listen addresses (decision 19).
     public var serverNames: [String] = []
@@ -471,8 +472,11 @@ public struct ServerConfiguration: Equatable, Sendable {
             throw ServerCommand.Failure(description: "\(file.path): \(Self.jsonProblem(data) ?? "not a JSON object")")
         }
         let known: Set<String> = ["support", "store", "projects", "ghidraHome", "ghidraScripts",
-                                  "tokens", "mcpSocket", "dumpRoots", "serverName", "serverNames",
+                                  "tokens", "mcpSocket", "serverName", "serverNames",
                                   "listen", "idle", "maxDocuments", "maxOpenBytes", "maxUploadBytes"]
+        if object["dumpRoots"] != nil {
+            throw ServerCommand.Failure(description: "\(file.path): " + ServerCommand.noDumpRoots("\"dumpRoots\""))
+        }
         let unknown = object.keys.filter { !known.contains($0) }.sorted()
         guard unknown.isEmpty else {
             throw ServerCommand.Failure(description: "\(file.path): "
@@ -541,9 +545,6 @@ public struct ServerConfiguration: Equatable, Sendable {
         if let projects = try path("projects") { configuration.projects = projects }
         if let home = try path("ghidraHome") { configuration.ghidraHome = home }
         if let scripts = try path("ghidraScripts") { configuration.ghidraScripts = scripts }
-        if let roots = try list("dumpRoots") {
-            configuration.dumpRoots = roots.map { Self.path($0, in: file) }
-        }
         if let names = try names("serverName") ?? names("serverNames") {
             configuration.serverNames = names
         }

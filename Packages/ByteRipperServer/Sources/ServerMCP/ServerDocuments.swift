@@ -29,14 +29,10 @@ public enum ServerDocuments {
             title: "Open documents",
             description: """
                 Lists the firmware images this server holds: its `id` (pass it as `document` to the other \
-                tools — never show it to the person), `name` (what to call it to the person), `size`, \
-                `version` — raised by every Reopen, so a node id read from an older version is not \
-                silently read against other bytes — `link` for a file opened from the server's disk (the \
-                name as a Markdown link that opens it in ByteRipper on this Mac, where the app is \
-                installed; none for an upload, which is kept under its hash), and `disk`: \
-                `changed` when the file on disk is no longer the one read, `gone` when it is not there. \
-                The snapshot goes on answering either way. Only these documents exist; the operator opens \
-                and closes them in the console.
+                tools — never show it to the person), `name` (what to call it to the person), `size` and \
+                `version`, raised only if a restart finds other bytes under the id, so a node id read \
+                before is not silently read against them. Only these documents exist; the operator \
+                uploads and closes them in the console.
                 """
         ) { _ in
             await MainActor.run { .json(["documents": .array(documents.rows.compactMap(entry))]) }
@@ -52,21 +48,7 @@ public enum ServerDocuments {
             "size": hex(host.contentSize),
             "version": .count(host.version)
         ]
-        if !row.uploaded, let link = link(to: row.path) {
-            entry["link"] = .string("[\(row.name)](\(link.absoluteString))")
-        }
-        if let disk = host.diskState() { entry["disk"] = .string(disk.rawValue) }
         return .object(entry)
-    }
-
-    /// The link that opens the file in a ByteRipper beside the person, as the
-    /// app's own answers carry it: `byteripper://file?path=…`.
-    public static func link(to path: URL) -> URL? {
-        var components = URLComponents()
-        components.scheme = "byteripper"
-        components.host = "file"
-        components.queryItems = [URLQueryItem(name: "path", value: path.path)]
-        return components.url
     }
 
     // MARK: - read

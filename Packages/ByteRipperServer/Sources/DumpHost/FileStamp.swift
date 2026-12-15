@@ -37,11 +37,3 @@ public struct FileStamp: Codable, Equatable, Sendable {
                          size: UInt64(info.st_size))
     }
 }
-
-/// How a document's file stands against the one read.
-public enum DiskState: String, Codable, Sendable {
-    /// The file is there but is not the one read.
-    case changed
-    /// The `stat` fails: deleted or renamed.
-    case gone
-}

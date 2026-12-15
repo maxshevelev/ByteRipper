@@ -366,8 +366,6 @@ td.actions { text-align: right; white-space: nowrap; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: rtl;
-  text-align: left;
 }
 .doc-reason { color: var(--danger); font-size: 12.5px; margin-top: 2px; }
 

@@ -171,17 +171,12 @@ public struct Console: Sendable {
         add("GET", "/admin/api/documents") { _ in Self.json(await Self.documents(registry)) }
         // A dump comes by upload alone: on a remote host the console's user
         // has no view of the server's disk, so no route lists a folder or
-        // opens a path. Rows a dump root held before stay served.
+        // opens a path.
         add("POST", "/admin/api/uploads", maxBodyBytes: Int(clamping: uploadLimit)) { request in
             let name = (request.query["name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw HTTPError(.badRequest, "give the upload a name: ?name=") }
             guard !request.body.isEmpty else { throw HTTPError(.badRequest, "the upload is empty") }
             let id = try await Self.refusing { try await registry.upload(request.body, name: String(name.prefix(200))) }
-            return Self.json(["id": .string(id)])
-        }
-        add("POST", "/admin/api/documents/:id/reopen") { request in
-            let id = request.parameters["id"] ?? ""
-            try await Self.refusing { try await registry.reopen(id) }
             return Self.json(["id": .string(id)])
         }
         add("POST", "/admin/api/documents/:id/close") { request in
@@ -397,20 +392,13 @@ public struct Console: Sendable {
         return Self.json(["id": .string(id), "signed_out": .bool(request.principal?.id == id)])
     }
 
-    // MARK: - Browsing
-
     // MARK: - Shapes
 
     @MainActor
     static func documents(_ registry: DocumentRegistry) -> JSONValue {
-        let absent = Set(registry.absentRoots.map(\.path))
         let open = registry.rows.compactMap(\.host)
         return [
             "documents": .array(registry.rows.map(document)),
-            "roots": .array(registry.dumpRoots.map { root in
-                ["path": .string(root.path), "present": .bool(!absent.contains(root.path))]
-            }),
-            "uploads": .string(registry.uploads.path),
             "limits": [
                 "documents": .count(registry.limits.documents),
                 "open_bytes": .uint(registry.limits.openBytes),
@@ -428,7 +416,6 @@ public struct Console: Sendable {
         var members: [String: JSONValue] = [
             "id": .string(row.id),
             "name": .string(row.name),
-            "path": .string(row.path.path),
             "uploaded": .bool(row.uploaded),
             "sha256": .string(row.sha256),
             "version": .count(row.version)
@@ -437,7 +424,6 @@ public struct Console: Sendable {
         case .open(let host):
             members["state"] = "open"
             members["size"] = .uint(host.contentSize)
-            if let disk = host.diskState() { members["disk"] = .string(disk.rawValue) }
         case .missing(let reason):
             members["state"] = "missing"
             members["reason"] = .string(reason.message)

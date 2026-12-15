@@ -23,7 +23,7 @@ swift build -c release --package-path "$repo/Packages/ByteRipperServer" --produc
 swift build -c release --package-path "$repo/Packages/CodeAnalysis" --product byteripper-cas
 
 rm -rf "$stage"
-mkdir -p "$stage"/{bin,ghidra/owner,ghidra/scripts,skills/ghidra-review,skills/ghidra-uefi/scripts,skills/ghidra-ec,scripts,var/store,var/projects,var/support,var/dumps,var/log,.claude/skills}
+mkdir -p "$stage"/{bin,ghidra/owner,ghidra/scripts,skills/ghidra-review,skills/ghidra-uefi/scripts,skills/ghidra-ec,scripts,var/store,var/projects,var/support,var/log,.claude/skills}
 
 cp "$repo/Packages/ByteRipperServer/.build/release/byteripper-server" "$stage/bin/"
 cp "$repo/Packages/CodeAnalysis/.build/release/byteripper-cas" "$stage/bin/"

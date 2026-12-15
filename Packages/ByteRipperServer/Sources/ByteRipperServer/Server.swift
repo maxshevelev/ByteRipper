@@ -148,8 +148,7 @@ public final class Server {
         // had; their files are read once the server is up (`openLoaded`), since
         // one read can wait on a cloud drive or a macOS permission prompt for
         // as long as nobody answers.
-        let registry = DocumentRegistry(roots: configuration.dumpRoots,
-                                        uploads: configuration.uploads,
+        let registry = DocumentRegistry(uploads: configuration.uploads,
                                         file: configuration.documentsFile,
                                         limits: configuration.limits)
         do {
@@ -157,14 +156,6 @@ public final class Server {
         } catch {
             stop()
             throw error
-        }
-        for root in registry.absentRoots {
-            // A path pasted from a shell keeps its backslashes: in JSON,
-            // `~/Google\ Drive` is a folder literally named `Google\ Drive`.
-            let hint = root.path.contains("\\")
-                ? " (a backslash in the path is part of the name; write the spaces plainly)"
-                : ""
-            log("dump root \(root.path) is not there; its documents stay missing until it is\(hint)")
         }
         documents = registry
 

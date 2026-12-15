@@ -21,14 +21,10 @@ final class ServerMCPTests: XCTestCase {
     override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ServerMCPTests-\(UUID().uuidString)", isDirectory: true)
-        let roots = directory.appendingPathComponent("dumps", isDirectory: true)
-        try FileManager.default.createDirectory(at: roots, withIntermediateDirectories: true)
-        let url = roots.appendingPathComponent("board.bin")
-        try SyntheticDump.image().write(to: url)
-        registry = DocumentRegistry(roots: [roots], uploads: directory.appendingPathComponent("Uploads"),
+        registry = DocumentRegistry(uploads: directory.appendingPathComponent("Uploads"),
                                     file: directory.appendingPathComponent("documents.json"))
         try await registry.restore()
-        try await registry.open(path: url)
+        try await registry.upload(SyntheticDump.image(), name: "board.bin")
     }
 
     override func tearDown() async throws {
@@ -141,9 +137,7 @@ final class ServerMCPTests: XCTestCase {
         XCTAssertEqual(entry["name"]?.stringValue, "board.bin")
         XCTAssertEqual(entry["size"]?.stringValue, "0x1000")
         XCTAssertEqual(entry["version"], .count(1))
-        XCTAssertNotNil(entry["link"]?.stringValue, "a file on disk is linked")
-        XCTAssertNil(entry["disk"], "the file is the one read")
-        for absent in ["slot", "focused", "tab", "part_of"] {
+        for absent in ["slot", "focused", "tab", "part_of", "link", "disk"] {
             XCTAssertNil(entry[absent], absent)
         }
     }
@@ -164,21 +158,6 @@ final class ServerMCPTests: XCTestCase {
         guard case .json(.object(let bytes)) = read else { return XCTFail("not an object: \(read)") }
         XCTAssertEqual(bytes["document"]?.stringValue, "d1")
         XCTAssertFalse(bytes["rows"]?.arrayValue?.isEmpty ?? true, "\(read)")
-    }
-
-    /// The disk mark reaches an answer that names a document (decision 9):
-    /// the snapshot answers on, and says the file is no longer the one read.
-    func testTheDiskMarkReachesAnAnswer() async throws {
-        let url = try XCTUnwrap(registry.rows.first?.path)
-        let handle = try FileHandle(forWritingTo: url)
-        try handle.write(contentsOf: SyntheticDump.image(marker: 9))
-        try handle.close()
-
-        let read = try await tool("read", tools()).run(AgentCall(
-            tool: "read", arguments: AgentArguments(["offset": "0x0", "length": "16"])))
-        guard case .json(.object(let bytes)) = read else { return XCTFail("not an object: \(read)") }
-        XCTAssertEqual(bytes["disk"]?.stringValue, "changed")
-        XCTAssertEqual(bytes["document"]?.stringValue, "d1", "the only open document is implied")
     }
 
     /// A search of the stored bytes: ascii, utf16le and hex with `??`, paged
@@ -367,9 +346,7 @@ final class ServerMCPTests: XCTestCase {
     func testFindBytesPagesThroughEveryMatch() async throws {
         var bytes = [UInt8](repeating: 0, count: 64)
         for index in stride(from: 0, to: 64, by: 8) { bytes[index] = 0x41 }
-        let url = directory.appendingPathComponent("dumps/pattern.bin")
-        try Data(bytes).write(to: url)
-        let id = try await registry.open(path: url)
+        let id = try await registry.upload(Data(bytes), name: "pattern.bin")
         let find = try tool("find_bytes", tools())
 
         var seen: [String] = []
@@ -489,11 +466,12 @@ final class ServerMCPTests: XCTestCase {
     /// The relay mode starts none of the roles: it copies bytes, and with no
     /// server to copy to it answers every request with the reason.
     func testTheRelayModeStartsNoRole() async throws {
-        guard case .relay(let path) = try ServerCommand.parse(["relay", "--mcp-socket", "/tmp/x.sock"]) else {
+        // `--no-config` throughout: what is tested is the code's, not this Mac's
+        // ~/.byteripper-server.json.
+        guard case .relay(let path) = try ServerCommand.parse(["relay", "--no-config", "--mcp-socket", "/tmp/x.sock"]) else {
             return XCTFail("not a relay")
         }
         XCTAssertEqual(path, "/tmp/x.sock")
-        // `--no-config`: the default is the code's, not this Mac's ~/.byteripper-server.json.
         guard case .relay(let fallback) = try ServerCommand.parse(["relay", "--no-config"]) else { return XCTFail() }
         XCTAssertEqual(fallback, ServerPaths.defaultSocket.path)
     }

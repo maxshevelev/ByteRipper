@@ -7,9 +7,11 @@ import ToolModuleCore
 /// The documents the server holds, and the ids an agent knows them by
 /// (`Design/SERVER_HEADLESS_PLAN.md` §6, decisions 9–12 and 18).
 ///
-/// Only the operator changes the set — open by path or by upload, close,
-/// reopen, forget, reorder — and every change is written to `documents.json`
-/// at once, so ids, hashes and versions survive a restart. An id is never
+/// Only the operator changes the set — upload, close, delete, forget,
+/// reorder — and every change is written to `documents.json` at once, so ids,
+/// hashes and versions survive a restart. A dump comes by upload alone and is
+/// kept as `Uploads/<sha256>`: the server opens no other path, so on a remote
+/// host nothing of its disk is reachable through a document. An id is never
 /// given to another file: new ones come from `next_id`, and a row that cannot
 /// be served keeps its id as a "missing" row with the reason.
 @MainActor
@@ -50,45 +52,24 @@ public final class DocumentRegistry: AgentDocumentSet {
 
     public private(set) var rows: [Row] = []
     private var nextID = 1
-    /// The roots as the command line gave them, absent ones included: a
-    /// document under one is missing for that reason, not because its file
-    /// went (`absentRoots`, `MissingReason.rootMissing`). Resolved at each
-    /// check, so a volume mounted after the start is a root again at the next
-    /// Reopen.
-    private let givenRoots: [URL]
-    private var roots: [URL] { givenRoots.compactMap(Self.resolved) }
     public let uploads: URL
     private let file: URL
     public let limits: DumpLimits
     /// How a file's bytes are read: off the main actor (`contents(of:)`).
     /// A test holds a read here to act while a change awaits it.
     var reader: @Sendable (URL) async -> Data? = { await DocumentRegistry.contents(of: $0) }
-    /// The open, upload, Reopen or restore under way. Each reads off the
+    /// The upload or restore under way. Each reads off the
     /// main actor, so without this a second could start from rows the first
     /// is about to change: one file under two ids, or a limit passed twice.
     private var inFlight: Task<Void, Never>?
 
     /// - Parameters:
-    ///   - roots: the `--dump-roots` directories a path must resolve inside.
-    ///     One that is not there is kept and reported, not dropped: a typo or
-    ///     an unmounted volume must not read as deleted dumps.
-    ///   - uploads: `<Server>/Uploads`, the other place a path may be.
+    ///   - uploads: `<Server>/Uploads`, the one place a document's file is.
     ///   - file: `documents.json`.
-    public init(roots: [URL], uploads: URL, file: URL, limits: DumpLimits = DumpLimits()) {
-        self.givenRoots = roots
+    public init(uploads: URL, file: URL, limits: DumpLimits = DumpLimits()) {
         self.uploads = uploads
         self.file = file
         self.limits = limits
-    }
-
-    /// The `--dump-roots` as given, absent ones included: what the console
-    /// lists beside the documents.
-    public var dumpRoots: [URL] { givenRoots }
-
-    /// The `--dump-roots` named that do not resolve now: the server says so
-    /// at start, and the documents under them are missing for that reason.
-    public var absentRoots: [URL] {
-        givenRoots.filter { Self.resolved($0) == nil }
     }
 
     // MARK: - Restore
@@ -127,8 +108,8 @@ public final class DocumentRegistry: AgentDocumentSet {
         }
     }
 
-    /// Opens the rows `load` listed in their stored order, each checked against
-    /// the roots, read, hashed and admitted if the limits still allow; a row
+    /// Opens the rows `load` listed in their stored order, each checked to be
+    /// an upload, read, hashed and admitted if the limits still allow; a row
     /// that is not keeps its id as a missing one. A read may wait on the system
     /// for as long as it likes, so a server serves while this runs. A row is
     /// looked up again after its read: it may have been forgotten meanwhile.
@@ -148,41 +129,13 @@ public final class DocumentRegistry: AgentDocumentSet {
 
     // MARK: - Changes
 
-    /// Opens the file at `path` and answers its id: a new one, or the one it
-    /// already has — open, or missing and now back.
-    @discardableResult
-    public func open(path: URL, name: String? = nil) async throws -> String {
-        try await oneAtATime { try await self.openNow(path: path, name: name) }
-    }
-
-    private func openNow(path: URL, name: String?) async throws -> String {
-        guard let resolved = Self.resolved(path) else {
-            if let root = absentRoot(containing: path) {
-                throw Failure(MissingReason.rootMissing(root.path).message)
-            }
-            throw Failure("\(path.path) does not exist")
-        }
-        guard isAdmissible(resolved) else {
-            throw Failure("\(resolved.path) is outside the dump roots; the server opens only files under "
-                + "--dump-roots and its uploads")
-        }
-        if let row = rows.first(where: { $0.path == resolved }) {
-            if row.host == nil { try await reopenNow(row.id) }
-            return row.id
-        }
-        guard let stamp = FileStamp.of(resolved), Self.isRegularFile(resolved) else {
-            throw Failure("\(resolved.path) is not a file")
-        }
-        if let limit = exceeded(adding: stamp.size, besides: nil) {
-            throw Failure("opening \(resolved.lastPathComponent) would pass \(limit)")
-        }
-        guard let data = await reader(resolved) else {
-            throw Failure("\(resolved.path) cannot be read")
-        }
+    /// Opens an upload's file under a new id.
+    private func openUpload(_ path: URL, name: String) async throws -> String {
+        guard let stamp = FileStamp.of(path) else { throw Failure("\(path.path) cannot be read") }
+        guard let data = await reader(path) else { throw Failure("\(path.path) cannot be read") }
         let id = mint()
-        let host = DocumentHost(id: id, name: name ?? resolved.lastPathComponent, url: resolved, data: data,
-                                stamp: stamp, version: 1)
-        rows.append(Row(id: id, path: resolved, name: host.name, uploaded: resolved.deletingLastPathComponent().path == uploadsResolved?.path,
+        let host = DocumentHost(id: id, name: name, data: data, version: 1)
+        rows.append(Row(id: id, path: path, name: name, uploaded: true,
                         sha256: host.sha256, version: 1, stamp: stamp, state: .open(host)))
         try save()
         return id
@@ -207,66 +160,13 @@ public final class DocumentRegistry: AgentDocumentSet {
         }
         let target = uploads.appendingPathComponent(sha256, isDirectory: false)
         try await Self.writeOffMain(data, to: target)
-        return try await openNow(path: target, name: name)
-    }
-
-    /// Reads the file again under the same id, one version on. A file that
-    /// is gone makes the row a missing one, its id kept; a missing row is
-    /// checked against the roots and the limits again, and opened if it passes.
-    public func reopen(_ id: String) async throws {
-        try await oneAtATime { try await self.reopenNow(id) }
-    }
-
-    /// Close, Forget and Delete do not wait for a change under way: the row
-    /// is looked up again by its id after each read, never by where it was.
-    private func reopenNow(_ id: String) async throws {
-        guard let row = rows.first(where: { $0.id == id }) else { throw Failure("no document \(id)") }
-        if let host = row.host {
-            guard let stamp = FileStamp.of(host.url) else {
-                try settle(id) { $0.state = .missing(reason(for: host.url)) }
-                return
-            }
-            let data = await reader(host.url)
-            guard rows.contains(where: { $0.id == id }) else {
-                throw Failure("\(id) was closed while it was being read again")
-            }
-            guard let data else {
-                // There and not readable: no reason of the plan's fits better.
-                try settle(id) { $0.state = .missing(.gone) }
-                return
-            }
-            if let limit = exceeded(adding: stamp.size, besides: id) {
-                throw Failure("reopening \(id) would pass \(limit)")
-            }
-            host.replace(data: data, stamp: stamp)
-            try settle(id) { row in
-                row.sha256 = host.sha256
-                row.version = host.version
-                row.stamp = stamp
-            }
-        } else {
-            // A copy: admitting reads every row to count the limits.
-            var admitted = row
-            await admit(&admitted)
-            guard rows.contains(where: { $0.id == id }) else {
-                throw Failure("\(id) was forgotten while it was being read again")
-            }
-            try settle(id) { $0 = admitted }
-        }
-    }
-
-    /// Changes the row with `id`, found where it is now, and writes the file.
-    private func settle(_ id: String, _ change: (inout Row) -> Void) throws {
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-        change(&rows[index])
-        try save()
+        return try await openUpload(target, name: name)
     }
 
     /// `body` once every change before it has finished, failed or not.
     ///
-    /// `body` calls the private `…Now` forms of any change it needs — `open`
-    /// from `upload`, `reopen` from `open`. A public change would queue
-    /// behind this one and wait for itself.
+    /// `body` calls only private steps: a public change would queue behind
+    /// this one and wait for itself.
     private func oneAtATime<T: Sendable>(_ body: @escaping @MainActor () async throws -> T) async throws -> T {
         let previous = inFlight
         let task = Task { @MainActor in
@@ -324,7 +224,7 @@ public final class DocumentRegistry: AgentDocumentSet {
     public func resolve(_ document: String?) throws -> any AgentDocument {
         if let document, let row = rows.first(where: { $0.id == document }), case .missing(let reason) = row.state {
             throw AgentToolError("\(row.name) (\(document)) is not served now: \(reason.message). "
-                + "The operator can reopen it in the console.")
+                + "The operator can upload it again in the console.")
         }
         return try AgentDocumentRule.resolve(document, in: documents(),
                                              noneOpen: "No dump is open on this server. The operator opens one in the console.")
@@ -332,17 +232,20 @@ public final class DocumentRegistry: AgentDocumentSet {
 
     // MARK: - Admission
 
-    /// Opens a missing row if decision 18 and the limits allow, under its id
-    /// and with `version` by decision 10: the same bytes keep it, other bytes
-    /// raise it by one. The `stat` is taken before the read, so a write that
-    /// lands during the read shows as `changed` rather than hiding.
+    /// Opens a missing row if it is an upload and the limits allow, under its
+    /// id and with `version` by decision 10: the same bytes keep it, other
+    /// bytes raise it by one.
     private func admit(_ row: inout Row) async {
-        guard let resolved = Self.resolved(row.path), isAdmissible(resolved) else {
-            row.state = .missing(reason(for: row.path))
+        guard let resolved = Self.resolved(row.path) else {
+            row.state = .missing(.gone)
+            return
+        }
+        guard isUpload(resolved) else {
+            row.state = .missing(.notUploaded)
             return
         }
         guard let stamp = FileStamp.of(resolved) else {
-            row.state = .missing(reason(for: row.path))
+            row.state = .missing(.gone)
             return
         }
         if let limit = exceeded(adding: stamp.size, besides: row.id) {
@@ -356,7 +259,7 @@ public final class DocumentRegistry: AgentDocumentSet {
         }
         let sha256 = DocumentHost.hash(data)
         let version = sha256 == row.sha256 ? row.version : row.version + 1
-        let host = DocumentHost(id: row.id, name: row.name, url: resolved, data: data, stamp: stamp, version: version)
+        let host = DocumentHost(id: row.id, name: row.name, data: data, version: version)
         row.sha256 = sha256
         row.version = version
         row.stamp = stamp
@@ -377,30 +280,11 @@ public final class DocumentRegistry: AgentDocumentSet {
         return nil
     }
 
-    /// Why `path` cannot be served: the root it was opened under is not there,
-    /// the file is gone, or the path left the roots.
-    private func reason(for path: URL) -> MissingReason {
-        guard Self.resolved(path) == nil else { return .outsideRoots }
-        if let root = absentRoot(containing: path) { return .rootMissing(root.path) }
-        return .gone
-    }
-
-    /// The `--dump-roots` entry `path` lies under **and** that is not there —
-    /// the one to name instead of "the file is gone". A root that is present
-    /// does not match: the file is what went, not the volume.
-    private func absentRoot(containing path: URL) -> URL? {
-        givenRoots.first { root in
-            guard Self.resolved(root) == nil, let guess = Self.resolvedAllowingAbsence(root) else { return false }
-            return path.path == guess.path
-                || path.path.hasPrefix(guess.path.hasSuffix("/") ? guess.path : guess.path + "/")
-        }
-    }
-
-    /// Decision 18: the path, symlinks followed, inside a root or the uploads.
-    private func isAdmissible(_ resolved: URL) -> Bool {
-        (roots + [uploadsResolved].compactMap { $0 }).contains { root in
-            resolved.path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/")
-        }
+    /// The path, symlinks followed, inside the uploads. A row of an earlier
+    /// build may name a file anywhere; it is not opened.
+    private func isUpload(_ resolved: URL) -> Bool {
+        guard let root = uploadsResolved else { return false }
+        return resolved.path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/")
     }
 
     private var uploadsResolved: URL? { Self.resolved(uploads) }
@@ -417,25 +301,6 @@ public final class DocumentRegistry: AgentDocumentSet {
         guard let pointer = realpath(url.path, nil) else { return nil }
         defer { free(pointer) }
         return URL(fileURLWithPath: String(cString: pointer))
-    }
-
-    /// `realpath` with the leaf allowed to be absent: the nearest existing
-    /// ancestor is resolved and the rest put back. A volume that is not
-    /// mounted still has the way to it, and `/var` is `/private/var` here.
-    nonisolated static func resolvedAllowingAbsence(_ url: URL) -> URL? {
-        var components = url.pathComponents
-        var absent: [String] = []
-        while components.count > 1 {
-            if let resolved = resolved(URL(fileURLWithPath: NSString.path(withComponents: components))) {
-                return URL(fileURLWithPath: NSString.path(withComponents: [resolved.path] + absent))
-            }
-            absent.insert(components.removeLast(), at: 0)
-        }
-        return nil
-    }
-
-    static func isRegularFile(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
     }
 
     /// A file read off the main actor: a dump may be hundreds of megabytes,
@@ -482,10 +347,8 @@ public final class DocumentRegistry: AgentDocumentSet {
 
     private func save() throws {
         let saved = Saved(nextID: nextID, documents: rows.map { row in
-            var missing: MissingReason?
-            if case .missing(let reason) = row.state, reason != .opening { missing = reason }
-            return SavedRow(id: row.id, path: row.path.path, name: row.name, uploaded: row.uploaded,
-                            sha256: row.sha256, version: row.version, stamp: row.stamp, missing: missing)
+            SavedRow(id: row.id, path: row.path.path, name: row.name, uploaded: row.uploaded,
+                     sha256: row.sha256, version: row.version, stamp: row.stamp)
         })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -510,23 +373,19 @@ public final class DocumentRegistry: AgentDocumentSet {
         var sha256: String
         var version: Int
         var stamp: FileStamp?
-        var missing: MissingReason?
     }
 }
 
-/// An open document as `AgentDocuments`' tools see it, with the `disk` mark
-/// taken at the moment it is asked for.
+/// An open document as `AgentDocuments`' tools see it.
 struct ServedDocument: AgentDocument {
     let host: DocumentHost
     let id: String
     let label: String
-    let disk: String?
 
     @MainActor init(_ host: DocumentHost) {
         self.host = host
         id = host.id
         label = host.name
-        disk = host.diskState()?.rawValue
     }
 
     @MainActor func readHost() -> any ToolReadHost { host }
