@@ -147,7 +147,7 @@ final class ServerConsoleTests: XCTestCase {
         let signed = try await signIn()
         let session = try await call("GET", "/admin/api/session", signed: signed)
         XCTAssertEqual(session.body?["name"]?.stringValue, "admin")
-        let unguarded = try await call("POST", "/admin/api/documents", signed: signed, csrf: false, json: ["path": "/x"])
+        let unguarded = try await call("POST", "/admin/api/uploads?name=x.bin", signed: signed, csrf: false, body: Data([1]))
         XCTAssertEqual(unguarded.status, 403, "a change without the CSRF token")
         let store = try await call("GET", "/cas/v1/hello", signed: signed)
         XCTAssertEqual(store.status, 401, "the console's cookie is no key to the store")
@@ -214,27 +214,31 @@ final class ServerConsoleTests: XCTestCase {
 
     // MARK: - What the console does
 
-    /// Open by path (and refused outside the roots), upload, reopen, the
-    /// order, closing, deleting an upload — the registry's rules, through
-    /// the routes.
+    /// Upload, reopen, the order, closing, deleting an upload — the
+    /// registry's rules, through the routes. A dump is added only by upload:
+    /// the console opens no path of the server's disk and lists no folder.
+    /// One a dump root held before (here opened by the registry itself) is
+    /// served and handled as before.
     func testDocumentsThroughTheConsole() async throws {
         let signed = try await signIn()
         try SyntheticDump.image(marker: 1).write(to: dumps.appendingPathComponent("a.bin"))
-        let opened = try await call("POST", "/admin/api/documents", signed: signed,
+        let registry = try XCTUnwrap(server.documents)
+        let opened = try await registry.open(path: dumps.appendingPathComponent("a.bin"))
+        XCTAssertEqual(opened, "d1")
+        let byPath = try await call("POST", "/admin/api/documents", signed: signed,
                                     json: ["path": dumps.appendingPathComponent("a.bin").path])
-        XCTAssertEqual(opened.body?["id"]?.stringValue, "d1")
-        let outside = try await call("POST", "/admin/api/documents", signed: signed, json: ["path": "/etc/hosts"])
-        XCTAssertEqual(outside.status, 422)
-        XCTAssertTrue(outside.body?["error"]?.stringValue?.contains("outside the dump roots") == true)
-        // What the console itself refuses carries the console's headers too.
-        XCTAssertEqual(outside.response.value(forHTTPHeaderField: "Cache-Control"), "no-store")
-        XCTAssertNotNil(outside.response.value(forHTTPHeaderField: "Content-Security-Policy"))
+        XCTAssertEqual(byPath.status, 405, "no route opens a path: the documents are only listed")
+        let browse = try await call("GET", "/admin/api/browse", signed: signed)
+        XCTAssertEqual(browse.status, 404, "no route lists the server's folders")
 
         let uploaded = try await call("POST", "/admin/api/uploads?name=board%20one.bin", signed: signed,
                                       body: SyntheticDump.image(marker: 2))
         XCTAssertEqual(uploaded.body?["id"]?.stringValue, "d2")
         let unnamed = try await call("POST", "/admin/api/uploads", signed: signed, body: Data([1]))
         XCTAssertEqual(unnamed.status, 400)
+        // What the console itself refuses carries the console's headers too.
+        XCTAssertEqual(unnamed.response.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+        XCTAssertNotNil(unnamed.response.value(forHTTPHeaderField: "Content-Security-Policy"))
 
         var list = try await call("GET", "/admin/api/documents", signed: signed)
         let rows = list.body?["documents"]?.arrayValue ?? []
@@ -264,70 +268,6 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(status8, 200)
         list = try await call("GET", "/admin/api/documents", signed: signed)
         XCTAssertEqual(list.body?["documents"]?.arrayValue?.count, 0)
-    }
-
-    /// The file browser lists the roots, then the folders and files under
-    /// one — folders first, hidden ones not at all — and never a folder
-    /// outside them: not by `..`, not through a link. A link out is listed,
-    /// marked, and refused. A file the registry holds carries its id.
-    func testTheBrowserStaysInsideTheRoots() async throws {
-        let signed = try await signIn()
-        let real = { (url: URL) -> String in
-            guard let pointer = realpath(url.path, nil) else { return url.path }
-            defer { free(pointer) }
-            return String(cString: pointer)
-        }
-        let elsewhere = directory.appendingPathComponent("elsewhere", isDirectory: true)
-        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-        try SyntheticDump.image(marker: 5).write(to: elsewhere.appendingPathComponent("secret.bin"))
-        let sub = dumps.appendingPathComponent("Lenovo", isDirectory: true)
-        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
-        try SyntheticDump.image(marker: 1).write(to: sub.appendingPathComponent("t480.bin"))
-        try SyntheticDump.image(marker: 2).write(to: dumps.appendingPathComponent("b.bin"))
-        try Data("x".utf8).write(to: dumps.appendingPathComponent(".DS_Store"))
-        try FileManager.default.createSymbolicLink(at: dumps.appendingPathComponent("away"), withDestinationURL: elsewhere)
-        try FileManager.default.createSymbolicLink(at: dumps.appendingPathComponent("away.bin"),
-                                                   withDestinationURL: elsewhere.appendingPathComponent("secret.bin"))
-
-        let top = try await call("GET", "/admin/api/browse", signed: signed)
-        XCTAssertEqual(top.body?["entries"]?.arrayValue?.map { $0["kind"]?.stringValue }, ["root"])
-        XCTAssertNil(top.body?["path"])
-
-        let rootPath = real(dumps)
-        func list(_ path: String) async throws -> (status: Int, body: JSONValue?) {
-            let query = path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-            let answer = try await call("GET", "/admin/api/browse?path=\(query)", signed: signed)
-            return (answer.status, answer.body)
-        }
-        var folder = try await list(dumps.path)
-        XCTAssertEqual(folder.body?["path"]?.stringValue, rootPath)
-        XCTAssertEqual(folder.body?["root"]?.stringValue, rootPath)
-        XCTAssertNil(folder.body?["parent"], "a root's way up is the top")
-        let entries = folder.body?["entries"]?.arrayValue ?? []
-        XCTAssertEqual(entries.map { $0["name"]?.stringValue }, ["away", "Lenovo", "away.bin", "b.bin"],
-                       "folders first, by name; no hidden file")
-        XCTAssertNotNil(entries[0]["unavailable"], "a link out of the roots is marked")
-        XCTAssertNil(entries[1]["unavailable"])
-        XCTAssertNotNil(entries[2]["unavailable"])
-        XCTAssertEqual(entries[3]["size"], .count(0x1000))
-
-        let opened = try await call("POST", "/admin/api/documents", signed: signed,
-                                    json: ["path": entries[3]["path"]?.stringValue ?? ""])
-        XCTAssertEqual(opened.status, 200)
-        folder = try await list(dumps.path)
-        let held = folder.body?["entries"]?.arrayValue?.first { $0["name"]?.stringValue == "b.bin" }
-        XCTAssertEqual(held?["document"]?.stringValue, "d1")
-        XCTAssertEqual(held?["state"]?.stringValue, "open")
-
-        let inner = try await list(sub.path)
-        XCTAssertEqual(inner.body?["parent"]?.stringValue, rootPath)
-        XCTAssertEqual(inner.body?["entries"]?.arrayValue?.map { $0["name"]?.stringValue }, ["t480.bin"])
-
-        for outside in [dumps.path + "/..", "/etc", dumps.appendingPathComponent("away").path,
-                        dumps.appendingPathComponent("nothing").path] {
-            let refused = try await list(outside)
-            XCTAssertEqual(refused.status, 422, outside)
-        }
     }
 
     /// A secret is answered once, at making or rotating, never listed; the

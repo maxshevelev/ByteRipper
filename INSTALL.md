@@ -175,7 +175,7 @@ none.) Each key is a flag without its `--`:
 | `support` | the server's own folder: tokens, sessions, socket, documents, uploads, the client token |
 | `store` | the code store's directory |
 | `projects` | the kept Ghidra projects' folder |
-| `dumpRoots` | folders the console may open dumps from |
+| `dumpRoots` | folders the documents of an earlier setup were opened from; new dumps come by upload |
 | `ghidraHome` | the Ghidra install; `GHIDRA_HOME`, else the newest `ghidra_*` in `~/Projects/ghidra`, `~/ghidra`, `/Applications`, `/opt` |
 | `ghidraScripts` | the folder of the Ghidra scripts, if not the `ghidra/` beside the binary |
 | `tokens`, `mcpSocket` | files, when they are not inside `support` |
@@ -256,9 +256,9 @@ still comes with a new server.
 - **`Address already in use`** — another server has the port. The launchers
   pick a free one from 8765; a hand-started server needs
   `--listen 127.0.0.1:<port>` or `BYTERIPPER_PORT`.
-- **The agent's tools connect but see no dump** — dumps must be under a
-  `--dump-roots` folder (`var/dumps` in the launchers' setup) and opened in
-  the console; `documents` lists what is open.
+- **The agent's tools connect but see no dump** — a dump is uploaded in the
+  console (Documents ▸ Add a dump: choose a file or drop it there);
+  `documents` lists what is open.
 - **The first module opened stalls** — it is fetching EDK2 and building the
   type archives; `var/log/server.log` and the console's activity say so. On a
   machine with no network, copy
