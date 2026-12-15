@@ -1382,7 +1382,7 @@ public actor GhidraHost {
         // large module — not gone: a second one would only fail on Ghidra's
         // project lock.
         if let data = try? Data(contentsOf: project.ownerURL),
-           let record = try? JSONDecoder().decode(OwnerRecord.self, from: data), Subprocess.isAlive(record.pid) {
+           let record = try? JSONDecoder().decode(OwnerRecord.self, from: data), Self.ownerLives(record, of: project) {
             throw GhidraHostError(.owner, "the module's owner is busy — a publish of a large module can take a "
                                   + "while; try again shortly", status: 503)
         }
@@ -1402,6 +1402,17 @@ public actor GhidraHost {
         return record
     }
 
+    /// Whether the recorded owner still runs: its pid lives and is this
+    /// module's owner. A pid is given out again — after a reboot, or in a
+    /// container started anew, where the old owner's may be a thread of the
+    /// server itself — and a process that is something else is no owner, busy
+    /// or not. A command line that cannot be read is taken at the pid's word.
+    static func ownerLives(_ record: OwnerRecord, of project: GhidraProject) -> Bool {
+        guard Subprocess.isAlive(record.pid) else { return false }
+        guard let command = Platform.commandLine(of: record.pid), !command.isEmpty else { return true }
+        return command.contains("--module \(project.module.hex)")
+    }
+
     /// A recorded owner whose process lives and answers; nil otherwise.
     ///
     /// With `replacingStale`, an owner running from another build of the jar
@@ -1412,7 +1423,7 @@ public actor GhidraHost {
     func runningOwner(_ project: GhidraProject, replacingStale: Bool = false) async -> OwnerRecord? {
         guard let data = try? Data(contentsOf: project.ownerURL),
               let record = try? JSONDecoder().decode(OwnerRecord.self, from: data) else { return nil }
-        guard Subprocess.isAlive(record.pid) else {
+        guard Self.ownerLives(record, of: project) else {
             try? FileManager.default.removeItem(at: project.ownerURL)
             leases[project.module] = nil
             return nil

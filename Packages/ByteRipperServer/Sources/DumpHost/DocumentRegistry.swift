@@ -24,7 +24,7 @@ public final class DocumentRegistry: AgentDocumentSet {
     /// One document as the console lists it, open or missing.
     public struct Row {
         public let id: String
-        public let path: URL
+        public fileprivate(set) var path: URL
         /// What the document is called: the uploaded file's name, or a short
         /// one the operator gave it ("NM-D711 BIOS working").
         public fileprivate(set) var name: String
@@ -277,6 +277,12 @@ public final class DocumentRegistry: AgentDocumentSet {
     /// id and with `version` by decision 10: the same bytes keep it, other
     /// bytes raise it by one.
     private func admit(_ row: inout Row) async {
+        // An upload's file is named by its hash, so the server's folder moved
+        // to another path or another machine still holds it: the row follows.
+        if row.uploaded {
+            let here = uploads.appendingPathComponent(row.sha256, isDirectory: false)
+            if here.path != row.path.path, FileManager.default.fileExists(atPath: here.path) { row.path = here }
+        }
         guard let resolved = Self.resolved(row.path) else {
             row.state = .missing(.gone)
             return

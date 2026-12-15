@@ -112,6 +112,23 @@ final class DumpHostTests: XCTestCase {
         await assertThrows("an upload past its own limit") { try await narrow.upload(data, name: "big") }
     }
 
+    /// The server's folder moved — to another path, another machine — keeps
+    /// its documents: an upload is found by its hash in the new folder.
+    func testAMovedFolderKeepsItsUploads() async throws {
+        let first = try await registry()
+        let id = try await upload(first, "board.bin", marker: 7)
+        let moved = uploads.deletingLastPathComponent().appendingPathComponent("Moved", isDirectory: true)
+        try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
+        let newUploads = moved.appendingPathComponent("Uploads", isDirectory: true)
+        let newFile = moved.appendingPathComponent("documents.json")
+        try FileManager.default.moveItem(at: uploads, to: newUploads)
+        try FileManager.default.copyItem(at: file, to: newFile)
+        let again = DocumentRegistry(uploads: newUploads, file: newFile)
+        try await again.restore()
+        XCTAssertEqual(try again.resolve(id).label, "board.bin")
+        XCTAssertTrue(again.rows[0].path.path.hasPrefix(newUploads.path))
+    }
+
     /// A document is called by a short name and carries a note; the uploaded
     /// file's own name is kept beside a name that differs. Both survive a
     /// restart, are changed by `describe`, and reach an agent.
