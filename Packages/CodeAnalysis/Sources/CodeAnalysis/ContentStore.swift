@@ -229,7 +229,9 @@ public struct ContentStore: Sendable {
         }
         // What goes into a store is the stored form, from whatever writes it.
         let index = (try? libraryIndex()) ?? LibraryIndex()
-        let artifact = ModuleFormat.stored(artifact, index: index, code: libraryCode(for: artifact, index: index)).artifact
+        let artifact = try ModuleFormat.stored(
+            artifact, index: index, code: libraryCode(for: artifact, index: index),
+            groups: index.entries.isEmpty ? [:] : languageGroups()).checked().artifact
         let digest = try putObject(artifact)
         let manifest = AnalysisManifest(
             module: module,
@@ -362,6 +364,12 @@ public struct ContentStore: Sendable {
             if $0.module.sha256 == $1.module.sha256 { return $0.recipe.id < $1.recipe.id }
             return $0.module.sha256 < $1.module.sha256
         }
+    }
+
+    /// The language each analysed module is of, as the registry's entries are
+    /// kept apart by it (`LibraryIndex.foreign`).
+    public func languageGroups() -> [SHA256Digest: String] {
+        analyses().reduce(into: [:]) { $0[$1.module.sha256] = $1.module.language.flatMap(LibraryIndex.languageGroup) }
     }
 
     /// The analyses the panel may offer: a readable manifest whose artifact

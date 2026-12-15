@@ -930,6 +930,12 @@ final class GhidraHostLibraryTests: XCTestCase {
         _ = try await host.write(other, "/v1/rename/function", body: body(["address": theirs, "name": "GuidCopy", "by": "agent"]))
         let declined = try await host.publish(other, by: "agent")
         XCTAssertEqual(declined.libraryLinked, [])
+        // The store holds the review's text too, and why it is no link.
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: store.object(declined.manifest.artifact.sha256)) as? [String: Any])
+        let row = try XCTUnwrap((root["functions"] as? [[String: Any]])?.first { ($0["entry"] as? String) == theirs })
+        XCTAssertNil(row["registry"], "declined in the project, linked in the store")
+        XCTAssertEqual(row["library_declined"] as? [String], [id])
         let kept = try json(await host.read(other, "/v1/function/\(theirs)?summary=1"))
         XCTAssertEqual(kept["name"] as? String, "GuidCopy")
     }

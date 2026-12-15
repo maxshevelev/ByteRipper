@@ -1,4 +1,4 @@
-import CodeAnalysis
+@testable import CodeAnalysis
 import AgentKit
 import Foundation
 import XCTest
@@ -530,17 +530,40 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
         return index
     }
 
-    private func match(_ address: String, named: Bool = true, exact: String? = nil, near: [String]? = nil,
-                       mark: GhidraHost.LibraryMatch.Mark? = nil,
-                       declined: [String]? = nil) -> GhidraHost.LibraryMatch {
-        GhidraHost.LibraryMatch(address: address, name: "F\(address.suffix(4))", named: named, key: "k",
-                                exact: exact, near: near, mark: mark, declined: declined)
+    private func fact(_ address: String, named: Bool = true, body: LibraryBody? = nil, calls: [String] = [],
+                      mark: OwnerCalls.FactMark? = nil, declined: [String] = []) -> OwnerCalls.FunctionFact {
+        OwnerCalls.FunctionFact(address: address, name: "F\(address.suffix(4))", named: named, thunk: false,
+                                body: (body ?? setMem).key, globals: [],
+                                calls: calls.enumerated().map { .init(place: $0.offset, to: $0.element) },
+                                mark: mark, declined: declined)
     }
 
-    /// The same bytes calling another function are another entry (issue
-    /// df8c0e9c): a function marked with the second entry holding its body is
-    /// that entry's, not a link to the first.
-    func testAFunctionMarkedWithAnotherHolderOfItsBodyIsThatEntrys() {
+    private func plan(_ functions: [OwnerCalls.FunctionFact], index: LibraryIndex? = nil,
+                      comparisons: GhidraHost.Comparisons = [:],
+                      calls: [String: LibraryCalls] = [:]) throws -> GhidraHost.LibraryPlan {
+        let index = index ?? self.index
+        let facts = OwnerCalls.Facts(module: "m", program: "p", language: "x86:LE:64:default", imageBase: "0x0",
+                                     functions: functions)
+        let identified = try GhidraHost.identified(facts, comparisons: comparisons, index: index) { id, _ in
+            calls[id] ?? .placed([:])
+        }
+        return GhidraHost.libraryPlan(identified, index: index)
+    }
+
+    /// A body of SetMem's shape with other constants.
+    private func near(_ number: Int) -> LibraryBody {
+        LibraryBody(size: setMem.size, full: setMem.full, specific: String(format: "%016x", number))
+    }
+
+    private func differing(_ value: String, from other: String, isAssert: Bool = false,
+                           inFlow: Bool = false) -> GhidraHost.LibraryComparison {
+        let constant = GhidraHost.LibraryConstant(offset: "0x8", operand: 1, value: value, entryValue: other, isAssert: isAssert)
+        return .init(differences: [constant], inFlow: inFlow ? constant : nil)
+    }
+
+    /// The registry with ZeroMem's wrapper beside SetMem's: the same bytes,
+    /// another callee.
+    private var twoHolders: (index: LibraryIndex, zeroMem: String, calls: [String: LibraryCalls]) {
         var index = self.index
         let zeroMem = LibraryIndex.calleeID(body: setMem.key, callees: ["d-zeromem"])
         index.entries[zeroMem] = LibraryIndexEntry(
@@ -548,18 +571,55 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
             source: LibrarySource(module: module, address: "0x3400", rev: 1, by: "agent"),
             variants: [LibraryVariant(body: setMem, module: module, callees: ["d-zeromem"])])
         index.hold(setMem.key, by: zeroMem)
-        var marked = match("0x3400", exact: setMem.key, mark: .init(id: zeroMem, version: 1, edited: false))
-        marked.key = setMem.key
-        let plan = GhidraHost.libraryPlan([marked], index: index, hashed: 1, comparisons: [:])
-        XCTAssertEqual(plan.applied.map(\.id), [zeroMem])
-        XCTAssertEqual(plan.toApply.map(\.id), [], "no link to the first entry of the body")
+        return (index, zeroMem, [setMem.key: .placed([0: [assertHalt.key]]), zeroMem: .placed([0: ["d-zeromem"]])])
     }
 
-    func testTheKeysAreEveryBodyAndEveryShape() {
-        let keys = GhidraHost.libraryKeys(index)
-        XCTAssertEqual(keys.bodies[setMem.key], setMem.key)
-        XCTAssertEqual(keys.shapes[setMem.shape], [setMem.key])
-        XCTAssertEqual(GhidraHost.shape(of: setMem.key), setMem.shape)
+    /// The same bytes calling another function are another entry (issue
+    /// df8c0e9c): a function marked with the second entry holding its body is
+    /// that entry's, not a link to the first; unmarked, it is nobody's choice
+    /// but the review's while its calls do not tell.
+    func testAFunctionMarkedWithAnotherHolderOfItsBodyIsThatEntrys() throws {
+        let (index, zeroMem, _) = twoHolders
+        let marked = try plan([fact("0x3400", mark: .init(id: zeroMem, version: 1, edited: false))], index: index)
+        XCTAssertEqual(marked.applied.map(\.id), [zeroMem])
+        XCTAssertEqual(marked.toApply.map(\.id), [], "no link to the first entry of the body")
+
+        let open = try plan([fact("0x3400")], index: index)
+        XCTAssertEqual(open.toApply, [])
+        XCTAssertEqual(open.candidates.map(\.state), ["several", "several"])
+        XCTAssertEqual(Set(open.candidates.map(\.id)), [setMem.key, zeroMem])
+        XCTAssertThrowsError(try GhidraHost.chosen(open, address: "0x3400", id: nil, reason: nil), "which one is not said")
+        XCTAssertEqual(try GhidraHost.chosen(open, address: "0x3400", id: zeroMem, reason: nil).map(\.id), [zeroMem])
+    }
+
+
+    /// What the store keeps as the module's is never called linked: a marked
+    /// caller of an open choice waits, and says so.
+    func testALinkedCallerOfAnOpenChoiceWaits() throws {
+        var (index, zeroMem, calls) = twoHolders
+        calls[zeroMem] = .placed([:]); calls[setMem.key] = .placed([:])
+        calls[assertHalt.key] = .placed([0: [zeroMem]])
+        let caller = fact("0x2000", body: assertHalt, calls: ["0x1000"], mark: .init(id: assertHalt.key, version: 1, edited: false))
+        let open = try plan([fact("0x1000"), caller], index: index, calls: calls)
+        XCTAssertEqual(open.applied, [])
+        XCTAssertEqual(open.candidates.first { $0.address == "0x2000" }?.state, "waits_for")
+        let chosen = try plan([fact("0x1000", mark: .init(id: zeroMem, version: 1, edited: false)), caller], index: index, calls: calls)
+        XCTAssertEqual(Set(chosen.applied.map(\.address)), ["0x1000", "0x2000"])
+        let other = try plan([fact("0x1000", mark: .init(id: setMem.key, version: 2, edited: false)), caller], index: index, calls: calls)
+        XCTAssertEqual(other.refuted.map(\.address), ["0x2000"])
+        XCTAssertEqual(other.refuted.first?.id, assertHalt.key)
+        XCTAssertEqual(other.applied.map(\.address), ["0x1000"])
+    }
+
+    /// A link the facts refute is listed with the reason, whatever the
+    /// function is now.
+    func testARefutedLinkIsListed() throws {
+        let gone = try plan([fact("0x1000", mark: .init(id: "gone", version: 1, edited: false))])
+        XCTAssertEqual(gone.refuted.map(\.state), ["refuted"])
+        XCTAssertTrue(gone.refuted.first?.why?.contains("taken out") == true, "\(gone.refuted)")
+        let body = try plan([fact("0x1000", body: near(9), mark: .init(id: setMem.key, version: 1, edited: false))])
+        XCTAssertEqual(body.refuted.map(\.id), [setMem.key])
+        XCTAssertEqual(try plan([fact("0x1000", mark: .init(id: setMem.key, version: 1, edited: false))]).refuted, [])
     }
 
     /// A live row marked as an entry, whose data is not the entry's, reads as the
@@ -586,10 +646,9 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
     /// A decline's dry run answers what it would leave and the host writes
     /// nothing; a decline said again finds its entry among the declined
     /// (issue 3676616e).
-    func testADeclinesDryRunAnswersAndADeclineSaidTwiceFindsItsEntry() {
+    func testADeclinesDryRunAnswersAndADeclineSaidTwiceFindsItsEntry() throws {
         let id = setMem.key
-        let plan = GhidraHost.libraryPlan([match("0x1000", exact: id), match("0x6000", exact: id, declined: [id])],
-                                          index: index, hashed: 2, comparisons: [:])
+        let plan = try plan([fact("0x1000"), fact("0x6000", declined: [id])])
         XCTAssertEqual(GhidraHost.declineTarget(plan, address: "0x1000", id: nil), id)
         XCTAssertEqual(GhidraHost.declineTarget(plan, address: "0x6000", id: nil), id, "already declined")
         XCTAssertEqual(GhidraHost.declineTarget(plan, address: "0X6000", id: nil), id)
@@ -605,11 +664,8 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
     /// entry, else the first. The other is no match to apply (issue a49e77a0).
     func testAFurtherCopyOfARoutineIsNoMatchToApply() throws {
         let id = setMem.key
-        let both = [match("0x1000", exact: id), match("0x2000", exact: id)]
-        func apart(_ matches: [GhidraHost.LibraryMatch]) -> GhidraHost.LibraryPlan {
-            GhidraHost.duplicatesApart(GhidraHost.libraryPlan(matches, index: index, hashed: 2, comparisons: [:]), matches: matches)
-        }
-        let plan = apart(both)
+        let both = [fact("0x1000"), fact("0x2000")]
+        let plan = try plan(both)
         XCTAssertEqual(plan.toApply.map(\.address), ["0x1000"])
         XCTAssertEqual(plan.duplicates.map(\.address), ["0x2000"])
         XCTAssertEqual(plan.duplicates.first?.state, "duplicate")
@@ -619,59 +675,98 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
         var linked = both
         linked[1].name = "SetMem"
         linked[1].mark = .init(id: id, version: 2, edited: false, codes: nil)
-        let second = apart(linked)
+        let second = try self.plan(linked)
         XCTAssertEqual(second.toApply.map(\.address), [])
         XCTAssertEqual(second.applied.map(\.address), ["0x2000"])
         XCTAssertEqual(second.duplicates.map(\.address), ["0x1000"])
     }
 
-    func testEachMatchIsSortedByWhatItCallsFor() {
+    func testEachMatchIsSortedByWhatItCallsFor() throws {
         let id = setMem.key
-        let assertOnly = GhidraHost.LibraryComparison(comparable: true, why: nil, differences: [
-            .init(offset: "0x4", operand: 0, value: "0x10199", entryValue: "0x10196", isAssert: true)
-        ], assertCodesOnly: true)
-        let otherConstants = GhidraHost.LibraryComparison(comparable: true, why: nil, differences: [
-            .init(offset: "0x8", operand: 1, value: "0xC0011004", entryValue: "0xC0011005", isAssert: false)
-        ], assertCodesOnly: false)
-        let matches = [
-            match("0x1000", named: false, exact: id),
-            match("0x2000", exact: id),
-            match("0x3000", exact: id, mark: .init(id: id, version: 2, edited: false, codes: nil)),
-            match("0x4000", exact: id, mark: .init(id: id, version: 1, edited: false, codes: nil)),
-            match("0x5000", exact: id, mark: .init(id: id, version: 1, edited: true, codes: nil)),
-            match("0x6000", exact: id, declined: [id]),
-            match("0x7000", near: [id]),
-            match("0x8000", near: [id])
-        ]
-        XCTAssertEqual(GhidraHost.comparisons(matches).map(\.address), ["0x7000", "0x8000"])
-        let plan = GhidraHost.libraryPlan(matches, index: index, hashed: 112, comparisons: [
-            "0x7000 \(id)": assertOnly, "0x8000 \(id)": otherConstants
+        let plan = try plan([
+            fact("0x1000", named: false),
+            fact("0x3000", mark: .init(id: id, version: 2, edited: false)),
+            fact("0x4000", mark: .init(id: id, version: 1, edited: false)),
+            fact("0x5000", mark: .init(id: id, version: 1, edited: true)),
+            fact("0x6000", declined: [id]),
+            fact("0x7000", body: near(7)), fact("0x8000", body: near(8)), fact("0x9000", body: near(9)),
+            fact("0xA000", body: near(10), mark: .init(id: id, version: 2, edited: false, codes: ["0x2"])),
+            fact("0xB000", body: near(11), declined: [id])
+        ], comparisons: [
+            "0x7000": [id: differing("0x10199", from: "0x10196", isAssert: true)],
+            "0x8000": [id: differing("0xC0011004", from: "0xC0011005")],
+            "0x9000": [id: differing("0x34", from: "0x48", inFlow: true)],
+            "0xA000": [id: differing("0x2", from: "0x1")],
+            "0xB000": [id: differing("0x2", from: "0x1")]
         ])
-        XCTAssertEqual(plan.toApply.map { "\($0.address) \($0.mode ?? "") \($0.state)" }, [
-            "0x1000 link unnamed", "0x2000 link named", "0x4000 link newer_version",
-            "0x7000 link assert_codes"
-        ])
-        XCTAssertEqual(plan.toApply.last?.codes, ["0x10199"])
-        XCTAssertEqual(plan.applied.map(\.address), ["0x3000"])
+        XCTAssertEqual(plan.hashed, 10)
+        // 0x3000 is the first to hold the entry; the other unlinked ones are copies.
+        let all = plan.toApply + plan.duplicates
+        XCTAssertEqual(all.map(\.address).sorted(), ["0x1000", "0x4000", "0x7000"])
+        XCTAssertEqual(plan.applied.map(\.address), ["0x3000", "0xA000"], "a review's reason holds the second")
+        XCTAssertEqual(plan.applied.last?.codes, ["0x2"])
         XCTAssertEqual(plan.edited.map(\.address), ["0x5000"])
         XCTAssertNotNil(plan.edited.first?.why, "an edited function is told a newer version exists")
-        XCTAssertEqual(plan.declined.map(\.address), ["0x6000"])
-        XCTAssertEqual(plan.candidates.map(\.address), ["0x8000"])
+        XCTAssertEqual(plan.declined.map(\.address), ["0x6000", "0xB000"])
+        XCTAssertEqual(plan.candidates.map { "\($0.address) \($0.state)" }, ["0x8000 candidate", "0x9000 callee_differs"])
         XCTAssertEqual(plan.candidates.first?.entryName, "SetMem")
+        XCTAssertThrowsError(try GhidraHost.chosen(plan, address: "0x9000", id: nil, reason: "no matter"),
+                             "another callee is another function, whatever a reason says (issue 968b956b)")
+    }
+
+    func testAMatchSaysHowItLinks() throws {
+        let id = setMem.key
+        func state(_ fact: OwnerCalls.FunctionFact, _ comparisons: GhidraHost.Comparisons = [:]) throws -> String {
+            let step = try XCTUnwrap(try plan([fact], comparisons: comparisons).toApply.first)
+            return "\(step.mode ?? "") \(step.state) \(step.codes ?? [])"
+        }
+        XCTAssertEqual(try state(fact("0x1000", named: false)), "link unnamed []")
+        XCTAssertEqual(try state(fact("0x1000")), "link named []")
+        XCTAssertEqual(try state(fact("0x1000", mark: .init(id: id, version: 1, edited: false))), "link newer_version []")
+        XCTAssertEqual(try state(fact("0x1000", body: near(7)),
+                                 ["0x1000": [id: differing("0x10199", from: "0x10196", isAssert: true)]]),
+                       "link assert_codes [\"0x10199\"]")
+    }
+
+    /// An entry with no known callees is the review's to bind, and a caller of
+    /// a function still several entries waits.
+    func testWhatTheFactsLeaveOpenLinksNothingByItself() throws {
+        let unknown = try plan([fact("0x1000")], calls: [setMem.key: .unknown])
+        XCTAssertEqual(unknown.candidates.map(\.state), ["calls_unknown"])
+        XCTAssertEqual(unknown.toApply, [])
+        XCTAssertNoThrow(try GhidraHost.chosen(unknown, address: "0x1000", id: nil, reason: nil))
+
+        let (index, zeroMem, _) = twoHolders
+        let calls: [String: LibraryCalls] = [assertHalt.key: .placed([0: [zeroMem]])]
+        let caller = fact("0x2000", body: assertHalt, calls: ["0x1000"])
+        let waiting = try plan([fact("0x1000"), caller], index: index, calls: calls)
+        XCTAssertEqual(waiting.candidates.filter { $0.address == "0x2000" }.map(\.state), ["waits_for"])
+        XCTAssertThrowsError(try GhidraHost.chosen(waiting, address: "0x2000", id: nil, reason: "sure"))
+    }
+
+    /// What the registry gave back is told to a function that was linked, by its
+    /// body or by its mark, and to no other.
+    func testATakenOutBodyIsReleasedWhereItWasLinked() throws {
+        var index = self.index
+        let held = try XCTUnwrap(index.entries.removeValue(forKey: setMem.key))
+        index.release(setMem.key, from: setMem.key)
+        index.takenOut = [setMem.key: LibraryTakenOut(
+            id: setMem.key, name: held.name, kind: "edk2", version: held.version, entry: held.entry,
+            variant: held.variants[0], source: held.source, reason: "module data", by: "a", at: "t")]
+        let mark = OwnerCalls.FactMark(id: setMem.key, version: 2, edited: false)
+        let plan = try plan([fact("0x1000"), fact("0x2000", mark: mark), fact("0x3000", body: near(7), mark: mark)], index: index)
+        XCTAssertEqual(plan.released.map(\.address), ["0x2000", "0x3000"])
+        XCTAssertEqual(plan.toApply + plan.candidates, [])
     }
 
     /// A candidate is taken only with a reason; what is already matched links.
     func testAnAddressIsAppliedOnlyAsItsStateAllows() throws {
         let id = setMem.key
-        let plan = GhidraHost.libraryPlan([
-            match("0x2000", exact: id),
-            match("0x5000", exact: id, mark: .init(id: id, version: 2, edited: true, codes: nil)),
-            match("0x8000", near: [id])
-        ], index: index, hashed: 3, comparisons: ["0x8000 \(id)": GhidraHost.LibraryComparison(
-            comparable: true, why: nil,
-            differences: [.init(offset: "0x8", operand: 1, value: "0x2", entryValue: "0x1", isAssert: false)],
-            assertCodesOnly: false)])
-        XCTAssertEqual(try GhidraHost.chosen(plan, address: "0x2000", id: nil, reason: nil).first?.mode, "link")
+        let plan = try plan([
+            fact("0x5000", mark: .init(id: id, version: 2, edited: true)), fact("0x8000", body: near(8))
+        ], comparisons: ["0x8000": [id: differing("0x2", from: "0x1")]])
+        let open = try self.plan([fact("0x2000")])
+        XCTAssertEqual(try GhidraHost.chosen(open, address: "0x2000", id: nil, reason: nil).first?.mode, "link")
         // A draft of the entry's next version is given up by linking again.
         XCTAssertEqual(try GhidraHost.chosen(plan, address: "0x5000", id: nil, reason: nil).first?.mode, "link")
         XCTAssertThrowsError(try GhidraHost.chosen(plan, address: "0x8000", id: nil, reason: " "))
@@ -682,88 +777,50 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
 
     /// A body's hash leaves call targets out, so SetMem's wrapper matches a
     /// function that jumps to ZeroMem's worker (issue dda320fc). What the
-    /// function calls tells the two apart, and an apply never links it.
+    /// function calls tells the two apart, and an apply never links it; the
+    /// entry of the same bytes that calls it is the one it links to (issue
+    /// df8c0e9c).
     func testABodyCallingAnotherFunctionIsNotTheEntrys() throws {
-        func wrapper(at base: UInt64, jumpingTo target: UInt64) -> [String: Any] {
-            func at(_ offset: UInt64) -> String { String(format: "0x%llX", base + offset) }
-            return ["entry": at(0), "instructions": [
-                ["address": at(0), "bytes": "4C 8B C9", "text": "MOV R9,RCX", "mnemonic": "MOV"],
-                ["address": at(3), "bytes": "E9 00 00 00 00", "text": "JMP", "mnemonic": "JMP",
-                 "references": [["to": String(format: "0x%llX", target), "type": "UNCONDITIONAL_JUMP"]]]
-            ]]
-        }
-        let code = try XCTUnwrap(LibraryCode.build(function: wrapper(at: 0xDA40, jumpingTo: 0x1060),
-                                                   number: { $0 == 0x1060 ? "8-setmem" : nil },
-                                                   inImage: { _ in false }, label: { _ in nil }))
-        let other = try XCTUnwrap(wrapper(at: 0x3400, jumpingTo: 0x2E0)["instructions"] as? [[String: Any]])
-        let differs = try XCTUnwrap(GhidraHost.calleeDiffers(code: code, instructions: other,
-                                                             entryAt: { $0 == 0x2E0 ? "d-zeromem" : nil }))
-        XCTAssertEqual(differs.key, "8-setmem")
-        XCTAssertEqual(differs.at, 0x2E0)
-        XCTAssertEqual(differs.held, "d-zeromem")
-        let same = try XCTUnwrap(wrapper(at: 0x5000, jumpingTo: 0x4000)["instructions"] as? [[String: Any]])
-        XCTAssertNil(GhidraHost.calleeDiffers(code: code, instructions: same,
-                                              entryAt: { $0 == 0x4000 ? "8-setmem" : nil }),
-                     "a function calling the entry's callee is the entry's")
-        let plan = GhidraHost.LibraryPlan(entries: 1, hashed: 1, candidates: [.init(
-            address: "0x3400", name: "SetMem_X64", entryName: "SetMem_X64", id: "4-setmem", version: 3,
-            mode: nil, state: "callee_differs", codes: nil, differences: nil, why: "it calls InternalMemZeroMem_X64")])
-        XCTAssertThrowsError(try GhidraHost.chosen(plan, address: "0x3400", id: nil, reason: "same bytes"),
+        let calls: [String: LibraryCalls] = [setMem.key: .placed([0: [assertHalt.key]])]
+        let callee = fact("0x2E0", body: near(1)), caller = fact("0x3400", calls: ["0x2E0"])
+        let refused = try plan([callee, caller], calls: calls)
+        XCTAssertEqual(refused.toApply, [])
+        XCTAssertEqual(refused.candidates.map(\.state), ["callee_differs"])
+        XCTAssertTrue(refused.candidates[0].why?.contains("AgesaAssertHalt") == true, "\(refused.candidates)")
+        XCTAssertThrowsError(try GhidraHost.chosen(refused, address: "0x3400", id: nil, reason: "same bytes"),
                              "no reason links another function")
-        // Another entry holding the body, calling what this function calls, is
-        // the one it links to (issue df8c0e9c).
-        let zeroCode = try XCTUnwrap(LibraryCode.build(function: wrapper(at: 0xDA40, jumpingTo: 0x1060),
-                                                       number: { $0 == 0x1060 ? "d-zeromem" : nil },
-                                                       inImage: { _ in false }, label: { _ in nil }))
-        let holders = [(id: "4-setmem", code: code), (id: "4-setmem-zero", code: zeroCode)]
-        XCTAssertEqual(GhidraHost.calledLike(holders, instructions: other, entryAt: { $0 == 0x2E0 ? "d-zeromem" : nil }),
-                       "4-setmem-zero")
-        XCTAssertNil(GhidraHost.calledLike(holders, instructions: other, entryAt: { _ in nil }),
-                     "a callee the registry does not hold is no holder's")
+        XCTAssertEqual(try plan([fact("0x2E0", body: assertHalt), caller], calls: calls).toApply.map(\.id),
+                       [assertHalt.key, setMem.key])
+
+        var (index, zeroMem, both) = twoHolders
+        both[zeroMem] = .placed([0: [near(1).key]])
+        index.entries[near(1).key] = index.entries[assertHalt.key]
+        index.hold(near(1).key, by: near(1).key)
+        XCTAssertEqual(try plan([callee, caller], index: index, calls: both).toApply.map(\.id), [near(1).key, zeroMem])
     }
 
-    /// SetMem's wrapper and ZeroMem's are one body and two entries. The entry
-    /// of a function is the one it is marked with, not the first that holds its
-    /// bytes: a caller of ZeroMem was refused as calling SetMem (issue 8381ceeb).
-    func testACalleeIsTheEntryItIsMarkedWith() throws {
-        let module = String(repeating: "a", count: 64), digest = String(repeating: "b", count: 64)
-        func entry(_ name: String) -> String {
-            #"{"name":"\#(name)","kind":"edk2","entry":"\#(digest)","version":1,"#
-                + #""source":{"module":"\#(module)","address":"0x1","rev":1,"by":"agent"},"#
-                + #""variants":[{"module":"\#(module)","body":{"full":"0000000000000001","size":4,"specific":"0000000000000002"}}]}"#
-        }
-        let first = "4-0000000000000001-0000000000000002", second = first + "-40ec7e00"
-        let index = try JSONDecoder().decode(LibraryIndex.self, from: Data(
-            (#"{"schema":1,"bodies":{"\#(first)":"\#(first)"},"same_body":{"\#(first)":["\#(second)"]},"#
-                + #""entries":{"\#(first)":\#(entry("SetMem_X64")),"\#(second)":\#(entry("ZeroMem_X64"))}}"#).utf8))
-        func match(_ mark: String?) throws -> GhidraHost.LibraryMatch {
-            let marked = mark.map { #","mark":{"id":"\#($0)","version":1,"edited":false}"# } ?? ""
-            return try JSONDecoder().decode(GhidraHost.LibraryMatch.self, from: Data(
-                #"{"address":"0xD3F4","name":"ZeroMem_X64","named":true,"key":"\#(first)","exact":"\#(first)"\#(marked)}"#.utf8))
-        }
-        XCTAssertEqual(Set(index.holders(of: first)), [first, second])
-        XCTAssertEqual(GhidraHost.heldEntry(try match(second), index: index), second)
-        XCTAssertEqual(GhidraHost.heldEntry(try match(nil), index: index), first, "the body alone")
-        XCTAssertEqual(GhidraHost.heldEntry(try match("9-another"), index: index), first,
-                       "a mark of an entry that does not hold the body is none")
-    }
 
     /// A constant that differs in a call — another slot of EFI_PEI_SERVICES —
-    /// is another callee, not a constant of the same function (issue 968b956b).
-    func testAConstantInACallIsAnotherCallee() {
-        let instructions: [[String: Any]] = [
-            ["address": "0x9AA528A", "text": "PUSH EBP"],
-            ["address": "0x9AA52A8", "text": "MOV ECX,dword ptr [EAX]"],
-            ["address": "0x9AA52AB", "text": "CALL dword ptr [ECX + 0x34]"],
-            ["address": "0x9AA52AE", "text": "PUSH 0x10"]
-        ]
-        let slot = GhidraHost.LibraryConstant(offset: "0x21", operand: 0, value: "0x34", entryValue: "0x48", isAssert: false)
-        let found = GhidraHost.constantInACall([slot], instructions: instructions, entry: 0x9AA528A)
-        XCTAssertEqual(found?.address, "0x9AA52AB")
-        XCTAssertEqual(found?.text, "CALL dword ptr [ECX + 0x34]")
-        let pushed = GhidraHost.LibraryConstant(offset: "0x24", operand: 0, value: "0x10", entryValue: "0x20", isAssert: false)
-        XCTAssertNil(GhidraHost.constantInACall([pushed], instructions: instructions, entry: 0x9AA528A),
-                     "a constant the function computes with is a candidate's difference, as before")
+    /// is another callee, not a constant of the same function (issue 968b956b),
+    /// and one handed to an assert routine is an assert code.
+    func testConstantsAreComparedPlaceByPlace() {
+        func own(_ offset: String, _ value: String, inFlow: Bool = false, to: String? = nil) -> OwnerCalls.FactConstant {
+            .init(offset: offset, operand: 0, value: value, inFlow: inFlow, argumentOf: to)
+        }
+        func theirs(_ offset: String, _ value: String) -> GhidraHost.LibraryConstantRow { .init(offset: offset, operand: 0, value: value) }
+        let held = [theirs("0x21", "0x48"), theirs("0x24", "0x10")]
+        let slot = GhidraHost.compare([own("0x21", "0x34", inFlow: true), own("0x24", "0x10")], held, routines: [])
+        XCTAssertEqual(slot.inFlow?.value, "0x34")
+        XCTAssertFalse(slot.mayLink)
+        let pushed = GhidraHost.compare([own("0x21", "0x48"), own("0x24", "0x20", to: "0x500")], held, routines: [])
+        XCTAssertTrue(pushed.mayLink)
+        XCTAssertFalse(pushed.assertCodesOnly)
+        XCTAssertTrue(GhidraHost.compare([own("0x21", "0x48"), own("0x24", "0x20", to: "0x500")], held,
+                                         routines: ["0x500"]).assertCodesOnly)
+        for other in [[own("0x21", "0x48")], [own("0x21", "0x48"), own("0x25", "0x10")]] {
+            XCTAssertNotNil(GhidraHost.compare(other, held, routines: []).why)
+        }
+        XCTAssertNotNil(GhidraHost.compare([], nil, routines: []).why)
     }
 
     /// A body applied as a variant is offered with the entry it joins and

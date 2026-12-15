@@ -126,7 +126,8 @@ final class ModuleFormatTests: XCTestCase {
         let artifact = try JSONSerialization.data(withJSONObject: ["functions": [
             worker(at: 0x2E0, "5-zero-core"), wrapper(at: 0x3400, calling: 0x2E0)
         ]])
-        let taught = ModuleFormat.teachings(artifact, index: index)
+        let known = [setCore, zeroCore, setMem].reduce(into: [SHA256Digest: Data]()) { $0[SHA256Digest(data: $1)] = $1 }
+        let taught = ModuleFormat.teachings(artifact, index: index, code: known, from: module.sha256)
         XCTAssertEqual(taught.map(\.id), [zeroMem], "the ZeroMem entry learns its code from 0x3400")
         let zeroMemCode = try XCTUnwrap(taught.first?.code)
         index.entries[zeroMem]?.variants[0].code = SHA256Digest(data: zeroMemCode)

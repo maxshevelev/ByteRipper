@@ -77,36 +77,6 @@ extension GhidraHost {
         }
     }
 
-    /// One function as the owner matched it (`POST /v1/library/match`).
-    struct LibraryMatch: Decodable, Equatable {
-        struct Mark: Decodable, Equatable {
-            var id: String
-            var version: Int
-            var edited: Bool
-            var codes: [String]?
-        }
-
-        var address: String
-        var name: String
-        var named: Bool
-        var key: String
-        var exact: String?
-        var near: [String]?
-        var mark: Mark?
-        var declined: [String]?
-        /// The digest of what the body's data references point at.
-        var referenceBytes: String?
-        /// The globals the body reads, with their types (`LibraryGlobal`).
-        var globals: [LibraryGlobal]?
-        /// A short body's instructions, for its masked shape (`LibraryShortShape`).
-        var instructions: [LibraryShortShape.Row]?
-
-        private enum CodingKeys: String, CodingKey {
-            case address, name, named, key, exact, near, mark, declined, globals, instructions
-            case referenceBytes = "reference_bytes"
-        }
-    }
-
     /// A constant where the function and an entry of its shape differ.
     public struct LibraryConstant: Codable, Equatable, Sendable {
         public var offset: String
@@ -123,19 +93,6 @@ extension GhidraHost {
         }
     }
 
-    /// The owner's comparison of a function with an entry of its shape.
-    struct LibraryComparison: Decodable, Equatable {
-        var comparable: Bool
-        var why: String?
-        var differences: [LibraryConstant]?
-        var assertCodesOnly: Bool?
-
-        private enum CodingKeys: String, CodingKey {
-            case comparable, why, differences
-            case assertCodesOnly = "assert_codes_only"
-        }
-    }
-
     /// What one match calls for.
     public struct LibraryStep: Codable, Equatable, Sendable {
         public var address: String
@@ -148,7 +105,8 @@ extension GhidraHost {
         /// signature for its callers to print. Everything else is the entry's.
         public var mode: String?
         /// `unnamed`, `named`, `copy`, `newer_version`, `assert_codes`, `applied`,
-        /// `edited`, `candidate`, `short_candidate`, `reference_bytes`, `global`, `callee_differs`, `duplicate` or `declined`.
+        /// `edited`, `candidate`, `short_candidate`, `several`, `waits_for`, `calls_unknown`, `reference_bytes`,
+        /// `global`, `callee_differs`, `refuted`, `duplicate` or `declined`.
         public var state: String
         public var codes: [String]?
         public var differences: [LibraryConstant]?
@@ -185,12 +143,15 @@ extension GhidraHost {
         /// Functions whose body the registry gave back: the module keeps the
         /// text, and the function stops being offered as a library function.
         public var released: [LibraryStep] = []
+        /// Functions the project says are linked, and the facts say are not
+        /// that entry's: a publish stores them as the module's own.
+        public var refuted: [LibraryStep] = []
         /// Further copies of a routine the module holds more than once: one
         /// function has the entry's name, and no other can take it.
         public var duplicates: [LibraryStep] = []
 
         private enum CodingKeys: String, CodingKey {
-            case entries, hashed, applied, edited, candidates, declined, released, duplicates
+            case entries, hashed, applied, edited, candidates, declined, released, refuted, duplicates
             case toApply = "to_apply"
         }
     }
@@ -200,20 +161,6 @@ extension GhidraHost {
     /// `<size>-<full>` of a body key: what bodies that differ only in constants share.
     static func shape(of key: String) -> String {
         key.split(separator: "-").prefix(2).joined(separator: "-")
-    }
-
-    /// The keys the owner matches against: every body of every entry, and
-    /// the shapes with the entries that have one.
-    static func libraryKeys(_ index: LibraryIndex) -> (bodies: [String: String], shapes: [String: [String]]) {
-        var shapes: [String: [String]] = [:]
-        for (key, id) in index.bodies {
-            let shape = shape(of: key)
-            if !(shapes[shape] ?? []).contains(id) { shapes[shape, default: []].append(id) }
-        }
-        // A body taken out is still looked for: its functions have to be told.
-        var bodies = index.bodies
-        for (key, out) in index.takenOut ?? [:] { bodies[key] = out.id }
-        return (bodies, shapes.mapValues { $0.sorted() })
     }
 
     /// The masked shape of every short body the registry holds, with the
@@ -230,140 +177,6 @@ extension GhidraHost {
             }
         }
         return shapes.mapValues { $0.sorted() }
-    }
-
-    /// The matches with each short body's entries of its masked shape among
-    /// its near ones, and without the rows the owner sent only for that.
-    static func withShortShapes(_ matches: [LibraryMatch], entries shapes: [String: [String]]) -> [LibraryMatch] {
-        matches.compactMap { match in
-            var match = match
-            if match.exact == nil, LibraryBody.isShort(key: match.key),
-               let rows = match.instructions, let shape = LibraryShortShape.shape(rows) {
-                var near = match.near ?? []
-                for id in shapes[shape] ?? [] where !near.contains(id) { near.append(id) }
-                match.near = near.isEmpty ? nil : near
-            }
-            match.instructions = nil
-            return match.exact == nil && match.near == nil && match.mark == nil ? nil : match
-        }
-    }
-
-    /// The pairs of a function and an entry of its shape that the owner is
-    /// asked to compare: bodies with no exact match, not yet the entry's.
-    static func comparisons(_ matches: [LibraryMatch]) -> [(address: String, id: String)] {
-        matches.flatMap { match -> [(address: String, id: String)] in
-            guard match.exact == nil, !LibraryBody.isShort(key: match.key) else { return [] }
-            return (match.near ?? []).filter { id in
-                !(match.declined ?? []).contains(id) && match.mark?.id != id
-            }.map { (match.address, $0) }
-        }
-    }
-
-    /// What each match calls for (`LIBRARY_REGISTRY_PLAN.md` §1, "Applying an
-    /// exact match", and "Other constants are another function").
-    static func libraryPlan(_ matches: [LibraryMatch], index: LibraryIndex, hashed: Int,
-                            comparisons: [String: LibraryComparison]) -> LibraryPlan {
-        var plan = LibraryPlan(entries: index.entries.count, hashed: hashed)
-        for match in matches {
-            // The module's function again, if it ever took the entry or was
-            // offered as one. Any other function of that body stays untouched:
-            // no review of this module said anything about it.
-            if let out = index.takenOut?[match.key] {
-                if match.mark != nil {
-                    plan.released.append(LibraryStep(address: match.address, name: match.name, entryName: out.name,
-                                                     id: match.key, version: out.version, mode: "release",
-                                                     state: "taken_out", why: out.reason))
-                }
-                continue
-            }
-            // A mark on an entry given back, from a body of its own: the same.
-            if let mark = match.mark, index.entries[mark.id] == nil,
-               let (key, out) = index.takenOut?.first(where: { $0.value.id == mark.id }) {
-                plan.released.append(LibraryStep(address: match.address, name: match.name, entryName: out.name,
-                                                 id: key, version: out.version, mode: "release",
-                                                 state: "taken_out", why: out.reason))
-                continue
-            }
-            func step(_ id: String, _ held: LibraryIndexEntry, mode: String?, state: String,
-                      codes: [String]? = nil, differences: [LibraryConstant]? = nil, why: String? = nil) -> LibraryStep {
-                LibraryStep(address: match.address, name: match.name, entryName: held.name, id: id,
-                            version: held.version, mode: mode, state: state, codes: codes,
-                            differences: differences, why: why)
-            }
-            // A function carrying an entry's mark: current, behind, or the
-            // review's since it was edited.
-            func marked(_ id: String, _ held: LibraryIndexEntry, mode: String) -> Bool {
-                guard let mark = match.mark, mark.id == id else { return false }
-                if mark.edited {
-                    plan.edited.append(step(id, held, mode: nil, state: "edited",
-                                            why: mark.version < held.version
-                                                ? "version \(held.version) is newer than the v\(mark.version) applied" : nil))
-                } else if mark.version >= held.version {
-                    // Bound and not dirty: what its project holds stays there.
-                    plan.applied.append(step(id, held, mode: nil, state: "applied", codes: mark.codes))
-                } else {
-                    plan.toApply.append(step(id, held, mode: mode, state: "newer_version", codes: mark.codes))
-                }
-                return true
-            }
-            // Of the entries holding the body, the one the function is marked
-            // with: the same bytes can be several entries, told apart by what
-            // they call (`calleesChecked` picks for an unmarked one).
-            let exact = heldEntry(match, index: index)
-            if let id = exact, let held = index.entries[id] {
-                // One key, other data: another function, whatever it was before.
-                if index.bytesDiffer(id: id, body: match.key, referenceBytes: match.referenceBytes) {
-                    plan.candidates.append(step(id, held, mode: nil, state: "reference_bytes",
-                                                why: "its data references point at other bytes than the entry holds: "
-                                                    + "another function"))
-                    continue
-                }
-                // The entry reads a global of a shared type this module's
-                // global is not: the reviewer types the global first.
-                if match.globals != nil, let why = index.globalsDiffer(id: id, body: match.key, globals: match.globals) {
-                    plan.candidates.append(step(id, held, mode: nil, state: "global", why: why))
-                    continue
-                }
-                if (match.declined ?? []).contains(id) {
-                    plan.declined.append(step(id, held, mode: nil, state: "declined"))
-                } else if !marked(id, held, mode: "link") {
-                    plan.toApply.append(step(id, held, mode: "link", state: match.named ? "named" : "unnamed"))
-                }
-                continue
-            }
-            var applying = false
-            for id in match.near ?? [] {
-                guard let held = index.entries[id] else { continue }
-                if (match.declined ?? []).contains(id) {
-                    plan.declined.append(step(id, held, mode: nil, state: "declined"))
-                    continue
-                }
-                if marked(id, held, mode: "link") { applying = true; continue }
-                // A short body: the same bytes, and a review says which function
-                // it is, from how it is called. Nothing links by itself.
-                if LibraryBody.isShort(key: match.key) {
-                    if match.mark == nil {
-                        plan.candidates.append(step(id, held, mode: "link", state: "short_candidate",
-                                                    why: "the same instructions as this entry: bind it if the calls show it is that function"))
-                    }
-                    continue
-                }
-                let comparison = comparisons["\(match.address) \(id)"]
-                if !applying, let comparison, comparison.comparable, comparison.assertCodesOnly == true {
-                    applying = true
-                    plan.toApply.append(step(id, held, mode: "link", state: "assert_codes",
-                                             codes: comparison.differences?.map(\.value),
-                                             differences: comparison.differences))
-                } else {
-                    plan.candidates.append(step(id, held, mode: "link", state: "candidate",
-                                                differences: comparison?.differences,
-                                                why: comparison?.why ?? (comparison == nil
-                                                    ? "not compared" : "other constants: another function, "
-                                                        + "until a review says why they make no difference")))
-                }
-            }
-        }
-        return plan
     }
 
     // MARK: - Asking the owner
@@ -433,6 +246,7 @@ extension GhidraHost {
             if !candidates.isEmpty {
                 let (plan, _) = try await libraryPlan(module)
                 let held = plan.toApply + plan.applied + plan.edited + plan.duplicates
+                    + plan.candidates.filter { ["waits_for", "calls_unknown"].contains($0.state) }
                 for candidate in candidates {
                     // An entry holding no C learns it from a marked review here at
                     // the next publish, as an addition (issue 6feea19a): the mark is
@@ -607,14 +421,10 @@ extension GhidraHost {
             }
         }
         guard !unlearned.isEmpty else { return }
-        let record = try await owner(of: module)
-        let bodies = unlearned.mapValues(\.id)
-        let request = try JSONSerialization.data(withJSONObject: ["bodies": bodies, "shapes": [String: [String]]()])
-        let data = try await Self.call(record.port, "POST", "/v1/library/match", body: request, timeout: 600).data
-        struct Answer: Decodable { var matches: [LibraryMatch] }
-        let proposals = try JSONDecoder().decode(Answer.self, from: data).matches.compactMap { match -> LibraryProposal? in
-            guard let bytes = match.referenceBytes, let held = unlearned[match.key] else { return nil }
-            return LibraryProposal(body: held.body, name: held.name, kind: held.kind ?? "", address: match.address,
+        let facts = try await Self.ask(try await owner(of: module).port, OwnerCalls.facts, .init(constantsOf: []))
+        let proposals = facts.functions.compactMap { function -> LibraryProposal? in
+            guard let bytes = function.referenceBytes, let held = function.body.flatMap({ unlearned[$0] }) else { return nil }
+            return LibraryProposal(body: held.body, name: held.name, kind: held.kind ?? "", address: function.address,
                                    entry: Data("{}".utf8), referenceBytes: bytes, teachesBytesOnly: true)
         }
         guard !proposals.isEmpty else { return }
@@ -630,15 +440,18 @@ extension GhidraHost {
     /// refusal of the whole publish: a library function's text is never kept in
     /// a module, a link with none reads as nothing, and a C whose review differs
     /// from the entry's would carry a replacement nobody took.
-    static func completions(_ raw: Data, offer: [LibraryProposal], offered: [LibraryProposal], reviewed: Bool,
+    static func completions(_ raw: Data, module: SHA256Digest, offer: [LibraryProposal], offered: [LibraryProposal], reviewed: Bool,
                             take: LibraryTake, writer: any AnalysisWriter) async throws
         -> (proposals: [LibraryProposal], refused: [LibraryRefusal.Row]) {
         let index = try await writer.readLibraryIndex()
         // A short body bound to an entry with its data elsewhere offers its
         // code, which the registry joins to the entry as a variant.
-        let joining = await readings?.joining(raw, index: index)
-            ?? ModuleFormat.shortVariants(raw, index: index).map(\.proposal)
-        let links = await Self.stored(raw, writer: writer).entries
+        let joining = if let readings {
+            try await readings.joining(raw, index: index, module: module, writer: writer)
+        } else {
+            try await readJoining(raw, index: index, module: module, writer: writer)
+        }
+        let links = try await Self.stored(raw, writer: writer).entries
         guard !links.isEmpty else { return (joining, []) }
         let names = await readings?.names(raw, index: index) ?? Self.functionNames(raw)
         let offeredAt = Set(offered.compactMap { Self.addressValue($0.address) })
@@ -691,7 +504,9 @@ extension GhidraHost {
     /// The bodies the registry holds with no code take it from this module.
     func teachEntryCode(_ module: SHA256Digest, artifact: Data, rev: Int?, by: String?) async throws -> LibraryWriteResult? {
         let index = try await writer.readLibraryIndex()
-        let proposals = ModuleFormat.teachings(artifact, index: index).map(\.proposal)
+        let proposals = ModuleFormat.teachings(
+            artifact, index: index, code: try await Self.libraryCode(artifact, index: index, writer: writer),
+            groups: try await writer.languageGroups(for: index), from: module).map(\.proposal)
         guard !proposals.isEmpty else { return nil }
         return try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none)
     }
@@ -756,7 +571,20 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "the function at \(address) stays as it is: " + (step.why ?? "a copy"), status: 409)
         }
         if var step = at(plan.candidates) {
-            if step.state == "short_candidate" { return [step] }
+            if id == nil, ["several", "short_candidate"].contains(step.state) {
+                let fitting = plan.candidates.filter {
+                    $0.state == step.state && $0.address.caseInsensitiveCompare(address) == .orderedSame
+                }
+                if fitting.count > 1 {
+                    throw GhidraHostError(.refused, "\(fitting.count) entries fit the function at \(address): name one by `id` — "
+                        + fitting.map { "\($0.id) (\($0.entryName))" }.joined(separator: ", "), status: 409)
+                }
+            }
+            if ["short_candidate", "several", "calls_unknown"].contains(step.state) { return [step] }
+            if ["waits_for", "global", "reference_bytes"].contains(step.state) {
+                throw GhidraHostError(.refused, "the function at \(address) cannot link to \(step.entryName) now: "
+                    + (step.why ?? step.state), status: 409)
+            }
             // Another callee is another function, whatever a reason says: the
             // store would not hold it as the entry's link.
             if step.state == "callee_differs" {
@@ -798,259 +626,6 @@ extension GhidraHost {
         return writes > 0 || changed
     }
 
-    /// The module's matches and what each calls for, with the index they were made against.
-    func libraryPlan(_ module: SHA256Digest) async throws -> (LibraryPlan, LibraryIndex) {        let index = try await writer.readLibraryIndex()
-        guard !index.entries.isEmpty || index.takenOut?.isEmpty == false else { return (LibraryPlan(entries: 0, hashed: 0), index) }
-        let record = try await owner(of: module)
-        let keys = Self.libraryKeys(index)
-        let request = try JSONSerialization.data(withJSONObject: ["bodies": keys.bodies, "shapes": keys.shapes,
-                                                                  "short_instructions": true])
-        let data = try await Self.call(record.port, "POST", "/v1/library/match", body: request, timeout: 600).data
-        struct Answer: Decodable { var hashed: Int; var matches: [LibraryMatch] }
-        var answer = try JSONDecoder().decode(Answer.self, from: data)
-        answer.matches = Self.withShortShapes(answer.matches, entries: await shortShapes(index))
-        answer.matches = Self.withoutForeign(answer.matches, foreign: foreignEntries(index, for: module))
-        let asserts = index.entries.filter { $0.value.role == "assert" }
-        let assertKeys = asserts.values.flatMap { $0.variants.map(\.body.key) }.sorted()
-        var comparisons: [String: LibraryComparison] = [:]
-        for (address, id) in Self.comparisons(answer.matches) {
-            guard let held = index.entries[id] else { continue }
-            let entry = try JSONSerialization.jsonObject(with: try await writer.readObject(held.entry))
-            let body = try JSONSerialization.data(withJSONObject: [
-                "address": address, "entry": entry, "assert_keys": assertKeys,
-                "assert_ids": asserts.keys.sorted()
-            ])
-            let compared = try await Self.call(record.port, "POST", "/v1/library/compare", body: body).data
-            comparisons["\(address) \(id)"] = try JSONDecoder().decode(LibraryComparison.self, from: compared)
-        }
-        var plan = Self.libraryPlan(answer.matches, index: index, hashed: answer.hashed,
-                                    comparisons: comparisons)
-        plan = try await calleesChecked(plan, matches: answer.matches, index: index, port: record.port)
-        plan = Self.duplicatesApart(plan, matches: answer.matches)
-        // Both reviews' gaps, for the comparison a decision is made on. The
-        // function's are the last published analysis's, not the listing's:
-        // the listing's locals include stack slots the decompiled C never
-        // mentions, and reading them would call a finished function unfinished.
-        let stored = try? await writer.reviewGaps(module: module)
-        var entryGaps: [String: [String]] = [:]
-        for id in Set((plan.applied + plan.toApply + plan.edited + plan.candidates + plan.duplicates + plan.declined).map(\.id)) {
-            guard let held = index.entries[id], let data = try? await writer.readObject(held.entry) else { continue }
-            entryGaps[id] = LibraryEntryReview.gaps(of: data)
-        }
-        func attached(_ steps: [LibraryStep]) -> [LibraryStep] {
-            steps.map { step in
-                var step = step
-                step.entryGaps = entryGaps[step.id]
-                if let stored { step.gaps = stored[step.address.lowercased()] }
-                return step
-            }
-        }
-        plan.applied = attached(plan.applied)
-        plan.toApply = attached(plan.toApply)
-        plan.edited = attached(plan.edited)
-        plan.candidates = attached(plan.candidates)
-        plan.duplicates = attached(plan.duplicates)
-        plan.declined = attached(plan.declined)
-        return (plan, index)
-    }
-
-    /// The plan with the further copies of one routine set apart. An image can
-    /// hold the same bytes twice, and a name is one function's: the copy that
-    /// has the entry's name is the link, or the first one while none has it.
-    /// The other would be refused its name at every apply, and needs nothing:
-    /// the store reads a body the registry holds as that entry's wherever it
-    /// stands (issue a49e77a0).
-    static func duplicatesApart(_ plan: LibraryPlan, matches: [LibraryMatch]) -> LibraryPlan {
-        var plan = plan
-        func same(_ one: String, _ other: String) -> Bool { addressValue(one) == addressValue(other) }
-        var taken: [String: String] = [:]
-        let linked = plan.applied + plan.edited + plan.toApply
-        for match in matches {
-            guard let step = linked.first(where: { same($0.address, match.address) }), match.name == step.entryName,
-                  taken[step.id] == nil else { continue }
-            taken[step.id] = match.address
-        }
-        for step in plan.toApply where taken[step.id] == nil { taken[step.id] = step.address }
-        var kept: [LibraryStep] = []
-        for step in plan.toApply {
-            guard let first = taken[step.id], !same(first, step.address) else { kept.append(step); continue }
-            var copy = step
-            copy.mode = nil
-            copy.state = "duplicate"
-            copy.why = "\(step.entryName) is the function at \(first), and this is another copy of the same routine: "
-                + "it keeps a name of its own, and the store reads it as the entry's without a link here"
-            plan.duplicates.append(copy)
-        }
-        plan.toApply = kept
-        return plan
-    }
-
-    /// The entry a function is: the one it is marked with, when that entry
-    /// holds its body, else the one the body alone names. SetMem's wrapper and
-    /// ZeroMem's are the same bytes and two entries, and the body names only
-    /// the first of them (issue 8381ceeb).
-    static func heldEntry(_ match: LibraryMatch, index: LibraryIndex) -> String? {
-        match.mark.map(\.id).flatMap { index.holders(of: match.key).contains($0) ? $0 : nil } ?? match.exact
-    }
-
-    /// The plan with every function whose callees are not the entry's taken
-    /// off a link: the body's hash leaves out where its calls go, so a ZeroMem
-    /// wrapper has SetMem's body, and only what it calls tells the two apart.
-    /// The store would not hold such a function as a link either
-    /// (`ModuleFormat.stored`); the module keeps it as its own.
-    func calleesChecked(_ plan: LibraryPlan, matches: [LibraryMatch], index: LibraryIndex,
-                        port: Int) async throws -> LibraryPlan {
-        var plan = plan
-        var byAddress: [UInt64: LibraryMatch] = [:]
-        for match in matches { if let at = CodeAddress(hex: match.address) { byAddress[at.value] = match } }
-        // The entries picked below for functions no mark names yet: a caller
-        // of one is compared with what its callee links to.
-        var picked: [UInt64: String] = [:]
-        func entryOf(_ at: UInt64) -> String? {
-            guard let match = byAddress[at] else { return nil }
-            return picked[at] ?? Self.heldEntry(match, index: index) ?? match.mark?.id
-        }
-        // The function's instructions, as many as the code of `id` holds.
-        var listings: [String: [[String: Any]]] = [:]
-        func listing(_ address: String, like code: Data) async -> [[String: Any]]? {
-            let count = (try? JSONSerialization.jsonObject(with: code) as? [String: Any])?["instructions"] as? [Any]
-            let place = "/v1/disassembly/\(address)?limit=\(count?.count ?? 0)"
-            if let known = listings[place] { return known }
-            guard let listed = try? await Self.call(port, "GET", place).data,
-                  let read = try? JSONSerialization.jsonObject(with: listed) as? [String: Any] else { return nil }
-            listings[place] = read["instructions"] as? [[String: Any]]
-            return listings[place]
-        }
-        // Another entry holding the body whose calls the function makes: the
-        // same bytes calling other functions are another entry (issue df8c0e9c).
-        func calledLike(_ step: LibraryStep, _ match: LibraryMatch) async -> LibraryStep? {
-            var codes: [(id: String, code: Data)] = []
-            for other in index.holders(of: match.key)
-            where other != step.id && !(match.declined ?? []).contains(other) {
-                guard let digest = index.code(ofBody: match.key, entry: other),
-                      let code = try? await writer.readObject(digest) else { continue }
-                codes.append((other, code))
-            }
-            guard let first = codes.first, let instructions = await listing(step.address, like: first.code),
-                  let other = Self.calledLike(codes, instructions: instructions, entryAt: entryOf),
-                  let held = index.entries[other] else { return nil }
-            return LibraryStep(address: step.address, name: step.name, entryName: held.name, id: other,
-                               version: held.version, mode: "link", state: match.named ? "named" : "unnamed")
-        }
-        var refused: [String: LibraryStep] = [:]
-        var linking: [String: LibraryStep] = [:]
-        // Again while an entry was picked: its callers were compared without it.
-        var known = -1
-        while known < picked.count {
-            known = picked.count
-            refused = [:]
-            for step in plan.toApply + plan.applied + plan.edited {
-                guard refused[step.address] == nil, linking[step.address] == nil, let at = CodeAddress(hex: step.address),
-                      let match = byAddress[at.value],
-                      let digest = index.code(ofBody: match.key, entry: step.id),
-                      let code = try? await writer.readObject(digest) else { continue }
-                let callees = LibraryCode.callees(code: code)
-                guard !callees.isEmpty else { continue }
-                guard let instructions = await listing(step.address, like: code),
-                      let differs = Self.calleeDiffers(code: code, instructions: instructions, entryAt: entryOf) else { continue }
-                if match.mark?.id != step.id, let other = await calledLike(step, match) {
-                    linking[step.address] = other
-                    picked[at.value] = other.id
-                    continue
-                }
-                let theirs = byAddress[differs.at]?.name ?? differs.place
-                let wanted = index.entries[differs.key]?.name ?? differs.key
-                var moved = step
-                moved.mode = nil
-                moved.state = "callee_differs"
-                moved.why = "it calls \(theirs) at \(differs.place)\(differs.held.map { " (entry \($0))" } ?? "") where the "
-                    + "entry calls \(wanted): the same body calling another function is another function, and stays the module's"
-                refused[step.address] = moved
-            }
-        }
-        // A candidate's other constant in a call is another callee too: a
-        // PEI service called through another slot of EFI_PEI_SERVICES
-        // (`CALL [EAX + 0x34]`, CreateHob, where the entry has 0x48,
-        // AllocatePages) is another service (issue 968b956b).
-        var calling: [String: LibraryStep] = [:]
-        for step in plan.candidates where step.state == "candidate" && !(step.differences ?? []).isEmpty {
-            guard let at = CodeAddress(hex: step.address),
-                  let listed = try? await Self.call(port, "GET", "/v1/disassembly/\(step.address)").data,
-                  let read = try? JSONSerialization.jsonObject(with: listed) as? [String: Any],
-                  let instructions = read["instructions"] as? [[String: Any]],
-                  let found = Self.constantInACall(step.differences ?? [], instructions: instructions, entry: at.value)
-            else { continue }
-            var moved = step
-            moved.mode = nil
-            moved.state = "callee_differs"
-            moved.why = "its \(found.constant.value) where the entry has \(found.constant.entryValue) is in the call "
-                + "`\(found.text)` at \(found.address): it calls another function there, so it is another function, "
-                + "and stays the module's"
-            calling[step.address] = moved
-        }
-        // A function that declined the first entry of its body may be another's.
-        for step in plan.declined where linking[step.address] == nil {
-            guard let at = CodeAddress(hex: step.address), let match = byAddress[at.value], match.mark == nil,
-                  index.holders(of: match.key).count > 1, let other = await calledLike(step, match) else { continue }
-            linking[step.address] = other
-        }
-        guard !refused.isEmpty || !calling.isEmpty || !linking.isEmpty else { return plan }
-        let moved = Set(refused.keys).union(linking.keys)
-        plan.toApply.removeAll { moved.contains($0.address) }
-        plan.applied.removeAll { moved.contains($0.address) }
-        plan.edited.removeAll { moved.contains($0.address) }
-        plan.declined.removeAll { linking[$0.address] != nil }
-        plan.toApply += linking.values.sorted { $0.address < $1.address }
-        plan.candidates = plan.candidates.map { calling[$0.address] ?? $0 }
-        plan.candidates += refused.values.sorted { $0.address < $1.address }
-        return plan
-    }
-
-    /// The first entry of `codes` — entries holding one body — whose every
-    /// callee is what the function, as its module lists `instructions`, calls
-    /// there; nil when none lines up.
-    static func calledLike(_ codes: [(id: String, code: Data)], instructions: [[String: Any]],
-                           entryAt: (UInt64) -> String?) -> String? {
-        codes.first { candidate in
-            LibraryCode.targets(code: candidate.code, instructions: instructions) != nil
-                && calleeDiffers(code: candidate.code, instructions: instructions, entryAt: entryAt) == nil
-        }?.id
-    }
-
-    /// The first of `differences` that lies in a call or a jump — a
-    /// constant that says where the function goes, not what it computes —
-    /// with that instruction. `offset` is from the function's `entry`.
-    static func constantInACall(_ differences: [LibraryConstant], instructions: [[String: Any]], entry: UInt64)
-        -> (constant: LibraryConstant, text: String, address: String)? {
-        let rows = instructions.compactMap { row -> (UInt64, String, String)? in
-            guard let address = row["address"] as? String, let at = CodeAddress(hex: address)?.value else { return nil }
-            return (at, address, row["text"] as? String ?? "")
-        }.sorted { $0.0 < $1.0 }
-        for difference in differences {
-            guard let offset = CodeAddress(hex: difference.offset)?.value else { continue }
-            let place = entry &+ offset
-            guard let row = rows.last(where: { $0.0 <= place }) else { continue }
-            let mnemonic = row.2.split(separator: " ").first.map { $0.uppercased() } ?? ""
-            if mnemonic == "CALL" || mnemonic.hasPrefix("J") { return (difference, row.2, row.1) }
-        }
-        return nil
-    }
-
-    /// The first registry callee of `code` that the function, as its module
-    /// lists `instructions`, does not call: where it calls instead, and the
-    /// entry linked there if any. Nil when every callee is the entry's, or
-    /// when the instructions do not line up with the code.
-    static func calleeDiffers(code: Data, instructions: [[String: Any]], entryAt: (UInt64) -> String?)
-        -> (key: String, place: String, at: UInt64, held: String?)? {
-        guard let targets = LibraryCode.targets(code: code, instructions: instructions) else { return nil }
-        for key in LibraryCode.callees(code: code).sorted() {
-            guard let place = targets[key], let target = CodeAddress(hex: place) else { continue }
-            let held = entryAt(target.value)
-            if held != key { return (key, place, target.value, held) }
-        }
-        return nil
-    }
-
     /// The group a module's types and registry entries belong to — `Ia32`,
     /// `X64` or `Nds32` (an EC module) — for a module with a project here;
     /// nil for one this host has no project of.
@@ -1059,39 +634,18 @@ extension GhidraHost {
         return Self.typeGroup(state)
     }
 
-    /// The entries made from modules of another width than `module`'s. An
-    /// Ia32 and an X64 function can have the same bytes — `CpuPause`,
-    /// `AsmReadCr0` — and the same body key, but not the same registers,
-    /// stack or convention: an entry of the other width is no match. An entry
-    /// whose modules' width is unknown here is not counted.
-    func foreignEntries(_ index: LibraryIndex, for module: SHA256Digest) -> Set<String> {
-        guard let own = moduleGroup(module) else { return [] }
-        var known: [SHA256Digest: String?] = [:]
-        var foreign: Set<String> = []
-        for (id, entry) in index.entries {
-            for each in [entry.source.module] + entry.variants.map(\.module) {
-                if known[each] == nil { known[each] = .some(moduleGroup(each)) }
-                guard let bits = known[each] ?? nil else { continue }
-                if bits != own { foreign.insert(id) }
-                break
-            }
+    /// The entries of another language than `module`'s (`LibraryIndex.foreign`).
+    /// A module with no analysis stored yet is known by its project.
+    func foreignEntries(_ index: LibraryIndex, for module: SHA256Digest) async throws -> Set<String> {
+        var groups = try await writer.languageGroups(for: index)
+        let named = Set(index.entries.values.flatMap { [$0.source.module] + $0.variants.map(\.module) })
+        for each in named.union([module]) where groups[each] == nil {
+            groups[each] = moduleGroup(each).flatMap { Self.languageGroups[$0] }
         }
-        return foreign
+        return index.foreign(to: groups[module], groups: groups)
     }
 
-    /// The matches without the entries of another width: neither an exact
-    /// body nor a shape names one. A function already bound to one keeps its
-    /// mark, so the plan still shows where it stands.
-    static func withoutForeign(_ matches: [LibraryMatch], foreign: Set<String>) -> [LibraryMatch] {
-        guard !foreign.isEmpty else { return matches }
-        return matches.map { match in
-            var match = match
-            if let exact = match.exact, foreign.contains(exact), match.mark?.id != exact { match.exact = nil }
-            match.near = match.near?.filter { !foreign.contains($0) || match.mark?.id == $0 }
-            if match.near?.isEmpty == true { match.near = nil }
-            return match
-        }
-    }
+    private static let languageGroups = ["Ia32": "x86:32", "X64": "x86:64", "Nds32": "NDS32:32", "I8051": "8051:16"]
 
     /// What the module offers the registry, without a function whose body,
     /// variant or base is an entry of the other width: it stays the module's
@@ -1099,7 +653,7 @@ extension GhidraHost {
     func ownWidth(_ proposals: [LibraryProposal], module: SHA256Digest) async throws -> [LibraryProposal] {
         guard !proposals.isEmpty else { return proposals }
         let index = try await writer.readLibraryIndex()
-        return Self.ownWidth(proposals, index: index, foreign: foreignEntries(index, for: module))
+        return Self.ownWidth(proposals, index: index, foreign: try await foreignEntries(index, for: module))
     }
 
     static func ownWidth(_ proposals: [LibraryProposal], index: LibraryIndex, foreign: Set<String>) -> [LibraryProposal] {

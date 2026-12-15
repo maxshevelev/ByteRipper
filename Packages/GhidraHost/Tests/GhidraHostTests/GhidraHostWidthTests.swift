@@ -74,35 +74,13 @@ final class GhidraHostWidthTests: XCTestCase {
         index.entries["x64"] = entry("InternalMemCopyMem_X64", copy, from: dxe)
         index.bodies = [pause.key: "ia32", copy.key: "x64"]
 
-        let foreign = await host.foreignEntries(index, for: dxe)
+        let foreign = try await host.foreignEntries(index, for: dxe)
         XCTAssertEqual(foreign, ["ia32"])
-        let own = await host.foreignEntries(index, for: pei)
+        let own = try await host.foreignEntries(index, for: pei)
         XCTAssertEqual(own, ["x64"])
         // A module this host has no project of filters nothing.
-        let unknown = await host.foreignEntries(index, for: SHA256Digest(data: Data("elsewhere".utf8)))
+        let unknown = try await host.foreignEntries(index, for: SHA256Digest(data: Data("elsewhere".utf8)))
         XCTAssertEqual(unknown, [])
-
-        // Matching: the Ia32 entry is neither exact nor near for DxeCore; a
-        // function already bound to it keeps showing its mark.
-        func match(_ address: String, exact: String?, near: [String]?, mark: String? = nil) -> GhidraHost.LibraryMatch {
-            GhidraHost.LibraryMatch(address: address, name: "F", named: false, key: "k", exact: exact, near: near,
-                                    mark: mark.map { .init(id: $0, version: 1, edited: false, codes: nil) },
-                                    declined: nil)
-        }
-        let matched = GhidraHost.withoutForeign([
-            match("0x100", exact: "ia32", near: nil),
-            match("0x200", exact: nil, near: ["ia32", "x64"]),
-            match("0x300", exact: "ia32", near: nil, mark: "ia32"),
-            match("0x400", exact: "x64", near: nil)
-        ], foreign: foreign)
-        XCTAssertNil(matched[0].exact)
-        XCTAssertNil(matched[0].near)
-        XCTAssertEqual(matched[1].near, ["x64"])
-        XCTAssertEqual(matched[2].exact, "ia32")
-        XCTAssertEqual(matched[3].exact, "x64")
-        let plan = GhidraHost.libraryPlan(matched, index: index, hashed: 4, comparisons: [:])
-        XCTAssertFalse(plan.toApply.contains { $0.id == "ia32" }, "\(plan.toApply)")
-        XCTAssertTrue(plan.toApply.contains { $0.id == "x64" }, "\(plan.toApply)")
 
         // Publishing: DxeCore's CpuPause, the same bytes, stays its own.
         let review = Data(#"{"name":"CpuPause"}"#.utf8)

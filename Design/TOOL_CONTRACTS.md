@@ -255,7 +255,9 @@ Each function starts with a set of *possible* entries, and facts only take entri
    language (processor and size, as Ghidra names it: x86 32, x86 64, NDS32, 8051) and
    those the review declined.
 3. An entry goes out if its referenced bytes differ, or its global there has another
-   type, GUID or text. Where either side does not know, this decides nothing.
+   type, GUID or text. An entry that does not know its own decides nothing. An entry that
+   names a global goes out where the reading says nothing of the function's globals (the
+   export of an older build): doubt stays the module's.
 4. An entry goes out if it calls something else: a call agrees when the entry's callee is
    in the callee's possible set, a call to itself when it calls itself, a call to an
    external function when library and name are the same. This is repeated over the whole
@@ -269,7 +271,8 @@ The answer for a function:
 
 - one entry is left, and so it is for every registry callee reachable through its calls →
   **that entry**;
-- one is left, but a function reachable through its calls still has several → `waits_for`,
+- one is left, but a function reachable through its calls still has several, or one that
+  only a mark binds (6, 7 below) → `waits_for`,
   naming the nearest such callee. Only the direct callees are not enough: a choice further
   down would refute a link already made;
 - several are left → **several**, listed for the review. No consistent choice is searched
@@ -278,15 +281,20 @@ The answer for a function:
 
 Two cases are not decided by the facts alone, and neither links by itself:
 
-6. **A short body** (under four instructions) is identified only with a mark. For its
-   callers its possible set counts like any other: the bytes agree, only the name is not
-   proven.
+6. **A short body** (under four instructions) is identified only with a mark. Without one
+   it refutes no caller — the bytes agree, only the name is not proven — and the caller
+   waits for it: a link leads to functions that are links themselves.
 7. **An entry recorded without its calls** stays possible but is only offered, as
    `calls_unknown`. Other callees are another function (the person, 2026-11), so what is
    not known cannot be taken as agreement. A review that links it lets the next publish
    complete the entry (§7.5).
 
 **R1. A mark chooses among entries the facts allow. It never overrules the facts.**
+
+A function that waits is the module's own in the store, with a mark or without one:
+`ghidra_library` says the same, and never calls it linked. What the review declined is
+part of the artifact (`library_declined`), so the store applies the same rule with the
+same facts. An entry's code that cannot be read is a failure, never a fact about the function.
 
 **R2. A mark the facts refute is said, not hidden.** It is F9: `ghidra_library` lists it
 with the reason, and the publish unlinks it and names it in `library_unlinked`. Today
@@ -489,7 +497,8 @@ registry alone is no reason to publish: a link it refuted is listed by `ghidra_l
 
 Reads only. Every function in a relation to the registry is in exactly one list:
 `linked`, `edited`, `to_link`, `several`, `waits_for`, `calls_unknown`, `candidates`, `refuted`, `declined`,
-`duplicates`, `taken_out`. Each row gives the reason in the words of §7.2. With `id`: the
+`duplicates`, `taken_out`. `refuted` alone is about the mark, and stands beside what the
+function is now. Each row gives the reason in the words of §7.2. With `id`: the
 entry.
 
 ### 9.3 `ghidra_library_apply`
@@ -585,9 +594,10 @@ Each step ends with its set of tests and leaves a working server. The old code o
 removed in that step.
 
 1. The schema and generated types for the calls this part uses (§5).
-2. The facts in one owner call, and `identify`. The five places that decide today are
-   replaced by it: the owner's match, the host's plan with its callee check, the host's
-   marks after a publish, the stored form, the registry's write.
+2. The facts in one owner call, and `identify`. The places that decide today are
+   replaced by it: the owner's match, the host's plan with its callee check, the stored
+   form. The host's marks after a publish and the registry's write are replaced with the
+   plan (step 3), which hands both their decision.
    Until step 5 the new identity only *reports* a refuted link; nothing is unlinked in a
    project that today's code would leave.
 3. The plan. The dry run answers from it first; then the publish uses it, and the second
@@ -614,6 +624,12 @@ differ, each explained, and in each the new answer is the one §7.2 asks for.
 - 14 gain one: 13 call an unmarked short body, which now counts as possible; one calls its
   callee through a thunk, which now stands for its target.
 - 2 carry a mark the old plan passed over in silence: one declined, one taken out.
+
+The stored form was compared the same way on 2026-12-16, over the copy's 463 analyses,
+65,094 functions: each of its 5,275 links was put back into instructions and stored again
+by the old code and by the new. Both keep every link and add none. The comparison found
+one fault of the rule before it was used: a reading with no word of its globals — an old
+export — had counted as agreeing with an entry that names one (§7.2, step 3).
 
 ## 13. What the code does today against this contract
 

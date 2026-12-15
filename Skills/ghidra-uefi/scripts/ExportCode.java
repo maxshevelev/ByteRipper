@@ -1375,6 +1375,13 @@ public class ExportCode extends GhidraScript {
         // link to that entry (`ModuleFormat`): no store holds this field.
         String entry = libraryState(function);
         if (entry != null) json.append("      \"library_entry\": ").append(entry).append(",\n");
+        // Kept in a store: what a review declined is not linked there later.
+        StringPropertyMap declined = function.getProgram().getUsrPropertyManager()
+            .getStringPropertyMap("ByteRipper.libraryDeclined");
+        String refused = declined == null ? null : declined.getString(function.getEntryPoint());
+        if (refused != null && !refused.isBlank()) {
+            json.append("      \"library_declined\": [\"").append(refused.replace(",", "\", \"")).append("\"],\n");
+        }
         StringPropertyMap candidates = function.getProgram().getUsrPropertyManager()
             .getStringPropertyMap("ByteRipper.libraryCandidate");
         String proposed = candidates == null ? null : candidates.getString(function.getEntryPoint());

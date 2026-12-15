@@ -150,13 +150,13 @@ extension GhidraHost {
                              reviewed: Bool) async throws -> [String: TypeProposalBook.Entry] {
         var offered = try await keepingSharedBodies(try await ownWidth(try await Self.withoutLinked(offer, writer: writer), module: module), module: module)
         guard !offered.isEmpty || !offer.isEmpty else { return [:] }
-        let first = try await Self.completions(raw, offer: offer, offered: offered, reviewed: reviewed, take: .none,
+        let first = try await Self.completions(raw, module: module, offer: offer, offered: offered, reviewed: reviewed, take: .none,
                                                writer: writer)
         let linkIDs = first.refused.compactMap(\.entry)
         // Those links taken, to see what the registry says of the rest.
         let probe = LibraryTake.these(Dictionary(linkIDs.map { ($0, "probe") }, uniquingKeysWith: { a, _ in a }))
         let completion = linkIDs.isEmpty ? first
-            : try await Self.completions(raw, offer: offer, offered: offered, reviewed: reviewed, take: probe,
+            : try await Self.completions(raw, module: module, offer: offer, offered: offered, reviewed: reviewed, take: probe,
                                          writer: writer)
         offered += completion.proposals
         let rev = (try await writer.latestRevision(module: module))?.rev ?? 0

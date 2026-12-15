@@ -63,17 +63,22 @@ final class LibraryShortShapeTests: XCTestCase {
             variants: [LibraryVariant(body: body, module: module)])
         index.bodies[id] = id
         let shape = try XCTUnwrap(LibraryShortShape.shape(theirs))
-        let match = GhidraHost.LibraryMatch(address: "0x128C", name: "FUN_0000128c", named: false,
-                                            key: "3-0123456789abcdef-fedcba9876543210", instructions: ours)
-        // Before: no exact, no near, no candidate.
-        XCTAssertTrue(GhidraHost.libraryPlan(GhidraHost.withShortShapes([match], entries: [:]),
-                                             index: index, hashed: 1, comparisons: [:]).candidates.isEmpty)
-        let matches = GhidraHost.withShortShapes([match], entries: [shape: [id]])
-        XCTAssertEqual(matches.first?.near, [id])
-        XCTAssertNil(matches.first?.instructions)
-        let plan = GhidraHost.libraryPlan(matches, index: index, hashed: 1, comparisons: [:])
-        XCTAssertEqual(plan.candidates.map(\.state), ["short_candidate"])
-        XCTAssertEqual(plan.candidates.first?.id, id)
-        XCTAssertTrue(plan.toApply.isEmpty)
+        func plan(_ shapes: [String: [String]]) throws -> GhidraHost.LibraryPlan {
+            let rows = ours.map { row in
+                OwnerCalls.FactRow(address: row.address, bytes: row.bytes, references: (row.references ?? []).map(\.to))
+            }
+            let facts = OwnerCalls.Facts(module: "m", program: "p", language: "x86:LE:64:default", imageBase: "0x0", functions: [
+                .init(address: "0x128C", name: "FUN_0000128c", named: false, thunk: false,
+                      body: "3-0123456789abcdef-fedcba9876543210", rows: rows, globals: [], calls: [], declined: [])
+            ])
+            return GhidraHost.libraryPlan(try GhidraHost.identified(facts, comparisons: [:], index: index, shortShapes: shapes) { _, _ in
+                .placed([:])
+            }, index: index)
+        }
+        XCTAssertTrue(try plan([:]).candidates.isEmpty)
+        let found = try plan([shape: [id]])
+        XCTAssertEqual(found.candidates.map(\.state), ["short_candidate"])
+        XCTAssertEqual(found.candidates.first?.id, id)
+        XCTAssertTrue(found.toApply.isEmpty)
     }
 }

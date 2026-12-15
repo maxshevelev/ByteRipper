@@ -5,7 +5,7 @@ import Foundation
 /// The calls of a module's owner and what they carry (`Design/TOOL_CONTRACTS.md` §5).
 enum OwnerCalls {
     /// What both sides must agree on: an owner that says another is replaced.
-    static let schema = "af953322e341"
+    static let schema = "851f55bd913f"
 
     static let hello = OwnerCall<OwnerNothing, Hello>(
         name: "hello", method: "GET", path: "/v1/hello")
@@ -235,17 +235,19 @@ enum OwnerCalls {
         }
     }
 
-    /// A value an instruction holds that is no address; argument_of is the function it is handed to.
+    /// A value an instruction holds that is no address; in_flow says the instruction is a call or a jump, argument_of is the function it is handed to.
     struct FactConstant: OwnerMessage, Equatable {
         var offset: String
         var operand: Int
         var value: String
+        var inFlow: Bool
         var argumentOf: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case offset
             case operand
             case value
+            case inFlow = "in_flow"
             case argumentOf = "argument_of"
         }
     }
@@ -429,6 +431,7 @@ extension OwnerCalls.FactConstant {
         offset = try fields.decode(String.self, forKey: .offset)
         operand = try fields.decode(Int.self, forKey: .operand)
         value = try fields.decode(String.self, forKey: .value)
+        inFlow = try fields.decode(Bool.self, forKey: .inFlow)
         argumentOf = fields.contains(.argumentOf) ? try fields.decode(String.self, forKey: .argumentOf) : nil
     }
 }

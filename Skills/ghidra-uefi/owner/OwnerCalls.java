@@ -15,7 +15,7 @@ final class OwnerCalls {
     private OwnerCalls() {}
 
     /** What both sides must agree on; said in `hello`. */
-    static final String SCHEMA = "af953322e341";
+    static final String SCHEMA = "851f55bd913f";
 
     /** What every answer is about. */
     static final class Identity {
@@ -458,14 +458,15 @@ final class OwnerCalls {
         }
     }
 
-    /** A value an instruction holds that is no address; argument_of is the function it is handed to. */
+    /** A value an instruction holds that is no address; in_flow says the instruction is a call or a jump, argument_of is the function it is handed to. */
     static final class FactConstant {
         String offset;
         Long operand;
         String value;
+        Boolean inFlow;
         String argumentOf;
 
-        private static final Set<String> KNOWN = Set.of("offset", "operand", "value", "argument_of");
+        private static final Set<String> KNOWN = Set.of("offset", "operand", "value", "in_flow", "argument_of");
 
         static FactConstant read(JsonElement value, String place) {
             JsonObject from = object(value, place, KNOWN);
@@ -473,6 +474,7 @@ final class OwnerCalls {
             read.offset = take(from, place, "offset", true, OwnerCalls::string);
             read.operand = take(from, place, "operand", true, OwnerCalls::integer);
             read.value = take(from, place, "value", true, OwnerCalls::string);
+            read.inFlow = take(from, place, "in_flow", true, OwnerCalls::bool);
             read.argumentOf = take(from, place, "argument_of", false, OwnerCalls::string);
             return read;
         }
@@ -486,6 +488,7 @@ final class OwnerCalls {
             put(out, "FactConstant", "offset", true, offset, JsonPrimitive::new);
             put(out, "FactConstant", "operand", true, operand, JsonPrimitive::new);
             put(out, "FactConstant", "value", true, value, JsonPrimitive::new);
+            put(out, "FactConstant", "in_flow", true, inFlow, JsonPrimitive::new);
             put(out, "FactConstant", "argument_of", false, argumentOf, JsonPrimitive::new);
             return out;
         }

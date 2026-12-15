@@ -38,8 +38,11 @@ public struct FunctionFacts: Equatable, Sendable {
     /// A short body's instructions with their displacements masked (`LibraryShortShape`).
     public var shortShape: String?
     public var referenceBytes: ReferenceBytes
+    /// Nil when the reading did not say, as an export of an older build.
     public var globals: [LibraryGlobal]?
-    public var calls: [Call]
+    /// Nil when the reading holds no instructions, as a stored link: then what
+    /// the function calls takes no entry from it.
+    public var calls: [Call]?
     /// The entry the project says the function is linked to.
     public var mark: String?
     public var declined: Set<String>
@@ -49,7 +52,7 @@ public struct FunctionFacts: Equatable, Sendable {
 
     public init(address: UInt64, name: String = "", standsForAnother: Bool = false, body: String? = nil,
                 shortShape: String? = nil, referenceBytes: ReferenceBytes = .unknown, globals: [LibraryGlobal]? = nil,
-                calls: [Call] = [], mark: String? = nil, declined: Set<String> = [], variantOf: Set<String> = []) {
+                calls: [Call]? = [], mark: String? = nil, declined: Set<String> = [], variantOf: Set<String> = []) {
         self.address = address
         self.name = name
         self.standsForAnother = standsForAnother
@@ -91,7 +94,8 @@ public struct LibraryIdentity: Equatable, Sendable {
 
     public enum Answer: Equatable, Sendable {
         case entry(String)
-        /// One is left, and the callee at the address is still several.
+        /// One is left, and the callee at the address is still open: several
+        /// entries, or one no review has bound yet (a short body, unknown calls).
         case waits(String, callee: UInt64)
         case several([String])
         /// A short body: the bytes agree, and only a review says which it is.
@@ -109,6 +113,23 @@ public struct LibraryIdentity: Equatable, Sendable {
 }
 
 extension LibraryIndex {
+    /// The processor and size of a program's language, as entries are kept
+    /// apart by them: `x86:32`, `x86:64`, `NDS32:32`, `8051:16`.
+    public static func languageGroup(_ language: String) -> String? {
+        let parts = language.split(separator: ":")
+        return parts.count > 2 ? "\(parts[0]):\(parts[2])" : nil
+    }
+
+    /// The entries made from modules of another language than `group`: the same
+    /// bytes are then other registers and another convention (`CpuPause`,
+    /// `AsmReadCr0`). One whose modules' language is not known is not counted.
+    public func foreign(to group: String?, groups: [SHA256Digest: String]) -> Set<String> {
+        guard let group else { return [] }
+        return Set(entries.filter { _, entry in
+            ([entry.source.module] + entry.variants.map(\.module)).lazy.compactMap { groups[$0] }.first.map { $0 != group } ?? false
+        }.keys)
+    }
+
     /// The entry of every function (§7.2). `calls` gives what an entry's body
     /// calls, `shortShapes` the entries of a masked short shape, `foreign` the
     /// entries of another language.
@@ -157,7 +178,7 @@ private struct IdentityRule {
         }
         for at in order {
             guard let function = functions[at], !function.standsForAnother, let body = function.body else { continue }
-            for call in function.calls { callers[call.to, default: []].insert(at) }
+            for call in function.calls ?? [] { callers[call.to, default: []].insert(at) }
             var set = Set(index.holders(of: body)).union(function.variantOf)
             if LibraryBody.isShort(key: body) {
                 set.formUnion(ofShape[LibraryIndex.shape(ofKey: body)] ?? [])
@@ -186,10 +207,9 @@ private struct IdentityRule {
         case .digest(let here): index.bytesDiffer(id: id, body: body, referenceBytes: here)
         }
         if differ { return .referenceBytes }
-        if let globals = function.globals, let why = index.globalsDiffer(id: id, body: body, globals: globals) {
-            return .global(why)
-        }
-        return nil
+        // A reading that says nothing of its globals leaves an entry that names
+        // one in doubt, and doubt stays the module's.
+        return index.globalsDiffer(id: id, body: body, globals: function.globals).map { .global($0) }
     }
 
     /// Takes out every entry that calls something else, until none goes: an
@@ -214,13 +234,13 @@ private struct IdentityRule {
     }
 
     private func otherCall(_ at: UInt64, _ id: String) -> LibraryIdentity.Reason? {
-        guard let function = functions[at] else { return nil }
+        guard let calls = functions[at]?.calls else { return nil }
         switch wanted[at]?[id] ?? .unknown {
         case .unknown:
             return nil
         case .placed(let places):
             for place in places.keys.sorted() {
-                let here = function.calls.filter { $0.place == place }
+                let here = calls.filter { $0.place == place }
                 for callee in (places[place] ?? []).sorted()
                 where !here.contains(where: { agrees(callee, at: $0.to, caller: at, as: id) }) {
                     return .call(place: place, wanted: callee, to: here.first?.to)
@@ -229,7 +249,7 @@ private struct IdentityRule {
             return nil
         case .listed(let callees):
             for callee in callees.sorted()
-            where !function.calls.contains(where: { agrees(callee, at: $0.to, caller: at, as: id) }) {
+            where !calls.contains(where: { agrees(callee, at: $0.to, caller: at, as: id) }) {
                 return .call(place: nil, wanted: callee, to: nil)
             }
             return nil
@@ -269,8 +289,10 @@ private struct IdentityRule {
         return undecidedCallee(of: function.address).map { .waits(only, callee: $0) } ?? .entry(only)
     }
 
-    /// The nearest function reached through registry calls that is still
-    /// several entries: choosing it could refute the caller.
+    /// The nearest function reached through registry calls that a review has
+    /// yet to settle: several entries, or one that only a mark binds. Its
+    /// choice could refute the caller, whose link would lead to a function
+    /// the module holds as its own.
     private func undecidedCallee(of start: UInt64) -> UInt64? {
         var seen: Set<UInt64> = [start], level = [start]
         while !level.isEmpty {
@@ -279,21 +301,28 @@ private struct IdentityRule {
                 for to in registryCallees(of: at) where seen.insert(to).inserted { next.insert(to) }
             }
             level = next.sorted()
-            if let several = level.first(where: { (possible[$0] ?? []).count > 1 }) { return several }
+            if let open = level.first(where: isOpen) { return open }
         }
         return nil
     }
 
+    private func isOpen(_ at: UInt64) -> Bool {
+        guard let set = possible[at], let only = set.first else { return false }
+        if set.count > 1 { return true }
+        guard let function = functions[at], function.mark != only else { return false }
+        return LibraryBody.isShort(key: function.body ?? "") || wanted[at]?[only] ?? .unknown == .unknown
+    }
+
     private func registryCallees(of at: UInt64) -> Set<UInt64> {
-        guard let function = functions[at] else { return [] }
+        guard let calls = functions[at]?.calls else { return [] }
         var reached: Set<UInt64> = []
         for id in possible[at] ?? [] {
             switch wanted[at]?[id] ?? .unknown {
             case .unknown: continue
             case .placed(let places):
-                reached.formUnion(function.calls.filter { places[$0.place] != nil }.map(\.to))
+                reached.formUnion(calls.filter { places[$0.place] != nil }.map(\.to))
             case .listed(let callees):
-                reached.formUnion(function.calls.filter { !callees.isDisjoint(with: possible[$0.to] ?? []) }.map(\.to))
+                reached.formUnion(calls.filter { !callees.isDisjoint(with: possible[$0.to] ?? []) }.map(\.to))
             }
         }
         return reached

@@ -64,7 +64,7 @@ final class LibraryCodeTests: XCTestCase {
     private func taught(_ raw: Data, _ start: LibraryIndex) -> (LibraryIndex, [SHA256Digest: Data]) {
         var index = start
         var code: [SHA256Digest: Data] = [:]
-        for teaching in ModuleFormat.teachings(raw, index: index) {
+        for teaching in ModuleFormat.teachings(raw, index: index, from: SHA256Digest(data: Data("m".utf8))) {
             let digest = SHA256Digest(data: teaching.code)
             code[digest] = teaching.code
             if let at = index.entries[teaching.id]?.variants.firstIndex(where: { $0.body.key == teaching.variant.body.key }) {
@@ -172,7 +172,52 @@ final class LibraryCodeTests: XCTestCase {
         XCTAssertEqual(rows[0]["c"] as? String, "the review's text", "so it is the module's")
 
         let unknown = try artifact([function(at: 0x93000, target: 0x90000, table: 0x98000)])
-        XCTAssertEqual(ModuleFormat.teachings(unknown, index: index()).map(\.id), [], "nothing to learn from it")
+        XCTAssertEqual(ModuleFormat.teachings(unknown, index: index(), from: SHA256Digest(data: Data("m".utf8))).map(\.id), [], "nothing to learn from it")
+    }
+
+    /// An entry that does not say what it calls learns it from the module its
+    /// body came from; elsewhere the same body may call another function.
+    func testAnEntryWithUnknownCallsLearnsOnlyFromItsSource() throws {
+        let raw = try artifact([function(at: 0x2000, target: 0x5000, table: 0x7000), calleeRow(at: 0x5000)])
+        let other = SHA256Digest(data: Data("other".utf8))
+        XCTAssertEqual(ModuleFormat.teachings(raw, index: index(), from: other).map(\.id), [])
+        // Once it says so, any module it is identified in gives the code.
+        var saying = index()
+        saying.entries[caller]?.variants[0].callees = [callee]
+        saying.entries[callee]?.variants[0].callees = []
+        XCTAssertEqual(Set(ModuleFormat.teachings(raw, index: saying, from: other).map(\.id)), [caller, callee])
+    }
+
+    /// What a review declined is not linked by the store, now or when the
+    /// registry's entries are looked at again, and neither is its caller.
+    func testADeclinedBodyStaysTheModules() throws {
+        let source = try artifact([function(at: 0x2000, target: 0x5000, table: 0x7000), calleeRow(at: 0x5000)])
+        let (known, code) = taught(source, index())
+        var declined = calleeRow(at: 0x90000)
+        declined["library_declined"] = [callee]
+        let raw = try artifact([function(at: 0x93000, target: 0x90000, table: 0x98000), declined])
+        let stored = ModuleFormat.stored(raw, index: known, code: code)
+        XCTAssertEqual(stored.functions, [])
+        XCTAssertEqual(ModuleFormat.stored(stored.artifact, index: known, code: code).functions, [], "kept in the store")
+    }
+
+    /// An entry of another processor width is no entry of this module's.
+    func testAnEntryOfAnotherLanguageIsNoLink() throws {
+        let source = try artifact([calleeRow(at: 0x5000)])
+        let (known, code) = taught(source, index())
+        let module = SHA256Digest(data: Data("m".utf8))
+        let raw = try artifact([calleeRow(at: 0x90000)], extra: ["program": ["language": "x86:LE:64:default"]])
+        XCTAssertEqual(ModuleFormat.stored(raw, index: known, code: code, groups: [module: "x86:32"]).functions, [])
+        XCTAssertEqual(ModuleFormat.stored(raw, index: known, code: code, groups: [module: "x86:64"]).functions, ["0x90000"])
+        XCTAssertEqual(ModuleFormat.stored(raw, index: known, code: code).functions, ["0x90000"], "not known: not counted")
+    }
+
+    /// Code that cannot be read is a failure, not another function.
+    func testCodeThatCannotBeReadStoresNothing() throws {
+        let raw = try artifact([calleeRow(at: 0x5000)])
+        let (known, code) = taught(raw, index())
+        XCTAssertNoThrow(try ModuleFormat.stored(raw, index: known, code: code).checked())
+        XCTAssertThrowsError(try ModuleFormat.stored(raw, index: known).checked())
     }
 
     /// Other bytes than the code gives are another function, whatever the key says.
@@ -206,7 +251,7 @@ final class LibraryCodeTests: XCTestCase {
         row["reference_bytes"] = "0123456789abcdef0123456789abcdef"
         let raw = try artifact([row])
 
-        let teachings = ModuleFormat.teachings(raw, index: held)
+        let teachings = ModuleFormat.teachings(raw, index: held, from: module)
         XCTAssertEqual(teachings.map(\.id), [callee])
         XCTAssertEqual(teachings.first?.proposal.referenceBytes, "0123456789abcdef0123456789abcdef")
         let result = try store.putLibraryEntries(module: module, rev: 2, by: "agent",
@@ -218,7 +263,7 @@ final class LibraryCodeTests: XCTestCase {
         other["reference_bytes"] = "fedcba9876543210fedcba9876543210"
         let refused = try store.putLibraryEntries(
             module: module, rev: 3, by: "agent",
-            proposals: ModuleFormat.teachings(try artifact([other]), index: held).map(\.proposal))
+            proposals: ModuleFormat.teachings(try artifact([other]), index: held, from: module).map(\.proposal))
         XCTAssertEqual(refused.notLibrary, nil, "other bytes are another function: nothing to teach")
     }
 
@@ -359,7 +404,7 @@ final class LibraryCodeTests: XCTestCase {
         var index = self.index()
         index.entries[callee]?.kind = "amd"
         let raw = try artifact([function(at: 0x1000, target: 0x2000, table: 0x3000), calleeRow(at: 0x2000)])
-        XCTAssertFalse(ModuleFormat.teachings(raw, index: index).contains { $0.id == caller })
+        XCTAssertFalse(ModuleFormat.teachings(raw, index: index, from: module).contains { $0.id == caller })
         let (taught, code) = taught(raw, self.index())
         var moved = taught
         moved.entries[callee]?.kind = "amd"

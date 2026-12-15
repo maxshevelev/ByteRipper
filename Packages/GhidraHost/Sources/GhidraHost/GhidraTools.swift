@@ -413,6 +413,10 @@ public enum GhidraTools {
                     that encode a reference aside: \
                     nothing links by itself, and a review binds it with `ghidra_library_apply` from how it \
                     is called, or names it and proposes it as a new entry. \
+                    `several`: several entries fit the body and nothing it calls or reads tells them apart: \
+                    link the one it is by `id`. `waits_for`: the entry fits, and the function links by itself \
+                    once the callee `why` names is bound; one linked already is stored as the module's own until then. `calls_unknown`: the registry does not know what \
+                    the entry calls: link it if its calls show it is that function. \
                     `candidates`: bodies of an entry's shape with other constants, \
                     each difference listed (`value`, `entry_value`, `assert`): other functions unless a \
                     review says why the values make no difference; `state: callee_differs`, a body that \
@@ -421,7 +425,8 @@ public enum GhidraTools {
                     EFI_PEI_SERVICES slot, another service) is another function: no apply links \
                     it, and `why` names the call. `state: global`: the entry reads a global of a shared type \
                     where this function's global is untyped or of another type: `why` names both; type the \
-                    global and the function links. `duplicates`: a further copy of a routine the module holds twice: it \
+                    global and the function links. `refuted`: linked in the project, while its calls, data or body say it is another function: a publish \
+                    stores it as the module's own. `duplicates`: a further copy of a routine the module holds twice: it \
                     keeps a name of its own and needs no link. `declined`: entries a review refused \
                     for the function. With `id`: one entry — its index row, its review, its history and \
                     `gaps`, what its review lacks, read from the review itself; `library_registry` reads the \

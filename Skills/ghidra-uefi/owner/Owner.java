@@ -412,8 +412,6 @@ public class Owner {
                     json(exchange, 200, facts(OwnerCalls.FactsRequest.read(body(exchange))).json());
                     return;
                 }
-                if (path.equals("/v1/library/match")) { json(exchange, 200, libraryMatch(body(exchange))); return; }
-                if (path.equals("/v1/library/compare")) { json(exchange, 200, libraryCompare(body(exchange))); return; }
                 if (path.equals("/v1/library/apply")) { json(exchange, 200, libraryApply(exchange)); return; }
                 if (path.equals("/v1/library/mark")) { json(exchange, 200, libraryMarkRequest(exchange)); return; }
                 if (path.equals("/v1/types/merge")) { json(exchange, 200, typesMerge(exchange)); return; }
@@ -4386,152 +4384,6 @@ public class Owner {
     }
 
     /**
-     * `POST /v1/library/match`: every function hashed once, against the
-     * registry's bodies (`{"bodies": {key: id}}`) and shapes (`{"shapes":
-     * {size-full: [id]}}`). Answers the functions with an exact body, a body
-     * of a known shape, or a registry mark — each with its name and whether a
-     * review named it, the mark and whether the function was edited since,
-     * and the entries a review declined for it. Nothing is written.
-     */
-    private JsonObject libraryMatch(JsonObject body) throws Exception {
-        JsonObject bodies = body.has("bodies") ? body.getAsJsonObject("bodies") : new JsonObject();
-        JsonObject shapes = body.has("shapes") ? body.getAsJsonObject("shapes") : new JsonObject();
-        boolean shortInstructions = body.has("short_instructions") && body.get("short_instructions").getAsBoolean();
-        JsonArray matches = new JsonArray();
-        int hashed = 0;
-        for (Function function : program.getFunctionManager().getFunctions(true)) {
-            if (function.isThunk() || function.isExternal()) continue;
-            ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
-            if (hash == null) continue;
-            hashed++;
-            String key = bodyKey(hash);
-            JsonObject mark = libraryMark(function);
-            JsonElement exact = bodies.get(key);
-            JsonElement near = exact == null ? shapes.get(shapeKey(hash)) : null;
-            // A short body's bytes hold its references' displacements: the
-            // host masks them (`LibraryShortShape`) to find an entry of the
-            // same instructions in another module, from these rows.
-            boolean shortRows = shortInstructions && exact == null && hash.getCodeUnitSize() < 4;
-            if (exact == null && near == null && mark == null && !shortRows) continue;
-            JsonObject item = new JsonObject();
-            item.addProperty("address", hex(function.getEntryPoint()));
-            item.addProperty("name", function.getName());
-            item.addProperty("named", function.getSymbol().getSource() == SourceType.USER_DEFINED);
-            item.addProperty("key", key);
-            if (exact != null) item.add("exact", exact);
-            if (near != null) item.add("near", near);
-            if (shortRows) item.add("instructions", shortRows(function));
-            String bytes = ExportCode.referenceBytes(function);
-            if (bytes != null) item.addProperty("reference_bytes", bytes);
-            java.util.Map<String, Address> read = new java.util.LinkedHashMap<>();
-            libraryOutside(function, read, new java.util.HashSet<>());
-            item.add("globals", libraryGlobals(function, read));
-            if (mark != null) {
-                JsonObject held = mark.deepCopy();
-                held.addProperty("edited", !atItsMark(function, hash, mark));
-                held.remove("dirty");
-                held.remove("written");
-                held.remove("digest");
-                item.add("mark", held);
-            }
-            JsonArray refused = new JsonArray();
-            declined(function).forEach(refused::add);
-            if (refused.size() > 0) item.add("declined", refused);
-            matches.add(item);
-        }
-        JsonObject answer = identity();
-        answer.addProperty("hashed", hashed);
-        answer.add("matches", matches);
-        return answer;
-    }
-
-    /**
-     * A short body's instructions as the exporter stores an entry's: address,
-     * bytes, and the targets of every reference but a fallthrough
-     * (ExportCode's `instructions`), so both sides mask alike.
-     */
-    private JsonArray shortRows(Function function) throws Exception {
-        JsonArray rows = new JsonArray();
-        InstructionIterator code = program.getListing().getInstructions(function.getBody(), true);
-        while (code.hasNext()) {
-            Instruction instruction = code.next();
-            JsonObject row = new JsonObject();
-            row.addProperty("address", hex(instruction.getAddress()));
-            row.addProperty("bytes", hexBytes(instruction.getBytes()));
-            JsonArray references = new JsonArray();
-            for (Reference reference : instruction.getReferencesFrom()) {
-                if (reference.getReferenceType().isFallthrough()) continue;
-                JsonObject to = new JsonObject();
-                to.addProperty("to", hex(reference.getToAddress()));
-                references.add(to);
-            }
-            row.add("references", references);
-            rows.add(row);
-        }
-        return rows;
-    }
-
-    /**
-     * `POST /v1/library/compare`: the function at `address` against an
-     * entry of its shape, constant by constant. Each value that differs is
-     * listed with the entry's, and called an assert code when the
-     * instruction hands it to an assert routine — a `PUSH` or a `MOV` into a
-     * register, followed within a few instructions, with no branch between,
-     * by a call to a function whose body is one of `assert_keys` or whose
-     * mark is one of `assert_ids`. Nothing is written.
-     */
-    private JsonObject libraryCompare(JsonObject body) throws Exception {
-        Function function = functionAt(required(body, "address"));
-        JsonObject entry = body.getAsJsonObject("entry");
-        java.util.Set<String> assertKeys = new java.util.HashSet<>();
-        java.util.Set<String> assertIds = new java.util.HashSet<>();
-        if (body.has("assert_keys")) body.getAsJsonArray("assert_keys").forEach(e -> assertKeys.add(e.getAsString()));
-        if (body.has("assert_ids")) body.getAsJsonArray("assert_ids").forEach(e -> assertIds.add(e.getAsString()));
-        JsonObject answer = identity();
-        answer.addProperty("address", hex(function.getEntryPoint()));
-        JsonArray theirs = entry == null || !entry.has("constants") ? null : entry.getAsJsonArray("constants");
-        JsonArray ours = constants(function);
-        if (theirs == null || theirs.size() != ours.size()) {
-            answer.addProperty("comparable", false);
-            answer.addProperty("why", theirs == null ? "the entry holds no constants: publish its module again"
-                                                     : "the bodies hold different numbers of constants");
-            return answer;
-        }
-        JsonArray differences = new JsonArray();
-        boolean allAssert = true;
-        for (int index = 0; index < ours.size(); index++) {
-            JsonObject own = ours.get(index).getAsJsonObject(), other = theirs.get(index).getAsJsonObject();
-            if (!own.get("offset").equals(other.get("offset")) || !own.get("operand").equals(other.get("operand"))) {
-                answer.addProperty("comparable", false);
-                answer.addProperty("why", "the constants sit at other places");
-                return answer;
-            }
-            if (own.get("value").equals(other.get("value"))) continue;
-            Address at = function.getEntryPoint().add(relative(own.get("offset").getAsString()));
-            boolean code = assertArgument(program.getListing().getInstructionAt(at), assertKeys, assertIds);
-            allAssert &= code;
-            JsonObject item = own.deepCopy();
-            item.addProperty("entry_value", other.get("value").getAsString());
-            item.addProperty("assert", code);
-            differences.add(item);
-        }
-        answer.addProperty("comparable", true);
-        answer.add("differences", differences);
-        answer.addProperty("assert_codes_only", differences.size() > 0 && allAssert);
-        return answer;
-    }
-
-    private boolean assertArgument(Instruction instruction, java.util.Set<String> keys, java.util.Set<String> ids)
-            throws Exception {
-        Function callee = argumentOf(instruction);
-        if (callee == null) return false;
-        JsonObject mark = libraryMark(callee);
-        if (mark != null && ids.contains(mark.get("id").getAsString())) return true;
-        ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(callee);
-        return hash != null && keys.contains(bodyKey(hash));
-    }
-
-    /**
      * The function the instruction hands its value to: a `PUSH` or a `MOV` into
      * a register, followed within a few instructions, with no branch between,
      * by a call to one function. Null for any other.
@@ -4648,9 +4500,16 @@ public class Owner {
     private java.util.List<OwnerCalls.FactConstant> factConstants(Function function) throws Exception {
         java.util.List<OwnerCalls.FactConstant> list = new java.util.ArrayList<>();
         for (JsonElement each : constants(function)) {
-            OwnerCalls.FactConstant constant = OwnerCalls.FactConstant.read(each);
-            Function to = argumentOf(program.getListing().getInstructionAt(
-                function.getEntryPoint().add(relative(constant.offset))));
+            JsonObject row = each.getAsJsonObject();
+            OwnerCalls.FactConstant constant = new OwnerCalls.FactConstant();
+            constant.offset = row.get("offset").getAsString();
+            constant.operand = row.get("operand").getAsLong();
+            constant.value = row.get("value").getAsString();
+            Instruction instruction = program.getListing().getInstructionAt(
+                function.getEntryPoint().add(relative(constant.offset)));
+            constant.inFlow = instruction != null
+                && (instruction.getFlowType().isCall() || instruction.getFlowType().isJump());
+            Function to = argumentOf(instruction);
             if (to != null) constant.argumentOf = hex(to.getEntryPoint());
             list.add(constant);
         }

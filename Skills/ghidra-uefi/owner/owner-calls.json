@@ -91,8 +91,8 @@
       "fields": { "place": "int", "to?": "string", "external?": "string" }
     },
     "FactConstant": {
-      "about": "A value an instruction holds that is no address; argument_of is the function it is handed to.",
-      "fields": { "offset": "string", "operand": "int", "value": "string", "argument_of?": "string" }
+      "about": "A value an instruction holds that is no address; in_flow says the instruction is a call or a jump, argument_of is the function it is handed to.",
+      "fields": { "offset": "string", "operand": "int", "value": "string", "in_flow": "bool", "argument_of?": "string" }
     },
     "FactMark": {
       "about": "The entry the project links the function to, and whether its review changed since.",

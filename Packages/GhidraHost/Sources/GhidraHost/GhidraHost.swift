@@ -724,7 +724,7 @@ public actor GhidraHost {
         let shared = try await keptSharedBodies(try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
         var offered = shared.proposals
         // A link reads its entry's text: an entry with none learns it from here.
-        let completion = try await Self.completions(exported, offer: offer.proposals, offered: offered,
+        let completion = try await Self.completions(exported, module: module, offer: offer.proposals, offered: offered,
                                                     reviewed: reviewed, take: take, writer: writer)
         if let refusal = LibraryRefusal.refusal(completion.refused) {
             throw GhidraHostError(.refused, refusal + Self.holdersNote(libraryBlocking), status: 409)
@@ -874,10 +874,10 @@ public actor GhidraHost {
     /// object made canonical — sorted keys — so the same review stores the
     /// same object whichever owner wrote it.
     /// The export as a store keeps it. No registry to read says nothing is a link.
-    static func stored(_ raw: Data, writer: any AnalysisWriter) async -> ModuleFormat.Stored {
+    static func stored(_ raw: Data, writer: any AnalysisWriter) async throws -> ModuleFormat.Stored {
         let index = (try? await writer.readLibraryIndex()) ?? LibraryIndex()
-        if let readings { return await readings.stored(raw, index: index, writer: writer) }
-        return await readStored(raw, index: index, writer: writer)
+        if let readings { return try await readings.stored(raw, index: index, writer: writer) }
+        return try await readStored(raw, index: index, writer: writer)
     }
 
     /// A function bound to an entry and not dirty has nothing to say to the
@@ -1067,7 +1067,7 @@ public actor GhidraHost {
         }
         let reviewed = headers["x-owner-reviewed"] == "true"
         let conflicts = (headers["x-owner-type-conflicts"] ?? "").split(separator: ",").map(String.init)
-        let stored = await Self.stored(raw, writer: writer)
+        let stored = try await Self.stored(raw, writer: writer)
         let storedDocument = ModuleFormat.review(document, of: stored)
         let artifactDigest = SHA256Digest(data: stored.artifact).hex
         let documentDigest = SHA256Digest(data: storedDocument).hex
@@ -1197,7 +1197,7 @@ public actor GhidraHost {
             let shared = try await keptSharedBodies(try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
             var offered = shared.proposals
             if !shared.kept.isEmpty { preview["library_kept_in_module"] = shared.kept }
-            let completion = try await Self.completions(raw, offer: offer.proposals, offered: offered, reviewed: reviewed,
+            let completion = try await Self.completions(raw, module: module, offer: offer.proposals, offered: offered, reviewed: reviewed,
                                                         take: takeLibrary, writer: writer)
             offered += completion.proposals
             let evidence = evidenceCheck(offered)

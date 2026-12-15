@@ -1021,7 +1021,7 @@ final class LibraryViewTests: XCTestCase {
     private func taught(_ raw: Data, _ index: LibraryIndex) -> (LibraryIndex, [SHA256Digest: Data]) {
         var index = index
         var code: [SHA256Digest: Data] = [:]
-        for teaching in ModuleFormat.teachings(raw, index: index) {
+        for teaching in ModuleFormat.teachings(raw, index: index, from: SHA256Digest(data: Data("m".utf8))) {
             let digest = SHA256Digest(data: teaching.code)
             code[digest] = teaching.code
             if let at = index.entries[teaching.id]?.variants.firstIndex(where: { $0.body.key == teaching.variant.body.key }) {

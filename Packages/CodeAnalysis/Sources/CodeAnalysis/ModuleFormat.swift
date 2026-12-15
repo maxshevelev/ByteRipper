@@ -20,6 +20,8 @@ public enum ModuleFormat {
         "entry", "size", "callers", "callees", "targets", "body", "reference_bytes", "globals", "registry"
     ]
     /// Words of an older form, or of the working export of a project: none is stored.
+    /// `library_declined` is: the registry may grow an entry later, and the
+    /// store links by itself what nobody declined.
     private static let notStored = ["library_kind", "library_entry", "library_candidate", "copy_free"]
 
     /// Whether a stored function holds only what a link has.
@@ -75,6 +77,16 @@ public enum ModuleFormat {
         public var addresses: Set<String>
         /// The entry each link reads from, by the function's entry address.
         public var entries: [String: String] = [:]
+        /// The code of entries functions here are, which could not be read.
+        /// Such an artifact is not to be stored: what cannot be compared would
+        /// pass for another function.
+        public var unread: [SHA256Digest] = []
+
+        /// The artifact, when every entry's code could be read.
+        public func checked() throws -> Stored {
+            if let missing = unread.first { throw CodeAnalysisError.objectMissing(missing.hex) }
+            return self
+        }
     }
 
     /// The working export with what a publish's registry decision said of its
@@ -96,63 +108,92 @@ public enum ModuleFormat {
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? raw
     }
 
-    /// The registry number a function is a link to; nil for a function of the
-    /// module. A body the registry holds is that entry's, in whichever module.
-    private static func registryNumber(_ function: [String: Any], in index: LibraryIndex) -> String? {
-        let mark = (function["library_entry"] as? [String: Any])?["id"] as? String ?? function["registry"] as? String
-        return LibraryView.entryID(body: function["body"] as? String, mark: mark,
-                                   external: function["external"] as? Bool ?? false,
-                                   thunk: function["thunk"] as? Bool ?? false,
-                                   referenceBytes: function["reference_bytes"] as? String,
-                                   globals: LibraryView.globals(function["globals"]), in: index)
-    }
+    /// The functions of one artifact as the identity rule reads them
+    /// (`LibraryIndex.identify`).
+    private struct Rows {
+        var object: [String: Any]
+        var functions: [[String: Any]]
+        var facts: [FunctionFacts] = []
+        /// Links already stored, by address, with the entry each reads from now.
+        var links: [UInt64: String] = [:]
+        /// The other functions with their instructions, by address.
+        var whole: [UInt64: [String: Any]] = [:]
+        var foreign: Set<String> = []
 
-    /// For a function no mark names, of a body several entries hold — the
-    /// same bytes calling other functions (issue df8c0e9c) — the entry calling
-    /// what it calls; nil in `numbers` when none does. An entry from before
-    /// callees were recorded is taken when no entry says this function's
-    /// callees. A mark settles it: the owner marks a function after the
-    /// publish that made its entry, and before that only the calls tell.
-    static func choosingByCallees(_ functions: [[String: Any]], numbers: inout [UInt64: String],
-                                  in index: LibraryIndex) {
-        for function in functions where function["instructions"] != nil {
-            guard let at = LibraryCode.address(function["entry"]), numbers[at] != nil,
-                  let key = function["body"] as? String else { continue }
-            let holders = index.holders(of: key)
-            guard holders.count > 1 else { continue }
-            let mark = (function["library_entry"] as? [String: Any])?["id"] as? String ?? function["registry"] as? String
-            if let mark, holders.contains(mark) { continue }
-            guard let code = LibraryCode.build(function: function, number: { numbers[$0] },
-                                               inImage: { _ in false }, label: { _ in nil }) else { continue }
-            let calls = LibraryCode.callees(code: code).subtracting(holders).sorted()
-            let said = { (id: String) in
-                index.variant(ofEntry: id, body: key)?.callees.map { $0.filter { $0 != id && $0 != key } }
+        init?(_ raw: Data, index: LibraryIndex, groups: [SHA256Digest: String] = [:]) {
+            guard let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
+                  let functions = object["functions"] as? [[String: Any]] else { return nil }
+            self.object = object
+            self.functions = functions
+            let language = (object["program"] as? [String: Any])?["language"] as? String
+            foreign = index.foreign(to: language.flatMap(LibraryIndex.languageGroup), groups: groups)
+            for function in functions {
+                guard let at = LibraryCode.address(function["entry"]) else { continue }
+                var mark = (function["library_entry"] as? [String: Any])?["id"] as? String ?? function["registry"] as? String
+                let body = function["body"] as? String
+                let bytes = function["reference_bytes"] as? String
+                let globals = LibraryView.globals(function["globals"])
+                let stands = function["external"] as? Bool ?? false || function["thunk"] as? Bool ?? false
+                var calls: [FunctionFacts.Call]?
+                if let instructions = function["instructions"] as? [[String: Any]] {
+                    whole[at] = function
+                    calls = LibraryCode.calls(instructions)
+                } else {
+                    // A link holds no instruction to read a call from. It was
+                    // decided when it was stored; here its number is followed.
+                    mark = LibraryView.entryID(body: body, mark: mark, external: stands, thunk: false,
+                                               referenceBytes: bytes, globals: globals, in: index)
+                    links[at] = mark
+                }
+                facts.append(FunctionFacts(
+                    address: at, standsForAnother: stands, body: body,
+                    referenceBytes: bytes.map { .digest($0) } ?? .none, globals: globals, calls: calls, mark: mark,
+                    declined: Set(function["library_declined"] as? [String] ?? [])))
             }
-            numbers[at] = holders.first { said($0) == calls } ?? holders.first { said($0) == nil }
+        }
+
+        /// The entry each function is, `refused` aside: the pairs the code of
+        /// the entry was tried on and does not give.
+        func numbers(in index: LibraryIndex, code: [SHA256Digest: Data], refused: [UInt64: Set<String>] = [:],
+                     alsoUnknown: (String, String) -> Bool = { _, _ in false }) -> [UInt64: String] {
+            struct Missing: Error {}
+            var facts = self.facts
+            if !refused.isEmpty {
+                for position in facts.indices { facts[position].declined.formUnion(refused[facts[position].address] ?? []) }
+            }
+            let answers = index.identify(facts, foreign: foreign) { id, body in
+                index.calls(ofEntry: id, body: body) { digest in
+                    guard let held = code[digest] else { throw Missing() }
+                    return held
+                }
+            }
+            var numbers = links
+            for function in facts where whole[function.address] != nil {
+                switch answers[function.address]?.answer {
+                case .entry(let id): numbers[function.address] = id
+                case .callsUnknown(let id) where alsoUnknown(id, function.body ?? ""): numbers[function.address] = id
+                default: break
+                }
+            }
+            return numbers
         }
     }
 
-    /// The code a function reads through, when the registry holds one.
-    private static func codeDigest(_ number: String, body: Any?, in index: LibraryIndex) -> SHA256Digest? {
-        index.code(ofBody: body as? String, entry: number)
-    }
-
-    /// The code objects `stored` needs for this artifact.
+    /// The code objects `stored` and `teachings` need for this artifact: that
+    /// of every entry a function with its instructions could be.
     public static func codeNeeded(_ raw: Data, index: LibraryIndex) -> [SHA256Digest] {
-        guard let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
-              let functions = object["functions"] as? [[String: Any]] else { return [] }
-        var numbers: [UInt64: String] = [:]
-        for function in functions {
-            if let at = LibraryCode.address(function["entry"]), let number = registryNumber(function, in: index) {
-                numbers[at] = number
+        Rows(raw, index: index).map { codeNeeded($0, index: index) } ?? []
+    }
+
+    private static func codeNeeded(_ rows: Rows, index: LibraryIndex) -> [SHA256Digest] {
+        var needed: Set<SHA256Digest> = []
+        for function in rows.facts where rows.whole[function.address] != nil {
+            guard let body = function.body else { continue }
+            for id in Set(index.holders(of: body) + [function.mark].compactMap { $0 }) {
+                if let digest = index.code(ofBody: body, entry: id) { needed.insert(digest) }
             }
         }
-        choosingByCallees(functions, numbers: &numbers, in: index)
-        return Array(Set(functions.compactMap { function -> SHA256Digest? in
-            guard function["instructions"] != nil, let at = LibraryCode.address(function["entry"]),
-                  let number = numbers[at] else { return nil }
-            return codeDigest(number, body: function["body"], in: index)
-        }))
+        return needed.sorted { $0.hex < $1.hex }
     }
 
     /// One body this artifact can give the registry the code of.
@@ -181,16 +222,19 @@ public enum ModuleFormat {
 
     /// The bodies the registry holds with no code, which this artifact has. A
     /// function with a call to anything the registry does not hold gives none.
-    public static func teachings(_ raw: Data, index: LibraryIndex) -> [Teaching] {
-        guard let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
-              let functions = object["functions"] as? [[String: Any]] else { return [] }
-        var numbers: [UInt64: String] = [:]
-        for function in functions {
-            if let at = LibraryCode.address(function["entry"]), let number = registryNumber(function, in: index) {
-                numbers[at] = number
-            }
+    /// An entry that does not say what it calls learns it only from the module
+    /// its body came from: elsewhere the same body may call other functions.
+    public static func teachings(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                                 groups: [SHA256Digest: String] = [:], from module: SHA256Digest) -> [Teaching] {
+        Rows(raw, index: index, groups: groups).map { teachings($0, index: index, code: code, from: module) } ?? []
+    }
+
+    private static func teachings(_ rows: Rows, index: LibraryIndex, code: [SHA256Digest: Data],
+                                  from module: SHA256Digest) -> [Teaching] {
+        let object = rows.object, functions = rows.functions
+        let numbers = rows.numbers(in: index, code: code) { id, body in
+            index.variant(ofEntry: id, body: body)?.module == module
         }
-        choosingByCallees(functions, numbers: &numbers, in: index)
         let blocks = (object["blocks"] as? [[String: Any]] ?? []).compactMap { block -> ClosedRange<UInt64>? in
             guard let start = LibraryCode.address(block["start"]), let end = LibraryCode.address(block["end"]),
                   start <= end else { return nil }
@@ -224,63 +268,72 @@ public enum ModuleFormat {
     /// 33cc22d2) — each with its code, as the registry is offered it: it
     /// joins the entry as a variant when the code says it is the same
     /// function (`LibraryShortShape`), and the function is then a link.
-    public static func shortVariants(_ raw: Data, index: LibraryIndex) -> [Teaching] {
-        guard let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
-              let functions = object["functions"] as? [[String: Any]] else { return [] }
+    public static func shortVariants(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                                     groups: [SHA256Digest: String] = [:], from module: SHA256Digest) -> [Teaching] {
+        guard let rows = Rows(raw, index: index, groups: groups) else { return [] }
         var found: [Teaching] = []
-        for function in functions where function["instructions"] != nil {
-            guard let key = function["body"] as? String, LibraryBody.isShort(key: key),
-                  let id = (function["library_entry"] as? [String: Any])?["id"] as? String ?? function["registry"] as? String,
-                  let held = index.entries[id], index.variant(ofEntry: id, body: key) == nil,
-                  let text = function["entry"] as? String else { continue }
+        for function in rows.facts where rows.whole[function.address] != nil {
+            guard let key = function.body, LibraryBody.isShort(key: key), let id = function.mark,
+                  index.entries[id] != nil, index.variant(ofEntry: id, body: key) == nil else { continue }
             let parts = key.split(separator: "-").map(String.init)
             guard parts.count == 3, let size = Int(parts[0], radix: 16) else { continue }
             let body = LibraryBody(size: size, full: parts[1], specific: parts[2])
             // Read as if the entry held the body: the code a link would read.
             var trial = index
-            trial.entries[id]?.variants.append(LibraryVariant(body: body, module: held.source.module))
+            trial.entries[id]?.variants.append(LibraryVariant(body: body, module: module))
             trial.hold(key, by: id)
-            if let teaching = teachings(raw, index: trial).first(where: { $0.address == text && $0.id == id }) {
+            if let teaching = teachings(rows, index: trial, code: code, from: module).first(where: {
+                LibraryCode.address($0.address) == function.address && $0.id == id
+            }) {
                 found.append(teaching)
             }
         }
         return found
     }
 
-    public static func stored(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:]) -> Stored {
+    /// `code` holds the objects `codeNeeded` named, `groups` the language of
+    /// each module the registry's entries come from (`LibraryIndex.foreign`).
+    public static func stored(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                              groups: [SHA256Digest: String] = [:]) -> Stored {
         let same = Stored(artifact: raw, functions: [], addresses: [])
-        guard var object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
-              var functions = object["functions"] as? [[String: Any]] else { return same }
-        // What may be a link: what the registry holds and, for a function still
-        // holding its instructions, what its code gives exactly. A function whose
-        // callee turns out not to be a link is not one either, so this settles.
-        var numbers: [UInt64: String] = [:]
-        for function in functions {
-            guard let at = LibraryCode.address(function["entry"]),
-                  let number = registryNumber(function, in: index) else { continue }
-            numbers[at] = number
-        }
-        choosingByCallees(functions, numbers: &numbers, in: index)
+        guard let rows = Rows(raw, index: index, groups: groups) else { return same }
+        let unread = codeNeeded(rows, index: index).filter { code[$0] == nil }
+        var object = rows.object, functions = rows.functions
+        // A link is what the rule identifies and the entry's code gives byte
+        // for byte. What the code does not give is not that entry, and the
+        // rule is asked again: its callers may lose theirs.
+        var refused: [UInt64: Set<String>] = [:]
         var targets: [UInt64: [String: String]] = [:]
+        var numbers: [UInt64: String] = [:]
         var settled = false
         while !settled {
             settled = true
-            for function in functions where function["instructions"] != nil {
-                guard let at = LibraryCode.address(function["entry"]), let number = numbers[at] else { continue }
-                let bound = codeDigest(number, body: function["body"], in: index)
-                    .flatMap { code[$0] }
-                    .flatMap { LibraryCode.bind(code: $0, to: function) }
-                let calleesHold = bound.map { held in
-                    held.allSatisfy { (key: String, place: String) -> Bool in
-                        guard let callee = index.entries[key] else { return true }
-                        guard let target = LibraryCode.address(place), numbers[target] == key,
-                              let caller = index.entries[number] else { return false }
-                        return index.mayCall(caller.kind, callee.kind)
-                    }
-                } ?? false
-                if let bound, calleesHold {
+            targets = [:]
+            numbers = rows.numbers(in: index, code: code, refused: refused)
+            for (at, function) in rows.whole {
+                guard let number = numbers[at] else { continue }
+                let digest = index.code(ofBody: function["body"] as? String, entry: number)
+                if let held = digest.flatMap({ code[$0] }), let bound = LibraryCode.bind(code: held, to: function) {
                     targets[at] = bound
                 } else {
+                    refused[at, default: []].insert(number)
+                    settled = false
+                }
+            }
+        }
+        // A reader names a link's callees by their entries, so each must be a
+        // link to that entry itself, of a library the caller's may call.
+        settled = false
+        while !settled {
+            settled = true
+            for (at, bound) in targets {
+                guard let number = numbers[at], let caller = index.entries[number] else { continue }
+                let calleesHold = bound.allSatisfy { key, place in
+                    guard let callee = index.entries[key] else { return true }
+                    guard let target = LibraryCode.address(place), numbers[target] == key else { return false }
+                    return index.mayCall(caller.kind, callee.kind)
+                }
+                if !calleesHold {
                     numbers[at] = nil
                     settled = false
                 }
@@ -358,13 +411,15 @@ public enum ModuleFormat {
                 object["equates"] = kept
             }
         }
-        guard changed else { return Stored(artifact: raw, functions: links, addresses: addresses, entries: entries) }
+        guard changed else {
+            return Stored(artifact: raw, functions: links, addresses: addresses, entries: entries, unread: unread)
+        }
         object["functions"] = functions
         if let symbols { object["symbols"] = symbols }
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) else {
             return same
         }
-        return Stored(artifact: data, functions: links, addresses: addresses, entries: entries)
+        return Stored(artifact: data, functions: links, addresses: addresses, entries: entries, unread: unread)
     }
 
     /// The review document without what it says of the links: their decisions,

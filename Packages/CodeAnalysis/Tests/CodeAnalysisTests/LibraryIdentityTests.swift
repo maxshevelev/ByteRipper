@@ -87,7 +87,9 @@ final class LibraryIdentityTests: XCTestCase {
     func testAGlobalOfAnotherTypeTakesTheEntryOut() {
         let id = hold(body(1), globals: [LibraryGlobal(offset: "0x4", name: "gTable", type: "TABLE *")])
         var here = function(0x10, body(1))
-        XCTAssertEqual(identify([here])[0x10]?.answer, .entry(id), "globals not known decide nothing")
+        guard case .global = identify([here])[0x10]?.out[id] else { return XCTFail("not known is doubt: the module's") }
+        here.globals = [LibraryGlobal(offset: "0x4", name: "gTable", type: "TABLE *", shared: true)]
+        XCTAssertEqual(identify([here])[0x10]?.answer, .entry(id))
         here.globals = [LibraryGlobal(offset: "0x4", name: "gMine", type: "OTHER *", shared: true)]
         guard case .global = identify([here])[0x10]?.out[id] else { return XCTFail("the global decides") }
     }
@@ -171,8 +173,10 @@ final class LibraryIdentityTests: XCTestCase {
         let id = hold(own), caller = hold(body(2), calls: [own.key])
         let open = identify([function(0x10, short), function(0x20, body(2), calls: [0x10])])
         XCTAssertEqual(open[0x10]?.answer, .shortBody([id]))
-        XCTAssertEqual(open[0x20]?.answer, .entry(caller), "for its callers the short body counts like any other")
-        XCTAssertEqual(identify([function(0x10, short, mark: id)])[0x10]?.answer, .entry(id))
+        XCTAssertEqual(open[0x20]?.answer, .waits(caller, callee: 0x10), "it refutes nothing, and binds nothing yet")
+        let bound = identify([function(0x10, short, mark: id), function(0x20, body(2), calls: [0x10])])
+        XCTAssertEqual(bound[0x10]?.answer, .entry(id))
+        XCTAssertEqual(bound[0x20]?.answer, .entry(caller))
     }
 
     func testAShortBodyIsFoundByItsMaskedInstructionsToo() {
@@ -187,6 +191,18 @@ final class LibraryIdentityTests: XCTestCase {
         let id = hold(body(1), calls: nil)
         XCTAssertEqual(identify([function(0x10, body(1), calls: [0x99])])[0x10]?.answer, .callsUnknown(id))
         XCTAssertEqual(identify([function(0x10, body(1), calls: [0x99], mark: id)])[0x10]?.answer, .entry(id))
+        let caller = hold(body(2), calls: [id])
+        let open = identify([function(0x10, body(1)), function(0x20, body(2), calls: [0x10])])
+        XCTAssertEqual(open[0x20]?.answer, .waits(caller, callee: 0x10))
+    }
+
+    func testAnEntryOfAnotherLanguageIsForeign() {
+        hold(body(1), as: "one")
+        let module = index.entries["one"]!.source.module
+        XCTAssertEqual(index.foreign(to: "x86:64", groups: [module: "x86:32"]), ["one"])
+        XCTAssertEqual(index.foreign(to: "x86:32", groups: [module: "x86:32"]), [])
+        XCTAssertEqual(index.foreign(to: "x86:32", groups: [:]), [], "not known: not counted")
+        XCTAssertEqual(LibraryIndex.languageGroup("x86:LE:64:default"), "x86:64")
     }
 
     func testCalleesWithoutPlacesAreComparedAsAList() {

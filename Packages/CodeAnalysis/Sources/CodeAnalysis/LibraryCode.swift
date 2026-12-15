@@ -103,6 +103,18 @@ public enum LibraryCode {
         return targets.merging(absent) { here, _ in here }
     }
 
+    /// What a module's instructions call or jump to outside themselves, as the
+    /// identity rule reads it. A target inside is a branch.
+    static func calls(_ instructions: [[String: Any]]) -> [FunctionFacts.Call] {
+        let inside = Set(instructions.compactMap { address($0["address"]) })
+        return instructions.enumerated().flatMap { place, instruction in
+            (instruction["references"] as? [[String: Any]] ?? []).compactMap { reference in
+                guard isFlow(reference), let to = address(reference["to"]), !inside.contains(to) else { return nil }
+                return FunctionFacts.Call(place: place, to: to)
+            }
+        }
+    }
+
     /// The registry numbers the code calls: what a function of this body
     /// must call for it to be this entry's.
     public static func callees(code: Data) -> Set<String> {

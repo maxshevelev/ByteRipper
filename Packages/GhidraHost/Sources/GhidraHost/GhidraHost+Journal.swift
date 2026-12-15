@@ -195,7 +195,7 @@ extension GhidraHost {
         if !journal.did(.revision) {
             // What a module stores is its own facts: the text of a registry
             // function is the entry's.
-            let first = await Self.stored(try await writer.readObject(decided), writer: writer)
+            let first = try await Self.stored(try await writer.readObject(decided), writer: writer)
             let code = try await writer.writeObject(first.artifact)
             journal.stored = code
             journal.keep(code)

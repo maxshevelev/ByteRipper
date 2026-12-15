@@ -18,6 +18,7 @@ extension ContentStore {
         // A whole walk first brings the registry its code, from the modules that have it.
         var learned: [SHA256Digest: Data] = [:]
         let index = try bodies == nil ? learnLibraryCode(dryRun: dryRun, learned: &learned) : libraryIndex()
+        let groups = languageGroups()
         var done: [Relinked] = []
         for found in analyses() {
             // The artifact's root lists every function's body: most analyses end here.
@@ -25,7 +26,9 @@ extension ContentStore {
                !bodies.contains(where: { root.range(of: Data($0.utf8)) != nil }) { continue }
             guard let whole = try? object(found.artifact.sha256) else { continue }
             let code = libraryCode(for: whole, index: index).merging(learned) { held, _ in held }
-            let stored = ModuleFormat.stored(whole, index: index, code: code)
+            // An entry whose code cannot be read now says nothing of this
+            // module: it stays as it is stored.
+            guard let stored = try? ModuleFormat.stored(whole, index: index, code: code, groups: groups).checked() else { continue }
             let review = try found.reading?.review.map { try object($0) }
             let newReview = review.map { ModuleFormat.review($0, of: stored) }
             guard stored.artifact != whole || newReview != review else { continue }
@@ -100,11 +103,13 @@ extension ContentStore {
     /// the entry's review is what it was. A dry run keeps it to the answer.
     func learnLibraryCode(dryRun: Bool, learned: inout [SHA256Digest: Data]) throws -> LibraryIndex {
         var index = try libraryIndex()
-        let all = analyses()
+        let all = analyses(), groups = languageGroups()
         func teach(_ found: [AnalysisManifest], onlySource: Bool) throws {
             for analysis in found {
                 guard let whole = try? object(analysis.artifact.sha256) else { continue }
-                for teaching in ModuleFormat.teachings(whole, index: index) {
+                for teaching in ModuleFormat.teachings(
+                    whole, index: index, code: libraryCode(for: whole, index: index).merging(learned) { held, _ in held },
+                    groups: groups, from: analysis.module.sha256) {
                     if onlySource, teaching.variant.module != analysis.module.sha256 { continue }
                     guard let position = index.entries[teaching.id]?.variants.firstIndex(where: {
                         $0.body.key == teaching.variant.body.key }) else { continue }
@@ -153,7 +158,7 @@ extension ContentStore {
 
     /// Every stored analysis, counted. It reads each one whole.
     public func libraryHoldings() throws -> [LibraryHolding] {
-        let index = try libraryIndex()
+        let index = try libraryIndex(), groups = languageGroups()
         return analyses().compactMap { found in
             guard let whole = try? object(found.artifact.sha256),
                   let root = (try? JSONSerialization.jsonObject(with: whole)) as? [String: Any],
@@ -171,7 +176,8 @@ extension ContentStore {
                 }
             }
             // What the store would link of them: the same decision `stored` makes.
-            let wouldLink = ModuleFormat.stored(whole, index: index, code: libraryCode(for: whole, index: index)).functions
+            let wouldLink = ModuleFormat.stored(whole, index: index, code: libraryCode(for: whole, index: index),
+                                                groups: groups).functions
             holding.ownBodiesInRegistry = own.intersection(wouldLink).count
             return holding
         }

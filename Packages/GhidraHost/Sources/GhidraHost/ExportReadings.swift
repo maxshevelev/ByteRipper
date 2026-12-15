@@ -29,19 +29,21 @@ actor ExportReadings {
         joining = nil
     }
 
-    func stored(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async -> ModuleFormat.Stored {
+    func stored(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async throws -> ModuleFormat.Stored {
         turn(to: raw, index)
         if let stored { return stored }
-        let made = await GhidraHost.readStored(raw, index: index, writer: writer)
+        let made = try await GhidraHost.readStored(raw, index: index, writer: writer)
         turn(to: raw, index)
         stored = made
         return made
     }
 
-    func joining(_ raw: Data, index: LibraryIndex) -> [LibraryProposal] {
+    func joining(_ raw: Data, index: LibraryIndex, module: SHA256Digest,
+                 writer: any AnalysisWriter) async throws -> [LibraryProposal] {
         turn(to: raw, index)
         if let joining { return joining }
-        let made = ModuleFormat.shortVariants(raw, index: index).map(\.proposal)
+        let made = try await GhidraHost.readJoining(raw, index: index, module: module, writer: writer)
+        turn(to: raw, index)
         joining = made
         return made
     }
@@ -55,16 +57,38 @@ actor ExportReadings {
     }
 }
 
+extension AnalysisWriter {
+    /// The language of every module an entry can come from; nothing to read
+    /// where the registry is empty.
+    func languageGroups(for index: LibraryIndex) async throws -> [SHA256Digest: String] {
+        guard !index.entries.isEmpty else { return [:] }
+        return try await newestAnalyses().reduce(into: [:]) {
+            $0[$1.module.sha256] = $1.module.language.flatMap(LibraryIndex.languageGroup)
+        }
+    }
+}
+
 extension GhidraHost {
     /// The readings of the publish or preview this task is; nil outside one.
     @TaskLocal static var readings: ExportReadings?
 
-    static func readStored(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async -> ModuleFormat.Stored {
+    static func readStored(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async throws -> ModuleFormat.Stored {
+        try ModuleFormat.stored(raw, index: index, code: await libraryCode(raw, index: index, writer: writer),
+                                groups: await writer.languageGroups(for: index)).checked()
+    }
+
+    static func readJoining(_ raw: Data, index: LibraryIndex, module: SHA256Digest,
+                            writer: any AnalysisWriter) async throws -> [LibraryProposal] {
+        try ModuleFormat.shortVariants(raw, index: index, code: await libraryCode(raw, index: index, writer: writer),
+                                       groups: await writer.languageGroups(for: index), from: module).map(\.proposal)
+    }
+
+    static func libraryCode(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async throws -> [SHA256Digest: Data] {
         var code: [SHA256Digest: Data] = [:]
         for digest in ModuleFormat.codeNeeded(raw, index: index) {
-            code[digest] = try? await writer.readObject(digest)
+            code[digest] = try await writer.readObject(digest)
         }
-        return ModuleFormat.stored(raw, index: index, code: code)
+        return code
     }
 
     /// The export's functions by address, as it names them.
