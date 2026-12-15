@@ -493,16 +493,30 @@ public struct LibraryIndex: Codable, Equatable, Sendable {
     /// that key is no entry and no entry holds it, and the code — written
     /// after the entries — names the entry of the same bytes. A variant with
     /// no code reads the one entry of those bytes its own module wrote.
+    ///
+    /// Any callee whose bytes several entries hold has the same trouble: not
+    /// linked yet, it was recorded as the first of them — a ZeroMem as SetMem —
+    /// and the code, written once it was linked, names the one it is. Read
+    /// together, the body would call both, and no function would be the
+    /// entry's again (issue f2573d29).
     func recordedCallees(_ recorded: [String], coded: Set<String>?, module: SHA256Digest) -> [String] {
-        recorded.compactMap { key in
-            guard LibraryBody.isShort(key: key), entries[key] == nil, holders(of: key).isEmpty else { return key }
-            let shape = Self.shape(ofKey: key)
-            let became = coded.map { $0.filter { entries[$0] != nil && Self.shape(ofKey: $0) == shape } }
-                ?? Set(entries.filter { id, entry in
-                    Self.shape(ofKey: id) == shape && entry.variants.contains { $0.module == module }
-                }.keys)
-            return became.count == 1 ? became.first : key
+        recorded.flatMap { key -> [String] in
+            if let coded, !coded.contains(key) {
+                let named = coded.filter { entries[$0] != nil && Self.bodyKey(ofEntry: $0) == Self.bodyKey(ofEntry: key) }
+                if !named.isEmpty { return named.sorted() }
+            }
+            return [shortCallee(key, coded: coded, module: module)]
         }
+    }
+
+    private func shortCallee(_ key: String, coded: Set<String>?, module: SHA256Digest) -> String {
+        guard LibraryBody.isShort(key: key), entries[key] == nil, holders(of: key).isEmpty else { return key }
+        let shape = Self.shape(ofKey: key)
+        let became = coded.map { $0.filter { entries[$0] != nil && Self.shape(ofKey: $0) == shape } }
+            ?? Set(entries.filter { id, entry in
+                Self.shape(ofKey: id) == shape && entry.variants.contains { $0.module == module }
+            }.keys)
+        return became.count == 1 ? became.first ?? key : key
     }
 
     static func shape(ofKey key: String) -> String {

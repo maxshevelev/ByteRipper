@@ -1010,4 +1010,56 @@ final class LibraryRegistryTests: XCTestCase {
         try store.putLibraryEntries(module: first, rev: 4, by: "agent", proposals: [calling])
         XCTAssertEqual(try store.libraryIndex().entries[caller.key]?.variants.first?.callees, [calleeID])
     }
+
+    /// A callee not linked yet when its caller entered was recorded by its
+    /// bytes, which two entries hold: SetMem for a ZeroMem. The entry's code,
+    /// written later, names the one it is (issue f2573d29). The caller is its
+    /// entry's, no conflict with its own name, and the record is put right.
+    func testACalleeRecordedAsItsTwinIsReadAsTheOneTheCodeNames() throws {
+        let twin = LibraryBody(size: 4, full: "c11c9afe2fbaa619", specific: "e6776fce5ecf1661")
+        let caller = LibraryBody(size: 12, full: "a06af3ebbd151d37", specific: "7e7b85a016838054")
+        func calling(_ name: String, _ body: String, _ entry: String?) -> [LibraryCallee] {
+            [LibraryCallee(name: name, body: body, entry: entry)]
+        }
+        let inner = [LibraryBody(size: 8, full: "af871061043ba23a", specific: "af871061043ba23a"),
+                     LibraryBody(size: 13, full: "9e6a13c304774602", specific: "db05e503e8d224fc")]
+        var setMem = proposal("SetMem", body: twin, address: "0xDA40")
+        setMem.callees = calling("InternalMemSetMem", inner[0].key, inner[0].key)
+        var zeroMem = proposal("ZeroMem", body: twin, address: "0x3400")
+        zeroMem.callees = calling("InternalMemZeroMem", inner[1].key, inner[1].key)
+        for (body, name) in zip(inner, ["InternalMemSetMem", "InternalMemZeroMem"]) {
+            var leaf = proposal(name, body: body, address: "0x480")
+            leaf.callees = []
+            try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [leaf])
+        }
+        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [setMem])
+        let zeroID = try XCTUnwrap(try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+                                                               proposals: [zeroMem]).added.first?.id)
+        XCTAssertNotEqual(zeroID, twin.key)
+
+        var pool = proposal("AllocateZeroPool", body: caller, address: "0xE9E4")
+        pool.callees = calling("ZeroMem", twin.key, nil)
+        try store.putLibraryEntries(module: first, rev: 12, by: "agent", proposals: [pool])
+        var index = try store.libraryIndex()
+        XCTAssertEqual(index.entries[caller.key]?.variants.first?.callees, [twin.key])
+        let code: [String: Any] = ["base": "0xE9E4", "instructions": [
+            ["address": "0xEA05", "text": "CALL 0xD3F4",
+             "references": [["entry": zeroID, "to": "0xD3F4", "type": "UNCONDITIONAL_CALL"]]]]]
+        index.entries[caller.key]?.variants[0].code = try store.putObject(JSONSerialization.data(withJSONObject: code))
+        try store.mirrorLibrary(index)
+
+        pool.callees = calling("ZeroMem", twin.key, zeroID)
+        pool.basedOn = caller.key
+        pool.linked = true
+        let preview = try store.putLibraryEntries(module: first, rev: 38, by: "agent", proposals: [pool], dryRun: true)
+        XCTAssertNil(preview.nameConflicts)
+        XCTAssertEqual(preview.unchanged.map(\.name), ["AllocateZeroPool"])
+        try store.putLibraryEntries(module: first, rev: 38, by: "agent", proposals: [pool])
+        XCTAssertEqual(try store.libraryIndex().entries[caller.key]?.variants.first?.callees, [zeroID])
+
+        // A function of the same bytes that calls SetMem is still another one.
+        pool.callees = calling("SetMem", twin.key, twin.key)
+        XCTAssertEqual(try store.putLibraryEntries(module: first, rev: 38, by: "agent", proposals: [pool],
+                                                   dryRun: true).nameConflicts?.count, 1)
+    }
 }
