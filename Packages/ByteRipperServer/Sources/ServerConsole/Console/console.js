@@ -1938,7 +1938,7 @@
   const PRESET_NOTES = {
     reader: "Reads the analysis store. For a Mac or a script that only looks.",
     app: "Reads and writes the store and drives Ghidra: what ByteRipper on another Mac needs.",
-    agent: "The server's MCP over the network: an agent on another machine, with every tool the local socket has.",
+    agent: "The server's MCP over HTTP at /mcp, with every tool the local socket has. No other token gets in, not even an admin one; another machine only once remoteMCP is on.",
     admin: "Everything, the console included. Keep these few.",
     custom: "Pick the rights one by one. Every token reads the store.",
   };

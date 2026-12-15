@@ -213,6 +213,8 @@ public final class HTTPServer: @unchecked Sendable {
         let id = UUID()
         let started = Date()
         let peer = connection.peer
+        var request = request
+        request.peer = peer
         // The call is reported twice under one id: the console shows it while
         // the route works, then the answer takes its place.
         report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .started,

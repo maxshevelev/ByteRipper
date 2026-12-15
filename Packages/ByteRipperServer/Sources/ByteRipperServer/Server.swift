@@ -178,7 +178,8 @@ public final class Server {
         // The same tools over HTTP, for an agent on another machine: behind a
         // token with the `agent` right, its calls made by that token's name.
         // The console lists its connections beside the socket's.
-        router.merge(MCPOverHTTP(server: agentServer, activity: socket.activity).routes())
+        router.merge(MCPOverHTTP(server: agentServer, activity: socket.activity,
+                                 remote: configuration.remoteMCP).routes())
 
         // The console, on every address behind the admin token, and only
         // under this server's own names (decision 19).

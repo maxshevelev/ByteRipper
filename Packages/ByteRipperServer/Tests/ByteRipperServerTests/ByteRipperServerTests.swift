@@ -267,6 +267,22 @@ final class ServerCommandTests: XCTestCase {
 
     /// A setting that named folders of dumps is refused with what to do: a
     /// dump is uploaded in the console.
+    func testTheMCPIsOpenedToTheNetworkOnlyByName() throws {
+        let home = emptyHome()
+        guard case .serve(let plain) = try ServerCommand.parse(["--no-config"], home: home) else { return XCTFail() }
+        XCTAssertFalse(plain.remoteMCP)
+        guard case .serve(let flagged) = try ServerCommand.parse(["--no-config", "--remote-mcp"], home: home) else {
+            return XCTFail()
+        }
+        XCTAssertTrue(flagged.remoteMCP)
+        let file = ServerConfiguration.defaultFile(in: home)
+        try #"{"remoteMCP": true}"#.write(to: file, atomically: true, encoding: .utf8)
+        guard case .serve(let configured) = try ServerCommand.parse([], home: home) else { return XCTFail() }
+        XCTAssertTrue(configured.remoteMCP)
+        try #"{"remoteMCP": "yes"}"#.write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try ServerCommand.parse([], home: home))
+    }
+
     func testFoldersOfDumpsAreNoSetting() throws {
         let home = emptyHome()
         try #"{"dumpRoots": ["dumps"]}"#.write(to: ServerConfiguration.defaultFile(in: home),

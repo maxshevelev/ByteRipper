@@ -14,16 +14,41 @@ public struct HTTPRequest: Sendable {
     /// Whose token the request is served on, set by the server once its
     /// authorizer has answered; nil inside a test that calls a route directly.
     public var principal: HTTPPrincipal?
+    /// The client's address as the connection has it (`host:port`), set by
+    /// the server; nil inside a test that calls a route directly.
+    public var peer: String?
 
     public init(method: String, path: String, query: [String: String] = [:],
                 headers: [String: String] = [:], body: Data = Data(),
-                principal: HTTPPrincipal? = nil) {
+                principal: HTTPPrincipal? = nil, peer: String? = nil) {
         self.method = method
         self.path = path
         self.query = query
         self.headers = headers
         self.body = body
         self.principal = principal
+        self.peer = peer
+    }
+
+    /// Whether the client is on this machine: its address is a loopback one.
+    /// A request with no known address is not.
+    public var isFromLoopback: Bool { peer.map(Self.isLoopback) ?? false }
+
+    /// `127.x.x.x:port`, `::1` with or without brackets, a zone or a port,
+    /// and an IPv4-mapped `::ffff:127.x.x.x`.
+    static func isLoopback(_ peer: String) -> Bool {
+        var host = peer
+        if host.hasPrefix("[") {
+            host = String(host.dropFirst().prefix { $0 != "]" })
+        } else if host.filter({ $0 == ":" }).count == 1, let colon = host.lastIndex(of: ":") {
+            host = String(host[..<colon])
+        }
+        if let zone = host.firstIndex(of: "%") { host = String(host[..<zone]) }
+        host = host.lowercased()
+        if host.hasPrefix("::ffff:") { host = String(host.dropFirst(7)) }
+        if host.hasPrefix("127.") { return true }
+        // IPv6 with a port appended by the transport: "::1:52000".
+        return host == "::1" || host.hasPrefix("::1:") && !host.dropFirst(4).contains(":")
     }
 
     public var segments: [String] { path.split(separator: "/").map(String.init) }

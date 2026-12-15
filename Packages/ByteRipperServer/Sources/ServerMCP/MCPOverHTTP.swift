@@ -6,7 +6,10 @@ import HTTPService
 /// The server's MCP over HTTP: the tools the local socket serves, for an
 /// agent on another machine (`Design/SERVER_HEADLESS_PLAN.md` §7). One route,
 /// `/mcp`, behind a token with the `agent` right; the token's name is who the
-/// calls are made by, so a module an agent takes is held by that name.
+/// calls are made by, so a module an agent takes is held by that name. It
+/// answers a client on this machine only, unless the configuration opens it
+/// to the network (`remoteMCP`): an agent writes reviews, and a server that
+/// listens on the LAN for its console has not by that chosen to let agents in.
 ///
 /// The transport is MCP's Streamable HTTP in its plainest form: a client
 /// POSTs one JSON-RPC message; a request is answered with its response as
@@ -21,6 +24,8 @@ public actor MCPOverHTTP {
     private let activity: ServerActivity
     /// A session nobody used for this long is closed.
     public let idleLimit: TimeInterval
+    /// Whether a client on another machine is served.
+    public let remote: Bool
 
     private var sessions: [String: Session] = [:]
 
@@ -34,10 +39,19 @@ public actor MCPOverHTTP {
         var lastUsed: Date
     }
 
-    public init(server: AgentServer, activity: ServerActivity, idleLimit: TimeInterval = 3600) {
+    public init(server: AgentServer, activity: ServerActivity, remote: Bool = false, idleLimit: TimeInterval = 3600) {
         self.server = server
         self.activity = activity
+        self.remote = remote
         self.idleLimit = idleLimit
+    }
+
+    static let localOnly = "the MCP is served to this machine only; remoteMCP in the server's configuration "
+        + "(or --remote-mcp) opens it to the network"
+
+    /// Refuses a client on another machine unless the MCP is open to it.
+    nonisolated func admit(_ request: HTTPRequest) throws {
+        guard remote || request.isFromLoopback else { throw HTTPError(.forbidden, Self.localOnly) }
     }
 
     /// The routes: POST answers a message, DELETE ends a session, GET says
@@ -46,13 +60,16 @@ public actor MCPOverHTTP {
         var router = HTTPRouter()
         let access = HTTPAccess.rights([.agent])
         router.add("POST", "/mcp", maxBodyBytes: server.limits.maxLineBytes, access: access) { request in
-            try await self.post(request)
+            try self.admit(request)
+            return try await self.post(request)
         }
         router.add("DELETE", "/mcp", access: access) { request in
-            await self.end(request)
+            try self.admit(request)
+            return await self.end(request)
         }
-        router.add("GET", "/mcp", access: access) { _ in
-            HTTPResponse(.methodNotAllowed, headers: ["allow": "POST, DELETE"])
+        router.add("GET", "/mcp", access: access) { request in
+            try self.admit(request)
+            return HTTPResponse(.methodNotAllowed, headers: ["allow": "POST, DELETE"])
         }
         return router
     }

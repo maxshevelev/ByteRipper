@@ -21,7 +21,7 @@ public enum ServerCommand: Equatable {
     public static let usage = """
         usage: byteripper-server [serve] [--cas] [--ghidra] [--listen <host>:<port>]
                                  [--server-name <name>] [--store <dir>] [--tokens <file>]
-                                 [--support <dir>] [--max-documents <n>]
+                                 [--support <dir>] [--max-documents <n>] [--remote-mcp]
                                  [--max-open-bytes <n>] [--max-upload-bytes <n>] [--mcp-socket <path>]
                                  [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>]
                byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|admin>]
@@ -62,6 +62,9 @@ public enum ServerCommand: Equatable {
                           addresses — a LAN or tailnet name; repeat it for
                           several. A browser that reached the server under any
                           other name is refused
+          --remote-mcp    serve /mcp, the MCP over HTTP for an agent with an
+                          `agent` token, to other machines too; without it
+                          /mcp answers this machine only
           --max-documents open documents at once, 8 by default
           --max-open-bytes
                           bytes of open documents together, 512 MiB by default
@@ -75,7 +78,7 @@ public enum ServerCommand: Equatable {
 
           ~/.byteripper-server.json takes the flags above as its keys — support,
           store, projects, ghidraHome, ghidraScripts, tokens, mcpSocket,
-          serverName, listen, idle, maxDocuments, maxOpenBytes,
+          serverName, listen, idle, remoteMCP, maxDocuments, maxOpenBytes,
           maxUploadBytes — paths as strings, lists as arrays, sizes as numbers
           or "512 MiB"; serverName is a name or a list of names.
 
@@ -226,6 +229,8 @@ public enum ServerCommand: Equatable {
             var socketGiven = false
             while let flag = rest.popFirst() {
                 switch flag {
+                case "--remote-mcp":
+                    configuration.remoteMCP = true
                 case "--cas":
                     roles.insert(.cas)
                 case "--ghidra":
@@ -365,6 +370,9 @@ public struct ServerConfiguration: Equatable, Sendable {
     /// `--server-name`: the names the console answers under besides the
     /// listen addresses (decision 19).
     public var serverNames: [String] = []
+    /// `--remote-mcp`: whether `/mcp` serves a client on another machine. Off,
+    /// it answers this machine alone, whatever the console listens on.
+    public var remoteMCP = false
     /// The local MCP's socket, `mcp.sock` in the server's folder.
     public var mcpSocket = ServerPaths.defaultSocket
     /// Whether the configuration file named `mcpSocket` itself — the socket
@@ -473,7 +481,7 @@ public struct ServerConfiguration: Equatable, Sendable {
         }
         let known: Set<String> = ["support", "store", "projects", "ghidraHome", "ghidraScripts",
                                   "tokens", "mcpSocket", "serverName", "serverNames",
-                                  "listen", "idle", "maxDocuments", "maxOpenBytes", "maxUploadBytes"]
+                                  "listen", "idle", "maxDocuments", "maxOpenBytes", "maxUploadBytes", "remoteMCP"]
         if object["dumpRoots"] != nil {
             throw ServerCommand.Failure(description: "\(file.path): " + ServerCommand.noDumpRoots("\"dumpRoots\""))
         }
@@ -571,6 +579,12 @@ public struct ServerConfiguration: Equatable, Sendable {
         }
         if let bytes = try size("maxOpenBytes") { configuration.limits.openBytes = bytes }
         if let bytes = try size("maxUploadBytes") { configuration.limits.uploadBytes = bytes }
+        if let value = object["remoteMCP"] {
+            guard let number = value as? NSNumber, number.isBoolean else {
+                throw ServerCommand.Failure(description: "\(file.path): remoteMCP is true or false")
+            }
+            configuration.remoteMCP = number.boolValue
+        }
     }
 }
 

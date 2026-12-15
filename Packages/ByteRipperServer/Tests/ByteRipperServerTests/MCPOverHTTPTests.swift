@@ -21,10 +21,11 @@ final class MCPOverHTTPTests: XCTestCase {
     let other = HTTPPrincipal(id: "t2", name: "studio-mac", rights: [.casRead, .agent])
 
     func request(_ message: JSONValue, by principal: HTTPPrincipal?, session: String? = nil,
-                 method: String = "POST") -> HTTPRequest {
+                 method: String = "POST", peer: String = "127.0.0.1:52000") -> HTTPRequest {
         var headers = ["content-type": "application/json"]
         if let session { headers["mcp-session-id"] = session }
-        return HTTPRequest(method: method, path: "/mcp", headers: headers, body: message.encoded(), principal: principal)
+        return HTTPRequest(method: method, path: "/mcp", headers: headers, body: message.encoded(),
+                           principal: principal, peer: peer)
     }
 
     func testASessionCallsAToolAsTheTokensName() async throws {
@@ -94,5 +95,32 @@ final class MCPOverHTTPTests: XCTestCase {
         XCTAssertEqual(access, .rights([.agent]))
         let app = HTTPPrincipal(id: "a", name: "app", rights: [.casRead, .casWrite, .ghidraUse])
         XCTAssertThrowsError(try app.require(.agent))
+        let admin = HTTPPrincipal(id: "b", name: "admin", rights: [.admin, .casRead])
+        XCTAssertThrowsError(try admin.require(.agent), "admin does not carry the agent right")
+        XCTAssertNoThrow(try admin.require([.casWrite, .ghidraUse]), "it carries every other")
+    }
+
+    /// The MCP answers this machine only unless it is opened to the network;
+    /// a request with no known address is not this machine's.
+    func testTheMCPIsThisMachinesUnlessOpened() async throws {
+        let hello: JSONValue = ["jsonrpc": "2.0", "id": 1, "method": "tools/list"]
+        let local = MCPOverHTTP(server: Self.server(), activity: await MainActor.run { ServerActivity() })
+        for peer in ["127.0.0.1:52000", "::1:52000", "[::1]:52000", "::ffff:127.0.0.1:52000"] {
+            let answer = await local.routes().handle(request(hello, by: agent, peer: peer))
+            XCTAssertEqual(answer.status.code, 200, peer)
+        }
+        for peer in ["192.168.1.20:52000", "fe80::1:52000", "10.0.0.127:443", "::2:52000"] {
+            let answer = await local.routes().handle(request(hello, by: agent, peer: peer))
+            XCTAssertEqual(answer.status.code, 403, peer)
+            XCTAssertTrue(String(decoding: answer.body, as: UTF8.self).contains("remoteMCP"), peer)
+        }
+        var unknown = request(hello, by: agent)
+        unknown.peer = nil
+        let unknownStatus = await local.routes().handle(unknown).status.code
+        XCTAssertEqual(unknownStatus, 403)
+
+        let open = MCPOverHTTP(server: Self.server(), activity: await MainActor.run { ServerActivity() }, remote: true)
+        let remoteStatus = await open.routes().handle(request(hello, by: agent, peer: "192.168.1.20:52000")).status.code
+        XCTAssertEqual(remoteStatus, 200)
     }
 }

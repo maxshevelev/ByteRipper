@@ -180,6 +180,7 @@ none.) Each key is a flag without its `--`:
 | `serverName` | names the console answers under besides the addresses — a name or a list of names (`serverNames` is accepted too) |
 | `idle` | seconds an owner waits before it saves and exits |
 | `maxDocuments`, `maxOpenBytes`, `maxUploadBytes` | limits: a count, and byte counts as numbers or `"512 MiB"` |
+| `remoteMCP` | `true` serves `/mcp` to other machines too; without it, this machine only |
 
 `byteripper-server --config <file>` reads another file, `--no-config` reads
 none. A key the server does not know is refused with its name rather than
@@ -217,8 +218,10 @@ bin/byteripper-server token add --name bench-imac --preset app --tokens var/supp
 
 The secret is shown once; every address needs one, loopback included.
 
-An agent on another machine reaches the same tools at `/mcp`, with a token of
-the `agent` preset:
+An agent reaches the same tools at `/mcp`, with a token of the `agent` preset.
+No other token gets in, an admin token included. `/mcp` answers this machine
+only until `"remoteMCP": true` in the configuration (or `--remote-mcp`) opens it
+to the network — the console listening on the LAN does not:
 
 ```bash
 bin/byteripper-server token add --name ec-manager --preset agent --tokens var/support/tokens.json

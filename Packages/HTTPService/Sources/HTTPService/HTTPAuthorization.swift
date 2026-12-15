@@ -8,7 +8,8 @@ public enum HTTPRight: String, CaseIterable, Codable, Sendable, Hashable {
     case casWrite = "cas.write"
     case ghidraUse = "ghidra.use"
     /// The server's MCP over HTTP: an agent on another machine, with every
-    /// tool the local socket serves.
+    /// tool the local socket serves. Given only by name: `admin` does not
+    /// carry it, so no token reaches the MCP until one is made for it.
     case agent = "agent"
     case admin = "admin"
 }
@@ -26,11 +27,12 @@ public struct HTTPPrincipal: Equatable, Hashable, Sendable {
         self.rights = rights
     }
 
-    /// `admin` carries every other right with it: it is the operator's, and
-    /// `token add --name admin --rights admin` has to be enough
-    /// (`Design/SERVER_HEADLESS_PLAN.md` decision 17).
+    /// `admin` carries every other right with it but `agent`: it is the
+    /// operator's, and `token add --name admin --rights admin` has to be
+    /// enough (`Design/SERVER_HEADLESS_PLAN.md` decision 17); an agent writes
+    /// reviews, and is let in only by a token made for it.
     public func allows(_ right: HTTPRight) -> Bool {
-        rights.contains(right) || rights.contains(.admin)
+        rights.contains(right) || (right != .agent && rights.contains(.admin))
     }
 
     /// Refuses with a 403 that names the right, so the app can say which one
