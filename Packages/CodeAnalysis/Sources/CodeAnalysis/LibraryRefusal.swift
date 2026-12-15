@@ -81,6 +81,9 @@ public enum LibraryRefusal {
         rows += (result.nameConflicts ?? []).map {
             Row(address: $0.address, name: $0.name, why: LibraryBody.isShort(key: $0.body)
                 ? "entry \($0.heldBy) holds that name: if this is that function, bind it with `ghidra_library_apply`"
+                : $0.heldBy.hasPrefix($0.body)
+                ? "entry \($0.heldBy) holds that name and these bytes, calling other registry functions than this one does here: "
+                    + "`ghidra_library` shows which callee is declined or not linked; link it, or decline this entry"
                 : "entry \($0.heldBy) holds that name for another body")
         }
         rows += result.conflicts.map { conflict -> Row in

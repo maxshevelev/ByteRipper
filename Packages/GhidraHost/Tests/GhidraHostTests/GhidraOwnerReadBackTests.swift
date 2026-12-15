@@ -1411,6 +1411,25 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertEqual(name, "SavedByPublish")
     }
 
+    /// A preview saves first: an owner killed in or after one keeps what was
+    /// written before it (issue ed2c2d6c).
+    func testAPreviewSavesWhatWasWritten() async throws {
+        try await open(try image())
+        let all = try await entries()
+        let entry = try XCTUnwrap(all.first)
+        try await post("/v1/rename/function", ["address": entry, "name": "SavedByPreview", "by": "agent", "reason": "test"])
+        _ = try await host.preview(module)
+        let record = try await host.owner(of: module)
+        kill(pid_t(record.pid), SIGKILL)
+        for _ in 0..<30 where (try? await GhidraHost.call(record.port, "GET", "/v1/hello", timeout: 1)) != nil {
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let after = try await read("/v1/hello")
+        XCTAssertNil(after["writes_lost"], "\(after)")
+        let name = try await read("/v1/function/\(entry)")["name"] as? String
+        XCTAssertEqual(name, "SavedByPreview")
+    }
+
     /// A signature written on a function analysis left at `unknown` clears the
     /// decompiler's warning, and only that: the places and the rest of the C stay.
     /// The callback ends in a plain RET, so it is EFIAPI's `__cdecl` and purges
@@ -1440,6 +1459,30 @@ final class GhidraOwnerReadBackTests: XCTestCase {
             text.replacingOccurrences(of: "__cdecl", with: "").filter { !$0.isWhitespace }
         }
         XCTAssertEqual(flat(after), flat(unwarned))
+    }
+
+    /// A function applied after a decline is the entry's again: the decline
+    /// left beside the link made it none at a publish (issues 208c50d8,
+    /// f2573d29).
+    func testApplyingADeclinedEntryLiftsTheDecline() async throws {
+        try await open(try image())
+        let all = try await entries()
+        let entry = try XCTUnwrap(all.first)
+        let function = try await read("/v1/function/\(entry)")
+        let parameters = (function["parameters"] as? [[String: Any]] ?? []).map {
+            ["name": $0["name"] ?? "", "type": $0["type"] ?? "", "storage": $0["storage"] ?? ""]
+        }
+        let item: [String: Any] = ["address": entry, "id": "1a-00", "version": 1, "mode": "link",
+                                   "entry": ["name": function["name"] ?? "", "signature": function["signature"] ?? "",
+                                             "params": parameters] as [String: Any]]
+        _ = try await post("/v1/library/decline", ["address": entry, "id": "1a-01"])
+        _ = try await post("/v1/library/decline", ["address": entry, "id": "1a-00"])
+        let applied = try await post("/v1/library/apply", ["items": [item]])
+        let result = try XCTUnwrap((applied["items"] as? [[String: Any]])?.first)
+        XCTAssertEqual(result["ok"] as? Bool, true, "\(result)")
+        XCTAssertEqual(result["decline_lifted"] as? Bool, true, "\(result)")
+        let again = try await post("/v1/library/decline", ["address": entry, "id": "1a-02"])
+        XCTAssertEqual(again["declined"] as? [String], ["1a-01", "1a-02"], "the other decline stays")
     }
 
     /// An entry whose function was left at `unknown` says nothing about the

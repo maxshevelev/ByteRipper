@@ -72,6 +72,17 @@ final class GhidraOwnerUnpublishedTests: XCTestCase {
         await host.stop(module)
         try await check()
 
+        // An export the host never said is stored leaves the writes listed
+        // (issue a79e4989); one more write after it is not its to publish.
+        let record = try await host.owner(of: module)
+        _ = try await GhidraHost.call(record.port, "POST", "/v1/publish?merge_types=0", timeout: 600)
+        try await check()
+        try await post("/v1/set/comment", ["address": second, "kind": "plate", "text": "probe again"])
+        _ = try await GhidraHost.call(record.port, "POST", "/v1/published", body: Data("{}".utf8))
+        let later = try await groups()
+        XCTAssertEqual(later.compactMap { $0["entry"] as? String }, [second], "\(later)")
+        XCTAssertEqual(later.first?["writes"] as? [String: Int], ["set_comment": 1])
+
         _ = try await host.publish(module, by: "agent")
         let after = try await groups(); XCTAssertEqual(after.count, 0, "\(after)")
     }

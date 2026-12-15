@@ -652,7 +652,9 @@ public actor GhidraHost {
         let before = try? project(module).state().published?.rev
         let caller = byHost ? (leaseBook.leases[module.hex]?.holder ?? by) : holderName(holder)
         do {
-            let publication = try await publishBody(module, by: by, options: options, holder: holder, byHost: byHost)
+            let publication = try await Self.$readings.withValue(ExportReadings()) {
+                try await publishBody(module, by: by, options: options, holder: holder, byHost: byHost)
+            }
             let rev = publication.manifest.reading?.rev
             note(rev != nil && rev == before ? ActivityLog.Kind.publishUnchanged : ActivityLog.Kind.publish,
                  module, holder: caller, by: by, revision: rev)
@@ -880,11 +882,8 @@ public actor GhidraHost {
     /// The export as a store keeps it. No registry to read says nothing is a link.
     static func stored(_ raw: Data, writer: any AnalysisWriter) async -> ModuleFormat.Stored {
         let index = (try? await writer.readLibraryIndex()) ?? LibraryIndex()
-        var code: [SHA256Digest: Data] = [:]
-        for digest in ModuleFormat.codeNeeded(raw, index: index) {
-            code[digest] = try? await writer.readObject(digest)
-        }
-        return ModuleFormat.stored(raw, index: index, code: code)
+        if let readings { return await readings.stored(raw, index: index, writer: writer) }
+        return await readStored(raw, index: index, writer: writer)
     }
 
     /// A function bound to an entry and not dirty has nothing to say to the
@@ -1054,6 +1053,13 @@ public actor GhidraHost {
     /// already pays; this one pays it to look first.
     public func preview(_ module: SHA256Digest, entryReasons: [String: String] = [:],
                         holder: String? = nil) async throws -> Data {
+        try await Self.$readings.withValue(ExportReadings()) {
+            try await previewBody(module, entryReasons: entryReasons, holder: holder)
+        }
+    }
+
+    private func previewBody(_ module: SHA256Digest, entryReasons: [String: String],
+                             holder: String?) async throws -> Data {
         try tellClosed(module, holder: holder)
         let project = self.project(module)
         let record = try await owner(of: module)

@@ -1237,9 +1237,12 @@ extension ContentStore {
     public func libraryIndex() throws -> LibraryIndex {
         guard FileManager.default.fileExists(atPath: libraryIndexURL.path) else { return LibraryIndex() }
         do {
-            var index = try decoder.decode(LibraryIndex.self, from: Data(contentsOf: libraryIndexURL))
+            let data = try Data(contentsOf: libraryIndexURL)
+            if let known = LibraryIndexReading.shared.index(of: data, at: libraryIndexURL.path) { return known }
+            var index = try decoder.decode(LibraryIndex.self, from: data)
             // Written down with the index's next write.
             index.libraries = index.declaredLibraries
+            LibraryIndexReading.shared.keep(index, of: data, at: libraryIndexURL.path)
             return index
         } catch {
             throw CodeAnalysisError.io("\(libraryIndexURL.path): \(error)")

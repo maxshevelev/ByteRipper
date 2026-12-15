@@ -421,7 +421,8 @@ public enum GhidraTools {
                     EFI_PEI_SERVICES slot, another service) is another function: no apply links \
                     it, and `why` names the call. `state: global`: the entry reads a global of a shared type \
                     where this function's global is untyped or of another type: `why` names both; type the \
-                    global and the function links. `declined`: entries a review refused \
+                    global and the function links. `duplicates`: a further copy of a routine the module holds twice: it \
+                    keeps a name of its own and needs no link. `declined`: entries a review refused \
                     for the function. With `id`: one entry — its index row, its review, its history and \
                     `gaps`, what its review lacks, read from the review itself; `library_registry` reads the \
                     `function_parts` left out of the review. A match's `gaps` are the \

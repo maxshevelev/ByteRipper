@@ -152,6 +152,8 @@ public class Owner {
      */
     private File journalFile;
     private final java.util.TreeMap<String, java.util.TreeMap<String, Long>> journal = new java.util.TreeMap<>();
+    /** `journal` as the last export held it, until the host says that export is stored. */
+    private java.util.TreeMap<String, java.util.TreeMap<String, Long>> journalExported;
     /** The kind and the places of the write in progress; null kind outside a request. */
     private String journalKind;
     private java.util.List<String> journalPlaces;
@@ -288,6 +290,11 @@ public class Owner {
         Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate(() -> {
             server.getExecutor().execute(this::expireLease);
         }, 5, 5, TimeUnit.SECONDS);
+        // A killed owner keeps only what it saved: a review that writes for an
+        // hour between publishes loses minutes, not the hour (issue ed2c2d6c).
+        Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate(() -> {
+            server.getExecutor().execute(this::saveInWork);
+        }, SAVE_EVERY_SECONDS, SAVE_EVERY_SECONDS, TimeUnit.SECONDS);
         System.out.println("OWNER READY " + server.getAddress().getPort());
         System.out.flush();
     }
@@ -379,6 +386,7 @@ public class Owner {
                 return;
             } else if (method.equals("POST")) {
                 if (path.equals("/v1/publish")) { publish(exchange); return; }
+                if (path.equals("/v1/published")) { json(exchange, 200, published()); return; }
                 if (path.equals("/v1/lease")) { lease(exchange, body(exchange)); return; }
                 // The registry's reads take a body (the keys) and write nothing.
                 if (path.equals("/v1/library/match")) { json(exchange, 200, libraryMatch(body(exchange))); return; }
@@ -2062,6 +2070,9 @@ public class Owner {
         // archive as it was.
         boolean mergeTypes = !"0".equals(parameters.get("merge_types"));
         if (!dryRun) writeLibraryStates();
+        // An owner that ends in a long export loses what it has not saved, and
+        // a preview is the same export as a publish (issue ed2c2d6c).
+        else if (program.isChanged()) saveProgram("before a preview");
         // Before the export: the artifact's types and the C read the named
         // members, and the merge below finds them in the same publish. A
         // preview names them too, so it compares what the publish would, and
@@ -2105,7 +2116,13 @@ public class Owner {
             }
             exchange.sendResponseHeaders(200, artifact.length);
             try (OutputStream body = exchange.getResponseBody()) { body.write(artifact); }
-            if (!dryRun) clearJournal();
+            // With `merge_types=0` the host decides after this answer, and says
+            // with `/v1/published` that the revision is stored: until then the
+            // writes are unpublished (issue a79e4989).
+            if (!dryRun) {
+                if (mergeTypes) clearJournal();
+                else journalExported = copyOf(journal);
+            }
         } finally {
             if (dryRun) endTransaction(transaction, false, before);
         }
@@ -4647,6 +4664,15 @@ public class Owner {
         // made on it from here on stands on that text.
         if (!link) mark.addProperty("text", true);
         propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
+        // Applied after all: the decline it answers is over. Left beside the
+        // mark it made the link none at a publish, and a caller's body then
+        // called something else than its entry does (issues 208c50d8, f2573d29).
+        java.util.List<String> refused = declined(function);
+        if (refused.remove(id)) {
+            if (refused.isEmpty()) propertyMap(LIBRARY_DECLINED).remove(function.getEntryPoint());
+            else propertyMap(LIBRARY_DECLINED).add(function.getEntryPoint(), String.join(",", refused));
+            answer.addProperty("decline_lifted", true);
+        }
         if (hash != null) {
             mark.addProperty("digest", reviewDigest(function, hash));
             propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
@@ -6708,6 +6734,17 @@ public class Owner {
         keepSaved();
     }
 
+    private static final long SAVE_EVERY_SECONDS = 300;
+
+    /** What the review wrote since the last save, to the disk: no publish, and nothing told to anyone. */
+    private void saveInWork() {
+        try {
+            if (program.isChanged()) saveProgram("in work");
+        } catch (Exception error) {
+            System.err.println("OWNER save in work: " + error);
+        }
+    }
+
     private void keepSaved() {
         if (savedFile == null) return;
         try {
@@ -6792,6 +6829,35 @@ public class Owner {
             journal.computeIfAbsent(group, key -> new java.util.TreeMap<>()).merge(journalKind, 1L, Long::sum);
         }
         keepJournal();
+    }
+
+    private static java.util.TreeMap<String, java.util.TreeMap<String, Long>> copyOf(
+        java.util.TreeMap<String, java.util.TreeMap<String, Long>> groups) {
+        java.util.TreeMap<String, java.util.TreeMap<String, Long>> copy = new java.util.TreeMap<>();
+        groups.forEach((place, kinds) -> copy.put(place, new java.util.TreeMap<>(kinds)));
+        return copy;
+    }
+
+    /**
+     * `POST /v1/published`: the last export is a stored revision. What it
+     * carried is published; a write made since stays listed. An owner that did
+     * not make the export — the host finishes a publish its predecessor began —
+     * has taken no write since, and lists none.
+     */
+    private JsonObject published() throws Exception {
+        if (journalExported == null) {
+            journal.clear();
+        } else {
+            journalExported.forEach((place, kinds) -> {
+                java.util.TreeMap<String, Long> now = journal.get(place);
+                if (now == null) return;
+                kinds.forEach((kind, count) -> now.computeIfPresent(kind, (k, n) -> n > count ? n - count : null));
+                if (now.isEmpty()) journal.remove(place);
+            });
+            journalExported = null;
+        }
+        keepJournal();
+        return identity();
     }
 
     private void clearJournal() {
@@ -9544,6 +9610,10 @@ public class Owner {
         boolean byPlace = askedFirstUse != null && !match.isNameLocked();
         int unnamedBefore = byPlace ? unnamedAt(high, askedStorage, askedFirstUse, applied) : 0;
         java.util.Map<String, String> namedBefore = userNamedLocals(function);
+        java.util.Set<String> shownBefore = new java.util.HashSet<>();
+        for (Iterator<HighSymbol> shown = high.getLocalSymbolMap().getSymbols(); shown.hasNext(); ) {
+            shownBefore.add(shown.next().getName());
+        }
         java.util.List<String> parametersBefore = parameterPlaces(function);
         try {
             // A value's own type goes with a name alone: unlocked, the
@@ -9574,7 +9644,7 @@ public class Owner {
         // covers is still a name the write took away.
         java.util.Map<String, String> namedAfter = userNamedLocals(function);
         java.util.List<String> dropped = new java.util.ArrayList<>();
-        JsonArray absorbed = new JsonArray();
+        JsonArray absorbed = new JsonArray(), replaced = new JsonArray();
         boolean stackWrite = match.getStorage().isStackStorage();
         long extentStart = stackWrite ? match.getStorage().getStackOffset() : 0;
         long extentEnd = extentStart + (type != null ? type.getLength() : match.getStorage().size());
@@ -9593,6 +9663,16 @@ public class Owner {
                     absorbed.add(item);
                     continue;
                 }
+            }
+            // A name a retype left in the function's table, which its C no
+            // longer shows, gives way to the local that took its place
+            // (issue 56a8c916); it is answered, so nothing goes unsaid.
+            if (!stackWrite && !shownBefore.contains(before.getKey())) {
+                JsonObject item = new JsonObject();
+                item.addProperty("name", before.getKey());
+                item.addProperty("storage", before.getValue());
+                replaced.add(item);
+                continue;
             }
             dropped.add(before.getKey() + " (" + before.getValue() + ")");
         }
@@ -9616,6 +9696,7 @@ public class Owner {
         answer.addProperty("name", applied);
         if (typeUnchanged != null) answer.addProperty("type_unchanged", typeUnchanged);
         if (absorbed.size() > 0) answer.add("absorbed", absorbed);
+        if (replaced.size() > 0) answer.add("replaced_hidden", replaced);
         if (localsBefore != null) {
             JsonArray removed = localsRemoved(function, localsBefore, applied);
             if (removed.size() > 0) answer.add("locals_removed", removed);

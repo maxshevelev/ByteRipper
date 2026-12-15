@@ -148,7 +148,7 @@ extension GhidraHost {
         /// signature for its callers to print. Everything else is the entry's.
         public var mode: String?
         /// `unnamed`, `named`, `copy`, `newer_version`, `assert_codes`, `applied`,
-        /// `edited`, `candidate`, `short_candidate`, `reference_bytes`, `global`, `callee_differs` or `declined`.
+        /// `edited`, `candidate`, `short_candidate`, `reference_bytes`, `global`, `callee_differs`, `duplicate` or `declined`.
         public var state: String
         public var codes: [String]?
         public var differences: [LibraryConstant]?
@@ -185,9 +185,12 @@ extension GhidraHost {
         /// Functions whose body the registry gave back: the module keeps the
         /// text, and the function stops being offered as a library function.
         public var released: [LibraryStep] = []
+        /// Further copies of a routine the module holds more than once: one
+        /// function has the entry's name, and no other can take it.
+        public var duplicates: [LibraryStep] = []
 
         private enum CodingKeys: String, CodingKey {
-            case entries, hashed, applied, edited, candidates, declined, released
+            case entries, hashed, applied, edited, candidates, declined, released, duplicates
             case toApply = "to_apply"
         }
     }
@@ -429,7 +432,7 @@ extension GhidraHost {
             // is bound to its entry, and a change to it offers itself at a publish.
             if !candidates.isEmpty {
                 let (plan, _) = try await libraryPlan(module)
-                let held = plan.toApply + plan.applied + plan.edited
+                let held = plan.toApply + plan.applied + plan.edited + plan.duplicates
                 for candidate in candidates {
                     // An entry holding no C learns it from a marked review here at
                     // the next publish, as an addition (issue 6feea19a): the mark is
@@ -578,7 +581,7 @@ extension GhidraHost {
     /// An `id` no entry at `address` has is none: declining it would leave
     /// the entry that does match to be linked later.
     static func declineTarget(_ plan: LibraryPlan, address: String, id: String?) -> String? {
-        let all = plan.toApply + plan.candidates + plan.applied + plan.edited + plan.declined
+        let all = plan.toApply + plan.candidates + plan.applied + plan.edited + plan.duplicates + plan.declined
         let here = all.filter { $0.address.caseInsensitiveCompare(address) == .orderedSame }
         if let id { return here.first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame })?.id }
         return here.first?.id
@@ -633,17 +636,11 @@ extension GhidraHost {
         let index = try await writer.readLibraryIndex()
         // A short body bound to an entry with its data elsewhere offers its
         // code, which the registry joins to the entry as a variant.
-        let joining = ModuleFormat.shortVariants(raw, index: index).map(\.proposal)
+        let joining = await readings?.joining(raw, index: index)
+            ?? ModuleFormat.shortVariants(raw, index: index).map(\.proposal)
         let links = await Self.stored(raw, writer: writer).entries
         guard !links.isEmpty else { return (joining, []) }
-        var names: [UInt64: String] = [:]
-        if let read = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] {
-            for function in read["functions"] as? [[String: Any]] ?? [] {
-                if let text = function["entry"] as? String, let at = Self.addressValue(text) {
-                    names[at] = function["name"] as? String
-                }
-            }
-        }
+        let names = await readings?.names(raw, index: index) ?? Self.functionNames(raw)
         let offeredAt = Set(offered.compactMap { Self.addressValue($0.address) })
         var proposals: [LibraryProposal] = [], refused: [LibraryRefusal.Row] = []
         for (address, id) in links.sorted(by: { $0.key < $1.key }) {
@@ -755,6 +752,9 @@ extension GhidraHost {
         }
         let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if let step = at(plan.toApply) { return [step] }
+        if let step = at(plan.duplicates) {
+            throw GhidraHostError(.refused, "the function at \(address) stays as it is: " + (step.why ?? "a copy"), status: 409)
+        }
         if var step = at(plan.candidates) {
             if step.state == "short_candidate" { return [step] }
             // Another callee is another function, whatever a reason says: the
@@ -833,13 +833,14 @@ extension GhidraHost {
         var plan = Self.libraryPlan(answer.matches, index: index, hashed: answer.hashed,
                                     comparisons: comparisons)
         plan = try await calleesChecked(plan, matches: answer.matches, index: index, port: record.port)
+        plan = Self.duplicatesApart(plan, matches: answer.matches)
         // Both reviews' gaps, for the comparison a decision is made on. The
         // function's are the last published analysis's, not the listing's:
         // the listing's locals include stack slots the decompiled C never
         // mentions, and reading them would call a finished function unfinished.
         let stored = try? await writer.reviewGaps(module: module)
         var entryGaps: [String: [String]] = [:]
-        for id in Set((plan.applied + plan.toApply + plan.edited + plan.candidates + plan.declined).map(\.id)) {
+        for id in Set((plan.applied + plan.toApply + plan.edited + plan.candidates + plan.duplicates + plan.declined).map(\.id)) {
             guard let held = index.entries[id], let data = try? await writer.readObject(held.entry) else { continue }
             entryGaps[id] = LibraryEntryReview.gaps(of: data)
         }
@@ -855,8 +856,40 @@ extension GhidraHost {
         plan.toApply = attached(plan.toApply)
         plan.edited = attached(plan.edited)
         plan.candidates = attached(plan.candidates)
+        plan.duplicates = attached(plan.duplicates)
         plan.declined = attached(plan.declined)
         return (plan, index)
+    }
+
+    /// The plan with the further copies of one routine set apart. An image can
+    /// hold the same bytes twice, and a name is one function's: the copy that
+    /// has the entry's name is the link, or the first one while none has it.
+    /// The other would be refused its name at every apply, and needs nothing:
+    /// the store reads a body the registry holds as that entry's wherever it
+    /// stands (issue a49e77a0).
+    static func duplicatesApart(_ plan: LibraryPlan, matches: [LibraryMatch]) -> LibraryPlan {
+        var plan = plan
+        func same(_ one: String, _ other: String) -> Bool { addressValue(one) == addressValue(other) }
+        var taken: [String: String] = [:]
+        let linked = plan.applied + plan.edited + plan.toApply
+        for match in matches {
+            guard let step = linked.first(where: { same($0.address, match.address) }), match.name == step.entryName,
+                  taken[step.id] == nil else { continue }
+            taken[step.id] = match.address
+        }
+        for step in plan.toApply where taken[step.id] == nil { taken[step.id] = step.address }
+        var kept: [LibraryStep] = []
+        for step in plan.toApply {
+            guard let first = taken[step.id], !same(first, step.address) else { kept.append(step); continue }
+            var copy = step
+            copy.mode = nil
+            copy.state = "duplicate"
+            copy.why = "\(step.entryName) is the function at \(first), and this is another copy of the same routine: "
+                + "it keeps a name of its own, and the store reads it as the entry's without a link here"
+            plan.duplicates.append(copy)
+        }
+        plan.toApply = kept
+        return plan
     }
 
     /// The entry a function is: the one it is marked with, when that entry

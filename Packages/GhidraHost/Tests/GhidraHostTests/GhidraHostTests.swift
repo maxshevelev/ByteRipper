@@ -591,6 +591,30 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
                        "an entry declined already is listed once")
     }
 
+    /// A routine the module holds twice has one link: the copy named as the
+    /// entry, else the first. The other is no match to apply (issue a49e77a0).
+    func testAFurtherCopyOfARoutineIsNoMatchToApply() throws {
+        let id = setMem.key
+        let both = [match("0x1000", exact: id), match("0x2000", exact: id)]
+        func apart(_ matches: [GhidraHost.LibraryMatch]) -> GhidraHost.LibraryPlan {
+            GhidraHost.duplicatesApart(GhidraHost.libraryPlan(matches, index: index, hashed: 2, comparisons: [:]), matches: matches)
+        }
+        let plan = apart(both)
+        XCTAssertEqual(plan.toApply.map(\.address), ["0x1000"])
+        XCTAssertEqual(plan.duplicates.map(\.address), ["0x2000"])
+        XCTAssertEqual(plan.duplicates.first?.state, "duplicate")
+        XCTAssertThrowsError(try GhidraHost.chosen(plan, address: "0x2000", id: nil, reason: nil)) { error in
+            XCTAssertTrue("\(error)".contains("0x1000"), "\(error)")
+        }
+        var linked = both
+        linked[1].name = "SetMem"
+        linked[1].mark = .init(id: id, version: 2, edited: false, codes: nil)
+        let second = apart(linked)
+        XCTAssertEqual(second.toApply.map(\.address), [])
+        XCTAssertEqual(second.applied.map(\.address), ["0x2000"])
+        XCTAssertEqual(second.duplicates.map(\.address), ["0x1000"])
+    }
+
     func testEachMatchIsSortedByWhatItCallsFor() {
         let id = setMem.key
         let assertOnly = GhidraHost.LibraryComparison(comparable: true, why: nil, differences: [
