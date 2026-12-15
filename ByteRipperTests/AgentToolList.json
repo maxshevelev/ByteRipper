@@ -1164,13 +1164,29 @@
       "openWorldHint" : false,
       "readOnlyHint" : true
     },
-    "description" : "The modules that have a kept Ghidra project: `module` (SHA-256), `name`, whether an owner is `running`, whether the project holds a review of its own (`reviewed`; entries it only links are none), and its last publish (`published`: artifact, recipe, revision, and `at`, when what is stored last changed). `modification` and `writes` under `published` count this project's writes up to that publish, for telling what is still unpublished: they move at a publish that stores nothing new, and are no figure of the publish itself. `leased` says whether the module is in work, `holder` by whom and `since` since when; `closed` is a lease an administrator closed, until its holder takes the module again. `busy: true` answers only the modules that are leased or have an owner running, under `busy`, with `modules`, how many there are in all, and `all_free: true` when none is. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
+    "description" : "The modules that have a kept Ghidra project: `module` (SHA-256), `name`, whether an owner is `running`, whether the project holds a review of its own (`reviewed`; entries it only links are none), and its last publish (`published`: artifact, recipe, revision, and `at`, when what is stored last changed). `modification` and `writes` under `published` count this project's writes up to that publish, for telling what is still unpublished: they move at a publish that stores nothing new, and are no figure of the publish itself. `leased` says whether the module is in work, `holder` by whom and `since` since when; `closed` is a lease an administrator closed, until its holder takes the module again. `busy: true` answers only the modules that are leased or have an owner running, under `busy`, with `modules`, how many there are in all, and `all_free: true` when none is. Otherwise the rows come in pages under `modules`, with `total`, how many match, and `next`: pass it back as `after` until it is null. `module` answers that module's row alone, `search` the modules whose name holds the text. Without `verbose`, the answer leaves out the module's identity (module, project, program, language, image base).",
     "inputSchema" : {
       "additionalProperties" : false,
       "properties" : {
+        "after" : {
+          "description" : "The `next` of the page before.",
+          "type" : "string"
+        },
         "busy" : {
           "description" : "Only the modules in work or with an owner running.",
           "type" : "boolean"
+        },
+        "limit" : {
+          "description" : "The most rows one page holds — a ceiling: a page stops sooner when the answer would pass the size bound, and says so with `truncated: \"size\"`. Default 100, at most 500.",
+          "type" : "integer"
+        },
+        "module" : {
+          "description" : "Only this module: the SHA-256 of its bytes, or its first characters.",
+          "type" : "string"
+        },
+        "search" : {
+          "description" : "Only the modules whose name holds this text, any case.",
+          "type" : "string"
         },
         "verbose" : {
           "description" : "The answer in full, as the server holds it: the identity of the module on every answer, and what the compact answer leaves out.",
