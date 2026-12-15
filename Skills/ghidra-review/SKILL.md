@@ -54,7 +54,7 @@ never worked out, and a review that has drifted there is cut down to the fact.
 
 The server must be running: the app with **Settings ▸ Agent** on, or
 `byteripper-server`. `documents` lists what is open; with a headless server,
-name the `document`. The name a review gave a module is in `ghidra_modules`.
+name the `document`. The name a review gave a module is in `ghidra_modules {module}`.
 
 A `find_bytes` match in a node carries `body_offset` (from the body, what
 the node reader, `uefi_node_data`, reads by default) and `node_offset` (from the node's first

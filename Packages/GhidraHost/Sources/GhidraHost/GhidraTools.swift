@@ -232,16 +232,29 @@ public enum GhidraTools {
                 is in work, `holder` by whom and `since` since when; `closed` is a lease an \
                 administrator closed, until its holder takes the module again. `busy: true` answers only \
                 the modules that are leased or have an owner running, under `busy`, with `modules`, how \
-                many there are in all, and `all_free: true` when none is.
+                many there are in all, and `all_free: true` when none is. Otherwise the rows come in \
+                pages under `modules`, with `total`, how many match, and `next`: pass it back as `after` \
+                until it is null. `module` answers that module's row alone, `search` the modules whose \
+                name holds the text.
                 """,
             inputSchema: AgentSchema.object([
-                "busy": AgentSchema.boolean("Only the modules in work or with an owner running.")
+                "busy": AgentSchema.boolean("Only the modules in work or with an owner running."),
+                "module": AgentSchema.string("Only this module: the SHA-256 of its bytes, or its first characters."),
+                "search": AgentSchema.string("Only the modules whose name holds this text, any case."),
+                "limit": AgentSchema.integer(
+                    "The most rows one page holds — a ceiling: a page stops sooner when the answer would pass the size bound, and says so with `truncated: \"size\"`. Default 100, at most 500."),
+                "after": AgentSchema.string("The `next` of the page before.")
             ])
         ) { call in
             let busy = try call.arguments.bool("busy", default: false)
+            let module = try call.arguments.optionalString("module")
+            let search = try call.arguments.optionalString("search")
+            let limit = try call.arguments.limit(default: 100, maximum: 500)
+            let after = try call.arguments.optionalString("after")
             return try await answer {
                 let data = try await backend.listModules()
-                return busy ? busyModules(data) : data
+                return busy ? busyModules(data)
+                    : try pagedModules(data, module: module, search: search, limit: limit, after: after)
             }
         }
     }
@@ -255,6 +268,47 @@ public enum GhidraTools {
         var answer: [String: Any] = ["all_free": busy.isEmpty, "modules": rows.count]
         if !busy.isEmpty { answer["busy"] = busy }
         return (try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])) ?? data
+    }
+
+    /// The bound a page of `ghidra_modules` stays under: below what one
+    /// answer may carry (96 KiB), with room for what is around the rows.
+    static let modulesPageBound = 80_000
+
+    /// The rows of `ghidra_modules` that match, one page of them. Every
+    /// module's row in one answer outgrew the bound at about 170 modules.
+    static func pagedModules(_ data: Data, module: String?, search: String?, limit: Int, after: String?) throws -> Data {
+        guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return data }
+        let prefix = module?.lowercased()
+        let text = search?.lowercased()
+        let matching = rows.filter { row in
+            if let prefix, !((row["module"] as? String)?.lowercased().hasPrefix(prefix) ?? false) { return false }
+            if let text, !((row["name"] as? String)?.lowercased().contains(text) ?? false) { return false }
+            return true
+        }
+        let start: Int
+        if let after {
+            guard let value = Int(after), value >= 0 else {
+                throw GhidraHostError(.refused, "`after` is the `next` of the page before: \(after)", status: 400)
+            }
+            start = min(value, matching.count)
+        } else {
+            start = 0
+        }
+        var page: [[String: Any]] = []
+        var size = 0
+        var bySize = false
+        for row in matching[start...] {
+            guard page.count < limit else { break }
+            let rowSize = (try? JSONSerialization.data(withJSONObject: row).count) ?? 0
+            if !page.isEmpty && size + rowSize > modulesPageBound { bySize = true; break }
+            page.append(row)
+            size += rowSize + 1
+        }
+        let end = start + page.count
+        var answer: [String: Any] = ["modules": page, "total": matching.count,
+                                     "next": end < matching.count ? String(end) as Any : NSNull()]
+        if bySize { answer["truncated"] = "size" }
+        return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
     }
 
     static func openTool(_ backend: GhidraBackend, byImage: Bool) -> AgentTool {

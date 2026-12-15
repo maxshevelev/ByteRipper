@@ -146,4 +146,42 @@ final class GhidraToolsCompactTests: XCTestCase {
         let free = try JSONValue.parse(GhidraTools.busyModules(Data(#"[{"module":"b","leased":false,"running":false}]"#.utf8)))
         XCTAssertEqual(free, try value(#"{"all_free":true,"modules":1}"#))
     }
+
+    /// `ghidra_modules` in pages: every row of 245 modules was past the
+    /// answer's bound, and the tool answered nothing.
+    func testModulesComeInPagesUnderTheBound() throws {
+        let rows = (0..<300).map { index -> [String: Any] in
+            ["module": String(format: "%064x", index), "name": index == 7 ? "IT5507E EC (Legion 7 NM-E681)" : "Module\(index)",
+             "padding": String(repeating: "x", count: 500)]
+        }
+        let data = try JSONSerialization.data(withJSONObject: rows)
+        let first = try JSONValue.parse(GhidraTools.pagedModules(data, module: nil, search: nil, limit: 500, after: nil))
+        let page = try XCTUnwrap(first["modules"]?.arrayValue)
+        XCTAssertEqual(first["total"], .int(300))
+        XCTAssertEqual(first["truncated"]?.stringValue, "size")
+        XCTAssertLessThan(try GhidraTools.pagedModules(data, module: nil, search: nil, limit: 500, after: nil).count, 98_304)
+        let next = try XCTUnwrap(first["next"]?.stringValue)
+        XCTAssertEqual(next, String(page.count))
+        // The pages together are every row, once.
+        var seen = page.count
+        var after: String? = next
+        while let cursor = after {
+            let more = try JSONValue.parse(GhidraTools.pagedModules(data, module: nil, search: nil, limit: 500, after: cursor))
+            seen += more["modules"]?.arrayValue?.count ?? 0
+            after = more["next"]?.stringValue
+        }
+        XCTAssertEqual(seen, 300)
+        // A limit, a name, a module.
+        let two = try JSONValue.parse(GhidraTools.pagedModules(data, module: nil, search: nil, limit: 2, after: "4"))
+        XCTAssertEqual(two["modules"]?.arrayValue?.compactMap { $0["name"]?.stringValue }, ["Module4", "Module5"])
+        XCTAssertEqual(two["next"]?.stringValue, "6")
+        XCTAssertNil(two["truncated"])
+        let named = try JSONValue.parse(GhidraTools.pagedModules(data, module: nil, search: "nm-e681", limit: 100, after: nil))
+        XCTAssertEqual(named["modules"]?.arrayValue?.count, 1)
+        XCTAssertEqual(named["next"], .null)
+        let one = try JSONValue.parse(GhidraTools.pagedModules(data, module: String(format: "%064x", 7).prefix(64).description,
+                                                                search: nil, limit: 100, after: nil))
+        XCTAssertEqual(one["modules"]?.arrayValue?.first?["name"]?.stringValue, "IT5507E EC (Legion 7 NM-E681)")
+        XCTAssertThrowsError(try GhidraTools.pagedModules(data, module: nil, search: nil, limit: 100, after: "x"))
+    }
 }

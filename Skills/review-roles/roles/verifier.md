@@ -118,7 +118,7 @@ dry run named no `library.conflicts`; the origin is set and the interfaces
 `open`, `answered` or `fixed`. Then `ghidra_ticket_close`: that is what says
 the module is closed, to every agent and on the server's console. A module
 with nothing found is closed the same way. The lease goes back with the last
-reviewer's `ghidra_done`; `ghidra_modules` shows it free.
+reviewer's `ghidra_done`; `ghidra_modules {module}` shows it free.
 
 ## Proposals and issues
 

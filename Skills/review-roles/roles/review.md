@@ -92,7 +92,7 @@ that drifts there goes back to be cut down.
 ## Running a review
 
 1. **Before the first brief.** Read the module's state yourself:
-   `ghidra_modules` (is it free, which revision), `code_query` for its row, and
+   `ghidra_modules {module}` (is it free, which revision), `code_query` for its row, and
    `ghidra_tickets` for its open remarks. Copy the module's full SHA-256 from
    a tool answer, never from a short form.
 2. **Brief a reviewer.** Start a fresh subagent with `Agent`, in the

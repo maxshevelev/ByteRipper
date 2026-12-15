@@ -14,7 +14,7 @@ CAS, and its project lock keeps the owner off the project.
 
 | task | tool |
 |---|---|
-| the modules with a project | `ghidra_modules` |
+| the modules with a project | `ghidra_modules`: one module's state with `module`, every lease with `busy: true`, a name with `search`; the list in pages, `modules` then `next` → `after` |
 | open one, by node, image or SHA-256 | `ghidra_create` |
 | all functions | `ghidra_functions` |
 | the code between bodies the analysis never cut | `ghidra_gaps` — `verdict: body` (a data reference lands in it) to create, `tail` (nothing refers to it, the body before runs into it) to merge |
