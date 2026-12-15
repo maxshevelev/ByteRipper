@@ -61,7 +61,9 @@ cd ~/ByteRipperAnalysis/byteripper-analysis-<version>
 
 `doctor.sh` changes nothing: it says whether the folder is complete, whether
 Ghidra and a JDK are found, whether the server is up, and where it reads its
-Ghidra scripts from. Everything else in the guide assumes you are in this
+Ghidra scripts from. In a folder with `remote.env` it asks the server named
+there instead: whether it answers, takes the agent token, and which build it
+is. Everything else in the guide assumes you are in this
 folder.
 
 ```

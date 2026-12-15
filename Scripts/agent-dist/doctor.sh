@@ -32,6 +32,51 @@ fi
     || no "skills/ghidra-ec/reference/it83xx-glossary.tsv is missing"
 [ -f "$dir/CLAUDE.md" ] && ok "agent instructions" || note "CLAUDE.md is missing"
 
+source "$dir/scripts/common.sh"
+
+# A copy with remote.env works with the server named there and starts none of
+# its own: that server is asked, and this machine's Ghidra, JDK and settings
+# are nothing to it.
+if [ -f "$dir/remote.env" ]; then
+    (remote_server) || { no "remote.env is incomplete"; echo "$bad problem(s)"; exit 1; }
+    remote_server
+    note "server: $BYTERIPPER_SERVER_URL (remote.env)"
+    if [ ! -s "$BYTERIPPER_AGENT_TOKEN_FILE" ]; then
+        no "no agent token in $BYTERIPPER_AGENT_TOKEN_FILE"
+    else
+        # An MCP client's first call: the server is up, takes this token, and
+        # says which build it is. The token goes by the environment, not the
+        # command line.
+        if answer="$(BYTERIPPER_AGENT_TOKEN="$(head -1 "$BYTERIPPER_AGENT_TOKEN_FILE")" python3 -I - <<'PY'
+import json, os, sys, urllib.error, urllib.request
+body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+    "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "doctor", "version": "1"}}}
+request = urllib.request.Request(os.environ["BYTERIPPER_SERVER_URL"] + "/mcp", json.dumps(body).encode(), {
+    "Authorization": "Bearer " + os.environ["BYTERIPPER_AGENT_TOKEN"],
+    "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+try:
+    text = urllib.request.urlopen(request, timeout=15).read().decode()
+    lines = [l[5:] for l in text.splitlines() if l.startswith("data:")] or [text]
+    info = json.loads(lines[-1])["result"]["serverInfo"]
+    print(info["name"], info["version"])
+except urllib.error.HTTPError as error:
+    print("it refuses the agent token" if error.code in (401, 403) else f"/mcp answers {error.code}")
+    sys.exit(1)
+except Exception as error:
+    print(f"it does not answer: {error}")
+    sys.exit(1)
+PY
+        )"; then
+            ok "the server answers and takes the agent token: $answer"
+        else
+            no "$BYTERIPPER_SERVER_URL: $answer"
+        fi
+    fi
+    note "console: $BYTERIPPER_SERVER_URL/admin"
+    [ "$bad" -eq 0 ] && echo "ready" || echo "$bad problem(s)"
+    exit "$([ "$bad" -eq 0 ] && echo 0 || echo 1)"
+fi
+
 ghidra="${GHIDRA_HOME:-}"
 if [ -z "$ghidra" ]; then
     ghidra="$(ls -d "$HOME"/Projects/ghidra/ghidra_* 2>/dev/null | sort -V | tail -1 || true)"
@@ -47,7 +92,6 @@ else
     no "no JDK 25 or newer (Ghidra 12.2 needs it): install one, or set JAVA_HOME"
 fi
 
-source "$dir/scripts/common.sh"
 support="$(support_for "$dir/var/support")"
 tokens_file="$(tokens_file_for "$support")"
 note "configuration: $(config_file)"
@@ -93,7 +137,6 @@ if [ -f "$dir/var/log/server.log" ]; then
         fi
     fi
 fi
-source "$dir/scripts/common.sh"
 note "tokens: $tokens_file"
 if [ -f "$tokens_file" ]; then
     "$dir/bin/byteripper-server" token list --tokens "$tokens_file" 2>&1 | sed 's/^/      /'

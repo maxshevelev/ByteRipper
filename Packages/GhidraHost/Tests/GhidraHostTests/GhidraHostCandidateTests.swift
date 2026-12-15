@@ -847,7 +847,7 @@ final class GhidraHostCandidateTests: XCTestCase {
             _ = await host.stop(other)
             let again = GhidraHost(configuration: await host.configuration, writer: store)
             let found = try await again.recoverPublishes()
-            XCTAssertEqual(found, 1, "\(stop)")
+            XCTAssertEqual(found, .init(finished: 1), "\(stop)")
             _ = try await functions(again, reviewed)
             let state = try await publishedState(store, reviewed, again)
             _ = await again.stop(reviewed)

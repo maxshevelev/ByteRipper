@@ -367,26 +367,41 @@ extension GhidraHost {
     }
 
     /// The journals a stopped server left: their store steps done, before any
-    /// route opens. Their owner steps wait for the module's next open. The
-    /// count of journals found.
+    /// route opens. Their owner steps wait for the module's next open. One that
+    /// cannot be finished stays and is named in `failed`; the others go on.
     @discardableResult
-    public func recoverPublishes() async throws -> Int {
+    public func recoverPublishes() async throws -> RecoveredPublishes {
         let hold = try await writer.lockPublishes()
         publishing += 1
         defer {
             publishing -= 1
             hold.release()
         }
-        var found = 0
+        var recovered = RecoveredPublishes()
         // A version kept before a stop and not yet copied beside the projects.
         await refreshArchiveCopies()
         for data in try await writer.readJournals() {
-            var journal = try JSONDecoder().decode(PublishJournal.self, from: data)
-            found += 1
-            try await applyStoreSteps(&journal)
-            unfinished.insert(journal.module)
+            do {
+                var journal = try JSONDecoder().decode(PublishJournal.self, from: data)
+                do {
+                    try await applyStoreSteps(&journal)
+                    unfinished.insert(journal.module)
+                    recovered.finished += 1
+                } catch {
+                    recovered.failed.append("\(journal.id) (\(journal.identity.name)): \(error)")
+                }
+            } catch {
+                recovered.failed.append("a journal that cannot be read: \(error)")
+            }
         }
-        return found
+        return recovered
+    }
+
+    /// What `recoverPublishes` did with the journals it found.
+    public struct RecoveredPublishes: Equatable, Sendable {
+        public var finished = 0
+        /// The journals left as they are, each with its module and the error.
+        public var failed: [String] = []
     }
 
     /// The owner's steps of the module's unfinished publishes, now that its
@@ -403,11 +418,17 @@ extension GhidraHost {
                 hold.release()
             }
             for data in try await writer.readJournals() {
-                var journal = try JSONDecoder().decode(PublishJournal.self, from: data)
-                guard journal.module == module else { continue }
-                try await applyStoreSteps(&journal)
-                try await applyOwnerSteps(&journal, record: record)
-                try await writer.removeJournal(id: journal.id)
+                guard var journal = try? JSONDecoder().decode(PublishJournal.self, from: data),
+                      journal.module == module else { continue }
+                do {
+                    try await applyStoreSteps(&journal)
+                    try await applyOwnerSteps(&journal, record: record)
+                    try await writer.removeJournal(id: journal.id)
+                } catch {
+                    // Left for the next start: the journal says where it
+                    // stopped. The module's other publishes go on.
+                    continue
+                }
                 await noteProposalsApplied(journal.typeProposals ?? [], module: module, revision: journal.rev,
                                            version: journal.typesVersion?.version,
                                            relinked: journal.library?.relinked ?? [])

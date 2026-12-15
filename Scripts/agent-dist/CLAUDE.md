@@ -46,8 +46,8 @@ the description, the registry and the store. Read it before the first review;
   folder's absolute paths and starts a Claude Code session here.
 - The console is `http://127.0.0.1:<port>/admin` (the port is in `var/port`);
   its token is `var/admin-token.txt`. With `remote.env` it is
-  `<BYTERIPPER_SERVER_URL>/admin`, and of the scripts only `agent.sh`
-  applies.
+  `<BYTERIPPER_SERVER_URL>/admin`, and of the scripts only `doctor.sh` and `agent.sh`
+  apply.
 - Ghidra is not shipped. `GHIDRA_HOME` names an install; otherwise the newest
   `~/Projects/ghidra/ghidra_*` is used. A JDK is needed for the owner.
 - A dump is uploaded in the console (Documents ▸ Add a dump); the server opens

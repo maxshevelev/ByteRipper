@@ -121,9 +121,10 @@ public final class Server {
             // module's next open.
             do {
                 let left = try await host.recoverPublishes()
-                if left > 0 { log("publishes finished from their journals: \(left)") }
+                if left.finished > 0 { log("publishes finished from their journals: \(left.finished)") }
+                for failure in left.failed { log("a publish's journal could not be finished: \(failure)") }
             } catch {
-                log("a publish's journal could not be finished: \(error)")
+                log("the publishes' journals could not be read: \(error)")
             }
             let feed = cas.feed
             GhidraRoutes.projectsRoot = configuration.projects
@@ -307,8 +308,9 @@ public final class Server {
         })
     }
 
-    /// What the server calls itself to an agent and on the console.
-    public nonisolated static let version = "1"
+    /// The build, as an agent and the console are told it: the install's
+    /// `VERSION`, or "dev" for a build that runs from a checkout.
+    public nonisolated static let version = build().version ?? "dev"
 
     /// This server's own binary, absolute — the thing an MCP client's relay
     /// starts. `CommandLine.arguments` holds what the operator typed, which is
