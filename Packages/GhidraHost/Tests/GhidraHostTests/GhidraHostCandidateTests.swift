@@ -864,7 +864,9 @@ final class GhidraHostCandidateTests: XCTestCase {
         if let only = ProcessInfo.processInfo.environment["PUBLISH_STOP_ONLY"] {
             stops = stops.filter { "\($0.step.rawValue)\($0.marked ? "" : "-unmarked")" == only }
         }
-        for stop in stops {
+        for (index, stop) in stops.enumerated() {
+            // Minutes in all: a line for each, so a run that hangs is told from one that works.
+            print("STOP \(index + 1)/\(stops.count) \(stop.step.rawValue)\(stop.marked ? "" : " unmarked")")
             let state = try await run(stop)
             for key in Set(whole.keys).union(state.keys).sorted() where whole[key] != state[key] {
                 XCTFail("\(stop.step.rawValue)\(stop.marked ? "" : " unmarked"): \(key): \(state[key] ?? "nil") instead of \(whole[key] ?? "nil")")

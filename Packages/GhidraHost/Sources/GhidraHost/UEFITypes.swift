@@ -24,7 +24,10 @@ public enum UEFITypes {
     /// The archives' name and the recipe's `types`: the tag and the revision.
     public static let types = "\(edk2Tag)-r\(typesRevision)"
     static let edk2Tarball = URL(string: "https://codeload.github.com/tianocore/edk2/tar.gz/refs/tags/\(edk2Tag)")!
-    static let guidsURL = URL(string: "https://raw.githubusercontent.com/LongSoft/UEFITool/new_engine/common/guids.csv")!
+    /// UEFITool's catalogue at one commit, as EDK2 is at one tag: the names go
+    /// into every artifact, so each machine reads the same ones.
+    static let guidsURL = URL(string: "https://raw.githubusercontent.com/LongSoft/UEFITool/"
+                              + "0a6c52a2aceb218b2ff91e19075254e557f73b55/common/guids.csv")!
     static let decFiles = ["MdePkg/MdePkg.dec", "MdeModulePkg/MdeModulePkg.dec"]
 
     public static var cacheRoot: URL {
@@ -51,9 +54,32 @@ public enum UEFITypes {
         public func archive(bits32: Bool) -> URL { bits32 ? gdtIa32 : gdtX64 }
     }
 
-    /// Builds whatever of the cache is missing and returns its paths.
+    /// Builds whatever of the cache is missing and returns its paths. Modules
+    /// created at once wait for one build; another process's build ends in the
+    /// same files, and whichever is done first is kept.
     public static func ensure(install: GhidraInstall, sources: OwnerSources, root: URL = cacheRoot,
-                              progress: @Sendable (String) -> Void = { _ in }) async throws -> Paths {
+                              progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Paths {
+        try await builds.value(for: root.path) {
+            try await build(install: install, sources: sources, root: root, progress: progress)
+        }
+    }
+
+    /// The build under way for each cache folder.
+    private actor Builds {
+        private var running: [String: Task<Paths, Error>] = [:]
+
+        func value(for key: String, _ build: @escaping @Sendable () async throws -> Paths) async throws -> Paths {
+            if let task = running[key] { return try await task.value }
+            let task = Task { try await build() }
+            running[key] = task
+            defer { running[key] = nil }
+            return try await task.value
+        }
+    }
+    private static let builds = Builds()
+
+    private static func build(install: GhidraInstall, sources: OwnerSources, root: URL,
+                              progress: @Sendable (String) -> Void) async throws -> Paths {
         let paths = Paths(root: root)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let fm = FileManager.default
@@ -65,18 +91,25 @@ public enum UEFITypes {
             progress("Building the UEFI type archives in Ghidra (about a minute)")
             try buildArchives(install: install, sources: sources, edk2: paths.edk2, paths: paths)
         }
-        if !fm.fileExists(atPath: paths.guidsCSV.path) {
-            progress("Downloading the GUID catalogue")
-            // EDK2's own names still name the standard GUIDs without it.
-            if let (file, response) = try? await URLSession.shared.download(from: guidsURL),
-               (response as? HTTPURLResponse)?.statusCode == 200 {
-                try? fm.moveItem(at: file, to: paths.guidsCSV)
-            }
-        }
         if !fm.fileExists(atPath: paths.guidsTSV.path) {
+            if !fm.fileExists(atPath: paths.guidsCSV.path) {
+                progress("Downloading the GUID catalogue")
+                try await fetchCatalogue(to: paths.guidsCSV)
+            }
             try writeTable(edk2: paths.edk2, csv: paths.guidsCSV, to: paths.guidsTSV)
         }
         return paths
+    }
+
+    /// Refused rather than done without: the table is kept, and every module
+    /// made with one that lacks the catalogue would lack its names.
+    static func fetchCatalogue(to target: URL) async throws {
+        let (file, response) = try await URLSession.shared.download(from: guidsURL)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw GhidraHostError(.install, "\(guidsURL) could not be downloaded; is GitHub reachable?")
+        }
+        try keep(file, as: target, unless: target)
     }
 
     static func fetchEDK2(into target: URL) async throws {
@@ -85,8 +118,8 @@ public enum UEFITypes {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GhidraHostError(.install, "\(edk2Tarball) could not be downloaded; is GitHub reachable?")
         }
-        let partial = target.appendingPathExtension("part")
-        try? FileManager.default.removeItem(at: partial)
+        let partial = target.appendingPathExtension("part-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: partial) }
         try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: true)
         let log = partial.appendingPathExtension("log")
         defer { try? FileManager.default.removeItem(at: log) }
@@ -100,8 +133,7 @@ public enum UEFITypes {
             throw GhidraHostError(.install, "unpacking \(edk2Tag) failed: "
                                   + ((try? String(contentsOf: log, encoding: .utf8)) ?? ""))
         }
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: partial, to: target)
+        try keep(partial, as: target, unless: target.appendingPathComponent("MdePkg/Include"))
     }
 
     /// Every package's `Library` folder of the tag but CryptoPkg's, whose
@@ -113,8 +145,8 @@ public enum UEFITypes {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw GhidraHostError(.install, "\(edk2Tarball) could not be downloaded; is GitHub reachable?")
         }
-        let partial = target.appendingPathExtension("part")
-        try? FileManager.default.removeItem(at: partial)
+        let partial = target.appendingPathExtension("part-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: partial) }
         try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: true)
         let log = partial.appendingPathExtension("log")
         defer { try? FileManager.default.removeItem(at: log) }
@@ -141,8 +173,7 @@ public enum UEFITypes {
             }
         try Data((paths.joined(separator: "\n") + "\n").utf8)
             .write(to: partial.appendingPathComponent(EDK2Evidence.listingName))
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: partial, to: target)
+        try keep(partial, as: target, unless: target.appendingPathComponent(EDK2Evidence.listingName))
     }
 
     /// `BuildUefiTypes.java` in a headless run; a run needs a program, and a
@@ -169,10 +200,21 @@ public enum UEFITypes {
             let tail = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").suffix(30)
             throw GhidraHostError(.install, "BuildUefiTypes failed (exit \(status)):\n" + tail.joined(separator: "\n"))
         }
-        try? FileManager.default.removeItem(at: paths.gdtX64)
-        try? FileManager.default.removeItem(at: paths.gdtIa32)
-        try FileManager.default.moveItem(at: x64, to: paths.gdtX64)
-        try FileManager.default.moveItem(at: ia32, to: paths.gdtIa32)
+        try keep(x64, as: paths.gdtX64, unless: paths.gdtX64)
+        try keep(ia32, as: paths.gdtIa32, unless: paths.gdtIa32)
+    }
+
+    /// Puts what was made in its place, unless another process has put its own
+    /// there meanwhile: `whole` is there only in a finished one.
+    static func keep(_ made: URL, as target: URL, unless whole: URL) throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: whole.path) { return }
+        try? fm.removeItem(at: target)
+        do {
+            try fm.moveItem(at: made, to: target)
+        } catch {
+            guard fm.fileExists(atPath: whole.path) else { throw error }
+        }
     }
 
     // MARK: - The GUID table

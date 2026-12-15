@@ -21,6 +21,25 @@ final class UEFITypesTests: XCTestCase {
         XCTAssertEqual(found.first?.0, "3D6494F849C4D1428EA885BDD8C65BDE")
     }
 
+    /// Two processes fill the cache at once: the first one's files stay, and a
+    /// folder that was never finished gives way.
+    func testWhatAnotherProcessFinishedFirstIsKept() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        func folder(_ name: String, _ text: String?) throws -> URL {
+            let url = root.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            if let text { try Data(text.utf8).write(to: url.appendingPathComponent("whole")) }
+            return url
+        }
+        let target = try folder("target", nil), whole = target.appendingPathComponent("whole")
+        try UEFITypes.keep(try folder("first", "first"), as: target, unless: whole)
+        XCTAssertEqual(try String(contentsOf: whole, encoding: .utf8), "first")
+        try UEFITypes.keep(try folder("second", "second"), as: target, unless: whole)
+        XCTAssertEqual(try String(contentsOf: whole, encoding: .utf8), "first")
+    }
+
     /// The table built here from the cached EDK2 and catalogue equals the
     /// cached one; skipped where no cache was built on this machine.
     func testTheTableEqualsTheCachedOne() throws {

@@ -1007,6 +1007,8 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         let functions = try store.artifact(for: first.manifest).functions
         XCTAssertFalse(functions.isEmpty)
         let count = { (try? FileManager.default.contentsOfDirectory(atPath: store.objectsURL.path).count) ?? 0 }
+        // The code index is made behind the publish and is objects too: counted whole.
+        try await store.writeCodeIndex(artifact: first.manifest.artifact.sha256, module: module)
         let files = count()
         XCTAssertGreaterThan(files, functions.count, "cut into its functions")
         let entry = String(format: "0x%llX", functions[0].entry.value)
@@ -1017,6 +1019,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         XCTAssertNotEqual(second.manifest.artifact.sha256, first.manifest.artifact.sha256)
         XCTAssertEqual(try store.artifact(for: second.manifest).functions.count, functions.count)
         XCTAssertEqual(store.verify(), [])
+        try await store.writeCodeIndex(artifact: second.manifest.artifact.sha256, module: module)
         let added = count() - files
         print("PARTED PUBLISH functions \(functions.count) files \(files) added by the second publish \(added)")
         XCTAssertLessThan(added, functions.count / 2 + 8, "a revision shares what it did not change")

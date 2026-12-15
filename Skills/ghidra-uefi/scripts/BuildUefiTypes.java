@@ -61,7 +61,7 @@ public class BuildUefiTypes extends GhidraScript {
 
     private void build(String include, File out, String processor, String language)
             throws Exception {
-        String[] files = {
+        List<String> files = new ArrayList<>(List.of(
             "ProcessorBind.h",
             "Uefi/UefiBaseType.h",
             "Uefi/UefiSpec.h",
@@ -70,19 +70,17 @@ public class BuildUefiTypes extends GhidraScript {
             "PiPei.h",
             "PiSmm.h",
             "Library/PeimEntryPoint.h",
-            "Library/UefiDriverEntryPoint.h",
-            include + "/Pi/",
-            include + "/Ppi/",
-            include + "/Protocol/",
-            include + "/IndustryStandard/",
-        };
+            "Library/UefiDriverEntryPoint.h"));
+        for (String folder : List.of("Pi", "Ppi", "Protocol", "IndustryStandard")) {
+            files.addAll(headers(new File(include, folder)));
+        }
         String[] includePaths = { include + "/" + processor, include };
         String[] cppArgs = { "-DSTATIC_ASSERT=static_assert" };
 
         File archive = new File(out, "uefi_" + processor + ".gdt");
         archive.delete();
         new File(archive.getPath() + ".ulock").delete();
-        FileDataTypeManager types = CParserUtils.parseHeaderFiles(null, files, includePaths,
+        FileDataTypeManager types = CParserUtils.parseHeaderFiles(null, files.toArray(new String[0]), includePaths,
             cppArgs, archive.getAbsolutePath(), language, "windows", monitor);
         int transaction = types.startTransaction("value sets");
         try {
@@ -97,6 +95,32 @@ public class BuildUefiTypes extends GhidraScript {
         println("wrote " + types.getDataTypeCount(true) + " types to " + archive);
         types.save();
         types.close();
+    }
+
+    /**
+     * A folder's headers in one order on every system. Given the folder, the
+     * parser takes them as the file system lists them, and that order decides
+     * two things: whether a header that leans on an earlier one is read at all
+     * (`PxeBaseCodeCallBack.h`), and the numbers of the unnamed types
+     * (`_union_4186`), which go into every artifact. The order is the one APFS
+     * lists a folder in, the order the archives in use were built in: by the
+     * low 22 bits of the CRC-32C of the lower-case name in UTF-32.
+     */
+    private static List<String> headers(File folder) {
+        String[] names = folder.list((parent, name) -> name.endsWith(".h"));
+        if (names == null) throw new IllegalStateException(folder + " is not in the checkout");
+        java.util.Arrays.sort(names,
+            java.util.Comparator.comparingLong(BuildUefiTypes::nameHash).thenComparing(name -> name));
+        List<String> paths = new ArrayList<>();
+        for (String name : names) paths.add(folder.getAbsolutePath() + "/" + name);
+        return paths;
+    }
+
+    private static long nameHash(String name) {
+        java.util.zip.CRC32C crc = new java.util.zip.CRC32C();
+        crc.update(name.toLowerCase(java.util.Locale.ROOT).getBytes(java.nio.charset.Charset.forName("UTF-32LE")));
+        // APFS leaves out the last inversion java.util.zip makes.
+        return ~crc.getValue() & 0x3FFFFF;
     }
 
     /**

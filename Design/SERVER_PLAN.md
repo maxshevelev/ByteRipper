@@ -251,8 +251,13 @@ or `HelpBook`, which are the app's.
       the change notification (inotify).
 - [ ] **Windows**: the same two, with `LockFileEx`, `ReadDirectoryChangesW` and
       `%LOCALAPPDATA%`.
-- [ ] **Ghidra on Linux**: the decompiler built with our patches, and the
-      artifacts compared with the ones macOS makes.
+- [x] **Ghidra on Linux**: `Scripts/make-patched-ghidra.sh` builds it there
+      with our patches. A module gives the same artifact as on macOS, byte for
+      byte; `SystemParityTests` compares the two over a folder of modules and
+      kept projects. What the types are built from is the same everywhere too:
+      EDK2 at a tag, the GUID catalogue at a commit, the headers in a fixed
+      order. Ghidra opens a project only for the user it was made by, so an
+      owner runs under the name the project holds.
 - [ ] **`analyzeHeadless`**: a `.bat` on Windows.
 - [ ] **Service definition**: systemd unit, Windows service.
 - [ ] **CI**: build and the package tests on Linux.

@@ -116,6 +116,18 @@ public struct GhidraProject: Sendable {
             && FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(Self.name).gpr").path)
     }
 
+    /// The user Ghidra keeps the project for (`module.rep/project.prp`): the one
+    /// whose machine made it. Ghidra opens it for no other, so a project brought
+    /// from another machine is opened in this name.
+    var user: String? {
+        guard let text = try? String(contentsOf: folder.appendingPathComponent("\(Self.name).rep/project.prp"),
+                                     encoding: .utf8),
+              let state = text.range(of: #"<STATE NAME="OWNER"[^>]*VALUE=""#, options: .regularExpression),
+              let end = text[state.upperBound...].firstIndex(of: "\"") else { return nil }
+        let name = String(text[state.upperBound..<end])
+        return name.isEmpty ? nil : name
+    }
+
     public func state() throws -> ProjectState {
         do {
             return try JSONDecoder().decode(ProjectState.self, from: Data(contentsOf: stateURL))

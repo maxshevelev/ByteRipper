@@ -94,10 +94,13 @@ enum OwnerBuild {
         let folder = try folder(in: cache(for: install), sources: sources)
         let jar = folder.appendingPathComponent("owner.jar")
         if FileManager.default.fileExists(atPath: jar.path) { return jar }
-        let classes = folder.appendingPathComponent("classes", isDirectory: true)
-        try? FileManager.default.removeItem(at: classes)
+        // A build's own files: two hosts may build the same jar at once, and one
+        // that cleared the other's classes left a jar with nothing in it.
+        let own = UUID().uuidString
+        let classes = folder.appendingPathComponent("classes-\(own)", isDirectory: true)
         try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
-        let log = folder.appendingPathComponent("build.log")
+        defer { try? FileManager.default.removeItem(at: classes) }
+        let log = folder.appendingPathComponent("build-\(own).log")
         let javac = install.jdk.appendingPathComponent("bin/javac")
         let status = try Subprocess.run(javac, ["-proc:none", "-nowarn", "-encoding", "UTF-8",
                                                 "-d", classes.path,
@@ -108,17 +111,17 @@ enum OwnerBuild {
             throw GhidraHostError(.install, "javac failed:\n" + String(text.suffix(3000)))
         }
         // Moved into place whole: another host may be asking for this jar.
-        let building = folder.appendingPathComponent("owner.jar.\(ProcessInfo.processInfo.processIdentifier)")
+        let building = folder.appendingPathComponent("owner-\(own).jar")
         let archive = try Subprocess.run(install.jdk.appendingPathComponent("bin/jar"),
                                          ["cf", building.path, "-C", classes.path, "."], log: log, timeout: 120)
         guard archive == 0 else { throw GhidraHostError(.install, "jar failed; log: \(log.path)") }
+        try? FileManager.default.removeItem(at: log)
         if (try? FileManager.default.moveItem(at: building, to: jar)) == nil {
             try? FileManager.default.removeItem(at: building)
             guard FileManager.default.fileExists(atPath: jar.path) else {
                 throw GhidraHostError(.install, "the owner's jar could not be put in \(folder.path)")
             }
         }
-        try? FileManager.default.removeItem(at: classes)
         return jar
     }
 

@@ -121,9 +121,26 @@ if [ -e "$stock/byteripper-language-patch" ]; then
     exit 1
 fi
 
-export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25+)}"
-mkdir -p "$(dirname "$copy")"
-cp -c -R "$stock" "$copy" 2>/dev/null || cp -R "$stock" "$copy"
+# What differs by system: where a JDK is found, the compiler, and the name
+# Ghidra gives the decompiler's folder.
+case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) os=mac_arm_64 ;;
+    Darwin-*) os=mac_x86_64 ;;
+    Linux-aarch64) os=linux_arm_64 ;;
+    Linux-*) os=linux_x86_64 ;;
+    *) echo "no decompiler build for $(uname -s)" >&2; exit 1 ;;
+esac
+if [ "$(uname -s)" = Darwin ]; then
+    export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25+)}"
+    cxx="clang++ -std=c++11"
+else
+    export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
+    cxx="g++ -std=c++11"
+fi
+# A clone where the file system makes one (APFS), a copy elsewhere; both into
+# the folder made here, so a clone that fails halfway is copied over.
+mkdir -p "$copy"
+cp -c -R "$stock/." "$copy/" 2>/dev/null || cp -Rp "$stock/." "$copy/"
 patch -s -p1 -d "$copy" < "$patches/$id.patch"
 patch -s -p1 -d "$copy" < "$patches/$nds32_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$bmski_id.patch"
@@ -147,9 +164,10 @@ patch -s -p1 -d "$copy" < "$patches/$switch_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$flat_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$joined_id.patch"
 build="$(mktemp -d)"
-cp -R "$copy/$cpp/" "$build/"
-make -s -C "$build" -j8 ghidra_opt CXX="clang++ -std=c++11" >/dev/null
-case "$(uname -m)" in arm64) os=mac_arm_64 ;; *) os=mac_x86_64 ;; esac
+# The times kept, or `make` takes the parsers Ghidra ships for stale and asks
+# for a bison to write them again.
+cp -Rp "$copy/$cpp/." "$build/"
+make -s -C "$build" -j8 ghidra_opt CXX="$cxx" >/dev/null
 [ -d "$copy/Ghidra/Features/Decompiler/os/$os" ] || { echo "$copy: no decompiler for $os to replace" >&2; exit 1; }
 cp "$build/ghidra_opt" "$copy/Ghidra/Features/Decompiler/os/$os/decompile"
 rm -rf "$build"

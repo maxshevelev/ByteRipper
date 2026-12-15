@@ -48,6 +48,17 @@ public struct GhidraInstall: Equatable, Sendable {
         variables["JAVA_HOME"] = jdk.path
         return variables
     }
+
+    /// Makes the folder Ghidra caches files in for a user, whole. Every Ghidra
+    /// process makes it at its start if it is missing, and of two that start
+    /// at once on a new machine one fails: "Failed to init global cache".
+    static func prepareCache(user: String, in root: URL = URL(fileURLWithPath: "/var/tmp", isDirectory: true)) {
+        guard !user.isEmpty, !user.contains("/") else { return }
+        try? FileManager.default.createDirectory(
+            at: root.appendingPathComponent("\(user)-ghidra/fscache2/new", isDirectory: true),
+            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+
     public var java: URL { jdk.appendingPathComponent("bin/java") }
 
     /// The language patches this install was compiled with (x86, NDS32), as

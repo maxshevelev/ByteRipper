@@ -180,6 +180,62 @@ final class GhidraHostUnitTests: XCTestCase {
                        "the same sources elsewhere, or newer on disk, are the same jar")
     }
 
+    /// Two hosts that find no jar build it side by side, and both get a whole one.
+    func testTwoHostsBuildTheSameJarAtOnce() async throws {
+        guard let install = try? GhidraInstall.find() else { throw XCTSkip("no Ghidra on this machine") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let owner = root.appendingPathComponent("sources/owner", isDirectory: true)
+        try FileManager.default.createDirectory(at: owner, withIntermediateDirectories: true)
+        let sources = OwnerSources.directory(at: root.appendingPathComponent("sources"))
+        for file in sources.files {
+            // New bytes, so a jar no earlier run left.
+            let text = try Data(contentsOf: OwnerSources.checkout.files.first {
+                $0.lastPathComponent == file.lastPathComponent }!) + Data("\n// \(root.lastPathComponent)\n".utf8)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try text.write(to: file)
+        }
+        let folder = try OwnerBuild.folder(in: OwnerBuild.cache(for: install), sources: sources)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await withThrowingTaskGroup(of: URL.self) { group in
+            for _ in 0..<3 { group.addTask { try OwnerBuild.jar(for: install, sources: sources) } }
+            for try await jar in group {
+                let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: jar.path)[.size] as? Int)
+                XCTAssertGreaterThan(size, 100_000, "the owner's classes are in it")
+            }
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["owner.jar"],
+                       "a build leaves nothing else")
+    }
+
+    func testAProjectNamesTheUserGhidraKeepsItFor() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = GhidraProject(root: root, module: SHA256Digest(data: Data("x".utf8)))
+        XCTAssertNil(project.user, "no project yet")
+        let folder = project.folder.appendingPathComponent("module.rep", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("""
+        <FILE_INFO>
+            <BASIC_INFO>
+                <STATE NAME="OWNER" TYPE="string" VALUE="another" />
+            </BASIC_INFO>
+        </FILE_INFO>
+        """.utf8).write(to: folder.appendingPathComponent("project.prp"))
+        XCTAssertEqual(project.user, "another")
+    }
+
+    func testGhidrasCacheFolderIsMadeBeforeAnyGhidraStarts() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        GhidraInstall.prepareCache(user: "another", in: root)
+        GhidraInstall.prepareCache(user: "another", in: root)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("another-ghidra/fscache2/new").path))
+        GhidraInstall.prepareCache(user: "../outside", in: root)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["another-ghidra"])
+    }
+
     func testAnExitedChildReadsAsGone() throws {
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("zombie-\(UUID()).log")
         defer { try? FileManager.default.removeItem(at: log) }

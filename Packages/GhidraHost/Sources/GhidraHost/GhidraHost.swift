@@ -281,6 +281,7 @@ public actor GhidraHost {
         if let install { return install }
         let found = try GhidraInstall.find(home: configuration.ghidraHome)
         install = found
+        GhidraInstall.prepareCache(user: NSUserName())
         return found
     }
 
@@ -1390,8 +1391,14 @@ public actor GhidraHost {
         defer { starting[module] = nil }
         let record = try await task.value
         await finishPublishes(module, record: record)
-        await migrateSharedEFIAPI(module)
-        await migrateSharedEDK2Enums(module)
+        // Each takes the publishes' hold. A publish of this host that holds it
+        // and starts an owner for one of its steps — an interrupted one being
+        // finished, as the server starts — would wait for itself for ever: the
+        // next owner does them.
+        if publishing == 0 {
+            await migrateSharedEFIAPI(module)
+            await migrateSharedEDK2Enums(module)
+        }
         return record
     }
 
@@ -1444,11 +1451,15 @@ public actor GhidraHost {
         let install = try ghidra()
         let jar = try OwnerBuild.jar(for: install, sources: configuration.sources)
         let state = try await retypedForCurrentArchive(project, try project.state())
-        var arguments = ["-Xmx4G", "-Djava.awt.headless=true",
-                         "-cp", (install.classpath() + [jar.path]).joined(separator: ":"), "Owner",
-                         "--project-dir", project.folder.path, "--project-name", GhidraProject.name,
-                         "--program", state.program, "--module", project.module.hex,
-                         "--project-id", state.project]
+        var arguments = ["-Xmx4G", "-Djava.awt.headless=true"]
+        if let user = project.user {
+            arguments.append("-Duser.name=\(user)")
+            GhidraInstall.prepareCache(user: user)
+        }
+        arguments += ["-cp", (install.classpath() + [jar.path]).joined(separator: ":"), "Owner",
+                      "--project-dir", project.folder.path, "--project-name", GhidraProject.name,
+                      "--program", state.program, "--module", project.module.hex,
+                      "--project-id", state.project]
         if let archive = Self.typeArchive(for: state) {
             arguments += ["--types", archive.path]
         }
