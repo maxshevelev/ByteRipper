@@ -218,10 +218,19 @@ Analysis**. Make a token per Mac:
 bin/byteripper-server token add --name bench-imac --preset app --tokens var/support/tokens.json
 ```
 
-The secret is shown once; every address needs one, loopback included. There is
-no MCP over the network: an agent connects through the local socket, so an
-agent that is not on this Mac uses the app's own connection or a copy of the
-folder there, reading the store from the server.
+The secret is shown once; every address needs one, loopback included.
+
+An agent on another machine reaches the same tools at `/mcp`, with a token of
+the `agent` preset:
+
+```bash
+bin/byteripper-server token add --name ec-manager --preset agent --tokens var/support/tokens.json
+claude mcp add --transport http byteripper https://<server>/mcp --header "Authorization: Bearer <secret>"
+```
+
+A module it takes into work is held by the token's name. A Ghidra call can take
+minutes and is answered when it is done: a proxy in front of the server must let
+a request run that long.
 
 ## Updating
 

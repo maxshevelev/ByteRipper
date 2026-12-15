@@ -105,7 +105,17 @@ extension GhidraHost {
         try encoder.encode(leaseBook).write(to: file, options: .atomic)
     }
 
-    func holderName(_ holder: String?) -> String { holder ?? configuration.holder }
+    func holderName(_ holder: String?) -> String { holder ?? callerHolder }
+
+    /// Who a call without a holder of its own is made by: the token a
+    /// remote MCP request came on (`caller`), else this host's own holder —
+    /// the server's local MCP socket, which does not say who is on it.
+    var callerHolder: String { Self.caller ?? configuration.holder }
+
+    /// The holder of the calls made inside `withValue`: the server's MCP over
+    /// HTTP sets it to the name of the request's token, so a module taken
+    /// through it is held by that name, as the app's HTTP calls are.
+    @TaskLocal public static var caller: String?
 
     /// The module's lease now, if any.
     public func workLease(_ module: SHA256Digest) -> WorkLease? { leaseBook.leases[module.hex] }

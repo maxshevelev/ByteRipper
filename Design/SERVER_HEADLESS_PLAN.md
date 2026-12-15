@@ -3,6 +3,13 @@
 > Status: proposal, 2026-10-29; revised after review the same day. Extends
 > `Design/SERVER_PLAN.md`; its §6.4 ("`/mcp` kept but not advertised") is
 > withdrawn — the server serves no MCP over the network at all.
+>
+> 2026-12-15: reversed for hosting. A server on a remote host has no agent
+> beside it, and the person keeps no app running to relay one, so the same
+> tools are served at `/mcp` behind a token with the `agent` right
+> (`ServerMCP/MCPOverHTTP.swift`); a module such an agent takes is held by the
+> token's name. The local socket stays as it is. Dumps reach a remote server
+> only by upload in the console.
 
 ## 1. The decision in one page
 

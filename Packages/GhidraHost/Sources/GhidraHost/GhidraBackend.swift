@@ -266,12 +266,12 @@ extension GhidraHost: GhidraBackend {
 
     /// Offered by this host's own holder — the server's local MCP.
     public func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data {
-        try await addGuid(request, by: configuration.holder)
+        try await addGuid(request, by: callerHolder)
     }
 
     /// Reported by this host's own holder — the server's local MCP.
     public func reportIssue(_ report: IssueBook.Report) async throws -> Data {
-        try await reportIssue(report, by: configuration.holder)
+        try await reportIssue(report, by: callerHolder)
     }
 
     public nonisolated func reportIssue(_ report: IssueBook.Report, by reporter: String) async throws -> Data {
@@ -283,20 +283,20 @@ extension GhidraHost: GhidraBackend {
     }
 
     public func myIssues(limit: Int) async throws -> Data {
-        try await myIssues(by: configuration.holder, limit: limit)
+        try await myIssues(by: callerHolder, limit: limit)
     }
 
     public func confirmIssue(_ id: String, works: Bool, note: String?) async throws -> Data {
-        try await confirmIssue(id, works: works, note: note, by: configuration.holder)
+        try await confirmIssue(id, works: works, note: note, by: callerHolder)
     }
 
     /// Called by this host's own holder — the server's local MCP.
     public func tickets(_ request: TicketBook.Request) async throws -> Data {
-        try await ticketCall(request, holder: configuration.holder)
+        try await ticketCall(request, holder: callerHolder)
     }
 
     public func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
-        try await typeProposalCall(request, holder: configuration.holder)
+        try await typeProposalCall(request, holder: callerHolder)
     }
 
     public nonisolated func myIssues(by reporter: String, limit: Int) async throws -> Data {

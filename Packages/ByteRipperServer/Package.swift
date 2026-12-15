@@ -57,6 +57,7 @@ let package = Package(
             "DumpHost",
             .product(name: "AgentDocuments", package: "AgentDocuments"),
             .product(name: "AgentKit", package: "AgentKit"),
+            .product(name: "HTTPService", package: "HTTPService"),
             .product(name: "BytePattern", package: "BytePattern"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "GhidraHost", package: "GhidraHost"),

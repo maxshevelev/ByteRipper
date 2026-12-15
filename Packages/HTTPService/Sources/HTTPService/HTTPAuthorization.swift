@@ -7,6 +7,9 @@ public enum HTTPRight: String, CaseIterable, Codable, Sendable, Hashable {
     case casRead = "cas.read"
     case casWrite = "cas.write"
     case ghidraUse = "ghidra.use"
+    /// The server's MCP over HTTP: an agent on another machine, with every
+    /// tool the local socket serves.
+    case agent = "agent"
     case admin = "admin"
 }
 

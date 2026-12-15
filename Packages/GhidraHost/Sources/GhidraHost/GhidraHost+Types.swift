@@ -318,7 +318,7 @@ extension GhidraHost {
         merged.changed = true
         merged.withdrawn = said["withdrawn"] as? [String] ?? []
         if let version = try await nextTypeVersion(bits: bits, folder: folder, after: current, answer: merged,
-                                                   by: configuration.holder, module: module,
+                                                   by: callerHolder, module: module,
                                                    reason: said["reason"] as? String) {
             _ = try await writer.writeTypeArchive(bits: bits, version: version)
             try await refreshArchiveCopy(bits: bits)

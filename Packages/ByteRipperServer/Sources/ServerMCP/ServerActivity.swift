@@ -95,6 +95,15 @@ public final class ServerActivity {
 
     public init() {}
 
+    private var lastNumber = 0
+
+    /// A number for a new connection, unique across every transport that
+    /// reports here — the local socket and the MCP over HTTP.
+    public func nextNumber() -> Int {
+        lastNumber += 1
+        return lastNumber
+    }
+
     @discardableResult
     public func opened(number: Int, about: String?, clientPID: Int32? = nil) -> Row {
         let row = Row(number: number, about: about, clientPID: clientPID, started: Date())

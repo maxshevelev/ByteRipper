@@ -184,6 +184,10 @@ public final class Server {
         }
         mcp = socket
         log("local MCP on \(configuration.mcpSocket.path), \(tools.count) tools")
+        // The same tools over HTTP, for an agent on another machine: behind a
+        // token with the `agent` right, its calls made by that token's name.
+        // The console lists its connections beside the socket's.
+        router.merge(MCPOverHTTP(server: agentServer, activity: socket.activity).routes())
 
         // The console, on every address behind the admin token, and only
         // under this server's own names (decision 19).

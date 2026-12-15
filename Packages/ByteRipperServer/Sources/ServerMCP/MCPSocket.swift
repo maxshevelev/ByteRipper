@@ -10,14 +10,14 @@ import Foundation
 public final class MCPSocket {
     public let path: String
     public let server: AgentServer
-    public let activity = ServerActivity()
+    public let activity: ServerActivity
     private var listener: UnixSocketListener?
     private var connections: [ObjectIdentifier: UnixSocketConnection] = [:]
-    private var nextNumber = 1
 
-    public init(path: String, server: AgentServer) {
+    public init(path: String, server: AgentServer, activity: ServerActivity? = nil) {
         self.path = path
         self.server = server
+        self.activity = activity ?? ServerActivity()
     }
 
     public var isListening: Bool { listener != nil }
@@ -47,8 +47,7 @@ public final class MCPSocket {
         }
         let key = ObjectIdentifier(socket)
         connections[key] = socket
-        let number = nextNumber
-        nextNumber += 1
+        let number = activity.nextNumber()
         let peer = socket.peerPID.map { AgentPeer.of(relayPID: $0) }
         let about = socket.peerPID.map(Self.about)
         activity.opened(number: number, about: about, clientPID: peer?.clientPID)

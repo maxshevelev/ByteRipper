@@ -1,0 +1,229 @@
+import AgentKit
+import Foundation
+import GhidraHost
+import HTTPService
+
+/// The server's MCP over HTTP: the tools the local socket serves, for an
+/// agent on another machine (`Design/SERVER_HEADLESS_PLAN.md` §7). One route,
+/// `/mcp`, behind a token with the `agent` right; the token's name is who the
+/// calls are made by, so a module an agent takes is held by that name.
+///
+/// The transport is MCP's Streamable HTTP in its plainest form: a client
+/// POSTs one JSON-RPC message; a request is answered with its response as
+/// `application/json` once it is ready — a Ghidra call that takes minutes
+/// keeps the request open that long — and a notification or a response with
+/// 202. Progress notifications are not sent: there is no stream to put them
+/// on. A legacy client's `initialize` starts a session, named by the
+/// `Mcp-Session-Id` header the answer carries and the client sends back; a
+/// modern request without one is served on a connection of its own.
+public actor MCPOverHTTP {
+    public let server: AgentServer
+    private let activity: ServerActivity
+    /// A session nobody used for this long is closed.
+    public let idleLimit: TimeInterval
+
+    private var sessions: [String: Session] = [:]
+
+    private struct Session {
+        let connection: AgentConnection
+        let mailbox: Mailbox
+        /// The token the session was opened with: another token's request
+        /// names a session it cannot use.
+        let principal: String
+        let number: Int
+        var lastUsed: Date
+    }
+
+    public init(server: AgentServer, activity: ServerActivity, idleLimit: TimeInterval = 3600) {
+        self.server = server
+        self.activity = activity
+        self.idleLimit = idleLimit
+    }
+
+    /// The routes: POST answers a message, DELETE ends a session, GET says
+    /// there is no stream to open.
+    public nonisolated func routes() -> HTTPRouter {
+        var router = HTTPRouter()
+        let access = HTTPAccess.rights([.agent])
+        router.add("POST", "/mcp", maxBodyBytes: server.limits.maxLineBytes, access: access) { request in
+            try await self.post(request)
+        }
+        router.add("DELETE", "/mcp", access: access) { request in
+            await self.end(request)
+        }
+        router.add("GET", "/mcp", access: access) { _ in
+            HTTPResponse(.methodNotAllowed, headers: ["allow": "POST, DELETE"])
+        }
+        return router
+    }
+
+    static let sessionHeader = "mcp-session-id"
+
+    func post(_ request: HTTPRequest) async throws -> HTTPResponse {
+        guard let principal = request.principal else { throw HTTPError(.unauthorized, "a bearer token is required") }
+        guard let message = try? JSONValue.parse(request.body), case .object(let members) = message else {
+            throw HTTPError(.badRequest, "the body is one JSON-RPC message")
+        }
+        closeIdle()
+        let method = members["method"]?.stringValue
+        let id = members["id"]
+        let isRequest = method != nil && id != nil && id != .null
+
+        // The session the message belongs to: the header's, a new one for an
+        // `initialize`, or a connection of its own for anything else.
+        var sessionID = request.headers[Self.sessionHeader]
+        let session: Session
+        if let given = sessionID {
+            guard let found = sessions[given], found.principal == principal.id else {
+                throw HTTPError(.notFound, "no such MCP session: start again with initialize")
+            }
+            session = found
+        } else {
+            session = await open(principal)
+            if method == "initialize" {
+                let made = UUID().uuidString
+                sessions[made] = session
+                sessionID = made
+            }
+        }
+        if let sessionID { sessions[sessionID]?.lastUsed = Date() }
+        let lone = sessionID == nil
+
+        var line = request.body
+        line.append(0x0A)
+        let connection = session.connection
+        let reply: Data?
+        if isRequest, let id {
+            let waiting = session.mailbox.expect(id)
+            await GhidraHost.$caller.withValue(principal.name) {
+                await connection.receive(line)
+            }
+            reply = await waiting.value
+        } else {
+            await GhidraHost.$caller.withValue(principal.name) {
+                await connection.receive(line)
+            }
+            reply = nil
+        }
+        if lone {
+            await connection.waitUntilIdle()
+            await connection.close()
+            let number = session.number
+            await MainActor.run { activity.closed(number) }
+        }
+        var headers: [String: String] = [:]
+        if let sessionID { headers["mcp-session-id"] = sessionID }
+        guard let reply else { return HTTPResponse(HTTPStatus(202, "Accepted"), headers: headers) }
+        headers["content-type"] = "application/json"
+        return HTTPResponse(.ok, headers: headers, body: reply)
+    }
+
+    func end(_ request: HTTPRequest) async -> HTTPResponse {
+        guard let id = request.headers[Self.sessionHeader], let session = sessions[id],
+              session.principal == request.principal?.id else {
+            return HTTPResponse(.notFound)
+        }
+        sessions[id] = nil
+        await close(session)
+        return HTTPResponse(.ok)
+    }
+
+    private func open(_ principal: HTTPPrincipal) async -> Session {
+        let mailbox = Mailbox()
+        let activity = self.activity
+        let about = "token \(principal.name), over HTTP"
+        let number = await MainActor.run {
+            let number = activity.nextNumber()
+            activity.opened(number: number, about: about)
+            return number
+        }
+        let connection = AgentConnection(
+            server: server,
+            connection: AgentConnectionTag(number: number, about: about),
+            send: { mailbox.deliver($0) },
+            observer: { record in
+                Task { @MainActor in activity.finished(record, connection: number) }
+            },
+            onFirstMessage: {
+                Task { @MainActor in activity.spoke(number) }
+            },
+            onCallStarted: { record in
+                Task { @MainActor in activity.started(record, connection: number) }
+            })
+        return Session(connection: connection, mailbox: mailbox, principal: principal.id, number: number,
+                       lastUsed: Date())
+    }
+
+    private func close(_ session: Session) async {
+        await session.connection.close()
+        session.mailbox.abandon()
+        let number = session.number
+        await MainActor.run { activity.closed(number) }
+    }
+
+    private func closeIdle(now: Date = Date()) {
+        for (id, session) in sessions where now.timeIntervalSince(session.lastUsed) > idleLimit {
+            sessions[id] = nil
+            Task { await close(session) }
+        }
+    }
+
+    /// How many sessions are open: for a test.
+    public var sessionCount: Int { sessions.count }
+}
+
+/// The answers a connection writes, handed to the request waiting for each
+/// by its id. What nobody waits for — a progress notification — is dropped.
+final class Mailbox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [Data: CheckedContinuation<Data?, Never>] = [:]
+    private var early: [Data: Data] = [:]
+    private var abandoned = false
+
+    /// The answer to the request `id`, once it is written; nil if the
+    /// session ends first.
+    func expect(_ id: JSONValue) -> Task<Data?, Never> {
+        let key = id.encoded()
+        return Task {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                if let answer = early.removeValue(forKey: key) {
+                    lock.unlock()
+                    continuation.resume(returning: answer)
+                } else if abandoned {
+                    lock.unlock()
+                    continuation.resume(returning: nil)
+                } else {
+                    waiting[key] = continuation
+                    lock.unlock()
+                }
+            }
+        }
+    }
+
+    /// One line the connection wrote.
+    func deliver(_ line: Data) {
+        var body = line
+        if body.last == 0x0A { body.removeLast() }
+        guard let message = try? JSONValue.parse(body), case .object(let members) = message,
+              members["method"] == nil, let id = members["id"] else { return }
+        let key = id.encoded()
+        lock.lock()
+        if let continuation = waiting.removeValue(forKey: key) {
+            lock.unlock()
+            continuation.resume(returning: body)
+        } else {
+            early[key] = body
+            lock.unlock()
+        }
+    }
+
+    func abandon() {
+        lock.lock()
+        abandoned = true
+        let all = waiting.values
+        waiting.removeAll()
+        lock.unlock()
+        for continuation in all { continuation.resume(returning: nil) }
+    }
+}

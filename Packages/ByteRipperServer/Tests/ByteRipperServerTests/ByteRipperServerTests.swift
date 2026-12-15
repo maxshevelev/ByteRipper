@@ -683,10 +683,10 @@ final class ServerTests: XCTestCase {
         let (ghidra, why) = try await call("GET", "ghidra/v1/modules", reader)
         XCTAssertEqual(ghidra, 403)
         XCTAssertTrue(why.contains("ghidra.use"), why)
-        // The network MCP is gone (`Design/SERVER_HEADLESS_PLAN.md` §9): an
-        // agent on the server uses the socket, not a route.
-        let status2 = try await call("POST", "mcp", reader, body: Data("{}".utf8)).0
-        XCTAssertEqual(status2, 404)
+        // The MCP over HTTP asks for the `agent` right, which no reader has.
+        let (status2, mcpWhy) = try await call("POST", "mcp", reader, body: Data("{}".utf8))
+        XCTAssertEqual(status2, 403)
+        XCTAssertTrue(mcpWhy.contains("agent"), mcpWhy)
         // A change of the registry itself — a rename, a take-out, a split, a
         // restore — is a proposal's: no route makes one, the administrator's
         // token included.

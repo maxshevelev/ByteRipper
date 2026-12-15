@@ -352,6 +352,8 @@
   function showSecret({ title, name, secret, preset, signedOutAfter }) {
     const usage = preset === "app"
       ? "Paste it into ByteRipper ▸ Settings ▸ Code Analysis on the Mac that uses this server."
+      : preset === "agent"
+        ? "The agent's MCP client connects to /mcp on this server's address and sends it as Authorization: Bearer <secret>."
       : preset === "admin"
         ? "It signs in to this console and opens every route."
         : "A client sends it as Authorization: Bearer <secret>.";
@@ -2083,7 +2085,8 @@
     if (!sure) return;
     const made = await act(() => call("POST", `/admin/api/tokens/${token.id}/rotate`));
     if (!made) return;
-    const preset = token.rights.includes("admin") ? "admin" : token.rights.includes("cas.write") ? "app" : "reader";
+    const preset = token.rights.includes("admin") ? "admin" : token.rights.includes("agent") ? "agent"
+      : token.rights.includes("cas.write") ? "app" : "reader";
     await showSecret({ title: "New secret", name: token.name, secret: made.secret, preset, signedOutAfter: made.signed_out });
     if (made.signed_out) signedOut();
   }
@@ -2102,6 +2105,7 @@
   const PRESET_NOTES = {
     reader: "Reads the analysis store. For a Mac or a script that only looks.",
     app: "Reads and writes the store and drives Ghidra: what ByteRipper on another Mac needs.",
+    agent: "The server's MCP over the network: an agent on another machine, with every tool the local socket has.",
     admin: "Everything, the console included. Keep these few.",
     custom: "Pick the rights one by one. Every token reads the store.",
   };
@@ -2123,7 +2127,7 @@
         checks.querySelectorAll("input").forEach((box) => { box.checked = granted.includes(box.value) || box.value === "cas.read"; });
       }
     };
-    append(seg, ["reader", "app", "admin", "custom"].map((which) =>
+    append(seg, ["reader", "app", "agent", "admin", "custom"].map((which) =>
       h("button", { type: "button", "data-preset": which, onclick: () => choose(which) }, which[0].toUpperCase() + which.slice(1))));
     choose("app");
     const error = h("div", {});

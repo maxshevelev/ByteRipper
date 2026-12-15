@@ -29,9 +29,9 @@ public enum TokenCommand: Equatable, Sendable {
           rotate          replace a token's secret; the old one stops working
           revoke          refuse a token from then on
 
-          --rights        cas.read, cas.write, ghidra.use, admin
+          --rights        cas.read, cas.write, ghidra.use, agent, admin
           --preset        reader (cas.read), app (cas.read, cas.write,
-                          ghidra.use), admin (all)
+                          ghidra.use), agent (cas.read, agent), admin (all)
           --tokens        the file, this server's own by default
         """
 

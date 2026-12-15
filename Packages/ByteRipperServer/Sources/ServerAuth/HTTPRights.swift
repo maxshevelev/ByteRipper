@@ -1,12 +1,14 @@
 import Foundation
 import HTTPService
 
-/// The three kinds of token the console and `token add --preset` offer
+/// The kinds of token the console and `token add --preset` offer
 /// (`Design/SERVER_HEADLESS_PLAN.md` §8): a reader of the store, an app that
-/// also writes and publishes, and the operator.
+/// also writes and publishes, an agent on another machine on the server's
+/// MCP, and the operator.
 public enum TokenPreset: String, CaseIterable, Sendable {
     case reader
     case app
+    case agent
     case admin
 
     public var rights: Set<HTTPRight> {
@@ -15,6 +17,8 @@ public enum TokenPreset: String, CaseIterable, Sendable {
             return [.casRead]
         case .app:
             return [.casRead, .casWrite, .ghidraUse]
+        case .agent:
+            return [.casRead, .agent]
         case .admin:
             return Set(HTTPRight.allCases)
         }
