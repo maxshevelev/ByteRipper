@@ -1,14 +1,15 @@
 # Contracts of the review tools
 
-Status: **draft for the person's check, 2026-12-15. No code follows it yet.**
+Status: **reviewed by a second session and settled, 2026-12-15. No code follows it yet.**
+The person left the decisions to the maintainers; they are in §13.
 
 Part 1 is the model every `ghidra_` tool shares. Part 2 is the full contract of
 the publish and the library registry. The other tools get their contracts in the
 same form, in the order of §12.
 
 Where this document and `LIBRARY_REGISTRY_PLAN.md` or `GHIDRA_SHARED_PLAN.md` §5.4
-disagree, this one is meant to win once it is approved; the older text is then
-corrected, not kept beside it. The person's earlier decisions about the registry
+disagree, this one wins; the older text is corrected in the step that changes the
+code, not kept beside it. The person's earlier decisions about the registry
 are kept as they are and cited where they apply.
 
 ## 0. Why
@@ -62,8 +63,12 @@ in_work(h) --take(h)-->        in_work(h)      the same lease, nothing changes
 in_work(h) --take(other)-->    refused, names h and since when
 in_work(h) --done-->           kept            publishes first; a refusal keeps in_work(h)
 in_work(h) --administrator closes--> closed(h) the unpublished changes go to the Trash
-closed(h)  --take(h)-->        in_work(h)      from the last published revision
+closed(h)  --take(any)-->      in_work(any)    from the last published revision
+kept    --forget-->            absent, or kept in the store alone; the project goes to the Trash
 ```
+
+A lease does not end by time: `done` or an administrator ends it. A module with an
+unfinished publish (§8.2) keeps its state; what it allows meanwhile is said there.
 
 Whether the owner process runs is not a state of the module. Every call starts it
 when needed, and no answer depends on whether it was running.
@@ -73,13 +78,22 @@ two processes: the host renews it, and no agent ever hears of it.
 
 ### 2.2 Writes
 
-The program has one number, `writes`: it grows by one with every change that was
-stored in the program, and never otherwise. A refused change, a read and a dry run
-do not move it.
+The program has one number, `writes`. It grows by one with every call of an agent that
+changed the program, and never otherwise. A refused change, a read, a dry run and a save
+do not move it. Nor does anything the host does by itself: the automatic links of a
+create, the marks and links of a publish's last phase, the preparation of an older
+project. Such changes are stored, but a review has not written them.
+
+The number is kept **in the program, in the same transaction as the change**. A rollback
+takes it back, and a program that lost its last minutes has lost the count with them: the
+two can never disagree. Beside it each function keeps the number of the last write that
+touched it.
 
 The store's record of the module says `published_through = N`: every write up to N
-is in the last revision. **Unpublished** means `writes > N`. Nothing else is
-consulted: no modification number, no flag, no comparison of two exports.
+is in the last revision. **Unpublished** means `writes > N`; a function is unpublished when
+its own number is above N. Nothing else is consulted: no modification number, no flag, no
+comparison of two exports. A publish saves the program before it commits, so N is never
+above what the disk holds.
 
 ### 2.3 Function
 
@@ -91,7 +105,13 @@ consulted: no modification number, no flag, no comparison of two exports.
 | `edited(entry)` | the number and the review's changed text | the changed text | offers it as the entry's next version |
 
 A function has exactly one of these states. Beside it stands the set of entries the
-review **declined** for this function.
+review **declined** for this function. `linked` follows the entry's current version.
+`edited` remembers the version it started from: that is how a publish sees that the entry
+changed since (§7.5).
+
+Three things of a linked function are the module's own and writing them is no edit: its
+group, the name of a further copy (§7.4), and an offer to decline. Every other write —
+name, signature, variables, comments, the constants in its body — is an edit.
 
 **M3. Declined and linked exclude each other.** For one function and one entry
 only one of the two can be recorded. Linking lifts the decline; declining unlinks.
@@ -103,14 +123,27 @@ only one of the two can be recorded. Linking lifts the decline; declining unlink
 | F3 | `own`, `candidate` | `library_apply`, or the automatic link (§7.4) | `linked` |
 | F4 | `linked` | a write on it | `edited`; the entry's text is put in the project first, in the same transaction, then the write |
 | F5 | `edited` | `library_apply` with `take_text` | `linked`; the review's text is replaced by the entry's |
-| F6 | `linked`, `edited` | `library_apply` with `decline` | `own`, the entry declined |
+| F6 | any | `library_apply` with `decline` | `linked` and `edited` to that entry: `own`; otherwise the state stays. The entry is declined |
 | F7 | `candidate`, `edited` | a publish that took it | `linked` |
 | F8 | `linked` | the entry was taken out of the registry | `own` |
 | F9 | `linked` | the facts no longer agree with the entry (§7.2) | `own`, reported |
+| F10 | `linked`, `edited` | the body changed: merged, extended, decoded again, another code mode | the entry's text is put in the project first. Then `edited`, if this module wrote the entry's current version and alone holds it (verdict `recut`); otherwise `own`, reported |
+| F11 | any | the function was deleted | no state; its declined entries go with it |
+| F12 | `linked`, `edited` | the entry was split | the same state, to the entry that now holds its body |
+| F13 | `edited` | the entry was taken out | `own`; the review's text stays |
+| F14 | `own` with text of a review, identified as an entry | `library_candidate` | `edited`: the text is offered as the entry's next version |
+
+A `candidate` whose body changed stays a candidate. An entry that was taken out and is
+restored links nothing by itself: it is listed in `to_link`.
 
 **M4. `linked` → `own` never leaves a function without text.** In F6, F8 and F9, if
 the project holds no text of its own for the function, it takes the entry's, as a
-starting text of the module. The three go through the same code.
+starting text of the module. All transitions to `own` go through the same code.
+
+**Tools that write many functions** — `ghidra_sibling_transfer` and
+`ghidra_similar_match` — use these transitions and no others. A function linked in the
+source module is linked here only if §7.2 gives that entry *here*; otherwise its text
+comes over as `own`.
 
 ### 2.4 Registry entry
 
@@ -172,7 +205,9 @@ nothing said so.
 - **M11.** A missing required field, an unknown field or a value of another type is an
   error at once, class `failed`, naming the call and the field.
 - **M12.** Owner and host always come from one build: the owner says its schema number
-  at start, and the host replaces an owner with another number before the first call.
+  at start, and the host replaces an owner with another number before the first call. The
+  old owner saves first, the lease stays with its holder, and a module being published is
+  not touched until the publish is finished.
 - What is *stored* — marks in a project, journals, revisions — outlives a build. It
   carries a version, and an older version is read by a migration step, as
   `WORKSPACE_PLAN.md` does it. Strictness applies to each version.
@@ -196,7 +231,9 @@ For each function the owner reports, from one reading of the program:
 `address`, `name`, whether it is a thunk or external, `body` (size, full, specific,
 short or not), the digest of the bytes its data references point at, the globals it
 reads (name, type, GUID or text), what it calls (the address of each callee and the
-place of the call), the mark, the declined entries.
+place of the call; a jump to another function's entry is a call), the mark, the declined
+entries. A thunk stands for its last target. An external function is named by its library
+and its name or ordinal.
 
 ### 7.2 The rule
 
@@ -207,23 +244,40 @@ It is one pure function in `CodeAnalysis`. `ghidra_library`, the automatic link,
 use its result. Given the functions and the registry, the answer is the same wherever
 it is asked.
 
-For one function, in this order:
+Each function starts with a set of *possible* entries, and facts only take entries out:
 
-1. A thunk or an external function: none.
-2. Start with the entries holding the body key. Remove those taken out, those of the
-   other width (Ia32 against X64) and those the review declined.
-3. Remove an entry whose referenced bytes differ, or whose global there has another
-   type, GUID or text. Where either side does not know, it decides nothing.
-4. Remove an entry that calls something else. A callee agrees when it is identified
-   as the entry's callee; a call to itself agrees with a call to itself. Functions
-   calling each other are decided together.
-5. What is left:
-   - one entry → that entry;
-   - several → the one the mark names; without such a mark, *several*, listed for the
-     review and never chosen silently;
-   - none → none, with the step that removed the last one as the reason.
-6. A short body (under four instructions) is never identified by steps 2–5 alone:
-   only with a mark, and only while 2–4 leave the marked entry standing.
+1. A thunk or an external function has no entry.
+2. The set is the entries holding the body key, without those taken out, those of another
+   language (processor and size, as Ghidra names it: x86 32, x86 64, NDS32, 8051) and
+   those the review declined.
+3. An entry goes out if its referenced bytes differ, or its global there has another
+   type, GUID or text. Where either side does not know, this decides nothing.
+4. An entry goes out if it calls something else: a call agrees when the entry's callee is
+   in the callee's possible set, a call to itself when it calls itself, a call to an
+   external function when library and name are the same. This is repeated over the whole
+   module until no entry goes out any more. So functions that call each other keep their
+   entries as long as nothing refutes one of them.
+5. Where a mark names an entry still in the set, the set becomes that entry. Then step 4
+   once more, over the module.
+
+The answer for a function:
+
+- one entry is left, and each callee's set is one entry as well → **that entry**;
+- one is left, but a callee still has several → `waits_for`, naming the callee. Choosing
+  the callee settles the caller;
+- several are left → **several**, listed for the review. No consistent choice is searched
+  for and none is made silently;
+- none is left → **none**, with the step and the fact that took the last one out.
+
+Two cases are not decided by the facts alone, and neither links by itself:
+
+6. **A short body** (under four instructions) is identified only with a mark. For its
+   callers its possible set counts like any other: the bytes agree, only the name is not
+   proven.
+7. **An entry recorded without its calls** stays possible but is only offered, as
+   `calls_unknown`. Other callees are another function (the person, 2026-11), so what is
+   not known cannot be taken as agreement. A review that links it lets the next publish
+   complete the entry (§7.5).
 
 **R1. A mark chooses among entries the facts allow. It never overrules the facts.**
 
@@ -242,7 +296,10 @@ another function and no reason changes that.
 ### 7.4 Automatic link
 
 `ghidra_create`, `library_apply` without `address`, and a publish link every function
-for which §7.2 gives one entry and whose state is `own`. A further copy of a routine
+for which §7.2 gives one entry and whose state is `own` with no text of a review.
+One with such text is not linked silently: it is listed in `to_link` as `has_text`, the
+publish warns of it, and the review either takes the entry's text (D1) or offers its own
+(F14). A further copy of a routine
 keeps its own name and is stored as a link. A `candidate` is not linked
 automatically: the publish answers that the entry exists.
 
@@ -292,12 +349,15 @@ enters in the plan, and the others are refused with the callee that stopped them
 
 **Guarantees**
 
-- **P1. All or nothing.** Either the revision, the entries, the shared types and the
-  links are all stored, or none of them, and the project is as it was.
+- **P1. Refused whole or finished whole.** A refusal stores nothing. From the journal on
+  the publish is always finished, forwards. A reader of the module sees the old revision
+  until the analysis names the new one. New entries of the registry can be seen a moment
+  earlier; they are complete and valid by then.
 - **P2.** It stores the program of one moment. A write made while the publish runs is
   allowed, is not in it, and stays unpublished.
 - **P3.** The dry run and the publish make the same plan with the same code.
-- **P4.** The stored revision holds the links the plan named, no more and no fewer.
+- **P4.** The stored revision holds the links the plan named, no more and no fewer. So do
+  the revisions of other modules that a new entry links.
 - **P5.** An unchanged program is the same revision.
 - **P6.** Once stored, it is finished even if the server or the owner stops.
 - **P7.** What a publish took is `linked` and published; what it did not take is as before.
@@ -306,30 +366,48 @@ enters in the plan, and the others are refused with the callee that stopped them
 
 **Snapshot.** One call to the owner returns everything the publish needs from one
 moment: the artifact, the review document, the description, the facts (§7.1), the
-offers with their gaps, the shared types' comparison, and the write number N. It changes
-nothing in the program. Naming function-pointer members and settling conventions, which
-the export needs, is done in a transaction that is kept only if the publish is.
+offers with their gaps, the shared types' comparison, and the write number N. It writes
+nothing. What the export needs settled — names of function-pointer members, calling
+conventions — is settled by the write that brings the type in, and once when a project of
+an older build is opened; a transaction held open over a publish would take other calls'
+writes into it. A write that arrives during the snapshot waits for it. A function with no
+write since its C was last made is not decompiled again.
 
 **Plan.** `plan(snapshot, registry, shared types, proposals, last revision) → plan or
 refusals`. It is a pure function and writes nothing. It holds:
 
 - the identity of every function and the automatic links;
 - the verdict of every offer, every completion of an entry, every unlink;
+- the other modules a new entry or body links, each with its new stored artifact;
 - the next version of the shared types;
 - the revision number, the exact artifact and document to be stored, and their digests;
 - the state each function will have in the project afterwards.
 
 All refusals are collected, not only the first. A dry run answers here.
 
-**Commit.** Under the store's lock the host checks that the registry, the types and the
-last revision are the ones the plan read; if not, it plans again. Then the plan goes into
-the journal. *From here the publish cannot be refused any more.* The steps write what
-the plan says, **and decide nothing**: objects, registry, types version, revision,
-analysis. The commit is done when the analysis names the new revision.
+**Commit.** The registry, the shared types and each module's history carry a
+**generation**, a number that grows with every write to them. The plan names the ones it
+read. The commit takes the **commit lock**, compares them, and plans again if one has
+moved. Then the plan goes into the journal. *From here the publish cannot be refused any
+more.* The steps write what the plan says, **and decide nothing**: objects, registry,
+types version, revision, sources, the linked modules, the proposals it applied, and last
+the analysis. The commit is done when the analysis names the new revision.
+
+- **P9. One lock for every writer.** A publish's commit, a citation, an administrator's
+  take-out, restore and split, a proposal, the links in other modules, an import: each
+  takes the commit lock for its write, once, at its outermost call. Today only some do:
+  the others take the store's inner lock and can write between two steps of a publish.
+  Planning is done without the lock, so it is held for the time of the store's writes only.
+- **P10. Every step may be repeated.** A step done twice gives the same store as done
+  once. This has its own tests.
+- **P11. A publish runs where the store is.** The host opens the store's folder. No host
+  publishes over HTTP into another server's store: no program here builds one, and what
+  is left of it in `RemoteStore` is removed. The app and the mirrors read.
 
 **Project.** The owner gets the states from the plan (marks, links, unlinks), and the
-host records `published_through = N`. A function written after the snapshot keeps the
-state `edited` with the new base. Last, the project is packed into the store.
+host records `published_through = N`. A function whose own number is above N was written
+after the snapshot: it becomes `edited` with the new base. None of this moves `writes`.
+Last, the project is packed into the store.
 
 ### 8.2 Stops and failures
 
@@ -339,6 +417,15 @@ state `edited` with the new base. Last, the project is packed into the store.
 | in the commit | the previous or the new revision, never a mix named by the analysis | the server, at its start, before it opens any route |
 | in the project phase | the new revision | the host, at the module's next call |
 | one project step fails (disk full, no `zip`) | the new revision, and the journal stays with the step open | the host, at the module's next call; the answer says `unfinished` with the step and the reason |
+
+While a publish is unfinished:
+
+- *in the commit*: the module's writes and publishes are `busy`. So is any other writer
+  that would touch an entry, a type or a module named in the journal; everyone else goes
+  on. The console names a journal that could not be finished, with its error;
+- *in the project phase, states not set*: the host sets them before it passes on the
+  module's next call, and answers `busy` if it cannot;
+- *only the packing left*: nothing is held up.
 
 Today a failed mark or a failed completion is put into `library_error`, its step is
 noted as done, and nobody repeats it.
@@ -381,14 +468,16 @@ same fields and `refusals`.
 ### 9.1 `ghidra_done`
 
 Publishes when `writes > published_through` or when the review grades stored for the
-module differ from today's, exactly as `ghidra_publish`, then gives the module back. A
+module differ from today's grades, exactly as `ghidra_publish`, then gives the module back. A
 refusal is the publish's, and the module stays in work. With nothing to publish it gives
-back and makes no revision. With `discard` the changes go to the Trash.
+back and makes no revision. With `discard` the changes go to the Trash. A change of the
+registry alone is no reason to publish: a link it refuted is listed by `ghidra_library` as
+`refuted`, and the next publish of the module settles it.
 
 ### 9.2 `ghidra_library`
 
 Reads only. Every function in a relation to the registry is in exactly one list:
-`linked`, `edited`, `to_link`, `several`, `candidates`, `refuted`, `declined`,
+`linked`, `edited`, `to_link`, `several`, `waits_for`, `calls_unknown`, `candidates`, `refuted`, `declined`,
 `duplicates`, `taken_out`. Each row gives the reason in the words of §7.2. With `id`: the
 entry.
 
@@ -397,24 +486,25 @@ entry.
 | Call | On | Does |
 |---|---|---|
 | no `address` | every `to_link` | F3 each, its own transaction |
-| `address` | `own`, `candidate` with one entry | F3 |
+| `address` | `own`, `candidate` with one entry and no text of a review | F3 |
 | `address`, `id` | `several`, or a short body | F3 to that entry |
 | `address`, `reason` | other constants, none in a call | F3 as a variant |
-| `address`, `take_text` | `linked`, `edited` | F5; on `linked` the text only |
+| `address`, `take_text` | any with one entry | F3 or F5, the review's text dropped; on `linked` the text only |
 | `address`, `decline` | any entry listed for it | F6 |
 
 Refused: `no_entry` (none is identified), `facts_differ` (the call, datum or global),
 `reason_needed`, `name_in_module` (another function of the module has the name),
-`ambiguous` (several and no `id`; today the first is taken), `edited_text` (below).
+`ambiguous` (several and no `id`; today the first is taken), `edited_text` (D1).
 
 **Declining has consequences and says them.** A function linked to an entry that calls the
 declined one no longer agrees with it (§7.2, step 4). The same transaction unlinks these
-callers (F9), and the answer lists them. The dry run lists them beforehand.
+callers (F9), then the callers of those, as far as it goes, and the answer lists them all. The dry
+run lists them beforehand.
 
 ### 9.4 `ghidra_library_candidate`
 
-F1 and F2 only. Refused: `entry_exists` (the function is identified; an entry without any
-C is the one exception, and its review is offered), `linked`, `kind_unknown`, `no_body`.
+F1, F2 and F14. Refused: `entry_exists` (the function is identified and has no text of its
+own to offer), `linked`, `kind_unknown`, `no_body`.
 The bar is not checked here: the publish checks it.
 
 ### 9.5 `ghidra_library_cite`
@@ -431,9 +521,9 @@ and refusal codes that no case names, and fails when there is one.
 
 | Set | Cases |
 |---|---|
-| Identity | each step of §7.2: agrees, differs, unknown on either side; one, several, none left; with a right, a refuted and no mark; normal and short body; self-call, tail jump, two functions calling each other, a chain of three; both widths |
+| Identity | each step of §7.2: agrees, differs, unknown on either side; one, several, none left; with a right, a refuted and no mark, and two marks that contradict each other; normal and short body; an entry without calls; a callee with several entries; thunk and external callees; self-call, tail jump, two functions calling each other, a chain of three; each language |
 | Identity is one | the same program asked through `ghidra_library`, apply, dry run, publish and the stored revision gives the same entry for every function |
-| Function states | every transition F1–F9; every event in every state it is not for, refused with nothing changed |
+| Function states | every transition F1–F14; every event in every state it is not for, refused with nothing changed |
 | Verdicts | every row of §7.5, from the entry's module and from another; decided by proposal, by origin, not decided; the entry changed since the review |
 | Admission | every rule of §7.6, alone and for a group of candidates where one fails |
 | Publish | first, unchanged, changed; every refusal alone; several at once; with and without review, description, types |
@@ -442,7 +532,9 @@ and refusal codes that no case names, and fails when there is one.
 | Writes during a publish | in each phase, on an offered function and on another one |
 | Stops | after each step of the commit and of the project phase, before and after the step is noted; the result compared with a publish that was not stopped |
 | Failures | each store and owner call failing once, and always |
-| Two publishes | two modules offering the same new body, the same name, the same type |
+| Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it |
+| Repetition | each step of the commit and of the project phase done twice |
+| `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |
 | Leases | every row of §2.1; the owner's token lapsed |
 | Schema | each call with a field missing, unknown, of another type |
 | Stored forms | each older version of marks, journals and revisions |
@@ -485,11 +577,16 @@ removed in that step.
 2. The facts in one owner call, and `identify`. The five places that decide today are
    replaced by it: the owner's match, the host's plan with its callee check, the host's
    marks after a publish, the stored form, the registry's write.
+   Until step 5 the new identity only *reports* a refuted link; nothing is unlinked in a
+   project that today's code would leave.
 3. The plan. The dry run answers from it first; then the publish uses it, and the second
    implementation is deleted.
-4. The commit and project phases, with the journal holding the plan. Journals of today's
-   form are finished by a migration step.
-5. The function states and the tools of §9, with the marks of kept projects migrated.
+4. The commit and project phases, with the journal holding the plan. The commit
+   lock for every writer (P9), and the remote writer removed (P11). Journals of today's form
+   may lie in any store of the released app: the code that finishes them stays for them
+   alone, for one release.
+5. The function states and the tools of §9, F9 included, with the marks of kept projects
+   migrated and `writes` moved into the program.
 6. The contracts and the rework of variables, types and signatures; then the other tools.
 
 Before step 2 replaces anything, the old and the new identity are both run over copies of
@@ -513,20 +610,29 @@ Found by reading; the ones marked * were not reproduced.
 | C9 | Where several entries match, apply and decline take the first | `ambiguous` |
 | C10 | A linked function whose entry is taken out gets the entry's text; one that declines the entry does not | M4 |
 | C11 | Any exception in an apply is answered like a refusal | M9 |
-| C12 | The count of writes follows Ghidra's modification number, which also moves when the owner saves, marks or rolls back. The host compares whole exports to find out whether anything was written | §2.2 |
+| C12 | The count of writes follows Ghidra's modification number (rollbacks subtracted), which also moves with what the host does itself. That is why C5 reads it so late. The host compares whole exports to find out whether anything was written | §2.2 |
 | C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected with step 5 |
+| C14 | Citations, take-outs, restores, splits and relinks do not take the lock a publish holds | P9 |
+| C15 | Other modules are relinked by a step that decides after the commit, and applied proposals are noted after the journal is gone | §8.1, commit |
 
-### Decisions for the person
+### Decisions
 
-**D1. Applying an entry to an edited function (C8).** Proposed: refused with
-`edited_text`. The agent says what it wants: `take_text` drops its text, a publish offers
-it. Nothing a review wrote disappears without being named.
+Left to the maintainers by the person on 2026-12-15 and settled after the review.
 
-**D2. Declining an entry that linked functions call (§9.3).** Proposed: allowed, the
-callers are unlinked in the same step and listed. The alternative, refusing the decline
-while there are such callers, makes the agent decline them one by one from the top.
+**D1. Applying an entry to a function with text of a review (C8)** is refused with `edited_text`. The
+agent says what it wants: `take_text` drops its text, a publish offers it. It costs one
+more call, and nothing a review wrote disappears without being named.
 
-**D3. A link the facts refute, found at a publish (R2).** Proposed: the publish goes
-through, the function becomes the module's with the entry's text, and the answer names it.
-The alternative, refusing the publish, stops a review because of a change someone else
-made in the registry.
+**D2. Declining an entry that linked functions call (§9.3)** is allowed. All callers it
+refutes, direct and further up, are unlinked in the same step and listed. Refusing it would
+make the agent decline them one by one from the top.
+
+**D3. A link the facts refute, found at a publish (R2)**: the publish goes through, the
+function becomes the module's with the entry's text, and the answer names it, with the
+entry's version that refuted it and who wrote that. Refusing would stop a review because of
+a change someone else made in the registry.
+
+### Outside this part
+
+The activity log and the code index are made after a publish and from it; a failure of
+either is logged and changes nothing above.
