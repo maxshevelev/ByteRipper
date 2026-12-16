@@ -32,7 +32,8 @@ started=()
 failed=0
 check() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: expected $2, got $3"; failed=1; fi; }
 stop_all() { for pid in $(pgrep -f -- "$server"); do kill "$pid" 2>/dev/null; done; sleep 1; }
-trap stop_all EXIT
+clean_up() { stop_all; rm -rf "$root"; }
+trap clean_up EXIT
 
 "$server" relay --mcp-socket "$root/none" & sleep 1
 output="$("$copy/scripts/start-server.sh" 2>&1)"; code=$?

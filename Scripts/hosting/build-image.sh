@@ -93,6 +93,26 @@ docker build --platform linux/amd64 -f "$repo/Scripts/hosting/Dockerfile" \
     -t "byteripper-server:$version" -t byteripper-server:latest "$repo"
 echo "built byteripper-server:$version on $base"
 
+# ---------- What the earlier builds left ----------
+# An image is 2 GB of the person's disk. Kept: this one, whatever a container
+# runs or ran on, and the newest one beside them, to go back to.
+used="$(docker ps -a --format '{{.Image}}')"
+spare=1
+for tag in $(docker image ls byteripper-server --format '{{.Tag}}'); do
+    [ "$tag" = "$version" ] || [ "$tag" = latest ] || [ "$tag" = "<none>" ] && continue
+    echo "$used" | grep -qxF "byteripper-server:$tag" && continue
+    if [ "$spare" -gt 0 ]; then spare=$((spare - 1)); continue; fi
+    docker image rm "byteripper-server:$tag" >/dev/null && echo "deleted the old byteripper-server:$tag"
+done
+for old in $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^byteripper-(base|linux-build):'); do
+    case "$old" in "$base"|"$compiler"|byteripper-linux-build:latest) continue ;; esac
+    docker image rm "$old" >/dev/null 2>&1 && echo "deleted the old $old" || true
+done
+# A base cut off half way.
+for half in "$work/ghidra"/making-*; do
+    if [ -d "$half" ]; then rm -rf "$half"; fi
+done
+
 if [ -n "$save" ]; then
     docker save "byteripper-server:$version" | gzip > "$save"
     echo "saved to $save"

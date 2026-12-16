@@ -176,6 +176,14 @@ fi
 # Every package's and every group's whole output is kept here, one file each,
 # and replaced on the next run. A failure names its file.
 logs="$PWD/.build/test-logs"
+
+# What the tests write to the temporary folder goes with the run. The projects
+# Ghidra analysed for the tests are kept for the next one, so they stay outside;
+# `test-package.py` deletes those no test asks for any more.
+export BYTERIPPER_TEST_PROJECTS="${BYTERIPPER_TEST_PROJECTS:-${TMPDIR:-/tmp/}ByteRipperGhidraTestProjects}"
+. Scripts/own-temp.sh && own_temp
+# xcodebuild hands the test host only what carries this prefix.
+export TEST_RUNNER_TMPDIR="$TMPDIR" TEST_RUNNER_DIRHELPER_USER_DIR_SUFFIX="$DIRHELPER_USER_DIR_SUFFIX"
 rm -rf "$logs" && mkdir -p "$logs" || exit 1
 
 # What a failure looks like in the output. `error:` must open the line or

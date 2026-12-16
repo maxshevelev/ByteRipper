@@ -13,8 +13,9 @@ java="${JAVA_HOME:-$(/usr/libexec/java_home -v 21+)}/bin"
 types="${GHIDRA_CASE_TYPES-$(ls -t "$HOME/Library/Application Support/ByteRipper/Ghidra/"uefi_X64*.gdt 2>/dev/null | head -1)}"
 [ -n "$types" ] || echo "no EDK2 archive: the cases that take its types are left out"
 jars="$(find "$GHIDRA_HOME/Ghidra" -path '*/lib/*.jar' -print | tr '\n' ':')"
-out="$(mktemp -d "${TMPDIR:-/tmp}/owner-cases.XXXXXX")"
-trap 'rm -rf "$out"' EXIT
+. Scripts/own-temp.sh && own_temp
+out="$own_temp_folder/classes"
+mkdir "$out"
 scripts=Skills/ghidra-uefi/scripts
 "$java/javac" -proc:none -nowarn -encoding UTF-8 -d "$out" -cp "$jars" Skills/ghidra-uefi/owner/*.java \
     Skills/ghidra-uefi/tests/owner/*.java "$scripts"/{ExportCode,ApplyUefi,ApplyItEc,ApplyIte8051}.java 2>&1 | grep -E 'error' && exit 1

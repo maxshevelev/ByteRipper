@@ -19,7 +19,7 @@ import PlatformKit
 /// Ghidra install, the EDK2 type set, and the bytes of every Ghidra script the
 /// pass runs; for an EC image also what its pass is given — the layout, the
 /// register maps, the chip's bits — and the code that makes the project. A change to any of them makes a new key, so a stale project is
-/// never handed out; old keys are simply left behind in the temporary folder.
+/// never handed out; the runner deletes a key no test asked for, by its lock's date.
 enum TestProjectCache {
     /// `Scripts/test-package.py` gives each class a temporary folder of its own
     /// and names the one cache they share.
@@ -78,6 +78,7 @@ extension GhidraHost {
         let lock = open(TestProjectCache.root.appendingPathComponent("\(key).lock").path, O_CREAT | O_RDWR, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteUnknown) }
         defer { close(lock) }
+        futimes(lock, nil)
         while flock(lock, LOCK_EX | LOCK_NB) != 0 { try await Task.sleep(nanoseconds: 200_000_000) }
         if manager.fileExists(atPath: kept.appendingPathComponent("state.json").path) {
             try manager.createDirectory(at: project.folder.deletingLastPathComponent(), withIntermediateDirectories: true)

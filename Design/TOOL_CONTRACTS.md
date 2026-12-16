@@ -60,6 +60,10 @@ project, starts an owner or publishes is for what exists only there: the publish
 leases, a restart, the passage between host and owner. It says in its header why memory is not
 enough, and it shares a prepared project (`TestProjectCache`) instead of making its own.
 
+A script that tests or builds deletes what it and what it started wrote, when it passed, failed or was
+stopped (`Scripts/own-temp.sh`); what it keeps on purpose — the analysed projects, the image to go back
+to — it counts and replaces, so nothing grows from run to run.
+
 **R5. One pass to a release**: the cases and the filtered tests of what changed, a review by a
 second session, its findings corrected together, one full run, one image, one trial on a copy of
 the server's data, the install. The review compares the change with this document as well as
