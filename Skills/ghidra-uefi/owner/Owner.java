@@ -1613,7 +1613,7 @@ public class Owner {
     /**
      * The types of the shared review archive and of EDK2 a name search also
      * matches and the program does not hold yet. A program takes one the first
-     * time it is used, so "none here" must not read as "define it": that is how
+     * time it is used (an EC's only with `take_shared`), so "none here" must not read as "define it": that is how
      * a duplicate of an archive's type gets written.
      */
     private JsonArray archiveMatches(String contains) {
@@ -1637,6 +1637,8 @@ public class Owner {
                 item.addProperty("kind", kind(type));
                 item.addProperty("size", type.getLength());
                 item.addProperty("source", source == archive ? "edk2" : "review");
+                // A write that names it does not bring it in: see `reviewImports`.
+                if (source == reviewArchive && boardTypes()) item.addProperty("other_board", true);
                 found.add(item);
             }
         }

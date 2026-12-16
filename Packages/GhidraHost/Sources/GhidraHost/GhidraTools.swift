@@ -1180,7 +1180,9 @@ public enum GhidraTools {
                     every origin the program's types hold — the reviews' archive included — so `source` \
                     is named rather than guessed. Paged by `offset` and `limit`; `total` is how many \
                     match. With `contains`, `in_archives` lists what the review archive and EDK2 hold under that \
-                    name and the program does not yet: it needs no definition, and is taken in when first used.
+                    name and the program does not yet: it needs no definition, and is taken in when first used. \
+                    One with `other_board` describes another EC's board: check it with `ghidra_type_definition`, \
+                    and take it with `ghidra_type` and `take_shared`.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,

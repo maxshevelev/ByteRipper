@@ -151,16 +151,17 @@ extension GhidraHost {
     }
 
     /// A module of this group whose published review holds the type, for each of
-    /// `names` one does: by the name the review has it under.
+    /// `names` one does: by the name the review has it under. A review that cannot
+    /// be read names none: one lost object must not keep the move from ending.
     private func typeHolders(_ names: Set<String>, bits: String) async throws -> [String: String] {
         func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
         let wanted = Set(names.map(bare))
         var holders: [String: String] = [:]
         for manifest in try await writer.newestAnalyses().sorted(by: { $0.module.sha256.hex < $1.module.sha256.hex })
         where Self.archiveBits(language: manifest.module.language ?? "") == bits {
-            guard let review = manifest.reading?.review else { continue }
-            let document = try JSONSerialization.jsonObject(with: try await writer.readObject(review)) as? [String: Any]
-            for type in document?["types"] as? [[String: Any]] ?? [] {
+            guard let review = manifest.reading?.review, let data = try? await writer.readObject(review),
+                  let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            for type in document["types"] as? [[String: Any]] ?? [] {
                 guard let name = type["name"] as? String, wanted.contains(bare(name)), holders[name] == nil else { continue }
                 holders[name] = manifest.module.sha256.hex
             }

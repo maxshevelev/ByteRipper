@@ -104,6 +104,9 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         let said = try JSONSerialization.jsonObject(with: await host.read(a, "/v1/type?name=TT_NEW")) as? [String: Any]
         XCTAssertEqual(said?["shared_from"] as? String, b.hex)
         XCTAssertTrue((said?["shared_note"] as? String)?.contains("another board's") == true)
+        let listed = try JSONSerialization.jsonObject(with: await host.read(a, "/v1/types?contains=TT_NEW")) as? [String: Any]
+        let found = (listed?["in_archives"] as? [[String: Any]])?.first { $0["name"] as? String == "TT_NEW" }
+        XCTAssertEqual(found?["other_board"] as? Bool, true, "\(listed ?? [:])")
         let own = try JSONSerialization.jsonObject(with: await host.read(b, "/v1/type?name=TT_NEW")) as? [String: Any]
         XCTAssertNil(own?["shared_from"], "its own board's")
         // Another board's type is asked for, never brought in by its name.
