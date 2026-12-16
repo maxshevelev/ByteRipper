@@ -87,6 +87,10 @@ log.close()
 for line in open(root + "/server.log"):
     if "Fatal error" in line or "not found; speaking" in line:
         print("log   " + line.strip()[:200])
-print(f"scratch folder: {root}")
+# A copy of the package is some 50 MB: it stays only where there is something to look at.
+if failed:
+    print(f"scratch folder: {root}")
+else:
+    shutil.rmtree(root, ignore_errors=True)
 sys.exit(1 if failed else 0)
 PY
