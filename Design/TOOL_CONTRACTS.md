@@ -526,7 +526,7 @@ revision is stored. All of them are kept, none takes another's place.
 
 | Code | What was not done |
 |---|---|
-| `library_settle` | the module's links were not settled with the registry before the export |
+| `library_settle` | the module's links were not settled with the registry: before the export of a publish, or as `ghidra_create` opened the module |
 | `library_relink` | the other modules holding a body were not linked to it |
 | `library_facts` | an entry did not learn its equates or the bytes it reads |
 | `library_marks` | the project was not told which entries its functions are |
@@ -767,3 +767,236 @@ a change someone else made in the registry.
 
 The activity log and the code index are made after a publish and from it; a failure of
 either is logged and changes nothing above.
+
+# Part 3. Variables, signatures and types
+
+Status: reviewed by a second session and settled, 2026-12-16. Order of the work: §14, then §15, then §16.
+
+## 14. `ghidra_rename_variable`
+
+### 14.1 What can be named
+
+Ghidra keeps one variable per storage and first use. The decompiler shows its own symbols,
+and only some of them stand on a variable that can be kept. A call names a **place**, and a
+place is exactly one of these:
+
+| Place | Given by | Is |
+|---|---|---|
+| parameter | `ordinal` | one parameter of the prototype |
+| slot | `storage` on the stack | the bytes `[offset, offset + size)` of the frame |
+| register | `storage`, `first_use` | what the register or pair holds from that instruction on |
+| value | `storage` (`HASH:…`), `first_use` | one value of a decompiler temporary, with all values it is joined to by a branch |
+| whole storage | `storage`, `shared` | every symbol the decompiler shows on that storage |
+| leftover | `storage`, perhaps `first_use` | a variable in the function's table that its C does not show |
+
+**V1. One resolver.** One function turns the arguments into a place, or refuses. The single
+call, `items` and a transfer from a sibling module use it. It answers `no_variable` with the
+places now on that storage, or `ambiguous` with the first uses to choose from.
+
+**V2. What cannot be kept is said before the write**: `not_nameable` for a temporary with no
+variable behind it, a piece of a parameter the body never sets, a thunk's variables (they are
+its target's). The refusal says where the value comes from, when it is known, because that is
+what can be typed instead.
+
+### 14.2 The order of one write
+
+1. Resolve the place (V1).
+2. Read what is there: the table's variables, the decompiler's symbols, the parameters.
+3. Nothing to change — the same name, and the very type the place has: its path in the
+   program, not the name it prints, since two types can print alike — answers `unchanged`
+   and writes nothing. `writes` does not move.
+4. **Plan what gives way** (§14.3), from the places and sizes read in 2. A refusal comes here.
+5. In one transaction: remove what gives way, then write the name and the type.
+6. Decompile again and check §14.4. Anything that does not hold rolls everything back.
+7. Answer what was read in 6.
+
+**V3.** Ghidra is never asked to find out what is in the way. Today the overlap is looked at
+after the write, so where Ghidra refuses the write, the rule for it is never reached: that is
+`ec5a1b25`, fifteen one-byte slots under one fifteen-byte structure. Where Ghidra refuses
+all the same — a rule of its frame the plan does not know — that is `overlap` with what Ghidra
+said, never `failed`.
+
+**`items`** are separate writes (M7), each with its own check. The decompile that checks one
+is the reading the next starts from, so a call costs one decompile for each item and one
+before the first.
+
+### 14.3 What gives way
+
+A type of another size gives a slot another extent. For every other variable on the frame:
+
+| The other variable | Then |
+|---|---|
+| lies wholly inside the new extent | it is a field of the new type now, and goes; named by a review or not |
+| reaches over its edge | `overlap`: refused, with the variable and the offset where it ends |
+| is a parameter or the return address | `overlap` |
+| outside | untouched |
+
+For a register: a leftover that the C does not show goes. One the C shows is refused
+(`overlap`), for a register pair and its part alike: one of them is named, and the other is
+said in a comment.
+
+A value and a whole storage keep their size: another size is `wrong_size`.
+
+**V4.** Everything that went is in `locals_removed`: `name`, `storage`, `first_use`, `type`,
+`named` (a review had named it) and `why` (`inside`, `leftover`). An item that names a place
+an earlier item of the call took in is `no_variable`, with the variable that holds it now. It replaces `absorbed`,
+`replaced_hidden` and today's `locals_removed`.
+
+### 14.4 What holds after a write that is answered as done
+
+- **V5.** The function decompiles, if it did before. A leftover may be renamed or removed in
+  a function that does not.
+- **V6.** The C prints the name at the place asked for, and the decompiler uses the type.
+  For a leftover, `shown: false` says that the C prints nothing of it.
+- **V7.** Every other name of a review is still there, on its place, except those in
+  `locals_removed`. The parameters are the same in number, order and place.
+- **V8.** With `shared`, every symbol of that storage has the name.
+
+A write that breaks one of them is refused: `not_kept` (V5, V6, V8) with what the decompiler
+did instead, or `would_drop` (V7) with the names. That the decompiler joins two values is
+its own decision (§6): the tool says with which variable, and changes nothing.
+
+### 14.5 Answer
+
+The same fields for every place: `function`, `place` (its kind), `name`, `storage`,
+`first_use`, `type`, `unchanged`, `shown`, `locals_removed`. With `items`, one such row or a
+refusal for each (M7). `stale` is `shown` turned round, and goes.
+
+### 14.6 `ghidra_function_locals_reset`
+
+Removes the variables named, or all. It is the way out of V5: it is allowed in a function
+that does not decompile, and answers whether it does now. Each removed variable is listed as
+in V4. A name that is not there is `no_variable`, and nothing is removed. It is a write of the
+review on that function: a linked one is `edited` after it, like after any other.
+
+## 15. `ghidra_signature`
+
+A prototype is these parts: name, return type, parameters (name and type each), convention,
+places (`storage`, `return_storage`), registers kept (`unaffected`), `no_return`.
+
+**S1. What is said is set, what is not said stays.**
+
+| Part | Not mentioned in the call |
+|---|---|
+| name, return type, parameters | always said: they are the C text |
+| convention | stays, unless `EFIAPI` or a convention's word is in the text. `unknown` is settled (S4) |
+| places | given by hand: they stay while the number and sizes of the parameters are the same, otherwise the convention gives them again and the answer says `storage_reset`. Never by hand: the convention's |
+| `unaffected`, `no_return` | stay |
+
+By hand means the function carries Ghidra's mark of custom storage, and the mark of the rule of
+S2 is not on it: the rule's own places are given again at each signature.
+
+**S2. Places by rule.** Without places given by hand: a 32-bit UEFI stack has no hole before
+a 64-bit value; an 8051 function takes Keil C51's registers. Where the rule has no answer,
+the call names the parameter it stops at, says that Keil keeps it in the function's own
+segment of XDATA or DATA, asks for `storage`, and changes nothing. Today
+such a call is answered as done with Ghidra's own places, which are wrong there.
+
+**S3. A place fits its type.** The number of places is the number of parameters, each as large
+as its type, none used twice. Otherwise `wrong_storage`, with the parameter.
+
+**S4. The convention agrees with the body.** What it takes off the stack is what the
+function's returns take. One left `unknown` goes to the first that agrees; if none does, the
+answer says why.
+
+**S5. Read back.** The prototype, read from the program after the write, has the types, places,
+convention and flags asked for; the function decompiles if it did before. Otherwise
+`not_kept`. Every name a review gave to a local is kept, or is in `locals_removed`, as in V4.
+
+**S6.** The answer has `before` and `after`, each with every part. What changed is the
+difference of the two, so no part needs a field of its own for "was".
+
+**S7. A thunk has no prototype.** The call on it signs the target, and `thunk_of` names that. A
+target linked to the registry follows §2.3, F7: the write is a write on the target.
+
+### 15.1 Where a pointer points
+
+On the 8051 a pointer points into one of several memories, and the type has to say which.
+Without it Ghidra takes code memory, and prints a code label for an address in XDATA:
+`aa813f60`.
+
+**S8.** In a module of a processor with several data memories, Keil's word before the `*`
+names the memory, in a signature, for a variable, in `ghidra_type` and `ghidra_set_data`
+alike: `BYTE xdata *Index`.
+
+| Word | Memory | Size of the pointer |
+|---|---|---|
+| `code` | CODE | 2 |
+| `xdata` | EXTMEM | 2 |
+| `pdata` | EXTMEM, the page in P2 | 1: refused, the page is not in the type |
+| `idata`, `data` | INTMEM | 1 |
+
+- Keil's generic pointer, three bytes with the memory in the first, is no pointer type here:
+  the decompiler cannot follow a memory that is known only as the program runs. It is a
+  structure of three bytes, and reading through it prints as the call of Keil's helper.
+- A two-byte pointer without a word stays what it is today, code memory; the answer says
+  `points_into`, so the reader sees which memory was taken.
+- The program holds such a pointer as a typedef of Ghidra's own kind for it, named
+  `BYTE_xdata_ptr`, and the C prints that name. Tried on 2026-12-16 in Ghidra 12.2: a caller
+  then prints the variable in XDATA and no code label, for `xdata` and `idata` alike, and a
+  structure's fields are read through it.
+- The word is in the type's C as it is read back, and in the shared types. Two types that
+  differ in it are different types, also for the comparison of the shared types (§11), which
+  prints a pointer without its memory today.
+- In a module of another processor these words are refused: `no_such_memory`.
+
+## 16. `ghidra_type`
+
+One call does one of these, and the schema allows no mixture: **define** (`c`), **describe**
+(`name` with `description`, `comments`, `display`), **take** (`take_shared`), **delete**
+(`delete`), **withdraw** (`delete`, `shared`, `reason`). A definition may carry the
+description and comments of what it defines.
+
+**T1. Define.** The C is parsed apart from the program, and the program is written only when
+the whole text was read. Today Ghidra's parser writes into the program as it parses, and some
+six repairs put back what it overwrote: the fields' comments, the numbered function types,
+types the text only mentions, categories, equates, enum widths.
+
+The text is parsed into a set of its own, which looks names up in the program, the shared
+types and EDK2. What the text defines is then put into the program in place of what it had;
+every other type that came along stands for the program's own and leaves it as it is, also
+where the copy differs in a comment. No `.conflict` copy is ever made. The parser numbers
+inline function types from 1 in every text, so they get their names (`STRUCT_Field`) before
+they go in. Tried on 2026-12-16: the program's types, their comments and their ids stay, and a
+text that fails half way leaves nothing.
+
+**T2.** Of the program's types, a definition changes those the text defines, and no other. A
+type the text only names is looked for in this order: the program, the shared types of its
+processor (not an EC module's, §11), EDK2. If none has it: `unknown_type`, with the name.
+
+**T3. A type keeps what the new text does not speak of**: each field's and member's comment, by
+name; the description; the category; an enum's width while its values fit; the equates bound to
+members that remain. What could not be kept is listed, each with its reason.
+
+**T4. The same definition is `unchanged`**, and `writes` does not move. "The same" is the one
+comparison that the merge into the shared types uses (§11): the publish and this call cannot
+disagree about it, and a change of the comparison changes both. What it leaves out on purpose,
+such as how a field's value is shown, is compared here beside it.
+
+**T5. Every use follows.** A redefinition that changes a type's size lists the data, the
+locals and the structures that hold it by value, since their layout moved. One that would lay
+the type over instructions or over another named datum is refused with the places (`overlap`).
+No function changes its state by this: a linked function whose C prints the type otherwise is
+not edited (§2.3).
+
+**T6. Delete** refuses a type in use, with the uses. **Withdraw** is §7.5's rule for the
+shared types and does not touch the program.
+
+**T7. Read back.** The answer has the type's C, size, alignment and path as the program holds
+them now, and for each definition in the text whether it is new, changed or unchanged.
+
+## 17. Cases of part 3
+
+| Set | Cases |
+|---|---|
+| Place | each of the six kinds × found, none, several; a parameter's piece; a thunk; a temporary with no variable |
+| Extent | a slot grown over 1 and over 15 slots, named and unnamed; one over the edge; down to the return address; made smaller; the same size |
+| Register | a leftover in the way; a pair over its part and the part under its pair |
+| Kept | name alone, type alone, both; a name the decompiler drops; a type it does not use; two names on joined values; a function that does not decompile |
+| `items` | each item's outcome; an item that removes the place of a later one; the number of decompiles |
+| Unchanged | the same name and type; another type that prints the same |
+| Signature | each part alone × said, not said; each refusal; a second call with the same text is `unchanged` |
+| Places | Keil by position and size; past the third; hand-given, then signed again with the same and with another shape |
+| Memory | each word in a signature, a variable, a type, a datum; read back in the C; another processor; two types that differ in the word alone, in the shared types |
+| Type | define, define again, × comments, description, category, width, equates; a text of two types; a mention of a third; text with an error after a first good type; a mentioned type whose copy differs in a comment; two texts with an inline function pointer each |
+| Uses | a size change under a datum, a local, a structure; delete in use |
