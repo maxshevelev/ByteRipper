@@ -43,7 +43,7 @@ memory="${BUILD_MEMORY:-8g}"
 
 contained() { # a command in the build container, with the work folder as /work
     docker run --rm --init --platform linux/amd64 --memory "$memory" --memory-swap "$memory" \
-        --mount "type=bind,source=$work,target=/work" byteripper-linux-build "$@"
+        --mount "type=bind,source=$work,target=/work" "$compiler" "$@"
 }
 
 mkdir -p "$work/src/Scripts" "$work/build" "$work/download" "$work/ghidra"
@@ -52,7 +52,11 @@ for folder in Packages Modules Skills; do
 done
 cp -p "$repo/project.yml" "$work/src/"
 cp -p "$repo/Scripts/make-patched-ghidra.sh" "$work/src/Scripts/"
-docker build --platform linux/amd64 -t byteripper-linux-build "$repo/Scripts/linux"
+# Once for each Dockerfile: a build looks its base up at Docker Hub even when
+# nothing changed, and fails when that does not answer.
+compiler="byteripper-linux-build:$(shasum -a 256 < "$repo/Scripts/linux/Dockerfile" | cut -c1-12)"
+docker image inspect "$compiler" >/dev/null 2>&1 \
+    || docker build --platform linux/amd64 -t "$compiler" "$repo/Scripts/linux"
 
 # ---------- The base, once for each set of patches ----------
 key="$( { cat "$repo/Scripts/make-patched-ghidra.sh" "$repo"/Skills/ghidra-uefi/language-patch/*.patch; echo "$ghidra_sha"; } \

@@ -37,7 +37,11 @@ for folder in Packages Modules Skills; do
 done
 # How a test knows the repository's root.
 cp "$repo/project.yml" "$work/src/"
-docker build -t byteripper-linux-build "$repo/Scripts/linux"
+# Once for each Dockerfile: a build looks its base up at Docker Hub even when
+# nothing changed, and fails when that does not answer.
+compiler="byteripper-linux-build:$(shasum -a 256 < "$repo/Scripts/linux/Dockerfile" | cut -c1-12)"
+docker image inspect "$compiler" >/dev/null 2>&1 \
+    || docker build --platform linux/amd64 -t "$compiler" "$repo/Scripts/linux"
 
 told=()
 [ ! -f "$work/ghidra.env" ] || told=(--env-file "$work/ghidra.env")
@@ -46,14 +50,14 @@ for package in "$@"; do
     echo "##### $package"
     # `--init`: a test that looks for a process that has gone needs its parent
     # to reap it, as a system's first process does.
-    docker run --rm --init ${told[@]+"${told[@]}"} --mount "type=bind,source=$work,target=/work" byteripper-linux-build \
+    docker run --rm --init ${told[@]+"${told[@]}"} --mount "type=bind,source=$work,target=/work" "$compiler" \
         stdbuf -oL swift test --package-path "$package" --scratch-path "/work/build/$(basename "$package")" \
         || failed=1
 done
 
 # The translations and the help's pages are the app's. Asked of the packages the
 # server is built from, not of what an earlier build left.
-if docker run --rm --mount "type=bind,source=$work,target=/work" byteripper-linux-build \
+if docker run --rm --mount "type=bind,source=$work,target=/work" "$compiler" \
     swift package --package-path Packages/ByteRipperServer --scratch-path /work/build/ByteRipperServer \
     show-dependencies --format flatlist | grep -ixE 'localization|helpbook'; then
     echo "the server links what is the app's alone" >&2
