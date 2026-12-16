@@ -40,7 +40,8 @@ enum OwnerOrphans {
 }
 
 extension GhidraHost {
-    /// Stops every owner of this host's projects that no `owner.json` names:
+    /// Stops every owner of this host's projects that no `owner.json` names
+    /// and no publish reads from:
     /// asked through its own port to save and stop, killed if it is still
     /// there after `wait` seconds. Answers what was stopped, for the log.
     /// Nothing reached such an owner — no host knew its port — so nothing is
@@ -48,7 +49,8 @@ extension GhidraHost {
     @discardableResult
     public func stopOrphanOwners(module: String? = nil, wait: TimeInterval = 30) async -> [String] {
         var said: [String] = []
-        for orphan in OwnerOrphans.find(projectsRoot: configuration.projectsRoot, module: module) {
+        for orphan in OwnerOrphans.find(projectsRoot: configuration.projectsRoot, module: module)
+        where !publishingOwners.values.contains(orphan.pid) {
             var how = "killed"
             if let port = Platform.listeningPort(of: orphan.pid),
                (try? await Self.ask(port, OwnerCalls.stop, timeout: 30)) != nil {

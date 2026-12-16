@@ -43,8 +43,14 @@ extension ApplePlatform {
     }
 
     public static func commandLine(of pid: pid_t) -> String? {
-        output("/bin/ps", ["-p", String(pid), "-o", "command="])?.text
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        output("/bin/ps", ["-p", String(pid), "-o", "command="]).flatMap { wholeCommand($0.text) }
+    }
+
+    /// `ps` answers `(java)`, the bare name in brackets, for a process whose
+    /// arguments it could not read: that says nothing of the command line.
+    static func wholeCommand(_ text: String) -> String? {
+        let command = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return command.isEmpty || (command.hasPrefix("(") && command.hasSuffix(")")) ? nil : command
     }
 
     public static func parent(of pid: pid_t) -> pid_t? {

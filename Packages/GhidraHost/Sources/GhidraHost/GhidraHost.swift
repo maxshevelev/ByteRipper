@@ -258,6 +258,9 @@ public actor GhidraHost {
     /// Modules being read for a publish: their writes wait (`holdingWrites`),
     /// as long as a client waits for an answer.
     var held: Set<SHA256Digest> = []
+    /// The owner each running publish reads from: it is not stopped or
+    /// replaced under the publish, whatever is thought of it meanwhile.
+    var publishingOwners: [SHA256Digest: pid_t] = [:]
     var holdPatience: TimeInterval = 30
     /// How long a step that failed is left alone, so the module's reads do not
     /// each wait for it to fail again: `state` and before, and the packed copy.
@@ -624,6 +627,9 @@ public actor GhidraHost {
         leases[module] = token
         return token
     }
+
+    /// A publish reading from this owner, or none: for the tests.
+    func publishes(from pid: pid_t?, of module: SHA256Digest) { publishingOwners[module] = pid }
 
     /// The owner's lease lapsed as an hour without a write lapses it, while
     /// this host keeps its token: for the tests of a stale token.
@@ -1077,13 +1083,14 @@ public actor GhidraHost {
     func runningOwner(_ project: GhidraProject, replacingStale: Bool = false) async -> OwnerRecord? {
         guard let data = try? Data(contentsOf: project.ownerURL),
               let record = try? JSONDecoder().decode(OwnerRecord.self, from: data) else { return nil }
-        guard Self.ownerLives(record, of: project) else {
+        let publishing = publishingOwners[project.module] == record.pid && Subprocess.isAlive(record.pid)
+        guard publishing || Self.ownerLives(record, of: project) else {
             try? FileManager.default.removeItem(at: project.ownerURL)
             leases[project.module] = nil
             return nil
         }
         guard let hello = try? await Self.call(record.port, "GET", "/v1/hello", timeout: 5) else { return nil }
-        guard replacingStale, let current = try? OwnerBuild.build(for: ghidra(), sources: configuration.sources) else {
+        guard replacingStale, !publishing, let current = try? OwnerBuild.build(for: ghidra(), sources: configuration.sources) else {
             return record
         }
         // An owner of another schema answers what this host cannot read: it is

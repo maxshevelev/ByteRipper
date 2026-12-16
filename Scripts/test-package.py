@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,13 +42,25 @@ def run(name, bundle, logs, cache):
     mark = uuid.uuid4().hex
     log = logs / f"{name}.log"
     started = time.time()
-    environment = {**os.environ, MARK: mark, "BYTERIPPER_TEST_PROJECTS": str(cache)}
+    # A temporary folder of the class's own, gone with it: a test that crashes,
+    # or whose owner writes on after the test removed its folder, leaves nothing.
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="brt-"))
+    owner_logs = logs / f"{name}.owners"
+    shutil.rmtree(owner_logs, ignore_errors=True)
+    environment = {**os.environ, MARK: mark, "BYTERIPPER_TEST_PROJECTS": str(cache), "TMPDIR": f"{scratch}/"}
     # A test's Ghidra lives for seconds: the second compiler costs more than it
     # gives back (166 s of processor against 61 for the same ten tests).
     environment.setdefault("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=1")
     with open(log, "wb") as out:
-        code = subprocess.run(["xcrun", "xctest", "-XCTest", name, str(bundle)], stdin=subprocess.DEVNULL,
-                              stdout=out, stderr=subprocess.STDOUT, env=environment).returncode
+        child = subprocess.Popen(["xcrun", "xctest", "-XCTest", name, str(bundle)], stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=subprocess.STDOUT, env=environment)
+        while True:
+            keep_owner_logs(scratch, owner_logs)
+            try:
+                code = child.wait(1)
+                break
+            except subprocess.TimeoutExpired:
+                pass
     for wanted in (signal.SIGTERM, signal.SIGKILL):
         for pid in left_running(mark):
             try:
@@ -58,7 +71,22 @@ def run(name, bundle, logs, cache):
             if not left_running(mark):
                 break
             time.sleep(0.2)
+    shutil.rmtree(scratch, ignore_errors=True)
+    if not code:
+        shutil.rmtree(owner_logs, ignore_errors=True)
     return name, code, time.time() - started, log.read_text(errors="replace")
+
+
+def keep_owner_logs(scratch, kept):
+    """A second name for each owner's log: a test removes its folder, and why an owner ended with it."""
+    for log in scratch.glob("*/projects/*/owner.log"):
+        try:
+            own = kept / f"{log.parents[2].name}-{log.parent.name[:8]}-{log.stat().st_ino}.log"
+            if not own.exists():
+                kept.mkdir(parents=True, exist_ok=True)
+                os.link(log, own)
+        except OSError:
+            pass
 
 
 def main():

@@ -10,6 +10,9 @@ final class ToolOutputTests: XCTestCase {
     }
 
     func testAProcessIsItsNumberAndItsWholeCommand() {
+        XCTAssertEqual(ApplePlatform.wholeCommand("/bin/java -cp a Owner --module 1\n"), "/bin/java -cp a Owner --module 1")
+        XCTAssertNil(ApplePlatform.wholeCommand("(java)\n"), "a name in brackets is not a command line")
+        XCTAssertNil(ApplePlatform.wholeCommand("\n"))
         XCTAssertEqual(ApplePlatform.parseProcesses("  93 /bin/a -x b  c\n42865 /d\n\nnot a process\n"),
                        [RunningProcess(pid: 93, command: "/bin/a -x b  c"), RunningProcess(pid: 42865, command: "/d")])
     }

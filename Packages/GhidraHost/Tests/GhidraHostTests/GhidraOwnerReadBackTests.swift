@@ -1738,6 +1738,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let orphans = OwnerOrphans.find(projectsRoot: project.folder.deletingLastPathComponent(), module: module.hex)
         XCTAssertEqual(orphans.map(\.pid), [record.pid])
 
+        // Not while a publish reads from it: the publish would find its port closed.
+        await host.publishes(from: record.pid, of: module)
+        let spared = await host.stopOrphanOwners(module: module.hex)
+        XCTAssertEqual(spared, [])
+        XCTAssertTrue(Subprocess.isAlive(record.pid), "a publish's owner is not stopped")
+        await host.publishes(from: nil, of: module)
+
         let hello = try await read("/v1/hello")
         XCTAssertNotNil(hello["functions"], "\(hello)")
         XCTAssertFalse(Subprocess.isAlive(record.pid), "the orphan was stopped")

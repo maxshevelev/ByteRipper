@@ -349,7 +349,9 @@ extension GhidraHost {
         if !byHost { try requireLease(module, holder: holder) }
         let record = try await owner(of: module)
         return try await takingTurn(module) {
-            try await publishInTurn(module, record: record, by: by, options: options, holder: holder, byHost: byHost)
+            publishingOwners[module] = record.pid
+            defer { publishingOwners[module] = nil }
+            return try await publishInTurn(module, record: record, by: by, options: options, holder: holder, byHost: byHost)
         }
     }
 
