@@ -17,6 +17,10 @@ services:
     restart: unless-stopped
     # Kept for it when something beside it on this Docker wants the memory.
     mem_reservation: 4g
+    # And never more than this, without swap: a server that runs away is ended
+    # and started again, and does not starve Docker's whole machine with it.
+    mem_limit: ${BYTERIPPER_MEMORY:-12g}
+    memswap_limit: ${BYTERIPPER_MEMORY:-12g}
     stop_grace_period: 2m
     environment:
       BYTERIPPER_DOMAIN: ${BYTERIPPER_NAMES:-localhost}
