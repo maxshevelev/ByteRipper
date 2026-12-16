@@ -111,6 +111,21 @@ final class Ghidra8051MemoriesTests: XCTestCase {
         }
     }
 
+    /// A type of the reviewer's own whose name ends alike is that type, and one
+    /// held in another category is not made a second time.
+    func testANameThatEndsAlikeIsTheReviewersOwn() async throws {
+        let entry = "0x1898D"
+        try await post("/v1/type", ["c": "typedef struct _SENSOR { UINT8 A; UINT8 B; } SENSOR_xdata_ptr;"])
+        let own = try await post("/v1/set/signature", ["address": entry, "signature": "void Probe(SENSOR_xdata_ptr *P)"])
+        XCTAssertEqual(parameters(own).first?["type"] as? String, "SENSOR_xdata_ptr *", "\(own)")
+        do {
+            let answer = try await post("/v1/set/signature", ["address": entry, "signature": "void Probe(NoSuch_xdata_ptr P)"])
+            XCTFail("taken: \(answer)")
+        } catch {
+            XCTAssertTrue("\(error)".contains("NoSuch_xdata_ptr"), "\(error)")
+        }
+    }
+
     func testAVariableAndADatumTakeTheWord() async throws {
         let entry = "0x1898D"
         try await post("/v1/set/signature", ["address": entry, "signature": "void Probe(UINT16 Address)"])

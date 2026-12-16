@@ -1687,12 +1687,13 @@ public class ExportCode extends GhidraScript {
     /**
      * Keil's word for the data memory of an 8051 a pointer type points into,
      * which Ghidra keeps as the address-space setting of a typedef: `xdata`,
-     * `idata`; another space by its name, null for a type that names none.
+     * `idata`. Null for a plain pointer, for one into code and for a space
+     * Keil has no word for: Ghidra's own names stay out of the C.
      */
     static String dataMemory(DataType type) {
         while (type instanceof TypeDef def) {
             String space = ghidra.program.model.data.AddressSpaceSettingsDefinition.DEF.getValue(def.getDefaultSettings());
-            if (space != null) return space.equals("EXTMEM") ? "xdata" : space.equals("INTMEM") ? "idata" : space;
+            if (space != null) return space.equals("EXTMEM") ? "xdata" : space.equals("INTMEM") ? "idata" : null;
             type = def.getDataType();
         }
         return null;

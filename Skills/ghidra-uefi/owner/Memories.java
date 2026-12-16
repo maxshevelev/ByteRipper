@@ -1,5 +1,4 @@
 import ghidra.program.model.address.AddressSpace;
-import ghidra.program.model.data.CategoryPath;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeConflictHandler;
 import ghidra.program.model.data.DataTypeManager;
@@ -33,7 +32,7 @@ final class Memories {
         + "(?:const\\s+)?(code|xdata|pdata|idata|data)\\s*\\*");
 
     /** The name of a pointer into a memory, as the C prints it and a registry entry's signature carries it. */
-    private static final Pattern NAMED = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)_(xdata|idata|data)_ptr\\b");
+    private static final Pattern NAMED = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)_(xdata|idata)_ptr\\b");
 
     private final Owner owner;
     private final Program program;
@@ -50,7 +49,7 @@ final class Memories {
 
     /** The type `nameOf` made a name from: `BYTE_ptr` is `BYTE *` where no type has that name. */
     private String pointee(String name) {
-        return name.endsWith("_ptr") && !name.matches(".*_(xdata|idata|data)_ptr") && held(name) == null
+        return name.endsWith("_ptr") && !name.matches(".*_(xdata|idata)_ptr") && held(name) == null
             ? pointee(name.substring(0, name.length() - 4)) + " *" : name;
     }
 
@@ -83,7 +82,15 @@ final class Memories {
         if (several()) {
             Matcher named = NAMED.matcher(text);
             while (named.find()) {
-                if (held(named.group()) == null) typed(owner.type(pointee(named.group(1))), named.group(2));
+                if (held(named.group()) != null) continue;
+                DataType base;
+                try {
+                    base = owner.type(pointee(named.group(1)));
+                } catch (Owner.Failure unknown) {
+                    // A name of the reviewer's own that ends alike: the text says what it is.
+                    continue;
+                }
+                typed(base, named.group(2));
             }
         }
         return text;
@@ -100,8 +107,12 @@ final class Memories {
         return unsigned ? "u" + name : name;
     }
 
+    /** The program's type of that very name, in whatever category a review or an archive put it. */
     private DataType held(String name) {
-        return program.getDataTypeManager().getDataType(CategoryPath.ROOT, name);
+        java.util.List<DataType> found = new java.util.ArrayList<>();
+        program.getDataTypeManager().findDataTypes(name, found);
+        for (DataType each : found) if (each.getName().equals(name)) return each;
+        return null;
     }
 
     /** The one pointer type into a memory that points to `base`, made where the program has none. */

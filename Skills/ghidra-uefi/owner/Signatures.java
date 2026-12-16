@@ -348,7 +348,8 @@ final class Signatures {
         JsonArray kept = keptRegisters(function);
         parts.add("unaffected", kept == null ? new JsonArray() : kept);
         parts.addProperty("no_return", function.hasNoReturn());
-        parts.addProperty("stack_purge", function.getStackPurgeSize());
+        // Null until something settles it: analysis did not find what the function takes off.
+        parts.addProperty("stack_purge", function.isStackPurgeSizeValid() ? (Integer) function.getStackPurgeSize() : null);
         return parts;
     }
 

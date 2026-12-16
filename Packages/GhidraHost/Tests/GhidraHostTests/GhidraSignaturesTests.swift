@@ -152,6 +152,30 @@ final class GhidraSignaturesTests: XCTestCase {
         XCTAssertEqual(part(kept, "return_storage") as? String, "EDX:4", "\(kept)")
     }
 
+    /// §2.3, F7: signing a thunk is a write on its target, also where the target
+    /// is a link to a registry entry.
+    func testSigningAThunkEditsItsLinkedTarget() async throws {
+        let functions = try await post("/v1/export", [:])["functions"] as? [[String: Any]] ?? []
+        let thunk = try XCTUnwrap(functions.first { $0["thunk"] as? Bool == true }?["entry"] as? String)
+        entry = thunk
+        let first = try await sign("UINT32 ThunkName(UINT32 One)")
+        let target = try XCTUnwrap((first["thunk_of"] as? [String: Any])?["entry"] as? String, "\(first)")
+        entry = target
+        try await sign("UINT32 TargetName(UINT32 One)", ["reason": "the test's"])
+        try await post("/v1/set/comment", ["address": target, "kind": "plate", "text": "The target of a thunk."])
+        _ = try await host.library(module, .init(action: .candidate, candidates: [.init(address: target, kind: "edk2")]))
+        _ = try await host.publish(module, by: "agent")
+        func state() async throws -> String? {
+            (try await read("/v1/function/\(target)")["library_entry"] as? [String: Any])?["state"] as? String
+        }
+        var now = try await state()
+        XCTAssertEqual(now, "entry", "the target is a link now")
+        entry = thunk
+        try await sign("UINT32 ThunkName(UINT32 Renamed)")
+        now = try await state()
+        XCTAssertEqual(now, "edited")
+    }
+
     // MARK: - Refusals
 
     func testEachRefusalHasItsCodeAndChangesNothing() async throws {
