@@ -275,20 +275,29 @@ extension GhidraHost {
                 }
                 throw GhidraHostError(.refused, "no entry matches the function at \(address)", status: 404)
             }
+            // Its linked callers no longer call what their entries do, and leave
+            // them in the same write (D2).
+            let index = try await writer.readLibraryIndex()
+            let leaving = try await unlinked(declining: id, at: address, in: module, index: index)
             // A dry run answers what the decline would leave, and writes nothing.
             if request.dryRun == true {
-                return try JSONSerialization.data(withJSONObject: Self.dryDecline(plan, address: address, id: id),
-                                                  options: [.sortedKeys])
+                var answer = Self.dryDecline(plan, address: address, id: id)
+                if !leaving.isEmpty { answer["unlinked"] = try Self.plain(leaving) }
+                return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
             }
             // The entry goes with it: a function that only links to it has no
             // text of its own, and keeps the entry's when the link goes.
             var fields: [String: Any] = ["address": address, "id": id, "reason": request.reason ?? "", "by": "agent"]
-            if let held = try await writer.readLibraryIndex().entries[id] {
+            if let held = index.entries[id] {
                 fields["entry"] = try JSONSerialization.jsonObject(with: try await writer.readObject(held.entry))
                 fields["version"] = held.version
             }
+            if !leaving.isEmpty { fields["unlink"] = try await leaveItems(leaving, index: index) }
             let body = try JSONSerialization.data(withJSONObject: fields)
-            return try await write(module, "/v1/library/decline", body: body, byHost: true)
+            let answer = try await write(module, "/v1/library/decline", body: body, byHost: true)
+            guard !leaving.isEmpty, var said = try JSONSerialization.jsonObject(with: answer) as? [String: Any] else { return answer }
+            said["unlinked"] = try Self.plain(leaving)
+            return try JSONSerialization.data(withJSONObject: said, options: [.sortedKeys])
         case .apply:
             // Linking entries, as an open does, is no review of this module.
             let before = request.address == nil ? (try? project(module).state())?.reviewed : nil
@@ -329,7 +338,7 @@ extension GhidraHost {
     }
 
     /// What the owner's `/v1/library/apply` takes for these steps.
-    private func linkItems(_ steps: [LibraryStep], index: LibraryIndex, request: LibraryRequest) async throws -> [[String: Any]] {
+    func linkItems(_ steps: [LibraryStep], index: LibraryIndex, request: LibraryRequest) async throws -> [[String: Any]] {
         var items: [[String: Any]] = []
         for step in steps {
             guard let held = index.entries[step.id] else { continue }
@@ -351,51 +360,6 @@ extension GhidraHost {
             items.append(item)
         }
         return items
-    }
-
-    /// A function a publish linked: its name is the entry's now, `was` the one
-    /// it had where that was another.
-    public struct LibraryLinked: Codable, Equatable, Sendable {
-        public var address: String
-        public var id: String
-        public var name: String
-        public var was: String?
-    }
-
-    /// Links what `ghidra_library` lists in `to_apply`, as an open does, before
-    /// a publish exports the program. The store keeps a function whose body the
-    /// registry holds as a link either way: left unlinked here, its callers
-    /// would print a name the module does not list (issue 575466e5). A function
-    /// the publish offers the registry is left to that, and one the review
-    /// declined stays its own. A failure never stops the publish.
-    func linkHeldBodies(_ module: SHA256Digest, port: Int) async -> (linked: [LibraryLinked], error: String?) {
-        do {
-            let (plan, index) = try await libraryPlan(module)
-            guard !plan.toApply.isEmpty else { return ([], nil) }
-            let answer = try JSONSerialization.jsonObject(with: try await Self.call(port, "GET", "/v1/library").data) as? [String: Any]
-            let rows = ["entries", "below_bar"].flatMap { answer?[$0] as? [[String: Any]] ?? [] }
-            let offered = Set(rows.filter { $0["linked"] as? Bool != true }
-                .compactMap { ($0["address"] as? String)?.lowercased() })
-            let steps = plan.toApply.filter { !offered.contains($0.address.lowercased()) }
-            guard !steps.isEmpty else { return ([], nil) }
-            let items = try await linkItems(steps, index: index, request: LibraryRequest(action: .apply))
-            let data = try await write(module, "/v1/library/apply",
-                                       body: try JSONSerialization.data(withJSONObject: ["items": items]), byHost: true)
-            let results = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["items"] as? [[String: Any]] ?? []
-            var linked: [LibraryLinked] = [], failed: [String] = []
-            for result in results {
-                guard let address = result["address"] as? String else { continue }
-                guard result["ok"] as? Bool != false, let id = result["id"] as? String, let held = index.entries[id] else {
-                    failed.append("\(address): \(result["error"] as? String ?? "not linked")")
-                    continue
-                }
-                linked.append(LibraryLinked(address: address, id: id, name: held.name,
-                                            was: (result["renamed"] as? [String: Any])?["from"] as? String))
-            }
-            return (linked, failed.isEmpty ? nil : "not linked to the registry: " + failed.joined(separator: "; "))
-        } catch {
-            return ([], "not linked to the registry: \(error)")
-        }
     }
 
     /// The entry a decline at `address` names: `id` when given, else the one
@@ -762,16 +726,15 @@ extension GhidraHost {
 }
 
 extension GhidraHost {
-    /// The functions the registry gave back stop being library functions: the
-    /// answer of `/v1/library/release`.
+    /// The functions the registry gave back stop being library functions.
     func releaseGivenBack(_ module: SHA256Digest, plan: LibraryPlan, index: LibraryIndex) async throws -> Any {
-        var items: [[String: Any]] = []
-        for step in plan.released {
-            guard let out = index.takenOut?[step.id] else { continue }
-            items.append(["address": step.address, "id": out.id, "version": step.version,
-                          "entry": try JSONSerialization.jsonObject(with: try await writer.readObject(out.entry))])
+        let given = plan.released.compactMap { step in
+            index.takenOut?[step.id].map {
+                LibraryUnlinked(address: step.address, id: $0.id, name: $0.name, version: step.version, by: $0.by,
+                                why: "the registry gave this body back")
+            }
         }
-        let body = try JSONSerialization.data(withJSONObject: ["items": items])
+        let body = try await leaveBody(LibrarySettlement(leave: given), index: index)
         return (try JSONSerialization.jsonObject(
             with: try await write(module, "/v1/library/release", body: body, byHost: true)) as? [String: Any])?["items"] ?? []
     }

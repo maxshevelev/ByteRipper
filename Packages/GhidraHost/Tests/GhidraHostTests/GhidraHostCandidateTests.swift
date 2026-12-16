@@ -892,8 +892,10 @@ final class GhidraHostCandidateTests: XCTestCase {
             do {
                 if first {
                     let record = try await host.owner(of: reviewed)
-                    _ = await host.linkHeldBodies(reviewed, port: record.port)
-                    let plan = try await host.publishPlan(reviewed, record: record, by: "agent", entryReasons: [:], holding: true)
+                    let found = try await host.settlement(reviewed, port: record.port)
+                    _ = await host.settle(found.settlement, in: reviewed, index: found.index)
+                    let plan = try await host.publishPlan(reviewed, record: record, by: "agent", entryReasons: [:],
+                                                          settled: found.settlement, holding: true)
                     var journal = plan.decided
                     for object in journal.objects { try store.putObject(plan.draft.object(object)) }
                     try await host.writeDown(journal)

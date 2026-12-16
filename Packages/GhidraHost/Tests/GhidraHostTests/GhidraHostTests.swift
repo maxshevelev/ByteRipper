@@ -637,6 +637,58 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
         XCTAssertEqual(try plan([fact("0x1000", mark: .init(id: setMem.key, version: 1, edited: false))]).refuted, [])
     }
 
+    private func settled(_ functions: [OwnerCalls.FunctionFact], index: LibraryIndex? = nil, recut: Set<UInt64> = [],
+                         calls: [String: LibraryCalls] = [:]) throws -> GhidraHost.LibrarySettlement {
+        let index = index ?? self.index
+        let facts = OwnerCalls.Facts(module: "m", program: "p", language: "x86:LE:64:default", imageBase: "0x0",
+                                     functions: functions)
+        return GhidraHost.settlement(try GhidraHost.identified(facts, comparisons: [:], index: index) { id, _ in
+            calls[id] ?? .placed([:])
+        }, index: index, recut: recut)
+    }
+
+    /// F9: a refuted link comes off, and its callers' with it, edited or not;
+    /// the answer names the entry's version and the fact.
+    func testAPublishTakesRefutedLinksOff() throws {
+        let calls: [String: LibraryCalls] = [setMem.key: .placed([:]), assertHalt.key: .placed([0: [setMem.key]])]
+        for edited in [false, true] {
+            let functions = [fact("0x1000", body: near(9), mark: .init(id: setMem.key, version: 1, edited: edited)),
+                             fact("0x2000", body: assertHalt, calls: ["0x1000"],
+                                  mark: .init(id: assertHalt.key, version: 1, edited: edited))]
+            let settled = try settled(functions, calls: calls)
+            XCTAssertEqual(settled.leave.map(\.address), ["0x1000", "0x2000"])
+            XCTAssertEqual(settled.leave.first?.version, index.entries[setMem.key]?.version)
+            XCTAssertEqual(settled.leave.first?.why, "its body is not one the entry holds")
+            XCTAssertTrue(settled.leave.last?.why.contains("the entry calls") == true, "\(settled.leave)")
+            XCTAssertEqual(settled.link, [])
+            XCTAssertEqual(settled.move, [])
+            // F10: the module gives the entry this body, and the caller agrees with it then.
+            XCTAssertTrue(try self.settled(functions, recut: [0x1000], calls: calls).isEmpty)
+        }
+        // A link that holds is left alone.
+        XCTAssertTrue(try settled([fact("0x1000", mark: .init(id: setMem.key, version: 2, edited: false))]).isEmpty)
+    }
+
+    /// F12: the body is another entry's since a split. A link is made anew, and
+    /// an edit goes on as an edit of that entry.
+    func testALinkFollowsABodyThatWasSplitOff() throws {
+        var index = self.index
+        let part = near(7)
+        index.entries[part.key] = LibraryIndexEntry(
+            version: 1, entry: SHA256Digest(data: Data("SetMem4".utf8)), name: "SetMem4", kind: "edk2",
+            source: LibrarySource(module: module, address: "0x1000", rev: 1, by: "agent"),
+            variants: [LibraryVariant(body: part, module: module)])
+        index.hold(part.key, by: part.key)
+        let linked = try settled([fact("0x1000", body: part, mark: .init(id: setMem.key, version: 1, edited: false))], index: index)
+        XCTAssertEqual(linked.link.map(\.id), [part.key])
+        XCTAssertEqual(linked.move, [])
+        XCTAssertEqual(linked.leave, [])
+        let edited = try settled([fact("0x1000", body: part, mark: .init(id: setMem.key, version: 1, edited: true))], index: index)
+        XCTAssertEqual(edited.move.map(\.id), [part.key])
+        XCTAssertEqual(edited.link, [], "a link made anew would drop the edit")
+        XCTAssertEqual(edited.leave, [])
+    }
+
     /// A live row marked as an entry, whose data is not the entry's, reads as the
     /// project holds it: what the plan and a stored row already say.
     func testAMarkedRowWithOtherBytesIsNotReadAsTheEntry() {

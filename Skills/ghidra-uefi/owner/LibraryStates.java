@@ -146,6 +146,17 @@ final class LibraryStates {
         return true;
     }
 
+    /** F12: the entry was split, and another holds the body. The state and the text stay. */
+    void move(Function function, String id, int version, String kind) throws Exception {
+        JsonObject link = link(function);
+        if (link == null) return;
+        link.addProperty("id", id);
+        link.addProperty("version", version);
+        link.addProperty("kind", kind);
+        link.remove("codes");
+        strings(LINK).add(function.getEntryPoint(), COMPACT.toJson(link));
+    }
+
     /** F8, F9, F13: the module's own again. M4 is the caller's, as in `decline`. */
     void own(Function function) { remove(LINK, function.getEntryPoint()); }
 

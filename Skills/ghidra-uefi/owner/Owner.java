@@ -401,6 +401,7 @@ public class Owner {
                     return;
                 }
                 if (path.equals("/v1/library/apply")) { json(exchange, 200, libraryApply(exchange)); return; }
+                if (path.equals("/v1/library/release")) { json(exchange, 200, libraryRelease(exchange)); return; }
                 if (path.equals("/v1/library/mark")) { json(exchange, 200, libraryMarkRequest(exchange)); return; }
                 if (path.equals("/v1/settle")) { json(exchange, 200, settle(exchange)); return; }
                 if (path.equals("/v1/types/merge")) { json(exchange, 200, typesMerge(exchange)); return; }
@@ -435,7 +436,6 @@ public class Owner {
                     case "/v1/preview/equate" -> setEquateInFunctions(previewBody(exchange));
                     case "/v1/library/candidate" -> write(exchange, this::libraryCandidate);
                     case "/v1/library/decline" -> write(exchange, this::libraryDecline);
-                    case "/v1/library/release" -> write(exchange, this::libraryRelease);
                     case "/v1/type" -> write(exchange, grouped(this::addType, "types"));
                     case "/v1/save" -> write(exchange, body -> {
                         if (program.isChanged()) saveProgram("save");
@@ -4929,10 +4929,19 @@ public class Owner {
         Address at = function.getEntryPoint();
         if (!oldName.equals(name)) {
             for (Symbol other : program.getSymbolTable().getGlobalSymbols(name)) {
-                if (!other.getAddress().equals(function.getEntryPoint())) {
-                    throw new Failure(409, name + " already names " + hex(other.getAddress()));
+                if (other.getAddress().equals(function.getEntryPoint())) continue;
+                if (item.has("own_name")) {
+                    entry = entry.deepCopy();
+                    entry.addProperty("signature", required(entry, "signature").replaceFirst(
+                        "\\b" + java.util.regex.Pattern.quote(name) + "(\\s*\\()",
+                        java.util.regex.Matcher.quoteReplacement(oldName) + "$1"));
+                    name = oldName;
+                    break;
                 }
+                throw new Failure(409, name + " already names " + hex(other.getAddress()));
             }
+        }
+        if (!oldName.equals(name)) {
             function.setName(name, SourceType.USER_DEFINED);
             JsonObject renamed = new JsonObject();
             renamed.addProperty("from", oldName);
@@ -5433,6 +5442,8 @@ public class Owner {
             answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
         }
         states.decline(function, id);
+        // The callers its entry no longer agrees with (D2): all of them or none.
+        if (body.has("unlink")) for (JsonElement element : body.getAsJsonArray("unlink")) leave(element.getAsJsonObject());
         JsonArray list = new JsonArray();
         states.declined(function).forEach(list::add);
         answer.add("declined", list);
@@ -5440,27 +5451,53 @@ public class Owner {
     }
 
     /**
-     * `POST /v1/library/release`: the registry gave these bodies back, `{"items":
-     * [{address, id, version, entry}]}`. Each function stops being a library
-     * function: its mark comes off, so a publish does not offer it. A
-     * function that holds a copy keeps it; one that only linked to the entry,
-     * with no text of its own, takes the entry's review as its own first.
+     * `POST /v1/library/release`, `{"items": [...]}`: what the registry or the
+     * facts say of links, each in a transaction of its own, and one that fails
+     * leaves its function as it was. `{address, id, version, entry, reason}`: the
+     * function is the module's own (F8, F9, F10, F13), with the entry's text where
+     * the program held none. `{address, to, version, kind}`: the entry was split,
+     * and an edited function is `to`'s from here on (F12).
      */
-    private JsonObject libraryRelease(JsonObject body) throws Exception {
+    private JsonObject libraryRelease(HttpExchange exchange) throws Exception {
+        requireLease(exchange);
         JsonArray list = new JsonArray();
-        for (JsonElement element : body.getAsJsonArray("items")) {
+        for (JsonElement element : body(exchange).getAsJsonArray("items")) {
             JsonObject item = element.getAsJsonObject();
-            Function function = functionAt(required(item, "address"));
-            JsonObject answer = new JsonObject();
-            answer.addProperty("address", hex(function.getEntryPoint()));
-            answer.addProperty("id", required(item, "id"));
-            boolean taken = keepText(function, item, "the registry gave this body back");
-            answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
-            leaveEntry(function);
+            long before = program.getModificationNumber();
+            int transaction = program.startTransaction("library release");
+            boolean done = false;
+            JsonObject answer;
+            try {
+                answer = leave(item);
+                countWrite(before);
+                done = true;
+            } catch (Exception error) {
+                answer = new JsonObject();
+                answer.addProperty("address", string(item, "address", ""));
+                answer.addProperty("error", error instanceof Failure ? error.getMessage() : error.toString());
+            } finally {
+                endTransaction(transaction, done, before);
+            }
             list.add(answer);
         }
         JsonObject answer = identity();
         answer.add("items", list);
+        return answer;
+    }
+
+    private JsonObject leave(JsonObject item) throws Exception {
+        Function function = functionAt(required(item, "address"));
+        JsonObject answer = new JsonObject();
+        answer.addProperty("address", hex(function.getEntryPoint()));
+        if (item.has("to")) {
+            states.move(function, required(item, "to"), integer(item, "version", 1), string(item, "kind", ""));
+            answer.addProperty("id", required(item, "to"));
+            return answer;
+        }
+        answer.addProperty("id", required(item, "id"));
+        boolean taken = keepText(function, item, string(item, "reason", "no longer this entry's"));
+        answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
+        leaveEntry(function);
         return answer;
     }
 
@@ -5479,6 +5516,8 @@ public class Owner {
         JsonObject whole = item.deepCopy();
         whole.addProperty("mode", "whole");
         whole.addProperty("reason", reason);
+        // A further copy of a routine keeps its own name (§7.4).
+        whole.addProperty("own_name", true);
         applyEntry(whole);
         return true;
     }

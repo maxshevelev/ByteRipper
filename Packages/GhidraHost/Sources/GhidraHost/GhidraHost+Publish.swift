@@ -126,16 +126,16 @@ extension GhidraHost {
     /// Everything the publish decides, worked out on a draft of the store as it
     /// is now. The dry run and the publish are this call.
     func publishPlan(_ module: SHA256Digest, record: OwnerRecord, by: String?, entryReasons: [String: String],
-                     holding: Bool) async throws -> PublishPlan {
+                     settled: LibrarySettlement, holding: Bool) async throws -> PublishPlan {
         let draft = store.drafting()
         return try await Self.$draft.withValue(draft) {
             let seen = try await snapshot(module, port: record.port, holding: holding, by: by)
-            return try await plan(module, seen, draft: draft, by: by, entryReasons: entryReasons)
+            return try await plan(module, seen, draft: draft, by: by, entryReasons: entryReasons, settled: settled)
         }
     }
 
     private func plan(_ module: SHA256Digest, _ seen: PublishSnapshot, draft: ContentStore, by: String?,
-                      entryReasons: [String: String]) async throws -> PublishPlan {
+                      entryReasons: [String: String], settled: LibrarySettlement) async throws -> PublishPlan {
         let state = try project(module).state()
         let published = state.published
         let artifact = try JSONSerialization.jsonObject(with: seen.raw) as? [String: Any] ?? [:]
@@ -145,7 +145,8 @@ extension GhidraHost {
                                                    over: published?.recipe) {
             throw GhidraHostError(.refused, refusal, status: 409)
         }
-        let offer = try Self.libraryOffer(seen.offer, artifact: seen.raw, guids: try? await writer.readGuidRegistry())
+        var offer = try Self.libraryOffer(seen.offer, artifact: seen.raw, guids: try? await writer.readGuidRegistry())
+        offer.proposals = settled.offers(offer.proposals)
         // The revision this publish would be, as the store numbers them.
         let last = try await writer.latestRevision(module: module)
         let next = (last?.rev ?? 0) + 1
@@ -347,24 +348,41 @@ extension GhidraHost {
                      byHost: Bool) async throws -> Publication {
         if !byHost { try requireLease(module, holder: holder) }
         let record = try await owner(of: module)
-        // What the registry holds already links as it would at any other call,
-        // in a write of its own: the C the publish stores then reads so.
-        let linked = (try? project(module).state())?.reviewed == true
-            ? await linkHeldBodies(module, port: record.port) : (linked: [], error: nil)
+        // What the registry says of the module's functions is settled as at any
+        // other call, in writes of their own: the C the publish stores then reads so.
+        var settled = Settled()
+        if (try? project(module).state())?.reviewed == true {
+            do {
+                let found = try await settlement(module, port: record.port)
+                settled.plan = found.settlement
+                (settled.linked, settled.unlinked, settled.error) = await settle(found.settlement, in: module, index: found.index)
+            } catch {
+                settled.error = "not settled with the registry: \(error)"
+            }
+        }
+        let first = settled
         return try await takingTurn(module) {
-            try await publishInTurn(module, record: record, linked: linked, by: by, options: options,
+            try await publishInTurn(module, record: record, settled: first, by: by, options: options,
                                     holder: holder, byHost: byHost)
         }
     }
 
-    private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, linked: (linked: [LibraryLinked], error: String?),
+    private struct Settled: Sendable {
+        var plan = LibrarySettlement()
+        var linked: [LibraryLinked] = []
+        var unlinked: [LibraryUnlinked] = []
+        var error: String?
+    }
+
+    private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, settled: Settled,
                                by: String?, options: PublishOptions, holder: String?, byHost: Bool) async throws -> Publication {
         try refuseUnlessFollowed(module)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
         for _ in 0..<4 {
-            var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons, holding: true)
+            var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons,
+                                             settled: settled.plan, holding: true)
             if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
             try await planned?()
             if try await commit(&plan) {
@@ -387,14 +405,15 @@ extension GhidraHost {
         var publication = Publication(manifest: manifest, typeConflicts: journal.typeConflicts,
                                       typeConflictsTaken: journal.typeConflictsTaken,
                                       typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
-                                      libraryError: journal.libraryError ?? linked.error,
+                                      libraryError: journal.libraryError ?? settled.error,
                                       staleLinks: await staleLinks(port: record.port))
         publication.typesError = journal.typesError
         publication.typesVersion = journal.typesVersion?.version
         publication.typesTakenAsOrigin = plan.snapshot.types?.takenAsOrigin ?? []
         publication.libraryTakenAsOrigin = plan.libraryTakenAsOrigin
         publication.libraryKeptInModule = plan.libraryKeptInModule
-        publication.libraryLinked = linked.linked
+        publication.libraryLinked = settled.linked
+        publication.libraryUnlinked = settled.unlinked
         publication.project = journal.project
         publication.projectError = journal.projectError
         publication.unfinished = unfinished[module]
@@ -440,18 +459,22 @@ extension GhidraHost {
         let record = try await owner(of: module)
         try refuseUnlessFollowed(module)
         let holding = (try? requireLease(module, holder: holder)) != nil
-        var plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, holding: holding)
+        let settled = (try? project(module).state())?.reviewed == true
+            ? try await settlement(module, port: record.port).settlement : LibrarySettlement()
+        var plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
+                                         holding: holding)
         // A publish or another write went in while this one was worked out: the
         // answer is to be about one state of the store.
         for _ in 0..<3 where try !plan.draft.holdsGround() {
-            plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, holding: holding)
+            plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
+                                         holding: holding)
         }
-        let answer = try await Self.$draft.withValue(plan.draft) { try await previewAnswer(plan, module: module) }
+        let answer = try await Self.$draft.withValue(plan.draft) { try await previewAnswer(plan, settled: settled) }
         await Self.readings?.ended("answer")
         return answer
     }
 
-    private func previewAnswer(_ plan: PublishPlan, module: SHA256Digest) async throws -> Data {
+    private func previewAnswer(_ plan: PublishPlan, settled: LibrarySettlement) async throws -> Data {
         let seen = plan.snapshot, journal = plan.journal
         // Refused, the plan stops before the artifact: the answer then says
         // what the program would be stored as with the registry as it is.
@@ -500,6 +523,13 @@ extension GhidraHost {
         if !plan.libraryAgreed.isEmpty { preview["library_agreed"] = plan.libraryAgreed }
         if !plan.libraryTakenAsOrigin.isEmpty { preview["library_taken_as_origin"] = plan.libraryTakenAsOrigin }
         if !plan.libraryKeptInModule.isEmpty { preview["library_kept_in_module"] = plan.libraryKeptInModule }
+        if !settled.link.isEmpty {
+            preview["library_linked"] = try Self.plain(settled.link.map { step in
+                LibraryLinked(address: step.address, id: step.id, name: step.entryName,
+                              was: step.name == step.entryName ? nil : step.name)
+            })
+        }
+        if !settled.leave.isEmpty { preview["library_unlinked"] = try Self.plain(settled.leave) }
         if let library = plan.library { preview["library"] = try Self.plain(library) }
         preview["library_refused"] = plan.libraryRefusal
         preview["library_error"] = journal.libraryError

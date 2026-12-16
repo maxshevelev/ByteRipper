@@ -119,6 +119,8 @@ public actor GhidraHost {
         /// The functions this publish linked to their registry entries in the
         /// project, before it exported it.
         public var libraryLinked: [LibraryLinked] = []
+        /// The functions whose link this publish took off, because the facts refute it.
+        public var libraryUnlinked: [LibraryUnlinked] = []
         /// The kept project the store holds for this revision now.
         public var project: ProjectRecord?
         /// Why the project could not be kept: the revision is stored either way,

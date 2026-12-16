@@ -120,6 +120,11 @@ its revision stays. Its project does not change.
 - `library_linked`: functions whose body the registry holds, linked to their entry before
   the export, as `ghidra_create` links them: the function and its callers take the entry's
   name, and `was` is the name it had. One the review declined is left alone.
+- `library_unlinked`: functions that were linked and are the module's own now, because the
+  facts say they are another function: the body, a call or the data differs from the
+  entry's, or the entry was taken out. Each names the entry, its `version`, who wrote it
+  and `why`. The function keeps its text, or takes the entry's where it had none. Read
+  it again: it is reviewed as any other function of the module.
 - `library.added`, `library.updated`: the entries this publish made or moved
   to their next version; the ones it matched are a count
   (`library.unchanged_count`) unless `full: true` is given;

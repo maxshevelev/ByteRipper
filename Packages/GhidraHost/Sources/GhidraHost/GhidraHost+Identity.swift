@@ -33,7 +33,13 @@ extension GhidraHost {
         let shapes = Set(index.entries.values.flatMap { $0.variants.map(\.body) }.filter { !$0.isShort }.map(\.shape))
         let facts = try await Self.ask(port, OwnerCalls.facts, .init(constantsOf: shapes.sorted()))
         let foreign = try await foreignEntries(index, for: module)
-        let comparisons = await comparisons(facts, index: index, foreign: foreign)
+        return try await identity(facts, comparisons: await comparisons(facts, index: index, foreign: foreign),
+                                  module: module, index: index)
+    }
+
+    func identity(_ facts: OwnerCalls.Facts, comparisons: Comparisons, module: SHA256Digest,
+                  index: LibraryIndex) async throws -> IdentifiedModule {
+        let foreign = try await foreignEntries(index, for: module)
         let functions = try Self.functionFacts(facts, comparisons: comparisons)
         // Only the objects of entries some function can be are read.
         let bodies = Set(functions.compactMap(\.body))
@@ -228,7 +234,7 @@ extension GhidraHost {
                     id: mark.id, version: mark.version, mode: nil, state: "refuted",
                     why: "linked in the project, and not this entry's: "
                         + refutation(reason, of: mark.id, names: names, index: index)
-                        + ". A publish stores it as the module's own"))
+                        + ". The next publish takes the link off, and the function is the module's own"))
             }
             let compared = module.comparisons[function.address] ?? [:]
             func linked(_ id: String) {
@@ -317,7 +323,7 @@ extension GhidraHost {
     }
 
     /// Why a link does not hold, in words.
-    private static func refutation(_ reason: LibraryIdentity.Reason, of id: String, names: [UInt64: String],
+    static func refutation(_ reason: LibraryIdentity.Reason, of id: String, names: [UInt64: String],
                                    index: LibraryIndex) -> String {
         switch reason {
         case .otherBody: "its body is not one the entry holds"

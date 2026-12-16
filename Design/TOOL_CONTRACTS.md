@@ -130,7 +130,7 @@ only one of the two can be recorded. Linking lifts the decline; declining unlink
 | F6 | any | `library_apply` with `decline` | `linked` and `edited` to that entry: `own`; otherwise the state stays. The entry is declined |
 | F7 | `candidate`, `edited` | a publish that took it | `linked` |
 | F8 | `linked` | the entry was taken out of the registry | `own` |
-| F9 | `linked` | the facts no longer agree with the entry (§7.2) | `own`, reported |
+| F9 | `linked`, `edited` | the facts no longer agree with the entry (§7.2) | `own`, reported |
 | F10 | `linked`, `edited` | the body changed: merged, extended, decoded again, another code mode | the entry's text is put in the project first. Then `edited`, if this module wrote the entry's current version and alone holds it (verdict `recut`); otherwise `own`, reported |
 | F11 | any | the function was deleted | no state; its declined entries go with it |
 | F12 | `linked`, `edited` | the entry was split | the same state, to the entry that now holds its body |
@@ -147,9 +147,12 @@ facts (§7.2) then say whether that body is still the entry's, and a publish off
 nothing from a body that is not. A type defined anew or a pass that types other functions can
 change how a linked function nobody wrote on is printed: that is no edit, it reads as its entry.
 
-Still to do, with the registry's decisions (step 5c): a publish takes the link off in the
-project where the facts refute it (F9, F10 to `own`), F12 and F14. A project of an older build is
-brought to these states once, when it is opened.
+A publish settles these transitions before it reads the program: F8, F9, F10 to `own`, F12, F13
+and the automatic link (§7.4), in writes of the host. They stand if the publish is refused, as the
+automatic link does: the same facts give them at any other call. A caller of a function whose other
+body this module gives its entry (`recut`) is left for the next publish, since the entry's body is
+not decided yet. A dry run works out the same settlement, lists it and changes nothing. Still to
+do: F14. A project of an older build is brought to these states once, when it is opened.
 
 A `candidate` whose body changed stays a candidate. An entry that was taken out and is
 restored links nothing by itself: it is listed in `to_link`.

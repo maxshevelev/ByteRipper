@@ -496,7 +496,9 @@ public enum GhidraTools {
                     `dry_run: true` answers the same, with `dry_run: true` at its top, and writes nothing: its `renamed` and `marked` are what an apply would do. `decline: true` refuses the entry \
                     for the function (`id`, or the one matched), and it is not offered again; a function \
                     linked to that entry is unlinked (`unmarked`) and publishes as the module's own, its \
-                    names and text as the review wrote them.
+                    names and text as the review wrote them. A caller linked to an entry that calls the declined \
+                    one is no longer that entry's: it is unlinked in the same step, and its callers after it, \
+                    each listed in `unlinked`. With `dry_run` they are listed and nothing is written.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
@@ -2245,7 +2247,10 @@ public enum GhidraTools {
                 `library_kept_in_module` (the dry run too). A function \
                 whose body the registry holds is linked to its entry first, as `ghidra_create` does, unless the \
                 review declined it: it and its callers take the entry's name, and `library_linked` lists each \
-                with the name it had. A \
+                with the name it had. A function linked to an entry the facts now refute — its body, what it \
+                calls or the data it reads is no longer that entry's, or the entry was taken out — becomes the \
+                module's own, with the entry's text where the project held none: `library_unlinked` names each, \
+                the entry's `version`, who wrote it (`by`) and `why`. A dry run lists both and changes neither. A \
                 dirty function short of the \
                 bar of a finished function is refused the same way. Each version names its `module` and \
                 `reason` in the entry's history; `entry_reasons`, an object of entry id to why, says it \

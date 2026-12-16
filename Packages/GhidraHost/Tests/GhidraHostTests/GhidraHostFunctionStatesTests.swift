@@ -143,7 +143,20 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
 
         // That body is not the entry's: the publish offers the entry nothing, and
         // stores the function as the module's own.
+        let dry = try json(await host.preview(other))
+        XCTAssertEqual((dry["library_unlinked"] as? [[String: Any]])?.map { $0["address"] as? String }, [linked], "\(dry)")
+        XCTAssertNil(dry["library_refused"])
+        let still = try await state()
+        XCTAssertEqual(still, "edited", "a dry run settles nothing")
         let published = try await host.publish(other, by: "agent")
+        XCTAssertNil(published.libraryError)
+        XCTAssertEqual(published.libraryUnlinked.map(\.address), [linked])
+        XCTAssertEqual(published.libraryUnlinked.first?.name, "CopyGuid")
+        XCTAssertEqual(published.libraryUnlinked.first?.version, 1)
+        let own = try await state()
+        XCTAssertNil(own, "the module's own in the project too")
+        let kept = try await ownPlate()
+        XCTAssertEqual(kept, Self.plate)
         XCTAssertEqual(published.library?.updated.map(\.id) ?? [], [], "\(String(describing: published.library))")
         XCTAssertEqual(try store.libraryIndex().entries[id]?.version, 1)
         let manifest = try XCTUnwrap(try store.analysis(module: other))
@@ -151,6 +164,89 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
         let stored = try XCTUnwrap(artifact.functions.first { $0.entry == CodeAddress(hex: linked) })
         XCTAssertNil(stored.registryNumber)
         XCTAssertEqual(stored.name, "CopyGuid")
+        let again = try await host.publish(other, by: "agent")
+        XCTAssertEqual(again.libraryUnlinked, [])
+        XCTAssertEqual(again.manifest.reading?.rev, published.manifest.reading?.rev, "nothing is left to settle")
+    }
+
+    /// F8 and M4: the entry taken out of the registry leaves its text with the
+    /// module's function at the next publish.
+    func testAPublishReleasesALinkWhoseEntryWasTakenOut() async throws {
+        try await open()
+        _ = try await host.publish(other, by: "agent")
+        _ = try await store.changeLibrary(.init(action: .takeOut, id: id, reason: "test"), by: "test",
+                                          module: reviewed, dryRun: false)
+        // A module that only holds links has no review of its own to settle for.
+        _ = try await host.write(other, "/v1/set/description", body: body(["text": "# Other\n\nA module."]))
+        let published = try await host.publish(other, by: "agent")
+        XCTAssertNil(published.libraryError)
+        XCTAssertEqual(published.libraryUnlinked.map(\.address), [linked])
+        let now = try await state()
+        XCTAssertNil(now)
+        let plate = try await ownPlate()
+        XCTAssertEqual(plate, Self.plate)
+    }
+
+    /// D2: a decline takes its callers' links off in the same write, or nothing.
+    func testADeclineUnlinksItsCallersInOneWrite() async throws {
+        try await open()
+        let entry = try JSONSerialization.jsonObject(with: try store.object(XCTUnwrap(store.libraryIndex().entries[id]).entry))
+        let callee = try await anotherFunction()
+        func decline(_ unlink: [String: Any]) async throws {
+            _ = try await host.write(other, "/v1/library/decline", body: body([
+                "address": callee, "id": "ab-12", "unlink": [unlink]]))
+        }
+        do {
+            try await decline(["address": linked, "id": id, "version": 1])
+            XCTFail("the program holds no text for it, and the call brought none")
+        } catch {}
+        var facts = try await host.identity(other, index: try store.libraryIndex()).facts
+        XCTAssertEqual(facts.functions.first { $0.address == callee }?.declined, [])
+        XCTAssertNotNil(facts.functions.first { $0.address == linked }?.mark)
+        try await decline(["address": linked, "id": id, "version": 1, "entry": entry])
+        facts = try await host.identity(other, index: try store.libraryIndex()).facts
+        XCTAssertEqual(facts.functions.first { $0.address == callee }?.declined, ["ab-12"])
+        XCTAssertNil(facts.functions.first { $0.address == linked }?.mark)
+        let plate = try await ownPlate()
+        XCTAssertEqual(plate, Self.plate)
+    }
+
+    /// F12: the link and its edit go to the entry the split made.
+    func testAnEditMovesToTheEntryThatHoldsTheBodyNow() async throws {
+        try await open()
+        _ = try await host.write(other, "/v1/set/comment", body: body([
+            "address": linked, "kind": "eol", "text": "A step of this review."]))
+        _ = try await host.write(other, "/v1/library/release", body: body([
+            "items": [["address": linked, "to": "cd-34", "version": 1, "kind": "edk2"]]]))
+        let entry = try await held()["library_entry"] as? [String: Any]
+        XCTAssertEqual(entry?["state"] as? String, "edited")
+        XCTAssertEqual(entry?["id"] as? String, "cd-34")
+    }
+
+    /// M4 where the entry was renamed and its name is another function's here:
+    /// the text comes over, and the function keeps the name it has.
+    func testTheEntrysTextComesWithoutANameThatIsTaken() async throws {
+        try await open()
+        let holder = try await anotherFunction()
+        _ = try await host.write(other, "/v1/rename/function", body: body(["address": holder, "name": "CopyGuidEx", "by": "agent"]))
+        var entry = try json(store.object(XCTUnwrap(store.libraryIndex().entries[id]).entry))
+        entry["name"] = "CopyGuidEx"
+        entry["signature"] = (entry["signature"] as? String)?.replacingOccurrences(of: "CopyGuid(", with: "CopyGuidEx(")
+        let answer = try json(await host.write(other, "/v1/library/release", body: body([
+            "items": [["address": linked, "id": id, "version": 2, "entry": entry]]])))
+        XCTAssertNil((answer["items"] as? [[String: Any]])?.first?["error"], "\(answer)")
+        let now = try await held()
+        XCTAssertNil(now["library_entry"])
+        XCTAssertEqual(now["name"] as? String, "CopyGuid")
+        XCTAssertEqual(now["plate"] as? String, Self.plate)
+    }
+
+    private func anotherFunction() async throws -> String {
+        let all = try await rows(other)
+        return try XCTUnwrap(all.first {
+            $0["entry"] as? String != linked && $0["library_entry"] == nil && ($0["size"] as? Int ?? 0) > 8
+                && $0["thunk"] as? Bool != true
+        }?["entry"] as? String)
     }
 
     /// F10: a datum over a function's bytes cuts its body, and the address the
