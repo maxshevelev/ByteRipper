@@ -55,7 +55,8 @@ extension GhidraHost {
     }
 
     /// The EDK2 archive an owner opens the project with, and the state it
-    /// opens with. A program the UEFI pass typed is never opened without one:
+    /// opens with; the shared archive's copy is brought to the store's version
+    /// on the way. A program the UEFI pass typed is never opened without one:
     /// its globals' types, the links to library functions and a signature's
     /// EDK2 names are all read from it, and their absence would pass for a
     /// fact about the module (links taken off on a server moved without its
@@ -68,6 +69,9 @@ extension GhidraHost {
     /// members' values (revision 4, issue 33a286ab) at open. Nil for a
     /// program no EDK2 types were given to.
     func openingArchive(_ project: GhidraProject, _ state: ProjectState) async throws -> (state: ProjectState, archive: URL?) {
+        // The shared types of its group, where the store has any: their copy
+        // beside the projects is the second archive the facts are read from.
+        try await refreshArchiveCopy(bits: Self.typeGroup(state))
         guard let types = state.madeWith.types else { return (state, nil) }
         let earlier = (Self.typesRevision(types) ?? .max) < UEFITypes.typesRevision
         if !earlier, let here = Self.typeArchive(for: state) { return (state, here) }

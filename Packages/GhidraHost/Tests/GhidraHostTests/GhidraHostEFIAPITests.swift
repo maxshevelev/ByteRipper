@@ -110,6 +110,26 @@ final class GhidraHostEFIAPITests: XCTestCase {
         XCTAssertNotNil(type["edk2"])
     }
 
+    /// The shared types' copy beside the projects is made again at open: an
+    /// owner without it would take a global of a shared type for the module's own.
+    func testAnOpenBringsTheSharedTypesCopyBack() async throws {
+        let image = try image()
+        let module = SHA256Digest(data: image)
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = host(store)
+        _ = try await host.createCached(module: image, name: "Module")
+        await host.stop(module)
+        defer { Task { await host.stop(module) } }
+        var files: [String: SHA256Digest] = [:]
+        files["archive.gdt"] = try store.putObject(try Data(contentsOf: UEFITypes.Paths(root: UEFITypes.cacheRoot).gdtIa32))
+        files["origin.json"] = try store.putObject(Data("{}".utf8))
+        files["withdrawn.json"] = try store.putObject(Data("{}".utf8))
+        _ = try await store.writeTypeArchive(bits: "Ia32", version: TypeArchiveVersion(
+            version: 1, files: files, at: "2026-12-16T00:00:00Z", by: "test", module: nil, rev: nil))
+        let type = try json(await host.read(module, "/v1/type?name=EFI_PEI_INSTALL_PPI"))
+        XCTAssertNotNil(type["shared"] as? [String: Any], "\(type)")
+    }
+
     /// The status names every archive a module is opened with, missing ones too.
     func testTheStatusNamesEveryTypeArchive() throws {
         let empty = directory.appendingPathComponent("no-cache")

@@ -347,6 +347,14 @@ final class Variables {
                 throw new Owner.Failure(409, "overlap", "the new extent [" + signedHex(start) + ", " + signedHex(end)
                     + ") of " + storage + " runs over the return address at 0x0. Nothing was changed");
             }
+            for (Parameter parameter : function.getParameters()) {
+                VariableStorage other = parameter.getVariableStorage();
+                if (!other.isStackStorage()) continue;
+                long from = other.getStackOffset(), to = from + other.size();
+                if (to <= start || from >= end) continue;
+                throw new Owner.Failure(409, "overlap", "the new extent [" + signedHex(start) + ", " + signedHex(end) + ") of "
+                    + storage + " runs into the parameter " + parameter.getName() + " (" + other + "). Nothing was changed");
+            }
             List<String> cut = new ArrayList<>();
             for (Held each : locals) {
                 VariableStorage other = each.variable().getVariableStorage();
@@ -987,10 +995,10 @@ final class Variables {
     private static Webs tempWebs(HighFunction high, HighSymbol symbol) {
         TreeMap<Address, Varnode> pieces = new TreeMap<>();
         Map<Address, Address> startOf = new HashMap<>();
-        Webs none = new Webs(pieces, startOf);
-        if (high == null || symbol.isParameter() || symbol.isNameLocked()) return none;
+        Webs webs = new Webs(pieces, startOf);
+        if (high == null || symbol.isParameter() || symbol.isNameLocked()) return webs;
         VariableStorage storage = symbol.getStorage();
-        if (!storage.isHashStorage() || storage.getFirstVarnode().getOffset() != 0) return none;
+        if (!storage.isHashStorage() || storage.getFirstVarnode().getOffset() != 0) return webs;
         return valueWebs(high, symbol.getHighVariable());
     }
 
@@ -1007,8 +1015,8 @@ final class Variables {
     static Webs valueWebs(HighFunction high, HighVariable variable) {
         TreeMap<Address, Varnode> pieces = new TreeMap<>();
         Map<Address, Address> startOf = new HashMap<>();
-        Webs none = new Webs(pieces, startOf);
-        if (variable == null || variable.getInstances() == null) return none;
+        Webs webs = new Webs(pieces, startOf);
+        if (variable == null || variable.getInstances() == null) return webs;
         // Values that meet at a join (a MULTIEQUAL or INDIRECT whose result
         // is the same variable) are one variable in the C — `x = A;` on one
         // path, `x = B;` on the other, then a read of x — and the decompiler
@@ -1047,7 +1055,7 @@ final class Variables {
         for (Map.Entry<Address, Integer> each : valueWeb.entrySet()) {
             startOf.put(each.getKey(), webStart.get(each.getValue()));
         }
-        return none;
+        return webs;
     }
 
     /** The local symbol whose variable holds a value written at `at` (by its own hash's address). */

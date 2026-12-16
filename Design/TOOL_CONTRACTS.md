@@ -866,6 +866,11 @@ The same fields for every place: `function`, `place` (its kind), `name`, `storag
 `first_use`, `type`, `unchanged`, `shown`, `locals_removed`, `locals_hidden`. With `items`, one such row or a
 refusal for each (M7). `stale` is `shown` turned round, and goes.
 
+The refusals of this tool: `no_variable`, `ambiguous` (V1); `not_nameable` (V2); `overlap`
+(§14.3, V3); `wrong_size`; `not_kept`, `would_drop` (§14.4); and `name_taken`, when another
+symbol of the function holds the name: the answer names it with its storage and first use,
+which is how to rename it. A call that names no place, or no name and no type, is `invalid`.
+
 ### 14.6 `ghidra_function_locals_reset`
 
 Removes the variables named, or all. It is the way out of V5: it is allowed in a function
