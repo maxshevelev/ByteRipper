@@ -75,8 +75,8 @@ struct PublishJournal: Codable, Sendable {
 
     var done: [Step] = []
     var library: LibraryWriteResult?
-    var libraryError: String?
-    var typesError: String?
+    /// What could not be done of it, for the answer.
+    var warnings: [GhidraHost.PublishWarning]?
     /// The marks the project gets, as the owner's `/v1/library/mark` takes them.
     var marks: Data?
     /// The export with the registry's decisions written in, and the artifact
@@ -94,12 +94,16 @@ struct PublishJournal: Codable, Sendable {
     var rev: Int?
     var manifest: AnalysisManifest?
     var project: ProjectRecord?
-    var projectError: String?
 
     /// The analysis profile the module's facts derive, as the revision records it.
     var profileStamp: String? { AnalysisProfile.derive(for: identity)?.stamp }
 
     func did(_ step: Step) -> Bool { done.contains(step) }
+
+    mutating func warn(_ code: GhidraHost.PublishWarning.Code, _ text: String) {
+        let warning = GhidraHost.PublishWarning(code, text)
+        if warnings?.contains(warning) != true { warnings = (warnings ?? []) + [warning] }
+    }
 
     var storeDone: Bool { Step.store.allSatisfy(did) }
 
@@ -165,16 +169,7 @@ extension GhidraHost {
                     module: module, rev: journal.planned, by: journal.by, proposals: journal.offered,
                     take: journal.take)
                 journal.library = written
-                // A store older than take_ids ignores them and answers with
-                // the conflict: say which entries were not taken, rather
-                // than let the publish read as if it had taken them.
-                let missed = journal.take.ids.intersection(Set(written.conflicts.map(\.id)))
-                if !missed.isEmpty {
-                    journal.libraryError = "the store did not take " + missed.sorted().joined(separator: ", ")
-                        + ": its server predates take_ids"
-                }
-                let marks = Self.libraryMarks(journal.offered, result: written,
-                                              index: try await writer.readLibraryIndex())
+                let marks = Self.libraryMarks(journal.offered, result: written)
                 var entries: [String: String] = [:]
                 for mark in marks {
                     if let address = mark["address"] as? String, let id = mark["id"] as? String { entries[address] = id }
@@ -203,7 +198,7 @@ extension GhidraHost {
                     answer.relinked = (answer.relinked ?? []) + relinked
                     journal.library = answer
                 }
-                if let error = taught.relinkError { journal.libraryError = error }
+                if let error = taught.relinkError { journal.warn(.libraryRelink, error) }
                 // A body whose code the registry refused stays the module's:
                 // the answer says so rather than leave the link count to tell.
                 if let refused = taught.notLibrary, !refused.isEmpty {
@@ -262,7 +257,7 @@ extension GhidraHost {
                     // Nothing is stored yet: what cannot be done is an error,
                     // not a note beside a publish that went on without it.
                     if Self.draft != nil { throw error }
-                    journal.libraryError = "\(error)"
+                    journal.warn(.libraryFacts, "\(error)")
                 }
             }
             try await mark(.equates, in: &journal)
@@ -320,9 +315,9 @@ extension GhidraHost {
                     journal.project = try await keepProject(journal.module, state: try project.state(), rev: reading.rev,
                                                             artifact: stored, review: reading.review,
                                                             recipe: journal.recipe.id)
-                    journal.projectError = nil
+                    journal.warnings?.removeAll { $0.code == .projectKept }
                 } catch {
-                    journal.projectError = "\(error)"
+                    journal.warn(.projectKept, "\(error)")
                     throw error
                 }
             }
@@ -339,14 +334,14 @@ extension GhidraHost {
                 do {
                     _ = try await write(module, "/v1/settle", body: Data("{}".utf8), byHost: true)
                 } catch {
-                    journal.libraryError = try await said(error, .marks, in: &journal)
+                    journal.warn(.libraryMarks, try await said(error, .marks, in: &journal))
                 }
             }
             if let marks = journal.marks {
                 do {
                     _ = try await write(module, "/v1/library/mark", body: marks, byHost: true)
                 } catch {
-                    journal.libraryError = try await said(error, .marks, in: &journal)
+                    journal.warn(.libraryMarks, try await said(error, .marks, in: &journal))
                 }
             }
             try await mark(.marks, in: &journal)
@@ -358,7 +353,7 @@ extension GhidraHost {
                     try await teachEntryBytes(module, facts: try await Self.ask(record.port, OwnerCalls.facts, .init(constantsOf: [])),
                                               rev: rev, by: journal.by)
                 } catch {
-                    journal.libraryError = "\(error)"
+                    journal.warn(.libraryFacts, "\(error)")
                 }
             }
             try await mark(.bytes, in: &journal)
@@ -375,7 +370,7 @@ extension GhidraHost {
                 journal.typeConflictsTaken = answer["taken"] as? [String] ?? []
                 journal.typeConflictOrigins = answer["origins"] as? [String: String] ?? [:]
             } catch {
-                journal.typesError = try await said(error, .types, in: &journal)
+                journal.warn(.typesMerge, try await said(error, .types, in: &journal))
             }
             try await mark(.types, in: &journal)
         } else if !journal.did(.types) {

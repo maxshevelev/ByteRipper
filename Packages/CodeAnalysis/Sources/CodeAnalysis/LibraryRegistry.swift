@@ -756,6 +756,20 @@ public struct LibraryWriteResult: Codable, Equatable, Sendable {
     public var relinkError: String?
     public var cited: [String]?
     public var citations: [LibraryCitationResult]?
+    /// The entry each offered function is after this write, by its address: the
+    /// registry's own decision, so nobody has to find it again from the body.
+    /// A function it did not take has no row. For the host, not the answer.
+    public var became: [String: Became]?
+
+    public struct Became: Codable, Equatable, Sendable {
+        public var id: String
+        public var version: Int
+
+        public init(id: String, version: Int) {
+            self.id = id
+            self.version = version
+        }
+    }
 
     public struct NotLibrary: Codable, Equatable, Sendable {
         public var address: String
@@ -816,24 +830,9 @@ public struct LibraryWriteResult: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// A store that predates the rule leaves its rows without a module, and
-    /// would take a change with no reason, whatever `entry_reasons` says.
-    public var fromAStoreBeforeReasons: Bool {
-        (added + updated + (variants ?? [])).contains { $0.module == nil }
-    }
-
-    /// What a publish is refused with before it is sent, nil when it goes.
-    public var publishRefusal: String? {
-        if fromAStoreBeforeReasons {
-            return "the store predates the rule that a change to a library entry names its module and reason: "
-                + "it would take this publish with no reason. Nothing was stored. Update the store's server first."
-        }
-        return nil
-    }
-
     private enum CodingKeys: String, CodingKey {
         case added, updated, unchanged, conflicts, variants
-        case cited, citations
+        case cited, citations, became
         case nameConflicts = "name_conflicts"
         case notLibrary = "not_library"
         case takenOut = "taken_out"
@@ -1347,6 +1346,7 @@ extension ContentStore {
         return try withLock {
             var index = try libraryIndex()
             var result = LibraryWriteResult()
+            var became: [String: String] = [:]
             var histories: [String: LibraryHistory] = [:]
             var changedIndex = false
             // What the decision named actually came up a conflict: an entry
@@ -1440,6 +1440,7 @@ extension ContentStore {
                             + "the same instructions, its globals at other addresses"
                         result.variants = (result.variants ?? []) + [.init(
                             id: id, name: held.name, version: held.version, module: module, reason: joined)]
+                        became[proposal.address] = id
                         var history = try histories[id] ?? libraryHistory(id: id) ?? LibraryHistory(id: id, versions: [])
                         history.versions.append(LibraryVersion(
                             version: held.version, entry: held.entry,
@@ -1505,6 +1506,7 @@ extension ContentStore {
                         let joined = "the body \(proposal.body.key) joins the entry as a variant"
                         result.variants = (result.variants ?? []) + [.init(
                             id: id, name: held.name, version: held.version, module: module, reason: joined)]
+                        became[proposal.address] = id
                         var history = try histories[id] ?? libraryHistory(id: id) ?? LibraryHistory(id: id, versions: [])
                         history.versions.append(LibraryVersion(version: held.version, entry: held.entry, source: source,
                                                                reason: joined, recordedAt: now))
@@ -1543,6 +1545,7 @@ extension ContentStore {
                                                     changed: ["body"] + LibraryProposal.changedFields(
                                                         from: heldObject, to: proposal.entry).filter { $0 != "body" },
                                                     module: module, reason: why))
+                        became[proposal.address] = id
                         settled[id] = "its body is this module's, cut again, at version \(held.version)"
                         changedIndex = true
                     } else {
@@ -1584,6 +1587,7 @@ extension ContentStore {
                         LibraryVersion(version: 1, entry: digest, source: source, reason: nil, recordedAt: now)
                     ])
                     result.added.append(.init(id: id, name: proposal.name, version: 1, module: module))
+                    became[proposal.address] = id
                     settled[id] = "this publish adds it as a new entry, version 1"
                     continue
                 }
@@ -1641,6 +1645,7 @@ extension ContentStore {
                     result.unchanged.append(.init(id: id, name: held.name, version: held.version,
                                                   why: LibraryProposal.unchangedWhy(proposal, id: id, held: nil,
                                                                                     heldSource: held.source, source: source)))
+                    became[proposal.address] = id
                     settled[id] = "its review is the entry's own, at version \(held.version)"
                     continue
                 }
@@ -1677,6 +1682,7 @@ extension ContentStore {
                         histories[id] = history
                         result.updated.append(.init(id: id, name: held.name, version: held.version, changed: ["equates"],
                                                     module: module, reason: recorded))
+                        became[proposal.address] = id
                         settled[id] = "its review is the entry's own, at version \(held.version)"
                         continue
                     }
@@ -1695,12 +1701,14 @@ extension ContentStore {
                         histories[id] = history
                         result.updated.append(.init(id: id, name: held.name, version: held.version, changed: ["function"],
                                                     module: module, reason: printed))
+                        became[proposal.address] = id
                         settled[id] = "its review is the entry's own, at version \(held.version)"
                         continue
                     }
                     result.unchanged.append(.init(id: id, name: held.name, version: held.version,
                                                   why: LibraryProposal.unchangedWhy(proposal, id: id, held: heldObject,
                                                                                     heldSource: held.source, source: source)))
+                    became[proposal.address] = id
                     settled[id] = "its review is the entry's own, at version \(held.version)"
                     continue
                 }
@@ -1773,6 +1781,7 @@ extension ContentStore {
                                             changed: LibraryProposal.changedFields(from: heldObject, to: written),
                                             names: Optional(LibraryProposal.nameChanges(from: heldObject, to: written)).flatMap { $0.isEmpty ? nil : $0 },
                                             module: module, reason: recordedWhy))
+                became[proposal.address] = id
             }
             // A decision that names an entry already settled — the same review,
             // the current version — would read as taken and be nothing: say so,
@@ -1803,6 +1812,9 @@ extension ContentStore {
                 if let held = index.entries[id] { text += ": \(held.name) is at version \(held.version)" }
                 text += ", and " + (settled[id] ?? "this publish does not change it")
                 throw CodeAnalysisError.analysisMismatch(text)
+            }
+            result.became = became.compactMapValues { id in
+                index.entries[id].map { .init(id: id, version: $0.version) }
             }
             guard !dryRun, !histories.isEmpty || changedIndex else { return result }
             for (id, history) in histories.sorted(by: { $0.key < $1.key }) {

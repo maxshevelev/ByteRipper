@@ -149,7 +149,7 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
         let still = try await state()
         XCTAssertEqual(still, "edited", "a dry run settles nothing")
         let published = try await host.publish(other, by: "agent")
-        XCTAssertNil(published.libraryError)
+        XCTAssertEqual(published.warnings, [])
         XCTAssertEqual(published.libraryUnlinked.map(\.address), [linked])
         XCTAssertEqual(published.libraryUnlinked.first?.name, "CopyGuid")
         XCTAssertEqual(published.libraryUnlinked.first?.version, 1)
@@ -179,7 +179,7 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
         // A module that only holds links has no review of its own to settle for.
         _ = try await host.write(other, "/v1/set/description", body: body(["text": "# Other\n\nA module."]))
         let published = try await host.publish(other, by: "agent")
-        XCTAssertNil(published.libraryError)
+        XCTAssertEqual(published.warnings, [])
         XCTAssertEqual(published.libraryUnlinked.map(\.address), [linked])
         let now = try await state()
         XCTAssertNil(now)

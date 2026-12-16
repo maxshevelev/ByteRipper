@@ -811,7 +811,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         await host.lapseOwnerLease(module)
         try await host.take(module)
         let published = try await host.publish(module, by: "agent")
-        XCTAssertNil(published.libraryError, "\(String(describing: published.libraryError))")
+        XCTAssertEqual(published.warnings, [])
         _ = try await release()
     }
 

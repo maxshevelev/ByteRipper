@@ -409,15 +409,22 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(try store.libraryIndex().entries[id]?.version, 1)
     }
 
-    func testAResultWithNoModuleOnItsRowsIsFromAStoreBeforeTheRule() {
-        var result = LibraryWriteResult()
-        XCTAssertNil(result.publishRefusal, "nothing moves, so nothing is lost")
-        result.unchanged = [.init(id: "a", name: "A", version: 1)]
-        XCTAssertNil(result.publishRefusal)
-        result.updated = [.init(id: "a", name: "A", version: 2, module: first, reason: "why")]
-        XCTAssertNil(result.publishRefusal)
-        result.updated = [.init(id: "a", name: "A", version: 2)]
-        XCTAssertEqual(result.publishRefusal?.contains("predates"), true)
+    func testAWriteSaysWhichEntryEachFunctionBecame() throws {
+        let made = try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+                                               proposals: [proposal("SetMem", plate: "p", base: nil)])
+        let id = try XCTUnwrap(made.added.first?.id)
+        XCTAssertEqual(made.became?.values.map(\.id), [id])
+        XCTAssertEqual(made.became?.values.map(\.version), [1])
+        // The same review again is the entry's, and says so.
+        let again = try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+                                                proposals: [proposal("SetMem", plate: "p", base: 1)])
+        XCTAssertEqual(again.unchanged.map(\.id), [id])
+        XCTAssertEqual(again.became, made.became)
+        // One the registry does not take became nothing.
+        let refused = try store.putLibraryEntries(module: SHA256Digest(data: Data("b".utf8)), rev: 1, by: "agent",
+                                                  proposals: [proposal("SetMem", plate: "q", base: nil)])
+        XCTAssertEqual(refused.conflicts.map(\.id), [id])
+        XCTAssertEqual(refused.became, [:])
     }
 
     func testAVariantJoiningWritesAHistoryRowNamingItsModule() throws {

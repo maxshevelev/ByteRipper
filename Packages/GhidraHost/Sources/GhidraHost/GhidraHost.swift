@@ -88,6 +88,33 @@ public actor GhidraHost {
         public var name: String
     }
 
+    /// A part of a publish that could not be done, named: the revision is
+    /// stored, and the next publish does it.
+    public struct PublishWarning: Codable, Equatable, Sendable {
+        public enum Code: String, Codable, Sendable {
+            /// The module's links could not be settled with the registry.
+            case librarySettle = "library_settle"
+            /// Other modules holding a body could not be linked to it.
+            case libraryRelink = "library_relink"
+            /// An entry's equates or the bytes it reads could not be recorded.
+            case libraryFacts = "library_facts"
+            /// The project could not be told of its functions' entries.
+            case libraryMarks = "library_marks"
+            /// The review's types could not be merged into the shared archive.
+            case typesMerge = "types_merge"
+            /// The kept project could not be packed into the store.
+            case projectKept = "project_kept"
+        }
+
+        public var code: Code
+        public var text: String
+
+        public init(_ code: Code, _ text: String) {
+            self.code = code
+            self.text = text
+        }
+    }
+
     public struct Publication: Sendable {
         public var manifest: AnalysisManifest
         public var typeConflicts: [String]
@@ -97,14 +124,8 @@ public actor GhidraHost {
         /// What the library registry made of this module's library functions
         /// reviewed to the bar; nil when the publish offered it nothing.
         public var library: LibraryWriteResult?
-        /// Why the registry could not be offered the functions, when it could
-        /// not: the publish itself is stored either way.
-        public var libraryError: String?
         /// Links whose text is a default name while the target has a real one.
         public var staleLinks: [StaleLink]
-        /// Why the review's types could not be merged into the shared archive:
-        /// the revision is stored either way, and the next publish merges them.
-        public var typesError: String?
         /// The shared types' version this publish made, when its types changed the archive.
         public var typesVersion: Int?
         /// The shared types this publish replaced without a vote: its module
@@ -123,9 +144,8 @@ public actor GhidraHost {
         public var libraryUnlinked: [LibraryUnlinked] = []
         /// The kept project the store holds for this revision now.
         public var project: ProjectRecord?
-        /// Why the project could not be kept: the revision is stored either way,
-        /// and the next publish keeps it.
-        public var projectError: String?
+        /// What did not go as it should: the revision is stored either way.
+        public var warnings: [PublishWarning] = []
         /// What of this publish is still to be done in the project: the
         /// revision is stored, and the module's next call goes on with it.
         public var unfinished: UnfinishedPublish?
@@ -140,14 +160,12 @@ public actor GhidraHost {
 
         public init(manifest: AnalysisManifest, typeConflicts: [String], typeConflictsTaken: [String] = [],
                     typeConflictOrigins: [String: String] = [:], library: LibraryWriteResult? = nil,
-                    libraryError: String? = nil,
                     staleLinks: [StaleLink] = []) {
             self.manifest = manifest
             self.typeConflicts = typeConflicts
             self.typeConflictsTaken = typeConflictsTaken
             self.typeConflictOrigins = typeConflictOrigins
             self.library = library
-            self.libraryError = libraryError
             self.staleLinks = staleLinks
         }
     }
@@ -686,26 +704,12 @@ public actor GhidraHost {
     }
 
     /// The marks a publish leaves: a function the registry took or matched
-    /// carries the version it holds. One it did not take keeps what it had.
-    static func libraryMarks(_ proposals: [LibraryProposal], result: LibraryWriteResult,
-                             index: LibraryIndex) -> [[String: Any]] {
-        let accepted = Set((result.added + result.updated + result.unchanged + (result.variants ?? [])).map(\.id))
-        return proposals.compactMap { proposal in
-            // A short body's entry is the one its review was made on, or the one
-            // this publish made of it: its bytes do not say.
-            if proposal.body.isShort {
-                let id = proposal.basedOn ?? result.added.first { $0.name == proposal.name }?.id
-                guard let id, accepted.contains(id), let held = index.entries[id] else { return nil }
-                return ["address": proposal.address, "id": id, "version": held.version, "kind": proposal.kind]
-            }
-            // Of the entries holding the body — several when they call other
-            // functions — the one this publish added, or the one it was made on.
-            let holders = index.holders(of: proposal.body.key)
-            let added = result.added.first { $0.name == proposal.name }?.id
-            let id = [added, proposal.variantOf, proposal.basedOn].compactMap { $0 }.first(where: holders.contains)
-                ?? (holders.count == 1 ? holders.first : nil)
-            guard let id, accepted.contains(id), let held = index.entries[id] else { return nil }
-            return ["address": proposal.address, "id": id, "version": held.version, "kind": proposal.kind]
+    /// carries the entry and the version the registry says it became. One it
+    /// did not take keeps what it had.
+    static func libraryMarks(_ proposals: [LibraryProposal], result: LibraryWriteResult) -> [[String: Any]] {
+        proposals.compactMap { proposal in
+            guard let became = result.became?[proposal.address] else { return nil }
+            return ["address": proposal.address, "id": became.id, "version": became.version, "kind": proposal.kind]
         }
     }
 

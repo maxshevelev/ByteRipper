@@ -821,7 +821,7 @@ final class GhidraHostLibraryTests: XCTestCase {
 
         // Linked, then published: nothing to say to the registry, and no version moved.
         let again = try await host.publish(other, by: "agent")
-        XCTAssertNil(again.libraryError)
+        XCTAssertEqual(again.warnings, [])
         XCTAssertEqual(again.library?.conflicts ?? [], [])
         XCTAssertEqual(try store.libraryIndex().entries[added.id]?.version, added.version)
         let after = try json(await host.library(other, .init(action: .status)))
@@ -913,7 +913,7 @@ final class GhidraHostLibraryTests: XCTestCase {
         let theirs = try await function(of: 25, in: other, host: host)
         _ = try await host.write(other, "/v1/rename/function", body: body(["address": theirs, "name": "GuidCopy", "by": "agent"]))
         let published = try await host.publish(other, by: "agent")
-        XCTAssertNil(published.libraryError)
+        XCTAssertEqual(published.warnings, [])
         XCTAssertEqual(published.libraryLinked, [.init(address: theirs, id: id, name: "CopyGuid", was: "GuidCopy",
                                                         ownText: true)])
         let status = try json(await host.library(other, .init(action: .status)))

@@ -296,7 +296,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         // and a second move of the same body has nothing to add.
         _ = try await host.library(other, .init(action: .apply))
         let again = try await host.publish(other, by: "agent")
-        XCTAssertNil(again.libraryError)
+        XCTAssertEqual(again.warnings, [])
         XCTAssertEqual(try store.libraryIndex().entries[id]?.version, 1)
         XCTAssertEqual(try storedRow(of: holder, in: store, module: other)?["registry"] as? String, id)
         // Bound and not dirty, its own words offer nothing and stay in its project;
@@ -1128,7 +1128,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let name = "KeptName\(Int.random(in: 1000...9999))"
         _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": name, "by": "agent"]))
         let published = try await host.publish(module, by: "agent")
-        XCTAssertNil(published.projectError)
+        XCTAssertEqual(published.warnings, [])
         let record = try XCTUnwrap(published.project)
         let rev = try XCTUnwrap(published.manifest.reading?.rev)
         XCTAssertEqual(record.rev, rev)

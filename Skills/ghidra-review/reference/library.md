@@ -352,7 +352,8 @@ match is by body: the same code, with the addresses a relocation moves masked.
   Where a review had written on it, its row says `own_text` (`linked_over_text` in
   `ghidra_library_apply`'s answer): decide it. `ghidra_library_candidate` offers that text as the
   entry's next version; `ghidra_library_apply` with `address` and `take_text` drops it. Until
-  then a write on the function is refused.
+  then a write on the function is refused, and so is a call that changes its body without
+  naming it (`ghidra_redecode`, `ghidra_set_data`, `ghidra_code_mode`): the refusal names it.
   `results[].marked` says it is linked, `results[].renamed` what was renamed. There are
   never two names or two descriptions for one body in the store.
 - Before adding to such a function, take the entry's text: `ghidra_library_apply`,

@@ -355,7 +355,7 @@ public enum GhidraTools {
 
     /// `ghidra_create`'s answer: the owner's `hello`, and what the library
     /// registry applied to the module as it opened (`library`) — or why it
-    /// could not (`library_error`): the open stands either way.
+    /// could not (`warnings`): the open stands either way.
     public static func opened(_ hello: Data, module: SHA256Digest, backend: GhidraBackend) async -> Data {
         guard var object = (try? JSONSerialization.jsonObject(with: hello)) as? [String: Any] else { return hello }
         do {
@@ -365,7 +365,7 @@ public enum GhidraTools {
                 object["library"] = openSummary(plan)
             }
         } catch {
-            object["library_error"] = "\(error)"
+            object["warnings"] = [["code": GhidraHost.PublishWarning.Code.librarySettle.rawValue, "text": "\(error)"]]
         }
         if let ticket = try? await backend.tickets(.init(action: .read, module: module.hex)),
            let review = reviewSummary(ticket) {
@@ -624,6 +624,11 @@ public enum GhidraTools {
         }
         return .json(.object(plan))
     }
+
+    /// Of the calls that can change bodies of functions they do not name.
+    static let othersText = "A change to the body of a library function under whose link the project holds a "
+        + "review's text (`own_text` in `ghidra_library`) is refused whole, also where the call did not name that "
+        + "function: the answer names it and the two ways to decide that text."
 
     /// A publish's registry part without its unchanged list, which on a
     /// reviewed module is every entry the publish did not touch. `full: true`
@@ -1599,7 +1604,8 @@ public enum GhidraTools {
                   + "Defined data in the range is refused: clear it first. The equates and the flow and "
                   + "fall-through overrides on the instructions there are put back on each instruction decoded "
                   + "again at the same address with the same mnemonic; `marks_lost` lists what had no such "
-                  + "instruction to go back on. For 16-bit code in a 32-bit module use `ghidra_code_mode`.",
+                  + "instruction to go back on. For 16-bit code in a 32-bit module use `ghidra_code_mode`. "
+                  + Self.othersText,
                   ["start": AgentSchema.string("The address the true instruction starts at."),
                    "end": AgentSchema.string("The first address past the range: [start, end)."),
                    "reason": AgentSchema.string("What shows the boundary was wrong.")],
@@ -1619,7 +1625,8 @@ public enum GhidraTools {
                   + "what could not. "
                   + "Addresses stay offsets: real-mode segments are not modelled, so a `cs:[F490h]` "
                   + "operand names F490h, not where it lands. `ghidra_disassembly` marks an instruction "
-                  + "decoded in another size than the module's with `bits`. Defined data in the range is refused: clear it first.",
+                  + "decoded in another size than the module's with `bits`. Defined data in the range is refused: clear it first. "
+                  + Self.othersText,
                   ["start": AgentSchema.string("The first address of the code, e.g. \"0x9DFE6E0\"."),
                    "end": AgentSchema.string("The first address past it: the range is [start, end)."),
                    "bits": ["type": "integer", "enum": [16, 32, 64],
@@ -1698,7 +1705,8 @@ public enum GhidraTools {
                   + "at the same address is `replaced_type`. A name at a function's entry is refused: that is "
                   + "`ghidra_rename`'s. `prints_as_constant`: Ghidra's decompiler takes an address with under "
                   + "three bit transitions (0x1000, 0x3000, 0x3800) for a mask and prints `(EFI_GUID *)0x3000` "
-                  + "whatever the datum is called — name it in an end-of-line comment where the code uses it.",
+                  + "whatever the datum is called — name it in an end-of-line comment where the code uses it. "
+                  + Self.othersText,
                   ["address": AgentSchema.string("The address."),
                    "clear_code": AgentSchema.boolean("Remove instructions the type covers and shorten the body."),
                    "name": AgentSchema.string("Its name; empty removes the label."),
@@ -2271,6 +2279,7 @@ public enum GhidraTools {
                 artifact's counts, the revision it would become, the description's size, the type \
                 conflicts with `types_refused` when they would refuse the publish (or `types_agreed`, the agreed proposals the publish would apply instead), `types_version` when the publish would make a new version of the shared types, and `library`, what the registry would do — with an agreed proposal's entries taken, named in `library_agreed`, or the author's own corrections in `library_taken_as_origin` — with the refusal in \
                 `library_refused`. `snapshot_held: false`: another holder could write while this was read. \
+                `warnings`: what could not be done of the publish, each with its `code`; the revision is stored. \
                 `unfinished`: the revision is stored, and the project has still to follow from that step; \
                 the module's next call does it, and writes are refused until it has, unless only `project` \
                 (the store's copy of the project) is left. \

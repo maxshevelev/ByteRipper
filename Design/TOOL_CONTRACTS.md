@@ -518,8 +518,24 @@ was stored.
 `revision` and `changed`; `library` with `added`, `updated`, `variants`, `unchanged` (a
 count unless `full`), `linked`, `unlinked`, `kept_in_module`, `completed`,
 `taken_as_origin`, `agreed`; `types` with the version and what was taken; `links`;
-`warnings` (citations, stale links, unanswered records); `unfinished`. A dry run has the
-same fields and `refusals`.
+`evidence` (citations that do not hold), `stale_links`, `gates` (unanswered records), each
+with rows of its own; `warnings`; `unfinished`. A dry run has the same fields and `refusals`.
+
+`warnings` is every part of the publish that could not be done, as `code` and `text`; the
+revision is stored. All of them are kept, none takes another's place.
+
+| Code | What was not done |
+|---|---|
+| `library_settle` | the module's links were not settled with the registry before the export |
+| `library_relink` | the other modules holding a body were not linked to it |
+| `library_facts` | an entry did not learn its equates or the bytes it reads |
+| `library_marks` | the project was not told which entries its functions are |
+| `types_merge` | the review's types were not merged into the shared archive |
+| `project_kept` | the project was not packed into the store |
+
+**P12.** Which entry an offered function became is said by the registry's write, with the
+version, and by nothing else: the links of the stored revision and the project's marks are
+made from that answer. The write finds the entry by the body and by what the body calls.
 
 ## 9. The other tools of this part
 
@@ -713,19 +729,19 @@ Found by reading; the ones marked * were not reproduced.
 
 | # | Today | By the contract |
 |---|---|---|
-| C1 | Five implementations of identity | §7.2 |
-| C2 | A publish links functions in the program **before** the registry decides, so a refused publish has changed the project. The dry run does not link | M5, P3 |
+| C1 | Five implementations of identity | corrected: §7.2 |
+| C2 | A publish links functions in the program **before** the registry decides, so a refused publish has changed the project. The dry run does not link | corrected: the links are made in writes of their own before the program is read, as at any other call, and the dry run lists them |
 | C3 | The dry run is a second copy of the publish's decision, and exports without refreshing the registry states the publish refreshes | M6 |
 | C4* | The export and the offers are two calls. A write between them is in one and not in the other | P2 |
 | C5* | The number recorded as published was read after the store steps, so a write made during the publish counted as published | corrected: the count is read with the program (§2.2) |
 | C6 | The steps after the decision decide again: an entry's code can be refused after the publish was accepted | §8.1, commit |
-| C7 | Failed steps after the commit are noted as done and reported in a text field | §8.2 |
-| C8 | `library_apply` on an edited function makes it `linked`: the review's text stays in the project and nobody is shown it. The tool's description says so, the answer does not name what was hidden | D1 |
-| C9 | Where several entries match, apply and decline take the first | `ambiguous` |
-| C10 | A linked function whose entry is taken out gets the entry's text; one that declines the entry does not | M4 |
-| C11 | Any exception in an apply is answered like a refusal | M9 |
+| C7 | Failed steps after the commit are noted as done and reported in a text field | corrected: a failed step stays open (§8.2), and what a publish gave up on is a warning with a code (§8.4) |
+| C8 | `library_apply` on an edited function makes it `linked`: the review's text stays in the project and nobody is shown it. The tool's description says so, the answer does not name what was hidden | corrected: D1 |
+| C9 | Where several entries match, apply and decline take the first | corrected: both ask for `id` |
+| C10 | A linked function whose entry is taken out gets the entry's text; one that declines the entry does not | corrected: the text is copied wherever the project held none (M4) |
+| C11 | Any exception in an apply is answered like a refusal | corrected: M9 |
 | C12 | The count of writes followed Ghidra's modification number, which also moves with what the host does itself, and a `done` compared whole exports to find out whether anything was written | corrected: the count is an option of the program, moved in the transaction of the change. A project from before takes the number its `writes` file holds. The number each function keeps comes with its state (step 5) |
-| C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected with step 5 |
+| C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected |
 | C14 | Citations, take-outs, restores, splits and relinks do not take the lock a publish holds | P9 |
 | C15 | Other modules are relinked by a step that decides after the commit, and applied proposals are noted after the journal is gone | §8.1, commit |
 | C16 | The owner looked for `review-types-Ia32.gdt` for every program that is not 64-bit, the host kept an NDS32 program's types as `Nds32`: the merge went into a file nobody read, and the shared NDS32 archive was empty. An 8051 program's types went into the x86 archive `Ia32` (versions 221–227 hold 47 of the Getac EC's) | corrected with the rule of §11 for EC modules; at the next open of a 32-bit x86 module the 47 types leave `Ia32` as a version of its own, all but one an x86 type is made of |

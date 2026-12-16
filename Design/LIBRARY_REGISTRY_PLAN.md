@@ -68,19 +68,12 @@ review documents.
 
 ## 1. Decision in one page
 
-- **What goes in**: a function a review tagged `library.edk2`, `library.amd` or
-  `library.intel`, at every publish of its module — and only when its review is
-  complete by the highest bar the skill sets for a function ("What a finished
-  function looks like"): a name that is not a placeholder, every parameter and
-  local named and typed, a plate that opens with the evidence for its kind, and
-  step comments. The exporter grades a tagged function as it grades any other,
-  and writes what it lacks into `review_gaps`; its `review_level` stays
-  `library`, because the tag is the level and the gaps are the bar's. The
-  registry takes it only with no gaps at all, because what it holds is copied
-  into every module with the same body. A tagged function short of the bar
-  stays in its module and is listed in the publish answer with its gaps. Nothing else goes
-  in: a module's own work is not shared, and a function tagged without a kind
-  is not either.
+- **What goes in**: a function a review proposes with `ghidra_library_candidate`, of
+  the kind `edk2`, `amd` or `intel`, when its module is published — and only when its
+  review is complete by the highest bar the skill sets for a function ("What a
+  finished function looks like"), because every module with the same body is shown it.
+  A candidate short of the bar refuses the publish, which names its gaps. Nothing
+  else goes in: a module's own work is not shared.
 - **The key is the body, as Ghidra's Function ID hashes it**: the full hash and
   the specific hash of `FidService.hashFunction`, with the code-unit count. The
   full hash masks every operand that is an address, so the same routine at
@@ -121,17 +114,14 @@ review documents.
   so the registry holds one entry for it and every module converges on that
   entry's name. Two reviews that named the same body differently do not make
   two entries; they make one entry and a rename.
-- **An exact match is linked** when the module is opened. The function takes
-  the entry's name, signature and library tag, and carries the entry's key and
-  version, with the digest of the review (`ByteRipper.libraryEntry`). Nothing
-  else of the entry is written into the module: a reader takes the plate, the
-  comments, the variables and the C from the entry (`LibraryView`), which writes
-  this module's addresses and names into them. A later version reaches a linked
-  function at the next open, unless the function was edited since. A function
-  edited on the entry says so in its mark, and its next publish is a change to
-  the entry (below). A function whose review differs from the entry is not
-  overwritten: the open's answer lists it, and the agent either takes the
-  entry's (`replace`) or publishes its own as the entry's next version.
+- **An exact match is linked** when the module is opened, by `ghidra_library_apply`,
+  or before a publish exports the module. The function takes the entry's name and
+  signature and a mark with the entry's key and version. Nothing else of the entry is
+  written into the module: a reader takes the plate, the comments, the variables and
+  the C from the entry (`LibraryView`), which writes this module's addresses and names
+  into them. A function edited on the entry is offered at the next publish as a change
+  to the entry (below). Which entry a function is, its states, and what happens to a
+  review's text under a link are the contract's: `TOOL_CONTRACTS.md` §2.3 and §7.
 - **Other constants are another function — except an assert code.** Two
   bodies with the same full hash and size but another specific hash differ
   only in operand values. An MSR number, a port, a mask or a size changes what
@@ -154,7 +144,7 @@ review documents.
     make no difference after all, says why and adds it as a variant.
   - The panel shows a variant as the entry's function, with "variant 2 of 3,
     assert 0x10196" in its hover.
-- **One entry per key, improved in place.** A publish whose tagged function has
+- **One entry per key, improved in place.** A publish that offers a function with
   the key of an existing entry does not add an entry: when its review equals the
   entry, nothing changes; when it differs, it is a change to the one entry.
 - **No module holds an entry.** A function in the registry belongs to every
@@ -198,52 +188,31 @@ objects/<sha256>                   the entries, as review documents are
   lookup, and a near match (same size and full hash) is a prefix scan.
 - An entry is a JSON object of its own, deterministic like the review document
   (sorted keys, no time inside): an unchanged review stores the same object.
-- Writers: the host at publish, through `AnalysisWriter` — a new
-  `writeLibraryEntries`, implemented by `ContentStore` and `RemoteStore`, so a
-  served store takes them the same way it takes revisions. The server's mirror
+- Writers: the host at publish, through `writeLibraryEntries` of the
+  `ContentStore` on its own disk, on the publish's draft. No route writes the
+  registry from outside. The server's mirror
   carries `library/` like `reviews/`.
 - `gc` keeps every object an index or a history names.
 - Rebuildable: every entry is also in its module's review document (the
   functions' decisions are there already); a rebuild walks the stored
-  documents of tagged functions.
+  documents of library functions.
 
 ## 3. Publish
 
-1. The owner, at `/v1/publish`, after the export: for every function with a
-   `library.<kind>` tag, its Function ID hashes and its entry, from the same
-   decisions `Harvest` collects — served at `GET /v1/library`.
-2. The host, after the revision is recorded: `writeLibraryEntries(module:,
-   revision:, entries:)`. The store adds a key it does not have, writes the
-   next version of a key this module wrote, and answers the others as
-   conflicts with the module that holds them.
-3. The publish answer gains `library_added`, `library_updated` and
-   `library_conflicts` (with `library_conflict_origins`), as it carries
-   `type_conflicts`.
+`TOOL_CONTRACTS.md` §8 is the contract. The host settles the module's links with the
+registry, reads the program once, decides everything on a draft of the store and puts
+the draft down whole. The registry's write answers which entry and version each offered
+function became (`LibraryWriteResult.became`), and that answer alone makes the links of
+the stored revision and the marks of the project.
 
 ## 4. Open and apply
 
-1. At `ghidra_create` the host reads the index and hands the owner the keys
-   (`POST /v1/library/match`: the keys only, a few kilobytes even for
-   thousands of entries).
-2. The owner hashes every function of the program once (Function ID is
-   designed for exactly this; a PEIM hashes in well under a second) and
-   answers the matches: exact and unnamed, exact and named by a review, or
-   full-hash-only.
-3. For the exact matches the host sends the entries
-   (`POST /v1/library/apply`, `mode: link`); the owner writes each in its own
-   transaction, as §1 says: the entry's name, its signature with its storage,
-   the tag and the mark, and reports what it could not place without failing
-   the rest. Only `replace` asks for `mode: whole`, the working copy of the
-   whole entry a review changes the entry on.
-4. The open's answer lists what was linked, what was renamed (old name → the
-   entry's), the differences a review kept, and the candidates. The agent sees
-   them through `ghidra_library`, links a candidate with
-   `ghidra_library_apply` or declines it (remembered in the project, so it is
-   not offered again), and settles a difference by taking the entry's or
-   publishing its own as the entry's next version.
-5. A body the registry gave back (`taken_out`) is released at the next open:
-   the function becomes the module's, with the entry's last text as its own, no
-   mark and no tag.
+`TOOL_CONTRACTS.md` §7 and §9.2–9.4 are the contract. The owner answers the facts of every
+function once; the host identifies each against the index, and links those with exactly one
+entry, each in its own transaction. `ghidra_library` lists the rest with the reason.
+A function whose entry no longer agrees with the facts, or was taken out (`taken_out`),
+becomes the module's own at the next publish, with the entry's last text where the
+project held none.
 
 A linked function has nothing to say to the registry: the next publish offers it
 only when it is the entry's own review, which is no change. There is one
@@ -254,9 +223,12 @@ nobody names). The review, the version and every module's mark stay.
 
 ## 5. Agents and the panel
 
-- `ghidra_library` (read): a module's matches — applied, candidates, declined —
-  and, with `key`, one entry and its history.
-- `ghidra_library_apply` (write): applies a candidate, or declines it.
+- `ghidra_library` (read): what each of a module's functions is to the registry,
+  and, with `id`, one entry and its history.
+- `ghidra_library_apply` (write): links a function to its entry, takes the entry's
+  text, or declines the entry.
+- `ghidra_library_candidate` (write): proposes a function for the registry, or a
+  review's text of a linked one as the entry's next version.
 - `library_registry` (read, app and server): the index, by kind and name, with
   how many modules each entry was applied to.
   The lists (entries, taken-out bodies, citations) are paged; one entry's answer
@@ -288,29 +260,7 @@ another inlining, another register allocation — hashes differently. Ghidra
 features. A second phase adds a BSim database built from the registry's source
 functions and offers its matches as candidates only, never applied by itself.
 
-## 7. Phases
-
-Phases 1, 2 and 3 are done.
-
-1. **Collect.** Owner: hashes and `GET /v1/library`. Store: `library/`, index,
-   history, conflicts; `writeLibraryEntries` in `ContentStore` and
-   `RemoteStore`; the server's routes and mirror. Publish answer. Read tool
-   `library_registry`. Tests: an entry written, versioned, refused as a
-   conflict, taken; gc keeps them.
-2. **Apply.** `/v1/library/match`, `/v1/library/compare`,
-   `/v1/library/apply` and `/v1/library/decline`; the open applies the
-   matches; `ghidra_library`, `ghidra_library_apply`; the mark and
-   re-application of a new version. An entry records its body's constants
-   (`constants`, by offset and operand) so a body of its shape can be compared
-   without the source module, and an assert routine is tagged
-   `assert_routine` (`assert` in its entry, `role` in the index). A live test
-   (`GhidraHostLibraryTests`, `GHIDRA_LIBRARY_MODULES`) runs a module pair
-   that shares routines — AmdSocFp6CznPei and AmdSocFp6RnPei.
-3. **Show.** `library_entry` in the artifact (exporter v9), `code_query`, the
-   panel's hover and link; help in every language.
-4. **Similar.** BSim candidates.
-
-## 8. Open questions
+## 7. Open questions
 
 - None at the moment. Decided with the person: entries only at the highest
   bar; one body, one entry, renamed to converge; the agent resolves conflicts
@@ -320,9 +270,7 @@ Phases 1, 2 and 3 are done.
 ## No third state in the store
 
 The person's rule (2026-11-05): a library function is stored in the registry; no other
-place exists, and the structure, not a rule, is what says so. **Everything in this
-document above this section that speaks of a tag, an offer at a publish, `replace`, or
-`state` in a stored object describes what came before, and is overridden here.**
+place exists, and the structure, not a rule, is what says so. 
 
 - **The stored form.** A function row is either a module's own function (name, text, no
   library field) or a link (`registry` and the module's own facts:

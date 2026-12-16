@@ -181,7 +181,7 @@ extension GhidraHost {
         if libraryRefusal == nil {
             would = offered.isEmpty ? nil : try await writer.previewLibraryEntries(
                 module: module, rev: next - 1, by: by, proposals: offered, take: take)
-            libraryRefusal = would?.publishRefusal ?? Self.offerRefusal(offer.shortfalls, would: would)
+            libraryRefusal = Self.offerRefusal(offer.shortfalls, would: would)
         }
         libraryRefusal = libraryRefusal.map { $0 + Self.holdersNote(blocking) }
 
@@ -375,6 +375,8 @@ extension GhidraHost {
         var linked: [LibraryLinked] = []
         var unlinked: [LibraryUnlinked] = []
         var error: String?
+
+        var warnings: [PublishWarning] { error.map { [PublishWarning(.librarySettle, $0)] } ?? [] }
     }
 
     private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, by: String?, options: PublishOptions,
@@ -409,9 +411,8 @@ extension GhidraHost {
         var publication = Publication(manifest: manifest, typeConflicts: journal.typeConflicts,
                                       typeConflictsTaken: journal.typeConflictsTaken,
                                       typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
-                                      libraryError: journal.libraryError ?? settled.error,
                                       staleLinks: await staleLinks(port: record.port))
-        publication.typesError = journal.typesError
+        publication.warnings = settled.warnings + (journal.warnings ?? [])
         publication.typesVersion = journal.typesVersion?.version
         publication.typesTakenAsOrigin = plan.snapshot.types?.takenAsOrigin ?? []
         publication.libraryTakenAsOrigin = plan.libraryTakenAsOrigin
@@ -419,7 +420,6 @@ extension GhidraHost {
         publication.libraryLinked = settled.linked
         publication.libraryUnlinked = settled.unlinked
         publication.project = journal.project
-        publication.projectError = journal.projectError
         publication.unfinished = unfinished[module]
         publication.evidence = plan.evidence.warnings
         publication.evidenceUnchecked = plan.evidence.unchecked
@@ -534,9 +534,12 @@ extension GhidraHost {
             })
         }
         if !settled.leave.isEmpty { preview["library_unlinked"] = try Self.plain(settled.leave) }
-        if let library = plan.library { preview["library"] = try Self.plain(library) }
+        if var library = plan.library {
+            library.became = nil
+            preview["library"] = try Self.plain(library)
+        }
         preview["library_refused"] = plan.libraryRefusal
-        preview["library_error"] = journal.libraryError
+        if let warnings = journal.warnings, !warnings.isEmpty { preview["warnings"] = try Self.plain(warnings) }
         if !plan.evidence.warnings.isEmpty { preview["evidence"] = try Self.plain(plan.evidence.warnings) }
         if let unchecked = plan.evidence.unchecked { preview["evidence_unchecked"] = unchecked }
         if plan.evidence.checked > 0 { preview["evidence_checked"] = plan.evidence.checked }
