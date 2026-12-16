@@ -212,6 +212,7 @@ final class GhidraTypesTests: XCTestCase {
         _ = try await define("typedef struct _TRY_HOB { EFI_HOB_GENERIC_HEADER Header; } TRY_HOB;")
         let answer = try await define("typedef struct _EFI_HOB_GENERIC_HEADER { UINT16 Kind; UINT16 Length; UINT32 Own; UINT32 More; } EFI_HOB_GENERIC_HEADER;")
         XCTAssertEqual(states(answer), ["EFI_HOB_GENERIC_HEADER": "changed"], "\(answer)")
+        XCTAssertEqual(answer["edk2_replaced"] as? [String], ["EFI_HOB_GENERIC_HEADER"], "\(answer)")
         let hob = try await held("TRY_HOB")
         XCTAssertEqual(hob?["size"] as? Int, 12, "\(String(describing: hob))")
         let listed = try await read("/v1/types?contains=EFI_HOB_GENERIC_HEADER&limit=100")["types"] as? [[String: Any]] ?? []
@@ -221,6 +222,24 @@ final class GhidraTypesTests: XCTestCase {
         _ = try await define("typedef struct _TRY_HOB2 { EFI_HOB_GUID_TYPE Guid; } TRY_HOB2;")
         let left = try await conflicts()
         XCTAssertEqual(left, 0)
+    }
+
+    /// A renamed member leaves no type named after the old one, and two
+    /// members whose names come out alike, `A_B_C`, are two types.
+    func testANestedTypesNameFollowsItsMemberAndIsItsAlone() async throws {
+        _ = try await define("typedef struct _TRY_N { struct { UINT32 A; } B_C; } TRY_N;")
+        _ = try await define("typedef struct _TRY_N_B { struct { UINT64 Z; } C; } TRY_N_B;")
+        let first = try await held("TRY_N"), second = try await held("TRY_N_B")
+        XCTAssertEqual(first?["size"] as? Int, 4, "\(String(describing: first))")
+        XCTAssertEqual(second?["size"] as? Int, 8, "\(String(describing: second))")
+        let again = try await define("typedef struct _TRY_N_B { struct { UINT64 Z; } C; } TRY_N_B;")
+        XCTAssertEqual(again["unchanged"] as? Bool, true, "\(again)")
+
+        _ = try await define("typedef struct _TRY_R { UINT32 (*Old)(UINT32 X); } TRY_R;")
+        _ = try await define("typedef struct _TRY_R { UINT32 (*Fresh)(UINT32 X); } TRY_R;")
+        let fresh = try await held("TRY_R_Fresh"), old = try await held("TRY_R_Old")
+        XCTAssertNotNil(fresh)
+        XCTAssertNil(old, "\(String(describing: old))")
     }
 
     /// A name that was a structure becomes a typedef, and its uses follow.

@@ -169,7 +169,7 @@ final class Types {
             for (Definition each : text.defined) {
                 if (each.inline || each.named) continue;
                 DataType now = standing(each.type);
-                if (!each.unchanged || now == type || Owner.madeHere(now) && each.body) record(now);
+                if (!each.unchanged) record(now);
             }
             display(type, body, answer);
             told(type, answer);
@@ -189,6 +189,11 @@ final class Types {
         }
         Resized resized = new Resized(names);
         List<BoundEquate> bound = boundEquates(changed);
+        List<DataType> inline = new ArrayList<>();
+        for (Definition each : changed) {
+            if (each.before instanceof Composite held) inline.addAll(namedAfter(held));
+        }
+        JsonArray replaced = new JsonArray();
         DataTypeConflictHandler handler = new DataTypeConflictHandler() {
             @Override public ConflictResult resolveConflict(DataType added, DataType existing) {
                 return paths.contains(added.getPathName()) ? ConflictResult.REPLACE_EXISTING : ConflictResult.USE_EXISTING;
@@ -197,16 +202,25 @@ final class Types {
             @Override public DataTypeConflictHandler getSubsequentHandler() { return this; }
         };
         for (Definition each : changed) {
+            boolean edk2 = each.before != null && !each.inline && !Owner.madeHere(each.before);
             DataType put = manager.resolve(each.type, handler);
             if (put.getName().contains(".conflict") && !each.type.getName().contains(".conflict")) {
                 throw new Owner.Failure(500, "not_kept", "Ghidra keeps " + each.type.getName() + " beside another type of "
                     + "that name. Nothing was changed");
             }
             // An EDK2 type defined this review's way is the review's from here on.
+            if (edk2) replaced.add(put.getName());
             if (!Owner.madeHere(put)) manager.disassociate(put);
             sayAlike(each.type, put);
             if (put instanceof FunctionDefinition function) dropWrappers(function);
             if (put instanceof TypeDef def && def.getDataType() instanceof Composite) nameMembers(put);
+        }
+        if (replaced.size() > 0) answer.add("edk2_replaced", replaced);
+        // A member renamed or gone leaves the type that was named after it.
+        Map<String, String> recorded = Harvest.reviewTypes(program);
+        for (DataType each : inline) {
+            if (manager.contains(each) && !recorded.containsKey(each.getName()) && Owner.madeHere(each)
+                && owner.typeUsedBy(each, 1).isEmpty()) manager.remove(each);
         }
         resized.settle(answer);
         JsonArray orphaned = new JsonArray();
@@ -217,14 +231,33 @@ final class Types {
         if (orphaned.size() > 0) answer.add("equates_orphaned", orphaned);
     }
 
-    /** The program's type that a type of the text is, or becomes. */
-    private DataType standing(DataType type) {
+    /** The types of a structure's members that are named after it and the member. */
+    private List<DataType> namedAfter(Composite held) {
         List<DataType> found = new ArrayList<>();
-        manager.findDataTypes(type.getName(), found);
+        String stem = Owner.memberStem(held);
+        for (DataTypeComponent component : held.getDefinedComponents()) {
+            DataType type = pointee(component.getDataType());
+            if (type != null && type.getName().equals(stem + "_" + part(component))) found.add(type);
+        }
+        return found;
+    }
+
+    /** What a member adds to the name of the type written in it. */
+    private static String part(DataTypeComponent component) {
+        String field = component.getFieldName();
+        return field == null || field.isEmpty() ? String.format("Part%X", component.getOffset()) : field;
+    }
+
+    /** The program's type that a type of the text is, or becomes. */
+    private DataType standing(DataType type) { return standing(type.getName(), type instanceof FunctionDefinition); }
+
+    private DataType standing(String name, boolean function) {
+        List<DataType> found = new ArrayList<>();
+        manager.findDataTypes(name, found);
         DataType first = null;
         for (DataType each : found) {
-            if (!each.getName().equals(type.getName()) || each instanceof BuiltInDataType
-                || each instanceof FunctionDefinition != type instanceof FunctionDefinition) continue;
+            if (!each.getName().equals(name) || each instanceof BuiltInDataType
+                || each instanceof FunctionDefinition != function) continue;
             // The program's own before one taken from an archive.
             if (Owner.madeHere(each)) return each;
             if (first == null) first = each;
@@ -398,7 +431,8 @@ final class Types {
                 callbacks.addAll(parser.getFunctions().keySet());
             }
             callbacks.removeAll(typedefs.keySet());
-            if (last == null || names.isEmpty()) throw new Owner.Failure(400, "invalid", "the C declares no type");
+            if (last == null || names.isEmpty()) throw new Owner.Failure(400, "invalid", "the C declares no type; a function type is written "
+                + "`typedef R NAME(…);`");
             String end = Owner.withoutConflictCopy(last.getName());
             mentioned.removeAll(names);
             List<DataType> types = new ArrayList<>();
@@ -500,9 +534,8 @@ final class Types {
                         if (component.isBitFieldComponent()) continue;
                         String field = component.getFieldName();
                         boolean unnamed = field == null || field.isEmpty();
-                        String part = unnamed ? String.format("Part%X", component.getOffset()) : field;
                         DataType held = pointee(component.getDataType());
-                        if (nameOne(held, stem + "_" + part, types, inline)) continue;
+                        if (nameOne(type, held, stem + "_" + part(component), types, inline)) continue;
                         // The function type of another structure's member of the
                         // same name is this member's own from here on.
                         if (!unnamed && held instanceof FunctionDefinition function
@@ -519,30 +552,50 @@ final class Types {
                         }
                     }
                 } else if (type instanceof FunctionDefinition function) {
-                    nameOne(pointee(function.getReturnType()), stem + "_Result", types, inline);
+                    nameOne(type, pointee(function.getReturnType()), stem + "_Result", types, inline);
                     for (ParameterDefinition each : function.getArguments()) {
                         String name = Owner.placeholderParameter(each.getName()) ? "Param" + each.getOrdinal() : each.getName();
-                        nameOne(pointee(each.getDataType()), stem + "_" + name, types, inline);
+                        nameOne(type, pointee(each.getDataType()), stem + "_" + name, types, inline);
                     }
                 } else if (type instanceof TypeDef def) {
-                    nameOne(pointee(def.getDataType()), stem + "_Target", types, inline);
+                    nameOne(type, pointee(def.getDataType()), stem + "_Target", types, inline);
                 }
             }
             return inline;
         }
 
-        private boolean nameOne(DataType held, String wanted, List<DataType> types, Set<DataType> inline) throws Exception {
+        private boolean nameOne(DataType holder, DataType held, String wanted, List<DataType> types, Set<DataType> inline) throws Exception {
             if (held == null || !MADE_UP.matcher(held.getName()).matches()
                 && !(held instanceof FunctionDefinition && callbacks.contains(held.getName()))) return false;
             for (DataType each : types) if (is(each, held)) return true;
-            DataType there = lone.getDataType(held.getCategoryPath(), wanted);
-            if (there != null && !is(there, held)) {
-                if (types.stream().anyMatch(each -> is(each, there))) wanted += "_2"; else lone.replaceDataType(there, held, false);
-            }
-            held.setName(wanted);
+            String free = wanted;
+            for (int at = 2; taken(holder, held, free, types); at++) free = wanted + "_" + at;
+            DataType there = lone.getDataType(held.getCategoryPath(), free);
+            if (there != null && !is(there, held)) lone.replaceDataType(there, held, false);
+            held.setName(free);
             types.add(held);
             inline.add(held);
             return true;
+        }
+
+        /**
+         * Whether another type has the name: `A_B_C` is member `C` of `A_B` as
+         * well as `B_C` of `A`. The program's own of that name is taken over
+         * where the holder has it already, or where nothing uses it.
+         */
+        private boolean taken(DataType holder, DataType held, String name, List<DataType> types) {
+            for (DataType each : types) {
+                if (each.getName().equals(name) && each instanceof FunctionDefinition == held instanceof FunctionDefinition) return true;
+            }
+            DataType prior = standing(name, held instanceof FunctionDefinition);
+            if (prior == null) return false;
+            DataType before = standing(holder);
+            if (before instanceof Composite composite) {
+                for (DataTypeComponent each : composite.getDefinedComponents()) if (is(pointee(each.getDataType()), prior)) return false;
+            } else if (before != null && owner.typeUsedBy(prior, 8).stream().anyMatch(use -> use.equals("type " + before.getName()))) {
+                return false;
+            }
+            return !owner.typeUsedBy(prior, 1).isEmpty();
         }
 
         /** What the types inside `type` are named after: the typedef that names the structure, where one does. */

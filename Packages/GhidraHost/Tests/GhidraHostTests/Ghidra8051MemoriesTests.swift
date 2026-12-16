@@ -158,6 +158,16 @@ final class Ghidra8051MemoriesTests: XCTestCase {
         let structure = try await post("/v1/type", ["c": "#pragma pack(1)\n" + c])
         XCTAssertEqual(structure["unchanged"] as? Bool, true, "\(c): \(structure)")
 
+        // Bit fields, laid from the least significant bit each time.
+        let bits = "typedef struct _TRY_BITS { UINT8 Low:1; UINT8 Mid:3; UINT8 High:4; UINT8 Next; } TRY_BITS;"
+        _ = try await post("/v1/type", ["c": bits])
+        let bitsAgain = try await post("/v1/type", ["c": bits])
+        XCTAssertEqual(bitsAgain["unchanged"] as? Bool, true, "\(bitsAgain)")
+        let bitsHeld = try await read("/v1/type?name=TRY_BITS")["program"] as? [String: Any]
+        let bitsPrinted = try XCTUnwrap(bitsHeld?["c"] as? String)
+        let bitsBack = try await post("/v1/type", ["c": bitsPrinted])
+        XCTAssertEqual(bitsBack["unchanged"] as? Bool, true, "\(bitsPrinted): \(bitsBack)")
+
         _ = try await post("/v1/type", ["c": "typedef UINT8 xdata *TRY_AT;"])
         let code = try await post("/v1/type", ["c": "typedef UINT8 *TRY_AT;"])
         XCTAssertEqual(code["unchanged"] as? Bool, false, "\(code)")

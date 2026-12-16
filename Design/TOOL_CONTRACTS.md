@@ -978,12 +978,15 @@ types and EDK2. What the text defines is then put into the program in place of w
 every other type that came along stands for the program's own and leaves it as it is, also
 where the copy differs in a comment. No `.conflict` copy is ever made. A type the program took
 from EDK2 and the text defines is replaced in its place and is the review's from then on: there
-is one type of a name, not two beside each other.
+is one type of a name, not two beside each other. The answer names it in `edk2_replaced`,
+because every use of it in the module follows.
 
 The parser numbers the types written inside others — a function pointer, a nested structure, an
 enum without a tag — from 1 in every text, and names a callback after its parameter. They are
 this text's alone, so they get names of their own before they go in: `STRUCT_Field`,
-`STRUCT_Part<offset>` for a member without a name, `FUNCTION_Parameter`. A function type the
+`STRUCT_Part<offset>` for a member without a name, `FUNCTION_Parameter`; where another type has
+that name already, a number follows it. A member renamed or removed takes its type with it, if
+nothing else uses it. A function type the
 program holds under such a name takes the text's prototype (`member_types_replaced`).
 
 On an 8051 a pointer says its memory here as in a signature (§15.1), also to the structure being
@@ -1016,7 +1019,7 @@ holds them now; `definitions`, for each type of the text its name, path, size an
 `new`, `changed` or `unchanged`; and `unchanged` for the whole call. Beside them, where there is
 something to say: `comments_kept`, `comments_from_c`, `comments_not_placed`, `not_kept` (T3),
 `equates_kept`, `equates_orphaned`, `resized` (T5: `types`, `data`, `structures`, `locals`),
-`member_types_replaced`, `bit_fields_from_lsb`.
+`member_types_replaced`, `edk2_replaced`, `bit_fields_from_lsb`.
 
 Refusals by name: `invalid` (the text does not parse or declares no type, a typedef of itself, a
 width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,

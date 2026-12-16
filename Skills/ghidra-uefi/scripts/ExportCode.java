@@ -1730,7 +1730,7 @@ public class ExportCode extends GhidraScript {
         out.append(composite instanceof Union ? "union " : "struct ").append(type.getName()).append(" {\n");
         // A one-byte type's fields all lie at 0: no offset column, only the fields.
         boolean offsets = type.getLength() > 1;
-        for (DataTypeComponent component : composite.getDefinedComponents()) {
+        for (DataTypeComponent component : asDeclared(composite)) {
             out.append("    ");
             if (offsets) out.append("/* 0x").append(String.format("%02X", component.getOffset())).append(" */ ");
             if (component.isBitFieldComponent()) {
@@ -1746,6 +1746,47 @@ public class ExportCode extends GhidraScript {
         }
         out.append("} /* size 0x").append(Integer.toHexString(type.getLength()).toUpperCase()).append(" */");
         return out.toString();
+    }
+
+    /**
+     * The members in the order the C declares them. Ghidra keeps a big-endian
+     * program's bit fields (an 8051's) from the most significant bit, while
+     * the C says them from the least, as Keil lays them out and as
+     * `ghidra_type` reads them: printed as kept, the text taken back turned
+     * every register's bits round. A little-endian program's are in order.
+     */
+    static List<DataTypeComponent> asDeclared(Composite composite) {
+        List<DataTypeComponent> order = new ArrayList<>(java.util.Arrays.asList(composite.getDefinedComponents()));
+        if (composite instanceof Union) return order;
+        boolean big = composite.getDataOrganization().isBigEndian();
+        int from = 0;
+        while (from < order.size()) {
+            int to = from + 1;
+            if (order.get(from).isBitFieldComponent()) {
+                long unit = bitUnit(order.get(from));
+                while (to < order.size() && order.get(to).isBitFieldComponent() && bitUnit(order.get(to)) == unit) to++;
+                order.subList(from, to).sort(java.util.Comparator.comparingInt(each -> firstBit(each, big)));
+            }
+            from = to;
+        }
+        return order;
+    }
+
+    private static int bitUnitSize(DataTypeComponent component) {
+        return Math.max(1, ((BitFieldDataType) component.getDataType()).getBaseDataType().getLength());
+    }
+
+    /** The unit a bit field lies in: where it starts, and its size. */
+    private static long bitUnit(DataTypeComponent component) {
+        int size = bitUnitSize(component);
+        return ((long) (component.getOffset() / size * size) << 8) | size;
+    }
+
+    /** A bit field's lowest bit, counted from the least significant one of its unit. */
+    private static int firstBit(DataTypeComponent component, boolean big) {
+        int size = bitUnitSize(component), within = component.getOffset() % size;
+        int below = big ? size - within - component.getLength() : within;
+        return below * 8 + ((BitFieldDataType) component.getDataType()).getBitOffset();
     }
 
     /**
