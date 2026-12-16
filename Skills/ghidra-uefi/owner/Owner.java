@@ -2660,7 +2660,11 @@ public class Owner {
                 }
             }
         }
-        if (boardTypes()) return mergeBoard(shared, ours, merge, origins, module) || changed;
+        if (boardTypes()) {
+            if (mergeBoard(shared, ours, merge, origins, module)) changed = true;
+            if (repairConflictNames(shared)) changed = true;
+            return changed;
+        }
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, DataType> entry : ours.entrySet()) {
             String name = entry.getKey();
@@ -3626,10 +3630,10 @@ public class Owner {
         }
         missing.removeAll(kept.keySet());
         taken.removeAll(kept.keySet());
-        // A typedef says what its type says: taken after it, there is mostly
-        // nothing left to do.
-        java.util.List<String> order = new java.util.ArrayList<>(taken);
-        order.sort(java.util.Comparator.comparing(name -> all.get(name) instanceof ghidra.program.model.data.TypeDef));
+        // Parts before what is made of them: a holder taken first would bring
+        // its part along as a second type beside the shared one.
+        java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
+        for (String name : taken) partsFirst(name, all, taken, new java.util.HashSet<>(), order);
         for (String name : order) {
             merge.taken.add(name);
             merge.origins.put(name, originOf(origins, name));
@@ -3646,6 +3650,18 @@ public class Owner {
         merge.written = true;
         return true;
     }
+
+    private static void partsFirst(String name, java.util.TreeMap<String, DataType> all, java.util.Set<String> among,
+                                   java.util.Set<String> open, java.util.LinkedHashSet<String> order) {
+        if (order.contains(name) || !open.add(name)) return;
+        for (DataType part : namedParts(all.get(name))) {
+            if (among.contains(part.getName())) partsFirst(part.getName(), all, among, open, order);
+        }
+        order.add(name);
+    }
+
+    /** The other name of a structure and its typedef: `_X` of `X`, `X` of `_X`. */
+    private static String twin(String name) { return name.startsWith("_") ? name.substring(1) : "_" + name; }
 
     private static DataType sharedNamed(FileDataTypeManager shared, String name) {
         java.util.List<DataType> found = new java.util.ArrayList<>();
@@ -3680,8 +3696,9 @@ public class Owner {
     /**
      * `POST /v1/types/drop`: the types the modules in `modules` wrote taken out
      * of the archive `archive` names, without withdrawing their names: an EC's
-     * types once went into the x86 archive. One that a type of another module
-     * is made of stays, and the answer names it.
+     * types once went into the x86 archive. The sidecar may name the writer of
+     * a structure or of its typedef alone: they go together. One that a type of
+     * another module is made of stays, as that module's, and the answer names it.
      */
     private JsonObject typesDrop(HttpExchange exchange) throws Exception {
         requireLease(exchange);
@@ -3696,13 +3713,13 @@ public class Owner {
                 JsonObject origins = readOrigins(target);
                 FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, true);
                 try {
-                    for (String name : new java.util.ArrayList<>(origins.keySet())) {
-                        if (!modules.contains(originOf(origins, name))) continue;
-                        DataType type = sharedNamed(shared, name);
-                        if (type != null) going.put(name, type);
-                    }
                     java.util.List<DataType> all = new java.util.ArrayList<>();
                     shared.getAllDataTypes(all);
+                    for (DataType type : all) {
+                        String name = type.getName(), writer = originOf(origins, name);
+                        if (writer.isEmpty()) writer = originOf(origins, twin(name));
+                        if (modules.contains(writer) && sharedNamed(shared, name) == type) going.put(name, type);
+                    }
                     boolean more = true;
                     while (more) {
                         more = false;
@@ -3712,6 +3729,10 @@ public class Owner {
                                 if (going.get(part.getName()) != part) continue;
                                 going.remove(part.getName());
                                 kept.add(part.getName());
+                                String holder = originOf(origins, other.getName());
+                                if (holder.isEmpty()) holder = originOf(origins, twin(other.getName()));
+                                if (holder.isEmpty()) origins.remove(part.getName());
+                                else recordOrigin(origins, part.getName(), holder);
                                 more = true;
                             }
                         }
@@ -3726,10 +3747,8 @@ public class Owner {
                     } finally {
                         shared.endTransaction(transaction, true);
                     }
-                    if (!going.isEmpty()) {
-                        shared.save();
-                        writeOrigins(target, origins);
-                    }
+                    if (!going.isEmpty()) shared.save();
+                    if (!going.isEmpty() || kept.size() > 0) writeOrigins(target, origins);
                 } finally {
                     shared.close();
                 }

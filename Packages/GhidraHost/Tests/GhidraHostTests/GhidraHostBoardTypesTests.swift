@@ -73,6 +73,8 @@ final class GhidraHostBoardTypesTests: XCTestCase {
             "typedef struct _TT_ARRAY { TT_VALUES Values[4]; } TT_ARRAY;"
         ] }
         for c in circles(1) { try await define(a, c) }
+        try await define(a, "typedef struct _TT_Z_PART { int Old; } TT_Z_PART;")
+        try await define(a, "typedef struct _TT_A_WHOLE { TT_Z_PART Part; int Count; } TT_A_WHOLE;")
         let one = try await host.publish(a, by: "agent")
         XCTAssertEqual(one.typeConflicts, [])
         XCTAssertEqual(try versions(), 2, "the first types follow the version that held none")
@@ -102,11 +104,17 @@ final class GhidraHostBoardTypesTests: XCTestCase {
 
         // A module corrects what it wrote and no other holds; once.
         try await define(a, "typedef enum _TT_MINE { TtMine = 1 } TT_MINE;", comments: ["TtMine": "right"])
+        // A holder named before its part, both corrected at once.
+        try await define(a, "typedef struct _TT_Z_PART { int New; int More; } TT_Z_PART;")
+        try await define(a, "typedef struct _TT_A_WHOLE { TT_Z_PART Part; int Total; } TT_A_WHOLE;")
         let corrected = try await host.publish(a, by: "agent")
         XCTAssertEqual(corrected.typeConflicts, [])
         XCTAssertEqual(try versions(), 4)
         let mine = try await shared(a, "TT_MINE")
         XCTAssertTrue(mine?.contains("right") == true, mine ?? "nil")
+        let whole = try await shared(a, "TT_A_WHOLE"), part = try await shared(a, "TT_Z_PART")
+        XCTAssertTrue(whole?.contains("Total") == true && whole?.contains("conflict") == false, whole ?? "nil")
+        XCTAssertTrue(part?.contains("More") == true, part ?? "nil")
         _ = try await host.publish(a, by: "agent")
         _ = try await host.publish(b, by: "agent")
         XCTAssertEqual(try versions(), 4, "nothing new, no version")
@@ -149,7 +157,7 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         _ = try await host.createCached(module: peim, name: "Module")
         try await host.take(module)
         for c in ["typedef enum _TT_BOARD { TtBoard = 1 } TT_BOARD;", "typedef enum _TT_PART { TtPart = 1 } TT_PART;",
-                  "typedef struct _TT_X86 { TT_PART Part; } TT_X86;"] {
+                  "typedef struct _TT_TAGGED { int Value; } TT_TAGGED;", "typedef struct _TT_X86 { TT_PART Part; } TT_X86;"] {
             _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
         }
         _ = try await host.publish(module, by: "agent")
@@ -159,8 +167,10 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         let current = try XCTUnwrap(try store.typeArchive(bits: "Ia32")?.current)
         let kept = try await store.readObject(try XCTUnwrap(current.files["origin.json"]))
         var origins = try XCTUnwrap(JSONSerialization.jsonObject(with: kept) as? [String: Any])
-        for name in ["TT_BOARD", "_TT_BOARD", "TT_PART", "_TT_PART"] {
+        // The sidecar may name the writer of one of a pair.
+        for (name, twin) in [("TT_BOARD", "_TT_BOARD"), ("_TT_TAGGED", "TT_TAGGED"), ("TT_PART", "_TT_PART")] {
             origins[name] = ["module": board.hex, "at": "2026-12-07T22:27:44Z"]
+            origins[twin] = nil
         }
         var files = current.files
         files["origin.json"] = try await store.writeObject(try JSONSerialization.data(withJSONObject: origins))
@@ -175,11 +185,18 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         }
         let gone = try await shared("TT_BOARD"), part = try await shared("TT_PART"), own = try await shared("TT_X86")
         XCTAssertFalse(gone)
+        for name in ["_TT_BOARD", "TT_TAGGED", "_TT_TAGGED"] {
+            let left = try await shared(name)
+            XCTAssertFalse(left, "\(name) goes with its twin")
+        }
         XCTAssertTrue(part, "an x86 type is made of it")
         XCTAssertTrue(own)
         let after = try XCTUnwrap(try store.typeArchive(bits: "Ia32")?.current)
         XCTAssertEqual(after.version, current.version + 2)
         XCTAssertTrue(after.reason?.contains("TT_BOARD") == true, after.reason ?? "nil")
+        XCTAssertTrue(after.reason?.contains("kept for the Ia32 types made of them") == true, after.reason ?? "nil")
+        let sidecar = try await store.readObject(try XCTUnwrap(after.files["origin.json"]))
+        XCTAssertFalse(String(decoding: sidecar, as: UTF8.self).contains(board.hex), "what stays is the x86 module's")
         XCTAssertTrue(after.withdrawn.isEmpty, "the name is free for an x86 module")
     }
 }

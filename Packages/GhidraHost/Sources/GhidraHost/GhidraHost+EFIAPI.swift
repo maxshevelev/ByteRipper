@@ -68,9 +68,9 @@ extension GhidraHost {
     /// Under the publishes' hold. A failure is left for the next owner.
     func migrateSharedEDK2Enums(_ module: SHA256Digest) async {
         // EDK2's enums are an x86 module's: an EC module's group has none.
-        guard writer.keepsTypeArchives, let state = try? project(module).state(), state.module.kind != "EC" else { return }
-        let bits = Self.typeGroup(state)
-        guard !sharedEDK2EnumsDone.contains(bits) else { return }
+        guard writer.keepsTypeArchives, let language = try? await ownerLanguage(module) else { return }
+        let bits = Self.archiveBits(language: language)
+        guard ["Ia32", "X64"].contains(bits), !sharedEDK2EnumsDone.contains(bits) else { return }
         do {
             let (folder, current) = try await archiveWorkingCopy(bits: bits)
             defer { try? FileManager.default.removeItem(at: folder) }
@@ -110,27 +110,34 @@ extension GhidraHost {
     /// The types an EC module's publishes once put into this x86 archive — the
     /// owner named one file for every program that is not 64-bit — taken out,
     /// once in this process: a version of their own. The module's next publish
-    /// puts them into its own processor's archive. Under the publishes' hold.
+    /// puts them into its own processor's archive. Beside another write of the
+    /// archive, its version check orders the two, and the next owner tries again.
     func migrateForeignTypes(_ module: SHA256Digest) async {
-        guard writer.keepsTypeArchives, let state = try? project(module).state(), state.module.kind != "EC" else { return }
-        let bits = Self.typeGroup(state)
-        guard !foreignTypesDone.contains(bits) else { return }
+        guard writer.keepsTypeArchives, let language = try? await ownerLanguage(module) else { return }
+        let bits = Self.archiveBits(language: language)
+        guard ["Ia32", "X64"].contains(bits), !foreignTypesDone.contains(bits) else { return }
         do {
             let (folder, current) = try await archiveWorkingCopy(bits: bits)
             defer { try? FileManager.default.removeItem(at: folder) }
             let sidecar = folder.appendingPathComponent("review-types-\(bits).gdt.origin.json")
-            let origins = (try? String(contentsOf: sidecar, encoding: .utf8)) ?? ""
-            let foreign = GhidraProject.all(in: configuration.projectsRoot)
-                .filter { (try? $0.state().module.kind) == "EC" && origins.contains($0.module.hex) }.map(\.module.hex)
+            let origins = (try? JSONSerialization.jsonObject(with: Data(contentsOf: sidecar))) as? [String: Any] ?? [:]
+            let writers = Set(origins.values.compactMap { ($0 as? [String: Any])?["module"] as? String })
+            // Published on another machine, a module may have no project here.
+            let boards = Set(GhidraProject.all(in: configuration.projectsRoot)
+                .filter { (try? $0.state().module.kind) == "EC" }.map(\.module.hex))
+                .union(try await writer.newestAnalyses().filter { $0.module.kind == "EC" }.map(\.module.sha256.hex))
+            let foreign = writers.intersection(boards).sorted()
             if current != nil, !foreign.isEmpty {
                 let answer = try JSONSerialization.jsonObject(with: try await typesCall(
                     module, "/v1/types/drop", body: try JSONSerialization.data(
                         withJSONObject: ["archive": folder.path, "modules": foreign] as [String: Any]))) as? [String: Any] ?? [:]
-                let dropped = answer["dropped"] as? [String] ?? []
-                if !dropped.isEmpty, let version = try await nextTypeVersion(
+                let dropped = answer["dropped"] as? [String] ?? [], kept = answer["kept"] as? [String] ?? []
+                if !dropped.isEmpty || !kept.isEmpty, let version = try await nextTypeVersion(
                     bits: bits, folder: folder, after: current, answer: TypesMerged(Data(#"{"changed": true}"#.utf8)),
                     by: "server", module: module,
-                    reason: "types of EC modules, which belong to their processor's archive: " + dropped.joined(separator: ", ")) {
+                    reason: "types of EC modules, which belong to their processor's archive, taken out: "
+                        + dropped.joined(separator: ", ")
+                        + (kept.isEmpty ? "" : "; kept for the \(bits) types made of them: " + kept.joined(separator: ", "))) {
                     _ = try await writer.writeTypeArchive(bits: bits, version: version)
                     try? await refreshArchiveCopy(bits: bits)
                 }
