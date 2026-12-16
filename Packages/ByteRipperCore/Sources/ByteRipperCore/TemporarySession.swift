@@ -36,6 +36,14 @@ public final class TemporarySession: @unchecked Sendable {
         }
     }
 
+    /// A free place for a file of this process. The folder is made again when
+    /// it is gone: the system may clear the temporary folder under an app
+    /// left open for days, and a save must not fail for that.
+    func stagingURL(_ kind: String) -> URL {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("\(kind)-\(UUID().uuidString)")
+    }
+
     deinit {
         if lock >= 0 { close(lock) }
     }

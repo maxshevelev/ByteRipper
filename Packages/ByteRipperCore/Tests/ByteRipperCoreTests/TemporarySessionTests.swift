@@ -38,4 +38,15 @@ final class TemporarySessionTests: XCTestCase {
         let url = try TemporaryFileStore().createTempURL()
         XCTAssertTrue(url.path.hasPrefix(TemporarySession.shared.folder.path + "/"))
     }
+
+    /// The copy a save makes lies in the process's folder, so a crash in the
+    /// middle of it leaves nothing for good; and a folder the system cleared
+    /// under a running app does not fail the save.
+    func testASavesCopyLiesInTheFolderEvenWhenItWasCleared() throws {
+        let session = TemporarySession(in: root)
+        try FileManager.default.removeItem(at: session.folder)
+        let staging = session.stagingURL("save")
+        XCTAssertEqual(staging.deletingLastPathComponent().path, session.folder.path)
+        XCTAssertTrue(FileManager.default.createFile(atPath: staging.path, contents: nil))
+    }
 }

@@ -160,8 +160,9 @@ public enum SegmentWriter {
         shouldCancel: @escaping () -> Bool, progress: @escaping (Double) -> Void
     ) throws {
         let fileManager = FileManager.default
-        let staging = fileManager.temporaryDirectory
-            .appendingPathComponent("ByteRipper-segment-\(UUID().uuidString)")
+        // In the process's own folder: a crash in the middle leaves the whole
+        // content behind, and the next launch removes that folder.
+        let staging = TemporarySession.shared.stagingURL("segment")
         guard fileManager.createFile(atPath: staging.path, contents: nil) else {
             throw SegmentWriteError.writeFailed
         }

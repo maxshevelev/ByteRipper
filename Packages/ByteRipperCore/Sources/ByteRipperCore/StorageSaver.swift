@@ -138,8 +138,9 @@ public enum StorageSaver {
     /// as `00 FF 00 00`.
     private static func rewriteDirectly(_ storage: EditOverlayStorage, to url: URL) throws -> Data {
         let fileManager = FileManager.default
-        let staging = fileManager.temporaryDirectory
-            .appendingPathComponent("ByteRipper-save-\(UUID().uuidString)")
+        // In the process's own folder: a crash in the middle leaves the whole
+        // content behind, and the next launch removes that folder.
+        let staging = TemporarySession.shared.stagingURL("save")
         guard fileManager.createFile(atPath: staging.path, contents: nil) else {
             throw StorageError.writeFailed
         }
