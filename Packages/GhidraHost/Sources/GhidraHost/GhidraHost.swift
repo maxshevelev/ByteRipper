@@ -39,6 +39,8 @@ public actor GhidraHost {
         /// Where publishes and leases are written down for the console's
         /// Activity page (`ActivityLog`); nil writes nothing.
         public var events: ActivityLog?
+        /// The server's log.
+        public var log: @Sendable (String) -> Void
         /// The EC register and interrupt maps the EC pass labels from
         /// (`Skills/ghidra-ec/reference`); nil labels no register.
         public var ecReference: URL? = ReviewKit.resolvedSkills()
@@ -50,7 +52,8 @@ public actor GhidraHost {
                     startTimeout: TimeInterval = 300, leasesFile: URL? = nil, issuesFile: URL? = nil,
                     ticketsFile: URL? = nil,
                     edk2Sources: URL? = UEFITypes.Paths(root: UEFITypes.cacheRoot).edk2Library,
-                    events: ActivityLog? = nil) {
+                    events: ActivityLog? = nil,
+                    log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
             self.projectsRoot = projectsRoot
             self.ghidraHome = ghidraHome
             self.sources = sources
@@ -62,6 +65,7 @@ public actor GhidraHost {
             self.ticketsFile = ticketsFile
             self.edk2Sources = edk2Sources
             self.events = events
+            self.log = log
         }
     }
 
@@ -671,7 +675,8 @@ public actor GhidraHost {
         let caller = byHost ? (leaseBook.leases[module.hex]?.holder ?? by) : holderName(holder)
         do {
             let publication = try await Self.$readings.withValue(ExportReadings()) {
-                try await publishBody(module, by: by, options: options, holder: holder, byHost: byHost)
+                defer { sayStages("publish", module) }
+                return try await publishBody(module, by: by, options: options, holder: holder, byHost: byHost)
             }
             let rev = publication.manifest.reading?.rev
             note(rev != nil && rev == before ? ActivityLog.Kind.publishUnchanged : ActivityLog.Kind.publish,
@@ -682,6 +687,12 @@ public actor GhidraHost {
             note(ActivityLog.Kind.publishRefused, module, holder: caller, by: by, reason: String(reason.prefix(2000)))
             throw error
         }
+    }
+
+    /// Where a publish's time went, to the server's log.
+    private nonisolated func sayStages(_ what: String, _ module: SHA256Digest) {
+        guard let readings = Self.readings else { return }
+        Task { configuration.log(await readings.times("\(what) \(module.hex.prefix(8))")) }
     }
 
     /// Whether a `/v1/type` body takes a type out of the shared archive.
@@ -917,7 +928,8 @@ public actor GhidraHost {
     public func preview(_ module: SHA256Digest, entryReasons: [String: String] = [:],
                         holder: String? = nil) async throws -> Data {
         try await Self.$readings.withValue(ExportReadings()) {
-            try await previewBody(module, entryReasons: entryReasons, holder: holder)
+            defer { sayStages("dry run", module) }
+            return try await previewBody(module, entryReasons: entryReasons, holder: holder)
         }
     }
 

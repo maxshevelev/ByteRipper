@@ -50,7 +50,9 @@ case .relay(let path):
     // the local MCP's socket and starts no role at all.
     exit(ServerRelay.run(path: path))
 case .serve(let configuration):
-    let server = Server(configuration: configuration)
+    let log = ServerLog(folder: configuration.tokensFile.deletingLastPathComponent()
+        .appendingPathComponent("Logs", isDirectory: true))
+    let server = Server(configuration: configuration, log: { log.write($0) })
     do {
         try await server.start()
     } catch {

@@ -142,6 +142,7 @@ extension GhidraHost {
 
     /// A step done: marked in the journal, and the test's stop, if it is this one.
     func mark(_ step: PublishJournal.Step, in journal: inout PublishJournal) async throws {
+        await Self.readings?.ended(step.rawValue)
         // On a draft nothing is done yet that a journal could say.
         guard Self.draft == nil else { return journal.done.append(step) }
         if let stop = publishStop, stop.step == step, !stop.marked {

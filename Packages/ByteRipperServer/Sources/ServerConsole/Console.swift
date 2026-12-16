@@ -60,6 +60,11 @@ public struct Console: Sendable {
     public static let pages = ["/admin", "/admin/login", "/admin/documents", "/admin/activity",
                                "/admin/tokens", "/admin/issues", "/admin/tickets", "/admin/configuration", "/admin/status"]
 
+    private static func note(_ row: DocumentRegistry.Row, deleted: Bool, by request: HTTPRequest, in events: ConsoleEvents?) {
+        events?.document(.init(deleted: deleted, name: row.name, by: request.principal?.name ?? "an administrator",
+                               detail: "\(row.id) · \(row.file ?? row.name) · \(row.stamp?.size ?? 0) bytes · \(row.sha256)"))
+    }
+
     public func routes(uploadLimit: UInt64) -> HTTPRouter {
         var router = HTTPRouter()
         func add(_ method: String, _ path: String, access: HTTPAccess = .rights([.admin]), maxBodyBytes: Int? = nil,
@@ -168,6 +173,7 @@ public struct Console: Sendable {
 
         // Documents.
         let registry = self.registry
+        let documentEvents = self.events
         add("GET", "/admin/api/documents") { _ in
             let sources = await leases?.sources()
             return Self.json(await Self.documents(registry, sources: sources))
@@ -182,7 +188,13 @@ public struct Console: Sendable {
             let file = request.query["file"]
             let note = request.query["note"]
             let id = try await Self.refusing {
-                try await registry.upload(request.body, name: name, file: file, note: note)
+                let held = await MainActor.run { Set(registry.rows.map(\.id)) }
+                let id = try await registry.upload(request.body, name: name, file: file, note: note)
+                // The same bytes again are the document already listed.
+                if !held.contains(id), let row = await MainActor.run(body: { registry.rows.first { $0.id == id } }) {
+                    Self.note(row, deleted: false, by: request, in: documentEvents)
+                }
+                return id
             }
             return Self.json(["id": .string(id)])
         }
@@ -195,7 +207,14 @@ public struct Console: Sendable {
         }
         add("DELETE", "/admin/api/documents/:id") { request in
             let id = request.parameters["id"] ?? ""
-            try await Self.refusing { try await MainActor.run { try registry.delete(id) } }
+            let row = try await Self.refusing {
+                try await MainActor.run {
+                    let row = registry.rows.first { $0.id == id }
+                    try registry.delete(id)
+                    return row
+                }
+            }
+            if let row { Self.note(row, deleted: true, by: request, in: documentEvents) }
             return Self.json(["id": .string(id)])
         }
         add("PUT", "/admin/api/documents/order") { request in

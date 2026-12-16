@@ -110,7 +110,7 @@ public final class Server {
                                                            .appendingPathComponent("private/issues.json"),
                                                        ticketsFile: cas.store.root
                                                            .appendingPathComponent("private/tickets.json"),
-                                                       events: events),
+                                                       events: events, log: log),
                                   writer: writer)
             // An owner a server stopped while it started outlives it with no
             // record, and holds its project's lock: stopped before any route
@@ -193,7 +193,7 @@ public final class Server {
                                   leases: ghidra.map { GhidraRoutes.consoleLeases($0) },
                                   issues: ghidra.flatMap(GhidraRoutes.consoleIssues),
                                   tickets: ghidra.flatMap(GhidraRoutes.consoleTickets),
-                                  events: events.map(Self.consoleEvents),
+                                  events: events.map { [log] in Self.consoleEvents($0, say: log) },
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
             stop()
@@ -295,7 +295,7 @@ public final class Server {
     }
 
     /// The console's view of the log.
-    nonisolated static func consoleEvents(_ log: ActivityLog) -> ConsoleEvents {
+    nonisolated static func consoleEvents(_ log: ActivityLog, say: @escaping @Sendable (String) -> Void) -> ConsoleEvents {
         ConsoleEvents(after: { seq, limit in
             struct Page: Encodable {
                 let events: [ActivityLog.Event]
@@ -305,6 +305,10 @@ public final class Server {
             encoder.outputFormatting = [.sortedKeys]
             let page = Page(events: log.events(after: seq, limit: limit), last: log.lastNumber)
             return (try? encoder.encode(page)) ?? Data(#"{"events":[],"last":0}"#.utf8)
+        }, document: { change in
+            log.append(.init(kind: change.deleted ? ActivityLog.Kind.documentDelete : ActivityLog.Kind.documentAdd,
+                             name: change.name, by: change.by, reason: change.detail))
+            say("document \(change.deleted ? "deleted" : "uploaded") by \(change.by): \(change.name) (\(change.detail))")
         })
     }
 

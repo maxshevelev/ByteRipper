@@ -3,8 +3,8 @@ import Foundation
 /// What happened to the store's modules and to the server that keeps it, as
 /// the console's Activity page shows it live: revisions published, publishes
 /// that stored nothing new or were refused, leases taken, given back and
-/// closed — each with its holder — and the server's starts and stops with its
-/// version. A start with no stop before it is a server that died.
+/// closed — each with its holder — documents uploaded and deleted, and the
+/// server's starts and stops with its version. A start with no stop before it is a server that died.
 ///
 /// One JSON object per line, in the store's private part beside the leases
 /// (`private/events.jsonl`): it is no object of the CAS, no mirror takes it,
@@ -66,6 +66,10 @@ public final class ActivityLog: @unchecked Sendable {
         public static let leaseTake = "lease_take"
         public static let leaseRelease = "lease_release"
         public static let leaseClose = "lease_close"
+        /// A document uploaded and deleted through the console: `name` is the
+        /// document's, `by` the token's, `reason` its id, file and bytes.
+        public static let documentAdd = "document_add"
+        public static let documentDelete = "document_delete"
     }
 
     public let file: URL

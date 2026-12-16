@@ -1003,6 +1003,8 @@
         what = pill("warn", "Closed", "Closed by an administrator");
         detail = `by ${e.by || "an administrator"}; unpublished changes discarded`;
         break;
+      case "document_add": what = pill("ok", "Uploaded", "A document uploaded"); detail = `by ${e.by} · ${e.reason}`; break;
+      case "document_delete": what = pill("warn", "Deleted", "A document deleted"); detail = `by ${e.by} · ${e.reason}`; break;
       default: what = pill("plain", e.kind); detail = e.reason || "";
     }
     const server = e.kind === "server_start" || e.kind === "server_stop";

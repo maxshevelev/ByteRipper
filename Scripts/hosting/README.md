@@ -8,7 +8,7 @@ JDK. Everything the server keeps lives in one folder of the host, mounted at
 |---|---|
 | `store/` | the analysis store: published revisions, reviews, descriptions, the function and GUID registries, the shared types |
 | `projects/` | the modules' kept Ghidra projects, with their leases |
-| `support/` | tokens, console sessions, `documents.json`, `Uploads/` with the uploaded dumps |
+| `support/` | tokens, console sessions, `documents.json`, `Uploads/` with the uploaded dumps, `Logs/` with the server's log |
 | `home/` | the server's cache: EDK2 at the pinned tag, the type archives, the owner's compiled jar. Rebuilt when lost, at the cost of a download and a few minutes |
 | `config.json` | optional: the server's settings — `idle`, `maxDocuments`, `maxOpenBytes`, `maxUploadBytes` (`INSTALL.md`). The folders, the address and `/mcp` are the container's |
 | `admin-token.txt` | the first admin token, written on the first start |

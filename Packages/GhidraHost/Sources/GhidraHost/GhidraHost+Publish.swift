@@ -96,6 +96,7 @@ extension GhidraHost {
     private func read(_ module: SHA256Digest, port: Int, held: Bool, by: String?) async throws -> PublishSnapshot {
         // The export only: the review's types are merged by the decision below.
         let (raw, headers) = try await Self.call(port, "POST", "/v1/publish?dry_run=1&for_publish=1", timeout: 3600)
+        await Self.readings?.ended("export")
         func list(_ name: String) -> [String] { (headers[name] ?? "").split(separator: ",").map(String.init) }
         let reviewed = headers["x-owner-reviewed"] == "true"
         guard let artifact = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
@@ -103,6 +104,7 @@ extension GhidraHost {
         }
         let language = (artifact["program"] as? [String: Any])?["language"] as? String ?? "unknown"
         let types = writer.keepsTypeArchives && reviewed ? try await decideTypes(module, language: language, by: by) : nil
+        await Self.readings?.ended("types")
         var seen = PublishSnapshot(
             raw: raw, document: try await Self.call(port, "GET", "/v1/review").data,
             description: try await Self.call(port, "GET", "/v1/review/description").data,
@@ -111,6 +113,7 @@ extension GhidraHost {
             reviewed: reviewed, typeConflicts: list("x-owner-type-conflicts"), typeConflictsTaken: list("x-owner-type-taken"),
             typeConflictOrigins: Self.typeOrigins(headers["x-owner-type-origins"]), types: types,
             staleLinks: await staleLinks(port: port), held: held)
+        await Self.readings?.ended("offers and facts")
         // Last, the module still held: the export saves and settles what it
         // prints, and that is in what was read.
         let hello = try? await Self.ask(port, OwnerCalls.hello, timeout: 10)
@@ -164,6 +167,7 @@ extension GhidraHost {
                 ownEntries = own.names
             }
         }
+        await Self.readings?.ended("agreed changes")
         let shared = try await keptSharedBodies(
             try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
         var offered = shared.proposals
@@ -171,6 +175,7 @@ extension GhidraHost {
         let completion = try await Self.completions(seen.raw, module: module, offer: offer.proposals, offered: offered,
                                                     reviewed: seen.reviewed, take: take, writer: writer)
         offered += completion.proposals
+        await Self.readings?.ended("completions")
         var libraryRefusal = LibraryRefusal.refusal(completion.refused)
         var would: LibraryWriteResult?
         if libraryRefusal == nil {
@@ -180,6 +185,7 @@ extension GhidraHost {
         }
         libraryRefusal = libraryRefusal.map { $0 + Self.holdersNote(blocking) }
 
+        await Self.readings?.ended("registry's answer")
         let program = artifact["program"] as? [String: Any] ?? [:]
         let identity = ModuleIdentity(sha256: module, size: state.module.size, name: state.module.name,
                                       kind: state.module.kind,
@@ -218,11 +224,13 @@ extension GhidraHost {
                                libraryRefusal: libraryRefusal, typesRefusal: types?.refusal, library: would,
                                libraryAgreed: agreed, libraryTakenAsOrigin: ownEntries,
                                libraryKeptInModule: shared.kept, evidence: evidenceCheck(offered))
+        await Self.readings?.ended("journal")
         guard plan.refusal == nil else { return plan }
         try await applyStoreSteps(&plan.journal)
         if seen.reviewed, let facts = seen.facts, let rev = plan.journal.rev {
             try await teachEntryBytes(module, facts: facts, rev: rev, by: by)
         }
+        await Self.readings?.ended("entry bytes")
         plan.library = plan.journal.library ?? would
         return plan
     }
@@ -259,14 +267,13 @@ extension GhidraHost {
         // The code index is the store's own, made again whenever it is asked
         // for and missing: the publish does not wait for it, and a failure
         // costs a reader the wait.
-        let module = journal.module, store = self.store
+        let module = journal.module, store = self.store, log = configuration.log
         await keepModuleBytes(module)
         Task.detached(priority: .utility) {
             do {
                 try await store.writeCodeIndex(artifact: stored, module: module)
             } catch {
-                FileHandle.standardError.write(Data(
-                    "code index of \(stored.hex) (module \(module.hex)) not made: \(error)\n".utf8))
+                log("code index of \(stored.hex) (module \(module.hex)) not made: \(error)")
             }
         }
     }
@@ -441,7 +448,9 @@ extension GhidraHost {
         for _ in 0..<3 where try !plan.draft.holdsGround() {
             plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, holding: holding)
         }
-        return try await Self.$draft.withValue(plan.draft) { try await previewAnswer(plan, module: module) }
+        let answer = try await Self.$draft.withValue(plan.draft) { try await previewAnswer(plan, module: module) }
+        await Self.readings?.ended("answer")
+        return answer
     }
 
     private func previewAnswer(_ plan: PublishPlan, module: SHA256Digest) async throws -> Data {

@@ -266,6 +266,28 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(status8, 200)
         list = try await call("GET", "/admin/api/documents", signed: signed)
         XCTAssertEqual(list.body?["documents"]?.arrayValue?.count, 0)
+
+        // Who uploaded and who deleted each is kept with the event log.
+        let kept = ActivityLog(file: directory.appendingPathComponent("store/private/events.jsonl")).events()
+            .filter { $0.kind.hasPrefix("document_") }
+        XCTAssertEqual(kept.map(\.kind), ["document_add", "document_add", "document_delete", "document_delete"])
+        XCTAssertEqual(kept.map(\.name), ["a.bin", "board one", "board one", "Getac V110 EC"])
+        XCTAssertTrue(kept.allSatisfy { $0.by?.isEmpty == false && $0.by != "an administrator" }, "\(kept.map(\.by))")
+        XCTAssertTrue(kept[2].reason?.hasPrefix("d2 · SPI_C22019.bin · ") == true, kept[2].reason ?? "nil")
+    }
+
+    func testTheLogIsKeptOnDiskAndRotated() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for number in 1...2 {
+            let log = ServerLog(folder: folder, limit: 100, keep: 2)
+            for line in 1...4 { log.write("run \(number) line \(line) " + String(repeating: "x", count: 40)) }
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        XCTAssertEqual(names, ["server.1.log", "server.2.log", "server.log"])
+        let last = try String(contentsOf: folder.appendingPathComponent("server.log"), encoding: .utf8)
+        XCTAssertTrue(last.contains("run 2 line 4"), last)
+        XCTAssertFalse(last.contains("run 2 line 3"), last)
     }
 
     /// A document shows the modules made from it, under the name it has or the
