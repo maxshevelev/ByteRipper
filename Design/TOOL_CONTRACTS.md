@@ -300,7 +300,8 @@ For each function the owner reports, from one reading of the program:
 short or not), the digest of the bytes its data references point at, the globals it
 reads (name, type, GUID or text), what it calls (the address of each callee and the
 place of the call; a jump to another function's entry is a call), the mark, the declined
-entries. A thunk stands for its last target. An external function is named by its library
+entries. A thunk stands for its last target; one that leads back to itself, or has no single direct
+target, stands for itself, and a call of it is a call of the thunk. An external function is named by its library
 and its name or ordinal.
 
 ### 7.2 The rule
