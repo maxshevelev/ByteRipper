@@ -179,6 +179,16 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             ("TRY_NEXT", "UINT8 A; UINT16 F:3; UINT16 G:13; UINT16 H:4;", ["F": (3, 0), "G": (3, 3), "H": (4, 0)]),
             ("TRY_BYTE", "UINT8 A; UINT16 F:3; UINT16 G:13; UINT16 H:2; UINT16 I:6;",
              ["F": (3, 0), "G": (3, 3), "H": (4, 0), "I": (4, 2)]),
+            // Bits without a name: between, first, filling a unit, and `: 0`.
+            ("TRY_GAP", "UINT8 F:1; UINT8 :2; UINT8 G:3;", ["F": (1, 0), "G": (1, 3)]),
+            ("TRY_LEAD", "UINT8 A; UINT16 :9; UINT16 F:3;", ["F": (3, 9)]),
+            ("TRY_MID", "UINT8 A; UINT16 F:3; UINT16 :10; UINT16 G:3;", ["F": (3, 0), "G": (3, 13)]),
+            ("TRY_FILL", "UINT8 F:3; UINT8 :5; UINT8 G:4;", ["F": (1, 0), "G": (2, 0)]),
+            ("TRY_ZERO", "UINT8 F:3; UINT8 :0; UINT8 G:4; UINT8 Z;", ["F": (1, 0), "G": (2, 0)]),
+            ("TRY_WORD0", "UINT16 F:3; UINT16 :0; UINT16 G:4; UINT8 Z;", ["F": (2, 0), "G": (3, 0)]),
+            ("TRY_ZEROS", "UINT8 :0; UINT8 F:3; UINT8 :0; UINT8 :0; UINT8 G:4; UINT8 :0;", ["F": (1, 0), "G": (2, 0)]),
+            ("TRY_SIGNS", "INT8 F:3; BOOLEAN G:1; UINT8 H:4;", ["F": (1, 0), "G": (1, 3), "H": (1, 4)]),
+            ("TRY_TAIL", "UINT8 F:3; UINT8 :2;", ["F": (1, 0)]),
             ("TRY_PAIR", "UINT8 A:1; UINT8 B:7; UINT8 C:2; UINT8 D:6;", ["A": (1, 0), "B": (1, 1), "C": (2, 0), "D": (2, 2)]),
         ] {
             let text = "#pragma pack(1)\ntypedef struct _\(name) { \(members) } \(name);"
@@ -192,8 +202,32 @@ final class Ghidra8051MemoriesTests: XCTestCase {
                 XCTAssertEqual((place.0 - end) * 8 + (said["bit_offset"] as? Int ?? -99), place.1, "\(name).\(field): \(fields)")
             }
             let printed = try XCTUnwrap(held?["c"] as? String)
+            XCTAssertFalse(printed.contains("field"), "a name made up: \(printed)")
             let back = try await post("/v1/type", ["c": "#pragma pack(1)\n" + printed])
             XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
+        }
+
+        // Many fields and no unit to fit them in: answered, not tried for ever.
+        let many = (0..<64).map { "UINT8 M\($0):1;" }.joined(separator: " ")
+        for text in ["typedef struct _TRY_MANY { \(many) } TRY_MANY;", "typedef struct _TRY_MANY1 { UINT8 :3; \(many) } TRY_MANY1;"] {
+            _ = try await post("/v1/type", ["c": text])
+            let again = try await post("/v1/type", ["c": text])
+            XCTAssertEqual(again["unchanged"] as? Bool, true, "\(again)")
+        }
+        // A union's field, and a structure of bits inside one, as registers are written.
+        let register = "typedef union _TRY_REG { UINT8 All; struct { UINT8 Low:3; UINT8 :1; UINT8 High:4; } Bits; } TRY_REG;"
+        _ = try await post("/v1/type", ["c": register])
+        let inner = try await read("/v1/type?name=TRY_REG_Bits")["program"] as? [String: Any]
+        let lowest = (inner?["fields"] as? [[String: Any]] ?? []).first { $0["name"] as? String == "Low" }
+        XCTAssertEqual(lowest?["bit_offset"] as? Int, 0, "\(String(describing: inner))")
+        for (text, said) in [
+            ("typedef union _TRY_UBITS { UINT8 All; UINT8 Low:3; } TRY_UBITS;", "structure inside the union"),
+            ("typedef struct _TRY_MIX { UINT16 F:3; UINT8 G:2; } TRY_MIX;", "different sizes"),
+        ] {
+            do {
+                let answer = try await post("/v1/type", ["c": text])
+                XCTFail("taken: \(answer)")
+            } catch { XCTAssertTrue("\(error)".contains(said), "\(error)") }
         }
 
         // Packed, the parser runs a field over its unit's end, which Keil does

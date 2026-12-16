@@ -1735,7 +1735,11 @@ public class ExportCode extends GhidraScript {
             if (offsets) out.append("/* 0x").append(String.format("%02X", component.getOffset())).append(" */ ");
             if (component.isBitFieldComponent()) {
                 BitFieldDataType bits = (BitFieldDataType) component.getDataType();
-                out.append(bits.getBaseDataType().getDisplayName()).append(' ').append(fieldName(component))
+                // Bits the C leaves without a name stay without one: a name
+                // made up for them read as a field of the register, and `: 0`
+                // with a name is no C.
+                out.append(bits.getBaseDataType().getDisplayName())
+                   .append(component.getFieldName() == null ? "" : " " + component.getFieldName())
                    .append(" : ").append(bits.getBitSize());
             } else {
                 out.append(declarator(component.getDataType(), fieldName(component)));
@@ -1763,7 +1767,7 @@ public class ExportCode extends GhidraScript {
             int size = bitUnitSize(order.get(from)), to = from + 1;
             while (to < order.size() && order.get(to).isBitFieldComponent() && bitUnitSize(order.get(to)) == size) to++;
             List<DataTypeComponent> run = order.subList(from, to), declared = new ArrayList<>();
-            if (!unitsAsDeclared(new ArrayList<>(run), size, -1, declared)) declared = byUnitEnds(new ArrayList<>(run), size);
+            if (!unitsAsDeclared(new ArrayList<>(run), size, -1, declared, new java.util.HashSet<>())) declared = byUnitEnds(new ArrayList<>(run), size);
             for (int at = 0; at < run.size(); at++) run.set(at, declared.get(at));
             from = to;
         }
@@ -1775,10 +1779,12 @@ public class ExportCode extends GhidraScript {
      * each from its lowest bit. Where a unit starts is not kept, so the cut is
      * the one that reads back the same: a unit's fields follow each other from
      * bit 0, and the next unit's first field had no room left in it. False
-     * where none is, as with bits the C left unnamed.
+     * where none is. `failed` holds the places already tried in vain.
      */
-    private static boolean unitsAsDeclared(List<DataTypeComponent> run, int size, int left, List<DataTypeComponent> declared) {
+    private static boolean unitsAsDeclared(List<DataTypeComponent> run, int size, int left, List<DataTypeComponent> declared,
+                                           java.util.Set<Long> failed) {
         if (run.isEmpty()) return true;
+        if (!failed.add((long) run.size() << 8 | left + 1)) return false;
         for (int count = run.size(); count > 0; count--) {
             List<DataTypeComponent> unit = new ArrayList<>(run.subList(0, count));
             int end = endOf(unit), bits = 0;
@@ -1791,7 +1797,7 @@ public class ExportCode extends GhidraScript {
             if (!follows || bits > size * 8 || ((BitFieldDataType) unit.get(0).getDataType()).getBitSize() <= left) continue;
             int kept = declared.size();
             declared.addAll(unit);
-            if (unitsAsDeclared(run.subList(count, run.size()), size, size * 8 - bits, declared)) return true;
+            if (unitsAsDeclared(run.subList(count, run.size()), size, size * 8 - bits, declared, failed)) return true;
             declared.subList(kept, declared.size()).clear();
         }
         return false;

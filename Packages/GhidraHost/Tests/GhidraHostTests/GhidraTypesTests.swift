@@ -242,6 +242,25 @@ final class GhidraTypesTests: XCTestCase {
         XCTAssertNil(old, "\(String(describing: old))")
     }
 
+    /// Bits the C leaves without a name print without one, at their place, and
+    /// the printed C defines the same type again.
+    func testUnnamedBitsPrintWithoutAName() async throws {
+        for (name, members, bit) in [
+            ("TRY_UN", "UINT32 F:3; UINT32 :10; UINT32 G:3;", 13), ("TRY_UN0", "UINT8 F:3; UINT8 :0; UINT8 G:4;", 0),
+            ("TRY_UNL", "UINT16 :9; UINT16 G:3;", 9),
+        ] {
+            _ = try await define("typedef struct _\(name) { \(members) } \(name);")
+            let held = try await held(name)
+            let field = (held?["fields"] as? [[String: Any]] ?? []).first { $0["name"] as? String == "G" }
+            let offset = Int((field?["offset"] as? String ?? "0x0").dropFirst(2), radix: 16) ?? -1
+            XCTAssertEqual((name == "TRY_UN0" ? 0 : offset * 8) + (field?["bit_offset"] as? Int ?? -99), bit, "\(String(describing: held))")
+            let printed = try XCTUnwrap(held?["c"] as? String)
+            XCTAssertFalse(printed.contains("field"), printed)
+            let back = try await define(printed)
+            XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
+        }
+    }
+
     /// A name that was a structure becomes a typedef, and its uses follow.
     func testANameMayBecomeAnotherKind() async throws {
         _ = try await define("typedef struct TRY_SWAP { UINT32 A; } TRY_SWAP;")

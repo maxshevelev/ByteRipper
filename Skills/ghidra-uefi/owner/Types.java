@@ -665,6 +665,7 @@ final class Types {
             for (Definition each : defined) {
                 DataType before = previous(each);
                 if (each.type instanceof FunctionDefinition fresh) convention(fresh, before);
+                if (each.type instanceof Union union && owner.memories.several()) noBitFieldsOf(union);
                 if (each.type instanceof Structure structure && owner.memories.several() && lsbFirstBitFields(structure)) {
                     fromLsb.add(structure.getName());
                 }
@@ -1165,11 +1166,14 @@ final class Types {
         StructureDataType laid = new StructureDataType(
             structure.getCategoryPath(), structure.getName(), structure.getLength(), structure.getDataTypeManager());
         DataTypeComponent[] members = structure.getDefinedComponents();
+        int expected = 0;
         for (int at = 0; at < members.length;) {
             DataTypeComponent first = members[at];
+            if (bits(first) == 0) { at++; continue; }
             if (!first.isBitFieldComponent()) {
                 laid.replaceAtOffset(first.getOffset(), first.getDataType(), first.getLength(), first.getFieldName(),
                                      first.getComment());
+                expected++;
                 at++;
                 continue;
             }
@@ -1177,10 +1181,19 @@ final class Types {
             // top: an offset does not tell it, since an 8051 aligns nothing.
             // A packed unit not filled is as long as its fields, no longer.
             int size = bitUnit(first), start = first.getOffset(), next = at + 1;
-            while (next < members.length && members[next].isBitFieldComponent() && bitUnit(members[next]) == size
+            while (next < members.length && members[next].isBitFieldComponent() && bitUnit(members[next]) == size && bits(members[next]) > 0
                    && members[next].getOffset() + members[next].getLength() <= start + size) next++;
+            int end = members[next - 1].getOffset() + members[next - 1].getLength();
+            if (next < members.length && bits(members[next]) > 0 && bitUnit(members[next]) != size
+                && members[next].getOffset() < end) {
+                throw new Owner.Failure(400, "invalid", "the bit fields " + ExportCode.fieldName(members[next - 1]) + " and "
+                    + ExportCode.fieldName(members[next]) + " of " + structure.getName() + " share a byte but are declared with "
+                    + "types of different sizes: declare one unit's fields with one type. Nothing was changed");
+            }
             int limit = next < members.length ? members[next].getOffset() : structure.getLength();
-            int span = Math.max(members[next - 1].getOffset() + members[next - 1].getLength(), Math.min(start + size, limit)) - start;
+            int span = Math.max(end, Math.min(start + size, limit)) - start;
+            int used = 0;
+            expected += next - at;
             for (; at < next; at++) {
                 DataTypeComponent each = members[at];
                 BitFieldDataType field = (BitFieldDataType) each.getDataType();
@@ -1188,9 +1201,18 @@ final class Types {
                 int fromTop = (each.getOffset() - start + each.getLength()) * 8 - field.getBitOffset() - field.getBitSize();
                 laid.insertBitFieldAt(start, span, fromTop, field.getBaseDataType(), field.getDeclaredBitSize(),
                                       each.getFieldName(), each.getComment());
+                used = Math.max(used, fromTop + field.getBitSize());
+            }
+            // `: 0` ends the unit. Nothing of it stays in a layout, so it is
+            // said as the bits it leaves unused, and the C reads back the same.
+            if (next + 1 < members.length && bits(members[next]) == 0 && members[next + 1].isBitFieldComponent()
+                && used < span * 8) {
+                laid.insertBitFieldAt(start, span, used, ((BitFieldDataType) first.getDataType()).getBaseDataType(),
+                                      span * 8 - used, null, null);
+                expected++;
             }
         }
-        if (laid.getLength() != structure.getLength() || laid.getDefinedComponents().length != members.length) {
+        if (laid.getLength() != structure.getLength() || laid.getDefinedComponents().length != expected) {
             throw new Owner.Failure(400, "invalid", "the bit fields of " + structure.getName() + " cannot be laid out from "
                 + "the least significant bit: a field crosses its unit. Nothing was changed");
         }
@@ -1205,6 +1227,24 @@ final class Types {
             }
         }
         return true;
+    }
+
+    /**
+     * A union gives its bit fields no place of their own: on an 8051 Ghidra
+     * puts them at the byte's top, and nothing can move them to its bottom.
+     */
+    private static void noBitFieldsOf(Union union) throws Owner.Failure {
+        for (DataTypeComponent each : union.getDefinedComponents()) {
+            if (!each.isBitFieldComponent()) continue;
+            throw new Owner.Failure(400, "invalid", "the bit field " + ExportCode.fieldName(each) + " stands directly in the "
+                + "union " + union.getName() + ", where it cannot be placed from the least significant bit: put it in a "
+                + "structure inside the union. Nothing was changed");
+        }
+    }
+
+    /** A bit field's bits, none for `: 0`; -1 for any other member. */
+    private static int bits(DataTypeComponent component) {
+        return component.isBitFieldComponent() ? ((BitFieldDataType) component.getDataType()).getBitSize() : -1;
     }
 
     private static int bitUnit(DataTypeComponent component) {

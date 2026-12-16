@@ -991,6 +991,12 @@ program holds under such a name takes the text's prototype (`member_types_replac
 
 On an 8051 a pointer says its memory here as in a signature (§15.1), also to the structure being
 defined, and the C as the program prints it defines the same types again.
+Its bit fields go from the least significant bit of their unit, as Keil lays them out, and are
+cut into units as Ghidra's parser cuts them: Keil starts a new unit where the type changes, the
+parser does not. Where the two would disagree inside a byte the C is refused (`invalid`): fields
+of types of different sizes sharing a byte, a field running over its unit's end, and a bit field
+directly in a union, which belongs in a structure inside it. Bits without a name stay without
+one, on every processor; `: 0` on an 8051 is kept as the bits it leaves unused.
 
 **T2.** Of the program's types, a definition changes those the text defines, and no other. A
 type the text only names is looked for in this order: the program, the shared types of its
