@@ -20,7 +20,12 @@ import java.util.List;
 final class LibraryStates {
     enum State { OWN, CANDIDATE, LINKED, EDITED }
 
-    /** The entry a function is linked to: `{id, version, kind, codes?, text?, edited?}`. */
+    /**
+     * The entry a function is linked to: `{id, version, kind, codes?, text?,
+     * dirty?, form, digest}`. `dirty` is the edit. `digest` is for a server put
+     * back to a build that finds edits by comparing it: without it that build
+     * would offer every link as a new version of its entry.
+     */
     private static final String LINK = "ByteRipper.libraryEntry";
     /** A function offered as a new entry: `{kind, assert_routine?}`. */
     private static final String CANDIDATE = "ByteRipper.libraryCandidate";
@@ -30,15 +35,25 @@ final class LibraryStates {
     private static final String WRITTEN = "ByteRipper.functionWrites";
     private static final Gson COMPACT = new GsonBuilder().disableHtmlEscaping().create();
 
-    private final Program program;
+    /** What `migrate` has seen to: a link without it was written by an older build. */
+    private static final int FORM = 2;
 
-    LibraryStates(Program program) { this.program = program; }
+    /** The digest of a linked function's review, as the older builds take it. */
+    interface Digest { String of(Function function) throws Exception; }
+
+    private final Program program;
+    private final Digest digest;
+
+    LibraryStates(Program program, Digest digest) {
+        this.program = program;
+        this.digest = digest;
+    }
 
     // MARK: - Reading
 
     State of(Function function) {
         JsonObject link = link(function);
-        if (link != null) return link.has("edited") ? State.EDITED : State.LINKED;
+        if (link != null) return link.has("dirty") ? State.EDITED : State.LINKED;
         return candidate(function) != null ? State.CANDIDATE : State.OWN;
     }
 
@@ -67,7 +82,7 @@ final class LibraryStates {
     /** Whether the program holds the entry's text, not only the link: what a write needs under it (F4). */
     boolean holdsText(Function function) {
         JsonObject link = link(function);
-        return link == null || link.has("text") || link.has("edited");
+        return link == null || link.has("text") || link.has("dirty");
     }
 
     // MARK: - Transitions
@@ -78,13 +93,20 @@ final class LibraryStates {
      */
     boolean link(Function function, JsonObject link) throws Exception {
         JsonObject kept = link.deepCopy();
-        kept.remove("edited");
+        kept.remove("dirty");
+        kept.addProperty("form", FORM);
         Address at = function.getEntryPoint();
         remove(CANDIDATE, at);
         List<String> ids = declined(function);
         boolean lifted = ids.remove(kept.get("id").getAsString());
         if (lifted) setDeclined(at, ids);
+        // The digest reads the link's kind, so the link is there first.
         strings(LINK).add(at, COMPACT.toJson(kept));
+        String now = digest.of(function);
+        if (now != null) {
+            kept.addProperty("digest", now);
+            strings(LINK).add(at, COMPACT.toJson(kept));
+        }
         return lifted;
     }
 
@@ -95,8 +117,8 @@ final class LibraryStates {
         if (map == null) map = manager().createLongPropertyMap(WRITTEN);
         map.add(at, number);
         JsonObject link = link(function);
-        if (link == null || link.has("edited")) return;
-        link.addProperty("edited", true);
+        if (link == null || link.has("dirty")) return;
+        link.addProperty("dirty", true);
         strings(LINK).add(at, COMPACT.toJson(link));
     }
 
@@ -146,15 +168,13 @@ final class LibraryStates {
         strings(LINK).add(function.getEntryPoint(), COMPACT.toJson(link));
     }
 
-    interface Unchanged { boolean test(Function function, JsonObject link) throws Exception; }
-
     /**
      * An older build told an edit from the digest of the review, beside a flag
      * for what the digest did not see. Each link is asked once, with the old
-     * rule, and keeps the answer. A link its own review declined is none (issue
+     * rule whole — one with no digest was an edit there — and keeps the answer. A link its own review declined is none (issue
      * 93d59e47). Answers how many links changed their form.
      */
-    int migrate(Unchanged unchanged) throws Exception {
+    int migrate() throws Exception {
         int changed = 0;
         for (Function function : program.getFunctionManager().getFunctions(true)) {
             JsonObject link = link(function);
@@ -164,10 +184,13 @@ final class LibraryStates {
                 changed++;
                 continue;
             }
-            if (!link.has("digest") && !link.has("dirty") && !link.has("written")) continue;
-            boolean same = unchanged.test(function, link);
-            for (String old : new String[] {"digest", "dirty", "written"}) link.remove(old);
-            if (!same) link.addProperty("edited", true);
+            if (link.has("form") && link.get("form").getAsInt() >= FORM) continue;
+            String now = digest.of(function);
+            boolean same = now != null && !link.has("dirty") && !link.has("written")
+                && link.has("digest") && now.equals(link.get("digest").getAsString());
+            link.remove("written");
+            if (!same) link.addProperty("dirty", true);
+            link.addProperty("form", FORM);
             strings(LINK).add(function.getEntryPoint(), COMPACT.toJson(link));
             remove(CANDIDATE, function.getEntryPoint());
             changed++;

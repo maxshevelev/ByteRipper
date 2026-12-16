@@ -140,6 +140,35 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
         XCTAssertEqual(now, "edited")
         let plate = try await ownPlate()
         XCTAssertEqual(plate, Self.plate)
+
+        // That body is not the entry's: the publish offers the entry nothing, and
+        // stores the function as the module's own.
+        let published = try await host.publish(other, by: "agent")
+        XCTAssertEqual(published.library?.updated.map(\.id) ?? [], [], "\(String(describing: published.library))")
+        XCTAssertEqual(try store.libraryIndex().entries[id]?.version, 1)
+        let manifest = try XCTUnwrap(try store.analysis(module: other))
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: try store.object(manifest.artifact.sha256))
+        let stored = try XCTUnwrap(artifact.functions.first { $0.entry == CodeAddress(hex: linked) })
+        XCTAssertNil(stored.registryNumber)
+        XCTAssertEqual(stored.name, "CopyGuid")
+    }
+
+    /// F10: a datum over a function's bytes cuts its body, and the address the
+    /// call named is then in no function: at its end, and inside it, where the
+    /// body keeps its first and last address.
+    func testADatumAtTheEndOfTheBodyIsAnEdit() async throws { try await cut(at: 24) }
+
+    func testADatumInsideTheBodyIsAnEdit() async throws { try await cut(at: 10) }
+
+    private func cut(at offset: UInt64) async throws {
+        try await open()
+        let start = try XCTUnwrap(CodeAddress(hex: linked)).value
+        _ = try await host.write(other, "/v1/set/data", body: body([
+            "address": "0x" + String(start + offset, radix: 16), "type": "byte", "clear_code": true]))
+        let now = try await state()
+        XCTAssertEqual(now, "edited")
+        let plate = try await ownPlate()
+        XCTAssertEqual(plate, Self.plate)
     }
 
     /// F6 and M4: a declined link leaves the entry's text as the module's own.

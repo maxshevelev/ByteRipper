@@ -93,8 +93,16 @@ final class LibraryEntryHeadOfferTests: XCTestCase {
 
         let offer = LibraryProposal(body: body, name: "InternalMathDivRemU64x64", kind: "edk2", address: "0x9A1A8E0",
                                     entry: try entry(convention: "__cdecl", c: offeredC), basedOn: id, base: 1)
-        let offered = try await GhidraHost.withoutLinked([offer], writer: store)
+        let offered = try await GhidraHost.withoutLinked([offer], module: other, writer: store)
         XCTAssertEqual(offered.count, 1)
+        // With a body no entry holds it is the module's own function, unless the
+        // entry came from this module.
+        var cut = offer
+        cut.body = LibraryBody(size: 40, full: "00000000000000aa", specific: "00000000000000bb")
+        let own = try await GhidraHost.withoutLinked([cut], module: other, writer: store)
+        XCTAssertEqual(own.count, 0)
+        let recut = try await GhidraHost.withoutLinked([cut], module: source, writer: store)
+        XCTAssertEqual(recut.count, 1)
 
         let taken = try await store.writeLibraryEntries(
             module: other, rev: 7, by: "agent", proposals: offered,

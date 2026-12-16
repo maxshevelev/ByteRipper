@@ -143,7 +143,12 @@ keeps the module's number of writes (§2.2) at its last write, so a function wri
 a publish runs is `edited` again after it, on the version the publish made. For F10 the owner
 compares the bodies of all linked functions before and after a call that can change one,
 because such a call need not name every function it changes. The owner records `edited`; the
-facts (§7.2) then say whether that body is still the entry's. A project of an older build is
+facts (§7.2) then say whether that body is still the entry's, and a publish offers the entry
+nothing from a body that is not. A type defined anew or a pass that types other functions can
+change how a linked function nobody wrote on is printed: that is no edit, it reads as its entry.
+
+Still to do, with the registry's decisions (step 5c): a publish takes the link off in the
+project where the facts refute it (F9, F10 to `own`), F12 and F14. A project of an older build is
 brought to these states once, when it is opened.
 
 A `candidate` whose body changed stays a candidate. An entry that was taken out and is

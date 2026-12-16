@@ -168,7 +168,7 @@ extension GhidraHost {
         }
         await Self.readings?.ended("agreed changes")
         let shared = try await keptSharedBodies(
-            try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
+            try await ownWidth(try await Self.withoutLinked(offer.proposals, module: module, writer: writer), module: module), module: module)
         var offered = shared.proposals
         // A link reads its entry's text: an entry with none learns it from here.
         let completion = try await Self.completions(seen.raw, module: module, offer: offer.proposals, offered: offered,

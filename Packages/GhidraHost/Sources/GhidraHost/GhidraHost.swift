@@ -727,7 +727,12 @@ public actor GhidraHost {
     /// (`LibraryProposal.keepingEntryText`): the body as the entry's module
     /// printed it, not as this module's decompiler does, which may not tell
     /// the same temporaries apart.
-    static func withoutLinked(_ proposals: [LibraryProposal], writer: any AnalysisWriter) async throws -> [LibraryProposal] {
+    ///
+    /// A body that is no longer the entry's — merged, cut, decoded again — is the
+    /// module's own: only the module the entry came from may give it another body
+    /// (`Design/TOOL_CONTRACTS.md` F10, the verdict `recut`).
+    static func withoutLinked(_ proposals: [LibraryProposal], module: SHA256Digest,
+                              writer: any AnalysisWriter) async throws -> [LibraryProposal] {
         guard !proposals.isEmpty else { return proposals }
         let index = try await writer.readLibraryIndex()
         // Not left early on an index with no entries: a body taken out of its
@@ -737,6 +742,8 @@ public actor GhidraHost {
         for var proposal in proposals {
             if let based = proposal.basedOn, index.entries[based] == nil,
                index.takenOut?.contains(where: { $0.value.id == based }) == true { continue }
+            if let based = proposal.basedOn, let held = index.entries[based], held.source.module != module,
+               !proposal.body.isShort, proposal.codes == nil, index.holders(of: proposal.body.key).isEmpty { continue }
             if !proposal.linked, let (_, held) = index.entry(for: proposal.body),
                let kept = LibraryProposal.keepingEntryText(proposal.entry, in: try await writer.readObject(held.entry),
                                                            heldSource: held.source) {

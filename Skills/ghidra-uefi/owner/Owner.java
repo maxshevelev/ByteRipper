@@ -2471,15 +2471,14 @@ public class Owner {
 
     /** A project of an older build brought to the states of `LibraryStates`, once: no review's write. */
     private void migrateLibraryStates() throws Exception {
-        states = new LibraryStates(program);
+        states = new LibraryStates(program, function -> {
+            ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
+            return hash == null ? null : reviewDigest(function, hash);
+        });
         int transaction = program.startTransaction("library states of an older project");
         int changed = 0;
         try {
-            changed = retireLibraryTags() + states.migrate((function, link) -> {
-                ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
-                return hash != null && !link.has("dirty") && !link.has("written")
-                    && reviewDigest(function, hash).equals(string(link, "digest", ""));
-            });
+            changed = retireLibraryTags() + states.migrate();
         } finally {
             program.endTransaction(transaction, changed > 0);
         }
@@ -7293,11 +7292,14 @@ public class Owner {
         boolean done = false;
         refusedSlot = null;
         try {
-            java.util.Map<Address, String> bodies = linkedBodies(exchange.getRequestURI().getPath());
+            String path = exchange.getRequestURI().getPath();
+            java.util.Map<Address, String> bodies = linkedBodies(path);
+            java.util.Set<Address> named = functionsNamed(body);
             JsonObject answer = change.apply(body);
             countWrite(before);
-            noteWrites(exchange, body, before);
-            noteBodies(bodies);
+            named.addAll(functionsNamed(body));
+            noteWrites(path, named, before);
+            noteBodies(path, bodies);
             done = true;
             System.out.println("OWNER CHANGE " + leaseHolder + " " + exchange.getRequestURI().getPath()
                                + " " + body);
@@ -7355,9 +7357,10 @@ public class Owner {
             boolean done = false;
             refusedSlot = null;
             try {
+                java.util.Set<Address> named = functionsNamed(element.getAsJsonObject());
                 JsonObject answer = change.apply(element.getAsJsonObject()).deepCopy();
                 countWrite(before);
-                noteWrites(exchange, element.getAsJsonObject(), before);
+                noteWrites(exchange.getRequestURI().getPath(), named, before);
                 answer.addProperty("ok", true);
                 answers.add(answer);
                 done = true;
@@ -7390,37 +7393,49 @@ public class Owner {
      * part of the entry's description: a temporary's name, a label, an equate.
      * A function is named by any address in its body.
      */
-    private void noteWrites(HttpExchange exchange, JsonObject body, long before) throws Exception {
-        if (program.getModificationNumber() == before || !isEdit(exchange.getRequestURI().getPath())) return;
-        long number = writes();
-        for (String place : writePlaces(body)) {
-            Address at;
-            try {
-                at = address(place);
-            } catch (Exception error) {
-                continue;
-            }
-            Function function = program.getFunctionManager().getFunctionContaining(at);
-            if (function != null) states.wrote(function, number);
+    private void noteWrites(String path, java.util.Set<Address> named, long before) throws Exception {
+        if (program.getModificationNumber() == before || !isEdit(path)) return;
+        for (Address entry : named) {
+            Function function = program.getFunctionManager().getFunctionAt(entry);
+            if (function != null) states.wrote(function, writes());
         }
+    }
+
+    /**
+     * The functions whose bodies hold the addresses a write names, by entry. Asked
+     * before the write as well: a write can take the address out of its body.
+     */
+    private java.util.Set<Address> functionsNamed(JsonObject body) {
+        java.util.Set<Address> entries = new java.util.LinkedHashSet<>();
+        for (String place : writePlaces(body)) {
+            try {
+                Function function = program.getFunctionManager().getFunctionContaining(address(place));
+                if (function != null) entries.add(function.getEntryPoint());
+            } catch (Exception error) {
+                // Not an address of this program: the call itself says so.
+            }
+        }
+        return entries;
     }
 
     /** The calls that can change a function's body, also one they do not name. */
     private static final java.util.Set<String> BODY_WRITES = java.util.Set.of(
         "/v1/create/function", "/v1/delete/function", "/v1/merge/functions", "/v1/function/extend",
-        "/v1/set/flow", "/v1/set/code-mode", "/v1/redecode", "/v1/ec/reapply");
+        "/v1/set/flow", "/v1/set/code-mode", "/v1/redecode", "/v1/ec/reapply", "/v1/uefi/retype", "/v1/set/data");
 
     /** The body of every function that links to an entry, before a call that can change one; null for any other call. */
     private java.util.Map<Address, String> linkedBodies(String path) throws Exception {
         if (!BODY_WRITES.contains(path)) return null;
         java.util.Map<Address, String> bodies = new java.util.LinkedHashMap<>();
         for (Function function : program.getFunctionManager().getFunctions(true)) {
-            if (states.link(function) != null) bodies.put(function.getEntryPoint(), bodyNow(function));
+            if (states.link(function) != null) bodies.put(function.getEntryPoint(), bodyNow(path, function));
         }
         return bodies;
     }
 
-    private static String bodyNow(Function function) throws Exception {
+    /** A datum only cuts a body, which its extent shows; it is written too often to hash every body for it. */
+    private static String bodyNow(String path, Function function) throws Exception {
+        if (path.equals("/v1/set/data")) return function.getBody().toString();
         ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
         return hash == null ? "" : bodyKey(hash);
     }
@@ -7430,12 +7445,12 @@ public class Owner {
      * reads as its entry's text needs that text first: the call is refused and
      * rolled back, and the host sends it again with the text taken.
      */
-    private void noteBodies(java.util.Map<Address, String> before) throws Exception {
+    private void noteBodies(String path, java.util.Map<Address, String> before) throws Exception {
         if (before == null) return;
         java.util.LinkedHashSet<String> untaken = new java.util.LinkedHashSet<>();
         for (java.util.Map.Entry<Address, String> was : before.entrySet()) {
             Function function = program.getFunctionManager().getFunctionAt(was.getKey());
-            if (function == null || bodyNow(function).equals(was.getValue())) continue;
+            if (function == null || bodyNow(path, function).equals(was.getValue())) continue;
             if (!states.holdsText(function)) untaken.add(hex(function.getEntryPoint()));
             else states.wrote(function, writes());
         }
