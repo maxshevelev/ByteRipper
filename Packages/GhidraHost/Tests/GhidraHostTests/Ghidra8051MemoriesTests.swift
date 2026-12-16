@@ -174,6 +174,11 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             ("TRY_ODD", "UINT8 A; UINT16 F:3; UINT16 G:13; UINT8 Z;", ["F": (3, 0), "G": (3, 3)]),
             ("TRY_THREE", "UINT8 A; UINT16 F:4; UINT16 G:4; UINT16 H:8;", ["F": (3, 0), "G": (3, 4), "H": (3, 8)]),
             ("TRY_PART", "UINT8 A; UINT16 F:3; UINT16 G:2; UINT8 Z;", ["F": (2, 0), "G": (2, 3)]),
+            // One unit of nine bits; then a full unit and one not filled.
+            ("TRY_NINE", "UINT8 A; UINT16 F:3; UINT16 G:2; UINT16 H:4;", ["F": (3, 0), "G": (3, 3), "H": (3, 5)]),
+            ("TRY_NEXT", "UINT8 A; UINT16 F:3; UINT16 G:13; UINT16 H:4;", ["F": (3, 0), "G": (3, 3), "H": (4, 0)]),
+            ("TRY_BYTE", "UINT8 A; UINT16 F:3; UINT16 G:13; UINT16 H:2; UINT16 I:6;",
+             ["F": (3, 0), "G": (3, 3), "H": (4, 0), "I": (4, 2)]),
             ("TRY_PAIR", "UINT8 A:1; UINT8 B:7; UINT8 C:2; UINT8 D:6;", ["A": (1, 0), "B": (1, 1), "C": (2, 0), "D": (2, 2)]),
         ] {
             let text = "#pragma pack(1)\ntypedef struct _\(name) { \(members) } \(name);"
@@ -190,6 +195,13 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             let back = try await post("/v1/type", ["c": "#pragma pack(1)\n" + printed])
             XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
         }
+
+        // Packed, the parser runs a field over its unit's end, which Keil does
+        // not: refused rather than laid out some other way.
+        do {
+            let answer = try await post("/v1/type", ["c": "#pragma pack(1)\ntypedef struct _TRY_ROOM { UINT16 F:9; UINT16 G:9; } TRY_ROOM;"])
+            XCTFail("taken: \(answer)")
+        } catch { XCTAssertTrue("\(error)".contains("crosses its unit"), "\(error)") }
 
         _ = try await post("/v1/type", ["c": "typedef UINT8 xdata *TRY_AT;"])
         let code = try await post("/v1/type", ["c": "typedef UINT8 *TRY_AT;"])

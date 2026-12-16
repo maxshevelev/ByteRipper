@@ -1758,23 +1758,65 @@ public class ExportCode extends GhidraScript {
     static List<DataTypeComponent> asDeclared(Composite composite) {
         List<DataTypeComponent> order = new ArrayList<>(java.util.Arrays.asList(composite.getDefinedComponents()));
         if (composite instanceof Union || !composite.getDataOrganization().isBigEndian()) return order;
-        // From the end: the field declared first holds the unit's lowest bit,
-        // which is in its last byte, so a unit not filled still ends there.
-        // Its start cannot be told from an offset: an 8051 aligns nothing.
-        int to = order.size();
-        while (to > 0) {
-            int from = to - 1;
-            DataTypeComponent last = order.get(from);
-            if (last.isBitFieldComponent()) {
-                int size = bitUnitSize(last), end = last.getOffset() + last.getLength();
-                while (from > 0 && order.get(from - 1).isBitFieldComponent() && bitUnitSize(order.get(from - 1)) == size
-                       && order.get(from - 1).getOffset() >= end - size) from--;
-                order.subList(from, to).sort(java.util.Comparator.comparingInt(each ->
-                    (end - each.getOffset() - each.getLength()) * 8 + ((BitFieldDataType) each.getDataType()).getBitOffset()));
-            }
-            to = from;
+        for (int from = 0; from < order.size();) {
+            if (!order.get(from).isBitFieldComponent()) { from++; continue; }
+            int size = bitUnitSize(order.get(from)), to = from + 1;
+            while (to < order.size() && order.get(to).isBitFieldComponent() && bitUnitSize(order.get(to)) == size) to++;
+            List<DataTypeComponent> run = order.subList(from, to), declared = new ArrayList<>();
+            if (!unitsAsDeclared(new ArrayList<>(run), size, -1, declared)) declared = byUnitEnds(new ArrayList<>(run), size);
+            for (int at = 0; at < run.size(); at++) run.set(at, declared.get(at));
+            from = to;
         }
         return order;
+    }
+
+    /**
+     * The fields of one base type cut into the units the C would put them in,
+     * each from its lowest bit. Where a unit starts is not kept, so the cut is
+     * the one that reads back the same: a unit's fields follow each other from
+     * bit 0, and the next unit's first field had no room left in it. False
+     * where none is, as with bits the C left unnamed.
+     */
+    private static boolean unitsAsDeclared(List<DataTypeComponent> run, int size, int left, List<DataTypeComponent> declared) {
+        if (run.isEmpty()) return true;
+        for (int count = run.size(); count > 0; count--) {
+            List<DataTypeComponent> unit = new ArrayList<>(run.subList(0, count));
+            int end = endOf(unit), bits = 0;
+            unit.sort(java.util.Comparator.comparingInt(each -> firstBit(each, end)));
+            boolean follows = true;
+            for (DataTypeComponent each : unit) {
+                follows &= firstBit(each, end) == bits;
+                bits += ((BitFieldDataType) each.getDataType()).getBitSize();
+            }
+            if (!follows || bits > size * 8 || ((BitFieldDataType) unit.get(0).getDataType()).getBitSize() <= left) continue;
+            int kept = declared.size();
+            declared.addAll(unit);
+            if (unitsAsDeclared(run.subList(count, run.size()), size, size * 8 - bits, declared)) return true;
+            declared.subList(kept, declared.size()).clear();
+        }
+        return false;
+    }
+
+    /** The same from the fields' places alone: a unit ends where its last field does. */
+    private static List<DataTypeComponent> byUnitEnds(List<DataTypeComponent> run, int size) {
+        for (int to = run.size(); to > 0;) {
+            int from = to - 1, end = endOf(run.subList(from, to));
+            while (from > 0 && run.get(from - 1).getOffset() >= end - size) from--;
+            run.subList(from, to).sort(java.util.Comparator.comparingInt(each -> firstBit(each, end)));
+            to = from;
+        }
+        return run;
+    }
+
+    private static int endOf(List<DataTypeComponent> unit) {
+        int end = 0;
+        for (DataTypeComponent each : unit) end = Math.max(end, each.getOffset() + each.getLength());
+        return end;
+    }
+
+    /** A field's lowest bit, counted from that of the unit that ends at `end`. */
+    private static int firstBit(DataTypeComponent field, int end) {
+        return (end - field.getOffset() - field.getLength()) * 8 + ((BitFieldDataType) field.getDataType()).getBitOffset();
     }
 
     private static int bitUnitSize(DataTypeComponent component) {
