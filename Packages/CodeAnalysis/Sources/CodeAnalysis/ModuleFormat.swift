@@ -132,6 +132,12 @@ public enum ModuleFormat {
         /// The other functions with their instructions, by address.
         var whole: [UInt64: [String: Any]] = [:]
         var foreign: Set<String> = []
+        /// What each thunk stands for, its last target: the one function a call
+        /// of it reaches (`Design/TOOL_CONTRACTS.md`, §7.1).
+        var targets: [UInt64: UInt64] = [:]
+
+        /// The function a call of `place` reaches.
+        func callee(_ place: UInt64) -> UInt64 { targets[place] ?? place }
 
         init?(_ export: Export, index: LibraryIndex, groups: [SHA256Digest: String] = [:]) {
             guard let object = export.object,
@@ -140,6 +146,7 @@ public enum ModuleFormat {
             self.functions = functions
             let language = (object["program"] as? [String: Any])?["language"] as? String
             foreign = index.foreign(to: language.flatMap(LibraryIndex.languageGroup), groups: groups)
+            targets = Self.thunkTargets(functions)
             for function in functions {
                 guard let at = LibraryCode.address(function["entry"]) else { continue }
                 var mark = (function["library_entry"] as? [String: Any])?["id"] as? String ?? function["registry"] as? String
@@ -150,7 +157,7 @@ public enum ModuleFormat {
                 var calls: [FunctionFacts.Call]?
                 if let instructions = function["instructions"] as? [[String: Any]] {
                     whole[at] = function
-                    calls = LibraryCode.calls(instructions)
+                    calls = LibraryCode.calls(instructions).map { .init(place: $0.place, to: callee($0.to)) }
                 } else {
                     // A link holds no instruction to read a call from. It was
                     // decided when it was stored; here its number is followed.
@@ -162,6 +169,27 @@ public enum ModuleFormat {
                     address: at, standsForAnother: stands, body: body,
                     referenceBytes: bytes.map { .digest($0) } ?? .none, globals: globals, calls: calls, mark: mark,
                     declined: Set(function["library_declined"] as? [String] ?? [])))
+            }
+        }
+
+        /// Followed to the end: a thunk of a thunk is the last one's target. One
+        /// that leads back to itself, or whose jump names no address, stands for
+        /// nothing.
+        private static func thunkTargets(_ functions: [[String: Any]]) -> [UInt64: UInt64] {
+            var jumps: [UInt64: UInt64] = [:]
+            for function in functions where function["thunk"] as? Bool == true {
+                guard let at = LibraryCode.address(function["entry"]),
+                      let instructions = function["instructions"] as? [[String: Any]] else { continue }
+                let reached = Set(LibraryCode.calls(instructions).map(\.to))
+                if reached.count == 1 { jumps[at] = reached.first }
+            }
+            return jumps.reduce(into: [:]) { targets, jump in
+                var seen: Set<UInt64> = [jump.key], place = jump.value
+                while let next = jumps[place] {
+                    guard seen.insert(place).inserted else { return }
+                    place = next
+                }
+                if !seen.contains(place) { targets[jump.key] = place }
             }
         }
 
@@ -273,7 +301,7 @@ public enum ModuleFormat {
                   let key = function["body"] as? String,
                   let variant = index.variant(ofEntry: number, body: key), variant.code == nil,
                   let code = LibraryCode.build(function: function, number: { place in
-                      numbers[place].flatMap { callee in
+                      numbers[rows.callee(place)].flatMap { callee in
                           index.entries[callee].flatMap { index.mayCall(row.kind, $0.kind) ? callee : nil }
                       }
                   },
@@ -376,7 +404,7 @@ public enum ModuleFormat {
                 guard let number = numbers[at], let caller = index.entries[number] else { continue }
                 let calleesHold = bound.allSatisfy { key, place in
                     guard let callee = index.entries[key] else { return true }
-                    guard let target = LibraryCode.address(place), numbers[target] == key else { return false }
+                    guard let target = LibraryCode.address(place), numbers[rows.callee(target)] == key else { return false }
                     return index.mayCall(caller.kind, callee.kind)
                 }
                 if !calleesHold {

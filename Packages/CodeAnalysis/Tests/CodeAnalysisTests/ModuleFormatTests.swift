@@ -141,6 +141,55 @@ final class ModuleFormatTests: XCTestCase {
                        "stored as a link to the entry it calls like, not to SetMem")
     }
 
+    /// A thunk stands for its last target wherever a call is compared with an
+    /// entry (`Design/TOOL_CONTRACTS.md`, §7.1): a function that reaches its
+    /// callee through one, or through two, is the entry's (issue d6ed6516). A
+    /// thunk of another function is another callee.
+    func testACallThroughAThunkIsACallOfItsTarget() throws {
+        func hex(_ at: UInt64) -> String { String(format: "0x%llX", at) }
+        func jump(at base: UInt64, to target: UInt64) -> [String: Any] {
+            ["address": hex(base), "bytes": "E9 00 00 00 00", "text": "JMP", "mnemonic": "JMP",
+             "references": [["to": hex(target), "type": "UNCONDITIONAL_JUMP"]]]
+        }
+        func thunk(at base: UInt64, to target: UInt64) -> [String: Any] {
+            ["entry": hex(base), "thunk": true, "instructions": [jump(at: base, to: target)]]
+        }
+        func caller(_ target: UInt64) -> [String: Any] {
+            ["entry": "0x100", "body": "5-caller-x", "instructions": [jump(at: 0x100, to: target)]]
+        }
+        func worker(_ base: UInt64, _ key: String) -> [String: Any] {
+            ["entry": hex(base), "body": key,
+             "instructions": [["address": hex(base), "bytes": "C3", "text": "RET", "mnemonic": "RET"]]]
+        }
+        let callee = try XCTUnwrap(LibraryCode.build(function: worker(0x200, "5-callee-x"), number: { _ in nil },
+                                                     inImage: { _ in false }, label: { _ in nil }))
+        let code = try XCTUnwrap(LibraryCode.build(function: caller(0x200), number: { $0 == 0x200 ? "5-callee-x" : nil },
+                                                   inImage: { _ in false }, label: { _ in nil }))
+        var index = LibraryIndex()
+        for (id, code) in [("5-callee-x", callee), ("5-caller-x", code)] {
+            let parts = id.split(separator: "-").map(String.init)
+            index.entries[id] = LibraryIndexEntry(
+                version: 1, entry: SHA256Digest(data: Data(id.utf8)), name: id, kind: "edk2",
+                source: LibrarySource(module: module.sha256, address: "0x0", rev: 1, by: "agent"),
+                variants: [LibraryVariant(body: LibraryBody(size: 5, full: parts[1], specific: parts[2]),
+                                          module: module.sha256, code: SHA256Digest(data: code))])
+            index.hold(id, by: id)
+        }
+        let codes = [SHA256Digest(data: callee): callee, SHA256Digest(data: code): code]
+        func entries(_ functions: [[String: Any]]) throws -> [String: String] {
+            try ModuleFormat.entries(.init(try artifact(functions)), index: index, code: codes)
+        }
+        let target = worker(0x200, "5-callee-x")
+        XCTAssertEqual(try entries([caller(0x200), target])["0x100"], "5-caller-x", "called directly")
+        XCTAssertEqual(try entries([caller(0x300), target, thunk(at: 0x300, to: 0x200)])["0x100"], "5-caller-x")
+        XCTAssertEqual(try entries([caller(0x400), target, thunk(at: 0x300, to: 0x200), thunk(at: 0x400, to: 0x300)])["0x100"],
+                       "5-caller-x", "through two")
+        XCTAssertNil(try entries([caller(0x300), target, worker(0x500, "5-other-x"), thunk(at: 0x300, to: 0x500)])["0x100"],
+                     "a thunk of another function")
+        XCTAssertNil(try entries([caller(0x300), target, thunk(at: 0x300, to: 0x400), thunk(at: 0x400, to: 0x300)])["0x100"],
+                     "thunks of each other lead nowhere")
+    }
+
     func testAWordOfTheOldFormDoesNotReachTheStore() throws {
         let rows = try stored([["entry": "0x10", "name": "Orphan", "c": "void Orphan(void) {}", "body": key,
                                 "review_level": "library", "library_kind": "edk2", "copy_free": true, "review_gaps": ["plate"],
