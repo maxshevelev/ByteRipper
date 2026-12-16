@@ -341,9 +341,12 @@ public class Owner {
 
     // MARK: - Requests
 
-    private static final class Failure extends Exception {
+    static final class Failure extends Exception {
         final int status;
-        Failure(int status, String message) { super(message); this.status = status; }
+        /** The refusal by name (`Design/TOOL_CONTRACTS.md` §4), for code that reads it; null where the call has no list yet. */
+        final String code;
+        Failure(int status, String message) { this(status, null, message); }
+        Failure(int status, String code, String message) { super(message); this.status = status; this.code = code; }
     }
 
     private void handle(HttpExchange exchange) {
@@ -415,10 +418,10 @@ public class Owner {
                     case "/v1/create/function" -> write(exchange, this::createFunction);
                     case "/v1/delete/function" -> write(exchange, this::deleteFunction);
                     case "/v1/set/flow" -> write(exchange, this::setFlow);
-                    case "/v1/clear/locals" -> write(exchange, this::clearLocals);
+                    case "/v1/clear/locals" -> write(exchange, variables::reset);
                     case "/v1/merge/functions" -> write(exchange, this::mergeFunctions);
-                    case "/v1/rename/variable" -> write(exchange, this::renameVariable);
-                    case "/v1/rename/variables" -> batch(exchange, this::renameVariable);
+                    case "/v1/rename/variable" -> write(exchange, variables::write);
+                    case "/v1/rename/variables" -> batch(exchange, variables::write);
                     case "/v1/set/comments" -> batch(exchange, this::setComment);
                     case "/v1/set/signature" -> write(exchange, this::setSignature);
                     case "/v1/set/comment" -> write(exchange, this::setComment);
@@ -456,7 +459,7 @@ public class Owner {
             }
             throw new Failure(404, method + " " + path + " is not a call of this bridge");
         } catch (Failure failure) {
-            error(exchange, failure.status, failure.getMessage());
+            error(exchange, failure.status, failure.code, failure.getMessage());
         } catch (Exception error) {
             // An unexpected failure is the owner's bug: its stack goes to the
             // log, or a report of it can only be guessed at (issue f15e10c9).
@@ -533,7 +536,7 @@ public class Owner {
     }
 
     /** What every answer is about. */
-    private JsonObject identity() {
+    JsonObject identity() {
         JsonObject answer = new JsonObject();
         answer.addProperty("module", options.get("module"));
         answer.addProperty("project", options.get("project-id"));
@@ -548,7 +551,7 @@ public class Owner {
         "^(param_\\d+|local_[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*Var\\d+|extraout_[A-Z0-9]+"
         + "|in_[A-Z0-9]+|unaff_[A-Z0-9]+|undefined.*)$");
 
-    private static boolean placeholder(String name) {
+    static boolean placeholder(String name) {
         return name != null && PLACEHOLDER.matcher(name).matches();
     }
 
@@ -1306,7 +1309,7 @@ public class Owner {
                 // a read-modify-write — and naming it names one of them. Each
                 // is listed by where it is written, so one `items` call names
                 // them all (issue cf7016bd).
-                java.util.Collection<Address> starts = tempPieces(high, symbol).keySet();
+                java.util.Collection<Address> starts = Variables.tempPieces(high, symbol).keySet();
                 final java.util.Collection<Address> starts0 = starts;
                 // A named temporary still holding values the decompiler merged
                 // into it by type alone — named before a name took the value's
@@ -1314,7 +1317,7 @@ public class Owner {
                 // a name of its own (issue d132224e).
                 if (starts.size() < 2 && symbol.getStorage().isHashStorage() && !placeholder(symbol.getName())) {
                     java.util.TreeMap<Address, ghidra.program.model.pcode.Varnode> held =
-                        valueWebs(high, symbol.getHighVariable()).starts();
+                        Variables.valueWebs(high, symbol.getHighVariable()).starts();
                     if (held.size() >= 2) starts = held.keySet();
                 }
                 final java.util.Collection<Address> group = starts;
@@ -1333,7 +1336,7 @@ public class Owner {
                 // A name Ghidra still made up is not one — typing a local
                 // alone leaves it unnamed, and `leftovers` agrees.
                 item.addProperty("named", symbol.getSymbol() != null && !placeholder(symbol.getName()));
-                String unnameable = unnameableReason(symbol);
+                String unnameable = Variables.unnameableReason(symbol);
                 if (unnameable != null) {
                     item.addProperty("nameable", false);
                     item.addProperty("nameable_reason", unnameable);
@@ -1489,7 +1492,7 @@ public class Owner {
         return comments;
     }
 
-    private JsonArray decompileSuspects(Function function) {
+    JsonArray decompileSuspects(Function function) {
         JsonArray suspects = new JsonArray();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (Parameter parameter : function.getParameters()) {
@@ -2471,6 +2474,7 @@ public class Owner {
 
     /** A project of an older build brought to the states of `LibraryStates`, once: no review's write. */
     private void migrateLibraryStates() throws Exception {
+        variables = new Variables(this, program);
         states = new LibraryStates(program, function -> {
             ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
             return hash == null ? null : reviewDigest(function, hash);
@@ -4606,6 +4610,8 @@ public class Owner {
 
     /** How each function stands to the registry: the only writer of it. */
     private LibraryStates states;
+    /** A function's variables: the only writer of them. */
+    private Variables variables;
     /** Whose library a registry entry can say it is. */
     static final java.util.List<String> LIBRARY_KINDS = java.util.List.of("edk2", "amd", "intel", "ite", "toolchain");
     /** The tag of an assert routine: the codes it is called with make variants, not functions. */
@@ -7422,6 +7428,7 @@ public class Owner {
                 JsonObject refused = new JsonObject();
                 refused.addProperty("ok", false);
                 refused.addProperty("status", failure.status);
+                if (failure.code != null) refused.addProperty("code", failure.code);
                 refused.addProperty("error", failure.getMessage());
                 answers.add(refused);
             } catch (Exception error) {
@@ -8023,68 +8030,6 @@ public class Owner {
         JsonArray thunksGone = thunksGone(thunks);
         if (thunksGone.size() > 0) answer.add("thunks_removed", thunksGone);
         answer.addProperty("matched", at.equals(entry) ? "entry" : "containing");
-        return answer;
-    }
-
-    /**
-     * The function's local variables let go and the function decompiled
-     * again: the candidate for a function the decompiler refuses — two symbols
-     * assigned to one variable — where the names it kept, its own and the
-     * review's, stand in the way. The review's names go with them; the answer
-     * lists what was cleared, each with its storage, first use and type so that
-     * it can be given back, and whether the C now decompiles at all. `names`
-     * lets only those go.
-     */
-    private JsonObject clearLocals(JsonObject body) throws Exception {
-        Function function = functionAt(required(body, "address"));
-        refuseThunkVariables(function, "reset");
-        java.util.Set<String> only = null;
-        if (body.has("names")) {
-            only = new java.util.LinkedHashSet<>();
-            for (JsonElement name : body.getAsJsonArray("names")) only.add(name.getAsString());
-            java.util.Set<String> held = new java.util.HashSet<>();
-            for (ghidra.program.model.listing.Variable local : function.getLocalVariables()) held.add(local.getName());
-            for (String name : only) {
-                if (!held.contains(name)) throw new Failure(404, function.getName() + " keeps no local " + name + "; nothing was changed");
-            }
-        }
-        java.util.List<String> cleared = new java.util.ArrayList<>();
-        JsonArray clearedLocals = new JsonArray();
-        for (ghidra.program.model.listing.Variable local : function.getLocalVariables()) {
-            if (only != null && !only.contains(local.getName())) continue;
-            cleared.add(local.getName());
-            JsonObject item = new JsonObject();
-            item.addProperty("name", local.getName());
-            item.addProperty("storage", local.getVariableStorage().toString());
-            item.addProperty("first_use", firstUseOf(function, local));
-            item.addProperty("type", local.getDataType().getDisplayName());
-            clearedLocals.add(item);
-            function.removeVariable(local);
-        }
-        decompiled.remove(function.getEntryPoint());
-        boolean decompiles = true;
-        String error = null;
-        try {
-            DecompileResults results = decompile(function);
-            decompiles = results != null && results.decompileCompleted() && results.getHighFunction() != null;
-            if (!decompiles && results != null && results.getErrorMessage() != null) {
-                error = results.getErrorMessage();
-            }
-        } catch (Exception failure) {
-            decompiles = false;
-            error = failure.getMessage();
-        }
-        JsonObject answer = identity();
-        answer.addProperty("entry", hex(function.getEntryPoint()));
-        answer.addProperty("name", function.getName());
-        answer.addProperty("cleared", cleared.size());
-        JsonArray names = new JsonArray();
-        for (String name : cleared) names.add(name);
-        answer.add("names", names);
-        answer.add("locals", clearedLocals);
-        answer.addProperty("decompiles", decompiles);
-        if (error != null) answer.addProperty("error", error);
-        if (!decompiles) answer.add("suspects", decompileSuspects(function));
         return answer;
     }
 
@@ -9296,39 +9241,6 @@ public class Owner {
         return sizes;
     }
 
-    /** A function's stored locals, as `name@storage`. */
-    private java.util.Set<String> storedLocals(Function function) {
-        java.util.Set<String> locals = new java.util.LinkedHashSet<>();
-        for (ghidra.program.model.listing.Variable local : function.getLocalVariables()) {
-            locals.add(local.getName() + "@" + local.getVariableStorage());
-        }
-        return locals;
-    }
-
-    /**
-     * The stored locals a retype took away: a wider type takes the storage
-     * of the locals it now covers, and Ghidra removes them. Their names are
-     * the review's, so they are said.
-     */
-    private JsonArray localsRemoved(Function function, java.util.Set<String> before, String applied) {
-        java.util.Set<String> now = storedLocals(function);
-        JsonArray removed = new JsonArray();
-        for (String local : before) {
-            if (now.contains(local)) continue;
-            int at = local.indexOf('@');
-            String name = local.substring(0, at);
-            if (name.equals(applied)) continue;
-            boolean renamedOnly = false;
-            for (String other : now) if (other.startsWith(name + "@")) renamedOnly = true;
-            if (renamedOnly) continue;
-            JsonObject item = new JsonObject();
-            item.addProperty("name", name);
-            item.addProperty("storage", local.substring(at + 1));
-            removed.add(item);
-        }
-        return removed;
-    }
-
     /**
      * What a review set on one instruction that a clear of the listing takes
      * with it: the equates on its operands, a flow override, a fall-through
@@ -9583,923 +9495,6 @@ public class Owner {
         }
         decompiled.remove(function.getEntryPoint());
         return cleared;
-    }
-
-    /**
-     * A parameter (by ordinal, or by storage) or a local (by storage and, for
-     * a register, its first use), named and perhaps typed through the
-     * decompiler, which commits it to the program. Ghidra's own names for
-     * unnamed locals renumber, so they are never accepted as an address.
-     */
-    /** The locals a review named, with where each is: `storage @ first use`. */
-    private java.util.Map<String, String> userNamedLocals(Function function) {
-        java.util.Map<String, String> named = new java.util.LinkedHashMap<>();
-        for (ghidra.program.model.listing.Variable variable : function.getLocalVariables()) {
-            if (variable.getSource() != SourceType.USER_DEFINED) continue;
-            named.put(variable.getName(), variable.getVariableStorage() + " @ " + firstUseOf(function, variable));
-        }
-        return named;
-    }
-
-    /**
-     * The parameters as they stand: `Type (ECX:4)`, in order. A local named
-     * on a register a parameter also holds, from the entry on — RCX:8 over a
-     * custom ECX:4 — is a conflict Ghidra settles by deleting the parameter
-     * (issue 6d64f49d); comparing this before and after a write finds that.
-     */
-    private static java.util.List<String> parameterPlaces(Function function) {
-        java.util.List<String> places = new java.util.ArrayList<>();
-        for (Parameter parameter : function.getParameters()) {
-            places.add(parameter.getName() + " (" + parameter.getVariableStorage() + ")");
-        }
-        return places;
-    }
-
-    /**
-     * A local the decompiler splits out of a parameter's registers — the
-     * bytes of a 24-bit address passed in a0, a1 and a2 — is named by the
-     * hash of one of its values defined in the body, not by its register:
-     * a register local from the entry on would take the parameter's place,
-     * and Ghidra deletes the parameter. The hash names the whole variable
-     * and the parameter stays. False when the local is not such a split.
-     */
-    private boolean nameInsideParameter(Function function, HighFunction high, HighSymbol match, String name,
-                                        DataType type) throws Exception {
-        if (match.isParameter() || match.getHighVariable() == null) return false;
-        // Only a local from the entry on takes the parameter's place; one the
-        // code reuses the register for later is a register local as before.
-        Address first = match.getPCAddress();
-        if (first != null && !first.equals(function.getEntryPoint())) return false;
-        ghidra.program.model.listing.VariableStorage at = match.getStorage();
-        if (!at.isRegisterStorage() && !at.isCompoundStorage()) return false;
-        boolean overlaps = false;
-        for (Parameter parameter : function.getParameters()) {
-            if (parameter.getVariableStorage().intersects(at)) { overlaps = true; break; }
-        }
-        if (!overlaps) return false;
-        // The earliest value of it the body defines, by a plain operation: a
-        // phi's or an INDIRECT's hash follows the blocks and the calls around
-        // it, and would let the name fall off at the next decompile.
-        ghidra.program.model.pcode.Varnode defined = null;
-        ghidra.program.model.pcode.DynamicHash chosen = null;
-        for (ghidra.program.model.pcode.Varnode instance : match.getHighVariable().getInstances()) {
-            ghidra.program.model.pcode.PcodeOp def = instance.getDef();
-            if (def == null || def.getSeqnum().getTarget().equals(function.getEntryPoint())) continue;
-            int code = def.getOpcode();
-            if (code == ghidra.program.model.pcode.PcodeOp.MULTIEQUAL
-                || code == ghidra.program.model.pcode.PcodeOp.INDIRECT) continue;
-            ghidra.program.model.pcode.DynamicHash hash = new ghidra.program.model.pcode.DynamicHash(instance, high);
-            if (hash.getHash() == 0 || hash.getAddress() == null) continue;
-            if (chosen == null || hash.getAddress().compareTo(chosen.getAddress()) < 0) {
-                chosen = hash;
-                defined = instance;
-            }
-        }
-        if (chosen == null) {
-            throw new Failure(409, match.getName() + " (" + at + ") is a piece of a parameter the body never sets"
-                + " on its own, so it has no value of its own to name; say in the plate what it is."
-                + " Nothing was changed");
-        }
-        DataType held = (type != null ? type : match.getDataType()).clone(program.getDataTypeManager());
-        if (held.getLength() != defined.getSize()) {
-            throw new Failure(400, "the value is " + defined.getSize() + " bytes and " + held.getDisplayName() + " is "
-                + held.getLength() + ": a piece of a parameter cannot change size. Nothing was changed");
-        }
-        ghidra.program.model.listing.VariableStorage storage = new ghidra.program.model.listing.VariableStorage(program,
-            ghidra.program.model.address.AddressSpace.HASH_SPACE.getAddress(chosen.getHash()), defined.getSize());
-        int firstUse = (int) chosen.getAddress().subtract(function.getEntryPoint());
-        function.addLocalVariable(new ghidra.program.model.listing.LocalVariableImpl(name, firstUse, held, storage, program),
-            SourceType.USER_DEFINED);
-        return true;
-    }
-
-    /** Refuses a write that took a parameter away; the transaction rolls back. */
-    private static void requireParametersKept(Function function, java.util.List<String> before, String what)
-            throws Failure {
-        java.util.List<String> lost = new java.util.ArrayList<>(before);
-        lost.removeAll(parameterPlaces(function));
-        if (lost.isEmpty() || function.getParameterCount() >= before.size()) return;
-        throw new Failure(409, what + " would delete the parameter " + String.join(", ", lost)
-            + ": Ghidra keeps no local on a register a parameter holds from the entry, and settles the overlap by"
-            + " dropping the parameter. Nothing was changed; name the parameter by ordinal, or name the local"
-            + " at a later first use, and say what the register holds after that in an eol comment");
-    }
-
-    /** A stack offset as Ghidra prints it: -0x1d8. */
-    private static String signedHex(long value) {
-        return (value < 0 ? "-0x" : "0x") + Long.toHexString(Math.abs(value));
-    }
-
-    private JsonObject renameVariable(JsonObject body) throws Exception {
-        Function function = functionAt(required(body, "function"));
-        refuseThunkVariables(function, "named");
-        String name = string(body, "name", null);
-        String storage = string(body, "storage", null);
-        String firstUse = string(body, "first_use", null);
-        Integer ordinal = body.has("ordinal") && !body.get("ordinal").isJsonNull() ? body.get("ordinal").getAsInt() : null;
-        // `shared`: the slot is named, not one symbol on it. The decompiler
-        // can show several symbols on one storage — a value read as two
-        // halves — and Ghidra holds one variable per storage, so the name is
-        // the slot's, and every use of it reads by that name.
-        boolean shared = body.has("shared") && body.get("shared").getAsBoolean();
-        if (storage == null && ordinal == null) throw new Failure(400, "name the variable by storage (and first_use) or ordinal");
-        DataType type = body.has("type") && !body.get("type").isJsonNull() ? type(body.get("type").getAsString()) : null;
-        if (name == null && type == null) throw new Failure(400, "give a name, a type, or both");
-        // Ghidra would sanitize an empty or odd name into one of its own
-        // (`local_RAX_-1`), so a name that is not a C identifier is refused.
-        if (name != null && !name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
-            throw new Failure(400, "\"" + name + "\" is not a C identifier: leave `name` out to set only the type");
-        }
-        DecompileResults results = decompile(function);
-        HighFunction high = results == null ? null : results.getHighFunction();
-        if (high == null) {
-            String why = results == null ? null : results.getErrorMessage();
-            throw new Failure(409, "the function does not decompile" + (why == null || why.isBlank() ? "" : ": " + why.trim())
-                + "; ghidra_function_locals_reset with `names` lets the locals in the way go and keeps the rest");
-        }
-        if (shared) {
-            if (ordinal != null) throw new Failure(400, "`shared` names a storage; a parameter is named by ordinal");
-            if (storage == null) throw new Failure(400, "`shared` needs a storage");
-            // A hash or `unique:` storage is the decompiler's own temporary —
-            // `HASH:00000000:1` — made afresh by each decompile and shared by
-            // whatever values it could not place. Naming one moves it and
-            // leaves the other uses behind; it is not a slot the module holds.
-            if (storage.startsWith("HASH:") || storage.startsWith("unique:")) {
-                throw new Failure(409, storage + " is the decompiler's own temporary, not a slot the module holds:"
-                    + " it is made afresh by each decompile and cannot be named as one — name the stack variable"
-                    + " it is a split of, or say in the plate what the value is");
-            }
-            java.util.List<HighSymbol> group = new java.util.ArrayList<>();
-            Iterator<HighSymbol> symbols = high.getLocalSymbolMap().getSymbols();
-            while (symbols.hasNext()) {
-                HighSymbol symbol = symbols.next();
-                if (symbol instanceof ghidra.program.model.pcode.EquateSymbol) continue;
-                if (!symbol.getStorage().toString().equals(storage)) continue;
-                if (symbol.isParameter()) {
-                    throw new Failure(409, storage + " also carries the parameter " + symbol.getName()
-                        + "; name the parameter by ordinal — a register the caller passes is not the slot's");
-                }
-                group.add(symbol);
-            }
-            if (group.isEmpty()) throw new Failure(404, "no such variable in " + function.getName());
-            JsonArray reported = new JsonArray();
-            for (HighSymbol symbol : group) {
-                JsonObject item = new JsonObject();
-                Address first = symbol.getPCAddress();
-                item.addProperty("first_use", first == null ? null : hex(first));
-                item.addProperty("name", symbol.getName());
-                reported.add(item);
-            }
-            String applied = name != null ? name : group.get(0).getName();
-            // Ghidra holds one variable per storage, and the decompiler can show
-            // several symbols on one. Named one at a time, each rename can move
-            // the slot to a hash of its own, and the uses left on the old one are
-            // read again and named in the next round. If a round cannot name
-            // one, the call is refused and the transaction rolls back: the
-            // storage is named whole, or nothing changes.
-            String where = storage;
-            java.util.Set<String> sharedBefore = type != null ? storedLocals(function) : null;
-            for (int round = 0; round < 6; round++) {
-                HighFunction current = decompile(function).getHighFunction();
-                HighSymbol goal = null;
-                if (current != null) {
-                    Iterator<HighSymbol> scan = current.getLocalSymbolMap().getSymbols();
-                    while (scan.hasNext()) {
-                        HighSymbol symbol = scan.next();
-                        if (symbol.isParameter()) continue;
-                        if (symbol instanceof ghidra.program.model.pcode.EquateSymbol) continue;
-                        String at = symbol.getStorage().toString();
-                        if (!at.equals(where) && !at.equals(storage)) continue;
-                        if (symbol.getName().equals(applied)) continue;
-                        goal = symbol;
-                        break;
-                    }
-                }
-                if (goal == null) break;
-                java.util.List<String> parametersBefore = parameterPlaces(function);
-                try {
-                    HighFunctionDBUtil.updateDBVariable(goal, applied, type, SourceType.USER_DEFINED);
-                } catch (Exception error) {
-                    throw new Failure(409, "the storage cannot be named as one: " + error.getMessage()
-                        + " — nothing was changed");
-                }
-                requireParametersKept(function, parametersBefore, "naming " + storage);
-                decompiled.remove(function.getEntryPoint());
-                HighFunction after = decompile(function).getHighFunction();
-                if (after != null) {
-                    Iterator<HighSymbol> now = after.getLocalSymbolMap().getSymbols();
-                    while (now.hasNext()) {
-                        HighSymbol symbol = now.next();
-                        if (symbol.isParameter() || !symbol.getName().equals(applied)) continue;
-                        where = symbol.getStorage().toString();
-                        break;
-                    }
-                }
-            }
-            // Every use has to read by the name now. One left unnamed on the
-            // slot means the storage was split, not named, and the call is
-            // refused rather than answered as applied.
-            if (type != null) requireTypeTaken(function, applied, type);
-            DecompileResults afterResults = decompile(function);
-            HighFunction after = afterResults == null ? null : afterResults.getHighFunction();
-            if (after == null) throw stoppedDecompiling(afterResults, applied, storage, null);
-            java.util.List<String> left = new java.util.ArrayList<>();
-            String nowStorage = storage;
-            if (after != null) {
-                Iterator<HighSymbol> now = after.getLocalSymbolMap().getSymbols();
-                while (now.hasNext()) {
-                    HighSymbol symbol = now.next();
-                    if (symbol.isParameter()) continue;
-                    if (symbol instanceof ghidra.program.model.pcode.EquateSymbol) continue;
-                    String at = symbol.getStorage().toString();
-                    if (at.equals(where)) nowStorage = at;
-                    if (!at.equals(storage) && !at.equals(where)) continue;
-                    if (!symbol.getName().equals(applied)) left.add(symbol.getName());
-                }
-            }
-            if (!left.isEmpty()) {
-                throw new Failure(409, "the storage " + storage + " is still read by "
-                    + String.join(", ", left) + " under other names; nothing was changed");
-            }
-            JsonObject answer = identity();
-            answer.addProperty("function", hex(function.getEntryPoint()));
-            answer.addProperty("name", applied);
-            answer.addProperty("storage", nowStorage);
-            answer.addProperty("storage_unchanged", nowStorage.equals(storage));
-            answer.add("symbols", reported);
-            answer.addProperty("applied", true);
-            if (sharedBefore != null) {
-                JsonArray removed = localsRemoved(function, sharedBefore, applied);
-                if (removed.size() > 0) answer.add("locals_removed", removed);
-            }
-            return answer;
-        }
-        HighSymbol match = null;
-        // A value set apart from the named variable it was merged into: that
-        // variable keeps its name over the rest, as it should.
-        boolean takenFromHolder = false;
-        // One value of an unnamed temporary that holds several (`tempPieces`),
-        // asked for by where it is written: named on its own hash.
-        ghidra.program.model.pcode.Varnode piece = null;
-        Address pieceAt = null;
-        Iterator<HighSymbol> symbols = high.getLocalSymbolMap().getSymbols();
-        while (symbols.hasNext()) {
-            HighSymbol symbol = symbols.next();
-            if (symbol instanceof ghidra.program.model.pcode.EquateSymbol) continue;
-            boolean fits;
-            ghidra.program.model.pcode.Varnode value = null;
-            Address valueAt = null;
-            if (ordinal != null) {
-                fits = symbol.isParameter() && symbol.getCategoryIndex() == ordinal;
-            } else {
-                // A first use, when given, has to match whatever the variable is:
-                // a parameter shares its register with locals of the body.
-                fits = symbol.getStorage().toString().equals(storage)
-                    && (firstUse == null
-                        || (symbol.getPCAddress() != null && hex(symbol.getPCAddress()).equalsIgnoreCase(firstUse)));
-                // A temporary holding several values is asked for by one of
-                // them, its own start included: that value is the one named.
-                // Any value of a web (joined values) asks for the web.
-                TempWebs webs = firstUse != null && symbol.getStorage().toString().equals(storage)
-                    ? tempWebs(high, symbol) : null;
-                if (webs != null && !webs.startOf().isEmpty()) {
-                    Address start = null;
-                    for (java.util.Map.Entry<Address, Address> each : webs.startOf().entrySet()) {
-                        if (hex(each.getKey()).equalsIgnoreCase(firstUse)) start = each.getValue();
-                    }
-                    if (webs.starts().size() >= 2) {
-                        fits = start != null;
-                        value = start == null ? null : webs.starts().get(start);
-                        valueAt = start;
-                    } else if (start != null) {
-                        fits = true;
-                    }
-                }
-            }
-            if (!fits) continue;
-            if (match == null) {
-                piece = value;
-                pieceAt = valueAt;
-            }
-            if (match != null) {
-                // Two decompiler pieces can share a storage and a first use —
-                // one byte read twice, say. A function holds one variable per
-                // storage, so no argument here can single one of them out; the
-                // refusal says that instead of asking for a first_use that was
-                // given.
-                throw new Failure(409, firstUse == null
-                    ? "several variables are stored in " + storage + "; give first_use"
-                    : "several variables in " + function.getName() + " share the storage " + storage
-                        + " and the first use " + firstUse
-                        + "; Ghidra holds one variable per storage, so they cannot be named apart"
-                        + " — say what each is in the plate comment");
-            }
-            match = symbol;
-        }
-        if (match == null && storage != null && storage.startsWith("HASH:") && firstUse != null) {
-            // A value of a temporary listed with others (`tempPieces`) that
-            // the decompiler joined to one named earlier in the same batch:
-            // it is that variable now, and its name is the one it shows.
-            HighSymbol holder = valueHolder(high, firstUse);
-            // A value the decompiler only merged by type (`valueWebs`) is
-            // not bound to the holder: a name of its own sets it apart on its
-            // own hash, its type locked, as a listed value of the unnamed
-            // temporary is. A value of the holder's own web is the holder,
-            // renamed as a whole (issue d132224e).
-            TempWebs holderWebs = holder == null || placeholder(holder.getName()) ? null
-                : valueWebs(high, holder.getHighVariable());
-            Address valueStart = null;
-            if (holderWebs != null) {
-                for (java.util.Map.Entry<Address, Address> each : holderWebs.startOf().entrySet()) {
-                    if (hex(each.getKey()).equalsIgnoreCase(firstUse)) valueStart = each.getValue();
-                }
-            }
-            Address holderStart = holderWebs == null || holder.getPCAddress() == null ? null
-                : holderWebs.startOf().get(holder.getPCAddress());
-            if (name != null && valueStart != null && !name.equals(holder.getName())) {
-                match = holder;
-                if (holderStart != null && !holderStart.equals(valueStart)) {
-                    piece = holderWebs.starts().get(valueStart);
-                    pieceAt = valueStart;
-                    takenFromHolder = true;
-                }
-            } else if (holder != null && !placeholder(holder.getName())) {
-                if (name != null && !name.equals(holder.getName())) {
-                    throw new Failure(409, "the value written at " + firstUse + " is part of " + holder.getName()
-                        + " (" + holder.getStorage() + ") now: the decompiler joined it to that variable when it was"
-                        + " named, so it cannot take a name of its own. Nothing was changed");
-                }
-                JsonObject answer = identity();
-                answer.addProperty("function", hex(function.getEntryPoint()));
-                answer.addProperty("name", holder.getName());
-                answer.addProperty("storage", holder.getStorage().toString());
-                answer.addProperty("first_use", firstUse);
-                answer.addProperty("joined", true);
-                answer.addProperty("unchanged", true);
-                if (type == null) return answer;
-                // A type for it goes the way a named one's does: on the
-                // variable, by Ghidra's own commit, not on a table entry the
-                // decompiler reads as one copy's (follow-up to 1df1ef78).
-                match = holder;
-            }
-        }
-        if (match == null) {
-            // A variable the decompiler no longer shows — left behind by a
-            // retyping — still sits in the function's table and holds its
-            // name. The refusal of a rename names it; the table is where the
-            // rename of it lands, so the name can be freed.
-            // A `first_use` has to be the variable's own: a storage alone would
-            // hand a register's name to whichever local or parameter comes
-            // first, and answer as if that had been asked for.
-            ghidra.program.model.listing.Variable stale = null;
-            if (storage != null) {
-                java.util.List<ghidra.program.model.listing.Variable> onStorage = new java.util.ArrayList<>();
-                for (ghidra.program.model.listing.Variable variable : function.getLocalVariables()) {
-                    if (!variable.getVariableStorage().toString().equals(storage)) continue;
-                    if (firstUse == null || firstUseOf(function, variable).equalsIgnoreCase(firstUse)) onStorage.add(variable);
-                }
-                if (onStorage.size() > 1) {
-                    throw new Failure(409, "several variables are stored in " + storage + "; give first_use: "
-                        + candidates(function, high, storage));
-                }
-                if (!onStorage.isEmpty()) stale = onStorage.get(0);
-                if (stale == null && firstUse == null) {
-                    for (Parameter parameter : function.getParameters()) {
-                        if (parameter.getVariableStorage().toString().equals(storage)) { stale = parameter; break; }
-                    }
-                }
-            }
-            if (stale == null) {
-                throw new Failure(404, firstUse == null || storage == null
-                    ? "no such variable in " + function.getName()
-                    : "no variable in " + function.getName() + " is stored in " + storage + " with the first use "
-                        + firstUse + "; nothing was changed. A retype can merge or move locals: "
-                        + candidates(function, high, storage));
-            }
-            try {
-                if (name != null) stale.setName(name, SourceType.USER_DEFINED);
-                if (type != null) stale.setDataType(type, SourceType.USER_DEFINED);
-            } catch (Exception error) {
-                throw new Failure(400, error.getMessage() + holderOf(name != null ? name : stale.getName(), function));
-            }
-            if (type != null) requireTypeTaken(function, stale.getName(), type);
-            decompiled.remove(function.getEntryPoint());
-            JsonObject answer = identity();
-            answer.addProperty("function", hex(function.getEntryPoint()));
-            answer.addProperty("name", stale.getName());
-            answer.addProperty("storage", stale.getVariableStorage().toString());
-            answer.addProperty("first_use", stale instanceof Parameter ? null : firstUseOf(function, stale));
-            answer.addProperty("parameter", stale instanceof Parameter);
-            // Found in the table, not among the decompiler's symbols as asked:
-            // whether the C shows it is what the decompiler says now, after the
-            // rename — a first use read differently can land here on a
-            // variable the C prints, and `stale` would then be a false alarm.
-            answer.addProperty("stale", !decompilerShows(function, stale.getName()));
-            return answer;
-        }
-        // A type the variable already has is no change. Given anyway, it locks
-        // the type on one piece of a register the decompiler had merged: with
-        // a tail call's status also in EAX, the name then lands on the status
-        // (issue 537ef101). The name alone keeps the pieces together.
-        // The same type means the same name too: UINT64 over Ghidra's own
-        // ulonglong is a change the C prints, and was dropped under an ok
-        // (issue 57972088). What is dropped is said: `type_unchanged`.
-        String typeUnchanged = null;
-        if (type != null && match.getDataType() != null && sameNamedType(match.getDataType(), type)) {
-            // Recorded is not used: the program can hold the type on a symbol
-            // the decompiler prints with a placeholder and a warning. Answered
-            // as unchanged, a review would read the placeholder as typed.
-            if (typeWarning(results, match.getName())) {
-                throw new Failure(409, "the program records the type " + type.getDisplayName() + " for "
-                    + match.getName() + ", but the decompiler does not use it: its C says \"WARNING: Unable to use type"
-                    + " for symbol " + match.getName() + "\" and keeps a placeholder type. Nothing was changed;"
-                    + " ghidra_function_locals_reset with `names` lets the variable go, then type the value it comes from");
-            }
-            typeUnchanged = match.getDataType().getDisplayName();
-            type = null;
-            if (name == null) {
-                JsonObject answer = identity();
-                answer.addProperty("function", hex(function.getEntryPoint()));
-                answer.addProperty("name", match.getName());
-                answer.addProperty("storage", match.getStorage().toString());
-                Address first = match.getPCAddress();
-                answer.addProperty("first_use", first == null ? null : hex(first));
-                answer.addProperty("parameter", match.isParameter());
-                answer.addProperty("unchanged", true);
-                return answer;
-            }
-        }
-        String unnameable = unnameableReason(match);
-        if (unnameable != null) {
-            throw new Failure(409, match.getName() + " (" + match.getStorage() + (match.getPCAddress() == null ? ""
-                : " at " + hex(match.getPCAddress())) + ") cannot be named: " + unnameable + ". Nothing was changed");
-        }
-        String applied = name != null ? name : match.getName();
-        String asked = match.getName();
-        String askedStorage = match.getStorage().toString();
-        java.util.Set<String> localsBefore = type != null ? storedLocals(function) : null;
-        // Counted before the write: it gives the symbol its new key in place.
-        Address askedFirstUse = piece != null ? pieceAt : match.getPCAddress();
-        boolean byPlace = askedFirstUse != null && !match.isNameLocked();
-        int unnamedBefore = byPlace ? unnamedAt(high, askedStorage, askedFirstUse, applied) : 0;
-        java.util.Map<String, String> namedBefore = userNamedLocals(function);
-        java.util.Set<String> shownBefore = new java.util.HashSet<>();
-        for (Iterator<HighSymbol> shown = high.getLocalSymbolMap().getSymbols(); shown.hasNext(); ) {
-            shownBefore.add(shown.next().getName());
-        }
-        java.util.List<String> parametersBefore = parameterPlaces(function);
-        try {
-            // A value's own type goes with a name alone: unlocked, the
-            // decompiler merges it by type with the values it was listed
-            // apart from, under whichever name it meets first (issue d132224e).
-            if (piece != null) nameTempPiece(function, high, piece, applied, type != null ? type : match.getDataType());
-            else if (!nameInsideParameter(function, high, match, applied, type)) {
-                HighFunctionDBUtil.updateDBVariable(match, applied, type, SourceType.USER_DEFINED);
-            }
-        } catch (NullPointerException error) {
-            // Ghidra's own state, not the request: never a Java message for
-            // the caller (issue 29280951).
-            throw new Failure(409, "Ghidra could not name " + asked + " (" + askedStorage
-                + (askedFirstUse == null ? "" : " at " + hex(askedFirstUse)) + "): the decompiler holds no variable"
-                + " it can keep the name on. Nothing was changed; say what it is in an eol comment");
-        } catch (Failure refused) {
-            throw refused;
-        } catch (Exception error) {
-            throw new Failure(400, error.getMessage() + holderOf(applied, function));
-        }
-        requireParametersKept(function, parametersBefore,
-            "naming " + askedStorage + (askedFirstUse == null ? "" : " at " + hex(askedFirstUse)));
-        // Ghidra holds one variable per register at a first use: naming a
-        // pair (EDX:4,EAX:4) drops a name on its piece (EDX:4) there, and the
-        // other way round (issue 60431b90). A name the write took away is
-        // refused, and the transaction rolls back.
-        // A stack slot typed as the whole buffer takes in the slots that lie
-        // wholly inside its new extent: they are its fields now, and are
-        // answered as `absorbed` (issue aff3367c). A slot it only partly
-        // covers is still a name the write took away.
-        java.util.Map<String, String> namedAfter = userNamedLocals(function);
-        java.util.List<String> dropped = new java.util.ArrayList<>();
-        JsonArray absorbed = new JsonArray(), replaced = new JsonArray();
-        boolean stackWrite = match.getStorage().isStackStorage();
-        long extentStart = stackWrite ? match.getStorage().getStackOffset() : 0;
-        long extentEnd = extentStart + (type != null ? type.getLength() : match.getStorage().size());
-        java.util.regex.Pattern stackSlot = java.util.regex.Pattern.compile("Stack\\[(-?)0x([0-9a-fA-F]+)\\]:(\\d+) @ .*");
-        for (java.util.Map.Entry<String, String> before : namedBefore.entrySet()) {
-            if (before.getKey().equals(asked) || before.getKey().equals(applied)) continue;
-            if (namedAfter.containsKey(before.getKey())) continue;
-            java.util.regex.Matcher slot = stackSlot.matcher(before.getValue());
-            if (stackWrite && slot.matches()) {
-                long start = Long.parseLong(slot.group(2), 16) * (slot.group(1).isEmpty() ? 1 : -1);
-                long end = start + Long.parseLong(slot.group(3));
-                if (start >= extentStart && end <= extentEnd) {
-                    JsonObject item = new JsonObject();
-                    item.addProperty("name", before.getKey());
-                    item.addProperty("storage", before.getValue().substring(0, before.getValue().indexOf(" @ ")));
-                    absorbed.add(item);
-                    continue;
-                }
-            }
-            // A name a retype left in the function's table, which its C no
-            // longer shows, gives way to the local that took its place
-            // (issue 56a8c916); it is answered, so nothing goes unsaid.
-            if (!stackWrite && !shownBefore.contains(before.getKey())) {
-                JsonObject item = new JsonObject();
-                item.addProperty("name", before.getKey());
-                item.addProperty("storage", before.getValue());
-                replaced.add(item);
-                continue;
-            }
-            dropped.add(before.getKey() + " (" + before.getValue() + ")");
-        }
-        if (!dropped.isEmpty()) {
-            String where = "naming " + askedStorage + (askedFirstUse == null ? "" : " at " + hex(askedFirstUse));
-            throw new Failure(409, stackWrite
-                ? where + " would drop " + String.join(", ", dropped) + ": the new extent [" + signedHex(extentStart)
-                    + ", " + signedHex(extentEnd) + ") covers these stack slots only in part, so they cannot stay"
-                    + " and cannot become its fields. Nothing was changed; give the buffer a type that ends where"
-                    + " a slot ends, or let the slot go with ghidra_function_locals_reset first"
-                : where + " would drop " + String.join(", ", dropped) + ": Ghidra holds one variable per register at a"
-                    + " first use, so a register pair and its piece there cannot both be named. Nothing was changed;"
-                    + " name one of them and say what the other is in an eol comment");
-        }
-        if (type != null) requireTypeTaken(function, applied, type);
-        // The storage as it is now: a decompiler temporary becomes HASH:… once
-        // it is named, and that is what names it from here on.
-        decompiled.remove(function.getEntryPoint());
-        JsonObject answer = identity();
-        answer.addProperty("function", hex(function.getEntryPoint()));
-        answer.addProperty("name", applied);
-        if (typeUnchanged != null) answer.addProperty("type_unchanged", typeUnchanged);
-        if (absorbed.size() > 0) answer.add("absorbed", absorbed);
-        if (replaced.size() > 0) answer.add("replaced_hidden", replaced);
-        if (localsBefore != null) {
-            JsonArray removed = localsRemoved(function, localsBefore, applied);
-            if (removed.size() > 0) answer.add("locals_removed", removed);
-        }
-        DecompileResults afterResults = decompile(function);
-        HighFunction after = afterResults == null ? null : afterResults.getHighFunction();
-        if (after == null) throw stoppedDecompiling(afterResults, applied, askedStorage, askedFirstUse);
-        if (after != null) {
-            // The decompiler can leave a name out again, as it does for an
-            // `in_` value read before this function writes it: not applied.
-            boolean taken = false;
-            for (Iterator<HighSymbol> scan = after.getLocalSymbolMap().getSymbols(); scan.hasNext(); ) {
-                if (scan.next().getName().equals(applied)) { taken = true; break; }
-            }
-            // A symbol in the map is not a name in the C: one committed on a
-            // hash no varnode of this decompile has — a zero-hash temporary's
-            // — sits in the map with nothing printed under it, and the C keeps
-            // the placeholder (issue bf1f1b38).
-            if (taken && afterResults.getDecompiledFunction() != null) {
-                // Comments out first: a plate can name the variable it is about.
-                String c = afterResults.getDecompiledFunction().getC();
-                c = c == null ? "" : c.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\n]*", " ");
-                taken = java.util.regex.Pattern.compile("(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(applied)
-                    + "(?![A-Za-z0-9_])").matcher(c == null ? "" : c).find();
-            }
-            if (!taken) {
-                // A frame slot the decompiler keeps no name on is its piece
-                // from here on, not a local left to name (issue 025eb415):
-                // recorded once the refused change is rolled back.
-                boolean frameSlot = askedStorage.startsWith("Stack[-") && askedFirstUse != null && placeholder(asked);
-                if (frameSlot) refusedSlot = new Object[] {askedFirstUse, askedStorage};
-                throw new Failure(409, "the decompiler did not keep the name " + applied + " on " + match.getName()
-                    + " (" + match.getStorage() + "); nothing was changed — say what it is in a comment"
-                    + (frameSlot ? ". The slot no longer counts as a local left to name" : ""));
-            }
-            // The name can land on another symbol: a zero hash gives Ghidra
-            // nothing of its own to commit against, and the symbol stored at
-            // that first use takes it. The one asked for then still shows.
-            // A name of the decompiler's own with a first use is told by its
-            // storage and that first use, never by its name: the decompiler
-            // numbers its temporaries afresh, so naming uVar1 makes uVar2 the
-            // new uVar1, and extraout_ECX_00 the new extraout_ECX (issue
-            // 90a63322). What counts there is whether one fewer unnamed symbol
-            // sits on that storage at that first use. A name a review gave,
-            // and a stack local named by its offset, keep their names, and
-            // are told by them.
-            if (!applied.equals(asked) && !takenFromHolder) {
-                String holder = null;
-                boolean still = byPlace
-                    ? unnamedAt(after, askedStorage, askedFirstUse, applied) >= unnamedBefore
-                    : false;
-                for (Iterator<HighSymbol> scan = after.getLocalSymbolMap().getSymbols(); scan.hasNext(); ) {
-                    HighSymbol symbol = scan.next();
-                    if (!byPlace && symbol.getName().equals(asked) && symbol.getStorage().toString().equals(askedStorage)) {
-                        still = true;
-                    }
-                    if (symbol.getName().equals(applied)) {
-                        Address held = symbol.getPCAddress();
-                        holder = symbol.getStorage() + (held == null ? "" : " at " + hex(held));
-                    }
-                }
-                if (still) {
-                    // The holder's storage is the hash of the variable the name
-                    // went to; the write is undone, so it exists no more and
-                    // naming it again finds nothing (issue 90a63322).
-                    throw new Failure(409, "the name " + applied + " landed on another variable (" + holder + "), not on "
-                        + asked + " (" + askedStorage + "). The write was undone, so nothing was changed, and that "
-                        + "storage was made by the write itself: it does not exist now, and naming it finds nothing. "
-                        + "This can depend on the order: name the function's other "
-                        + "variables and try again, and only if it is still refused say what " + asked + " is in a comment");
-                }
-            }
-            Iterator<HighSymbol> now = after.getLocalSymbolMap().getSymbols();
-            while (now.hasNext()) {
-                HighSymbol symbol = now.next();
-                if (!symbol.getName().equals(applied)) continue;
-                answer.addProperty("storage", symbol.getStorage().toString());
-                Address first = symbol.getPCAddress();
-                answer.addProperty("first_use", first == null ? null : hex(first));
-                answer.addProperty("parameter", symbol.isParameter());
-                // The type it holds now, so an ok can be read back in the answer itself.
-                if (symbol.getDataType() != null) answer.addProperty("type", symbol.getDataType().getDisplayName());
-            }
-        }
-        return answer;
-    }
-
-    /**
-     * The refusal of a name the function no longer decompiles with: two names
-     * on values the decompiler joins into one variable stop it ("Symbols …
-     * assigned to the same variable"). Answered as applied, every later write
-     * in the function failed (issue 3da5af2b); refused, it rolls back.
-     */
-    private Failure stoppedDecompiling(DecompileResults results, String name, String storage, Address firstUse) {
-        String why = results == null ? null : results.getErrorMessage();
-        return new Failure(409, "with the name " + name + " on " + storage
-            + (firstUse == null ? "" : " at " + hex(firstUse)) + " the function does not decompile"
-            + (why == null || why.isBlank() ? "" : ": " + why.trim())
-            + ". Nothing was changed. If the decompiler says two names are on the same variable, it joins the two values:"
-            + " keep the name the first one has and say what this one is in an eol comment");
-    }
-
-    /**
-     * The decompiler can decline a type it was given: the symbol stays as it
-     * was, and an unusable one is left in the program with a warning at the top
-     * of the C. Answered as applied, that would be a success with no effect, so
-     * the call is refused here and its transaction rolls all of it back.
-     */
-    private void requireTypeTaken(Function function, String name, DataType type) throws Failure {
-        decompiled.remove(function.getEntryPoint());
-        DecompileResults results = decompile(function);
-        HighFunction high = results == null ? null : results.getHighFunction();
-        DataType now = null;
-        HighSymbol held = null;
-        if (high != null) {
-            Iterator<HighSymbol> symbols = high.getLocalSymbolMap().getSymbols();
-            while (symbols.hasNext()) {
-                HighSymbol symbol = symbols.next();
-                if (symbol.getName().equals(name)) { now = symbol.getDataType(); held = symbol; break; }
-            }
-        }
-        // The symbol can report the type it was given while the decompiler
-        // could not use it: a zero-hash temporary holds it in the program, and
-        // the C warns and keeps its placeholder (issue 7ed6937e). The warning
-        // decides as much as the type does.
-        boolean warned = typeWarning(results, name);
-        boolean declined = warned || (now != null && !sameType(now, type));
-        // The answer below rolls back: what was just decompiled is of the
-        // program as it will no longer be.
-        decompiled.remove(function.getEntryPoint());
-        if (declined) {
-            throw new Failure(409, "the decompiler did not take the type " + type.getDisplayName() + " for " + name
-                + (warned ? ": its C says \"WARNING: Unable to use type for symbol " + name + "\" and keeps a placeholder type"
-                    : now == null ? "" : ": it still reads as " + now.getDisplayName())
-                + " — nothing was changed; " + typeSourceHint(held, name));
-        }
-    }
-
-    /**
-     * Why a local the decompiler shows cannot be named, or null when it can
-     * (issue 29280951). A temporary the decompiler maps only after its types
-     * are settled — a value merged from several definitions, say — gets the
-     * hash 0 and no variable: a name has no varnode to be keyed by, cannot be
-     * found again by the next decompile, and Ghidra's rename dies on it.
-     */
-    static String unnameableReason(HighSymbol symbol) {
-        if (symbol == null || symbol.getHighVariable() != null) return null;
-        ghidra.program.model.listing.VariableStorage storage = symbol.getStorage();
-        if (storage == null || !(storage.isHashStorage() || storage.isUniqueStorage())) return null;
-        Address first = symbol.getPCAddress();
-        return "the decompiler gives this local no storage it can keep (" + storage
-            + ", a temporary with no variable behind it), so a name cannot stick to it — say what it is in an eol"
-            + " comment" + (first == null ? "" : " at " + hex(first)) + ", or type or name the value it is computed from";
-    }
-
-    /**
-     * Where a value whose own type the decompiler refuses comes from, said as
-     * what to type instead (issue c223d7e0). The warning is the decompiler's
-     * late mapping of a hash symbol: the temporary it names only exists after
-     * the types are settled, so a type on its hash can never take, and the
-     * type has to sit on the value that defines it.
-     */
-    static String typeSourceHint(HighSymbol symbol, String name) {
-        String fallback = "type the value it comes from, or say in a comment what it is";
-        if (symbol == null) return fallback;
-        ghidra.program.model.pcode.HighVariable variable = symbol.getHighVariable();
-        ghidra.program.model.pcode.Varnode rep = variable == null ? null : variable.getRepresentative();
-        ghidra.program.model.pcode.PcodeOp def = rep == null ? null : rep.getDef();
-        if (def == null) return fallback;
-        String at = def.getSeqnum() == null ? "" : " at " + hex(def.getSeqnum().getTarget());
-        String prefix = "the decompiler only finds " + name + " after its types are settled, so a type on it cannot take. ";
-        switch (def.getOpcode()) {
-            case ghidra.program.model.pcode.PcodeOp.CALL: {
-                ghidra.program.model.pcode.Varnode target = def.getInput(0);
-                String callee = target == null ? "the callee" : hex(target.getAddress());
-                return prefix + "It is the return value of the call" + at + " to " + callee
-                    + ": type that function's return instead";
-            }
-            case ghidra.program.model.pcode.PcodeOp.CALLIND:
-                return prefix + "It is the return value of the indirect call" + at
-                    + ": type the return of the function pointer called there instead";
-            case ghidra.program.model.pcode.PcodeOp.LOAD:
-                return prefix + "It is read from memory" + at
-                    + ": type the pointer it is read through (or the field it is read from) instead";
-            case ghidra.program.model.pcode.PcodeOp.COPY:
-            case ghidra.program.model.pcode.PcodeOp.CAST:
-            case ghidra.program.model.pcode.PcodeOp.INT_ZEXT:
-            case ghidra.program.model.pcode.PcodeOp.INT_SEXT:
-            case ghidra.program.model.pcode.PcodeOp.SUBPIECE: {
-                ghidra.program.model.pcode.HighVariable source = def.getInput(0) == null ? null : def.getInput(0).getHigh();
-                String from = source == null || source.getName() == null ? "its source" : source.getName();
-                return prefix + "It is " + def.getMnemonic() + " of " + from + at + ": type " + from + " instead";
-            }
-            default:
-                return prefix + "It is computed" + at + " (" + def.getMnemonic()
-                    + "), with no variable or call of its own to type: say in a comment what it is";
-        }
-    }
-
-    /** Whether the decompiled C says it could not use the type recorded for `name`. */
-    private static boolean typeWarning(DecompileResults results, String name) {
-        var c = results == null ? null : results.getDecompiledFunction();
-        return c != null && java.util.regex.Pattern.compile(
-            "Unable to use type for symbol " + java.util.regex.Pattern.quote(name) + "(?![A-Za-z0-9_])").matcher(c.getC()).find();
-    }
-
-    /**
-     * How many symbols other than `name` the decompiled function holds on
-     * `storage` with the first use `firstUse` and a name of the decompiler's
-     * own — the temporaries a rename there is meant to take one from.
-     */
-    private static int unnamedAt(HighFunction high, String storage, Address firstUse, String name) {
-        int count = 0;
-        for (Iterator<HighSymbol> scan = high.getLocalSymbolMap().getSymbols(); scan.hasNext(); ) {
-            HighSymbol symbol = scan.next();
-            if (symbol.isParameter() || symbol.getName().equals(name)) continue;
-            if (!symbol.getStorage().toString().equals(storage)) continue;
-            boolean there = firstUse == null ? symbol.getPCAddress() == null : firstUse.equals(symbol.getPCAddress());
-            // A temporary holding several values is there at each of their starts.
-            if (!there && firstUse != null) there = tempPieces(high, symbol).containsKey(firstUse);
-            if (!there) continue;
-            if (!symbol.isNameLocked()) count++;
-        }
-        return count;
-    }
-
-    /**
-     * The values one unnamed decompiler temporary holds, by the address each
-     * is written at, when it holds more than one. The decompiler gives such a
-     * temporary no hash of its own (`HASH:00000000:1`) and one symbol over
-     * values it merged — each read of a port in a read-modify-write — and
-     * naming the symbol names one of them. Each value's address is where its
-     * own hash places it, which is where it is written: it stays the same as
-     * the others are named, so it tells one value from the next across a
-     * batch. A value with no hash of its own is left out. Empty for anything
-     * else.
-     */
-    private static java.util.TreeMap<Address, ghidra.program.model.pcode.Varnode> tempPieces(
-            HighFunction high, HighSymbol symbol) {
-        java.util.TreeMap<Address, ghidra.program.model.pcode.Varnode> pieces = tempWebs(high, symbol).starts();
-        if (pieces.size() < 2) pieces.clear();
-        return pieces;
-    }
-
-    /**
-     * An unnamed zero-hash temporary's values, by web: `starts` holds each
-     * web's first value by its address, `startOf` maps every value's address
-     * to its web's start. Empty for anything else.
-     */
-    private record TempWebs(java.util.TreeMap<Address, ghidra.program.model.pcode.Varnode> starts,
-                            java.util.Map<Address, Address> startOf) {}
-
-    private static TempWebs tempWebs(HighFunction high, HighSymbol symbol) {
-        java.util.TreeMap<Address, ghidra.program.model.pcode.Varnode> pieces = new java.util.TreeMap<>();
-        java.util.Map<Address, Address> startOf = new java.util.HashMap<>();
-        TempWebs none = new TempWebs(pieces, startOf);
-        if (high == null || symbol.isParameter() || symbol.isNameLocked()) return none;
-        ghidra.program.model.listing.VariableStorage storage = symbol.getStorage();
-        if (!storage.isHashStorage() || storage.getFirstVarnode().getOffset() != 0) return none;
-        return valueWebs(high, symbol.getHighVariable());
-    }
-
-    /**
-     * The webs of one decompiler variable's values, as `tempWebs` tells them,
-     * for any variable: values in different webs of one variable are there
-     * only because the decompiler merges unrelated temporaries of one type
-     * whose lives do not overlap (its merge by data type, issue d132224e).
-     * Such a merge is not required, and the decompiler does not weigh names
-     * in it: a value named on its own hash stays apart only with its type
-     * locked; named alone, it takes in every value of its type it may, and a
-     * second name on one of them loses to the first.
-     */
-    private static TempWebs valueWebs(HighFunction high, ghidra.program.model.pcode.HighVariable variable) {
-        java.util.TreeMap<Address, ghidra.program.model.pcode.Varnode> pieces = new java.util.TreeMap<>();
-        java.util.Map<Address, Address> startOf = new java.util.HashMap<>();
-        TempWebs none = new TempWebs(pieces, startOf);
-        if (variable == null || variable.getInstances() == null) return none;
-        // Values that meet at a join (a MULTIEQUAL or INDIRECT whose result
-        // is the same variable) are one variable in the C — `x = A;` on one
-        // path, `x = B;` on the other, then a read of x — and the decompiler
-        // puts them back together however they are named (issue 1df1ef78).
-        // Such a web is one piece, listed at its first value.
-        ghidra.program.model.pcode.Varnode[] values = variable.getInstances();
-        java.util.Map<ghidra.program.model.pcode.Varnode, Integer> index = new java.util.IdentityHashMap<>();
-        for (int i = 0; i < values.length; i++) index.put(values[i], i);
-        int[] web = new int[values.length];
-        for (int i = 0; i < web.length; i++) web[i] = i;
-        java.util.function.IntUnaryOperator root = i -> { while (web[i] != i) i = web[i]; return i; };
-        for (int i = 0; i < values.length; i++) {
-            ghidra.program.model.pcode.PcodeOp def = values[i].getDef();
-            if (def == null || (def.getOpcode() != ghidra.program.model.pcode.PcodeOp.MULTIEQUAL
-                    && def.getOpcode() != ghidra.program.model.pcode.PcodeOp.INDIRECT)) continue;
-            for (ghidra.program.model.pcode.Varnode input : def.getInputs()) {
-                Integer j = index.get(input);
-                if (j != null) web[root.applyAsInt(j)] = root.applyAsInt(i);
-            }
-        }
-        java.util.Map<Integer, Address> webStart = new java.util.HashMap<>();
-        java.util.Map<Address, Integer> valueWeb = new java.util.HashMap<>();
-        for (int i = 0; i < values.length; i++) {
-            ghidra.program.model.pcode.Varnode value = values[i];
-            ghidra.program.model.pcode.PcodeOp def = value.getDef();
-            if (def == null || def.getOpcode() == ghidra.program.model.pcode.PcodeOp.MULTIEQUAL
-                    || def.getOpcode() == ghidra.program.model.pcode.PcodeOp.INDIRECT) continue;
-            ghidra.program.model.pcode.DynamicHash hash = new ghidra.program.model.pcode.DynamicHash(value, high);
-            if (hash.getHash() == 0 || hash.getAddress() == null) continue;
-            int w = root.applyAsInt(i);
-            valueWeb.put(hash.getAddress(), w);
-            Address held = webStart.get(w);
-            if (held != null && held.compareTo(hash.getAddress()) <= 0) continue;
-            if (held != null) pieces.remove(held);
-            webStart.put(w, hash.getAddress());
-            pieces.put(hash.getAddress(), value);
-        }
-        for (java.util.Map.Entry<Address, Integer> each : valueWeb.entrySet()) {
-            startOf.put(each.getKey(), webStart.get(each.getValue()));
-        }
-        return none;
-    }
-
-    /** The local symbol whose variable holds a value written at `at` (by its own hash's address). */
-    private static HighSymbol valueHolder(HighFunction high, String at) {
-        for (Iterator<HighSymbol> scan = high.getLocalSymbolMap().getSymbols(); scan.hasNext(); ) {
-            HighSymbol symbol = scan.next();
-            if (symbol.isParameter() || symbol.getHighVariable() == null) continue;
-            if (symbol.getHighVariable().getInstances() == null) continue;
-            for (ghidra.program.model.pcode.Varnode value : symbol.getHighVariable().getInstances()) {
-                if (value.getDef() == null) continue;
-                ghidra.program.model.pcode.DynamicHash hash = new ghidra.program.model.pcode.DynamicHash(value, high);
-                if (hash.getAddress() != null && hex(hash.getAddress()).equalsIgnoreCase(at)) return symbol;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Names one value of a temporary that holds several (`tempPieces`): a
-     * local on that value's own hash, at the address it is written — what
-     * Ghidra commits for a temporary it names, but for the value asked for
-     * rather than the one the decompiler took to stand for them all.
-     */
-    private void nameTempPiece(Function function, HighFunction high, ghidra.program.model.pcode.Varnode piece,
-                               String name, DataType type) throws Exception {
-        ghidra.program.model.pcode.DynamicHash hash = new ghidra.program.model.pcode.DynamicHash(piece, high);
-        DataType held = type != null ? type : ghidra.program.model.data.Undefined.getUndefinedDataType(piece.getSize());
-        held = held.clone(program.getDataTypeManager());
-        if (held.getLength() != piece.getSize()) {
-            throw new Failure(400, "the value is " + piece.getSize() + " bytes and " + held.getDisplayName() + " is "
-                + held.getLength() + ": a temporary's size cannot change. Nothing was changed");
-        }
-        ghidra.program.model.listing.VariableStorage storage = new ghidra.program.model.listing.VariableStorage(
-            program, ghidra.program.model.address.AddressSpace.HASH_SPACE.getAddress(hash.getHash()), piece.getSize());
-        int offset = (int) hash.getAddress().subtract(function.getEntryPoint());
-        function.addLocalVariable(new ghidra.program.model.listing.LocalVariableImpl(name, offset, held, storage, program),
-                                  SourceType.USER_DEFINED);
-    }
-
-    /** The same type by the name the C prints as well as by its layout. */
-    private static boolean sameNamedType(DataType a, DataType b) {
-        return a.isEquivalent(b) && a.getDisplayName().equals(b.getDisplayName());
-    }
-
-    private static boolean sameType(DataType a, DataType b) {
-        return a.isEquivalent(b) || stripTypedef(a).isEquivalent(stripTypedef(b));
-    }
-
-    private static DataType stripTypedef(DataType type) {
-        return type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
     }
 
     /**
@@ -12537,54 +11532,6 @@ public class Owner {
         return restored;
     }
 
-    /**
-     * What holds a name in a function's namespace, for a rename Ghidra refused
-     * because the name was taken: the refusal alone names neither address nor
-     * kind, and a symbol no decompiled variable shows is otherwise invisible.
-     */
-    private static String firstUseOf(Function function, ghidra.program.model.listing.Variable variable) {
-        return hex(function.getEntryPoint().addWrap(variable.getFirstUseOffset()));
-    }
-
-    /** What a storage holds now, for a refusal: the decompiler's symbols and the table's variables. */
-    private String candidates(Function function, HighFunction high, String storage) {
-        java.util.Set<String> found = new java.util.LinkedHashSet<>();
-        Iterator<HighSymbol> symbols = high.getLocalSymbolMap().getSymbols();
-        while (symbols.hasNext()) {
-            HighSymbol symbol = symbols.next();
-            if (!symbol.getStorage().toString().equals(storage)) continue;
-            Address first = symbol.getPCAddress();
-            found.add(symbol.getName() + (symbol.isParameter() ? " (parameter " + symbol.getCategoryIndex() + ")"
-                : " (first_use " + (first == null ? "none" : hex(first)) + ")"));
-        }
-        for (ghidra.program.model.listing.Variable variable : function.getLocalVariables()) {
-            if (!variable.getVariableStorage().toString().equals(storage)) continue;
-            found.add(variable.getName() + " (first_use " + firstUseOf(function, variable) + ")");
-        }
-        return found.isEmpty() ? "that storage holds nothing now" : "that storage holds " + String.join(", ", found);
-    }
-
-    private String holderOf(String name, Function function) {
-        if (name == null) return "";
-        StringBuilder holders = new StringBuilder();
-        java.util.Iterator<ghidra.program.model.symbol.Symbol> symbols =
-            program.getSymbolTable().getSymbols(name, function).iterator();
-        while (symbols.hasNext()) {
-            ghidra.program.model.symbol.Symbol symbol = symbols.next();
-            holders.append(holders.length() == 0 ? " — the name is already held by " : "; ")
-                   .append(symbol.getSymbolType().toString().toLowerCase(java.util.Locale.ROOT))
-                   .append(" at ").append(hex(symbol.getAddress()));
-            // The address alone is the storage space's, which no call takes;
-            // the variable's storage is what to rename it by.
-            if (symbol.getObject() instanceof ghidra.program.model.listing.Variable variable) {
-                holders.append(" (storage ").append(variable.getVariableStorage());
-                if (!(variable instanceof Parameter)) holders.append(", first_use ").append(firstUseOf(function, variable));
-                holders.append(")");
-            }
-        }
-        return holders.toString();
-    }
-
     /** A field's or an enum member's comment; false when the type has no such member. */
     private static boolean comment(DataType type, String member, String text) {
         String value = text.isBlank() ? null : text;
@@ -12902,7 +11849,7 @@ public class Owner {
                    .replaceAll("\\b(IN|OUT|OPTIONAL|EFIAPI)\\b", " ");
     }
 
-    private DataType type(String text) throws Failure {
+    DataType type(String text) throws Failure {
         text = edk2(text);
         if (text.startsWith("/")) return typeAtPath(text);
         importTypes(text);
@@ -13021,7 +11968,7 @@ public class Owner {
      * target's names. The thunk's C is the decompiler's view of one call; no
      * store keeps it, as a thunk has no body to review.
      */
-    private void refuseThunkVariables(Function function, String verb) throws Failure {
+    void refuseThunkVariables(Function function, String verb) throws Failure {
         if (!function.isThunk()) return;
         Function target = function.getThunkedFunction(true);
         String to = target == null ? "its target" : target.getName() + " (" + hex(target.getEntryPoint()) + ")";
@@ -13030,7 +11977,7 @@ public class Owner {
             + "Name the variables in the target; nothing was changed");
     }
 
-    private Function functionAt(String text) throws Failure {
+    Function functionAt(String text) throws Failure {
         Address address = address(text);
         Function function = program.getFunctionManager().getFunctionAt(address);
         if (function == null) function = program.getFunctionManager().getFunctionContaining(address);
@@ -13048,25 +11995,19 @@ public class Owner {
         }
     }
 
+    /** Drops what was decompiled of a function. */
+    void forget(Function function) { decompiled.remove(function.getEntryPoint()); }
+
+    /** A frame slot the decompiler keeps no name on: recorded once the refused change is rolled back. */
+    void refuseSlot(Address firstUse, String storage) { refusedSlot = new Object[] {firstUse, storage}; }
+
     /**
      * A function's decompilation, kept until the program changes: a rename
      * changes the C of the function and of every caller, so any change
      * empties the whole cache, and a function is decompiled again only when
      * it is read.
      */
-    /** Whether the decompiled function holds a variable of this name. */
-    private boolean decompilerShows(Function function, String name) {
-        DecompileResults results = decompile(function);
-        HighFunction high = results == null ? null : results.getHighFunction();
-        if (high == null) return false;
-        Iterator<HighSymbol> symbols = high.getLocalSymbolMap().getSymbols();
-        while (symbols.hasNext()) {
-            if (symbols.next().getName().equals(name)) return true;
-        }
-        return false;
-    }
-
-    private DecompileResults decompile(Function function) {
+    DecompileResults decompile(Function function) {
         long now = program.getModificationNumber();
         if (now != decompiledAt) {
             decompiled.clear();
@@ -13088,7 +12029,7 @@ public class Owner {
 
     // MARK: - Plumbing
 
-    private static String hex(Address address) {
+    static String hex(Address address) {
         return "0x" + Long.toHexString(ExportCode.linear(address)).toUpperCase();
     }
 
@@ -13115,7 +12056,7 @@ public class Owner {
         }
     }
 
-    private static String required(JsonObject body, String name) throws Failure {
+    static String required(JsonObject body, String name) throws Failure {
         String value = string(body, name, null);
         if (value == null || value.isEmpty()) throw new Failure(400, name + " is required");
         return value;
@@ -13134,7 +12075,7 @@ public class Owner {
         }
     }
 
-    private static String string(JsonObject body, String name, String fallback) {
+    static String string(JsonObject body, String name, String fallback) {
         JsonElement value = body.get(name);
         return value == null || value.isJsonNull() ? fallback : value.getAsString();
     }
@@ -13177,9 +12118,12 @@ public class Owner {
         try (OutputStream body = exchange.getResponseBody()) { body.write(bytes); }
     }
 
-    private void error(HttpExchange exchange, int status, String message) {
+    private void error(HttpExchange exchange, int status, String message) { error(exchange, status, null, message); }
+
+    private void error(HttpExchange exchange, int status, String code, String message) {
         try {
             JsonObject answer = new JsonObject();
+            if (code != null) answer.addProperty("code", code);
             answer.addProperty("error", message);
             json(exchange, status, answer);
         } catch (Exception ignored) {

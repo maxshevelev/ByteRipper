@@ -1196,9 +1196,10 @@ public actor GhidraHost {
             if let key = key as? String, let value = value as? String { headers[key.lowercased()] = value }
         }
         guard (200..<300).contains(http.statusCode) else {
-            let message = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
+            let failure = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let message = failure?["error"] as? String
                 ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-            throw GhidraHostError(.refused, message, status: http.statusCode)
+            throw GhidraHostError(.refused, message, status: http.statusCode, code: failure?["code"] as? String)
         }
         return (data, headers)
     }

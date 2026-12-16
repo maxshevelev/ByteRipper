@@ -218,7 +218,7 @@ module follows a function from its C alone. Every review applies eight rules.
 
 ### Rule 3 in practice
 
-- **V1.** After each `ghidra_rename_variable`, compare the answer's storage and `first_use` with those sent; `stale: true` or an unexpected `parameter: true` is a miss. Read locals and types back.
+- **V1.** After each `ghidra_rename_variable`, compare the answer's storage and `first_use` with those sent; `shown: false` or an unexpected `parameter: true` is a miss. Read locals and types back.
   Why: `ok` has landed on another local, renamed parameter 0, and kept a type other than the one sent.
 - **V2.** Name temporaries — register pieces, `HASH:` locals, `bVar1`, `pEVar1` — in the first pass, with `storage` and `first_use`, by what the code does with them. Try the call before saying it is refused, and quote the answer.
   Why: a reopen to name them costs a second full read; plates have claimed refusals no call made.

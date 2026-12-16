@@ -146,13 +146,16 @@ public struct HTTPResponse: Sendable {
     /// `{"error": "…"}`, the shape `byteripper-cas` refuses with — and
     /// `"rights"` beside it when the refusal names the rights a token lacks,
     /// so a client says which instead of reading the sentence
-    /// (`Design/SERVER_HEADLESS_PLAN.md` decision 4).
+    /// (`Design/SERVER_HEADLESS_PLAN.md` decision 4). `"code"` is the refusal
+    /// by name, when the call has a list of them (`Design/TOOL_CONTRACTS.md` §4).
     public static func error(_ error: HTTPError) -> HTTPResponse {
         struct Failure: Encodable {
             let error: String
             let rights: [String]?
+            let code: String?
         }
-        return json(Failure(error: error.message, rights: error.rights.isEmpty ? nil : error.rights.map(\.rawValue)),
+        return json(Failure(error: error.message, rights: error.rights.isEmpty ? nil : error.rights.map(\.rawValue),
+                            code: error.code),
                     status: error.status)
     }
 
@@ -208,8 +211,11 @@ public struct HTTPError: Error, Equatable, Sendable, CustomStringConvertible {
     /// answer carries them as values, so a client names the rights to add
     /// rather than reading them out of a sentence.
     public let rights: [HTTPRight]
+    /// The refusal by name, when the call has a list of them.
+    public let code: String?
 
-    public init(_ status: HTTPStatus, _ message: String, rights: [HTTPRight] = []) {
+    public init(_ status: HTTPStatus, _ message: String, rights: [HTTPRight] = [], code: String? = nil) {
+        self.code = code
         self.status = status
         self.message = message
         self.rights = rights

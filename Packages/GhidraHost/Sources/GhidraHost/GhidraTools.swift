@@ -1342,9 +1342,9 @@ public enum GhidraTools {
             },
             write("ghidra_function_locals_reset", "clear/locals", "Let a function's locals go",
                   "Removes the local variables of the function at `address` — the decompiler's and the "
-                  + "review's; a thunk's are its target's and are refused — "
-                  + "review's, or with `names` only those — and decompiles it again, answering what was cleared "
-                  + "(`locals`: each one's name, storage, first use and type, to give back what matters with "
+                  + "review's, or with `names` only those; a name that is not there is refused and nothing goes. "
+                  + "A thunk's are its target's and are refused. It decompiles the function again and answers what was cleared "
+                  + "(`locals_removed`: each one's name, storage, first use and type, to give back what matters with "
                   + "`ghidra_rename_variable`) and whether the C now decompiles (`decompiles`), with the error "
                   + "when it does not. The candidate for a function the decompiler refuses, such as two symbols "
                   + "assigned to one variable, where names it kept stand in the way: name the two its error names "
@@ -1393,12 +1393,17 @@ public enum GhidraTools {
                     one call, each in a transaction of its own: the answer lists what applied and why \
                     an entry did not. A name already held is answered with the holder — its kind, \
                     address, `storage` and `first_use` — and those rename the holder, even one the \
-                    decompiler no longer shows (the answer then says `stale: true`); freeing the name \
-                    is what lets the local take it. A thunk — `thunk_of` in `ghidra_function` — has no variables of its own: Ghidra keeps its target's, so naming one of its locals or parameters is refused; name them in the target. A `first_use` that is no longer the variable's is refused with what the storage holds now, since a retype can merge locals: list them again. A type the decompiler does not take is refused and nothing is changed — and so is one it records but cannot use, which the C marks `WARNING: Unable to use type for symbol` (a zero-hash temporary's, typically) — the refusal then says what to type instead: the call whose return it is, the pointer it is read through, the variable it is copied or cut from, or that it is computed and only a comment can say what it is; such a type already on the local is refused too, not answered `type_unchanged`. \
-                    A wider type takes the storage of the locals it now covers and Ghidra removes them: \
-                    `locals_removed` names each with its storage. \
+                    decompiler no longer shows (the answer then says `shown: false`); freeing the name \
+                    is what lets the local take it. A thunk — `thunk_of` in `ghidra_function` — has no variables of its own: Ghidra keeps its target's, so naming one of its locals or parameters is refused; name them in the target. A `first_use` that is no longer the variable's is refused with what the storage holds now, since a retype can merge locals: list them again. A type the decompiler does not take is refused and nothing is changed — and so is one it records but cannot use, which the C marks `WARNING: Unable to use type for symbol` (a zero-hash temporary's, typically) — the refusal then says what to type instead: the call whose return it is, the pointer it is read through, the variable it is copied or cut from, or that it is computed and only a comment can say what it is; such a type already on the local is refused too, not answered `unchanged`. \
+                    A wider type on a stack slot takes in the locals that lie wholly inside it: they are its \
+                    fields now. `locals_removed` lists each local that went, with its storage, whether a review had \
+                    named it (`named`) and `why`; `locals_hidden` lists a review's locals the function still has and \
+                    the C printed before this call and prints no more. A named local it would cover only in part is refused. \
+                    The answer says what `place` was named (parameter, slot, register, value, storage, leftover) \
+                    and whether the C prints it (`shown`); a leftover is a variable of the function's table \
+                    the C no longer uses. \
                     The answer gives the `type` the local holds after the call. A type it holds already, by the \
-                    same name, is not written again — the answer says `type_unchanged` — while a typedef over \
+                    same name, is not written again; a call that changes nothing answers `unchanged` — while a typedef over \
                     the same base (`UINT64` for `ulonglong`) is applied, since the C prints its name.
                     """,
                 inputSchema: AgentSchema.object([
@@ -2438,7 +2443,7 @@ public enum GhidraTools {
             }
             return .json(value)
         } catch let error as GhidraHostError {
-            throw AgentToolError(error.message)
+            throw AgentToolError(error.code.map { "`\($0)`: " + error.message } ?? error.message)
         }
     }
 }

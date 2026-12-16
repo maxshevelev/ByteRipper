@@ -672,7 +672,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
 
     /// Issue aff3367c: a frame's first slot typed as the whole buffer takes
     /// in the named slots that lie wholly inside it — they are its fields, and
-    /// the answer lists them as `absorbed`. A slot it covers only in part is
+    /// the answer lists them in `locals_removed`. A slot it covers only in part is
     /// still refused, in words about stack slots.
     func testTypingTheFirstStackSlotAsTheBufferAbsorbsTheSlotsInside() async throws {
         try await open(try image())
@@ -727,10 +727,19 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let merged = try await post("/v1/rename/variable", [
             "function": entry, "storage": a.storage, "name": "ProbeBuffer",
             "type": "UINT8[\(c.start + c.size - a.start)]"])
-        let absorbed = (merged["absorbed"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-        XCTAssertEqual(Set(absorbed), ["ProbePieceB", "ProbePieceC"], "\(merged)")
-        XCTAssertTrue((merged["absorbed"] as? [[String: Any]] ?? []).contains { $0["storage"] as? String == c.storage },
-                      "\(merged)")
+        let removed = (merged["locals_removed"] as? [[String: Any]] ?? []).filter { $0["named"] as? Bool == true }
+        XCTAssertEqual(Set(removed.compactMap { $0["name"] as? String }), ["ProbePieceB", "ProbePieceC"], "\(merged)")
+        XCTAssertTrue(removed.allSatisfy { $0["why"] as? String == "inside" }, "\(merged)")
+        XCTAssertTrue(removed.contains { $0["storage"] as? String == c.storage }, "\(merged)")
+        XCTAssertEqual(merged["place"] as? String, "slot")
+        // The place C had is no place any more, and the refusal says whose it is.
+        let gone = try JSONSerialization.data(withJSONObject: ["function": entry, "storage": c.storage, "name": "ProbeAgain"])
+        do {
+            let answer = try await host.write(module, "/v1/rename/variable", body: gone)
+            XCTFail("a slot inside the buffer was named: \(String(data: answer, encoding: .utf8) ?? "")")
+        } catch {
+            XCTAssertTrue("\(error)".contains("part of ProbeBuffer"), "\(error)")
+        }
         _ = try await release()
     }
 
@@ -1701,12 +1710,17 @@ final class GhidraOwnerReadBackTests: XCTestCase {
                                                            "first_use": local["first_use"] as Any, "name": "Counted",
                                                            "type": "UINT32"])
         XCTAssertEqual(typed["type"] as? String, "UINT32", "\(typed)")
-        XCTAssertNil(typed["type_unchanged"], "\(typed)")
+        XCTAssertEqual(typed["unchanged"] as? Bool, false, "\(typed)")
         let again = try await post("/v1/rename/variable", ["function": function, "storage": typed["storage"] as Any,
                                                            "first_use": typed["first_use"] as Any, "name": "CountedAgain",
                                                            "type": "UINT32"])
-        XCTAssertEqual(again["type_unchanged"] as? String, "UINT32", "\(again)")
+        XCTAssertEqual(again["type"] as? String, "UINT32", "\(again)")
         XCTAssertEqual(again["name"] as? String, "CountedAgain")
+        XCTAssertEqual(again["unchanged"] as? Bool, false, "\(again)")
+        let same = try await post("/v1/rename/variable", ["function": function, "storage": again["storage"] as Any,
+                                                          "first_use": again["first_use"] as Any, "name": "CountedAgain",
+                                                          "type": "UINT32"])
+        XCTAssertEqual(same["unchanged"] as? Bool, true, "\(same)")
     }
 
     /// An owner left with no record — its host stopped before it wrote

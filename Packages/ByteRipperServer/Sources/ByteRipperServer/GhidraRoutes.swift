@@ -451,7 +451,8 @@ enum GhidraRoutes {
             let message = hidingPaths(error.message)
             switch error.kind {
             case .refused:
-                throw HTTPError(HTTPStatus(error.status == 0 ? 400 : error.status, "Refused"), message)
+                throw HTTPError(HTTPStatus(error.status == 0 ? 400 : error.status, "Refused"), message,
+                                code: error.code)
             case .project:
                 throw HTTPError(error.status == 404 ? .notFound : .unprocessable, message)
             case .install, .owner:

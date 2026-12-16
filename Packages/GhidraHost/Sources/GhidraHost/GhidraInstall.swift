@@ -21,12 +21,16 @@ public struct GhidraHostError: Error, Equatable, Sendable, CustomStringConvertib
     /// The rights a server's 403 names as lacking, by name — `ghidra.use` —
     /// so a client can say which without reading the sentence.
     public let rights: [String]
+    /// The refusal by name, from the call's own list (`Design/TOOL_CONTRACTS.md`
+    /// §4) — `overlap` — for code to read instead of the sentence.
+    public let code: String?
 
-    public init(_ kind: Kind, _ message: String, status: Int = 0, rights: [String] = []) {
+    public init(_ kind: Kind, _ message: String, status: Int = 0, rights: [String] = [], code: String? = nil) {
         self.kind = kind
         self.message = message
         self.status = status
         self.rights = rights
+        self.code = code
     }
 
     public var description: String { message }

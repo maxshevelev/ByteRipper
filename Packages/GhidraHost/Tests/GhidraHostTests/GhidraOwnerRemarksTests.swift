@@ -69,8 +69,8 @@ final class GhidraOwnerRemarksTests: XCTestCase {
                 XCTFail("an unknown name is refused")
             } catch {}
             let reset = try await post("/v1/clear/locals", ["address": entry, "names": ["RemarkKept"]])
-            XCTAssertEqual(reset["names"] as? [String], ["RemarkKept"])
-            let gone = try XCTUnwrap((reset["locals"] as? [[String: Any]])?.first)
+            XCTAssertEqual((reset["locals_removed"] as? [[String: Any]])?.count, 1, "\(reset)")
+            let gone = try XCTUnwrap((reset["locals_removed"] as? [[String: Any]])?.first)
             XCTAssertEqual(gone["name"] as? String, "RemarkKept")
             XCTAssertNotNil(gone["storage"])
             XCTAssertNotNil(gone["type"])

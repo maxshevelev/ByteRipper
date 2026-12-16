@@ -827,7 +827,8 @@ A type of another size gives a slot another extent. For every other variable on 
 | The other variable | Then |
 |---|---|
 | lies wholly inside the new extent | it is a field of the new type now, and goes; named by a review or not |
-| reaches over its edge | `overlap`: refused, with the variable and the offset where it ends |
+| reaches over its edge, named by a review | `overlap`: refused, with the variable and its storage |
+| reaches over its edge, the analysis's own | goes: it holds no work, and the decompiler makes what is left of it anew |
 | is a parameter or the return address | `overlap` |
 | outside | untouched |
 
@@ -838,7 +839,8 @@ said in a comment.
 A value and a whole storage keep their size: another size is `wrong_size`.
 
 **V4.** Everything that went is in `locals_removed`: `name`, `storage`, `first_use`, `type`,
-`named` (a review had named it) and `why` (`inside`, `leftover`). An item that names a place
+`named` (a review had named it) and `why`: `inside`, `edge` and `leftover` by the plan, and
+`replaced` for an unnamed one Ghidra itself took off. An item that names a place
 an earlier item of the call took in is `no_variable`, with the variable that holds it now. It replaces `absorbed`,
 `replaced_hidden` and today's `locals_removed`.
 
@@ -849,7 +851,9 @@ an earlier item of the call took in is `no_variable`, with the variable that hol
 - **V6.** The C prints the name at the place asked for, and the decompiler uses the type.
   For a leftover, `shown: false` says that the C prints nothing of it.
 - **V7.** Every other name of a review is still there, on its place, except those in
-  `locals_removed`. The parameters are the same in number, order and place.
+  `locals_removed`. The parameters are the same in number, order and place. A name that
+  stays in the function's table and that the C printed before and prints no more — the
+  decompiler dropped the value — is in `locals_hidden`, with the fields of V4 but `why`.
 - **V8.** With `shared`, every symbol of that storage has the name.
 
 A write that breaks one of them is refused: `not_kept` (V5, V6, V8) with what the decompiler
@@ -859,7 +863,7 @@ its own decision (§6): the tool says with which variable, and changes nothing.
 ### 14.5 Answer
 
 The same fields for every place: `function`, `place` (its kind), `name`, `storage`,
-`first_use`, `type`, `unchanged`, `shown`, `locals_removed`. With `items`, one such row or a
+`first_use`, `type`, `unchanged`, `shown`, `locals_removed`, `locals_hidden`. With `items`, one such row or a
 refusal for each (M7). `stale` is `shown` turned round, and goes.
 
 ### 14.6 `ghidra_function_locals_reset`
