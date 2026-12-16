@@ -412,7 +412,7 @@ extension GhidraHost {
 
     /// The entries this module is the source of learn what their data references
     /// point at. A linked function offers no review, so nothing else tells them.
-    func teachEntryBytes(_ module: SHA256Digest, rev: Int?, by: String?) async throws {
+    func teachEntryBytes(_ module: SHA256Digest, facts: OwnerCalls.Facts, rev: Int?, by: String?) async throws {
         let index = try await writer.readLibraryIndex()
         var unlearned: [String: (id: String, name: String, kind: String?, body: LibraryBody)] = [:]
         for (id, entry) in index.entries {
@@ -421,7 +421,6 @@ extension GhidraHost {
             }
         }
         guard !unlearned.isEmpty else { return }
-        let facts = try await Self.ask(try await owner(of: module).port, OwnerCalls.facts, .init(constantsOf: []))
         let proposals = facts.functions.compactMap { function -> LibraryProposal? in
             guard let bytes = function.referenceBytes, let held = function.body.flatMap({ unlearned[$0] }) else { return nil }
             return LibraryProposal(body: held.body, name: held.name, kind: held.kind ?? "", address: function.address,

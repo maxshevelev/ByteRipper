@@ -196,7 +196,9 @@ public actor GhidraHost {
     }
 
     public let configuration: Configuration
-    let writer: AnalysisWriter
+    let store: ContentStore
+    /// The store, or the draft of the publish this call is part of.
+    nonisolated var writer: AnalysisWriter { Self.draft ?? store }
     private var install: GhidraInstall?
     /// The owners' own lease tokens: the host writes to an owner under one.
     /// Who may write at all is the work lease (`leaseBook`).
@@ -234,7 +236,12 @@ public actor GhidraHost {
     /// Writes begun and writes still running, per module: a done's answers come
     /// over several awaits, and a write can land between them.
     private var writesBegun: [SHA256Digest: Int] = [:]
-    private var writesRunning: [SHA256Digest: Int] = [:]
+    var writesRunning: [SHA256Digest: Int] = [:]
+    /// Modules being read for a publish: their writes wait (`holdingWrites`),
+    /// as long as a client waits for an answer.
+    var held: Set<SHA256Digest> = []
+    var holdPatience: TimeInterval = 30
+    func setHoldPatience(_ seconds: TimeInterval) { holdPatience = seconds }
     /// Called at a done's two windows, for the tests that land a write in them.
     private var releaseStep: (@Sendable (ReleaseStep) async -> Void)?
     enum ReleaseStep { case compared, givenBack }
@@ -260,9 +267,9 @@ public actor GhidraHost {
     var publishStop: PublishStop?
     func setPublishStop(_ stop: PublishStop?) { publishStop = stop }
 
-    public init(configuration: Configuration = Configuration(), writer: AnalysisWriter) {
+    public init(configuration: Configuration = Configuration(), writer: ContentStore) {
         self.configuration = configuration
-        self.writer = writer
+        self.store = writer
         self.leaseBook = Self.loadLeaseBook(configuration.leasesFile)
         self.issues = configuration.issuesFile.map { IssueBook(file: $0) }
         self.tickets = configuration.ticketsFile.map { TicketBook(file: $0) }
@@ -486,6 +493,7 @@ public actor GhidraHost {
         if path == "/v1/type", writer.keepsTypeArchives, Self.withdrawsShared(body) {
             return try await withdrawSharedType(module, body: body)
         }
+        try await waitForHold(module)
         writesBegun[module, default: 0] += 1
         writesRunning[module, default: 0] += 1
         defer { writesRunning[module, default: 1] -= 1 }
@@ -660,147 +668,6 @@ public actor GhidraHost {
         }
     }
 
-    private func publishBody(_ module: SHA256Digest, by: String?, options: PublishOptions, holder: String?,
-                             byHost: Bool) async throws -> Publication {
-        if !byHost { try requireLease(module, holder: holder) }
-        let project = self.project(module)
-        let record = try await owner(of: module)
-        let linked = (try? project.state())?.reviewed == true ? await linkHeldBodies(module, port: record.port) : (linked: [], error: nil)
-        let state = try project.state()
-        // The export only: the review's types are merged once the registry has
-        // said yes, so a refused publish leaves the shared archive as it was.
-        let (exported, headers) = try await Self.call(record.port, "POST", "/v1/publish?merge_types=0", timeout: 3600)
-        let document = try await Self.call(record.port, "GET", "/v1/review").data
-        let description = try await Self.call(record.port, "GET", "/v1/review/description").data
-        guard let artifact = try JSONSerialization.jsonObject(with: exported) as? [String: Any] else {
-            throw GhidraHostError(.owner, "the owner's artifact is not a JSON object")
-        }
-        let reviewed = headers["x-owner-reviewed"] == "true"
-        let conflicts = (headers["x-owner-type-conflicts"] ?? "").split(separator: ",").map(String.init)
-        let taken = (headers["x-owner-type-taken"] ?? "").split(separator: ",").map(String.init)
-        let origins = Self.typeOrigins(headers["x-owner-type-origins"])
-        let last = state.published
-        let recipe = Self.recipe(for: artifact, types: state.madeWith.types, passes: state.madeWith.passes)
-        if let refusal = Self.languagePatchRefusal(language: artifact["language_patch"] as? String,
-                                                   decompiler: artifact["decompiler_patch"] as? String,
-                                                   over: last?.recipe) {
-            throw GhidraHostError(.refused, refusal, status: 409)
-        }
-        let offer = try Self.libraryOffer(try await Self.call(record.port, "GET", "/v1/library").data, artifact: exported,
-                                         guids: try? await writer.readGuidRegistry())
-
-        // From the registry's decision to the last write, this publish is the
-        // only one on the store.
-        let hold = try await writer.lockPublishes()
-        publishing += 1
-        defer {
-            publishing -= 1
-            hold.release()
-        }
-        // The revision this publish would be, as the store numbers them.
-        let next = ((try await writer.latestRevision(module: module))?.rev ?? 0) + 1
-        // A replacement of registry entries is an agreed proposal's, and only
-        // for what the voters read.
-        var take = LibraryTake.none.with(entryReasons: options.entryReasons)
-        var libraryProposals: [String] = []
-        // Or the author's own correction: entries this module wrote, which no
-        // other module of its size holds, are taken without a vote.
-        var libraryTakenAsOrigin: [String] = []
-        var libraryBlocking: [String: [String]] = [:]
-        if let agreed = try await agreedLibraryTake(module, raw: exported, offer: offer.proposals, reviewed: reviewed) {
-            take = LibraryTake.these(agreed.reasons).with(entryReasons: options.entryReasons)
-            libraryProposals = agreed.proposals
-        } else if let own = try await originLibraryTake(module, raw: exported, offer: offer.proposals,
-                                                        reviewed: reviewed) {
-            libraryBlocking = own.blocking
-            if !own.reasons.isEmpty {
-                take = LibraryTake.these(own.reasons).with(entryReasons: options.entryReasons)
-                libraryTakenAsOrigin = own.names
-            }
-        }
-        // The registry decides first, on everything this publish offers: the
-        // review's candidates, and the changes to entries its functions link to.
-        // A refusal leaves all of it as it was, and stores nothing.
-        let shared = try await keptSharedBodies(try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
-        var offered = shared.proposals
-        // A link reads its entry's text: an entry with none learns it from here.
-        let completion = try await Self.completions(exported, module: module, offer: offer.proposals, offered: offered,
-                                                    reviewed: reviewed, take: take, writer: writer)
-        if let refusal = LibraryRefusal.refusal(completion.refused) {
-            throw GhidraHostError(.refused, refusal + Self.holdersNote(libraryBlocking), status: 409)
-        }
-        offered += completion.proposals
-        let would = offered.isEmpty ? nil : try await writer.previewLibraryEntries(
-            module: module, rev: next - 1, by: by, proposals: offered, take: take)
-        if let refusal = would?.publishRefusal ?? Self.offerRefusal(offer.shortfalls, would: would) {
-            throw GhidraHostError(.refused, refusal + Self.holdersNote(libraryBlocking), status: 409)
-        }
-        let evidence = evidenceCheck(offered)
-        let program = artifact["program"] as? [String: Any] ?? [:]
-        // Then the shared types: merged into a copy of the archive's current
-        // version; one the archive holds differently refuses the publish, here,
-        // before anything is written.
-        let types = writer.keepsTypeArchives && reviewed
-            ? try await decideTypes(module, language: program["language"] as? String ?? "unknown",
-                                    by: by)
-            : nil
-        // Both said yes: the journal goes down before the first write.
-        let identity = ModuleIdentity(sha256: module, size: state.module.size, name: state.module.name,
-                                      kind: state.module.kind,
-                                      language: program["language"] as? String ?? "unknown",
-                                      imageBase: program["image_base"] as? String ?? "0x0",
-                                      phase: state.module.phase, ec: state.module.ec)
-        // A mechanical artifact never replaces another — except this project's
-        // own last publish, which a new one of the same program supersedes.
-        let stored = try await writer.storedAnalysis(module: module, recipe: recipe.id)
-        let ours = stored != nil && last != nil
-            && (stored?.artifact.sha256.hex == last?.artifact || stored?.relinkedFrom?.hex == last?.artifact)
-        var journal = PublishJournal(
-            id: "\(Self.journalStamp())-\(module.hex.prefix(16))", module: module, by: by, startedAt: Self.now(),
-            planned: next, reviewed: reviewed, takeTypeConflicts: false,
-            take: take, offered: offered,
-            exported: try await writer.writeObject(exported), document: try await writer.writeObject(document),
-            description: try await writer.writeObject(description), identity: identity, recipe: recipe,
-            source: SourceIdentity(path: state.source?.path, document: state.source?.document, node: state.source?.node),
-            replace: ours, typeConflicts: types?.merged.conflicts ?? conflicts,
-            typeConflictsTaken: types?.merged.taken ?? taken, typeConflictOrigins: types?.merged.origins ?? origins)
-        journal.objects = [journal.exported, journal.document, journal.description]
-        journal.typesInOwner = !writer.keepsTypeArchives
-        if let types {
-            journal.typesBits = types.bits
-            journal.typesVersion = types.version
-            if !types.proposals.isEmpty { journal.typeProposals = types.proposals }
-            for object in types.version?.files.values.sorted() ?? [] { journal.keep(object) }
-        }
-        let applying = Set(journal.typeProposals ?? []).union(libraryProposals)
-        if !applying.isEmpty { journal.typeProposals = applying.sorted() }
-        try await writeDown(journal)
-        try await applyStoreSteps(&journal)
-        try await applyOwnerSteps(&journal, record: record)
-        try await writer.removeJournal(id: journal.id)
-        await noteProposalsApplied(journal.typeProposals ?? [], module: module, revision: journal.rev,
-                                   version: journal.typesVersion?.version, relinked: journal.library?.relinked ?? [])
-        guard let manifest = journal.manifest else { throw GhidraHostError(.owner, "the publish stored no analysis") }
-        var publication = Publication(manifest: manifest, typeConflicts: journal.typeConflicts,
-                                      typeConflictsTaken: journal.typeConflictsTaken,
-                                      typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
-                                      libraryError: journal.libraryError, staleLinks: await staleLinks(port: record.port))
-        publication.typesError = journal.typesError
-        publication.typesVersion = journal.typesVersion?.version
-        publication.typesTakenAsOrigin = types?.takenAsOrigin ?? []
-        publication.libraryTakenAsOrigin = libraryTakenAsOrigin
-        publication.libraryKeptInModule = shared.kept
-        publication.libraryLinked = linked.linked
-        if publication.libraryError == nil { publication.libraryError = linked.error }
-        publication.project = journal.project
-        publication.projectError = journal.projectError
-        publication.evidence = evidence.warnings
-        publication.evidenceUnchecked = evidence.unchecked
-        publication.evidenceChecked = evidence.checked
-        if !byHost { noteActivity(module, holder: holder, call: "publish", kind: .publish, revision: journal.rev) }
-        return publication
-    }
-
     /// Whether a `/v1/type` body takes a type out of the shared archive.
     static func withdrawsShared(_ body: Data) -> Bool {
         let request = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
@@ -829,21 +696,6 @@ public actor GhidraHost {
     static func addressValue(_ text: String) -> UInt64? {
         let digits = text.lowercased().hasPrefix("0x") ? String(text.dropFirst(2)) : text
         return UInt64(digits, radix: 16)
-    }
-
-    /// The addresses of the offered functions a registry's would-be answer
-    /// takes, as `libraryMarks` will mark them once it is written: a short body
-    /// by the entry its review was made on or the one made of it by name, any
-    /// other by the entry its body or its variant names.
-    static func wouldLink(_ proposals: [LibraryProposal], would: LibraryWriteResult) -> [String] {
-        let rows = would.added + would.updated + would.unchanged + (would.variants ?? [])
-        let accepted = Set(rows.map(\.id))
-        let names = Set(rows.map(\.name))
-        return proposals.compactMap { proposal in
-            if let based = proposal.basedOn ?? proposal.variantOf, accepted.contains(based) { return proposal.address }
-            if accepted.contains(proposal.body.key) || names.contains(proposal.name) { return proposal.address }
-            return nil
-        }
     }
 
     /// The marks a publish leaves: a function the registry took or matched
@@ -1051,179 +903,6 @@ public actor GhidraHost {
         try await Self.$readings.withValue(ExportReadings()) {
             try await previewBody(module, entryReasons: entryReasons, holder: holder)
         }
-    }
-
-    private func previewBody(_ module: SHA256Digest, entryReasons: [String: String],
-                             holder: String?) async throws -> Data {
-        try tellClosed(module, holder: holder)
-        let project = self.project(module)
-        let record = try await owner(of: module)
-        let state = try project.state()
-        let (raw, headers) = try await Self.call(record.port, "POST", "/v1/publish?dry_run=1", timeout: 3600)
-        let document = try await Self.call(record.port, "GET", "/v1/review").data
-        let description = try await Self.call(record.port, "GET", "/v1/review/description").data
-        guard let artifact = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
-            throw GhidraHostError(.owner, "the owner's artifact is not a JSON object")
-        }
-        let reviewed = headers["x-owner-reviewed"] == "true"
-        let conflicts = (headers["x-owner-type-conflicts"] ?? "").split(separator: ",").map(String.init)
-        let stored = try await Self.stored(raw, writer: writer)
-        let storedDocument = ModuleFormat.review(document, of: stored)
-        let artifactDigest = SHA256Digest(data: stored.artifact).hex
-        let documentDigest = SHA256Digest(data: storedDocument).hex
-        let descriptionDigest: String? = description.isEmpty ? nil : SHA256Digest(data: description).hex
-        // What the store holds last decides, as it numbers the revisions.
-        let last = try await writer.latestRevision(module: module)
-        let changed = last?.artifact?.hex != artifactDigest || last?.review.hex != documentDigest
-            || last?.description?.hex != descriptionDigest
-        let functions = artifact["functions"] as? [[String: Any]] ?? []
-        let instructions = functions.reduce(0) { $0 + (($1["instructions"] as? [Any])?.count ?? 0) }
-        var preview: [String: Any] = [
-            "dry_run": true,
-            "reviewed": reviewed && Self.holdsOwnReview(document: storedDocument, description: description),
-            "changed": changed,
-            // A publish writes the registry's states and marks into the artifact,
-            // which a preview cannot: the review's hash holds, this one need not.
-            "artifact": ["sha256": artifactDigest, "size": stored.artifact.count, "before_library_marks": true],
-            "document": ["sha256": documentDigest, "size": storedDocument.count],
-            "functions": functions.count,
-            "instructions": instructions,
-            "types": (artifact["types"] as? [Any])?.count ?? 0,
-            "strings": (artifact["strings"] as? [Any])?.count ?? 0,
-            "type_conflicts": conflicts
-        ]
-        let taken = (headers["x-owner-type-taken"] ?? "").split(separator: ",").map(String.init)
-        // Always present, empty included: a reader tells "nothing to take"
-        // from "this build has no such field".
-        preview["type_conflicts_taken"] = taken
-        let typeOrigins = Self.typeOrigins(headers["x-owner-type-origins"])
-        preview["type_conflict_origins"] = typeOrigins
-        // A type the shared archive holds differently refuses the publish; a
-        // withdrawn name only stays in this module.
-        let replacing = conflicts.filter { !(typeOrigins[$0] ?? "").hasPrefix("withdrawn ") }
-        // An agreed proposal that covers every replacement is what the
-        // publish would apply: the preview says so, as the publish decides it.
-        var agreedProposals: [String]?
-        let previewBits = Self.archiveBits(language: (artifact["program"] as? [String: Any])?["language"] as? String ?? "")
-        // The author's own types, which no other module of this size holds:
-        // the publish takes them without a vote — beside agreed ones too.
-        var takenAsOrigin = false
-        var blocking: [String: [String]] = [:]
-        if writer.keepsTypeArchives, !replacing.isEmpty,
-           let cover = try? await agreedCoverage(module, replacements: replacing), !cover.proposals.isEmpty {
-            var rest = cover.rest.isEmpty
-            if !rest, Self.ownTypes(cover.rest, origins: typeOrigins, module: module) {
-                blocking = await otherTypeHolders(cover.rest, module: module, bits: previewBits)
-                rest = blocking.isEmpty
-            }
-            if rest {
-                agreedProposals = cover.proposals
-                preview["types_agreed"] = cover.proposals
-                if !cover.rest.isEmpty { preview["types_taken_as_origin"] = cover.rest }
-            }
-        }
-        if writer.keepsTypeArchives, !replacing.isEmpty, agreedProposals == nil, blocking.isEmpty,
-           Self.ownTypes(replacing, origins: typeOrigins, module: module) {
-            blocking = await otherTypeHolders(replacing, module: module, bits: previewBits)
-            if blocking.isEmpty {
-                takenAsOrigin = true
-                preview["types_taken_as_origin"] = replacing
-            }
-        }
-        if writer.keepsTypeArchives, !replacing.isEmpty, agreedProposals == nil, !takenAsOrigin {
-            let names = Dictionary((try? await writer.newestAnalyses())?.map { ($0.module.sha256.hex, $0.module.name) } ?? [],
-                                   uniquingKeysWith: { first, _ in first })
-            preview["types_refused"] = Self.typeRefusal(replacing, origins: typeOrigins, names: names, version: nil,
-                                                        bits: previewBits) + Self.holdersNote(blocking)
-        }
-        // The version of the shared types the publish would make, as its answer
-        // says it: merged into a throwaway copy of the current version, and
-        // nothing stored. Absent when the types add nothing, as in a publish.
-        if writer.keepsTypeArchives, reviewed, replacing.isEmpty || agreedProposals != nil || takenAsOrigin {
-            let language = (artifact["program"] as? [String: Any])?["language"] as? String ?? ""
-            if let would = try? await wouldBeTypeVersion(module, language: language,
-                                                         take: agreedProposals != nil || takenAsOrigin) {
-                if !would.refused.isEmpty {
-                    // The merge itself could not take them: the publish
-                    // refuses, so the preview does too.
-                    preview["types_taken_as_origin"] = nil
-                    preview["types_agreed"] = nil
-                    let names = Dictionary((try? await writer.newestAnalyses())?.map { ($0.module.sha256.hex, $0.module.name) } ?? [],
-                                           uniquingKeysWith: { first, _ in first })
-                    preview["types_refused"] = Self.typeRefusal(would.refused, origins: typeOrigins, names: names,
-                                                                version: nil, bits: previewBits)
-                } else if let next = would.version {
-                    preview["types_version"] = next
-                }
-            }
-        }
-        preview["stale_links"] = try Self.plain(await staleLinks(port: record.port))
-        if let descriptionDigest {
-            preview["description"] = ["sha256": descriptionDigest, "size": description.count]
-        }
-        var revision: Int?
-        if reviewed {
-            let would = max(1, (last?.rev ?? 0) + (changed ? 1 : 0))
-            revision = would
-            preview["revision"] = would
-        }
-        // What the publish would do to the library registry, without doing
-        // it: the offer is the owner's, the decision the reader's, and the
-        // store answers the would-be result — refusals included — and writes
-        // nothing. Candidates are asked about before anything else makes the
-        // program a review, as the publish refuses them.
-        // The links the revision would hold: those the export already carries,
-        // and the functions this publish offers that the registry would take —
-        // a short body among them becomes a link only by that decision.
-        var links = Set(stored.functions.compactMap(Self.addressValue))
-        do {
-            let offer = try Self.libraryOffer(try await Self.call(record.port, "GET", "/v1/library").data,
-                                              artifact: raw, guids: try? await writer.readGuidRegistry())
-            // An agreed proposal is the publish's decision: the preview answers
-            // what that publish would do.
-            var takeLibrary = LibraryTake.none.with(entryReasons: entryReasons)
-            var libraryBlocking: [String: [String]] = [:]
-            if let agreed = try await agreedLibraryTake(module, raw: raw, offer: offer.proposals, reviewed: reviewed) {
-                takeLibrary = LibraryTake.these(agreed.reasons).with(entryReasons: entryReasons)
-                preview["library_agreed"] = agreed.proposals
-            } else if let own = try await originLibraryTake(module, raw: raw, offer: offer.proposals,
-                                                            reviewed: reviewed) {
-                libraryBlocking = own.blocking
-                if !own.reasons.isEmpty {
-                    takeLibrary = LibraryTake.these(own.reasons).with(entryReasons: entryReasons)
-                    preview["library_taken_as_origin"] = own.names
-                }
-            }
-            let shared = try await keptSharedBodies(try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
-            var offered = shared.proposals
-            if !shared.kept.isEmpty { preview["library_kept_in_module"] = shared.kept }
-            let completion = try await Self.completions(raw, module: module, offer: offer.proposals, offered: offered, reviewed: reviewed,
-                                                        take: takeLibrary, writer: writer)
-            offered += completion.proposals
-            let evidence = evidenceCheck(offered)
-            if !evidence.warnings.isEmpty { preview["evidence"] = try Self.plain(evidence.warnings) }
-            if let unchecked = evidence.unchecked { preview["evidence_unchecked"] = unchecked }
-            if evidence.checked > 0 { preview["evidence_checked"] = evidence.checked }
-            if let refusal = LibraryRefusal.refusal(completion.refused) {
-                preview["library_refused"] = refusal + Self.holdersNote(libraryBlocking)
-            } else if !offered.isEmpty {
-                let would = try await writer.previewLibraryEntries(
-                    module: module, rev: revision, by: nil, proposals: offered,
-                    take: takeLibrary)
-                preview["library"] = try Self.plain(would)
-                if let refusal = would.publishRefusal ?? Self.offerRefusal(offer.shortfalls, would: would) {
-                    preview["library_refused"] = refusal + Self.holdersNote(libraryBlocking)
-                } else if reviewed {
-                    links.formUnion(Self.wouldLink(offered, would: would).compactMap(Self.addressValue))
-                }
-            } else if let refusal = Self.offerRefusal(offer.shortfalls, would: nil) {
-                preview["library_refused"] = refusal
-            }
-        } catch {
-            preview["library_error"] = "\(error)"
-        }
-        preview["links"] = links.count
-        return try JSONSerialization.data(withJSONObject: preview, options: [.sortedKeys])
     }
 
     /// The module given back by its holder: what the lease changed published

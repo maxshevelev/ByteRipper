@@ -831,7 +831,9 @@ final class GhidraHostCandidateTests: XCTestCase {
         _ = await made.stop(reviewed)
         _ = await made.stop(other)
 
-        func run(_ stop: PublishStop?) async throws -> [String: String] {
+        // `first`: by the steps of the first schema, whose journals may still
+        // lie in a store.
+        func run(_ stop: PublishStop?, first: Bool = false) async throws -> [String: String] {
             let directory = original.deletingLastPathComponent()
                 .appendingPathComponent("GhidraHostCandidateTests-stop-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -843,14 +845,39 @@ final class GhidraHostCandidateTests: XCTestCase {
                                   writer: store)
             try await host.take(reviewed)
             guard let stop else {
-                _ = try await host.publish(reviewed, by: "agent")
+                // The dry run is the publish's own plan: the same decisions, and
+                // nothing written.
+                let before = try tree(store.root)
+                let dry = try json(await host.publishPreview(reviewed))
+                XCTAssertEqual(try tree(store.root), before, "a dry run writes nothing")
+                let published = try await host.publish(reviewed, by: "agent")
+                XCTAssertEqual((dry["artifact"] as? [String: Any])?["sha256"] as? String, published.manifest.artifact.sha256.hex)
+                XCTAssertEqual((dry["document"] as? [String: Any])?["sha256"] as? String, published.manifest.reading?.review?.hex)
+                XCTAssertEqual(dry["revision"] as? Int, published.manifest.reading?.rev)
+                XCTAssertEqual(dry["types_version"] as? Int, published.typesVersion)
+                for (key, rows) in [("added", published.library?.added), ("updated", published.library?.updated)] {
+                    let said = ((dry["library"] as? [String: Any])?[key] as? [[String: Any]])?.compactMap { $0["name"] as? String }
+                    XCTAssertEqual(said, rows?.map(\.name), key)
+                }
                 let state = try await publishedState(store, reviewed, host)
                 _ = await host.stop(reviewed)
                 return state
             }
-            await host.setPublishStop(stop)
             do {
-                _ = try await host.publish(reviewed, by: "agent")
+                if first {
+                    let record = try await host.owner(of: reviewed)
+                    _ = await host.linkHeldBodies(reviewed, port: record.port)
+                    let plan = try await host.publishPlan(reviewed, record: record, by: "agent", entryReasons: [:], holding: true)
+                    var journal = plan.decided
+                    for object in journal.objects { try store.putObject(plan.draft.object(object)) }
+                    try await host.writeDown(journal)
+                    await host.setPublishStop(stop)
+                    try await host.applyStoreSteps(&journal)
+                    try await host.applyOwnerSteps(&journal, record: record)
+                } else {
+                    await host.setPublishStop(stop)
+                    _ = try await host.publish(reviewed, by: "agent")
+                }
                 XCTFail("\(stop) did not stop the publish")
             } catch is PublishStopped {
             }
@@ -870,25 +897,30 @@ final class GhidraHostCandidateTests: XCTestCase {
         XCTAssertEqual(whole["verify"], "")
         XCTAssertTrue(whole.contains { $0.key.hasPrefix("types ") && !$0.key.hasSuffix(" copy") && !$0.value.isEmpty },
                       "the publish makes a version of the shared types: \(whole.filter { $0.key.hasPrefix("types") })")
-        var stops = PublishJournal.Step.allCases.map { PublishStop(step: $0, marked: true) }
-        stops += [.library, .code, .revision, .equates, .analysis, .typeVersion, .marks, .types, .project]
-            .map { PublishStop(step: $0, marked: false) }
+        func name(_ stop: PublishStop, _ first: Bool) -> String {
+            stop.step.rawValue + (stop.file.map { "-\($0)" } ?? "") + (stop.marked ? "" : "-unmarked") + (first ? "-first" : "")
+        }
+        var stops = ([.files] + PublishJournal.Step.owner).map { (PublishStop(step: $0, marked: true), false) }
+        stops += [0, 1, 3, nil].map { (PublishStop(step: .files, marked: false, file: $0), false) }
+        stops += [.marks, .types, .project].map { (PublishStop(step: $0, marked: false), false) }
+        stops += PublishJournal.Step.store.map { (PublishStop(step: $0, marked: true), true) }
+        stops += [.library, .code, .revision, .equates, .analysis, .typeVersion].map { (PublishStop(step: $0, marked: false), true) }
         if let only = ProcessInfo.processInfo.environment["PUBLISH_STOP_ONLY"] {
-            stops = stops.filter { "\($0.step.rawValue)\($0.marked ? "" : "-unmarked")" == only }
+            stops = stops.filter { name($0.0, $0.1) == only }
         }
         // Four at a time: each is a store and a project of its own.
-        try await withThrowingTaskGroup(of: (PublishStop, [String: String]).self) { group in
+        try await withThrowingTaskGroup(of: (String, [String: String]).self) { group in
             var waiting = stops[...]
             func start() {
                 guard let stop = waiting.popFirst() else { return }
-                group.addTask { (stop, try await run(stop)) }
+                let said = name(stop.0, stop.1)
+                group.addTask { (said, try await run(stop.0, first: stop.1)) }
             }
             for _ in 0..<4 { start() }
             var done = 0
-            while let (stop, state) = try await group.next() {
+            while let (name, state) = try await group.next() {
                 start()
                 done += 1
-                let name = "\(stop.step.rawValue)\(stop.marked ? "" : " unmarked")"
                 // Minutes in all: a line for each, so a run that hangs is told from one that works.
                 print("STOP \(done)/\(stops.count) \(name)")
                 for key in Set(whole.keys).union(state.keys).sorted() where whole[key] != state[key] {
@@ -896,6 +928,45 @@ final class GhidraHostCandidateTests: XCTestCase {
                 }
             }
         }
+    }
+
+    private func tree(_ folder: URL) throws -> [String: Data] {
+        var found: [String: Data] = [:]
+        for case let url as URL in try XCTUnwrap(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)) {
+            // The empty lock file comes with the first reader that takes it.
+            if url.lastPathComponent != ".lock", let data = try? Data(contentsOf: url) { found[url.path] = data }
+        }
+        return found
+    }
+
+    /// A write made while a publish runs waits for the program to be read, is
+    /// in no revision, and stays to be published.
+    func testAWriteDuringAPublishIsNotInItAndStaysUnpublished() async throws {
+        let (host, store, module, directory) = try await setUp("during")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let listed = try await functions(host, module)
+        let entry = try XCTUnwrap(listed.first?["entry"] as? String)
+        _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": "BeforeThePublish", "by": "agent"]))
+        let running = Task { try await host.publish(module, by: "agent") }
+        while await !host.held.contains(module) { try await Task.sleep(nanoseconds: 2_000_000) }
+        await host.setHoldPatience(0)
+        do {
+            _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": "Never", "by": "agent"]))
+            XCTFail("a write that cannot wait is told to come again")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 503)
+        }
+        await host.setHoldPatience(600)
+        _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": "DuringThePublish", "by": "agent"]))
+        let published = try await running.value
+        XCTAssertTrue(try store.artifact(for: published.manifest).functions.contains { $0.name == "BeforeThePublish" })
+        let due = await host.holdsUnpublishedWrites(module)
+        XCTAssertTrue(due)
+        let next = try await host.publish(module, by: "agent")
+        XCTAssertTrue(try store.artifact(for: next.manifest).functions.contains { $0.name == "DuringThePublish" })
+        let left = await host.holdsUnpublishedWrites(module)
+        XCTAssertFalse(left)
+        _ = await host.stop(module)
     }
 
     func testAPlateFunctionIDWroteDoesNotKeepAWholeMatchFromLinking() async throws {

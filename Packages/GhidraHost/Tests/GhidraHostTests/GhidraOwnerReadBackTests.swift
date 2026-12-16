@@ -1173,8 +1173,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     }
 
     private func restartHost() async {
-        let (configuration, writer) = (await host.configuration, await host.writer)
-        host = GhidraHost(configuration: configuration, writer: writer)
+        let (configuration, store) = (await host.configuration, await host.store)
+        host = GhidraHost(configuration: configuration, writer: store)
     }
 
     /// A restarted server holds no lease, and a done with no new write still publishes what the project holds.

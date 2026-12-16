@@ -1249,9 +1249,9 @@ extension ContentStore {
 
     /// The registry's index; empty while nothing was ever offered.
     public func libraryIndex() throws -> LibraryIndex {
-        guard FileManager.default.fileExists(atPath: libraryIndexURL.path) else { return LibraryIndex() }
+        guard hasFile(libraryIndexURL) else { return LibraryIndex() }
         do {
-            let data = try Data(contentsOf: libraryIndexURL)
+            let data = try readFile(libraryIndexURL)
             if let known = LibraryIndexReading.shared.index(of: data, at: libraryIndexURL.path) { return known }
             var index = try decoder.decode(LibraryIndex.self, from: data)
             // Written down with the index's next write.
@@ -1267,9 +1267,9 @@ extension ContentStore {
     public func libraryHistory(id: String) throws -> LibraryHistory? {
         guard SafeName.isSafe(id) else { throw CodeAnalysisError.invalidName(id) }
         let url = libraryHistoryURL(id)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard hasFile(url) else { return nil }
         do {
-            return try decoder.decode(LibraryHistory.self, from: Data(contentsOf: url))
+            return try decoder.decode(LibraryHistory.self, from: readFile(url))
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
         }
@@ -1362,7 +1362,7 @@ extension ContentStore {
             func identity(of proposal: LibraryProposal) -> LibraryBody {
                 proposal.body.withOwnIdentity(module: module, address: proposal.address) { id in
                     index.entries[id] != nil || index.bodies[id] != nil || index.takenOut?[id] != nil
-                        || FileManager.default.fileExists(atPath: libraryHistoryURL(id).path)
+                        || hasFile(libraryHistoryURL(id))
                 }
             }
             // A short body bound to an entry, with the entry's instructions
@@ -1883,7 +1883,7 @@ extension ContentStore {
     public func mirrorLibrary(_ index: LibraryIndex) throws {
         try withLock {
             let data = try encoder.encode(index)
-            if (try? Data(contentsOf: libraryIndexURL)) != data {
+            if (try? readFile(libraryIndexURL)) != data {
                 try atomicWrite(data, to: libraryIndexURL)
             }
         }

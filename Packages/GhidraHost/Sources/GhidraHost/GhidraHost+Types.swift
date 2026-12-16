@@ -56,8 +56,11 @@ extension GhidraHost {
         let current = try await currentTypeArchive(bits: bits)
         if let current {
             for (stored, local) in Self.archiveFileNames(bits: bits) {
-                try FileManager.default.copyItem(at: current.folder.appendingPathComponent(stored),
-                                                 to: folder.appendingPathComponent(local))
+                let file = current.folder.appendingPathComponent(stored)
+                // A version a draft has just made is in no folder yet.
+                let data = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file)
+                    : try await writer.readObject(current.version.files[stored] ?? SHA256Digest(data: Data()))
+                try data.write(to: folder.appendingPathComponent(local))
             }
         }
         return (folder, current?.version)
@@ -126,11 +129,21 @@ extension GhidraHost {
         }
     }
 
+    /// What a publish does to the shared types.
+    struct TypesDecision: Sendable {
+        var merged: TypesMerged
+        var bits: String
+        /// The next version; nil when the merge changed nothing, or is refused.
+        var version: TypeArchiveVersion?
+        var proposals: [String] = []
+        var takenAsOrigin: [String] = []
+        var refusal: String?
+    }
+
     /// The publish's types decided while it holds the store: merged into a
     /// copy of the current version, refused when one would replace a type the
     /// archive holds, and the next version when the copy changed.
-    func decideTypes(_ module: SHA256Digest, language: String, by: String?) async throws
-        -> (merged: TypesMerged, bits: String, version: TypeArchiveVersion?, proposals: [String], takenAsOrigin: [String]) {
+    func decideTypes(_ module: SHA256Digest, language: String, by: String?) async throws -> TypesDecision {
         let bits = Self.archiveBits(language: language)
         var (folder, current) = try await archiveWorkingCopy(bits: bits)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -178,16 +191,16 @@ extension GhidraHost {
         if !merged.replacements.isEmpty {
             let names = Dictionary((try? await writer.newestAnalyses())?.map { ($0.module.sha256.hex, $0.module.name) } ?? [],
                                    uniquingKeysWith: { first, _ in first })
-            throw GhidraHostError(.refused, Self.typeRefusal(merged.replacements, origins: merged.origins, names: names,
-                                                             version: current?.version, bits: bits)
-                                  + Self.holdersNote(blocking), status: 409)
+            return TypesDecision(merged: merged, bits: bits, refusal: Self.typeRefusal(
+                merged.replacements, origins: merged.origins, names: names, version: current?.version, bits: bits)
+                + Self.holdersNote(blocking))
         }
         let version = try await nextTypeVersion(
             bits: bits, folder: folder, after: current, answer: merged, by: by, module: module,
             reason: takenAsOrigin.isEmpty ? nil
                 : "taken from the module that wrote them, no other \(bits) module holding them: "
                     + takenAsOrigin.joined(separator: ", "))
-        return (merged, bits, version, proposals, takenAsOrigin)
+        return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: takenAsOrigin)
     }
 
     /// Whether every replaced type was written into the shared archive by
@@ -253,31 +266,6 @@ extension GhidraHost {
         let listed = holders.keys.sorted().map { "\($0): \(holders[$0]!.joined(separator: ", "))" }
         return " This module wrote them, but other modules hold them, so a change needs a vote — "
             + listed.joined(separator: "; ") + "."
-    }
-
-    /// The version `decideTypes` would make, worked out on a copy and with
-    /// nothing written: nil when the merge leaves the archive as it is. With
-    /// it, the types the merge still could not take — what `decideTypes`
-    /// would refuse — so a preview decides as the publish does.
-    func wouldBeTypeVersion(_ module: SHA256Digest, language: String, take: Bool) async throws
-        -> (version: Int?, refused: [String]) {
-        let bits = Self.archiveBits(language: language)
-        let (folder, current) = try await archiveWorkingCopy(bits: bits)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let merged = TypesMerged(try await typesCall(module, take ? "/v1/types/merge?take_type_conflicts=1" : "/v1/types/merge",
-                                                     body: try JSONSerialization.data(withJSONObject: ["archive": folder.path])))
-        let refused = merged.replacements
-        guard merged.changed else { return (nil, refused) }
-        if let current {
-            var same = true
-            for (stored, local) in Self.archiveFileNames(bits: bits) {
-                let url = folder.appendingPathComponent(local)
-                let data = FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : Data("{}".utf8)
-                if current.files[stored] != SHA256Digest(data: data) { same = false; break }
-            }
-            if same { return (nil, refused) }
-        }
-        return ((current?.version ?? 0) + 1, refused)
     }
 
     static func typeRefusal(_ names: [String], origins: [String: String], names modules: [String: String],

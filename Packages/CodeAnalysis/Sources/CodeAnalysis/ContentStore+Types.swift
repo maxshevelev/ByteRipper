@@ -86,9 +86,9 @@ extension ContentStore {
     public func typeArchive(bits: String) throws -> TypeArchiveIndex? {
         try checkBits(bits)
         let url = typeArchiveIndexURL(bits)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard hasFile(url) else { return nil }
         do {
-            return try decoder.decode(TypeArchiveIndex.self, from: Data(contentsOf: url))
+            return try decoder.decode(TypeArchiveIndex.self, from: readFile(url))
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
         }
@@ -158,7 +158,7 @@ extension ContentStore {
                 }
                 let folder = typeArchiveFolder(bits: bits, version: version.version)
                 for (file, digest) in version.files.sorted(by: { $0.key < $1.key }) {
-                    guard let data = try? Data(contentsOf: folder.appendingPathComponent(file)) else {
+                    guard let data = try? readFile(folder.appendingPathComponent(file)) else {
                         problems.append("\(name)/\(version.version)/\(file): cannot be read")
                         continue
                     }

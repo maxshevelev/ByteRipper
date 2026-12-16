@@ -33,6 +33,7 @@ extension ContentStore {
     }
 
     public func deleteJournal(id: String) throws {
+        try dropStaged(id: id)
         let url = try journalFile(id)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         do {

@@ -128,7 +128,7 @@ extension ContentStore {
 
     /// The record kept for an artifact, as it is: not checked, not made.
     public func storedCodeIndex(of artifact: SHA256Digest) -> CodeIndexRecord? {
-        guard let data = try? Data(contentsOf: indexRecordURL(artifact)),
+        guard let data = try? readFile(indexRecordURL(artifact)),
               let record = try? JSONDecoder().decode(CodeIndexRecord.self, from: data),
               record.version == CodeIndexRecord.currentVersion, record.artifact == artifact else { return nil }
         return record
@@ -137,7 +137,7 @@ extension ContentStore {
     /// The digest of the library registry the store reads functions
     /// through now.
     func registryState() -> String {
-        guard let data = try? Data(contentsOf: libraryIndexURL) else { return "none" }
+        guard let data = try? readFile(libraryIndexURL) else { return "none" }
         return SHA256Digest(data: data).hex
     }
 
@@ -347,12 +347,12 @@ extension ContentStore {
         }
         for url in contents(of: indexesURL.appendingPathComponent("artifacts", isDirectory: true)) {
             let name = url.deletingPathExtension().lastPathComponent
-            if SHA256Digest(hex: name).map(artifacts.contains) != true { try? FileManager.default.removeItem(at: url) }
+            if SHA256Digest(hex: name).map(artifacts.contains) != true { try? removeFile(url) }
         }
         for url in contents(of: indexesURL.appendingPathComponent("functions", isDirectory: true)) {
             let text = (try? String(contentsOf: url, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.flatMap(SHA256Digest.init(hex:)).map(objects.contains) != true {
-                try? FileManager.default.removeItem(at: url)
+                try? removeFile(url)
             }
         }
     }

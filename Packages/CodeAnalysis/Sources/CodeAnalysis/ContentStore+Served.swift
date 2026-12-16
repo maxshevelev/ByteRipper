@@ -16,12 +16,12 @@ extension ContentStore {
     /// keeps a directory per served store, so a server whose store was
     /// replaced is never mistaken for the one it was.
     public func identity() throws -> String {
-        if let data = try? Data(contentsOf: identityURL),
+        if let data = try? readFile(identityURL),
            let identity = try? decoder.decode(Identity.self, from: data) {
             return identity.id
         }
         return try withLock {
-            if let data = try? Data(contentsOf: identityURL),
+            if let data = try? readFile(identityURL),
                let identity = try? decoder.decode(Identity.self, from: data) {
                 return identity.id
             }
@@ -56,14 +56,14 @@ extension ContentStore {
                 let data = try encoder.encode(manifest)
                 // An unchanged manifest is not written again: a write is an
                 // FSEvents change, and the app reloads on it.
-                if (try? Data(contentsOf: url)) != data {
+                if (try? readFile(url)) != data {
                     try atomicWrite(data, to: url)
                 }
             }
             let historyURL = reviewHistoryURL(module.module)
             if let history = module.history {
                 let data = try encoder.encode(history)
-                if (try? Data(contentsOf: historyURL)) != data {
+                if (try? readFile(historyURL)) != data {
                     try atomicWrite(data, to: historyURL)
                 }
             } else {

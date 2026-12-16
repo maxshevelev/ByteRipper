@@ -414,6 +414,7 @@ public class Owner {
                 }
                 if (path.equals("/v1/library/apply")) { json(exchange, 200, libraryApply(exchange)); return; }
                 if (path.equals("/v1/library/mark")) { json(exchange, 200, libraryMarkRequest(exchange)); return; }
+                if (path.equals("/v1/settle")) { json(exchange, 200, settle(exchange)); return; }
                 if (path.equals("/v1/types/merge")) { json(exchange, 200, typesMerge(exchange)); return; }
                 if (path.equals("/v1/types/efiapi")) { json(exchange, 200, typesEfiApi(exchange)); return; }
                 if (path.equals("/v1/types/edk2enums")) { json(exchange, 200, typesEdk2Enums(exchange)); return; }
@@ -2096,6 +2097,10 @@ public class Owner {
         // registry has said yes, so a refused publish leaves the shared
         // archive as it was.
         boolean mergeTypes = !"0".equals(parameters.get("merge_types"));
+        // `for_publish=1` with a dry run: what the server's publish reads. The
+        // program is left as it is — a publish may still be refused — and
+        // `/v1/published` then takes the writes this export holds off the list.
+        boolean forPublish = "1".equals(parameters.get("for_publish"));
         if (!dryRun) writeLibraryStates();
         // An owner that ends in a long export loses what it has not saved, and
         // a preview is the same export as a publish (issue ed2c2d6c).
@@ -2108,6 +2113,8 @@ public class Owner {
         int transaction = program.startTransaction("type member names");
         boolean named = false;
         try {
+            // A preview's links read as the publish's do, and are given back too.
+            if (dryRun) refreshLibraryStates();
             named = nameFunctionPointerMembers();
             named |= settleUnknownConventions();
         } finally {
@@ -2149,10 +2156,33 @@ public class Owner {
             if (!dryRun) {
                 if (mergeTypes) clearJournal();
                 else journalExported = copyOf(journal);
+            } else if (forPublish) {
+                journalExported = copyOf(journal);
             }
         } finally {
             if (dryRun) endTransaction(transaction, false, before);
         }
+    }
+
+    /**
+     * `POST /v1/settle`: what an export prints written into the program — the
+     * registry's states, the members' names, the conventions — once the publish
+     * that printed it is stored.
+     */
+    private JsonObject settle(HttpExchange exchange) throws Exception {
+        requireLease(exchange);
+        writeLibraryStates();
+        long before = program.getModificationNumber();
+        int transaction = program.startTransaction("type member names");
+        boolean named = false;
+        try {
+            named = nameFunctionPointerMembers();
+            named |= settleUnknownConventions();
+        } finally {
+            endTransaction(transaction, named, before);
+        }
+        if (program.isChanged()) saveProgram("publish");
+        return identity();
     }
 
     /**
@@ -6813,7 +6843,7 @@ public class Owner {
     private static String journalKindOf(String path) {
         if (!path.startsWith("/v1/") || path.equals("/v1/publish") || path.equals("/v1/lease")
             || path.equals("/v1/save") || path.equals("/v1/stop") || path.startsWith("/v1/preview/")
-            || path.equals("/v1/export")) return null;
+            || path.equals("/v1/export") || path.equals("/v1/settle")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 

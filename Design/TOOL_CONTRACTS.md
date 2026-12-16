@@ -386,11 +386,25 @@ offers with their gaps, the shared types' comparison, and the write number N. It
 nothing. What the export needs settled — names of function-pointer members, calling
 conventions — is settled by the write that brings the type in, and once when a project of
 an older build is opened; a transaction held open over a publish would take other calls'
-writes into it. A write that arrives during the snapshot waits for it. A function with no
+writes into it. A write that arrives during the snapshot waits for it, up to 30 seconds, and is then
+answered `busy` (503) with nothing written. A function with no
 write since its C was last made is not decompiled again.
 
+The functions an entry of the registry identifies already are linked before the snapshot, as
+a write of the host: their callers' C is then in the same revision. These links stay if the
+publish is refused, since the same rule makes them at any other call. A dry run does not
+make them, so its C can still name such a function as the module did.
+
+The export changes nothing in the program, in a publish as in a dry run. What it settles in
+order to print — names of members, conventions, the registry's states — is written in the
+project phase. A dry run of the module's holder keeps the writes out like a publish; anyone
+else's does not, and says `snapshot_held: false`.
+
 **Plan.** `plan(snapshot, registry, shared types, proposals, last revision) → plan or
-refusals`. It is a pure function and writes nothing. It holds:
+refusals`. It runs on a *draft* of the store: reads see the draft's own writes first and the
+folder under them, writes stay in memory. The registry's decision, the revision's number and
+the links in other modules are therefore the store's own code, run once, and nothing is
+written. It holds:
 
 - the identity of every function and the automatic links;
 - the verdict of every offer, every completion of an entry, every unlink;
@@ -401,13 +415,16 @@ refusals`. It is a pure function and writes nothing. It holds:
 
 All refusals are collected, not only the first. A dry run answers here.
 
-**Commit.** The registry, the shared types and each module's history carry a
-**generation**, a number that grows with every write to them. The plan names the ones it
-read. The commit takes the **commit lock**, compares them, and plans again if one has
-moved. Then the plan goes into the journal. *From here the publish cannot be refused any
-more.* The steps write what the plan says, **and decide nothing**: objects, registry,
-types version, revision, sources, the linked modules, the proposals it applied, and last
-the analysis. The commit is done when the analysis names the new revision.
+**Commit.** The draft remembers the digest of every file it read, the names in every folder
+it listed, every file it looked for and did not find, and
+every file it replaces. The commit takes the store's
+lock, compares them, and the publish is planned again if one has moved. Then the plan goes into the journal. *From here the publish cannot be refused any
+more.* It names each file with its digest before and after, and the contents
+lie beside it. Setting them in **decides nothing**: registry, types version, revision,
+sources, the linked modules, and last the analysis. A file that holds neither digest was
+written since by a program that takes no lock: the publish is put aside and named, and the
+module is still due. No other writer meets a commit half done: whoever takes the store's
+lock next sets in what is left of it first. The commit is done when the analysis names the new revision.
 
 - **P9. One lock for every writer.** A publish's commit, a citation, an administrator's
   take-out, restore and split, a proposal, the links in other modules, an import: each
@@ -601,9 +618,13 @@ removed in that step.
    Until step 5 the new identity only *reports* a refuted link; nothing is unlinked in a
    project that today's code would leave.
 3. The plan. The dry run answers from it first; then the publish uses it, and the second
-   implementation is deleted.
-4. The commit and project phases, with the journal holding the plan. The commit
-   lock for every writer (P9), and the remote writer removed (P11). Journals of today's form
+   implementation is deleted. The commit of the plan's files came with it, and with that the
+   remote writer's end (P11): a draft needs the store's folder. Two plans are the same when
+   they decide the same — verdicts, links, revision number, the digests of the artifact and
+   the document; the journal's name and the times in the histories differ.
+4. The project phase with its recovery; the snapshot taken outside the store-wide lock,
+   under which it still runs; the commit lock for every writer (P9), planning
+   without the lock, and the remote client's write calls removed. Journals of today's form
    may lie in any store of the released app: the code that finishes them stays for them
    alone, for one release.
 5. The function states and the tools of §9, F9 included, with the marks of kept projects

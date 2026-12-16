@@ -94,7 +94,7 @@ public final class Server {
             guard let cas else {
                 throw ServerCommand.Failure(description: "the Ghidra role publishes into this server's store, which did not open")
             }
-            let writer: AnalysisWriter = cas.store
+            let writer = cas.store
             let sources = OwnerSources.resolved(explicit: configuration.ghidraScripts)
             // A call on the server's own MCP socket holds a module as "local MCP":
             // the socket does not say who is on it. An HTTP client holds it by

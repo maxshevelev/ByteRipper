@@ -35,7 +35,7 @@ extension ContentStore {
             where url.pathExtension == "json" {
                 var history: LibraryHistory
                 do {
-                    history = try decoder.decode(LibraryHistory.self, from: Data(contentsOf: url))
+                    history = try decoder.decode(LibraryHistory.self, from: readFile(url))
                 } catch {
                     throw CodeAnalysisError.io("\(url.path): \(error)")
                 }
@@ -77,7 +77,7 @@ extension ContentStore {
         }
         let folder = libraryURL.appendingPathComponent("history", isDirectory: true)
         for url in contents(of: folder).sorted(by: { $0.path < $1.path }) where url.pathExtension == "json" {
-            guard let history = try? decoder.decode(LibraryHistory.self, from: Data(contentsOf: url)) else { continue }
+            guard let history = try? decoder.decode(LibraryHistory.self, from: readFile(url)) else { continue }
             for row in history.versions where !holds(row.source) {
                 problems.append(said("library history \(history.id) version \(row.version)", row.source))
             }

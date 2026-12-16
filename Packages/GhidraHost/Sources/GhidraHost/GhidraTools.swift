@@ -2249,7 +2249,7 @@ public enum GhidraTools {
                 entries it left as they were. `dry_run: true` answers the same without storing: the \
                 artifact's counts, the revision it would become, the description's size, the type \
                 conflicts with `types_refused` when they would refuse the publish (or `types_agreed`, the agreed proposals the publish would apply instead), `types_version` when the publish would make a new version of the shared types, and `library`, what the registry would do — with an agreed proposal's entries taken, named in `library_agreed`, or the author's own corrections in `library_taken_as_origin` — with the refusal in \
-                `library_refused`. \
+                `library_refused`. `snapshot_held: false`: another holder could write while this was read. \
                 The export is done, so it costs what a publish costs. Publishing is the point another host sees the work; the \
                 owner also writes the program out when it idles out, is stopped or gets a signal — not \
                 after every change — so only an owner killed outright or crashed loses what came after \

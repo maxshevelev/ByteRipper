@@ -17,13 +17,26 @@ struct PublishJournal: Codable, Sendable {
         case library, code, revision, sources, equates, analysis, typeVersion
         // The owner's.
         case marks, bytes, types, state, project
+        // The whole of the store's part, worked out on a draft and put down at once.
+        case files
 
         var isStore: Bool { Self.store.contains(self) }
         static let store: [Step] = [.library, .code, .revision, .sources, .equates, .analysis, .typeVersion]
         static let owner: [Step] = [.marks, .bytes, .types, .state, .project]
     }
 
+    /// 1: the store's steps are done one after another, each deciding again
+    /// what a server stopped part way has to finish. No publish writes one any
+    /// more; those found are finished. 2: `files` is the store's part.
     var schema = 1
+    /// What the store is to hold in place of what it holds, the module's
+    /// analysis last, with the contents beside the journal.
+    var files: [StagedFile]?
+    /// The owner's counts when the program was read, and whether nothing was
+    /// written between that and the marks.
+    var writesAt: Int?
+    var modificationAt: Int?
+    var quiet: Bool?
     var id: String
     var module: SHA256Digest
     var by: String?
@@ -107,6 +120,8 @@ struct PublishJournal: Codable, Sendable {
 struct PublishStop: Equatable, Sendable {
     var step: PublishJournal.Step
     var marked: Bool
+    /// Of `files`: after how many are in their places, nil for all of them.
+    var file: Int?
 }
 
 struct PublishStopped: Error, CustomStringConvertible {
@@ -125,6 +140,8 @@ extension GhidraHost {
 
     /// A step done: marked in the journal, and the test's stop, if it is this one.
     func mark(_ step: PublishJournal.Step, in journal: inout PublishJournal) async throws {
+        // On a draft nothing is done yet that a journal could say.
+        guard Self.draft == nil else { return journal.done.append(step) }
         if let stop = publishStop, stop.step == step, !stop.marked {
             publishStop = nil
             throw PublishStopped(stop: stop)
@@ -137,7 +154,8 @@ extension GhidraHost {
         }
     }
 
-    /// The store's steps not yet done, from the journal alone.
+    /// The store's steps not yet done, from the journal alone: on a draft for
+    /// a publish, on the store for a journal of the first schema.
     func applyStoreSteps(_ journal: inout PublishJournal) async throws {
         let module = journal.module
         if !journal.did(.library) {
@@ -237,6 +255,9 @@ extension GhidraHost {
                     try await teachEntryEquates(module, artifact: try await writer.readObject(journal.exported),
                                                 rev: rev, by: journal.by)
                 } catch {
+                    // Nothing is stored yet: what cannot be done is an error,
+                    // not a note beside a publish that went on without it.
+                    if Self.draft != nil { throw error }
                     journal.libraryError = "\(error)"
                 }
             }
@@ -247,19 +268,6 @@ extension GhidraHost {
             journal.manifest = try await writer.writeAnalysis(
                 module: journal.identity, recipe: journal.recipe, artifact: try await writer.readObject(stored),
                 source: journal.source, reading: journal.reading, replace: journal.replace)
-            // The code index is the store's own, made again whenever it is
-            // asked for and missing: made after the publish, which does not
-            // wait for it, and a failure costs a reader the wait.
-            await keepModuleBytes(module)
-            let writer = self.writer
-            Task.detached(priority: .utility) {
-                do {
-                    try await writer.writeCodeIndex(artifact: stored, module: module)
-                } catch {
-                    FileHandle.standardError.write(Data(
-                        "code index of \(stored.hex) (module \(module.hex)) not made: \(error)\n".utf8))
-                }
-            }
             try await mark(.analysis, in: &journal)
         }
         if !journal.did(.typeVersion) {
@@ -268,7 +276,6 @@ extension GhidraHost {
             if var version = journal.typesVersion, let bits = journal.typesBits {
                 version.rev = journal.rev
                 _ = try await writer.writeTypeArchive(bits: bits, version: version)
-                try? await refreshArchiveCopy(bits: bits)
             }
             try await mark(.typeVersion, in: &journal)
         }
@@ -281,6 +288,17 @@ extension GhidraHost {
         let module = journal.module
         let project = self.project(module)
         if !journal.did(.marks) {
+            if let at = journal.writesAt {
+                // A write since the program was read is in no revision yet.
+                journal.quiet = (try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes) == at
+            }
+            if journal.files != nil {
+                do {
+                    _ = try await write(module, "/v1/settle", body: Data("{}".utf8), byHost: true)
+                } catch {
+                    journal.libraryError = "\(error)"
+                }
+            }
             if let marks = journal.marks {
                 do {
                     _ = try await write(module, "/v1/library/mark", body: marks, byHost: true)
@@ -291,9 +309,11 @@ extension GhidraHost {
             try await mark(.marks, in: &journal)
         }
         if !journal.did(.bytes) {
-            if journal.reviewed, let rev = journal.rev {
+            // A journal of the second schema holds them in its files.
+            if journal.files == nil, journal.reviewed, let rev = journal.rev {
                 do {
-                    try await teachEntryBytes(module, rev: rev, by: journal.by)
+                    try await teachEntryBytes(module, facts: try await Self.ask(record.port, OwnerCalls.facts, .init(constantsOf: [])),
+                                              rev: rev, by: journal.by)
                 } catch {
                     journal.libraryError = "\(error)"
                 }
@@ -325,8 +345,9 @@ extension GhidraHost {
             // later one is a write the store has not got. Read after the marks,
             // which save the program themselves.
             let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
-            let number = hello?.modification
-            let writes = hello?.writes
+            let quiet = journal.quiet ?? true
+            let number = quiet ? hello?.modification : journal.modificationAt
+            let writes = quiet ? hello?.writes : journal.writesAt
             // A publish that stored nothing new keeps its time: `at` says when
             // this revision was published, and a release with no writes
             // publishes none.
@@ -368,6 +389,22 @@ extension GhidraHost {
         }
     }
 
+    /// The store's part of a publish a server stopped in.
+    func finishStore(_ journal: inout PublishJournal) async throws {
+        if let files = journal.files {
+            guard !journal.did(.files) else { return }
+            try store.settleStages()
+            guard !store.hasStage(id: journal.id) else {
+                throw GhidraHostError(.project, "\(files.count) files of it are not in their places")
+            }
+            try await mark(.files, in: &journal)
+        } else {
+            guard !journal.storeDone else { return }
+            try await applyStoreSteps(&journal)
+        }
+        await afterCommit(journal)
+    }
+
     /// The journals a stopped server left: their store steps done, before any
     /// route opens. Their owner steps wait for the module's next open. One that
     /// cannot be finished stays and is named in `failed`; the others go on.
@@ -382,11 +419,13 @@ extension GhidraHost {
         var recovered = RecoveredPublishes()
         // A version kept before a stop and not yet copied beside the projects.
         await refreshArchiveCopies()
+        try store.dropOrphanedStages()
+        try store.settleStages()
         for data in try await writer.readJournals() {
             do {
                 var journal = try JSONDecoder().decode(PublishJournal.self, from: data)
                 do {
-                    try await applyStoreSteps(&journal)
+                    try await finishStore(&journal)
                     unfinished.insert(journal.module)
                     recovered.finished += 1
                 } catch {
@@ -409,7 +448,7 @@ extension GhidraHost {
     /// The owner's steps of the module's unfinished publishes, now that its
     /// owner runs; the journal goes when they are done.
     func finishPublishes(_ module: SHA256Digest, record: OwnerRecord) async {
-        guard unfinished.contains(module), !finishing.contains(module), publishing == 0 else { return }
+        guard Self.draft == nil, unfinished.contains(module), !finishing.contains(module), publishing == 0 else { return }
         finishing.insert(module)
         defer { finishing.remove(module) }
         do {
@@ -423,17 +462,14 @@ extension GhidraHost {
                 guard var journal = try? JSONDecoder().decode(PublishJournal.self, from: data),
                       journal.module == module else { continue }
                 do {
-                    try await applyStoreSteps(&journal)
+                    try await finishStore(&journal)
                     try await applyOwnerSteps(&journal, record: record)
-                    try await writer.removeJournal(id: journal.id)
+                    try await finish(journal)
                 } catch {
                     // Left for the next start: the journal says where it
                     // stopped. The module's other publishes go on.
                     continue
                 }
-                await noteProposalsApplied(journal.typeProposals ?? [], module: module, revision: journal.rev,
-                                           version: journal.typesVersion?.version,
-                                           relinked: journal.library?.relinked ?? [])
             }
             unfinished.remove(module)
         } catch {

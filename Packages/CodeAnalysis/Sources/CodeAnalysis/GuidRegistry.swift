@@ -297,9 +297,9 @@ extension ContentStore {
 
     /// The registry; empty while it was never seeded.
     public func guidRegistry() throws -> GuidRegistry {
-        guard FileManager.default.fileExists(atPath: guidRegistryURL.path) else { return GuidRegistry() }
+        guard hasFile(guidRegistryURL) else { return GuidRegistry() }
         do {
-            return try decoder.decode(GuidRegistry.self, from: Data(contentsOf: guidRegistryURL))
+            return try decoder.decode(GuidRegistry.self, from: readFile(guidRegistryURL))
         } catch {
             throw CodeAnalysisError.io("\(guidRegistryURL.path): \(error)")
         }
@@ -309,7 +309,7 @@ extension ContentStore {
     public func mirrorGuids(_ registry: GuidRegistry) throws {
         try withLock {
             let data = try encoder.encode(registry)
-            if (try? Data(contentsOf: guidRegistryURL)) != data {
+            if (try? readFile(guidRegistryURL)) != data {
                 try atomicWrite(data, to: guidRegistryURL)
             }
         }
@@ -366,7 +366,7 @@ extension ContentStore {
             }
             if !dryRun {
                 let data = try encoder.encode(registry)
-                if (try? Data(contentsOf: guidRegistryURL)) != data {
+                if (try? readFile(guidRegistryURL)) != data {
                     try atomicWrite(data, to: guidRegistryURL)
                 }
             }

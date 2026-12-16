@@ -1,0 +1,408 @@
+import AnalysisProfiles
+import CodeAnalysis
+import Foundation
+
+/// A publish in four phases (`Design/TOOL_CONTRACTS.md` §8.1): the program of
+/// one moment is read, everything that is to be stored is worked out on a draft
+/// of the store, the draft's files are put in their places, and the project is
+/// told. A dry run is the first two.
+extension GhidraHost {
+    /// What the owner gave of one moment.
+    struct PublishSnapshot: Sendable {
+        var raw: Data
+        var document: Data
+        var description: Data
+        /// The owner's `GET /v1/library`.
+        var offer: Data
+        /// What the registry may learn of its entries' data.
+        var facts: OwnerCalls.Facts?
+        var reviewed: Bool
+        var typeConflicts: [String]
+        var typeConflictsTaken: [String]
+        var typeConflictOrigins: [String: String]
+        var types: TypesDecision?
+        /// The owner's count of writes at that moment.
+        var writes: Int?
+        var modification: Int?
+        var staleLinks: [StaleLink]
+        /// Whether the module's writes were kept out while it was read.
+        var held: Bool
+    }
+
+    /// What a publish would store and why it would not. A plan with a refusal
+    /// has stored nothing in its draft past the point of it.
+    struct PublishPlan: Sendable {
+        var snapshot: PublishSnapshot
+        /// The publish as decided, before a step of it is worked out.
+        var decided: PublishJournal
+        /// The same with every store step done on the draft.
+        var journal: PublishJournal
+        var draft: ContentStore
+        var last: ReviewRevision?
+        var libraryRefusal: String?
+        var typesRefusal: String?
+        /// What the registry answered, refused or not.
+        var library: LibraryWriteResult?
+        var libraryAgreed: [String] = []
+        var libraryTakenAsOrigin: [String] = []
+        var libraryKeptInModule: [String] = []
+        var evidence: (warnings: [GhidraHost.EvidenceWarning], checked: Int, unchecked: String?)
+
+        var refusal: String? {
+            let said = [libraryRefusal, typesRefusal].compactMap { $0 }
+            return said.isEmpty ? nil : said.joined(separator: " ")
+        }
+    }
+
+    /// The store as this call sees it: the draft of the publish it is part of,
+    /// or the store itself.
+    @TaskLocal static var draft: ContentStore?
+    /// Set in a publish's own writes, which pass the hold they are made under.
+    @TaskLocal static var passesHold = false
+
+    // MARK: - Snapshot
+
+    /// The module's writes kept out while `body` runs, and those running let
+    /// finish first. One that waits longer than a call can is told to come again.
+    func holdingWrites<T: Sendable>(_ module: SHA256Digest, _ body: () async throws -> T) async throws -> T {
+        while held.contains(module) { try await Task.sleep(nanoseconds: 50_000_000) }
+        held.insert(module)
+        defer { held.remove(module) }
+        while writesRunning[module, default: 0] > 0 { try await Task.sleep(nanoseconds: 50_000_000) }
+        return try await Self.$passesHold.withValue(true) { try await body() }
+    }
+
+    /// Where a write waits for a snapshot.
+    func waitForHold(_ module: SHA256Digest) async throws {
+        guard !Self.passesHold else { return }
+        let end = Date().addingTimeInterval(holdPatience)
+        while held.contains(module) {
+            guard Date() < end else {
+                throw GhidraHostError(.refused, "the module is being read for a publish, and nothing was written. "
+                                      + "Send the same call again", status: 503)
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    /// The program and everything said of it, changing nothing. Only the
+    /// module's holder keeps the writes out: anyone else's dry run reads a
+    /// program its holder goes on writing, and its answer says so.
+    private func snapshot(_ module: SHA256Digest, port: Int, holding: Bool, by: String?) async throws -> PublishSnapshot {
+        guard holding else { return try await read(module, port: port, held: false, by: by) }
+        return try await holdingWrites(module) { try await read(module, port: port, held: true, by: by) }
+    }
+
+    private func read(_ module: SHA256Digest, port: Int, held: Bool, by: String?) async throws -> PublishSnapshot {
+        // The export only: the review's types are merged by the decision below.
+        let (raw, headers) = try await Self.call(port, "POST", "/v1/publish?dry_run=1&for_publish=1", timeout: 3600)
+        func list(_ name: String) -> [String] { (headers[name] ?? "").split(separator: ",").map(String.init) }
+        let reviewed = headers["x-owner-reviewed"] == "true"
+        guard let artifact = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
+            throw GhidraHostError(.owner, "the owner's artifact is not a JSON object")
+        }
+        let language = (artifact["program"] as? [String: Any])?["language"] as? String ?? "unknown"
+        let types = writer.keepsTypeArchives && reviewed ? try await decideTypes(module, language: language, by: by) : nil
+        var seen = PublishSnapshot(
+            raw: raw, document: try await Self.call(port, "GET", "/v1/review").data,
+            description: try await Self.call(port, "GET", "/v1/review/description").data,
+            offer: try await Self.call(port, "GET", "/v1/library").data,
+            facts: reviewed ? try await Self.ask(port, OwnerCalls.facts, .init(constantsOf: [])) : nil,
+            reviewed: reviewed, typeConflicts: list("x-owner-type-conflicts"), typeConflictsTaken: list("x-owner-type-taken"),
+            typeConflictOrigins: Self.typeOrigins(headers["x-owner-type-origins"]), types: types,
+            staleLinks: await staleLinks(port: port), held: held)
+        // Last, the module still held: the export saves and settles what it
+        // prints, and that is in what was read.
+        let hello = try? await Self.ask(port, OwnerCalls.hello, timeout: 10)
+        seen.writes = hello?.writes
+        seen.modification = hello?.modification
+        return seen
+    }
+
+    // MARK: - Plan
+
+    /// Everything the publish decides, worked out on a draft of the store as it
+    /// is now. The dry run and the publish are this call.
+    func publishPlan(_ module: SHA256Digest, record: OwnerRecord, by: String?, entryReasons: [String: String],
+                     holding: Bool) async throws -> PublishPlan {
+        let draft = store.drafting()
+        return try await Self.$draft.withValue(draft) {
+            let seen = try await snapshot(module, port: record.port, holding: holding, by: by)
+            return try await plan(module, seen, draft: draft, by: by, entryReasons: entryReasons)
+        }
+    }
+
+    private func plan(_ module: SHA256Digest, _ seen: PublishSnapshot, draft: ContentStore, by: String?,
+                      entryReasons: [String: String]) async throws -> PublishPlan {
+        let state = try project(module).state()
+        let published = state.published
+        let artifact = try JSONSerialization.jsonObject(with: seen.raw) as? [String: Any] ?? [:]
+        let recipe = Self.recipe(for: artifact, types: state.madeWith.types, passes: state.madeWith.passes)
+        if let refusal = Self.languagePatchRefusal(language: artifact["language_patch"] as? String,
+                                                   decompiler: artifact["decompiler_patch"] as? String,
+                                                   over: published?.recipe) {
+            throw GhidraHostError(.refused, refusal, status: 409)
+        }
+        let offer = try Self.libraryOffer(seen.offer, artifact: seen.raw, guids: try? await writer.readGuidRegistry())
+        // The revision this publish would be, as the store numbers them.
+        let last = try await writer.latestRevision(module: module)
+        let next = (last?.rev ?? 0) + 1
+        // A replacement of registry entries is an agreed proposal's, and only
+        // for what the voters read. Or the author's own correction: entries
+        // this module wrote, which no other module of its size holds, are
+        // taken without a vote.
+        var take = LibraryTake.none.with(entryReasons: entryReasons)
+        var agreed: [String] = [], ownEntries: [String] = []
+        var blocking: [String: [String]] = [:]
+        if let found = try await agreedLibraryTake(module, raw: seen.raw, offer: offer.proposals, reviewed: seen.reviewed) {
+            take = LibraryTake.these(found.reasons).with(entryReasons: entryReasons)
+            agreed = found.proposals
+        } else if let own = try await originLibraryTake(module, raw: seen.raw, offer: offer.proposals, reviewed: seen.reviewed) {
+            blocking = own.blocking
+            if !own.reasons.isEmpty {
+                take = LibraryTake.these(own.reasons).with(entryReasons: entryReasons)
+                ownEntries = own.names
+            }
+        }
+        let shared = try await keptSharedBodies(
+            try await ownWidth(try await Self.withoutLinked(offer.proposals, writer: writer), module: module), module: module)
+        var offered = shared.proposals
+        // A link reads its entry's text: an entry with none learns it from here.
+        let completion = try await Self.completions(seen.raw, module: module, offer: offer.proposals, offered: offered,
+                                                    reviewed: seen.reviewed, take: take, writer: writer)
+        offered += completion.proposals
+        var libraryRefusal = LibraryRefusal.refusal(completion.refused)
+        var would: LibraryWriteResult?
+        if libraryRefusal == nil {
+            would = offered.isEmpty ? nil : try await writer.previewLibraryEntries(
+                module: module, rev: next - 1, by: by, proposals: offered, take: take)
+            libraryRefusal = would?.publishRefusal ?? Self.offerRefusal(offer.shortfalls, would: would)
+        }
+        libraryRefusal = libraryRefusal.map { $0 + Self.holdersNote(blocking) }
+
+        let program = artifact["program"] as? [String: Any] ?? [:]
+        let identity = ModuleIdentity(sha256: module, size: state.module.size, name: state.module.name,
+                                      kind: state.module.kind,
+                                      language: program["language"] as? String ?? "unknown",
+                                      imageBase: program["image_base"] as? String ?? "0x0",
+                                      phase: state.module.phase, ec: state.module.ec)
+        // A mechanical artifact never replaces another — except this project's
+        // own last publish, which a new one of the same program supersedes.
+        let stored = try await writer.storedAnalysis(module: module, recipe: recipe.id)
+        let ours = stored != nil && published != nil
+            && (stored?.artifact.sha256.hex == published?.artifact || stored?.relinkedFrom?.hex == published?.artifact)
+        let types = seen.types
+        var journal = PublishJournal(
+            id: "\(Self.journalStamp())-\(module.hex.prefix(16))", module: module, by: by, startedAt: Self.now(),
+            planned: next, reviewed: seen.reviewed, takeTypeConflicts: false, take: take, offered: offered,
+            exported: try await writer.writeObject(seen.raw), document: try await writer.writeObject(seen.document),
+            description: try await writer.writeObject(seen.description), identity: identity, recipe: recipe,
+            source: SourceIdentity(path: state.source?.path, document: state.source?.document, node: state.source?.node),
+            replace: ours, typeConflicts: types?.merged.conflicts ?? seen.typeConflicts,
+            typeConflictsTaken: types?.merged.taken ?? seen.typeConflictsTaken,
+            typeConflictOrigins: types?.merged.origins ?? seen.typeConflictOrigins)
+        journal.objects = [journal.exported, journal.document, journal.description]
+        journal.writesAt = seen.writes
+        journal.modificationAt = seen.modification
+        journal.typesInOwner = false
+        if let types {
+            journal.typesBits = types.bits
+            journal.typesVersion = types.version
+            if !types.proposals.isEmpty { journal.typeProposals = types.proposals }
+            for object in types.version?.files.values.sorted() ?? [] { journal.keep(object) }
+        }
+        let applying = Set(journal.typeProposals ?? []).union(agreed)
+        if !applying.isEmpty { journal.typeProposals = applying.sorted() }
+
+        var plan = PublishPlan(snapshot: seen, decided: journal, journal: journal, draft: draft, last: last,
+                               libraryRefusal: libraryRefusal, typesRefusal: types?.refusal, library: would,
+                               libraryAgreed: agreed, libraryTakenAsOrigin: ownEntries,
+                               libraryKeptInModule: shared.kept, evidence: evidenceCheck(offered))
+        guard plan.refusal == nil else { return plan }
+        try await applyStoreSteps(&plan.journal)
+        if seen.reviewed, let facts = seen.facts, let rev = plan.journal.rev {
+            try await teachEntryBytes(module, facts: facts, rev: rev, by: by)
+        }
+        plan.library = plan.journal.library ?? would
+        return plan
+    }
+
+    // MARK: - Commit
+
+    /// The plan's files in their places, with the journal down before the first
+    /// of them; false when something the plan read was written since.
+    private func commit(_ plan: inout PublishPlan) async throws -> Bool {
+        var journal = plan.journal
+        journal.schema = 2
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let stop = publishStop
+        let manifest = AnalysisKey(module: journal.module, recipe: journal.recipe.id).map(store.manifestURL)
+        let done = try plan.draft.commitDraft(id: journal.id, last: manifest, journal: { files, objects in
+            journal.files = files
+            for object in objects { journal.keep(object) }
+            return try encoder.encode(journal)
+        }, after: { position, count in
+            if let stop, stop.step == .files, !stop.marked, stop.file ?? count == position {
+                throw PublishStopped(stop: stop)
+            }
+        })
+        if done { plan.journal = journal }
+        return done
+    }
+
+    /// What follows the store's new state and is no part of it: the copy of the
+    /// shared types the owners read, the module's bytes and the code index.
+    func afterCommit(_ journal: PublishJournal) async {
+        if journal.typesVersion != nil, let bits = journal.typesBits { try? await refreshArchiveCopy(bits: bits) }
+        guard let stored = journal.stored else { return }
+        // The code index is the store's own, made again whenever it is asked
+        // for and missing: the publish does not wait for it, and a failure
+        // costs a reader the wait.
+        let module = journal.module, store = self.store
+        await keepModuleBytes(module)
+        Task.detached(priority: .utility) {
+            do {
+                try await store.writeCodeIndex(artifact: stored, module: module)
+            } catch {
+                FileHandle.standardError.write(Data(
+                    "code index of \(stored.hex) (module \(module.hex)) not made: \(error)\n".utf8))
+            }
+        }
+    }
+
+    // MARK: - The publish and its dry run
+
+    func publishBody(_ module: SHA256Digest, by: String?, options: PublishOptions, holder: String?,
+                     byHost: Bool) async throws -> Publication {
+        if !byHost { try requireLease(module, holder: holder) }
+        let record = try await owner(of: module)
+        // What the registry holds already links as it would at any other call,
+        // in a write of its own: the C the publish stores then reads so.
+        let linked = (try? project(module).state())?.reviewed == true
+            ? await linkHeldBodies(module, port: record.port) : (linked: [], error: nil)
+        let hold = try await store.lockPublishes()
+        publishing += 1
+        defer {
+            publishing -= 1
+            hold.release()
+        }
+        var made: PublishPlan?
+        // Each round reads the program again: the writes it let in are in it,
+        // and the types' decision is about the program it came from.
+        for _ in 0..<4 {
+            var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons, holding: true)
+            if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
+            if try await commit(&plan) {
+                made = plan
+                break
+            }
+        }
+        guard let plan = made else {
+            throw GhidraHostError(.refused, "the registry was written again and again while this publish was decided, "
+                                  + "and nothing was stored. Publish again", status: 503)
+        }
+        var journal = plan.journal
+        try await mark(.files, in: &journal)
+        await afterCommit(journal)
+        try await applyOwnerSteps(&journal, record: record)
+        try await finish(journal)
+        guard let manifest = journal.manifest else { throw GhidraHostError(.owner, "the publish stored no analysis") }
+        var publication = Publication(manifest: manifest, typeConflicts: journal.typeConflicts,
+                                      typeConflictsTaken: journal.typeConflictsTaken,
+                                      typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
+                                      libraryError: journal.libraryError ?? linked.error,
+                                      staleLinks: await staleLinks(port: record.port))
+        publication.typesError = journal.typesError
+        publication.typesVersion = journal.typesVersion?.version
+        publication.typesTakenAsOrigin = plan.snapshot.types?.takenAsOrigin ?? []
+        publication.libraryTakenAsOrigin = plan.libraryTakenAsOrigin
+        publication.libraryKeptInModule = plan.libraryKeptInModule
+        publication.libraryLinked = linked.linked
+        publication.project = journal.project
+        publication.projectError = journal.projectError
+        publication.evidence = plan.evidence.warnings
+        publication.evidenceUnchecked = plan.evidence.unchecked
+        publication.evidenceChecked = plan.evidence.checked
+        if !byHost { noteActivity(module, holder: holder, call: "publish", kind: .publish, revision: journal.rev) }
+        return publication
+    }
+
+    /// The journal gone, its files with it, and those its proposals concern told.
+    func finish(_ journal: PublishJournal) async throws {
+        try await store.removeJournal(id: journal.id)
+        await noteProposalsApplied(journal.typeProposals ?? [], module: journal.module, revision: journal.rev,
+                                   version: journal.typesVersion?.version, relinked: journal.library?.relinked ?? [])
+    }
+
+    func previewBody(_ module: SHA256Digest, entryReasons: [String: String], holder: String?) async throws -> Data {
+        try tellClosed(module, holder: holder)
+        let record = try await owner(of: module)
+        let holding = (try? requireLease(module, holder: holder)) != nil
+        var plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, holding: holding)
+        // A publish or another write went in while this one was worked out: the
+        // answer is to be about one state of the store.
+        for _ in 0..<3 where try !plan.draft.holdsGround() {
+            plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, holding: holding)
+        }
+        return try await Self.$draft.withValue(plan.draft) { try await previewAnswer(plan, module: module) }
+    }
+
+    private func previewAnswer(_ plan: PublishPlan, module: SHA256Digest) async throws -> Data {
+        let seen = plan.snapshot, journal = plan.journal
+        // Refused, the plan stops before the artifact: the answer then says
+        // what the program would be stored as with the registry as it is.
+        let stored = try await Self.stored(
+            plan.refusal == nil ? try await writer.readObject(journal.decided ?? journal.exported) : seen.raw, writer: writer)
+        let storedDocument = ModuleFormat.review(seen.document, of: stored)
+        let artifact = try JSONSerialization.jsonObject(with: seen.raw) as? [String: Any] ?? [:]
+        let artifactDigest = (journal.stored ?? SHA256Digest(data: stored.artifact)).hex
+        let documentDigest = (journal.review ?? SHA256Digest(data: storedDocument)).hex
+        let descriptionDigest: String? = seen.description.isEmpty ? nil : SHA256Digest(data: seen.description).hex
+        let last = plan.last
+        let changed = last?.artifact?.hex != artifactDigest || last?.review.hex != documentDigest
+            || last?.description?.hex != descriptionDigest
+        let functions = artifact["functions"] as? [[String: Any]] ?? []
+        var preview: [String: Any] = [
+            "dry_run": true,
+            // False for anyone but the holder: the program may have been written
+            // while it was read.
+            "snapshot_held": seen.held,
+            "reviewed": seen.reviewed && Self.holdsOwnReview(document: storedDocument, description: seen.description),
+            "changed": changed,
+            "artifact": ["sha256": artifactDigest, "size": stored.artifact.count],
+            "document": ["sha256": documentDigest, "size": storedDocument.count],
+            "functions": functions.count,
+            "instructions": functions.reduce(0) { $0 + (($1["instructions"] as? [Any])?.count ?? 0) },
+            "types": (artifact["types"] as? [Any])?.count ?? 0,
+            "strings": (artifact["strings"] as? [Any])?.count ?? 0,
+            "type_conflicts": journal.typeConflicts,
+            // Always present, empty included: a reader tells "nothing to take"
+            // from "this build has no such field".
+            "type_conflicts_taken": journal.typeConflictsTaken,
+            "type_conflict_origins": journal.typeConflictOrigins,
+            "links": stored.functions.count,
+            "stale_links": try Self.plain(seen.staleLinks)
+        ]
+        if let types = seen.types {
+            if !types.proposals.isEmpty { preview["types_agreed"] = types.proposals }
+            if !types.takenAsOrigin.isEmpty { preview["types_taken_as_origin"] = types.takenAsOrigin }
+            preview["types_version"] = types.version?.version
+        }
+        preview["types_refused"] = plan.typesRefusal
+        if let descriptionDigest {
+            preview["description"] = ["sha256": descriptionDigest, "size": seen.description.count]
+        }
+        if seen.reviewed { preview["revision"] = journal.rev ?? max(1, (last?.rev ?? 0) + (changed ? 1 : 0)) }
+        if !plan.libraryAgreed.isEmpty { preview["library_agreed"] = plan.libraryAgreed }
+        if !plan.libraryTakenAsOrigin.isEmpty { preview["library_taken_as_origin"] = plan.libraryTakenAsOrigin }
+        if !plan.libraryKeptInModule.isEmpty { preview["library_kept_in_module"] = plan.libraryKeptInModule }
+        if let library = plan.library { preview["library"] = try Self.plain(library) }
+        preview["library_refused"] = plan.libraryRefusal
+        preview["library_error"] = journal.libraryError
+        if !plan.evidence.warnings.isEmpty { preview["evidence"] = try Self.plain(plan.evidence.warnings) }
+        if let unchecked = plan.evidence.unchecked { preview["evidence_unchecked"] = unchecked }
+        if plan.evidence.checked > 0 { preview["evidence_checked"] = plan.evidence.checked }
+        return try JSONSerialization.data(withJSONObject: preview, options: [.sortedKeys])
+    }
+}

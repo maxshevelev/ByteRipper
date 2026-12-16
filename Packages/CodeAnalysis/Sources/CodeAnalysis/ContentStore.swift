@@ -46,6 +46,8 @@ public struct ContentStore: Sendable {
     public let root: URL
     public var objectSource: ObjectSource?
     public var partSource: PartSource?
+    /// Where this copy's writes are kept instead of the folder (`drafting`).
+    var draft: StoreDraft?
 
     public init(root: URL, create: Bool = true) throws {
         self.root = root.standardizedFileURL
@@ -136,10 +138,12 @@ public struct ContentStore: Sendable {
     // MARK: - Objects
 
     public func hasObject(_ digest: SHA256Digest) -> Bool {
+        if draft?.file(objectURL(digest).path) != nil { return true }
         var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: objectURL(digest).path,
-                                              isDirectory: &isDirectory)
+        let found = FileManager.default.fileExists(atPath: objectURL(digest).path, isDirectory: &isDirectory)
             && !isDirectory.boolValue
+        if found, draft != nil { noteObject(objectURL(digest)) }
+        return found
     }
 
     /// Whether `object` can return these bytes: they are here, or the store
@@ -152,16 +156,14 @@ public struct ContentStore: Sendable {
     public func putObject(_ data: Data) throws -> SHA256Digest {
         let digest = SHA256Digest(data: data)
         let url = objectURL(digest)
-        if FileManager.default.fileExists(atPath: url.path) {
-            return digest
-        }
+        if hasObject(digest) { return digest }
         try writeParted(data, digest: digest)
         return digest
     }
 
     public func object(_ digest: SHA256Digest) throws -> Data {
         let url = objectURL(digest)
-        guard let data = try? Data(contentsOf: url) else {
+        guard let data = try? readFile(url) else {
             if try fetchRoot(digest) { return try object(digest) }
             if let objectSource {
                 let fetched = try objectSource(digest)
@@ -244,7 +246,7 @@ public struct ContentStore: Sendable {
             reading: reading)
         let url = manifestURL(manifest.key!)
         return try withLock {
-            if FileManager.default.fileExists(atPath: url.path) {
+            if hasFile(url) {
                 let existing = try decodeManifest(at: url)
                 if existing.artifact.sha256 == digest {
                     // The artifact is the same analysis; a re-run may still
@@ -322,7 +324,7 @@ public struct ContentStore: Sendable {
             throw CodeAnalysisError.invalidRecipe(recipe)
         }
         let url = manifestURL(AnalysisKey(module: module, recipe: recipe)!)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard hasFile(url) else { return nil }
         return try decodeManifest(at: url)
     }
 
@@ -347,12 +349,8 @@ public struct ContentStore: Sendable {
 
     public func recipes(ofModule module: SHA256Digest) -> [String] {
         let folder = analysesURL.appendingPathComponent(module.hex, isDirectory: true)
-        guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]) else { return [] }
-        return entries
-            .filter { FileManager.default.fileExists(atPath: $0
-                .appendingPathComponent("manifest.json").path) }
+        return contents(of: folder)
+            .filter { hasFile($0.appendingPathComponent("manifest.json")) }
             .map(\.lastPathComponent)
             .sorted()
     }
@@ -473,9 +471,9 @@ public struct ContentStore: Sendable {
 
     public func reviewHistory(module: SHA256Digest) throws -> ReviewHistory? {
         let url = reviewHistoryURL(module)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard hasFile(url) else { return nil }
         do {
-            return try decoder.decode(ReviewHistory.self, from: Data(contentsOf: url))
+            return try decoder.decode(ReviewHistory.self, from: readFile(url))
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
         }
@@ -508,13 +506,10 @@ public struct ContentStore: Sendable {
     }
 
     public func refs() -> [AnalysisRef] {
-        guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: refsURL, includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]) else { return [] }
-        return entries
+        return contents(of: refsURL)
             .filter { $0.pathExtension == "json" }
             .compactMap { try? decoder.decode(AnalysisRef.self,
-                                              from: Data(contentsOf: $0)) }
+                                              from: readFile($0)) }
             .sorted { $0.name < $1.name }
     }
 
@@ -526,8 +521,8 @@ public struct ContentStore: Sendable {
     public func removeRef(_ name: String) throws -> Bool {
         let url = try refURL(name)
         return try withLock {
-            guard FileManager.default.fileExists(atPath: url.path) else { return false }
-            try FileManager.default.removeItem(at: url)
+            guard hasFile(url) else { return false }
+            try removeFile(url)
             return true
         }
     }
@@ -548,7 +543,7 @@ public struct ContentStore: Sendable {
                 problems.append("objects/\(name): not a SHA-256 name")
                 continue
             }
-            guard let data = try? Data(contentsOf: url) else {
+            guard let data = try? readFile(url) else {
                 problems.append("objects/\(name): cannot be read")
                 continue
             }
@@ -631,7 +626,7 @@ public struct ContentStore: Sendable {
 
         let refEntries = contents(of: refsURL).filter { $0.pathExtension == "json" }
         for url in refEntries {
-            guard let data = try? Data(contentsOf: url),
+            guard let data = try? readFile(url),
                   let record = try? decoder.decode(AnalysisRef.self, from: data) else {
                 problems.append("refs/\(url.lastPathComponent): cannot be read")
                 continue
@@ -702,7 +697,7 @@ public struct ContentStore: Sendable {
                 let indexed = indexObjects(artifacts: keepObjects, modules: keptModules(named))
                 for url in orphanObjects {
                     if let digest = SHA256Digest(hex: url.lastPathComponent), indexed.contains(digest) { continue }
-                    try? FileManager.default.removeItem(at: url)
+                    try? removeFile(url)
                 }
                 pruneIndexes(keeping: keepObjects, objects: keptParts.union(indexed))
             }
@@ -712,7 +707,7 @@ public struct ContentStore: Sendable {
                 }
             }
             for url in contents(of: tmpURL) {
-                try? FileManager.default.removeItem(at: url)
+                try? removeFile(url)
             }
             return report
         }
@@ -747,7 +742,7 @@ public struct ContentStore: Sendable {
                 throw CodeAnalysisError.invalidRecipe(manifest.recipe.id)
             }
             let manifestURL = manifestURL(key)
-            entries["analyses/\(key.description)/manifest.json"] = try Data(contentsOf: manifestURL)
+            entries["analyses/\(key.description)/manifest.json"] = try readFile(manifestURL)
             try addToBundle(manifest.artifact.sha256, entries: &entries)
             // The reading travels with its rendering.
             for named in manifest.reading?.objects ?? [] {
@@ -823,7 +818,7 @@ public struct ContentStore: Sendable {
             }
             let target = manifestURL(key)
             try withLock {
-                guard FileManager.default.fileExists(atPath: target.path) else {
+                guard hasFile(target) else {
                     try atomicWrite(manifestData, to: target)
                     result.imported.append(manifest)
                     return
@@ -870,7 +865,7 @@ public struct ContentStore: Sendable {
             for recipeFolder in contents(of: moduleFolder) {
                 guard isDirectory(recipeFolder) else { continue }
                 let url = recipeFolder.appendingPathComponent("manifest.json")
-                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                guard hasFile(url) else { continue }
                 do {
                     let manifest = try decodeManifest(at: url)
                     loaded.append(LoadedManifest(module: moduleFolder.lastPathComponent,
@@ -887,23 +882,24 @@ public struct ContentStore: Sendable {
 
     func decodeManifest(at url: URL) throws -> AnalysisManifest {
         do {
-            return try decoder.decode(AnalysisManifest.self, from: Data(contentsOf: url))
+            return try decoder.decode(AnalysisManifest.self, from: readFile(url))
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
         }
     }
 
     func contents(of url: URL) -> [URL] {
-        (try? FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles])) ?? []
+        names(in: url).map { url.appendingPathComponent($0) }
     }
 
     func isDirectory(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false { return true }
+        let prefix = url.path + "/"
+        return draft?.written.contains { $0.data != nil && $0.path.hasPrefix(prefix) } ?? false
     }
 
     func atomicWrite(_ data: Data, to url: URL) throws {
+        if let draft { return write(data, to: url, in: draft) }
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(
             at: folder, withIntermediateDirectories: true,
@@ -918,6 +914,8 @@ public struct ContentStore: Sendable {
     }
 
     func withLock<T>(_ body: () throws -> T) throws -> T {
+        // A draft writes nothing another writer could meet.
+        if draft != nil { return try body() }
         try FileManager.default.createDirectory(
             at: root, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
@@ -932,6 +930,7 @@ public struct ContentStore: Sendable {
         guard flock(descriptor, LOCK_EX) == 0 else {
             throw CodeAnalysisError.io("cannot lock \(lockURL.path): \(String(cString: strerror(errno)))")
         }
+        settleStagesLocked()
         return try body()
     }
 

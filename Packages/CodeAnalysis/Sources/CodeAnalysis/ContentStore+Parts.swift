@@ -54,7 +54,7 @@ extension ContentStore {
                     whole.append(contentsOf: text.utf8)
                 case .object(let hex):
                     guard let name = SHA256Digest(hex: hex),
-                          let file = try? Data(contentsOf: objectURL(name)) else {
+                          let file = try? readFile(objectURL(name)) else {
                         throw CodeAnalysisError.objectMissing(hex)
                     }
                     // Checked once, as a whole, below.
@@ -168,7 +168,7 @@ extension ContentStore {
         DispatchQueue.concurrentPerform(iterations: wanted.count) { index in
             box.set(index, Result {
                 guard let name = SHA256Digest(hex: wanted[index].part),
-                      let file = try? Data(contentsOf: store.objectURL(name)) else {
+                      let file = try? readFile(store.objectURL(name)) else {
                     throw CodeAnalysisError.objectMissing(wanted[index].part)
                 }
                 return try JSONDecoder().decode(CodeArtifact.Function.self, from: try PartedObject.inflated(file, name: name))
@@ -234,7 +234,7 @@ extension ContentStore {
                     reduced.append(json)
                 } else {
                     guard let name = SHA256Digest(hex: hex),
-                          let file = try? Data(contentsOf: objectURL(name)) else {
+                          let file = try? readFile(objectURL(name)) else {
                         throw CodeAnalysisError.objectMissing(hex)
                     }
                     reduced.append(try PartedObject.inflated(file, name: name))
@@ -252,13 +252,13 @@ extension ContentStore {
             if objectSource != nil { return }
             throw CodeAnalysisError.objectMissing(digest.hex)
         }
-        let stored = try Data(contentsOf: objectURL(digest))
+        let stored = try readFile(objectURL(digest))
         if let root = try objectRoot(digest) {
             let names = parts(of: digest)
             if !names.allSatisfy(hasObject) {
                 entries["roots/\(digest.hex)"] = root
                 for name in names where hasObject(name) {
-                    let file = try Data(contentsOf: objectURL(name))
+                    let file = try readFile(objectURL(name))
                     entries["objects/\(name.hex)"] = try PartedObject.inflated(file, name: name)
                 }
                 return
@@ -284,7 +284,7 @@ extension ContentStore {
                 if let bytes = entries["objects/\(hex)"], SHA256Digest(data: bytes) == name {
                     carried[name] = bytes
                     whole.append(bytes)
-                } else if complete, let file = try? Data(contentsOf: objectURL(name)) {
+                } else if complete, let file = try? readFile(objectURL(name)) {
                     whole.append(try PartedObject.inflated(file, name: name))
                 } else {
                     complete = false
@@ -309,7 +309,7 @@ extension ContentStore {
     /// its functions, for a reader that wants less than the whole. Nil for an
     /// object that is not cut; throws `objectMissing` for one not here.
     public func objectRoot(_ digest: SHA256Digest) throws -> Data? {
-        guard let stored = try? Data(contentsOf: objectURL(digest)) else {
+        guard let stored = try? readFile(objectURL(digest)) else {
             throw CodeAnalysisError.objectMissing(digest.hex)
         }
         guard let inflated = Gzip.decompress(stored), PartedObject.root(of: inflated) != nil else { return nil }
@@ -319,7 +319,7 @@ extension ContentStore {
     /// A cut object's root as its gzip file, as `objectRoot` reads it; nil for
     /// an object that is not cut.
     public func gzippedObjectRoot(_ digest: SHA256Digest) throws -> Data? {
-        guard let stored = try? Data(contentsOf: objectURL(digest)) else {
+        guard let stored = try? readFile(objectURL(digest)) else {
             throw CodeAnalysisError.objectMissing(digest.hex)
         }
         guard let inflated = Gzip.decompress(stored), PartedObject.root(of: inflated) != nil else { return nil }
@@ -329,7 +329,7 @@ extension ContentStore {
     /// An object's whole bytes as a gzip file, from its own file when that is
     /// what it holds: what the server sends for a part, compressed only once.
     public func gzippedObject(_ digest: SHA256Digest) throws -> Data {
-        guard let stored = try? Data(contentsOf: objectURL(digest)) else {
+        guard let stored = try? readFile(objectURL(digest)) else {
             throw CodeAnalysisError.objectMissing(digest.hex)
         }
         if let inflated = Gzip.decompress(stored), PartedObject.root(of: inflated) == nil {
@@ -344,7 +344,7 @@ extension ContentStore {
     /// The objects a kept object needs besides itself; nothing for one that is
     /// not cut.
     public func parts(of digest: SHA256Digest) -> [SHA256Digest] {
-        guard let stored = try? Data(contentsOf: objectURL(digest)),
+        guard let stored = try? readFile(objectURL(digest)),
               let inflated = Gzip.decompress(stored),
               let parts = PartedObject.root(of: inflated) else { return [] }
         return parts.compactMap {

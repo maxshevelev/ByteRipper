@@ -409,8 +409,7 @@ extension ContentStore {
 
     /// The chips whose file the store holds.
     public func registerChips() -> [String] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: registersURL.path)) ?? []
-        return names.filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }
+        return names(in: registersURL).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }
             .filter { ECRegisterChip.named($0) != nil }.sorted()
     }
 
@@ -427,9 +426,9 @@ extension ContentStore {
     public func registerFile(_ chip: String) throws -> ECRegisterFile {
         let model = try Self.registerChip(chip)
         let url = registerFileURL(model.id)
-        guard FileManager.default.fileExists(atPath: url.path) else { return ECRegisterFile(chip: model.id) }
+        guard hasFile(url) else { return ECRegisterFile(chip: model.id) }
         do {
-            return try decoder.decode(ECRegisterFile.self, from: Data(contentsOf: url))
+            return try decoder.decode(ECRegisterFile.self, from: readFile(url))
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
         }
@@ -441,7 +440,7 @@ extension ContentStore {
         let url = registerFileURL(model.id)
         try withLock {
             let data = try encoder.encode(file)
-            if (try? Data(contentsOf: url)) != data {
+            if (try? readFile(url)) != data {
                 try atomicWrite(data, to: url)
             }
         }
