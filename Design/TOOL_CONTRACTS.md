@@ -1102,8 +1102,10 @@ brought in line. Each is written twice and refused in each of its ways by
 itself), `not_found`, `refused` (the program as it stands does not allow it), `busy`, `failed`
 (a fault of the server, with its stack in the owner's log).
 
-**W2. The same call again is `unchanged`**: it answers as the first one did, adds
-`unchanged: true`, and is no write. It is neither counted nor listed as unpublished.
+**W2. A call that finds everything as asked is `unchanged`**, the same call again above all: it
+answers as the first one did, adds `unchanged: true`, and is no write. It is neither counted nor
+listed as unpublished. A write whose effect lies outside the program, such as a withdraw from the
+shared types, says `unchanged: false`.
 
 **W3. One call or an item of a list is the same write**, by one path (`Owner.changed`). An
 answer to `items` has an outcome with `status` and `code` for each refused item, and `refused`,
@@ -1119,3 +1121,21 @@ none, because they are the members of one enum.
 **W6. A name given to a temporary value stays on that value.** Where the decompiler would put it
 on the stack over another named variable, the call is refused (`not_kept`): that variable would
 leave the C.
+
+## 19. Port writes in the code index
+
+`port_writes` and `post_codes` list each write to an I/O port with the port and the value as far
+as the code shows them.
+
+**P1.** A port or a value that a helper takes as a parameter, also with constants added, is read
+at each call of the helper, up to four helpers deep.
+
+**P2.** Every port and value the code can reach is listed, one row each. A branch that cannot be
+read has a row of its own with the reason (`unresolved`); it is never left out beside the ones
+that can.
+
+**P3.** `post_codes` holds the writes to port 0x80, and beside them the writes whose port is not
+known, marked `unresolved`, so that a list of the module's codes says where it could not tell.
+
+Known gaps against P2, for the next version: a port with both known and computed branches lists
+the known ones alone; of two different parameters that reach one port, the second is lost.
