@@ -693,9 +693,8 @@ The shared types follow the same verdicts as the registry, by the person's rule 
 placeholder) comes with `ghidra_type`, because the comparison is the same one.
 
 **The types of an EC module** (NDS32, 8051) have a rule of their own, agreed with the EC
-reviews' manager on 2026-12-16: they describe a board, and one name's values and texts differ
-between boards for a reason (`EC_EVENT_CODE` 0xAA is a platform reset on one board and a
-BIOS that did not report in on another).
+reviews' manager on 2026-12-16: they describe a board, and one name's values and texts may
+differ between boards for a reason.
 
 - Each processor has its own shared archive: `Nds32`, `I8051`. One rule names it, in the
   host (`archiveBits`) and in the owner (`typeGroup`); a merge that left no file of that
@@ -716,14 +715,6 @@ BIOS that did not report in on another).
   `take_shared`. The refusal says so.
 - Only a new or an identical type is shared. A module corrects a shared type it wrote while
   no other module holds it, each type for itself, whatever else of it differs.
-- Of the 61 names that differed between NM-D562, NM-D711 and NM-E681 that day, 18 describe
-  the chip or a standard and may get one text: `KBC_I8042_CMD`, `KBC_KBD_CMD`,
-  `KBC_KBD_REPLY`, `HOSTIF_PM1STS_BITS`, `SMB_HOST_PRTCL`, `SMB_HOST_STS`,
-  `EFLASH_SPI_OPCODE`, `UINT8`; `ADC_VCHCTL_VALUE`, `EC2I_CTRL_BITS`, `EFLASH_INDIRECT_SEL`,
-  `INTC_CORE_MASK`, `KBC_KBHISR_VALUE`, `NDS32_SYSREG_VALUE`, `SMB_HOCTL_VALUE`,
-  `SmbChanRegs`, `WDT_ETWCFG_BIT`, `WDT_ETWCTRL_BIT`. Such a text names no address, no
-  function and no board, and does not present the IT5507E's register map as checked: the
-  first two boards are an IT8227E. The texts are the reviews' work, and wait for the person.
 
 ## 12. Order of the work
 
