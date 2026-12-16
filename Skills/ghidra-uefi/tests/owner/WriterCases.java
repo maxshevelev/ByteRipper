@@ -4,6 +4,8 @@ import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.program.model.address.Address;
 import ghidra.util.task.TaskMonitor;
 
+import java.util.List;
+
 /**
  * What every other writer owes (`Design/TOOL_CONTRACTS.md` §18): the call
  * writes and reads back, the same call again is `unchanged`, and each refusal
@@ -134,6 +136,21 @@ final class WriterCases {
             for (var write : ports.resolve()) said.append(write.site).append(' ').append(write.port).append(' ').append(write.value).append(';');
             Bench.same(said, "0000112b 1638 128;");
         });
+        bench.test("a port known on one way and computed on the other has a row for each (P2)", b -> {
+            // 0x1180: mov edx,0x80; test r8b,r8b; cmovnz edx,[0x1800]; mov al,0x12; out dx,al; ret
+            Bench.same(ports(b, 0x1180, "void WriteKnown(uint A, uint B, byte Flag)",
+                    bytes(0xBA, 0x80, 0, 0, 0, 0x45, 0x84, 0xC0, 0x0F, 0x45, 0x15, 0x71, 0x06, 0, 0, 0xB0, 0x12, 0xEE, 0xC3), 0, null),
+                "00001191 null 18 port-computed;00001191 128 18 null;");
+        });
+        bench.test("a port picked between two parameters says that one way is not read (P2)", b -> {
+            // 0x11C0: test r8b,r8b; cmovnz edx,ecx; mov al,0x34; out dx,al; ret
+            // 0x11E0: mov ecx,0x80; mov edx,0x84; mov r8d,1; call 0x11C0; ret
+            String said = ports(b, 0x11C0, "void WriteOne(ushort First, ushort Second, byte Flag)",
+                bytes(0x45, 0x84, 0xC0, 0x0F, 0x45, 0xD1, 0xB0, 0x34, 0xEE, 0xC3), 0x11E0,
+                bytes(0xB9, 0x80, 0, 0, 0, 0xBA, 0x84, 0, 0, 0, 0x41, 0xB8, 1, 0, 0, 0, 0xE8, 0xCB, 0xFF, 0xFF, 0xFF, 0xC3));
+            Bench.has(said, "000011f0 null 52 port-computed;");
+            Bench.check(said.contains("000011f0 128 52 null;") || said.contains("000011f0 132 52 null;"), said);
+        });
         bench.test("a port picked between a parameter and the parameter plus a constant gives both", b -> {
             // 0x1140: movzx edx,cx; lea ecx,[rdx+4]; test r8b,r8b; cmovnz edx,ecx; mov al,r9b; out dx,al; ret
             byte[] helper = bytes(0x0F, 0xB7, 0xD1, 0x8D, 0x4A, 0x04, 0x45, 0x84, 0xC0, 0x0F, 0x45, 0xD1, 0x44, 0x88, 0xC8, 0xEE, 0xC3);
@@ -162,6 +179,31 @@ final class WriterCases {
             Bench.same(Bench.number(answer, "bits"), 16);
         });
         return bench;
+    }
+
+    /** The port writes of a helper put at `entry` and, when there is one, of its caller. */
+    private static String ports(Bench b, long entry, String signature, byte[] helper, long calledFrom, byte[] caller) throws Exception {
+        int own = b.program.startTransaction("code");
+        b.program.getMemory().setBytes(at(b, entry), helper);
+        if (caller != null) b.program.getMemory().setBytes(at(b, calledFrom), caller);
+        b.program.endTransaction(own, true);
+        List<Long> entries = new java.util.ArrayList<>(List.of(entry));
+        if (caller != null) entries.add(calledFrom);
+        for (long at : entries) {
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x" + Long.toHexString(at) + "', 'name': 'F" + at + "'}"));
+        }
+        b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write,
+            body("{'address': '0x" + Long.toHexString(entry) + "', 'signature': '" + signature + "'}"));
+        var ports = new ExportCode.PortWrites(b.program);
+        for (long at : entries) {
+            ports.collect(b.program.getFunctionManager().getFunctionAt(at(b, at)),
+                b.owner.decompile(b.program.getFunctionManager().getFunctionAt(at(b, at))).getHighFunction());
+        }
+        StringBuilder said = new StringBuilder();
+        for (var write : ports.resolve()) {
+            said.append(write.site).append(' ').append(write.port).append(' ').append(write.value).append(' ').append(write.unresolved).append(';');
+        }
+        return said.toString();
     }
 
     private static Address at(Bench bench, long offset) {

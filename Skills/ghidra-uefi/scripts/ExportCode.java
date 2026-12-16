@@ -2176,9 +2176,14 @@ public class ExportCode extends GhidraScript {
                 constants.addAll(other.constants);
                 if (other.parameter >= 0) {
                     if (parameter < 0) parameter = other.parameter;
+                    // One is followed; the way through another is a way not read.
                     if (parameter == other.parameter) plus.addAll(other.plus);
+                    else computed = true;
                 }
-                if (other.pointee >= 0) pointee = pointee < 0 || pointee == other.pointee ? other.pointee : pointee;
+                if (other.pointee >= 0) {
+                    if (pointee < 0) pointee = other.pointee;
+                    else if (pointee != other.pointee) computed = true;
+                }
                 computed |= other.computed;
                 if (constants.size() > MOST) { constants.clear(); computed = true; }
                 if (plus.size() > MOST) { parameter = -1; plus.clear(); computed = true; }
@@ -2444,7 +2449,7 @@ public class ExportCode extends GhidraScript {
             List<Write> writes = new ArrayList<>();
             for (Sink sink : done) {
                 List<Long> portValues = new ArrayList<>(sink.port.constants);
-                if (portValues.isEmpty()) portValues.add(null);
+                if (portValues.isEmpty() || sink.port.open() || sink.port.computed) portValues.add(null);
                 List<Long> values = new ArrayList<>(sink.value.constants);
                 if (values.isEmpty() || sink.value.open() || sink.value.computed) values.add(null);
                 for (Long port : portValues) {

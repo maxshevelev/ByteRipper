@@ -1141,5 +1141,5 @@ that can.
 **P3.** `post_codes` holds the writes to port 0x80, and beside them the writes whose port is not
 known, marked `unresolved`, so that a list of the module's codes says where it could not tell.
 
-Known gaps against P2, for the next version: a port with both known and computed branches lists
-the known ones alone; of two different parameters that reach one port, the second is lost.
+Of two parameters that reach one port or value, one is followed through the calls; the way through
+the other is the row that says it was not read.
