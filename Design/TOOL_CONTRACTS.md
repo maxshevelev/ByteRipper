@@ -426,21 +426,23 @@ written since by a program that takes no lock: the publish is put aside and name
 module is still due. No other writer meets a commit half done: whoever takes the store's
 lock next sets in what is left of it first. The commit is done when the analysis names the new revision.
 
-- **P9. One lock for every writer.** A publish's commit, a citation, an administrator's
-  take-out, restore and split, a proposal, the links in other modules, an import: each
-  takes the commit lock for its write, once, at its outermost call. Today only some do:
-  the others take the store's inner lock and can write between two steps of a publish.
-  The HTTP routes that write (`ghidra_library_cite`, the console, `byteripper-cas`) take
-  it on the server's side. The lock is not reentrant: who holds it passes the hold on as a
-  parameter, and an inner function that needs one cannot be called without it.
-  Planning is done without the lock, so it is held for the time of the store's writes only.
+- **P9. One commit for every writer.** Whatever writes several files of the store — a
+  publish, a citation, an administrator's take-out, restore and split, an offer to the
+  registry — is worked out on a draft without a lock and put down in one hold of the
+  store's lock, with a journal. If what it read has moved, it is worked out again. Whoever
+  writes one file takes the same lock for it and reads that file again inside. So there is
+  no second lock, and none that is held while something is decided. Only the publishes of
+  one module wait for each other, from the snapshot to the end of the project phase. Its
+  project is open in one process only, so this order is kept in that process.
 - **P10. Every step may be repeated.** A step done twice gives the same store as done
   once. This has its own tests.
 - **P11. A publish runs where the store is.** The host opens the store's folder. No host
-  publishes over HTTP into another server's store: no program here builds one, and what
-  is left of it in `RemoteStore` is removed. The app and the mirrors read.
+  publishes over HTTP into another server's store, and the registry has no route that
+  writes it. The app and the mirrors read. `byteripper-cas --server` still stores an
+  analysis made by a script, each call one write on the server's side.
 
-**Project.** The owner gets the states from the plan (marks, links, unlinks), and the
+**Project.** The module's writes wait from the first step until `published_through` is
+written down, as they do during the snapshot. The owner gets the states from the plan (marks, links, unlinks), and the
 host records `published_through = N`. A function whose own number is above N was written
 after the snapshot: it becomes `edited` with the new base. None of this moves `writes`.
 Last, the project is packed into the store.
@@ -452,19 +454,20 @@ Last, the project is packed into the store.
 | before the journal is written | the previous revision, everything unpublished as before | the agent publishes again |
 | in the commit | the previous or the new revision, never a mix named by the analysis | the server, at its start, before it opens any route |
 | in the project phase | the new revision | the host, at the module's next call |
-| one project step fails (disk full, no `zip`) | the new revision, and the journal stays with the step open | the host, at the module's next call; the answer says `unfinished` with the step and the reason |
+| one project step fails (disk full, no `zip`, the owner gone) | the new revision, and the journal stays with the step open | the host, at the module's next call; the answer says `unfinished` with the step and the reason |
+| the owner answers a step with a refusal (4xx) | the new revision; the answer names the refusal | nobody: the same question gets the same answer. The next publish asks for it again |
+| the owner fails at a step (5xx) | the new revision, and the step stays open | the host, three times in all; then the failure is named and the publish goes on without the step, so that a lasting fault does not close the module |
 
 While a publish is unfinished:
 
-- *in the commit*: the module's writes and publishes are `busy`. So is any other writer
-  that would touch an entry, a type or a module named in the journal; everyone else goes
-  on. The console names a journal that could not be finished, with its error;
-- *in the project phase, states not set*: the host sets them before it passes on the
-  module's next call, and answers `busy` if it cannot;
-- *only the packing left*: nothing is held up.
-
-Today a failed mark or a failed completion is put into `library_error`, its step is
-noted as done, and nobody repeats it.
+- *in the commit*: nobody meets it. The next writer of the store sets its files in first,
+  before its own;
+- *in the project phase, `state` not written*: the host goes on with it before it passes on
+  the module's next call. If it cannot, the module's writes, publishes and dry runs are
+  `busy`; reading goes on. A step that failed is left alone for a few seconds, so that
+  reads do not each wait for it to fail again;
+- *only the packing left*: nothing is held up, and a later publish of the module, which
+  packs the project as it then is, takes its place.
 
 The connection to the agent is not part of the publish: if it breaks, the publish goes
 on. `ghidra_unpublished` says `publish: running` with its phase, or the revision that
@@ -622,9 +625,9 @@ removed in that step.
    remote writer's end (P11): a draft needs the store's folder. Two plans are the same when
    they decide the same — verdicts, links, revision number, the digests of the artifact and
    the document; the journal's name and the times in the histories differ.
-4. The project phase with its recovery; the snapshot taken outside the store-wide lock,
-   under which it still runs; the commit lock for every writer (P9), planning
-   without the lock, and the remote client's write calls removed. Journals of today's form
+4. The project phase with its recovery; the store-wide lock of a publish removed, so a
+   module waits only for itself (P9); changes of the registry put down whole; the route
+   and the client's calls that wrote the registry over HTTP removed. Journals of today's form
    may lie in any store of the released app: the code that finishes them stays for them
    alone, for one release.
 5. The function states and the tools of §9, F9 included, with the marks of kept projects

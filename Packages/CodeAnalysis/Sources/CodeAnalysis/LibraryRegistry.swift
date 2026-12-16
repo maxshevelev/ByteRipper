@@ -1292,6 +1292,13 @@ extension ContentStore {
     public func putLibraryEntries(module: SHA256Digest, rev: Int?, by: String?,
                                   proposals: [LibraryProposal], take: LibraryTake = .none,
                                   dryRun: Bool = false) throws -> LibraryWriteResult {
+        try changing("an offer to the registry") {
+            try $0.putEntries(module: module, rev: rev, by: by, proposals: proposals, take: take, dryRun: dryRun)
+        }
+    }
+
+    private func putEntries(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
+                            take: LibraryTake, dryRun: Bool) throws -> LibraryWriteResult {
         var result = try writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals,
                                              take: take, dryRun: dryRun)
         // A body the registry holds has no other place: every module holding it

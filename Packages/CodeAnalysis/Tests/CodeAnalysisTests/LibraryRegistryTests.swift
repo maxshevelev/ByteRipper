@@ -385,15 +385,6 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertTrue(why.contains("0x8F50 mHobList (void *) at +0x4, a datum at +0x30"), why)
     }
 
-    func testTheEntryReasonsCrossTheServedStore() throws {
-        let sent = ServedStoreProtocol.PutLibrary(module: first, rev: 1, by: "agent", proposals: [],
-                                                  entryReasons: ["a": "why a"])
-        let text = try XCTUnwrap(String(data: try JSONEncoder().encode(sent), encoding: .utf8))
-        XCTAssertTrue(text.contains("entry_reasons"), text)
-        let read = try JSONDecoder().decode(ServedStoreProtocol.PutLibrary.self, from: try JSONEncoder().encode(sent))
-        XCTAssertEqual(read.entryReasons, ["a": "why a"])
-    }
-
     func testAReasonIsForAnEntryThePublishMoves() throws {
         let module = SHA256Digest(data: Data("a".utf8))
         let first = try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [

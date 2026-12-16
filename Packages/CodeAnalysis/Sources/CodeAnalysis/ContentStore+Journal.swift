@@ -8,7 +8,6 @@ import Foundation
 /// keeps the bytes.
 extension ContentStore {
     var journalURL: URL { privateURL.appendingPathComponent("journal", isDirectory: true) }
-    public var publishLockURL: URL { privateURL.appendingPathComponent("publish.lock", isDirectory: false) }
 
     func journalFile(_ id: String) throws -> URL {
         guard SafeName.isSafe(id) else { throw CodeAnalysisError.invalidName(id) }
@@ -41,31 +40,6 @@ extension ContentStore {
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
         }
-    }
-
-    /// The lock one publish holds from the registry's decision to its last
-    /// step, so two publishes — in this process or another one writing this
-    /// store — never interleave their writes. Not the store's own lock: each
-    /// step takes that one for itself. Blocks until it is free; the answer is
-    /// the descriptor to give `unlockPublishFile`.
-    public func lockPublishFile() throws -> Int32 {
-        try FileManager.default.createDirectory(at: privateURL, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let descriptor = open(publishLockURL.path, O_CREAT | O_RDWR, 0o600)
-        guard descriptor >= 0 else {
-            throw CodeAnalysisError.io("cannot open \(publishLockURL.path): \(String(cString: strerror(errno)))")
-        }
-        guard flock(descriptor, LOCK_EX) == 0 else {
-            let said = String(cString: strerror(errno))
-            close(descriptor)
-            throw CodeAnalysisError.io("cannot lock \(publishLockURL.path): \(said)")
-        }
-        return descriptor
-    }
-
-    public func unlockPublishFile(_ descriptor: Int32) {
-        flock(descriptor, LOCK_UN)
-        close(descriptor)
     }
 
     /// The objects an unfinished publish's journal names in its `objects`: a

@@ -231,8 +231,6 @@ public protocol AnalysisWriter: Sendable {
     /// The journals of publishes that have not finished.
     func readJournals() async throws -> [Data]
     func removeJournal(id: String) async throws
-    /// Held from a publish's decision to its last step; the answer gives it back.
-    func lockPublishes() async throws -> PublishHold
     /// Whether this store keeps the shared type archives in versions; one that
     /// does not leaves the archive beside the projects to the owners.
     var keepsTypeArchives: Bool { get }
@@ -241,12 +239,6 @@ public protocol AnalysisWriter: Sendable {
     func readTypeArchive(bits: String) async throws -> (version: TypeArchiveVersion, folder: URL)?
     /// The next version of the archive, its files objects of this store.
     func writeTypeArchive(bits: String, version: TypeArchiveVersion) async throws -> TypeArchiveVersion
-}
-
-/// A publish's hold on its store: given back once, by `release`.
-public struct PublishHold: Sendable {
-    let key: String
-    let release: @Sendable () -> Void
 }
 
 extension ContentStore: AnalysisWriter {
@@ -299,28 +291,6 @@ extension ContentStore: AnalysisWriter {
 
     public func writeTypeArchive(bits: String, version: TypeArchiveVersion) async throws -> TypeArchiveVersion {
         try putTypeArchive(bits: bits, version: version)
-    }
-
-    /// One publish at a time in this process, by the gate, and across
-    /// processes writing this store, by the file lock, taken off the
-    /// cooperative pool: `flock` blocks.
-    public func lockPublishes() async throws -> PublishHold {
-        let key = publishLockURL.path
-        await PublishGate.shared.enter(key)
-        do {
-            let descriptor: Int32 = try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    do { continuation.resume(returning: try self.lockPublishFile()) } catch { continuation.resume(throwing: error) }
-                }
-            }
-            return PublishHold(key: key) {
-                self.unlockPublishFile(descriptor)
-                Task { await PublishGate.shared.leave(key) }
-            }
-        } catch {
-            await PublishGate.shared.leave(key)
-            throw error
-        }
     }
 
     public func writeRevision(module: SHA256Digest, reading: AnalysisReading, artifact: SHA256Digest,
@@ -385,31 +355,5 @@ extension ContentStore: AnalysisWriter {
             return try functions([entry], of: manifest.artifact.sha256).first
         }
         return try artifact(for: manifest).functions.first { $0.entry == entry }
-    }
-}
-
-/// One publish at a time per store in this process: the next waits its turn,
-/// and the turn passes straight to it.
-actor PublishGate {
-    static let shared = PublishGate()
-    private var busy: Set<String> = []
-    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
-
-    func enter(_ key: String) async {
-        guard busy.contains(key) else {
-            busy.insert(key)
-            return
-        }
-        await withCheckedContinuation { waiting[key, default: []].append($0) }
-    }
-
-    func leave(_ key: String) {
-        if var queue = waiting[key], !queue.isEmpty {
-            let next = queue.removeFirst()
-            waiting[key] = queue
-            next.resume()
-        } else {
-            busy.remove(key)
-        }
     }
 }

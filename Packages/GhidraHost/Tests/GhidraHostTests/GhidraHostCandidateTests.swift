@@ -969,6 +969,107 @@ final class GhidraHostCandidateTests: XCTestCase {
         _ = await host.stop(module)
     }
 
+    /// Writes that keep coming while a publish commits and brings the project up
+    /// with it: what is in no revision is never counted as published.
+    func testWritesDuringTheLastStepsOfAPublishStayDue() async throws {
+        let (host, store, module, directory) = try await setUp("busy")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let listed = try await functions(host, module)
+        let entry = try XCTUnwrap(listed.first?["entry"] as? String)
+        func rename(_ name: String) async throws {
+            _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": name, "by": "agent"]))
+        }
+        try await rename("Round_0")
+        var last = 0
+        let published = Rounds()
+        for _ in 0..<3 {
+            let running = Task {
+                let made = try await host.publish(module, by: "agent")
+                _ = await published.next()
+                return made
+            }
+            let before = await published.count
+            while await published.count == before {
+                last += 1
+                try await rename("Round_\(last)")
+            }
+            let made = try await running.value
+            let stored = try XCTUnwrap(try store.artifact(for: made.manifest).functions.first { $0.entry.description == entry }?.name)
+            let due = await host.holdsUnpublishedWrites(module)
+            XCTAssertTrue(due || stored == "Round_\(last)", "\(stored) is stored, Round_\(last) is written")
+        }
+        _ = await host.stop(module)
+    }
+
+    /// A writer that changed the registry between the plan and the commit is
+    /// not written over: the publish is planned again and holds both.
+    func testAPublishWhoseRegistryMovedIsPlannedAgain() async throws {
+        let (host, store, module, directory) = try await setUp("moved")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let listed = try await functions(host, module)
+        let entry = try XCTUnwrap(listed.first?["entry"] as? String)
+        _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": "Planned", "by": "agent"]))
+        let cited = LibraryChange(action: .cite, body: String(repeating: "a", count: 16) + "-64-" + String(repeating: "b", count: 16),
+                                  file: "MdePkg/Library/BaseLib/Moved.c", line: 1)
+        let rounds = Rounds()
+        await host.setPlanned {
+            if await rounds.next() == 1 { try store.changeLibrary(cited, by: "other") }
+        }
+        let published = try await host.publish(module, by: "agent")
+        let count = await rounds.count
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(try store.libraryIndex().sources?.count, 1)
+        XCTAssertTrue(try store.artifact(for: published.manifest).functions.contains { $0.name == "Planned" })
+        XCTAssertEqual(try store.journals().count, 0)
+        _ = await host.stop(module)
+    }
+
+    private actor Rounds {
+        var count = 0
+        func next() -> Int { count += 1; return count }
+    }
+
+    /// A step of the project that cannot be done leaves the revision stored and
+    /// the step open. Before the state is written the module takes no write;
+    /// with only the packed copy left it does; the next call finishes either.
+    func testAProjectStepThatFailsIsDoneAtTheNextCall() async throws {
+        let (host, store, module, directory) = try await setUp("unfinished")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = FileManager.default
+        let listed = try await functions(host, module)
+        let entry = try XCTUnwrap(listed.first?["entry"] as? String)
+        func rename(_ name: String) async throws {
+            _ = try await host.write(module, "/v1/rename/function", body: body(["address": entry, "name": name, "by": "agent"]))
+        }
+        let project = await host.project(module)
+        await host.setRetryPause(steps: 0, project: 0)
+        for (step, folder) in [("state", project.folder), ("project", store.privateURL.appendingPathComponent("projects/\(module.hex)"))] {
+            try await rename("Before_\(step)")
+            await host.setPlanned { try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) }
+            let published = try await host.publish(module, by: "agent")
+            await host.setPlanned(nil)
+            XCTAssertEqual(published.unfinished?.step, step, "\(String(describing: published.unfinished))")
+            XCTAssertEqual(try store.journals().count, 1)
+            XCTAssertTrue(try store.artifact(for: published.manifest).functions.contains { $0.name == "Before_\(step)" })
+            if step == "state" {
+                do {
+                    try await rename("Refused")
+                    XCTFail("the project has not followed its publish")
+                } catch let error as GhidraHostError {
+                    XCTAssertEqual(error.status, 503)
+                }
+            }
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            _ = try await functions(host, module)
+            let left = await host.unfinished.count
+            XCTAssertEqual(left, 0)
+            XCTAssertEqual(try store.journals().count, 0)
+            let due = await host.holdsUnpublishedWrites(module)
+            XCTAssertFalse(due, step)
+        }
+        _ = await host.stop(module)
+    }
+
     func testAPlateFunctionIDWroteDoesNotKeepAWholeMatchFromLinking() async throws {
         let (host, _, reviewed, other, _, target, id, directory) = try await aullshrInBoth()
         defer { try? FileManager.default.removeItem(at: directory) }

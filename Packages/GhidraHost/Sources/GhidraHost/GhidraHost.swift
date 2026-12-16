@@ -120,6 +120,9 @@ public actor GhidraHost {
         /// Why the project could not be kept: the revision is stored either way,
         /// and the next publish keeps it.
         public var projectError: String?
+        /// What of this publish is still to be done in the project: the
+        /// revision is stored, and the module's next call goes on with it.
+        public var unfinished: UnfinishedPublish?
         /// EDK2 functions offered whose plate's citation of the pinned tag
         /// does not hold: a warning, the publish is stored either way.
         public var evidence: [EvidenceWarning] = []
@@ -241,19 +244,25 @@ public actor GhidraHost {
     /// as long as a client waits for an answer.
     var held: Set<SHA256Digest> = []
     var holdPatience: TimeInterval = 30
+    /// How long a step that failed is left alone, so the module's reads do not
+    /// each wait for it to fail again: `state` and before, and the packed copy.
+    var retryPause: (steps: TimeInterval, project: TimeInterval) = (5, 120)
+    func setRetryPause(steps: TimeInterval, project: TimeInterval) { retryPause = (steps, project) }
     func setHoldPatience(_ seconds: TimeInterval) { holdPatience = seconds }
     /// Called at a done's two windows, for the tests that land a write in them.
     private var releaseStep: (@Sendable (ReleaseStep) async -> Void)?
     enum ReleaseStep { case compared, givenBack }
+    /// Called between a publish's plan and its commit, for the tests that move
+    /// the store there.
+    var planned: (@Sendable () async throws -> Void)?
+    func setPlanned(_ step: (@Sendable () async throws -> Void)?) { planned = step }
     func setReleaseStep(_ step: (@Sendable (ReleaseStep) async -> Void)?) { releaseStep = step }
     private var starting: [SHA256Digest: Task<OwnerRecord, Error>] = [:]
-    /// Modules a stopped publish left a journal for: its owner's steps are
-    /// finished at the module's next open.
-    var unfinished: Set<SHA256Digest> = []
-    var finishing: Set<SHA256Digest> = []
-    /// Publishes holding the store now: an owner opened inside one finishes
-    /// nothing, since finishing waits for the same hold.
-    var publishing = 0
+    /// The modules whose revision is stored and whose project has not followed
+    /// yet, with the step it stands at: finished at the module's next call.
+    var unfinished: [SHA256Digest: UnfinishedPublish] = [:]
+    /// The modules being published, each with those waiting for their turn.
+    var turns: [SHA256Digest: [CheckedContinuation<Void, Never>]] = [:]
     /// The fetch of the pinned tag's library sources, while it runs.
     var edk2Fetch: Task<Void, Never>?
     /// Why the last fetch failed; the next publish tries again.
@@ -493,12 +502,16 @@ public actor GhidraHost {
         if path == "/v1/type", writer.keepsTypeArchives, Self.withdrawsShared(body) {
             return try await withdrawSharedType(module, body: body)
         }
+        // The owner first: opening one may finish the module's last publish,
+        // which keeps the writes out and waits for those that run.
+        let project = self.project(module)
+        let record = try await owner(of: module)
         try await waitForHold(module)
         writesBegun[module, default: 0] += 1
         writesRunning[module, default: 0] += 1
         defer { writesRunning[module, default: 1] -= 1 }
-        let project = self.project(module)
-        let record = try await owner(of: module)
+        // A publish's own steps are what brings the project up with it.
+        if Self.turn != module { try refuseUnlessFollowed(module) }
         if path == "/v1/set/interfaces" || path == "/v1/set/data" {
             try await checkGuidNames(path, body: body, port: record.port)
         }
@@ -519,10 +532,13 @@ public actor GhidraHost {
                 // hold: the entry's text goes into the program first, so the
                 // write stands on it rather than on Ghidra's defaults (issue
                 // 41e8efe7). Once: a second refusal is answered as it is.
-                for address in Self.untakenText(error) {
-                    _ = try await library(module, .init(action: .apply, address: address,
-                                                        reason: "the entry's text, taken before a write on its link",
-                                                        takeText: true), holder: holder)
+                // Part of this write, which a publish that begins now waits for.
+                try await Self.$passesHold.withValue(true) {
+                    for address in Self.untakenText(error) {
+                        _ = try await library(module, .init(action: .apply, address: address,
+                                                            reason: "the entry's text, taken before a write on its link",
+                                                            takeText: true), holder: holder)
+                    }
                 }
                 token = leases[module] ?? token
                 answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
@@ -1074,11 +1090,8 @@ public actor GhidraHost {
         defer { starting[module] = nil }
         let record = try await task.value
         await finishPublishes(module, record: record)
-        // Each takes the publishes' hold. A publish of this host that holds it
-        // and starts an owner for one of its steps — an interrupted one being
-        // finished, as the server starts — would wait for itself for ever: the
-        // next owner does them.
-        if publishing == 0 {
+        // Not inside a plan, whose draft they would write into.
+        if Self.draft == nil {
             await migrateSharedEFIAPI(module)
             await migrateSharedEDK2Enums(module)
         }

@@ -81,41 +81,6 @@ public enum ServedStoreProtocol {
         }
     }
 
-    /// A publish's offer to the library registry: `ContentStore.putLibraryEntries`.
-    /// It adds, completes or is told of a conflict; it never replaces an
-    /// entry — an agreed proposal does, inside the server.
-    public struct PutLibrary: Codable, Equatable, Sendable {
-        public var module: SHA256Digest
-        public var rev: Int?
-        public var by: String?
-        public var proposals: [LibraryProposal]
-        /// Why this offer adds to the entries it moves, by id, in the review's words.
-        public var entryReasons: [String: String]?
-        /// Answer what the offer would do and write nothing.
-        public var dryRun: Bool?
-        /// A citation of a body's constant, instead of taking any proposals:
-        /// read as a citation whatever its action says.
-        public var citation: LibraryChange?
-
-        public init(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
-                    dryRun: Bool? = nil, citation: LibraryChange? = nil, entryReasons: [String: String]? = nil) {
-            self.entryReasons = entryReasons
-            self.citation = citation
-            self.module = module
-            self.rev = rev
-            self.by = by
-            self.proposals = proposals
-            self.dryRun = dryRun
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case module, rev, by, proposals
-            case citation = "cite"
-            case entryReasons = "entry_reasons"
-            case dryRun = "dry_run"
-        }
-    }
-
     public struct SetRef: Codable, Equatable, Sendable {
         public var analyses: [AnalysisKey]
 

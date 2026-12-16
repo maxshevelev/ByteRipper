@@ -5,29 +5,44 @@ import XCTest
 @testable import GhidraHost
 
 final class GhidraHostUnitTests: XCTestCase {
-    /// A patched language prints other C, so it is in the recipe's key; a stock artifact's id is what it was.
-    /// Two publishes on one store take turns: the second holds it only once
-    /// the first has given it back.
-    func testPublishesOnOneStoreTakeTurns() async throws {
+    /// Publishes of one module run one after another, each in the order it
+    /// came; those of another module do not wait for them.
+    func testPublishesOfOneModuleTakeTurns() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Turns-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = try ContentStore(root: root)
-        let first = try await store.lockPublishes()
-        let second = Task { () -> Date in
-            let hold = try await store.lockPublishes()
-            defer { hold.release() }
-            return Date()
+        let host = GhidraHost(configuration: .init(projectsRoot: root.appendingPathComponent("projects")),
+                              writer: try ContentStore(root: root.appendingPathComponent("store")))
+        let one = SHA256Digest(data: Data("one".utf8)), two = SHA256Digest(data: Data("two".utf8))
+        let log = Log()
+        func publish(_ name: String, _ module: SHA256Digest, until: String? = nil) -> Task<Void, Error> {
+            Task {
+                try await host.takingTurn(module) {
+                    await log.add("\(name) in")
+                    // What it calls is in the same turn.
+                    try await host.takingTurn(module) {}
+                    while let until, await !log.lines.contains(until) { try await Task.sleep(nanoseconds: 2_000_000) }
+                    await log.add("\(name) out")
+                }
+            }
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
-        let released = Date()
-        first.release()
-        let entered = try await second.value
-        XCTAssertGreaterThanOrEqual(entered, released, "the second waited for the first")
-        // And the store is free again.
-        let third = try await store.lockPublishes()
-        third.release()
+        let first = publish("first", one, until: "other out")
+        while await log.lines.isEmpty { try await Task.sleep(nanoseconds: 2_000_000) }
+        let second = publish("second", one)
+        while await host.turns[one]?.count != 1 { try await Task.sleep(nanoseconds: 2_000_000) }
+        let other = publish("other", two)
+        for task in [first, second, other] { try await task.value }
+        let lines = await log.lines
+        XCTAssertEqual(lines, ["first in", "other in", "other out", "first out", "second in", "second out"])
+        let left = await host.turns.count
+        XCTAssertEqual(left, 0)
     }
 
+    private actor Log {
+        var lines: [String] = []
+        func add(_ line: String) { lines.append(line) }
+    }
+
+    /// A patched language prints other C, so it is in the recipe's key; a stock artifact's id is what it was.
     func testARecipeNamesTheLanguagePatch() {
         let stock = GhidraHost.recipe(for: ["script_version": 10, "ghidra": "12.2"], types: "edk2-stable202608-r2", passes: [])
         XCTAssertEqual(stock.id, "code-v10-types2-ghidra-12.2")

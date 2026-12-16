@@ -190,6 +190,34 @@ extension ContentStore {
         }
     }
 
+    private struct Change: Codable {
+        var change: String
+        var files: [StagedFile]
+    }
+
+    /// Several files written as one. `body` runs on a draft, with no lock held;
+    /// what it wrote is put down together, or not at all, and `body` runs again
+    /// when another writer changed what it read. Inside a draft it is part of
+    /// that draft, and so it has no effect but what it writes to the store it is
+    /// given. `what` names the change in an error.
+    func changing<T>(_ what: String, _ body: (ContentStore) throws -> T) throws -> T {
+        guard draft == nil else { return try body(self) }
+        for _ in 0..<8 {
+            let plan = drafting()
+            let answer = try body(plan)
+            if plan.draft?.written.isEmpty ?? true { return answer }
+            let id = "change-\(UUID().uuidString.lowercased())"
+            if try plan.commitDraft(id: id, last: nil, journal: { files, _ in
+                try encoder.encode(Change(change: what, files: files))
+            }) {
+                try deleteJournal(id: id)
+                return answer
+            }
+        }
+        throw CodeAnalysisError.io("the store was written again and again while \(what) was worked out, "
+                                   + "and nothing was written: try again")
+    }
+
     /// Whether everything the draft read is still as it read it, and so what it
     /// answers is an answer about one state of the store.
     public func holdsGround() throws -> Bool {
@@ -228,18 +256,23 @@ extension ContentStore {
     func settleStagesLocked() {
         for folder in contents(of: journalURL) where folder.pathExtension == "files" {
             let id = folder.deletingPathExtension().lastPathComponent
-            struct Staged: Decodable { var files: [StagedFile]? }
+            struct Staged: Decodable {
+                var files: [StagedFile]?
+                var change: String?
+            }
             guard let journal = try? journalFile(id), let data = try? Data(contentsOf: journal),
-                  let files = try? decoder.decode(Staged.self, from: data).files else { continue }
+                  let staged = try? decoder.decode(Staged.self, from: data), let files = staged.files else { continue }
             do {
                 try setIn(files, id: id) { _ in }
+                // A publish has its project's steps to come; a change is done.
+                if staged.change != nil { try deleteJournal(id: id) }
             } catch CodeAnalysisError.analysisMismatch(let why) {
-                FileHandle.standardError.write(Data("the publish \(id) is put aside, and its module is still to be published: \(why)\n".utf8))
+                FileHandle.standardError.write(Data("\(staged.change ?? "the publish \(id)") is put aside, not done: \(why)\n".utf8))
                 try? FileManager.default.moveItem(at: journal, to: journal.appendingPathExtension("aside"))
                 try? FileManager.default.moveItem(at: folder, to: folder.appendingPathExtension("aside"))
             } catch {
                 // A full disk or the like: the next writer tries again.
-                FileHandle.standardError.write(Data("the publish \(id) is not finished: \(error)\n".utf8))
+                FileHandle.standardError.write(Data("\(staged.change ?? "the publish \(id)") is not finished: \(error)\n".utf8))
             }
         }
     }
@@ -248,7 +281,6 @@ extension ContentStore {
     /// gives what it gives once, and the stage goes with the last file: without
     /// one there is nothing left to set. A file that holds neither what stood
     /// there nor what is to stand there was written since: nothing is set over it.
-
     private func setIn(_ files: [StagedFile], id: String, after done: (Int) throws -> Void) throws {
         let folder = try stagedFolder(id)
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
@@ -281,12 +313,19 @@ extension ContentStore {
         (try? stagedFolder(id)).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
-    /// The stages of publishes that stopped before their journal went down:
-    /// nothing was written, and nobody finishes them.
+    /// What a stop left that nobody finishes: a stage whose journal never went
+    /// down, with nothing written, and the journal of a change all of whose
+    /// files are in their places.
     public func dropOrphanedStages() throws {
-        for folder in contents(of: journalURL) where folder.pathExtension == "files" {
-            let id = folder.deletingPathExtension().lastPathComponent
-            if !hasFile(try journalFile(id)) { try dropStaged(id: id) }
+        // Under the lock: a commit puts its stage down before its journal.
+        try withLock {
+            for (id, data) in try journals() where (try? decoder.decode(Change.self, from: data)) != nil && !hasStage(id: id) {
+                try deleteJournal(id: id)
+            }
+            for folder in contents(of: journalURL) where folder.pathExtension == "files" {
+                let id = folder.deletingPathExtension().lastPathComponent
+                if !hasFile(try journalFile(id)) { try dropStaged(id: id) }
+            }
         }
     }
 

@@ -299,29 +299,6 @@ public struct RemoteStore: Sendable {
         }
     }
 
-    /// `ContentStore.putLibraryEntries` on the server: an offer, which adds
-    /// or completes and is told of its conflicts. What an entry says is
-    /// replaced only by an agreed proposal, inside the server.
-    @discardableResult
-    public func putLibraryEntries(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
-                                  entryReasons: [String: String] = [:], dryRun: Bool = false)
-        async throws -> LibraryWriteResult {
-        let body = try encoder.encode(ServedStoreProtocol.PutLibrary(
-            module: module, rev: rev, by: by, proposals: proposals,
-            dryRun: dryRun ? true : nil,
-            entryReasons: entryReasons.isEmpty ? nil : entryReasons))
-        return try await json("POST", "library", body: body)
-    }
-
-    /// A citation of a body's constant, on the server: the one change of the
-    /// registry made directly. Anything else is a proposal's.
-    public func citeLibrary(_ citation: LibraryChange, by: String?, module: SHA256Digest,
-                            dryRun: Bool = false) async throws -> LibraryWriteResult {
-        let body = try encoder.encode(ServedStoreProtocol.PutLibrary(
-            module: module, rev: nil, by: by, proposals: [], dryRun: dryRun ? true : nil, citation: citation))
-        return try await json("POST", "library", body: body)
-    }
-
     public func conflicts() async throws -> [AnalysisManifest] {
         try await json("GET", "conflicts")
     }

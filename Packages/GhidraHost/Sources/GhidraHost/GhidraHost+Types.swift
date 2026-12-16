@@ -285,12 +285,6 @@ extension GhidraHost {
 
     /// A type taken out of the shared archive, as a version of its own.
     func withdrawSharedType(_ module: SHA256Digest, body: Data) async throws -> Data {
-        let hold = try await writer.lockPublishes()
-        publishing += 1
-        defer {
-            publishing -= 1
-            hold.release()
-        }
         let state = try project(module).state()
         let language = try await ownerLanguage(module) ?? (state.module.kind == "EC"
             ? (Self.ecFamily(state)?.language ?? ECChipFamily.iteNDS32.language)
@@ -308,7 +302,12 @@ extension GhidraHost {
         if let version = try await nextTypeVersion(bits: bits, folder: folder, after: current, answer: merged,
                                                    by: callerHolder, module: module,
                                                    reason: said["reason"] as? String) {
-            _ = try await writer.writeTypeArchive(bits: bits, version: version)
+            do {
+                _ = try await writer.writeTypeArchive(bits: bits, version: version)
+            } catch CodeAnalysisError.analysisMismatch(let why) {
+                throw GhidraHostError(.refused, "a publish changed the shared types while this was worked out, and "
+                                      + "they are as it left them (\(why)). Send the same call again", status: 503)
+            }
             try await refreshArchiveCopy(bits: bits)
         }
         return answer

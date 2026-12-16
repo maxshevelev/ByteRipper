@@ -13,6 +13,11 @@ extension ContentStore {
     @discardableResult
     public func renumberLibrarySources(module: SHA256Digest, from: Int, to: Int, dryRun: Bool = false) throws -> Int {
         guard from != to else { return 0 }
+        guard draft != nil else {
+            return try changing("the registry's sources") {
+                try $0.renumberLibrarySources(module: module, from: from, to: to, dryRun: dryRun)
+            }
+        }
         func moved(_ source: inout LibrarySource) -> Bool {
             guard source.module == module, source.rev == from else { return false }
             source.rev = to

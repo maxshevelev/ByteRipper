@@ -130,6 +130,9 @@ public struct PublishAnswer: Codable, Sendable {
     public var project: ProjectRecord?
     /// Why the project could not be kept: the revision is stored either way.
     public var projectError: String?
+    /// The first step of the publish still to be done in the project, and why:
+    /// the revision is stored, and the module's next call goes on with it.
+    public var unfinished: GhidraHost.UnfinishedPublish?
     /// Why the review's types could not be merged into the shared archive.
     public var typesError: String?
     /// The shared types' version the publish made, when it changed the archive.
@@ -170,6 +173,7 @@ public struct PublishAnswer: Codable, Sendable {
         staleLinks = publication.map(\.staleLinks).flatMap { $0.isEmpty ? nil : $0 }
         project = publication?.project
         projectError = publication?.projectError
+        unfinished = publication?.unfinished
         typesError = publication?.typesError
         typesVersion = publication?.typesVersion
         typesTakenAsOrigin = publication.flatMap { $0.typesTakenAsOrigin.isEmpty ? nil : $0.typesTakenAsOrigin }
@@ -192,6 +196,7 @@ public struct PublishAnswer: Codable, Sendable {
         case staleLinks = "stale_links"
         case project
         case projectError = "project_error"
+        case unfinished
         case typesError = "types_error"
         case typesVersion = "types_version"
         case typesTakenAsOrigin = "types_taken_as_origin"

@@ -253,8 +253,8 @@ them all, nothing is stored. A body the registry lacks
 is a new entry; the same review is no change; a review made on the entry's
 current version (`based_on` and `base`, from the function's mark) is the next
 version, from any module; any other review is a conflict, and the entry stays
-unless the publish takes it with a reason. No module holds an entry. A served store takes the
-offer at `POST /cas/v1/library` and serves `GET /cas/v1/library` and
+unless the publish takes it with a reason. No module holds an entry. Only a publish
+inside the server writes the registry. A served store serves `GET /cas/v1/library` and
 `GET /cas/v1/library/history/<id>`; its change feed says `library: true` when
 the index changed, and a mirror copies the index (not the histories). `gc`
 keeps every object the index and the histories name, a body's code among them. A

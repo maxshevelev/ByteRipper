@@ -37,6 +37,8 @@ struct PublishJournal: Codable, Sendable {
     var writesAt: Int?
     var modificationAt: Int?
     var quiet: Bool?
+    /// How often the owner failed at a step, by the step.
+    var failed: [String: Int]?
     var id: String
     var module: SHA256Digest
     var by: String?
@@ -281,29 +283,74 @@ extension GhidraHost {
         }
     }
 
-    /// The owner's steps not yet done. A failure of one is reported in the
-    /// publication: what the store holds is the revision either way, and the
-    /// next publish gives the owner the same again.
+    /// An owner that answered no: the same question gets the same answer, so it
+    /// is said and the publish goes on. One that did not answer, or was busy, is
+    /// asked again, and the step stays open. One that failed is asked three
+    /// times in all: a fault that stays must not keep the module closed.
+    private func said(_ error: Error, _ step: PublishJournal.Step, in journal: inout PublishJournal) async throws -> String {
+        guard let refused = error as? GhidraHostError, refused.kind == .refused, refused.status != 503 else { throw error }
+        if refused.status >= 500 {
+            let failed = (journal.failed?[step.rawValue] ?? 0) + 1
+            journal.failed = (journal.failed ?? [:]).merging([step.rawValue: failed]) { $1 }
+            try await writeDown(journal)
+            if failed < 3 { throw error }
+        }
+        return "\(error)"
+    }
+
+    /// The owner's steps not yet done. What the store holds is the revision
+    /// whatever becomes of them.
     func applyOwnerSteps(_ journal: inout PublishJournal, record: OwnerRecord) async throws {
+        let project = self.project(journal.module)
+        if !journal.did(.state) {
+            // The module's writes wait until the count is written down: one made
+            // between would be counted as published and be in no revision.
+            try await holdingWrites(journal.module) {
+                try await settleProject(&journal, project: project, record: record)
+            }
+        }
+        if !journal.did(.project) {
+            // The project is kept with the revision it published, last:
+            // everything the owner writes for this publish is saved by now,
+            // `state.json` too.
+            if let reading = journal.reading, let stored = journal.stored {
+                do {
+                    journal.project = try await keepProject(journal.module, state: try project.state(), rev: reading.rev,
+                                                            artifact: stored, review: reading.review,
+                                                            recipe: journal.recipe.id)
+                    journal.projectError = nil
+                } catch {
+                    journal.projectError = "\(error)"
+                    throw error
+                }
+            }
+            try await mark(.project, in: &journal)
+        }
+    }
+
+    /// The marks, the links' text, the types and the state: all the project says
+    /// of the publish.
+    private func settleProject(_ journal: inout PublishJournal, project: GhidraProject, record: OwnerRecord) async throws {
         let module = journal.module
-        let project = self.project(module)
         if !journal.did(.marks) {
-            if let at = journal.writesAt {
+            if journal.quiet == nil, let at = journal.writesAt {
                 // A write since the program was read is in no revision yet.
-                journal.quiet = (try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes) == at
+                // Written down before the marks, which move the count too.
+                journal.quiet = try await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes == at
+                try await writeDown(journal)
             }
             if journal.files != nil {
                 do {
                     _ = try await write(module, "/v1/settle", body: Data("{}".utf8), byHost: true)
                 } catch {
-                    journal.libraryError = "\(error)"
+                    journal.libraryError = try await said(error, .marks, in: &journal)
                 }
             }
             if let marks = journal.marks {
                 do {
                     _ = try await write(module, "/v1/library/mark", body: marks, byHost: true)
                 } catch {
-                    journal.libraryError = "\(error)"
+                    journal.libraryError = try await said(error, .marks, in: &journal)
                 }
             }
             try await mark(.marks, in: &journal)
@@ -332,7 +379,7 @@ extension GhidraHost {
                 journal.typeConflictsTaken = answer["taken"] as? [String] ?? []
                 journal.typeConflictOrigins = answer["origins"] as? [String: String] ?? [:]
             } catch {
-                journal.typesError = "\(error)"
+                journal.typesError = try await said(error, .types, in: &journal)
             }
             try await mark(.types, in: &journal)
         } else if !journal.did(.types) {
@@ -371,22 +418,6 @@ extension GhidraHost {
             _ = try? await Self.call(record.port, "POST", "/v1/published", body: Data("{}".utf8), timeout: 30)
             try await mark(.state, in: &journal)
         }
-        if !journal.did(.project) {
-            // The project is kept with the revision it published, last:
-            // everything the owner writes for this publish is saved by now,
-            // `state.json` too.
-            if let reading = journal.reading, let stored = journal.stored {
-                do {
-                    journal.project = try await keepProject(module, state: try project.state(), rev: reading.rev,
-                                                            artifact: stored, review: reading.review,
-                                                            recipe: journal.recipe.id)
-                    journal.projectError = nil
-                } catch {
-                    journal.projectError = "\(error)"
-                }
-            }
-            try await mark(.project, in: &journal)
-        }
     }
 
     /// The store's part of a publish a server stopped in.
@@ -410,23 +441,19 @@ extension GhidraHost {
     /// cannot be finished stays and is named in `failed`; the others go on.
     @discardableResult
     public func recoverPublishes() async throws -> RecoveredPublishes {
-        let hold = try await writer.lockPublishes()
-        publishing += 1
-        defer {
-            publishing -= 1
-            hold.release()
-        }
         var recovered = RecoveredPublishes()
         // A version kept before a stop and not yet copied beside the projects.
         await refreshArchiveCopies()
-        try store.dropOrphanedStages()
         try store.settleStages()
+        try store.dropOrphanedStages()
         for data in try await writer.readJournals() {
             do {
                 var journal = try JSONDecoder().decode(PublishJournal.self, from: data)
                 do {
                     try await finishStore(&journal)
-                    unfinished.insert(journal.module)
+                    var left = UnfinishedPublish(journal, reason: "the server stopped before it")
+                    left.at = .distantPast
+                    unfinished[journal.module] = left
                     recovered.finished += 1
                 } catch {
                     recovered.failed.append("\(journal.id) (\(journal.identity.name)): \(error)")
@@ -445,35 +472,30 @@ extension GhidraHost {
         public var failed: [String] = []
     }
 
-    /// The owner's steps of the module's unfinished publishes, now that its
-    /// owner runs; the journal goes when they are done.
+    /// The project's steps of the module's stored publishes, oldest first, now
+    /// that its owner runs. A publish of the module does it in its own turn;
+    /// a call made while one runs goes on without.
     func finishPublishes(_ module: SHA256Digest, record: OwnerRecord) async {
-        guard Self.draft == nil, unfinished.contains(module), !finishing.contains(module), publishing == 0 else { return }
-        finishing.insert(module)
-        defer { finishing.remove(module) }
-        do {
-            let hold = try await writer.lockPublishes()
-            publishing += 1
-            defer {
-                publishing -= 1
-                hold.release()
-            }
-            for data in try await writer.readJournals() {
+        // Not from inside a write, which a publish's last steps wait for.
+        guard Self.draft == nil, !Self.passesHold, let left = unfinished[module], turns[module] == nil,
+              Date().timeIntervalSince(left.at) >= (left.holdsWrites ? retryPause.steps : retryPause.project) else { return }
+        try? await takingTurn(module) {
+            var left: UnfinishedPublish?
+            for data in try await store.readJournals() {
                 guard var journal = try? JSONDecoder().decode(PublishJournal.self, from: data),
                       journal.module == module else { continue }
                 do {
                     try await finishStore(&journal)
-                    try await applyOwnerSteps(&journal, record: record)
-                    try await finish(journal)
+                    try await follow(&journal, record: record)
                 } catch {
-                    // Left for the next start: the journal says where it
-                    // stopped. The module's other publishes go on.
-                    continue
+                    unfinished[module] = UnfinishedPublish(journal, reason: "\(error)")
                 }
+                // The next is a later publish of the same project: it waits for
+                // this one.
+                left = unfinished[module]
+                if left != nil { break }
             }
-            unfinished.remove(module)
-        } catch {
-            // Left for the next open: the journal says where it stopped.
+            unfinished[module] = left
         }
     }
 }

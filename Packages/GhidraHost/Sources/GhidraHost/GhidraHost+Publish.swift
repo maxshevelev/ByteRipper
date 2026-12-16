@@ -78,7 +78,7 @@ extension GhidraHost {
         let end = Date().addingTimeInterval(holdPatience)
         while held.contains(module) {
             guard Date() < end else {
-                throw GhidraHostError(.refused, "the module is being read for a publish, and nothing was written. "
+                throw GhidraHostError(.refused, "the module is being published, and nothing was written. "
                                       + "Send the same call again", status: 503)
             }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -271,6 +271,61 @@ extension GhidraHost {
         }
     }
 
+    // MARK: - One publish of a module at a time
+
+    /// The module whose turn this call has: what it calls takes none again.
+    @TaskLocal static var turn: SHA256Digest?
+
+    /// `body` while no other publish of the module runs. Publishes of other
+    /// modules go on beside it: what they decide is compared with the store as
+    /// they commit, not kept apart by a lock. A call given up while it waits
+    /// still has its turn: a publish does not depend on who asked for it. The
+    /// turns are this process's; no other holds the same module's project.
+    func takingTurn<T: Sendable>(_ module: SHA256Digest, _ body: () async throws -> T) async throws -> T {
+        if Self.turn == module { return try await body() }
+        if turns[module] == nil {
+            turns[module] = []
+        } else {
+            // The turn passes straight on: the entry stays while anyone waits.
+            await withCheckedContinuation { turns[module, default: []].append($0) }
+        }
+        defer {
+            if turns[module]?.isEmpty ?? true { turns[module] = nil } else { turns[module]?.removeFirst().resume() }
+        }
+        return try await Self.$turn.withValue(module) { try await body() }
+    }
+
+    /// A publish whose revision is stored and whose project has not followed.
+    public struct UnfinishedPublish: Codable, Equatable, Sendable {
+        /// The first step not done: `marks`, `bytes`, `types`, `state`, `project`.
+        public var step: String
+        public var reason: String
+        public var rev: Int?
+        /// When it was last tried.
+        var at = Date()
+
+        private enum CodingKeys: String, CodingKey { case step, reason, rev }
+
+        /// Until `state` is done the project says other things of its functions
+        /// than the store; the packed copy alone holds nothing up.
+        var holdsWrites: Bool { step != PublishJournal.Step.project.rawValue }
+
+        init(_ journal: PublishJournal, reason: String) {
+            step = (PublishJournal.Step.owner.first { !journal.did($0) } ?? .project).rawValue
+            self.reason = reason
+            rev = journal.rev
+        }
+    }
+
+    /// Refuses what would write into a project its last publish has not caught
+    /// up with. The call that brought us here has just tried to finish it.
+    func refuseUnlessFollowed(_ module: SHA256Digest) throws {
+        guard let left = unfinished[module], left.holdsWrites else { return }
+        throw GhidraHostError(.refused, "the module's last publish is stored" + (left.rev.map { " as revision \($0)" } ?? "")
+                              + ", and its project has not followed it yet (\(left.step): \(left.reason)). "
+                              + "Nothing was written. The next call tries again", status: 503)
+    }
+
     // MARK: - The publish and its dry run
 
     func publishBody(_ module: SHA256Digest, by: String?, options: PublishOptions, holder: String?,
@@ -281,18 +336,22 @@ extension GhidraHost {
         // in a write of its own: the C the publish stores then reads so.
         let linked = (try? project(module).state())?.reviewed == true
             ? await linkHeldBodies(module, port: record.port) : (linked: [], error: nil)
-        let hold = try await store.lockPublishes()
-        publishing += 1
-        defer {
-            publishing -= 1
-            hold.release()
+        return try await takingTurn(module) {
+            try await publishInTurn(module, record: record, linked: linked, by: by, options: options,
+                                    holder: holder, byHost: byHost)
         }
+    }
+
+    private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, linked: (linked: [LibraryLinked], error: String?),
+                               by: String?, options: PublishOptions, holder: String?, byHost: Bool) async throws -> Publication {
+        try refuseUnlessFollowed(module)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
         for _ in 0..<4 {
             var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons, holding: true)
             if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
+            try await planned?()
             if try await commit(&plan) {
                 made = plan
                 break
@@ -304,10 +363,12 @@ extension GhidraHost {
         }
         var journal = plan.journal
         try await mark(.files, in: &journal)
-        await afterCommit(journal)
-        try await applyOwnerSteps(&journal, record: record)
-        try await finish(journal)
         guard let manifest = journal.manifest else { throw GhidraHostError(.owner, "the publish stored no analysis") }
+        await afterCommit(journal)
+        // An earlier publish with only its copy of the project to pack: this
+        // one packs the project as it is now.
+        await dropFollowed(module, before: journal)
+        try await follow(&journal, record: record)
         var publication = Publication(manifest: manifest, typeConflicts: journal.typeConflicts,
                                       typeConflictsTaken: journal.typeConflictsTaken,
                                       typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
@@ -321,6 +382,7 @@ extension GhidraHost {
         publication.libraryLinked = linked.linked
         publication.project = journal.project
         publication.projectError = journal.projectError
+        publication.unfinished = unfinished[module]
         publication.evidence = plan.evidence.warnings
         publication.evidenceUnchecked = plan.evidence.unchecked
         publication.evidenceChecked = plan.evidence.checked
@@ -328,16 +390,40 @@ extension GhidraHost {
         return publication
     }
 
-    /// The journal gone, its files with it, and those its proposals concern told.
-    func finish(_ journal: PublishJournal) async throws {
-        try await store.removeJournal(id: journal.id)
+    /// The project's steps of a stored publish, and its journal gone. A step
+    /// that fails leaves the journal, and the module's next call goes on from it.
+    func follow(_ journal: inout PublishJournal, record: OwnerRecord) async throws {
+        do {
+            try await applyOwnerSteps(&journal, record: record)
+            try await finish(journal)
+            unfinished[journal.module] = nil
+        } catch let stopped as PublishStopped {
+            throw stopped
+        } catch {
+            unfinished[journal.module] = UnfinishedPublish(journal, reason: "\(error)")
+        }
+    }
+
+    /// Those its proposals concern told, then the journal gone: a stop between
+    /// the two tells them twice rather than never.
+    private func finish(_ journal: PublishJournal) async throws {
         await noteProposalsApplied(journal.typeProposals ?? [], module: journal.module, revision: journal.rev,
                                    version: journal.typesVersion?.version, relinked: journal.library?.relinked ?? [])
+        try await store.removeJournal(id: journal.id)
+    }
+
+    private func dropFollowed(_ module: SHA256Digest, before journal: PublishJournal) async {
+        for data in (try? await store.readJournals()) ?? [] {
+            guard let earlier = try? JSONDecoder().decode(PublishJournal.self, from: data),
+                  earlier.module == module, earlier.id != journal.id, earlier.did(.state) else { continue }
+            try? await finish(earlier)
+        }
     }
 
     func previewBody(_ module: SHA256Digest, entryReasons: [String: String], holder: String?) async throws -> Data {
         try tellClosed(module, holder: holder)
         let record = try await owner(of: module)
+        try refuseUnlessFollowed(module)
         let holding = (try? requireLease(module, holder: holder)) != nil
         var plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, holding: holding)
         // A publish or another write went in while this one was worked out: the

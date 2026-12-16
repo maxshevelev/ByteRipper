@@ -208,11 +208,13 @@ extension ContentStore {
     @discardableResult
     public func changeLibrary(_ change: LibraryChange, by: String?, changedFrom: SHA256Digest? = nil,
                               dryRun: Bool = false) throws -> LibraryWriteResult {
-        switch change.action {
-        case .takeOut: return try takeOutOfLibrary(change, by: by, changedFrom: changedFrom, dryRun: dryRun)
-        case .restore: return try restoreToLibrary(change, by: by, changedFrom: changedFrom, dryRun: dryRun)
-        case .split: return try splitLibraryEntry(change, by: by, changedFrom: changedFrom, dryRun: dryRun)
-        case .cite: return try citeLibrarySource(change, by: by, dryRun: dryRun)
+        try changing("a change of the registry") { store in
+            switch change.action {
+            case .takeOut: return try store.takeOutOfLibrary(change, by: by, changedFrom: changedFrom, dryRun: dryRun)
+            case .restore: return try store.restoreToLibrary(change, by: by, changedFrom: changedFrom, dryRun: dryRun)
+            case .split: return try store.splitLibraryEntry(change, by: by, changedFrom: changedFrom, dryRun: dryRun)
+            case .cite: return try store.citeLibrarySource(change, by: by, dryRun: dryRun)
+            }
         }
     }
 

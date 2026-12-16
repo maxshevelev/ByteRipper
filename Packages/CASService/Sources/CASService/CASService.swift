@@ -179,30 +179,6 @@ public struct CASService: Sendable {
             }
             return .json(history)
         }
-        router.add("POST", "\(prefix)/library", access: .rights([.admin])) { request in
-            let put = try request.json(ServedStoreProtocol.PutLibrary.self)
-            let dryRun = put.dryRun == true
-            // A citation only adds. A change of the registry itself is a
-            // proposal's, which the server applies once agreed.
-            if var citation = put.citation {
-                citation.action = .cite
-                let result = try Self.answer { try store.changeLibrary(citation, by: put.by, changedFrom: put.module, dryRun: dryRun) }
-                if !dryRun { await feed.rescan() }
-                return .json(result)
-            }
-            // An offer adds, or completes, or conflicts: what an entry says is
-            // replaced by an agreed proposal, which the module's next publish
-            // applies inside the server, never by an offer.
-            let result = try Self.answer {
-                try store.putLibraryEntries(module: put.module, rev: put.rev, by: put.by,
-                                            proposals: put.proposals,
-                                            take: LibraryTake.none.with(entryReasons: put.entryReasons ?? [:]),
-                                            dryRun: dryRun)
-            }
-            if !dryRun { await feed.rescan() }
-            return .json(result)
-        }
-
         router.add("GET", "\(prefix)/conflicts", access: .rights([.casRead])) { _ in .json(store.conflicts()) }
 
         router.add("GET", "\(prefix)/refs", access: .rights([.casRead])) { _ in .json(store.refs()) }

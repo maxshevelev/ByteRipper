@@ -718,18 +718,16 @@ final class ServerTests: XCTestCase {
                                                  body: Data(body.utf8))
             XCTAssertEqual(status, 400, words)
         }
-        // Every write past a publish is an administrator's, a citation in the
-        // registry and a bundle among them: the app's token, which may write,
-        // publishes through Ghidra and sets references, and no more.
-        let citation = try JSONEncoder().encode(ServedStoreProtocol.PutLibrary(
-            module: SHA256Digest(data: object), rev: nil, by: "test", proposals: [],
-            citation: LibraryChange(action: .cite, id: "a", file: "MdePkg/x.c", line: 1)))
+        // Every write past a publish is an administrator's, a bundle among
+        // them: the app's token, which may write, publishes through Ghidra and
+        // sets references, and no more. The registry has no route that writes it.
+        let registry = try await call("POST", "cas/v1/library", admin, body: Data("{}".utf8)).0
+        XCTAssertTrue([404, 405].contains(registry), "\(registry)")
         let artifact = SHA256Digest(data: object)
         let past: [(String, String, Data)] = [
             ("PUT", objectPath, object),
             ("POST", "cas/v1/analyses", Data(#"{"module":"\#(someModule)","recipe":"r","artifact":"\#(artifact.hex)"}"#.utf8)),
             ("POST", "cas/v1/reviews/\(someModule)", Data(#"{"reading":{"rev":1},"artifact":"\#(artifact.hex)","by":"test"}"#.utf8)),
-            ("POST", "cas/v1/library", citation),
             ("POST", "cas/v1/import", Data("not a zip".utf8))
         ]
         for (method, path, body) in past {

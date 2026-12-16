@@ -176,6 +176,44 @@ final class StoreDraftTests: XCTestCase {
         XCTAssertFalse(try draft.holdsGround())
     }
 
+    /// A change of the registry is one: stopped with its files half in their
+    /// places, the next writer finishes it and its journal goes.
+    func testAChangeOfSeveralFilesIsPutDownWhole() throws {
+        try write(to: store, "one", body: 1)
+        let id = body(1).key
+        let taken = LibraryChange(action: .takeOut, id: id, reason: "no library function")
+        let plan = store.drafting()
+        try plan.changeLibrary(taken, by: "admin")
+        XCTAssertNotNil(try store.libraryIndex().entries[id])
+        struct Change: Encodable { var change = "a change"; var files: [StagedFile] }
+        XCTAssertThrowsError(try plan.commitDraft(id: "change-1", last: nil, journal: { files, _ in
+            XCTAssertGreaterThan(files.count, 1)
+            return try JSONEncoder().encode(Change(files: files))
+        }, after: { done, _ in if done == 1 { throw Stopped() } }))
+        XCTAssertEqual(try store.journals().count, 1)
+        try store.settleStages()
+        XCTAssertNil(try store.libraryIndex().entries[id])
+        XCTAssertEqual(try store.journals().count, 0)
+        XCTAssertEqual(store.verify(), [])
+    }
+
+    /// What it was worked out from moved: it is worked out again, over what
+    /// stands now.
+    func testAChangeIsWorkedOutAgainWhenTheStoreMoved() throws {
+        try write(to: store, "one", body: 1)
+        var rounds = 0
+        try store.changing("a change") { plan in
+            rounds += 1
+            var index = try plan.libraryIndex()
+            if rounds == 1 { try write(to: store, "two", body: 2) }
+            index.entries[body(1).key]?.name = "Renamed"
+            try plan.atomicWrite(try plan.encoder.encode(index), to: plan.libraryIndexURL)
+        }
+        XCTAssertEqual(rounds, 2)
+        XCTAssertEqual(Set(try store.libraryIndex().entries.values.map(\.name)).count, 2)
+        XCTAssertEqual(try store.libraryIndex().entries[body(1).key]?.name, "Renamed")
+    }
+
     func testAStageWithNoJournalIsDropped() throws {
         let kept = store.journalURL.appendingPathComponent("kept.files/x"), lost = store.journalURL.appendingPathComponent("lost.files/x")
         try store.atomicWrite(Data(), to: kept)

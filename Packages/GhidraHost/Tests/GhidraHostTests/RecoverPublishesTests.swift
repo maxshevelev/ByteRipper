@@ -48,6 +48,6 @@ final class RecoverPublishesTests: XCTestCase {
         let after = try JSONDecoder().decode(PublishJournal.self, from: try XCTUnwrap(left.last).data)
         XCTAssertTrue(after.storeDone)
         let unfinished = await host.unfinished
-        XCTAssertEqual(unfinished, [good.module])
+        XCTAssertEqual(unfinished.mapValues(\.step), [good.module: "marks"])
     }
 }

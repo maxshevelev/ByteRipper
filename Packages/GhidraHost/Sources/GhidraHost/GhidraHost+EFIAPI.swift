@@ -72,8 +72,6 @@ extension GhidraHost {
         let bits = Self.typeGroup(state)
         guard !sharedEDK2EnumsDone.contains(bits) else { return }
         do {
-            let hold = try await writer.lockPublishes()
-            defer { hold.release() }
             let (folder, current) = try await archiveWorkingCopy(bits: bits)
             defer { try? FileManager.default.removeItem(at: folder) }
             guard current != nil else {
@@ -118,8 +116,6 @@ extension GhidraHost {
         guard !sharedEFIAPIDone, writer.keepsTypeArchives, let state = try? project(module).state(),
               Self.typedIa32(state) else { return }
         do {
-            let hold = try await writer.lockPublishes()
-            defer { hold.release() }
             let bits = "Ia32"
             let (folder, current) = try await archiveWorkingCopy(bits: bits)
             defer { try? FileManager.default.removeItem(at: folder) }

@@ -419,37 +419,20 @@ final class CASServiceTests: XCTestCase {
                                name: name, kind: "edk2", address: "0x1000", entry: entry)
     }
 
-    /// An offer through the server is the store's own call: an entry, then a
-    /// conflict from another module, which stays one — an offer replaces
-    /// nothing; the history is served, and the feed reports a registry change
-    /// even with no module's.
+    /// The registry is written inside the server, by a publish. It is served
+    /// with its history, and the feed reports its change even with no module's.
     func testTheLibraryRegistryIsServedAndAChangeIsInTheFeed() async throws {
         let hello = try await remote.hello()
-        let added = try await remote.putLibraryEntries(module: module("czn").sha256, rev: 33, by: "agent",
-                                                       proposals: [try libraryProposal("SetMem")])
-        XCTAssertEqual(added.added.map(\.name), ["SetMem"])
+        let added = try served.putLibraryEntries(module: module("czn").sha256, rev: 33, by: "agent",
+                                                 proposals: [try libraryProposal("SetMem")])
+        let id = try XCTUnwrap(added.added.first?.id)
+        await service.feed.rescan()
         let index = try await remote.libraryIndex()
         XCTAssertEqual(index, try served.libraryIndex())
-        let id = try XCTUnwrap(index.entries.keys.first)
-
-        // A dry run crosses the wire too, and writes nothing.
-        let dry = try await remote.putLibraryEntries(module: module("czn").sha256, rev: 34, by: "agent",
-                                                     proposals: [try libraryProposal("SetMem")], dryRun: true)
-        XCTAssertEqual(dry.unchanged.count, 1)
-        let afterDry = try await remote.libraryIndex()
-        XCTAssertEqual(afterDry, index)
-
-        let conflict = try await remote.putLibraryEntries(module: module("rn").sha256, rev: 2, by: "agent",
-                                                          proposals: [try libraryProposal("FillBytes")])
-        XCTAssertEqual(conflict.conflicts.map(\.proposedName), ["FillBytes"])
-        let kept = try await remote.libraryIndex()
-        XCTAssertEqual(kept.entries[id]?.name, "SetMem", "a conflict replaces nothing")
         let changes = try await remote.changes(since: hello.seq, epoch: hello.epoch, wait: 0)
         XCTAssertEqual(changes.library, true)
         XCTAssertEqual(changes.modules, [], "the registry changed, no module did")
 
-        // An agreed proposal is applied inside the server, as the store's own
-        // decision: its next version is served.
         try served.putLibraryEntries(module: module("rn").sha256, rev: 2, by: "agent",
                                      proposals: [try libraryProposal("FillBytes")],
                                      take: .these([id: "the Renoir review names it as EDK2 does"]))
@@ -463,18 +446,18 @@ final class CASServiceTests: XCTestCase {
     /// A mirror copies the index when it connects, and again when the feed
     /// says the registry changed.
     func testAMirrorFollowsTheLibraryRegistry() async throws {
-        try await remote.putLibraryEntries(module: module("czn").sha256, rev: 33, by: "agent",
-                                           proposals: [try libraryProposal("SetMem")])
+        try served.putLibraryEntries(module: module("czn").sha256, rev: 33, by: "agent",
+                                     proposals: [try libraryProposal("SetMem")])
+        await service.feed.rescan()
         let mirror = StoreMirror(remote: remote, mirrorsRoot: directory.appendingPathComponent("mirrors"))
         let store = try await mirror.connect()
         XCTAssertEqual(try store.libraryIndex(), try served.libraryIndex())
 
         let following = Task { try await mirror.follow(wait: 20) }
         try await Task.sleep(nanoseconds: 200_000_000)
-        // A citation through the server changes the registry; the feed says so.
         let id = try XCTUnwrap(try served.libraryIndex().entries.keys.first)
-        _ = try await remote.citeLibrary(LibraryChange(action: .cite, id: id, file: "MdePkg/SetMem.c", line: 12),
-                                           by: "agent", module: module("czn").sha256)
+        try served.changeLibrary(LibraryChange(action: .cite, id: id, file: "MdePkg/SetMem.c", line: 12), by: "agent")
+        await service.feed.rescan()
         _ = try await following.value
         XCTAssertEqual(try store.libraryIndex(), try served.libraryIndex())
     }
