@@ -180,8 +180,8 @@ final class GhidraHostBoardTypesTests: XCTestCase {
             _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
         }
         _ = try await host.publish(module, by: "agent")
-        // Shared still, and no longer in the program: what it holds stays.
-        for name in ["TT_BOARD", "TT_TAGGED", "TT_X86", "TT_PART"].flatMap({ [$0, "_" + $0] }) + ["INT8"] {
+        // Shared still, and no longer in the program: what it holds stays. A tag goes with its typedef.
+        for name in ["TT_BOARD", "TT_TAGGED", "TT_X86", "TT_PART", "INT8"] {
             do {
                 _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(
                     withJSONObject: ["name": name, "delete": true] as [String: Any]))

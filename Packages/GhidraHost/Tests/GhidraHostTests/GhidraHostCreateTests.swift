@@ -1327,9 +1327,8 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
             "name": "SAID_PPI", "comments": ["Size": "bytes the installer filled", "Function0C": "called at boot"]]))
         _ = try await host.publish(module, by: "agent")
-        for name in ["SAID_PPI", "_SAID_PPI"] {
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["name": name, "delete": true]))
-        }
+        // The tag goes with its typedef (Design/TOOL_CONTRACTS.md, W5).
+        _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["name": "SAID_PPI", "delete": true]))
         try await define("typedef struct _SAID_PPI { unsigned int Size; void *Function04; unsigned char Unknown08[4]; void *Function0C; } SAID_PPI;")
         let said = try await host.publish(module, by: "agent")
         XCTAssertEqual(said.typeConflicts, [])
