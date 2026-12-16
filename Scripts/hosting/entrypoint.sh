@@ -44,6 +44,9 @@ fi
 args=(--listen 0.0.0.0:8765
       --support "$data/support" --store "$data/store" --projects "$data/projects"
       --ghidra-home "${GHIDRA_HOME:-/opt/ghidra}"
+      # In the container, not in /data: on a Mac's folder a socket left by a
+      # server that died could not be bound again.
+      --mcp-socket /tmp/byteripper/mcp.sock
       # Every request comes through the proxy, from another address than this
       # machine's: /mcp still needs an agent token.
       --remote-mcp)

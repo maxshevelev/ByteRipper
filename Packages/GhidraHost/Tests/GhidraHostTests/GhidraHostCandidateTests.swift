@@ -142,6 +142,8 @@ final class GhidraHostCandidateTests: XCTestCase {
         XCTAssertFalse(text.contains("library_candidate"))
         let after = try json(await host.read(module, "/v1/function/\(entry)"))
         XCTAssertNil(after["library_candidate"])
+        let due = try json(await host.read(module, "/v1/unpublished"))
+        XCTAssertEqual(due["total"] as? Int, 0, "a publish's own marks are no write of a review: \(due)")
     }
 
     /// A project from before candidates holds library tags. Its next publish takes

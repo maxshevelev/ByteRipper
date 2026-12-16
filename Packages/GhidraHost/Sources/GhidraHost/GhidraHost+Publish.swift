@@ -283,16 +283,26 @@ extension GhidraHost {
     /// turns are this process's; no other holds the same module's project.
     func takingTurn<T: Sendable>(_ module: SHA256Digest, _ body: () async throws -> T) async throws -> T {
         if Self.turn == module { return try await body() }
+        await takeTurn(module)
+        defer { passTurn(module) }
+        return try await Self.$turn.withValue(module) { try await body() }
+    }
+
+    /// Apart and never inlined: with the wait and `withValue` in one function
+    /// Swift 6.2.4's optimizer on Linux frees the task's memory out of order,
+    /// and the server aborts at the end of the publish.
+    @inline(never)
+    private func takeTurn(_ module: SHA256Digest) async {
         if turns[module] == nil {
             turns[module] = []
         } else {
             // The turn passes straight on: the entry stays while anyone waits.
             await withCheckedContinuation { turns[module, default: []].append($0) }
         }
-        defer {
-            if turns[module]?.isEmpty ?? true { turns[module] = nil } else { turns[module]?.removeFirst().resume() }
-        }
-        return try await Self.$turn.withValue(module) { try await body() }
+    }
+
+    private func passTurn(_ module: SHA256Digest) {
+        if turns[module]?.isEmpty ?? true { turns[module] = nil } else { turns[module]?.removeFirst().resume() }
     }
 
     /// A publish whose revision is stored and whose project has not followed.

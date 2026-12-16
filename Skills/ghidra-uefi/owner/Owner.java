@@ -6843,7 +6843,9 @@ public class Owner {
     private static String journalKindOf(String path) {
         if (!path.startsWith("/v1/") || path.equals("/v1/publish") || path.equals("/v1/lease")
             || path.equals("/v1/save") || path.equals("/v1/stop") || path.startsWith("/v1/preview/")
-            || path.equals("/v1/export") || path.equals("/v1/settle")) return null;
+            || path.equals("/v1/export") || path.equals("/v1/settle")
+            // A publish's own last steps: no review wrote them.
+            || path.equals("/v1/library/mark") || path.equals("/v1/types/merge")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 
