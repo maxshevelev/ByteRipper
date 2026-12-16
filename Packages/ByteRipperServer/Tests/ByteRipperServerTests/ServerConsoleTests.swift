@@ -634,4 +634,14 @@ final class ConsoleAssetsFreshTests: XCTestCase {
         XCTAssertEqual(now.headers["cache-control"], "no-cache")
         XCTAssertEqual(now.headers["content-type"], "text/javascript")
     }
+
+    /// A module in work says which file it was taken from; one whose project
+    /// does not say stays as it is.
+    func testAModuleInWorkNamesItsFile() {
+        let sources = [ConsoleModuleSource(module: "ab12", name: "CpuIo2Dxe", document: "dump.bin", holder: "token a")]
+        let named = Console.withDocument(["module": "AB12", "holder": "token a"], from: sources)
+        XCTAssertEqual(named["document"]?.stringValue, "dump.bin")
+        XCTAssertEqual(named["holder"]?.stringValue, "token a")
+        XCTAssertNil(Console.withDocument(["module": "cd34"], from: sources)["document"])
+    }
 }

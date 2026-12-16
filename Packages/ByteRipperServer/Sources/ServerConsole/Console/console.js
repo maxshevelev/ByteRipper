@@ -2066,7 +2066,9 @@
   function moduleCell(row) {
     return h("td", {}, h("div", { class: "row", title: row.module },
       h("div", { class: "doc-icon" }, icon("layers", 16)),
-      h("div", { class: "doc-title", text: row.name || row.module.slice(0, 12) })));
+      h("div", {},
+        h("div", { class: "doc-title", text: row.name || row.module.slice(0, 12) }),
+        row.document ? h("div", { class: "doc-note", text: row.document, title: "The file the module was taken from" }) : null)));
   }
 
   function leaseTable(rows, proposals) {

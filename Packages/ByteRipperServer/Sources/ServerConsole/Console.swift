@@ -238,7 +238,9 @@ public struct Console: Sendable {
             var modules = JSONValue.null
             if let leases {
                 let rows = (try? JSONValue.parse(await leases.list()))?.arrayValue ?? []
+                let sources = await leases.sources()
                 modules = .array(rows.map { row in
+                    let row = Self.withDocument(row, from: sources)
                     guard var members = row.objectValue, row["holder"]?.stringValue == leases.localHolder,
                           let module = row["module"]?.stringValue?.lowercased() else { return row }
                     if let use = takes[module] { members["taken_on"] = Self.use(use, among: agents) }
@@ -416,6 +418,16 @@ public struct Console: Sendable {
     }
 
     // MARK: - Shapes
+
+    /// A module in work with the file it was taken from, as it was named then:
+    /// several dumps hold a module of the same name. Nothing is added to one
+    /// whose project does not say.
+    static func withDocument(_ row: JSONValue, from sources: [ConsoleModuleSource]) -> JSONValue {
+        guard var members = row.objectValue, let module = row["module"]?.stringValue?.lowercased(),
+              let source = sources.first(where: { $0.module == module }) else { return row }
+        members["document"] = .string(source.document)
+        return .object(members)
+    }
 
     @MainActor
     static func documents(_ registry: DocumentRegistry, sources: [ConsoleModuleSource]? = nil) -> JSONValue {
