@@ -3684,7 +3684,9 @@ public class Owner {
      * of the archive `archive` names, without withdrawing their names: an EC's
      * types once went into the x86 archive. The sidecar may name the writer of
      * a structure or of its typedef alone: they go together. One that a type of
-     * another module is made of stays, as that module's, and the answer names it.
+     * another module is made of stays, as that module's, and the answer names it;
+     * so does one that `held` names with a module of this archive whose program
+     * has it, and a base type (`INT8`), which is no processor's own.
      */
     private JsonObject typesDrop(HttpExchange exchange) throws Exception {
         requireLease(exchange);
@@ -3692,6 +3694,9 @@ public class Owner {
         File target = archiveNamed(body);
         java.util.Set<String> modules = new java.util.HashSet<>();
         for (JsonElement module : body.getAsJsonArray("modules")) modules.add(module.getAsString());
+        JsonObject held = body.has("held") ? body.getAsJsonObject("held") : new JsonObject();
+        java.util.Set<String> base = new java.util.HashSet<>();
+        for (String[] each : ApplyItEc.BASE_TYPES) base.add(each[0]);
         java.util.TreeMap<String, DataType> going = new java.util.TreeMap<>();
         JsonArray dropped = new JsonArray(), kept = new JsonArray();
         if (isArchive(target)) {
@@ -3704,7 +3709,14 @@ public class Owner {
                     for (DataType type : all) {
                         String name = type.getName(), writer = originOf(origins, name);
                         if (writer.isEmpty()) writer = originOf(origins, twin(name));
-                        if (modules.contains(writer) && sharedNamed(shared, name) == type) going.put(name, type);
+                        if (!modules.contains(writer) || sharedNamed(shared, name) != type) continue;
+                        String holder = string(held, name, string(held, twin(name), ""));
+                        if (holder.isEmpty() && !base.contains(name)) {
+                            going.put(name, type);
+                            continue;
+                        }
+                        kept.add(name);
+                        if (holder.isEmpty()) origins.remove(name); else recordOrigin(origins, name, holder);
                     }
                     boolean more = true;
                     while (more) {
@@ -8808,8 +8820,8 @@ public class Owner {
     private ghidra.program.model.data.Enum enumFor(String name, long held) throws Exception {
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         DataType found = find(manager, name);
-        if (found == null && reviewArchive != null) {
-            DataType shared = find(reviewArchive, name);
+        if (found == null && reviewImports() != null) {
+            DataType shared = find(reviewImports(), name);
             if (shared instanceof ghidra.program.model.data.Enum) {
                 found = manager.resolve(shared, DataTypeConflictHandler.DEFAULT_HANDLER);
             }
@@ -8980,8 +8992,8 @@ public class Owner {
                               + " " + twin + "; one value has one name in an enum");
         }
         String text = comment;
-        if (text == null && reviewArchive != null
-                && find(reviewArchive, owner.getName()) instanceof ghidra.program.model.data.Enum shared
+        if (text == null && reviewImports() != null
+                && find(reviewImports(), owner.getName()) instanceof ghidra.program.model.data.Enum shared
                 && shared.contains(name) && (shared.getValue(name) & mask) == narrow) {
             text = shared.getComment(name);
         }
@@ -11510,7 +11522,10 @@ public class Owner {
             try {
                 parsed = new CParser(program.getDataTypeManager(), true, null).parse(tagAnonymous(edk2C(c)));
             } catch (Exception error) {
-                throw new Failure(400, "the C does not parse: " + error.getMessage());
+                java.util.regex.Matcher missing = java.util.regex.Pattern
+                    .compile("Undefined data type \"([A-Za-z_][A-Za-z0-9_]*)\"").matcher(String.valueOf(error.getMessage()));
+                throw new Failure(400, "the C does not parse: " + error.getMessage()
+                    + (missing.find() ? ". " + otherBoards(missing.group(1)) : ""));
             }
             if (parsed == null) throw new Failure(400, "the C declares no type");
             // The C the program already holds: the answer says so, and the
@@ -12546,6 +12561,16 @@ public class Owner {
         } else {
             answer.add("shared", com.google.gson.JsonNull.INSTANCE);
         }
+        if (inShared != null && boardTypes()) {
+            JsonObject origins = readOrigins(reviewTypes);
+            String writer = originOf(origins, inShared.getName());
+            if (writer.isEmpty()) writer = originOf(origins, twin(inShared.getName()));
+            if (!writer.isEmpty() && !writer.equals(string(identity(), "module", ""))) {
+                answer.addProperty("shared_from", writer);
+                answer.addProperty("shared_note", "another board's: its values and comments are that board's. "
+                    + "Check them against this one before taking the type");
+            }
+        }
         DataType inEdk2 = archive == null ? null : findAny(archive, name, alternate);
         answer.add("edk2", TypeText.describe(inEdk2));
         DataType anywhere = here != null ? here : inShared != null ? inShared : inEdk2;
@@ -12597,13 +12622,30 @@ public class Owner {
     }
 
     /**
+     * The shared review types a program takes a type from as soon as a write
+     * names it. An EC's program takes none by itself: they say what another
+     * board means by the name, and a review asks for one with `take_shared`.
+     */
+    private FileDataTypeManager reviewImports() {
+        return boardTypes() ? null : reviewArchive;
+    }
+
+    /** What a refusal for an unknown type adds where another board shares one by that name; else nothing. */
+    private String otherBoards(String name) {
+        if (!boardTypes() || reviewArchive == null || find(reviewArchive, name) == null) return "";
+        return "The shared review types hold a `" + name + "` of another board: read it with "
+            + "`ghidra_type_definition`, check its values and comments against this board, and take it with "
+            + "`ghidra_type` and `take_shared` if they hold here too. ";
+    }
+
+    /**
      * Brings into the program every type `text` names that the program does
      * not hold but the EDK2 archive does — `VOID`, a protocol, a PI table —
      * so a signature or a variable can be written the way EDK2 spells it.
      */
     private void importTypes(String text) {
         ecBaseTypes();
-        if (archive == null && reviewArchive == null) return;
+        if (archive == null && reviewImports() == null) return;
         java.util.regex.Matcher words = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(text);
         while (words.find()) {
             String word = words.group();
@@ -12611,7 +12653,7 @@ public class Owner {
             program.getDataTypeManager().findDataTypes(word, here);
             if (!here.isEmpty()) continue;
             // Another review's type first, then EDK2's.
-            for (FileDataTypeManager source : new FileDataTypeManager[] {reviewArchive, archive}) {
+            for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
                 if (source == null) continue;
                 java.util.List<DataType> there = new java.util.ArrayList<>();
                 source.findDataTypes(word, there);
@@ -12642,7 +12684,7 @@ public class Owner {
         java.util.List<String> names = new java.util.ArrayList<>();
         for (String[] base : ApplyItEc.BASE_TYPES) {
             boolean known = find(program.getDataTypeManager(), base[0]) != null;
-            for (FileDataTypeManager source : new FileDataTypeManager[] {reviewArchive, archive}) {
+            for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
                 if (!known && source != null) known = find(source, base[0]) != null;
             }
             if (known) names.add(base[0]);
@@ -12664,7 +12706,7 @@ public class Owner {
     private boolean knownType(String name) {
         if (C_WORDS.contains(name)) return true;
         if (find(program.getDataTypeManager(), name) != null) return true;
-        for (FileDataTypeManager source : new FileDataTypeManager[] {reviewArchive, archive}) {
+        for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
             if (source != null && find(source, name) != null) return true;
         }
         return false;
@@ -12716,7 +12758,7 @@ public class Owner {
             }
             if (name == null) return said;
         }
-        return "unknown type `" + name + "` (" + said + "). The base types this module has: "
+        return "unknown type `" + name + "` (" + said + "). " + otherBoards(name) + "The base types this module has: "
             + String.join(", ", baseTypeNames())
             + ", and C's own (void, char, short, int, long, long long, their unsigned forms, bool)";
     }
@@ -12786,7 +12828,7 @@ public class Owner {
         if (!parts.matches()) throw new Failure(400, "no type " + text);
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         DataType type = manager.getDataType(parts.group(1));
-        for (FileDataTypeManager source : new FileDataTypeManager[] {reviewArchive, archive}) {
+        for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
             if (type != null || source == null) continue;
             DataType there = source.getDataType(parts.group(1));
             if (there != null) type = manager.resolve(there, DataTypeConflictHandler.DEFAULT_HANDLER);

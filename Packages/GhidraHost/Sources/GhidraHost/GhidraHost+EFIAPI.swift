@@ -128,16 +128,18 @@ extension GhidraHost {
                 .union(try await writer.newestAnalyses().filter { $0.module.kind == "EC" }.map(\.module.sha256.hex))
             let foreign = writers.intersection(boards).sorted()
             if current != nil, !foreign.isEmpty {
+                let names = Set(origins.filter { foreign.contains(($0.value as? [String: Any])?["module"] as? String ?? "") }.keys)
+                let held = try await typeHolders(names, bits: bits)
                 let answer = try JSONSerialization.jsonObject(with: try await typesCall(
                     module, "/v1/types/drop", body: try JSONSerialization.data(
-                        withJSONObject: ["archive": folder.path, "modules": foreign] as [String: Any]))) as? [String: Any] ?? [:]
+                        withJSONObject: ["archive": folder.path, "modules": foreign, "held": held] as [String: Any]))) as? [String: Any] ?? [:]
                 let dropped = answer["dropped"] as? [String] ?? [], kept = answer["kept"] as? [String] ?? []
                 if !dropped.isEmpty || !kept.isEmpty, let version = try await nextTypeVersion(
                     bits: bits, folder: folder, after: current, answer: TypesMerged(Data(#"{"changed": true}"#.utf8)),
                     by: "server", module: module,
                     reason: "types of EC modules, which belong to their processor's archive, taken out: "
                         + dropped.joined(separator: ", ")
-                        + (kept.isEmpty ? "" : "; kept for the \(bits) types made of them: " + kept.joined(separator: ", "))) {
+                        + (kept.isEmpty ? "" : "; kept for the \(bits) modules and types that use them, or as base types: " + kept.joined(separator: ", "))) {
                     _ = try await writer.writeTypeArchive(bits: bits, version: version)
                     try? await refreshArchiveCopy(bits: bits)
                 }
@@ -146,6 +148,24 @@ extension GhidraHost {
         } catch {
             // The next owner of this size tries again.
         }
+    }
+
+    /// A module of this group whose published review holds the type, for each of
+    /// `names` one does: by the name the review has it under.
+    private func typeHolders(_ names: Set<String>, bits: String) async throws -> [String: String] {
+        func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
+        let wanted = Set(names.map(bare))
+        var holders: [String: String] = [:]
+        for manifest in try await writer.newestAnalyses().sorted(by: { $0.module.sha256.hex < $1.module.sha256.hex })
+        where Self.archiveBits(language: manifest.module.language ?? "") == bits {
+            guard let review = manifest.reading?.review else { continue }
+            let document = try JSONSerialization.jsonObject(with: try await writer.readObject(review)) as? [String: Any]
+            for type in document?["types"] as? [[String: Any]] ?? [] {
+                guard let name = type["name"] as? String, wanted.contains(bare(name)), holders[name] == nil else { continue }
+                holders[name] = manifest.module.sha256.hex
+            }
+        }
+        return holders
     }
 
     /// The shared 32-bit review types given the convention, once in this

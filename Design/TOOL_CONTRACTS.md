@@ -623,6 +623,13 @@ BIOS that did not report in on another).
   its module's. Which these are is settled for all types before any is merged, so neither
   their names' order nor a circle of pointers changes it. The shared type is not changed, the
   publish is not refused, and `type_conflicts` lists the name.
+- Taking the EC types out of the x86 archives leaves what is not an EC's own: a base type
+  (`INT8`, which EDK2's archive for 32-bit modules does not hold), a type a module of that
+  archive has in its published review, and one a type that stays is made of.
+- A board takes none by itself: a type the program does not hold is not brought in because a
+  write names it. The shared one says what another board means by the name, so the review reads
+  it with `ghidra_type_definition`, which names the module it is from, and takes it with
+  `take_shared`. The refusal says so.
 - Only a new or an identical type is shared. A module corrects a shared type it wrote while
   no other module holds it, each type for itself, whatever else of it differs.
 - Of the 61 names that differed between NM-D562, NM-D711 and NM-E681 that day, 18 describe

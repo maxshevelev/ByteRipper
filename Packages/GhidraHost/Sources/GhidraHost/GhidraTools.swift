@@ -1154,7 +1154,9 @@ public enum GhidraTools {
                     the program's and the shared one agree. A name and its tag find each other — `NAME` \
                     finds `_NAME` and the other way round; `resolved` gives the name that answered. \
                     `found` says whether any of the three has the type, and `near` lists close names when \
-                    none does. Read the types `ghidra_publish` reports in `type_conflicts` with it, and \
+                    none does. For an EC module `shared_from` names the module whose board the shared one \
+                    describes, and `shared_note` says to check it against this board. \
+                    Read the types `ghidra_publish` reports in `type_conflicts` with it, and \
                     bring yours in line with `ghidra_type`.
                     """,
                 inputSchema: AgentSchema.object([
