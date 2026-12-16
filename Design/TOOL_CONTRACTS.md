@@ -676,7 +676,7 @@ Found by reading; the ones marked * were not reproduced.
 | C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected with step 5 |
 | C14 | Citations, take-outs, restores, splits and relinks do not take the lock a publish holds | P9 |
 | C15 | Other modules are relinked by a step that decides after the commit, and applied proposals are noted after the journal is gone | §8.1, commit |
-| C16 | The owner looks for `review-types-Ia32.gdt` for every 32-bit program, the host keeps an NDS32 program's types as `Nds32`. The merge goes into a file nobody reads: the shared NDS32 archive is empty since its first version, and an NDS32 module's types conflict with nothing | step 6 |
+| C16 | The owner looks for `review-types-Ia32.gdt` for every 32-bit program, the host keeps an NDS32 program's types as `Nds32`. The merge goes into a file nobody reads: the shared NDS32 archive is empty since its first version, and an NDS32 module's types conflict with nothing. Types of one name may describe different boards (`EC_HOST_CMD`, `EFLASH_DATA_ADDR`): the first filling lists every difference for a decision before it merges | step 6 |
 
 ### Decisions
 
