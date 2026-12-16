@@ -216,8 +216,7 @@ public class Owner {
             archive = FileDataTypeManager.openFileArchive(new File(options.get("types")), false);
         }
         if (options.containsKey("review-types")) {
-            String bits = program.getDefaultPointerSize() == 8 ? "X64" : "Ia32";
-            reviewTypes = new File(options.get("review-types"), "review-types-" + bits + ".gdt");
+            reviewTypes = new File(options.get("review-types"), "review-types-" + typeGroup() + ".gdt");
             repairSharedArchive();
             refreshReviewArchive();
         }
@@ -2237,7 +2236,7 @@ public class Owner {
         File target = archiveNamed(body(exchange));
         int changed = 0;
         int scalars = 0;
-        if (archive != null && target.isFile()) {
+        if (archive != null && isArchive(target)) {
             try (FileChannel channel = lockChannel(target); FileLock lock = channel.lock()) {
                 FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, true);
                 try {
@@ -2403,8 +2402,33 @@ public class Owner {
         }
         File folder = new File(body.get("archive").getAsString());
         if (!folder.isDirectory()) throw new Failure(400, "archive names no folder: " + folder.getPath());
-        String bits = program.getDefaultPointerSize() == 8 ? "X64" : "Ia32";
-        return new File(folder, "review-types-" + bits + ".gdt");
+        return new File(folder, "review-types-" + typeGroup() + ".gdt");
+    }
+
+    /**
+     * The shared archive this program's types belong to, as the host names it
+     * (`GhidraHost.archiveBits`): an EC processor's own, else the x86 size's.
+     */
+    private String typeGroup() {
+        String processor = program.getLanguage().getProcessor().toString().toUpperCase(java.util.Locale.ROOT);
+        if (processor.equals("NDS32")) return "Nds32";
+        if (processor.startsWith("8051")) return "I8051";
+        return program.getDefaultPointerSize() == 8 ? "X64" : "Ia32";
+    }
+
+    /**
+     * Whether a type that says anything else than the shared one stays this
+     * module's: an EC's types describe its board, and one name's values and
+     * comments differ between boards for a reason.
+     */
+    private boolean boardTypes() {
+        String group = typeGroup();
+        return group.equals("Nds32") || group.equals("I8051");
+    }
+
+    /** Whether the file is an archive: a version kept before its first type is `{}`. */
+    private static boolean isArchive(File file) {
+        return file != null && file.isFile() && file.length() > 2;
     }
 
     /** ExportCode run on the program in this process: the artifact's bytes. */
@@ -2491,7 +2515,7 @@ public class Owner {
      * Nothing when the file has not changed, or there is none.
      */
     private void refreshReviewArchive() throws Exception {
-        if (reviewTypes == null || !reviewTypes.isFile()) return;
+        if (!isArchive(reviewTypes)) return;
         if (reviewArchive != null && reviewTypes.lastModified() == reviewTypesModified
                 && reviewTypes.length() == reviewTypesLength) return;
         if (reviewTypesCopy == null) reviewTypesCopy = File.createTempFile("review-types-", ".gdt");
@@ -2552,7 +2576,7 @@ public class Owner {
         java.util.TreeMap<String, String> mine = Harvest.reviewTypes(program);
         if (target == null || mine.isEmpty()) return merge;
         if (!apply) {
-            if (!reviewTypes.isFile()) return merge;
+            if (!isArchive(reviewTypes)) return merge;
             // The merge itself, on a copy: replacing one type can settle the
             // types made of it, so only doing it says what is left to do.
             File copy = File.createTempFile("review-types-preview-", ".gdt");
@@ -2582,7 +2606,7 @@ public class Owner {
         target.getParentFile().mkdirs();
         try (FileChannel channel = lockChannel(target); FileLock lock = channel.lock()) {
             merge.withdrawn = readWithdrawn(target);
-            FileDataTypeManager shared = target.isFile()
+            FileDataTypeManager shared = isArchive(target)
                 ? FileDataTypeManager.openFileArchive(target, true)
                 : FileDataTypeManager.createFileArchive(target, program.getLanguageID(),
                       program.getCompilerSpec().getCompilerSpecID());
@@ -2653,7 +2677,13 @@ public class Owner {
             String memberName = member.getName();
             if (memberName == null || memberName.isEmpty()) continue;
             if (mergeDeepestFirst(shared, memberName, member, ours, merge, take, origins, module, seen)) changed = true;
+            // Shared without its member, it would name another board's.
+            if (boardTypes() && merge.conflicts.contains(memberName)) {
+                recordConflict(merge, origins, name);
+                if (merge.origins.get(name).isEmpty()) merge.origins.put(name, merge.origins.get(memberName));
+            }
         }
+        if (boardTypes() && merge.conflicts.contains(name)) return changed;
         return mergeOne(shared, name, here, merge, take, origins, module) || changed;
     }
 
@@ -2699,6 +2729,16 @@ public class Owner {
         }
         DataType theirs = exactly(there, name);
         if (theirs == null) theirs = there.get(0);
+        if (boardTypes()) {
+            if (wholeText(here).equals(wholeText(theirs))) return false;
+            if (!take) { recordConflict(merge, origins, name); return false; }
+            if (!merge.taken.contains(name)) merge.taken.add(name);
+            merge.origins.put(name, originOf(origins, name));
+            takeWhole(shared, theirs, here);
+            merge.written = true;
+            recordOrigin(origins, name, module);
+            return true;
+        }
         if (theirs instanceof ghidra.program.model.data.Enum sharedEnum
             && here instanceof ghidra.program.model.data.Enum ownEnum) {
             int merged = mergeEnum(ownEnum, sharedEnum);
@@ -3308,7 +3348,7 @@ public class Owner {
      * a80f7518). Saved only when it found something.
      */
     private void repairSharedArchive() {
-        if (reviewTypes == null || !reviewTypes.isFile()) return;
+        if (!isArchive(reviewTypes)) return;
         try (FileChannel channel = lockChannel(reviewTypes); FileLock lock = channel.lock()) {
             FileDataTypeManager shared = FileDataTypeManager.openFileArchive(reviewTypes, true);
             try {
@@ -3463,6 +3503,78 @@ public class Owner {
     private static boolean replaceable(DataType own, DataType shared) {
         return !(own instanceof ghidra.program.model.data.Enum)
             && !(shared instanceof ghidra.program.model.data.Enum);
+    }
+
+    /**
+     * Everything a type says: its members with their places, values, comments
+     * and descriptions. An integer is its size and sign, whatever it is called.
+     */
+    private static String wholeText(DataType type) {
+        if (type == null) return "";
+        if (type instanceof ghidra.program.model.data.TypeDef def) {
+            DataType base = def.getBaseDataType();
+            return base instanceof ghidra.program.model.data.AbstractIntegerDataType ? integerText(base)
+                : wholeText(base);
+        }
+        StringBuilder text = new StringBuilder();
+        if (type instanceof ghidra.program.model.data.Enum own) {
+            java.util.TreeSet<String> rows = new java.util.TreeSet<>();
+            for (String name : own.getNames()) rows.add(name + "=" + own.getValue(name) + "//" + said(own.getComment(name)));
+            text.append("enum ").append(own.getLength()).append(rows);
+        } else if (type instanceof ghidra.program.model.data.Composite own) {
+            text.append(own instanceof ghidra.program.model.data.Union ? "union " : "struct ").append(own.getLength());
+            for (ghidra.program.model.data.DataTypeComponent part : own.getDefinedComponents()) {
+                text.append('\n').append(part.getOffset()).append(':').append(part.getLength()).append(' ')
+                    .append(memberText(part.getDataType())).append(' ').append(said(part.getFieldName()))
+                    .append("//").append(said(part.getComment()));
+            }
+        } else if (type instanceof ghidra.program.model.data.FunctionDefinition own) {
+            text.append(own.getPrototypeString(false).replace(own.getName(), "#"));
+        } else {
+            return memberText(type);
+        }
+        return text.append("\n//").append(said(type.getDescription())).toString();
+    }
+
+    private static String said(String text) { return text == null ? "" : text.strip(); }
+
+    private static String integerText(DataType type) {
+        return (((ghidra.program.model.data.AbstractIntegerDataType) type).isSigned() ? "int" : "uint") + type.getLength();
+    }
+
+    private static String memberText(DataType type) {
+        if (type instanceof ghidra.program.model.data.BitFieldDataType bits) {
+            return memberText(bits.getBaseDataType()) + ":" + bits.getBitSize() + "@" + bits.getBitOffset();
+        }
+        if (type instanceof ghidra.program.model.data.Pointer pointer) return memberText(pointer.getDataType()) + "*";
+        if (type instanceof ghidra.program.model.data.Array array) {
+            return memberText(array.getDataType()) + "[" + array.getNumElements() + "]";
+        }
+        DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
+        if (base instanceof ghidra.program.model.data.AbstractIntegerDataType) return integerText(base);
+        return type == null ? "void" : withoutConflictCopy(type.getName());
+    }
+
+    /** The shared type made to say what this module's does, comments taken out included. */
+    private static void takeWhole(FileDataTypeManager shared, DataType theirs, DataType ours) throws Exception {
+        if (theirs instanceof ghidra.program.model.data.Enum there && ours instanceof ghidra.program.model.data.Enum own
+            && there.getLength() == own.getLength()) {
+            for (String name : there.getNames()) there.remove(name);
+            for (String name : own.getNames()) there.add(name, own.getValue(name), said(own.getComment(name)));
+            there.setDescription(said(own.getDescription()));
+            return;
+        }
+        String name = ours.getName();
+        replaceShared(shared, theirs, ours);
+        java.util.List<DataType> found = new java.util.ArrayList<>();
+        shared.findDataTypes(name, found);
+        DataType now = exactly(found, name);
+        if (now instanceof ghidra.program.model.data.Composite there && ours instanceof ghidra.program.model.data.Composite own) {
+            ghidra.program.model.data.DataTypeComponent[] to = there.getDefinedComponents();
+            ghidra.program.model.data.DataTypeComponent[] from = own.getDefinedComponents();
+            for (int i = 0; i < to.length && i < from.length; i++) to[i].setComment(from[i].getComment());
+            there.setDescription(said(own.getDescription()));
+        }
     }
 
     private static void recordConflict(Merge merge, JsonObject origins, String name) {
@@ -12238,7 +12350,7 @@ public class Owner {
             if (displays != null && displays.size() > 0) answer.getAsJsonObject("program").add("display", displays);
         }
         DataType inShared = null;
-        if (reviewTypes != null && reviewTypes.isFile()) {
+        if (isArchive(reviewTypes)) {
             File copy = File.createTempFile("review-types-", ".gdt");
             try {
                 try (FileChannel channel = lockChannel(); FileLock lock = channel.lock()) {

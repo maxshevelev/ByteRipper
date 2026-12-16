@@ -37,7 +37,12 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertEqual(state.madeWith.passes, ["ApplyIte8051.java"])
         try await host.take(module)
 
+        // Its types go into the 8051's own archive, never into an x86 one.
+        _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(
+            withJSONObject: ["c": "typedef enum _TT_BANK { TtBank0 = 0, TtBank1 = 1 } TT_BANK;"]))
         let published = try await host.publish(module, by: "agent")
+        XCTAssertEqual(try store.typeArchive(bits: "I8051")?.versions.count, 1)
+        XCTAssertNil(try store.typeArchive(bits: "Ia32"))
         let code = try store.artifact(for: published.manifest)
         let byEntry = Dictionary(code.functions.map { ($0.entry.value, $0) }, uniquingKeysWith: { a, _ in a })
 

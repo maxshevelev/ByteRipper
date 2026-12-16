@@ -608,6 +608,29 @@ The shared types follow the same verdicts as the registry, by the person's rule 
 2026-11-05 and 2026-11-13. Their own contract (what is the same type, an addition, a
 placeholder) comes with `ghidra_type`, because the comparison is the same one.
 
+**The types of an EC module** (NDS32, 8051) have a rule of their own, agreed with the EC
+reviews' manager on 2026-12-16: they describe a board, and one name's values and texts differ
+between boards for a reason (`EC_EVENT_CODE` 0xAA is a platform reset on one board and a
+BIOS that did not report in on another).
+
+- Each processor has its own shared archive: `Nds32`, `I8051`. One rule names it, in the
+  host (`archiveBits`) and in the owner (`typeGroup`); a merge that left no file of that
+  name stores nothing.
+- The same type is one that says the same everywhere: members, places, values, comments
+  and descriptions. An integer is its size and sign, whatever it is called.
+- A type that differs in anything, or that holds one that does, stays its module's. The
+  shared one is not changed, the publish is not refused, and `type_conflicts` lists the name.
+- Only a new or an identical type is shared. A module corrects a shared type it wrote while
+  no other module holds it.
+- Of the 61 names that differed between NM-D562, NM-D711 and NM-E681 that day, 18 describe
+  the chip or a standard and may get one text: `KBC_I8042_CMD`, `KBC_KBD_CMD`,
+  `KBC_KBD_REPLY`, `HOSTIF_PM1STS_BITS`, `SMB_HOST_PRTCL`, `SMB_HOST_STS`,
+  `EFLASH_SPI_OPCODE`, `UINT8`; `ADC_VCHCTL_VALUE`, `EC2I_CTRL_BITS`, `EFLASH_INDIRECT_SEL`,
+  `INTC_CORE_MASK`, `KBC_KBHISR_VALUE`, `NDS32_SYSREG_VALUE`, `SMB_HOCTL_VALUE`,
+  `SmbChanRegs`, `WDT_ETWCFG_BIT`, `WDT_ETWCTRL_BIT`. Such a text names no address, no
+  function and no board, and does not present the IT5507E's register map as checked: the
+  first two boards are an IT8227E. The texts are the reviews' work, and wait for the person.
+
 ## 12. Order of the work
 
 Each step ends with its set of tests and leaves a working server. The old code of a step is
@@ -676,7 +699,7 @@ Found by reading; the ones marked * were not reproduced.
 | C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected with step 5 |
 | C14 | Citations, take-outs, restores, splits and relinks do not take the lock a publish holds | P9 |
 | C15 | Other modules are relinked by a step that decides after the commit, and applied proposals are noted after the journal is gone | §8.1, commit |
-| C16 | The owner looks for `review-types-Ia32.gdt` for every 32-bit program, the host keeps an NDS32 program's types as `Nds32`. The merge goes into a file nobody reads: the shared NDS32 archive is empty since its first version, and an NDS32 module's types conflict with nothing. Types of one name may describe different boards (`EC_HOST_CMD`, `EFLASH_DATA_ADDR`): the first filling lists every difference for a decision before it merges | step 6 |
+| C16 | The owner looked for `review-types-Ia32.gdt` for every program that is not 64-bit, the host kept an NDS32 program's types as `Nds32`: the merge went into a file nobody read, and the shared NDS32 archive was empty. An 8051 program's types went into the x86 archive `Ia32` (versions 221–227 hold 47 of the Getac EC's) | corrected with the rule of §11 for EC modules; the 47 types are still to be taken out of `Ia32` |
 
 ### Decisions
 

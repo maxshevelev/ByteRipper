@@ -2217,6 +2217,10 @@ public enum GhidraTools {
                 names it. A name withdrawn from \
                 the archive does not refuse: it is listed in `type_conflicts`, its `type_conflict_origins` \
                 saying `withdrawn`, and stays in this module only. \
+                An EC module's types describe its board, so none of them refuses: one that says \
+                anything else than the shared type of its name — another value, field, comment or \
+                description — or holds such a type stays in this module only and is listed in \
+                `type_conflicts`; only a new or an identical type is shared. \
                 A function of the registry that became dirty — written on since it was bound — offers \
                 itself to the registry, and needs no candidate mark. The publish decides for all at once. \
                 New: `library.added`. The same review: `unchanged`. A review that only adds to the entry \

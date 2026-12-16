@@ -19,11 +19,20 @@ extension GhidraHost {
     }
 
     /// The archive's group, from the program's language: `Nds32` for the
-    /// NDS32 processor (an EC module), else the x86 pointer size.
+    /// NDS32 processor and `I8051` for the 8051 (EC modules), else the x86
+    /// pointer size. The owner names its file by the same rule (`typeGroup`).
     static func archiveBits(language: String) -> String {
         if language.uppercased().hasPrefix("NDS32:") { return "Nds32" }
+        if language.hasPrefix("8051:") { return "I8051" }
         return language.split(separator: ":").dropFirst(2).first == "64" ? "X64" : "Ia32"
     }
+
+    /// Whether a type of this group that says anything else than the shared one
+    /// stays its module's, and refuses nothing: an EC's types describe its board.
+    static func boardTypes(bits: String) -> Bool { ["Nds32", "I8051"].contains(bits) }
+
+    /// What a file kept for an archive with no type in it yet holds.
+    static let noArchive = Data("{}".utf8)
 
     /// The archive of this size as the store keeps it; when the store keeps
     /// none yet and the projects folder holds one an earlier server merged
@@ -60,6 +69,7 @@ extension GhidraHost {
                 // A version a draft has just made is in no folder yet.
                 let data = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file)
                     : try await writer.readObject(current.version.files[stored] ?? SHA256Digest(data: Data()))
+                if stored == "archive.gdt", data == Self.noArchive { continue }
                 try data.write(to: folder.appendingPathComponent(local))
             }
         }
@@ -71,6 +81,11 @@ extension GhidraHost {
     func nextTypeVersion(bits: String, folder: URL, after current: TypeArchiveVersion?, answer: TypesMerged,
                          by: String?, module: SHA256Digest, reason: String? = nil) async throws -> TypeArchiveVersion? {
         guard answer.changed else { return nil }
+        let archive = folder.appendingPathComponent("review-types-\(bits).gdt")
+        guard FileManager.default.fileExists(atPath: archive.path) else {
+            throw GhidraHostError(.owner, "the owner merged the module's types into another archive than the \(bits) one; "
+                                  + "nothing was written")
+        }
         var files: [String: SHA256Digest] = [:]
         for (stored, local) in Self.archiveFileNames(bits: bits) {
             let url = folder.appendingPathComponent(local)
@@ -188,7 +203,7 @@ extension GhidraHost {
                 takenAsOrigin = replacements
             }
         }
-        if !merged.replacements.isEmpty {
+        if !merged.replacements.isEmpty, !Self.boardTypes(bits: bits) {
             let names = Dictionary((try? await writer.newestAnalyses())?.map { ($0.module.sha256.hex, $0.module.name) } ?? [],
                                    uniquingKeysWith: { first, _ in first })
             return TypesDecision(merged: merged, bits: bits, refusal: Self.typeRefusal(
