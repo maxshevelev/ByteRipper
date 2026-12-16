@@ -2283,6 +2283,9 @@
         ["Ghidra", data.ghidra
           ? h("div", {}, h("span", { class: "pill ok", text: "on" }), " ", data.ghidra)
           : h("span", { class: "pill plain", text: "not a role of this server" })],
+        ...(data.type_archives ? [["Type archives", h("div", { class: "chips" }, data.type_archives.map((a) =>
+          h("span", { class: a.present ? "pill ok" : "pill warn", title: a.present ? "here" : a.absence,
+            text: a.present ? a.name : `${a.name}: ${a.absence}` })))]] : []),
         ["Roles", h("div", { class: "chips" }, data.roles.map((r) => h("span", { class: "chip", text: r })))],
       ]);
       fill(mcp,

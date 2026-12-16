@@ -44,20 +44,44 @@ extension GhidraHost {
         return typedIa32(state) ? "Ia32" : "X64"
     }
 
-    /// The state a project typed with an earlier revision opens with: the
-    /// current archive in place of its own. The owner gives the program's
-    /// function types the convention (revision 3, 32-bit) and its EDK2 enums
-    /// their members' values (revision 4, issue 33a286ab) at open. Unchanged
-    /// for a project of the current revision or of another tag.
-    func retypedForCurrentArchive(_ project: GhidraProject, _ state: ProjectState) async throws -> ProjectState {
-        guard let types = state.madeWith.types, types != UEFITypes.types,
-              let revision = Self.typesRevision(types), revision < UEFITypes.typesRevision else { return state }
-        let paths = try await UEFITypes.ensure(install: try ghidra(), sources: configuration.sources)
-        var retyped = state
-        retyped.madeWith.types = UEFITypes.types
-        retyped.archive = paths.archive(bits32: Self.typedIa32(state)).path
-        try project.write(retyped)
-        return retyped
+    /// Every type archive modules are opened with, and whether it is here:
+    /// EDK2's two, and the shared one of each group, of which `store` names
+    /// those the store keeps.
+    public static func typeArchives(store: [String]) -> [(name: String, present: Bool, absence: String)] {
+        UEFITypes.present().map { ("EDK2 " + $0.name, $0.present, "missing, built when a module is opened") }
+            + ContentStore.typeArchiveBits.map {
+                ("Shared \($0)", store.contains($0), "no review has shared a type yet")
+            }
+    }
+
+    /// The EDK2 archive an owner opens the project with, and the state it
+    /// opens with. A program the UEFI pass typed is never opened without one:
+    /// its globals' types, the links to library functions and a signature's
+    /// EDK2 names are all read from it, and their absence would pass for a
+    /// fact about the module (links taken off on a server moved without its
+    /// cache, 2026-12-16). One that is not here is built; when it cannot be,
+    /// the open fails and says why.
+    ///
+    /// A project typed with an earlier revision goes on with the current
+    /// archive in place of its own: the owner gives the program's function
+    /// types the convention (revision 3, 32-bit) and its EDK2 enums their
+    /// members' values (revision 4, issue 33a286ab) at open. Nil for a
+    /// program no EDK2 types were given to.
+    func openingArchive(_ project: GhidraProject, _ state: ProjectState) async throws -> (state: ProjectState, archive: URL?) {
+        guard let types = state.madeWith.types else { return (state, nil) }
+        let earlier = (Self.typesRevision(types) ?? .max) < UEFITypes.typesRevision
+        if !earlier, let here = Self.typeArchive(for: state) { return (state, here) }
+        guard earlier || types == UEFITypes.types else {
+            throw GhidraHostError(.install, "the module was typed with the EDK2 archive \(types), which is not here, and "
+                                  + "this build makes \(UEFITypes.types): it is not opened without its types")
+        }
+        let archive = try await UEFITypes.ensure(install: try ghidra(), sources: configuration.sources)
+            .archive(bits32: Self.typedIa32(state))
+        var current = state
+        current.madeWith.types = UEFITypes.types
+        current.archive = archive.path
+        try project.write(current)
+        return (current, archive)
     }
 
     /// The shared review types of the module's size given the values EDK2's

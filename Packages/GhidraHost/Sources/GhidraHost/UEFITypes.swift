@@ -54,6 +54,14 @@ public enum UEFITypes {
         public func archive(bits32: Bool) -> URL { bits32 ? gdtIa32 : gdtX64 }
     }
 
+    /// The archives of this build, each with whether the cache holds it.
+    public static func present(root: URL = cacheRoot) -> [(name: String, present: Bool)] {
+        let paths = Paths(root: root)
+        return [paths.gdtX64, paths.gdtIa32].map {
+            ($0.deletingPathExtension().lastPathComponent, FileManager.default.fileExists(atPath: $0.path))
+        }
+    }
+
     /// Builds whatever of the cache is missing and returns its paths. Modules
     /// created at once wait for one build; another process's build ends in the
     /// same files, and whichever is done first is kept.

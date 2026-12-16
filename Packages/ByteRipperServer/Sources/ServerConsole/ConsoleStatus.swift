@@ -21,9 +21,26 @@ public struct ConsoleStatus: Sendable {
     public var ghidra: String?
     public var socket: String
     public var tokensFile: String
+    /// The type archives a module is opened with, each with whether it is
+    /// here; empty when Ghidra is not a role of this server.
+    public var typeArchives: [TypeArchive]
+
+    public struct TypeArchive: Equatable, Sendable {
+        public var name: String
+        public var present: Bool
+        /// What its absence means: `built when first needed`.
+        public var absence: String
+
+        public init(name: String, present: Bool, absence: String) {
+            self.name = name
+            self.present = present
+            self.absence = absence
+        }
+    }
 
     public init(version: String, started: Date, addresses: [String], serverNames: [String], roles: [String],
-                store: String, storeID: String?, ghidra: String?, socket: String, tokensFile: String) {
+                store: String, storeID: String?, ghidra: String?, socket: String, tokensFile: String,
+                typeArchives: [TypeArchive] = []) {
         self.version = version
         self.started = started
         self.addresses = addresses
@@ -34,6 +51,7 @@ public struct ConsoleStatus: Sendable {
         self.ghidra = ghidra
         self.socket = socket
         self.tokensFile = tokensFile
+        self.typeArchives = typeArchives
     }
 
     /// The resident memory of this process: what the snapshots, their trees
@@ -65,6 +83,11 @@ public struct ConsoleStatus: Sendable {
                 "bytes": .uint(documents.bytes)
             ]
         ]
+        if !typeArchives.isEmpty {
+            members["type_archives"] = .array(typeArchives.map {
+                ["name": .string($0.name), "present": .bool($0.present), "absence": .string($0.absence)]
+            })
+        }
         if let storeID { members["store_id"] = .string(storeID) }
         if let ghidra { members["ghidra"] = .string(ghidra) }
         if let memory = Self.residentBytes() { members["memory"] = .uint(memory) }

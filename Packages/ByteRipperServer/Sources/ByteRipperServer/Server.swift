@@ -263,7 +263,17 @@ public final class Server {
                              serverNames: configuration.serverNames,
                              roles: configuration.roles.map(\.rawValue).sorted(),
                              store: configuration.store.path, storeID: cas?.feed.storeID, ghidra: ghidraNote,
-                             socket: configuration.mcpSocket.path, tokensFile: configuration.tokensFile.path)
+                             socket: configuration.mcpSocket.path, tokensFile: configuration.tokensFile.path,
+                             typeArchives: typeArchives())
+    }
+
+    /// Every type archive the Ghidra role opens modules with: a server moved
+    /// without its cache shows here what is missing, not in a review's answers.
+    private func typeArchives() -> [ConsoleStatus.TypeArchive] {
+        guard configuration.roles.contains(.ghidra) else { return [] }
+        return GhidraHost.typeArchives(store: ContentStore.typeArchiveBits.filter {
+            (try? cas?.store.typeArchive(bits: $0)?.current) != nil
+        }).map { .init(name: $0.name, present: $0.present, absence: $0.absence) }
     }
 
     /// This run written down once it listens: the version it was built as,

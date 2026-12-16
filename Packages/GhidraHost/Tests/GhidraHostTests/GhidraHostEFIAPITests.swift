@@ -78,6 +78,49 @@ final class GhidraHostEFIAPITests: XCTestCase {
         XCTAssertEqual(now.archive.map { URL(fileURLWithPath: $0).lastPathComponent }, "uefi_Ia32-\(UEFITypes.types).gdt")
     }
 
+    /// A module typed with an archive that is neither here nor this build's to
+    /// make is not opened without it: what it lacked would read as a fact of
+    /// the module, and its links to library functions would be taken off.
+    /// One whose recorded path is another machine's opens with this one's copy.
+    func testAModuleIsNotOpenedWithoutTheArchiveItWasTypedWith() async throws {
+        let image = try image()
+        let module = SHA256Digest(data: image)
+        let host = host(try ContentStore(root: directory.appendingPathComponent("store")))
+        _ = try await host.createCached(module: image, name: "Module")
+        await host.stop(module)
+        let project = await host.project(module)
+        let made = try project.state()
+        defer { Task { await host.stop(module) } }
+        var state = made
+        state.madeWith.types = "edk2-stable209901"
+        state.archive = "/nowhere/uefi_Ia32-edk2-stable209901.gdt"
+        try project.write(state)
+        do {
+            _ = try await host.read(module, "/v1/hello")
+            XCTFail("opened without its types")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.kind, .install)
+            XCTAssertTrue(error.message.contains("edk2-stable209901"), error.message)
+        }
+        state = made
+        state.archive = "/nowhere/uefi_Ia32-\(UEFITypes.types).gdt"
+        try project.write(state)
+        let type = try json(await host.read(module, "/v1/type?name=EFI_PEI_INSTALL_PPI"))
+        XCTAssertFalse(type["edk2"] is NSNull, "\(type)")
+        XCTAssertNotNil(type["edk2"])
+    }
+
+    /// The status names every archive a module is opened with, missing ones too.
+    func testTheStatusNamesEveryTypeArchive() throws {
+        let empty = directory.appendingPathComponent("no-cache")
+        XCTAssertEqual(UEFITypes.present(root: empty).map(\.present), [false, false])
+        let all = GhidraHost.typeArchives(store: ["Nds32"])
+        XCTAssertEqual(all.map(\.name).filter { $0.hasPrefix("EDK2 ") },
+                       ["EDK2 uefi_X64-\(UEFITypes.types)", "EDK2 uefi_Ia32-\(UEFITypes.types)"])
+        XCTAssertEqual(all.filter { $0.name.hasPrefix("Shared ") && $0.present }.map(\.name), ["Shared Nds32"])
+        XCTAssertEqual(all.count, 2 + ContentStore.typeArchiveBits.count)
+    }
+
     /// Shared 32-bit types whose function types have no convention — here an
     /// archive of revision 2 — get one version that gives it to them, once.
     func testSharedTypesWithoutTheConventionGetOneVersionOfTheirOwn() async throws {

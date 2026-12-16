@@ -1117,7 +1117,7 @@ public actor GhidraHost {
     private func startOnce(_ project: GhidraProject) async throws -> OwnerRecord {
         let install = try ghidra()
         let jar = try OwnerBuild.jar(for: install, sources: configuration.sources)
-        let state = try await retypedForCurrentArchive(project, try project.state())
+        let (state, archive) = try await openingArchive(project, try project.state())
         var arguments = ["-Xmx4G", "-Djava.awt.headless=true"]
         if let user = project.user {
             arguments.append("-Duser.name=\(user)")
@@ -1127,9 +1127,7 @@ public actor GhidraHost {
                       "--project-dir", project.folder.path, "--project-name", GhidraProject.name,
                       "--program", state.program, "--module", project.module.hex,
                       "--project-id", state.project]
-        if let archive = Self.typeArchive(for: state) {
-            arguments += ["--types", archive.path]
-        }
+        if let archive { arguments += ["--types", archive.path] }
         arguments += ["--review-types", configuration.projectsRoot.path,
                       "--port", "0", "--idle", String(configuration.idle)]
         let log = project.folder.appendingPathComponent("owner.log")
@@ -1160,7 +1158,7 @@ public actor GhidraHost {
 
     /// The EDK2 archive the program was typed with: the one `state.json`
     /// names, or — moved or never recorded — the one of the same tag in the
-    /// types cache, for the module's pointer size.
+    /// types cache, for the module's pointer size. Nil when neither is here.
     static func typeArchive(for state: ProjectState) -> URL? {
         if let named = state.archive, FileManager.default.fileExists(atPath: named) {
             return URL(fileURLWithPath: named)

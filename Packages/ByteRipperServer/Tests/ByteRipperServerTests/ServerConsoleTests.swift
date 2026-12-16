@@ -390,6 +390,7 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(status.body?["version"]?.stringValue, Server.version)
         XCTAssertEqual(status.body?["roles"], ["cas"])
         XCTAssertNil(status.body?["ghidra"], "Ghidra is not a role here")
+        XCTAssertNil(status.body?["type_archives"], "no modules are opened here")
         XCTAssertEqual(status.body?["sessions"], .count(1))
         XCTAssertEqual(status.body?["addresses"]?.arrayValue?.count, 1)
         XCTAssertNotNil(status.body?["memory"])
