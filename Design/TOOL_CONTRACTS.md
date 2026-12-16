@@ -1046,3 +1046,32 @@ width its members do not fit, two verbs in one call), `unknown_type`, `overlap`,
 | Memory | each word in a signature, a variable, a type, a datum; read back in the C; another processor; two types that differ in the word alone, in the shared types |
 | Type | define, define again, × comments, description, category, width, equates; a text of two types; a mention of a third; text with an error after a first good type; a mentioned type whose copy differs in a comment; two texts with an inline function pointer each |
 | Uses | a size change under a datum, a local, a structure; delete in use |
+
+## 18. The remaining writers
+
+Labels, function names, comments, data, equates, records, interfaces, groups, code modes, stubs
+and the description follow the common rules of §2; this is what was settled when they were
+brought in line. Each is written twice and refused in each of its ways by
+`Skills/ghidra-uefi/tests/owner/WriterCases.java` (`Scripts/owner-cases.sh`).
+
+**W1. A refusal names its class** where it has no closer name of its own: `invalid` (the request
+itself), `not_found`, `refused` (the program as it stands does not allow it), `busy`, `failed`
+(a fault of the server, with its stack in the owner's log).
+
+**W2. The same call again is `unchanged`**: it answers as the first one did, adds
+`unchanged: true`, and is no write. It is neither counted nor listed as unpublished.
+
+**W3. One call or an item of a list is the same write**, by one path (`Owner.changed`). An
+answer to `items` has an outcome with `status` and `code` for each refused item, and `refused`,
+their number, in its head. One exception: the `items` of `ghidra_equate` are one change, all or
+none, because they are the members of one enum.
+
+**W4. Code decoded again tells what it took along**: the functions that went
+(`functions_removed`) and the named ones whose entry now falls inside an instruction
+(`entries_inside_instructions`), whether the change was a redecode or a code mode.
+
+**W5. A typedef deleted takes its tag along** (`_NAME`), if nothing else uses it.
+
+**W6. A name given to a temporary value stays on that value.** Where the decompiler would put it
+on the stack slot the value is stored to, the call is refused (`not_kept`): the variable of that
+slot would leave the C.

@@ -230,7 +230,7 @@ final class Variables {
             found = new Place(kindOf(symbol), symbol, null, piece, pieceAt, false, false);
         }
         if (found == null && storage.startsWith("HASH:") && firstUse != null) {
-            found = valueOfNamed(high, firstUse, Owner.string(body, "name", null));
+            found = valueOfNamed(high, storage, firstUse, Owner.string(body, "name", null));
         }
         if (found == null) found = leftover(function, storage, firstUse);
         if (found == null) {
@@ -284,8 +284,8 @@ final class Variables {
      * value of an unnamed temporary is (issue d132224e). A value of the
      * holder's own web is the holder, and its name is the holder's to change.
      */
-    private static Place valueOfNamed(HighFunction high, String firstUse, String name) throws Owner.Failure {
-        HighSymbol holder = valueHolder(high, firstUse);
+    private static Place valueOfNamed(HighFunction high, String storage, String firstUse, String name) throws Owner.Failure {
+        HighSymbol holder = valueHolder(high, storage, firstUse);
         if (holder == null || Owner.placeholder(holder.getName())) return null;
         Webs webs = valueWebs(high, holder.getHighVariable());
         Address start = webs.startAt(firstUse);
@@ -598,6 +598,14 @@ final class Variables {
         }
         if (high != null) {
             HighSymbol symbol = named(high, applied);
+            // A value whose halves go to the stack: the decompiler puts a name
+            // given to it on the slot, over the variable that holds it, and the
+            // value itself stays as it was (issue 89b84dd1).
+            if (symbol != null && place.storage().isHashStorage() && symbol.getStorage().isStackStorage()) {
+                throw new Owner.Failure(409, "not_kept", "the decompiler puts " + applied + (type == null ? "" : " with this type")
+                    + " on the stack slot " + symbol.getStorage() + " the value is stored to, not on the value at " + at
+                    + ", and whatever is named there would leave the C. Nothing was changed; say in a comment what the value is");
+            }
             if (type != null) requireType(results, symbol, applied, type);
             if (place.kind() != Kind.LEFTOVER) {
                 requireName(function, place, asked, applied, high, results, symbol, byPlace, unnamed, at);
@@ -1069,8 +1077,15 @@ final class Variables {
         return webs;
     }
 
-    /** The local symbol whose variable holds a value written at `at` (by its own hash's address). */
-    private static HighSymbol valueHolder(HighFunction high, String at) {
+    /**
+     * The local symbol whose variable holds a value written at `at` (by its own
+     * hash's address). One instruction can write several: SIDT writes the
+     * descriptor on the stack and the base the code goes on with, so the symbol
+     * on the storage asked for comes first, and a slot is never meant by a value
+     * that is only a part of it (issue 89b84dd1).
+     */
+    private static HighSymbol valueHolder(HighFunction high, String storage, String at) {
+        HighSymbol other = null;
         for (Iterator<HighSymbol> scan = high.getLocalSymbolMap().getSymbols(); scan.hasNext(); ) {
             HighSymbol symbol = scan.next();
             if (symbol.isParameter() || symbol.getHighVariable() == null) continue;
@@ -1078,9 +1093,13 @@ final class Variables {
             for (Varnode value : symbol.getHighVariable().getInstances()) {
                 if (value.getDef() == null) continue;
                 DynamicHash hash = new DynamicHash(value, high);
-                if (hash.getAddress() != null && Owner.hex(hash.getAddress()).equalsIgnoreCase(at)) return symbol;
+                if (hash.getAddress() != null && Owner.hex(hash.getAddress()).equalsIgnoreCase(at)) {
+                    VariableStorage held = symbol.getStorage();
+                    if (held.toString().equals(storage)) return symbol;
+                    if (other == null && (!held.isStackStorage() || value.getSize() == held.size())) other = symbol;
+                }
             }
         }
-        return null;
+        return other;
     }
 }
