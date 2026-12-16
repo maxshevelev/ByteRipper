@@ -976,10 +976,18 @@ types the text only mentions, categories, equates, enum widths.
 The text is parsed into a set of its own, which looks names up in the program, the shared
 types and EDK2. What the text defines is then put into the program in place of what it had;
 every other type that came along stands for the program's own and leaves it as it is, also
-where the copy differs in a comment. No `.conflict` copy is ever made. The parser numbers
-inline function types from 1 in every text, so they get their names (`STRUCT_Field`) before
-they go in. Tried on 2026-12-16: the program's types, their comments and their ids stay, and a
-text that fails half way leaves nothing.
+where the copy differs in a comment. No `.conflict` copy is ever made. A type the program took
+from EDK2 and the text defines is replaced in its place and is the review's from then on: there
+is one type of a name, not two beside each other.
+
+The parser numbers the types written inside others — a function pointer, a nested structure, an
+enum without a tag — from 1 in every text, and names a callback after its parameter. They are
+this text's alone, so they get names of their own before they go in: `STRUCT_Field`,
+`STRUCT_Part<offset>` for a member without a name, `FUNCTION_Parameter`. A function type the
+program holds under such a name takes the text's prototype (`member_types_replaced`).
+
+On an 8051 a pointer says its memory here as in a signature (§15.1), also to the structure being
+defined, and the C as the program prints it defines the same types again.
 
 **T2.** Of the program's types, a definition changes those the text defines, and no other. A
 type the text only names is looked for in this order: the program, the shared types of its
@@ -1003,8 +1011,16 @@ not edited (§2.3).
 **T6. Delete** refuses a type in use, with the uses. **Withdraw** is §7.5's rule for the
 shared types and does not touch the program.
 
-**T7. Read back.** The answer has the type's C, size, alignment and path as the program holds
-them now, and for each definition in the text whether it is new, changed or unchanged.
+**T7. Read back.** The answer has the last type's C, size, alignment and path as the program
+holds them now; `definitions`, for each type of the text its name, path, size and whether it is
+`new`, `changed` or `unchanged`; and `unchanged` for the whole call. Beside them, where there is
+something to say: `comments_kept`, `comments_from_c`, `comments_not_placed`, `not_kept` (T3),
+`equates_kept`, `equates_orphaned`, `resized` (T5: `types`, `data`, `structures`, `locals`),
+`member_types_replaced`, `bit_fields_from_lsb`.
+
+Refusals by name: `invalid` (the text does not parse or declares no type, a typedef of itself, a
+width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,
+`no_such_memory`.
 
 ## 17. Cases of part 3
 

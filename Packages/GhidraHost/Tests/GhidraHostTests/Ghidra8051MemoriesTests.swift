@@ -126,6 +126,48 @@ final class Ghidra8051MemoriesTests: XCTestCase {
         }
     }
 
+    /// §15.1 in `ghidra_type`: the words stand in a structure and a typedef, the
+    /// structure may point at itself, the C as printed defines the same types,
+    /// and two types that differ in the word alone are two.
+    func testATypeSaysItsPointersMemories() async throws {
+        let text = """
+            #pragma pack(1)
+            typedef UINT8 TRY_KIND;
+            typedef struct _TRY_NODE {
+              TRY_KIND Kind; /* not a BYTE xdata * */
+              struct _TRY_NODE xdata *Next;
+              UINT8 idata *Slot;
+              UINT8 code *Text;
+            } TRY_NODE;
+            #pragma pack()
+            typedef TRY_NODE xdata *TRY_NODE_AT;
+            """
+        let made = try await post("/v1/type", ["c": text])
+        XCTAssertEqual(made["points_into"] as? String, "xdata", "\(made)")
+        let held = try await read("/v1/type?name=TRY_NODE")["program"] as? [String: Any]
+        XCTAssertEqual(held?["size"] as? Int, 6, "1 + 2 + 1 + 2: \(String(describing: held))")
+        let c = try XCTUnwrap(held?["c"] as? String)
+        XCTAssertTrue(c.contains("xdata") && c.contains("idata") && c.contains("not a BYTE xdata *"), c)
+        let again = try await post("/v1/type", ["c": text])
+        XCTAssertEqual(again["unchanged"] as? Bool, true, "\(again)")
+
+        let pointer = try await read("/v1/type?name=UINT8_idata_ptr")["program"] as? [String: Any]
+        let printed = try XCTUnwrap(pointer?["c"] as? String, "\(String(describing: pointer))")
+        let back = try await post("/v1/type", ["c": printed])
+        XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
+        let structure = try await post("/v1/type", ["c": "#pragma pack(1)\n" + c])
+        XCTAssertEqual(structure["unchanged"] as? Bool, true, "\(c): \(structure)")
+
+        _ = try await post("/v1/type", ["c": "typedef UINT8 xdata *TRY_AT;"])
+        let code = try await post("/v1/type", ["c": "typedef UINT8 *TRY_AT;"])
+        XCTAssertEqual(code["unchanged"] as? Bool, false, "\(code)")
+        XCTAssertEqual(code["points_into"] as? String, "code", "\(code)")
+        do {
+            let answer = try await post("/v1/type", ["c": "typedef struct _TRY_P { UINT8 pdata *P; } TRY_P;"])
+            XCTFail("taken: \(answer)")
+        } catch { XCTAssertTrue("\(error)".contains("pdata"), "\(error)") }
+    }
+
     func testAVariableAndADatumTakeTheWord() async throws {
         let entry = "0x1898D"
         try await post("/v1/set/signature", ["address": entry, "signature": "void Probe(UINT16 Address)"])

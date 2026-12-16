@@ -137,11 +137,12 @@ final class ECStubAndEnumEquateTests: XCTestCase {
 
         let packed = c.replacingOccurrences(of: "enum TEST_WIDE_ENUM", with: "enum __attribute__((packed)) TEST_WIDE_ENUM")
         let attributed = try await post("/v1/type", ["c": packed])
-        XCTAssertEqual(attributed["equates_kept"] as? Int, 2, "\(attributed)")
+        XCTAssertEqual(attributed["unchanged"] as? Bool, true, "the same enum, and its equates untouched: \(attributed)")
 
         let resized = try await post("/v1/type", ["c": c, "size": 3])
         XCTAssertEqual(resized["size"] as? Int, 3, "\(resized)")
         XCTAssertEqual(resized["unchanged"] as? Bool, false)
+        XCTAssertEqual(resized["equates_kept"] as? Int, 2, "\(resized)")
         let again = try await post("/v1/type", ["c": c])
         XCTAssertEqual(again["size"] as? Int, 3, "a definition without `size` keeps the width: \(again)")
         XCTAssertEqual(again["unchanged"] as? Bool, true, "the same C, the same width: \(again)")

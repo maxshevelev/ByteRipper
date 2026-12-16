@@ -790,15 +790,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
 
     /// Issue 4a95c0c1: a text of two structures named only the last one's
     /// members, and the parser, numbering its `_func_N` from one again,
-    /// rewrote the program's `_func_1` that a third structure used.
+    /// rewrote the type of a third structure's member.
     func testATextOfTwoStructuresNamesBothAndLeavesAnotherTypesFuncAlone() async throws {
         try await open(try image())
-        // A pointer to a function pointer is not named: the third structure
-        // keeps the parser's `_func_1`.
         _ = try await post("/v1/type", ["c": """
             typedef struct _PROBE_THIRD { EFI_STATUS (**Decode)(UINTN Format, UINTN Image); } PROBE_THIRD;
             """])
-        let before = try await read("/v1/type?name=_func_1")
+        let before = try await read("/v1/type?name=PROBE_THIRD_Decode")
         let held = (before["program"] as? [String: Any])?["c"] as? String ?? ""
         XCTAssertTrue(held.contains("Image"), "\(before)")
         _ = try await post("/v1/type", ["c": """
@@ -808,7 +806,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let first = try await read("/v1/type?name=PROBE_CONSOLE")
         let firstC = (first["program"] as? [String: Any])?["c"] as? String ?? ""
         XCTAssertTrue(firstC.contains("PROBE_CONSOLE_SetMode"), "\(first)")
-        let after = try await read("/v1/type?name=_func_1")
+        let after = try await read("/v1/type?name=PROBE_THIRD_Decode")
         XCTAssertEqual((after["program"] as? [String: Any])?["c"] as? String, held, "\(after)")
         _ = try await release()
     }

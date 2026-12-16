@@ -1722,7 +1722,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         }
     }
 
-    func testANameHeldTwiceIsSaidToBe() async throws {
+    func testATypeOfAnArchiveDefinedAgainIsTheOneItsNameMeans() async throws {
         guard let path = ProcessInfo.processInfo.environment["GHIDRA_TYPE_MODULE"] else {
             throw XCTSkip("GHIDRA_TYPE_MODULE is not set")
         }
@@ -1742,8 +1742,8 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
             try await host.write(module, route, body: try JSONSerialization.data(withJSONObject: object))
         }
         let functions = try json(await host.read(module, "/v1/functions"))["functions"] as? [[String: Any]] ?? []
-        var refusal = ""
-        // The archive's copy comes in with a first use, then a different one of the review's.
+        var typed: [String: Any] = [:]
+        // The archive's copy comes in with a first use, then the review's takes its place.
         outer: for function in functions.prefix(40) {
             let entry = try XCTUnwrap(function["entry"] as? String)
             let shown = try json(await host.read(module, "/v1/function/\(entry)"))
@@ -1754,14 +1754,15 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
                 if let first = local["first_use"] as? String { request["first_use"] = first }
                 guard (try? await post("/v1/rename/variable", request)) != nil else { continue }
                 _ = try await post("/v1/type", ["c": "typedef struct _EFI_HOB_HANDOFF_INFO_TABLE { int Other; } EFI_HOB_HANDOFF_INFO_TABLE;"])
-                do {
-                    _ = try await post("/v1/rename/variable", ["function": entry, "storage": storage,
-                                                               "type": "EFI_HOB_HANDOFF_INFO_TABLE *"])
-                } catch { refusal = "\(error)" }
+                typed = try json(try await post("/v1/rename/variable", ["function": entry, "storage": storage,
+                                                                        "type": "EFI_HOB_HANDOFF_INFO_TABLE *"]))
                 break outer
             }
         }
-        XCTAssertTrue(refusal.contains("/PiHob.h/EFI_HOB_HANDOFF_INFO_TABLE"), refusal)
+        XCTAssertEqual(typed["type"] as? String, "EFI_HOB_HANDOFF_INFO_TABLE *", "\(typed)")
+        let held = try json(await host.read(module, "/v1/type?name=EFI_HOB_HANDOFF_INFO_TABLE"))["program"] as? [String: Any]
+        XCTAssertEqual(held?["path"] as? String, "/PiHob.h/EFI_HOB_HANDOFF_INFO_TABLE", "\(typed)")
+        XCTAssertEqual(held?["size"] as? Int, 4, "\(typed)")
     }
 
     /// The module's origin is kept beside its description, checked as it is

@@ -617,7 +617,7 @@ final class Harvest {
 
     static void recordType(Program program, String name, String c) {
         TreeMap<String, String> types = reviewTypes(program);
-        types.put(name, c);
+        if (c.equals(types.put(name, c))) return;
         JsonObject stored = new JsonObject();
         types.forEach(stored::addProperty);
         program.getOptions(OPTIONS).setString(TYPES, stored.toString());

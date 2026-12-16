@@ -436,7 +436,7 @@ public class Owner {
                     case "/v1/preview/equate" -> setEquateInFunctions(previewBody(exchange));
                     case "/v1/library/candidate" -> write(exchange, this::libraryCandidate);
                     case "/v1/library/decline" -> write(exchange, this::libraryDecline);
-                    case "/v1/type" -> write(exchange, grouped(this::addType, "types"));
+                    case "/v1/type" -> write(exchange, grouped(types::write, "types"));
                     case "/v1/save" -> write(exchange, body -> {
                         if (program.isChanged()) saveProgram("save");
                         JsonObject answer = identity();
@@ -2473,6 +2473,7 @@ public class Owner {
     private void migrateLibraryStates() throws Exception {
         variables = new Variables(this, program);
         signatures = new Signatures(this, program, variables);
+        types = new Types(this, program);
         memories = new Memories(this, program);
         states = new LibraryStates(program, function -> {
             ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
@@ -2972,11 +2973,11 @@ public class Owner {
         return false;
     }
 
-    /** A type name Ghidra made up: an inline function type, or a `.conflict` copy. */
+    /** A type name Ghidra made up: a type the C gives no name, or a `.conflict` copy. */
     static boolean madeUpTypeName(String name) {
         if (name == null) return true;
         String bare = name.replace(" ", "").replaceAll("\\*+$", "");
-        return bare.matches("_func_\\d+(\\.conflict\\d*)?") || bare.matches(".*\\.conflict\\d*");
+        return bare.matches("_(func|struct|union|enum)_\\d+(\\.conflict\\d*)?") || bare.matches(".*\\.conflict\\d*");
     }
 
     /** A field name that says nobody knew: none, `Unknown…`, `field_0x…`, `field1_0x…`. */
@@ -3012,9 +3013,9 @@ public class Owner {
             DataType type = find(program.getDataTypeManager(), name);
             if (type == null || type.getDataTypeManager() != program.getDataTypeManager()) continue;
             for (DataType nested : programTypesWithin(type)) {
-                if (nameFunctionPointerMembers(nested, false, null, left)) changed = true;
+                if (nameFunctionPointerMembers(nested, left)) changed = true;
             }
-            if (!nameFunctionPointerMembers(type, false, null, left)) continue;
+            if (!nameFunctionPointerMembers(type, left)) continue;
             changed = true;
             Harvest.recordType(program, type.getName(), ExportCode.typeC(type));
         }
@@ -3031,7 +3032,7 @@ public class Owner {
      * 7f2d75ae). A type from EDK2 or the shared archive is not this review's
      * to rename.
      */
-    private static java.util.List<DataType> programTypesWithin(DataType type) {
+    static java.util.List<DataType> programTypesWithin(DataType type) {
         java.util.List<DataType> found = new java.util.ArrayList<>();
         java.util.Set<Long> seen = new java.util.HashSet<>();
         ghidra.program.model.data.DataTypeManager manager = type.getDataTypeManager();
@@ -3067,7 +3068,7 @@ public class Owner {
     }
 
     /** A type this program made: no archive it was taken from. */
-    private static boolean madeHere(DataType type) {
+    static boolean madeHere(DataType type) {
         ghidra.program.model.data.SourceArchive archive = type.getSourceArchive();
         return archive == null || archive.getSourceArchiveID() == null
             || archive.getArchiveType() == ghidra.program.model.data.ArchiveType.PROGRAM;
@@ -3079,7 +3080,7 @@ public class Owner {
      * behind, each is one more type the shared archive holds under a name
      * another module gives a different signature.
      */
-    private void removeUnusedParserTypes(java.util.List<DataType> left) {
+    void removeUnusedParserTypes(java.util.List<DataType> left) {
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         for (DataType type : left) {
             if (type.getDataTypeManager() != manager || type.isDeleted()) continue;
@@ -3090,17 +3091,12 @@ public class Owner {
     }
 
     /**
-     * `declared`: the C of this call wrote the member's prototype, so a named
-     * signature type the program already holds under `STRUCT_field` takes that
-     * prototype — the name is the member's, and the C is what the review said
-     * it is (issue 85624707). At a publish nothing was declared, and a named
-     * type the program holds is kept as it is. `replaced` gets the names of
-     * the named types whose signature changed; `left` the definitions the
-     * members no longer use.
+     * The function-pointer members of one type named, as above, for a type the
+     * program holds already: a named signature type it has under
+     * `STRUCT_field` stays as it is. `left` gets the definitions the members
+     * no longer use. What a text defines is named by `Types` before it is put.
      */
-    private static boolean nameFunctionPointerMembers(DataType type, boolean declared,
-                                                      java.util.List<String> replaced,
-                                                      java.util.List<DataType> left) {
+    static boolean nameFunctionPointerMembers(DataType type, java.util.List<DataType> left) {
         DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
         if (!(base instanceof ghidra.program.model.data.Composite composite)) return false;
         boolean changed = false;
@@ -3134,31 +3130,7 @@ public class Owner {
                     // comment, and that stays with the component.
                 }
                 DataType resolved = manager.resolve(copied, DataTypeConflictHandler.KEEP_HANDLER);
-                if (declared && resolved instanceof ghidra.program.model.data.FunctionDefinition existing
-                    && copied instanceof ghidra.program.model.data.FunctionDefinition fresh
-                    && !sameSignature(existing, fresh)) {
-                    // The convention the C cannot say (EFIAPI) stays as the
-                    // program's type has it.
-                    if (ghidra.program.model.lang.CompilerSpec.CALLING_CONVENTION_unknown
-                            .equals(fresh.getCallingConventionName())) {
-                        fresh.setCallingConvention(existing.getCallingConventionName());
-                    }
-                    existing.replaceWith(fresh);
-                    if (replaced != null) replaced.add(existing.getName());
-                }
-                DataType replacement = pointer ? manager.getPointer(resolved) : resolved;
-                if (composite instanceof ghidra.program.model.data.Structure structure) {
-                    structure.replaceAtOffset(component.getOffset(), replacement, component.getLength(),
-                                              component.getFieldName(), component.getComment());
-                } else {
-                    // A union has no place to replace at: its members all
-                    // start at zero, and only their order tells them apart.
-                    int ordinal = component.getOrdinal();
-                    int length = component.getLength();
-                    String comment = component.getComment();
-                    composite.delete(ordinal);
-                    composite.insert(ordinal, replacement, length, field, comment);
-                }
+                setMemberType(composite, component, pointer ? manager.getPointer(resolved) : resolved);
                 if (left != null) left.add(definition);
                 changed = true;
             } catch (Exception error) {
@@ -3166,6 +3138,21 @@ public class Owner {
             }
         }
         return changed;
+    }
+
+    /** Another type for one member of a structure or a union; its name, place and comment stay. */
+    static void setMemberType(ghidra.program.model.data.Composite composite,
+                              ghidra.program.model.data.DataTypeComponent component, DataType type) {
+        String field = component.getFieldName(), comment = component.getComment();
+        if (composite instanceof ghidra.program.model.data.Structure structure) {
+            structure.replaceAtOffset(component.getOffset(), type, component.getLength(), field, comment);
+            return;
+        }
+        // A union has no place to replace at: its members all start at zero,
+        // and only their order tells them apart.
+        int ordinal = component.getOrdinal(), length = component.getLength();
+        composite.delete(ordinal);
+        composite.insert(ordinal, type, length, field, comment);
     }
 
     /**
@@ -3185,7 +3172,7 @@ public class Owner {
      * it the members of one structure came out under two names, the tag's
      * and the typedef's, depending on which text defined it last.
      */
-    private static String memberStem(DataType type) {
+    static String memberStem(DataType type) {
         String name = type.getName();
         if (type instanceof ghidra.program.model.data.TypeDef || !name.startsWith("_")) return name;
         ghidra.program.model.data.DataTypeManager manager = type.getDataTypeManager();
@@ -3210,7 +3197,7 @@ public class Owner {
      * name left the other's text as it was before, and the publish read that
      * stale text.
      */
-    private void recordOtherName(DataType type) {
+    void recordOtherName(DataType type) {
         DataType other = null;
         if (type instanceof ghidra.program.model.data.TypeDef def) {
             other = def.getDataType();
@@ -3225,7 +3212,7 @@ public class Owner {
     }
 
     /** The same return, parameters and varargs; the convention is not the C's. */
-    private static boolean sameSignature(ghidra.program.model.data.FunctionDefinition a,
+    static boolean sameSignature(ghidra.program.model.data.FunctionDefinition a,
                                          ghidra.program.model.data.FunctionDefinition b) {
         if (a.hasVarArgs() != b.hasVarArgs() || !a.getReturnType().isEquivalent(b.getReturnType())) return false;
         ghidra.program.model.data.ParameterDefinition[] mine = a.getArguments(), theirs = b.getArguments();
@@ -3242,7 +3229,7 @@ public class Owner {
      * differently: the same layout, written when the members were still
      * `_func_N` and written again after they were named.
      */
-    private static boolean memberTypesRenamed(DataType here, DataType theirs) {
+    static boolean memberTypesRenamed(DataType here, DataType theirs) {
         DataType ownBase = here instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : here;
         DataType sharedBase = theirs instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : theirs;
         if (!(ownBase instanceof ghidra.program.model.data.Composite mine)
@@ -3260,10 +3247,11 @@ public class Owner {
     }
 
     /** The description and the field comments, as `ghidra_type_definition` shows them. */
-    private static boolean sameTexts(DataType here, DataType theirs) {
+    static boolean sameTexts(DataType here, DataType theirs) {
         JsonObject mine = TypeText.describe(here).getAsJsonObject();
         JsonObject shared = TypeText.describe(theirs).getAsJsonObject();
-        if (!java.util.Objects.equals(mine.get("description"), shared.get("description"))) return false;
+        if (!java.util.Objects.equals(mine.get("description"), shared.get("description"))
+            || !java.util.Objects.equals(mine.get("comments"), shared.get("comments"))) return false;
         JsonArray left = mine.has("fields") ? mine.getAsJsonArray("fields") : new JsonArray();
         JsonArray right = shared.has("fields") ? shared.getAsJsonArray("fields") : new JsonArray();
         if (left.size() != right.size()) return false;
@@ -3925,7 +3913,7 @@ public class Owner {
      * also what keeps a module holding a copy from publishing the name back. A
      * module's own copy stays: `ghidra_type_uses` lists what still names it.
      */
-    private JsonObject withdrawShared(JsonObject body) throws Exception {
+    JsonObject withdrawShared(JsonObject body) throws Exception {
         // Several names go as one set: types that use only each other — a
         // cycle of pointers among them — can never be withdrawn one by one,
         // and the set is refused only when a type outside it uses a member.
@@ -4226,7 +4214,7 @@ public class Owner {
      * `isEquivalent` follows pointers and counts a comment, so one comment on a
      * field would otherwise be a difference of everything that holds the field.
      */
-    private static boolean sameShape(DataType a, DataType b, java.util.Set<String> seen) {
+    static boolean sameShape(DataType a, DataType b, java.util.Set<String> seen) {
         if (a == null || b == null) return a == b;
         if (!seen.add(a.getPathName() + "|" + b.getPathName())) return true;
         // A typedef that only renames a function of its own name — what the C
@@ -4244,7 +4232,9 @@ public class Owner {
             return p.getNumElements() == q.getNumElements() && sameShape(p.getDataType(), q.getDataType(), seen);
         }
         if (a instanceof ghidra.program.model.data.TypeDef p && b instanceof ghidra.program.model.data.TypeDef q) {
-            return sameShape(p.getDataType(), q.getDataType(), seen);
+            // The memory an 8051's pointer points into is in the typedef alone.
+            return java.util.Objects.equals(ExportCode.dataMemory(p), ExportCode.dataMemory(q))
+                && sameShape(p.getDataType(), q.getDataType(), seen);
         }
         if (a instanceof ghidra.program.model.data.Composite p && b instanceof ghidra.program.model.data.Composite q) {
             ghidra.program.model.data.DataTypeComponent[] left = p.getDefinedComponents();
@@ -4619,6 +4609,7 @@ public class Owner {
     private Variables variables;
 
     private Signatures signatures;
+    private Types types;
 
     Memories memories;
     /** Whose library a registry entry can say it is. */
@@ -5089,7 +5080,7 @@ public class Owner {
         return "unknown".equals(convention) ? null : convention;
     }
 
-    private static boolean sameSignature(Function function, JsonObject entry) {
+    static boolean sameSignature(Function function, JsonObject entry) {
         if (!function.getPrototypeString(false, false).equals(string(entry, "signature", null))) return false;
         // An entry recorded before a storage dropped the convention still names
         // it: the storage below decides, and applying it again would change nothing.
@@ -7579,85 +7570,6 @@ public class Owner {
         return places;
     }
 
-    /** An equate bound to a member of an enum, as it was before the enum was defined again. */
-    private record BoundEquate(String enumName, String member, long value, String equateName) {}
-
-    private java.util.List<BoundEquate> boundEquates(java.util.Map<String, DataType> previous, String c) {
-        java.util.Map<Long, ghidra.program.model.data.Enum> byId = new java.util.HashMap<>();
-        java.util.List<DataType> types = new java.util.ArrayList<>(previous.values());
-        for (String name : declaredNames(c)) {
-            DataType named = find(program.getDataTypeManager(), name);
-            if (named != null && named.getDataTypeManager() == program.getDataTypeManager()) types.add(named);
-        }
-        for (DataType type : types) {
-            DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
-            if (base instanceof ghidra.program.model.data.Enum e && e.getUniversalID() != null) {
-                byId.put(e.getUniversalID().getValue(), e);
-            }
-        }
-        java.util.List<BoundEquate> bound = new java.util.ArrayList<>();
-        if (byId.isEmpty()) return bound;
-        java.util.Iterator<ghidra.program.model.symbol.Equate> all = program.getEquateTable().getEquates();
-        while (all.hasNext()) {
-            ghidra.program.model.symbol.Equate equate = all.next();
-            if (!equate.isEnumBased() || !equate.isValidUUID() || equate.getEnumUUID() == null) continue;
-            ghidra.program.model.data.Enum e = byId.get(equate.getEnumUUID().getValue());
-            if (e == null) continue;
-            String member = e.getName(equate.getValue());
-            bound.add(new BoundEquate(e.getName(), member, equate.getValue(), equate.getName()));
-        }
-        return bound;
-    }
-
-    /**
-     * Each bound equate moved to the enum of the same name as it is now: its
-     * operands keep the member where the member keeps its name and value.
-     * The rest are listed in `orphaned`, by operand address.
-     */
-    private int rebindEquates(java.util.List<BoundEquate> bound, JsonArray orphaned) {
-        int kept = 0;
-        ghidra.program.model.symbol.EquateTable table = program.getEquateTable();
-        for (BoundEquate was : bound) {
-            ghidra.program.model.symbol.Equate old = table.getEquate(was.equateName());
-            if (old == null) continue;
-            DataType now = find(program.getDataTypeManager(), was.enumName());
-            if (now instanceof ghidra.program.model.data.TypeDef def) now = def.getBaseDataType();
-            ghidra.program.model.data.Enum e = now instanceof ghidra.program.model.data.Enum found ? found : null;
-            boolean same = e != null && was.member() != null && e.contains(was.member())
-                && e.getValue(was.member()) == was.value();
-            if (!same) {
-                for (ghidra.program.model.symbol.EquateReference reference : old.getReferences()) {
-                    JsonObject place = new JsonObject();
-                    place.addProperty("address", hex(reference.getAddress()));
-                    place.addProperty("value", "0x" + Long.toHexString(was.value()).toUpperCase());
-                    if (was.member() != null) place.addProperty("member", was.member());
-                    place.addProperty("enum", was.enumName());
-                    orphaned.add(place);
-                }
-                continue;
-            }
-            String formatted = ghidra.program.database.symbol.EquateManager
-                .formatNameForEquate(e.getUniversalID(), was.value());
-            if (formatted.equals(old.getName())) { kept += old.getReferenceCount(); continue; }
-            ghidra.program.model.symbol.Equate moved = table.getEquate(formatted);
-            try {
-                if (moved == null) moved = table.createEquate(formatted, was.value());
-            } catch (Exception error) {
-                continue;
-            }
-            for (ghidra.program.model.symbol.EquateReference reference : old.getReferences()) {
-                if (reference.getDynamicHashValue() != 0) {
-                    moved.addReference(reference.getDynamicHashValue(), reference.getAddress());
-                } else {
-                    moved.addReference(reference.getAddress(), reference.getOpIndex());
-                }
-                kept++;
-            }
-            table.removeEquate(old.getName());
-        }
-        return kept;
-    }
-
     private JsonObject renameFunction(JsonObject body) throws Exception {
         Address at = address(required(body, "address"));
         Function function = program.getFunctionManager().getFunctionAt(at);
@@ -9133,7 +9045,7 @@ public class Owner {
      * a function's return, parameter or local. At most `limit` places, each
      * said in a few words.
      */
-    private java.util.List<String> typeUsedBy(DataType type, int limit) {
+    java.util.List<String> typeUsedBy(DataType type, int limit) {
         java.util.List<String> uses = new java.util.ArrayList<>();
         java.util.Map<DataType, Boolean> memo = new java.util.IdentityHashMap<>();
         java.util.Iterator<DataType> all = program.getDataTypeManager().getAllDataTypes();
@@ -9480,52 +9392,6 @@ public class Owner {
         return cleared;
     }
 
-    /**
-     * A structure's bit fields laid out from the least significant bit of
-     * their unit, as Keil C51 lays them out (issue 9e81ef11). Ghidra's parser
-     * follows the big-endian data organization of an 8051 program and gives
-     * the first field declared the most significant bit, so PSW's carry,
-     * declared last, read as its parity bit. Each field keeps its unit — the
-     * bytes its declared type covers — and its place from the unit's other
-     * end; the structure is no longer packed, so the layout stays as set.
-     */
-    private boolean lsbFirstBitFields(ghidra.program.model.data.Structure structure) throws Exception {
-        boolean any = false;
-        for (ghidra.program.model.data.DataTypeComponent each : structure.getDefinedComponents()) {
-            any |= each.isBitFieldComponent();
-        }
-        if (!any) return false;
-        ghidra.program.model.data.StructureDataType laid = new ghidra.program.model.data.StructureDataType(
-            structure.getCategoryPath(), structure.getName(), structure.getLength(), program.getDataTypeManager());
-        for (ghidra.program.model.data.DataTypeComponent each : structure.getDefinedComponents()) {
-            if (!each.isBitFieldComponent()) {
-                laid.replaceAtOffset(each.getOffset(), each.getDataType(), each.getLength(), each.getFieldName(),
-                                     each.getComment());
-                continue;
-            }
-            ghidra.program.model.data.BitFieldDataType field = (ghidra.program.model.data.BitFieldDataType) each.getDataType();
-            DataType base = field.getBaseDataType();
-            int unit = Math.max(1, base.getLength());
-            int unitStart = each.getOffset() / unit * unit;
-            // From the most significant bit of the unit, as the parser placed it.
-            int fromTop = each.getOffset() * 8 + (each.getLength() * 8 - field.getBitOffset() - field.getBitSize())
-                - unitStart * 8;
-            laid.insertBitFieldAt(unitStart, unit, fromTop, base, field.getDeclaredBitSize(), each.getFieldName(),
-                                  each.getComment());
-        }
-        laid.setDescription(structure.getDescription());
-        // A packed structure lays its fields out again by the data
-        // organization, whatever the replacement says.
-        structure.setPackingEnabled(false);
-        structure.replaceWith(laid);
-        for (ghidra.program.model.data.DataTypeComponent each : structure.getDefinedComponents()) {
-            if (each.isBitFieldComponent() && structure.isPackingEnabled()) {
-                throw new Failure(500, structure.getName() + " stayed packed: its bit fields would read from the top");
-            }
-        }
-        return true;
-    }
-
     private JsonObject setComment(JsonObject body) throws Exception {
         Address address = address(required(body, "address"));
         CommentType kind;
@@ -9722,1045 +9588,6 @@ public class Owner {
     }
 
     /**
-     * `typedef enum { … } NAME;` with the tag `_NAME` written in. Ghidra's C
-     * parser names an anonymous enum by where it starts in the text, so two
-     * of them, each first in its own call, are the same type to the program:
-     * the second replaced the first's values, and the decompiler wrote an
-     * EFI_STATUS as DEBUG_* flags. A structure or union is tagged the same.
-     */
-    static String tagAnonymous(String c) {
-        java.util.regex.Matcher open = java.util.regex.Pattern
-            .compile("\\btypedef\\s+(struct|union|enum)\\s*\\{").matcher(c);
-        java.util.regex.Pattern name = java.util.regex.Pattern.compile("\\s*([A-Za-z_][A-Za-z0-9_]*)");
-        StringBuilder out = new StringBuilder();
-        int from = 0;
-        while (open.find(from)) {
-            int brace = open.end() - 1;
-            int depth = 0, close = -1;
-            for (int i = brace; i < c.length() && close < 0; i++) {
-                if (c.charAt(i) == '{') depth++;
-                else if (c.charAt(i) == '}' && --depth == 0) close = i;
-            }
-            if (close < 0) break;
-            java.util.regex.Matcher named = name.matcher(c).region(close + 1, c.length());
-            out.append(c, from, brace);
-            if (named.lookingAt()) out.append('_').append(named.group(1)).append(' ');
-            out.append(c, brace, close + 1);
-            from = close + 1;
-        }
-        out.append(c.substring(from));
-        return out.toString();
-    }
-
-    /**
-     * A structure, union, enum or typedef from C, into the program; or, with
-     * `name` and no C, a type the program holds. Either way `description`
-     * says what the type is, and `comments` gives a field or an enum member
-     * its comment — what it holds, and where that is known from — which the
-     * artifact carries to the reader. An empty comment removes one.
-     */
-    private JsonObject addType(JsonObject body) throws Exception {
-        // A type a review no longer wants — a probe, a mistake — goes from the
-        // program and from the review's list, so the next publish cannot carry
-        // it. Archives are read-only here and are refused by the manager check.
-        if (body.has("delete") && body.get("delete").getAsBoolean()) {
-            if (body.has("shared") && body.get("shared").getAsBoolean()) return withdrawShared(body);
-            String name = required(body, "name");
-            DataType found = find(program.getDataTypeManager(), name.trim());
-            if (found == null || found.getDataTypeManager() != program.getDataTypeManager()) {
-                throw new Failure(404, "no type " + name + " of this program to delete; archives are read-only here");
-            }
-            // Ghidra removes a used type too, and every use turns to bytes
-            // under an ok: refused while anything still names it.
-            java.util.List<String> uses = typeUsedBy(found, 8);
-            if (!uses.isEmpty()) {
-                throw new Failure(409, found.getName() + " is still used — " + String.join("; ", uses)
-                    + " — retype those first; nothing was deleted");
-            }
-            try {
-                if (!program.getDataTypeManager().remove(found)) {
-                    throw new Failure(409, found.getName() + " is still used and cannot be deleted");
-                }
-            } catch (Failure failure) {
-                throw failure;
-            } catch (Exception error) {
-                throw new Failure(409, error.getMessage());
-            }
-            Harvest.forgetType(program, found.getName());
-            JsonObject answer = identity();
-            answer.addProperty("deleted", found.getName());
-            return answer;
-        }
-        String c = string(body, "c", null);
-        DataType resolved;
-        int commentsKept = 0;
-        int cComments = 0;
-        JsonArray cUnplaced = null;
-        boolean tookShared = false;
-        boolean unchanged = false;
-        java.util.Map<String, DataType> parserFunctionsBefore = null;
-        java.util.List<BoundEquate> boundEquates = java.util.List.of();
-        JsonArray equatesOrphaned = new JsonArray();
-        int equatesKept = 0;
-        JsonArray fromLsb = new JsonArray();
-        if (c != null) {
-            // Read before the parser touches the manager: CParser adds a type
-            // as it parses it, so by the time it returns, the old fields'
-            // comments are gone and the old type is no longer what the manager
-            // holds.
-            java.util.TreeMap<String, DataType> previous = namedTypes(c);
-            java.util.Map<String, java.util.Map<String, String>> kept = keptComments(previous);
-            java.util.Map<String, String> keptDescriptions = keptDescriptions(previous);
-            java.util.Map<DataType, DataType> referenced = onlyReferenced(previous, c);
-            // The equates bound to an enum the text defines again: Ghidra
-            // binds an equate to the enum's id, and a redefinition is a new id.
-            boundEquates = boundEquates(previous, c);
-            // The parser numbers its function types from `_func_1` in every
-            // parse and writes them into the program as it goes: the
-            // program's own `_func_N`, which another structure uses, would
-            // take this text's prototype (issue 4a95c0c1).
-            parserFunctionsBefore = parserFunctions();
-            // The fields may name what only an archive holds — `CHAR8`, a PI
-            // structure, another review's type — as a signature may.
-            importTypes(c);
-            DataType parsed;
-            try {
-                parsed = new CParser(program.getDataTypeManager(), true, null).parse(tagAnonymous(edk2C(c)));
-            } catch (Exception error) {
-                java.util.regex.Matcher missing = java.util.regex.Pattern
-                    .compile("Undefined data type \"([A-Za-z_][A-Za-z0-9_]*)\"").matcher(String.valueOf(error.getMessage()));
-                throw new Failure(400, "the C does not parse: " + error.getMessage()
-                    + (missing.find() ? ". " + otherBoards(missing.group(1)) : ""));
-            }
-            if (parsed == null) throw new Failure(400, "the C declares no type");
-            // The C the program already holds: the answer says so, and the
-            // fields' comments are still put back — the parser replaced the
-            // type on its way through, comments and all.
-            unchanged = declaredSame(previous, parsed);
-            // A type defined again — a corrected layout — replaces the one in
-            // the program, and the parsed C carries no comments: the fields'
-            // old comments are put back by name, so a correction is one call,
-            // not two. A field the new C dropped keeps nothing. Comments of a
-            // type the C only mentions are left where they are.
-            java.util.Set<String> declared = new java.util.HashSet<>(declaredNames(c));
-            declared.add(parsed.getName());
-            if (parsed instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null) {
-                declared.add(def.getBaseDataType().getName());
-            }
-            kept.keySet().retainAll(declared);
-            resolved = functionTypedef(parsed);
-            if (resolved == null) {
-                resolved = program.getDataTypeManager().resolve(parsed, DataTypeConflictHandler.REPLACE_HANDLER);
-            }
-            // A function typedef earlier in the same text is the definition as
-            // well, as it is when defined alone (issue ddb578ae): the parser
-            // stored it as `typedef X X;` over `/functions/X`, and the
-            // structure's member points at that wrapper.
-            for (DataType earlier : selfNamingFunctionTypedefs(c)) {
-                if (earlier != resolved) functionTypedef(earlier);
-            }
-            resolved = keepCategories(resolved, previous);
-            if ("8051".equals(program.getLanguage().getProcessor().toString())) {
-                for (String each : declared) {
-                    DataType type = find(program.getDataTypeManager(), each);
-                    if (type instanceof ghidra.program.model.data.TypeDef def) type = def.getBaseDataType();
-                    // A typedef and its tag name one structure: laid out once,
-                    // since a second turn puts the fields back.
-                    if (type instanceof ghidra.program.model.data.Structure structure
-                            && !fromLsb.contains(new com.google.gson.JsonPrimitive(structure.getPathName()))
-                            && lsbFirstBitFields(structure)) {
-                        fromLsb.add(structure.getPathName());
-                    }
-                }
-            }
-            refuseSelfReference(resolved);
-            unsignedEnumMembers(resolved, c);
-            restoreReferenced(referenced);
-            commentsKept = restoreComments(resolved, kept);
-            // The parser made every enum four bytes: compared again once each
-            // has the width it keeps, so the same C answers unchanged.
-            if (enumWidths(resolved, previous, c, enumSize(body))) unchanged = false;
-            else if (!unchanged) unchanged = declaredSame(previous, resolved);
-            equatesKept = rebindEquates(boundEquates, equatesOrphaned);
-            restoreDescriptions(resolved, keptDescriptions);
-            // Ghidra's C parser drops comments: one written beside a member
-            // in the C is that member's comment, as `comments` would give it.
-            // Each body's comments go to the type that body defines, not all
-            // to the last one: two structures may share member names (issue
-            // ef6db511).
-            JsonArray unplaced = new JsonArray();
-            for (String declaration : topLevelDeclarations(edk2C(c))) {
-                java.util.LinkedHashMap<String, String> comments = memberComments(declaration);
-                if (comments.isEmpty()) continue;
-                DataType commented = null;
-                java.util.List<String> names = declaredNames(declaration);
-                for (int n = names.size() - 1; n >= 0 && commented == null; n--) {
-                    DataType named = find(program.getDataTypeManager(), names.get(n));
-                    if (named != null && named.getDataTypeManager() == program.getDataTypeManager()) commented = named;
-                }
-                if (commented == null) commented = resolved;
-                if (commented instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null) {
-                    commented = def.getBaseDataType();
-                }
-                for (java.util.Map.Entry<String, String> member : comments.entrySet()) {
-                    if (member.getKey().startsWith("\u0000") || !comment(commented, member.getKey(), member.getValue())) {
-                        unplaced.add(member.getValue());
-                    } else {
-                        cComments++;
-                    }
-                }
-            }
-            if (unplaced.size() > 0) cUnplaced = unplaced;
-        } else if (body.has("take_shared") && body.get("take_shared").getAsBoolean()) {
-            resolved = takeShared(required(body, "name").trim());
-            tookShared = true;
-        } else {
-            String name = required(body, "name");
-            importTypes(name);
-            resolved = find(program.getDataTypeManager(), name.trim());
-            if (resolved == null) throw new Failure(404, "no type " + name + " in the program or its archives");
-        }
-        JsonObject answer = identity();
-        if (body.has("description") && !body.get("description").isJsonNull()) {
-            String description = body.get("description").getAsString();
-            // A typedef keeps no description of its own in Ghidra: the type it names does.
-            DataType described = resolved instanceof ghidra.program.model.data.TypeDef def
-                ? def.getBaseDataType() : resolved;
-            described.setDescription(description.isBlank() ? null : description);
-        }
-        // How each field's value is shown, checked before anything is written.
-        java.util.Map<String, JsonObject> displays = new java.util.LinkedHashMap<>();
-        if (body.has("display") && !body.get("display").isJsonNull()) {
-            if (!body.get("display").isJsonObject()) throw new Failure(400, "display is an object: field -> display");
-            DataType base = resolved instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : resolved;
-            JsonObject given = body.getAsJsonObject("display");
-            for (String field : given.keySet()) {
-                if (!(base instanceof ghidra.program.model.data.Composite composite)
-                        || java.util.Arrays.stream(composite.getDefinedComponents())
-                            .noneMatch(component -> field.equals(component.getFieldName()))) {
-                    throw new Failure(404, resolved.getName() + " has no field " + field);
-                }
-                displays.put(field, given.get(field).isJsonNull() ? null : checkedDisplay(field, given.get(field)));
-            }
-        }
-        if (body.has("comments") && body.get("comments").isJsonObject()) {
-            JsonObject comments = body.getAsJsonObject("comments");
-            DataType base = resolved instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : resolved;
-            java.util.List<String> missing = new java.util.ArrayList<>();
-            for (String member : comments.keySet()) {
-                String text = comments.get(member).isJsonNull() ? "" : comments.get(member).getAsString();
-                if (!comment(base, member, text)) missing.add(member);
-            }
-            if (!missing.isEmpty()) {
-                throw new Failure(404, resolved.getName() + " has no " + String.join(", ", missing));
-            }
-        }
-        // The canonical C, not the text the caller sent: two equivalent
-        // definitions must leave the review document byte-identical, or a
-        // redefinition for a check reads as a new revision.
-        java.util.List<String> memberTypesReplaced = new java.util.ArrayList<>();
-        java.util.List<DataType> parserLeft = new java.util.ArrayList<>();
-        // Every structure the text defines, not only the one it ends with
-        // (issue 4a95c0c1): each is named, and recorded as the review's.
-        java.util.List<DataType> alsoDefined = new java.util.ArrayList<>();
-        if (c != null) {
-            java.util.List<DataType> found = new java.util.ArrayList<>();
-            java.util.Set<String> underTypedef = new java.util.HashSet<>();
-            for (String name : declaredNames(c)) {
-                DataType other = find(program.getDataTypeManager(), name);
-                if (other == null || other.getDataTypeManager() != program.getDataTypeManager() || !madeHere(other)) continue;
-                if (found.stream().anyMatch(t -> t.getName().equals(other.getName()))) continue;
-                found.add(other);
-            }
-            found.add(resolved);
-            for (DataType type : found) {
-                if (type instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null) {
-                    underTypedef.add(def.getBaseDataType().getName());
-                }
-            }
-            // A typedef's structure is named and recorded through the typedef.
-            for (DataType type : found) {
-                if (type == resolved || type.getName().equals(resolved.getName())
-                    || underTypedef.contains(type.getName())) continue;
-                alsoDefined.add(type);
-            }
-        }
-        for (DataType type : alsoDefined) {
-            for (DataType nested : programTypesWithin(type)) {
-                nameFunctionPointerMembers(nested, true, memberTypesReplaced, parserLeft);
-            }
-            nameFunctionPointerMembers(type, true, memberTypesReplaced, parserLeft);
-        }
-        for (DataType nested : programTypesWithin(resolved)) {
-            nameFunctionPointerMembers(nested, c != null, memberTypesReplaced, parserLeft);
-        }
-        nameFunctionPointerMembers(resolved, c != null, memberTypesReplaced, parserLeft);
-        restoreParserFunctions(parserFunctionsBefore);
-        removeUnusedParserTypes(parserLeft);
-        // Its function types are EFIAPI before its C is recorded, not after.
-        efiApiFunctionTypes(program);
-        Harvest.recordType(program, resolved.getName(), ExportCode.typeC(resolved));
-        recordOtherName(resolved);
-        JsonArray others = new JsonArray();
-        for (DataType type : alsoDefined) {
-            Harvest.recordType(program, type.getName(), ExportCode.typeC(type));
-            recordOtherName(type);
-            others.add(type.getName());
-        }
-        for (java.util.Map.Entry<String, JsonObject> display : displays.entrySet()) {
-            Harvest.recordDisplay(program, resolved.getName(), display.getKey(), display.getValue());
-        }
-        if (!displays.isEmpty()) answer.addProperty("display_set", displays.size());
-        JsonObject heldDisplays = Harvest.displays(program).get(resolved.getName());
-        if (heldDisplays != null) answer.add("display", heldDisplays);
-        answer.addProperty("name", resolved.getName());
-        if (others.size() > 0) answer.add("also_defined", others);
-        answer.addProperty("path", resolved.getPathName());
-        answer.addProperty("size", resolved.getLength());
-        answer.addProperty("c", ExportCode.typeC(resolved));
-        // Always present, zero included: a reader must be able to tell "nothing
-        // came back" from "this build has no such field".
-        answer.addProperty("comments_kept", commentsKept);
-        if (fromLsb.size() > 0) {
-            JsonArray names = new JsonArray();
-            for (JsonElement path : fromLsb) names.add(path.getAsString().substring(path.getAsString().lastIndexOf('/') + 1));
-            answer.add("bit_fields_from_lsb", names);
-        }
-        if (equatesKept > 0) answer.addProperty("equates_kept", equatesKept);
-        // A member renamed or dropped leaves its operands with no name: listed,
-        // so the review puts them right with `ghidra_equate`.
-        if (equatesOrphaned.size() > 0) answer.add("equates_orphaned", equatesOrphaned);
-        if (cComments > 0) answer.addProperty("comments_from_c", cComments);
-        if (tookShared) answer.addProperty("taken_from_shared", true);
-        if (!memberTypesReplaced.isEmpty()) {
-            JsonArray names = new JsonArray();
-            memberTypesReplaced.forEach(names::add);
-            answer.add("member_types_replaced", names);
-        }
-        if (cUnplaced != null) answer.add("comments_not_placed", cUnplaced);
-        answer.addProperty("unchanged", unchanged);
-        return answer;
-    }
-
-    /**
-     * The shared review types' copy of `name` into the program, in place of
-     * the program's own wherever that is used: how a module takes a shared
-     * type another module's publish replaced (an applied proposal), since a
-     * program that holds a type never takes the shared one by name. The
-     * typedef and the type it names go together.
-     */
-    private DataType takeShared(String name) throws Exception {
-        if (reviewArchive == null) throw new Failure(409, "this owner has no shared review types");
-        DataType theirs = find(reviewArchive, name);
-        if (theirs == null) throw new Failure(404, "the shared review types hold no " + name);
-        ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
-        DataType own = ownCopy(manager, theirs.getName());
-        if (own == null) return manager.resolve(theirs, DataTypeConflictHandler.DEFAULT_HANDLER);
-        if (theirs instanceof ghidra.program.model.data.FunctionDefinition
-            && own instanceof ghidra.program.model.data.TypeDef def
-            && def.getBaseDataType() instanceof ghidra.program.model.data.Pointer pointer
-            && pointer.getDataType() instanceof ghidra.program.model.data.FunctionDefinition pointed
-            && pointed.getDataTypeManager() == manager) {
-            return takeSharedSignature(manager, def, pointed, theirs);
-        }
-        // The content is replaced in place, not resolved beside it: a copy
-        // taken from the shared types keeps their identity, and Ghidra then
-        // reads the shared one as held already. In place, every use and the
-        // category stay.
-        DataType target = theirs instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-            ? def.getBaseDataType() : theirs;
-        DataType ownTarget = own instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-            && def.getBaseDataType().getDataTypeManager() == manager ? def.getBaseDataType() : own;
-        try {
-            ownTarget.replaceWith(target);
-        } catch (IllegalArgumentException error) {
-            throw new Failure(409, "the program's " + own.getName() + " is a " + TypeText.kind(ownTarget)
-                + " and the shared one a " + TypeText.kind(target) + "; nothing was changed");
-        }
-        ownTarget.setDescription(target.getDescription());
-        return own;
-    }
-
-    /**
-     * The shared signature `X` taken by a program that holds `X` as a
-     * function-pointer typedef, `typedef R (*X)(...)`: Ghidra's typedef of
-     * `/functions/X *` (issue d4011ad4). A pointer cannot take a signature's
-     * content, so the signature the typedef points at takes the shared one's,
-     * and then stands in for the typedef at its every use and in its place:
-     * a member declared `X *` becomes one pointer to the signature, which is
-     * what the shared C means. A member that held the typedef by value held a
-     * pointer, and keeps one.
-     */
-    private DataType takeSharedSignature(ghidra.program.model.data.DataTypeManager manager,
-                                         ghidra.program.model.data.TypeDef own,
-                                         ghidra.program.model.data.FunctionDefinition pointed,
-                                         DataType theirs) throws Exception {
-        pointed.replaceWith(theirs);
-        pointed.setDescription(theirs.getDescription());
-        ghidra.program.model.data.CategoryPath category = own.getCategoryPath();
-        String name = own.getName();
-        // Ghidra will not put a signature where a typedef was, since a use by
-        // value cannot hold one. A pointer to the typedef becomes a pointer to
-        // the signature; then the typedef itself, at a use by value, becomes
-        // the pointer it was.
-        long ownId = manager.getID(own);
-        java.util.List<ghidra.program.model.data.Pointer> pointers = new java.util.ArrayList<>();
-        java.util.Iterator<DataType> all = manager.getAllDataTypes();
-        while (all.hasNext()) {
-            if (all.next() instanceof ghidra.program.model.data.Pointer held && held.getDataType() != null
-                && manager.getID(held.getDataType()) == ownId) pointers.add(held);
-        }
-        for (ghidra.program.model.data.Pointer held : pointers) {
-            manager.replaceDataType(held, held.hasLanguageDependantLength()
-                ? manager.getPointer(pointed) : manager.getPointer(pointed, held.getLength()), true);
-        }
-        manager.replaceDataType(own, manager.getPointer(pointed), true);
-        DataType placed = pointed;
-        if (!placed.getCategoryPath().equals(category) || !placed.getName().equals(name)) {
-            placed.setNameAndCategory(category, name);
-        }
-        return placed;
-    }
-
-    /** The program's own type of that name, in any category; null when it holds none. */
-    private DataType ownCopy(ghidra.program.model.data.DataTypeManager manager, String name) {
-        java.util.List<DataType> held = new java.util.ArrayList<>();
-        manager.findDataTypes(name, held);
-        for (DataType type : held) if (type.getDataTypeManager() == manager) return type;
-        return null;
-    }
-
-    /**
-     * A type defined again stays in the category it was in: the parser makes
-     * every type at the root, and the shared review types live in
-     * /ByteRipper, so a correction would otherwise move the program's copy
-     * away from the shared one it is (issue 0718ba54). Answers the type the
-     * program holds now under the declared name.
-     */
-    private DataType keepCategories(DataType resolved, java.util.TreeMap<String, DataType> previous) throws Exception {
-        ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
-        java.util.List<DataType> moved = new java.util.ArrayList<>();
-        moved.add(resolved);
-        if (resolved instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null) {
-            moved.add(def.getBaseDataType());
-        }
-        DataType answer = resolved;
-        for (DataType type : moved) {
-            DataType before = previous.get(type.getName());
-            if (before == null || type.getDataTypeManager() != manager) continue;
-            ghidra.program.model.data.CategoryPath was = before.getCategoryPath();
-            // Only the shared review types' category: an EDK2 type a review
-            // defines its own way stays a copy of its own beside the archive's.
-            if (!was.getPath().equals("/ByteRipper") && !was.getPath().startsWith("/ByteRipper/")) continue;
-            if (was.equals(type.getCategoryPath())) continue;
-            DataType there = manager.getDataType(was, type.getName());
-            if (there != null && there != type) {
-                // The old copy is still there: its uses go to the new one,
-                // which takes its place in that category.
-                DataType placed = manager.replaceDataType(there, type, true);
-                if (type == resolved) answer = placed;
-            } else {
-                type.setCategoryPath(was);
-            }
-        }
-        return answer;
-    }
-
-    /**
-     * The comments written beside the members of the types a C declares,
-     * by member: one after a member on the line that ends it, or one on the
-     * lines before a member. A comment no member takes is keyed by a NUL and
-     * its order, which no member name can be.
-     */
-    /**
-     * The members of an enum narrower than eight bytes as the C wrote them.
-     * Ghidra's C parser reads `0xC0010063` as an int and stores it as
-     * -1073676189, so the type printed back `0xFFFFFFFFC0010063` and differed
-     * from the shared copy that holds it positive (issue d8b45e1d). A member
-     * the C did not write negative is stored unsigned; one written `-1` stays.
-     */
-    static void unsignedEnumMembers(DataType type, String c) {
-        DataType base = type instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-            ? def.getBaseDataType() : type;
-        if (!(base instanceof ghidra.program.model.data.Enum values) || values.getLength() >= 8) return;
-        java.util.Set<String> negative = negativeEnumLiterals(c);
-        long mask = (1L << (values.getLength() * 8)) - 1;
-        // Ghidra reads an enum holding any negative member as signed, and then
-        // refuses 0xC0010063: every member goes out before any comes back. A
-        // member the C wrote negative keeps the enum signed, and all as parsed.
-        java.util.Map<String, Long> unsigned = new java.util.LinkedHashMap<>();
-        java.util.Map<String, String> comments = new java.util.HashMap<>();
-        for (String name : values.getNames()) {
-            long value = values.getValue(name);
-            if (value >= 0) continue;
-            if (negative.contains(name)) return;
-            unsigned.put(name, value & mask);
-            comments.put(name, values.getComment(name));
-        }
-        if (unsigned.isEmpty()) return;
-        for (String name : unsigned.keySet()) values.remove(name);
-        for (java.util.Map.Entry<String, Long> member : unsigned.entrySet()) {
-            String comment = comments.get(member.getKey());
-            values.add(member.getKey(), member.getValue(), comment == null ? "" : comment);
-        }
-    }
-
-    /** The members of the C's enum bodies written with a minus: `Name = -1`, `Name = -(2)`. */
-    static java.util.Set<String> negativeEnumLiterals(String c) {
-        java.util.Set<String> names = new java.util.HashSet<>();
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-            .compile("([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*\\(?\\s*-").matcher(c);
-        while (matcher.find()) names.add(matcher.group(1));
-        return names;
-    }
-
-    /**
-     * The C split at the semicolons outside any body: one declaration each, a
-     * structure with its typedef name together. Comments and preprocessor
-     * lines are carried along; a brace or a semicolon inside a comment does
-     * not count.
-     */
-    static java.util.List<String> topLevelDeclarations(String c) {
-        java.util.List<String> declarations = new java.util.ArrayList<>();
-        int depth = 0;
-        int start = 0;
-        for (int i = 0; i < c.length(); i++) {
-            char ch = c.charAt(i);
-            if (ch == '/' && i + 1 < c.length() && (c.charAt(i + 1) == '*' || c.charAt(i + 1) == '/')) {
-                int end = c.charAt(i + 1) == '*' ? c.indexOf("*/", i + 2) : c.indexOf('\n', i + 2);
-                if (end < 0) end = c.length();
-                i = c.charAt(i + 1) == '*' ? end + 1 : end - 1;
-                continue;
-            }
-            if (ch == '{') depth++;
-            else if (ch == '}') depth = Math.max(0, depth - 1);
-            else if (ch == ';' && depth == 0) {
-                declarations.add(c.substring(start, i + 1));
-                start = i + 1;
-            }
-        }
-        if (start < c.length() && !c.substring(start).isBlank()) declarations.add(c.substring(start));
-        return declarations;
-    }
-
-    static java.util.LinkedHashMap<String, String> memberComments(String c) {
-        java.util.LinkedHashMap<String, String> found = new java.util.LinkedHashMap<>();
-        java.util.regex.Pattern pointer = java.util.regex.Pattern.compile("\\(\\s*\\*\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)");
-        java.util.regex.Pattern last = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*$");
-        int depth = 0;
-        int line = 0;
-        StringBuilder member = new StringBuilder();
-        String previous = null;     // the member last ended
-        int previousLine = -1;      // the line its separator is on
-        java.util.List<String> waiting = new java.util.ArrayList<>();
-        int unplaced = 0;
-        for (int i = 0; i < c.length(); i++) {
-            char ch = c.charAt(i);
-            if (ch == '\n') { line++; if (depth == 1) member.append(' '); continue; }
-            if (ch == '/' && i + 1 < c.length() && (c.charAt(i + 1) == '*' || c.charAt(i + 1) == '/')) {
-                boolean block = c.charAt(i + 1) == '*';
-                int end = block ? c.indexOf("*/", i + 2) : c.indexOf('\n', i + 2);
-                if (end < 0) end = c.length();
-                String text = c.substring(i + 2, end).trim();
-                int startLine = line;
-                for (int k = i; k < end; k++) if (c.charAt(k) == '\n') line++;
-                i = block ? end + 1 : end - 1;
-                // `/* 0x08 */` before a member is the offset the printed C
-                // marks it with, not its comment: C read back from
-                // ghidra_type_definition is sent as it is (issue 2e20705f).
-                if (depth != 1 || text.isEmpty() || text.matches("\\+?0[xX][0-9A-Fa-f]+")) continue;
-                if (previous != null && previousLine == startLine && member.toString().isBlank()) {
-                    found.merge(previous, text, (a, b) -> a + " " + b);
-                } else {
-                    waiting.add(text);
-                }
-                continue;
-            }
-            if (ch == '{') { depth++; if (depth == 1) { member.setLength(0); previous = null; } else member.append(ch); continue; }
-            if (ch == '}') {
-                depth--;
-                if (depth == 0) {
-                    String name = memberName(member.toString(), pointer, last);
-                    if (name != null) for (String text : waiting) found.merge(name, text, (a, b) -> a + " " + b);
-                    else for (String text : waiting) found.put("\u0000" + (unplaced++), text);
-                    waiting.clear();
-                    member.setLength(0);
-                    previous = null;
-                } else member.append(ch);
-                continue;
-            }
-            if (depth == 1 && (ch == ',' || ch == ';')) {
-                String name = memberName(member.toString(), pointer, last);
-                if (name != null) {
-                    for (String text : waiting) found.merge(name, text, (a, b) -> a + " " + b);
-                    waiting.clear();
-                    previous = name;
-                    previousLine = line;
-                }
-                member.setLength(0);
-                continue;
-            }
-            if (depth >= 1) member.append(ch);
-        }
-        for (String text : waiting) found.put("\u0000" + (unplaced++), text);
-        return found;
-    }
-
-    private static String memberName(String text, java.util.regex.Pattern pointer, java.util.regex.Pattern last) {
-        String member = text.trim();
-        if (member.isEmpty()) return null;
-        java.util.regex.Matcher function = pointer.matcher(member);
-        if (function.find()) return function.group(1);
-        int equals = member.indexOf('=');
-        if (equals >= 0) member = member.substring(0, equals);
-        member = member.replaceAll("\\[[^\\]]*\\]", "").replaceAll(":\\s*\\d+\\s*$", "").trim();
-        java.util.regex.Matcher name = last.matcher(member);
-        return name.find() ? name.group(1) : null;
-    }
-
-    /**
-     * `typedef RET NAME(…)` is the function definition NAME: the parser makes a
-     * typedef of that name over a function of the same name, and resolved as
-     * it is, that typedef lands at the root beside the definition the program
-     * already holds — a field's pointer named into `/functions` — and shadows
-     * it. The definition the program holds takes the new signature instead,
-     * and every self-naming typedef over it, the parser's or an earlier
-     * call's, is replaced by it wherever it is used. Null for any other C.
-     */
-    private DataType functionTypedef(DataType parsed) throws Exception {
-        if (!(parsed instanceof ghidra.program.model.data.TypeDef def)
-            || !(def.getBaseDataType() instanceof ghidra.program.model.data.FunctionDefinition function)
-            || !def.getName().equals(function.getName())) return null;
-        ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
-        java.util.List<DataType> named = new java.util.ArrayList<>();
-        manager.findDataTypes(def.getName(), named);
-        ghidra.program.model.data.FunctionDefinition target = null;
-        for (DataType type : named) {
-            if (type.getDataTypeManager() != manager
-                || !(type instanceof ghidra.program.model.data.FunctionDefinition held)) continue;
-            // The one a field was named into before the parser's copy.
-            if (target == null || held.getCategoryPath().getPath().equals("/functions")) target = held;
-        }
-        if (target == null) {
-            target = (ghidra.program.model.data.FunctionDefinition) manager.resolve(function,
-                DataTypeConflictHandler.REPLACE_HANDLER);
-        } else if (!target.isEquivalent(function)) {
-            target.replaceWith(function);
-        }
-        for (DataType type : named) {
-            if (type == target || type.getDataTypeManager() != manager) continue;
-            boolean selfNaming = type instanceof ghidra.program.model.data.TypeDef shadow
-                && shadow.getBaseDataType() instanceof ghidra.program.model.data.FunctionDefinition;
-            if (selfNaming || type instanceof ghidra.program.model.data.FunctionDefinition) {
-                manager.replaceDataType(type, target, false);
-            }
-        }
-        // A wrapper an archive brought in can outlive the replace (issue
-        // 78ba6eb8): what still stands under the name, beside the definition,
-        // goes, its uses already moved to the definition.
-        java.util.List<DataType> left = new java.util.ArrayList<>();
-        manager.findDataTypes(def.getName(), left);
-        for (DataType type : left) {
-            if (type != target && type.getDataTypeManager() == manager
-                && type instanceof ghidra.program.model.data.TypeDef shadow
-                && shadow.getBaseDataType() instanceof ghidra.program.model.data.FunctionDefinition) {
-                manager.replaceDataType(type, target, false);
-                if (manager.contains(type)) manager.remove(type);
-            }
-        }
-        return target;
-    }
-
-    /**
-     * Refuses a typedef that reaches itself through typedefs, pointers and
-     * arrays: `typedef X * X;` is no type, and stored it reads as one
-     * (issue 07cb5e92). The write is refused, so nothing of it is kept.
-     */
-    private static void refuseSelfReference(DataType resolved) throws Failure {
-        if (!(resolved instanceof ghidra.program.model.data.TypeDef def)) return;
-        ghidra.program.model.data.DataTypeManager manager = resolved.getDataTypeManager();
-        long id = manager == null ? -1 : manager.getID(resolved);
-        DataType at = def.getDataType();
-        for (int depth = 0; at != null && depth < 64; depth++) {
-            if (at == resolved || (id >= 0 && at.getDataTypeManager() == manager && manager.getID(at) == id)) {
-                throw new Failure(400, resolved.getName() + " would be a typedef of itself; write `typedef R (*"
-                    + resolved.getName() + ")(…);` for a function pointer. Nothing was changed");
-            }
-            if (at instanceof ghidra.program.model.data.TypeDef next) at = next.getDataType();
-            else if (at instanceof ghidra.program.model.data.Pointer pointer) at = pointer.getDataType();
-            else if (at instanceof ghidra.program.model.data.Array array) at = array.getDataType();
-            else return;
-        }
-    }
-
-    /** The program's typedefs `typedef X X;` over a function definition X, for an X the C names. */
-    private java.util.List<DataType> selfNamingFunctionTypedefs(String c) {
-        java.util.Set<String> words = new java.util.HashSet<>();
-        java.util.regex.Matcher word = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(c);
-        while (word.find()) words.add(word.group());
-        java.util.List<DataType> found = new java.util.ArrayList<>();
-        java.util.Iterator<DataType> all = program.getDataTypeManager().getAllDataTypes();
-        while (all.hasNext()) {
-            DataType type = all.next();
-            if (type instanceof ghidra.program.model.data.TypeDef def
-                && def.getBaseDataType() instanceof ghidra.program.model.data.FunctionDefinition function
-                && def.getName().equals(function.getName()) && words.contains(def.getName())) {
-                found.add(type);
-            }
-        }
-        return found;
-    }
-
-    /**
-     * The program's types a C names, by name, read before the C is parsed: the
-     * parser replaces a type it defines as it goes, so a lookup afterwards
-     * finds the new one.
-     */
-    /** The program's `_func_N` function types, each as a copy of what it is now. */
-    private java.util.Map<String, DataType> parserFunctions() {
-        java.util.Map<String, DataType> found = new java.util.HashMap<>();
-        java.util.Iterator<DataType> all = program.getDataTypeManager().getAllDataTypes();
-        while (all.hasNext()) {
-            DataType type = all.next();
-            if (type instanceof ghidra.program.model.data.FunctionDefinition
-                && type.getName().matches("_func_\\d+")) {
-                found.put(type.getPathName(), type.copy(null));
-            }
-        }
-        return found;
-    }
-
-    /**
-     * A `_func_N` the program held before the parse takes back its own
-     * prototype: the members of this text have their named types by now, and
-     * whatever else used it reads as it did.
-     */
-    private void restoreParserFunctions(java.util.Map<String, DataType> before) {
-        if (before == null) return;
-        for (java.util.Map.Entry<String, DataType> entry : before.entrySet()) {
-            DataType live = program.getDataTypeManager().getDataType(entry.getKey());
-            if (!(live instanceof ghidra.program.model.data.FunctionDefinition now) || live.isDeleted()) continue;
-            if (entry.getValue() instanceof ghidra.program.model.data.FunctionDefinition was
-                && !sameSignature(now, was)) {
-                live.replaceWith(was);
-            }
-        }
-    }
-
-    /** The `size` of a type call: 0 when absent; 1 to 8 bytes, or refused. */
-    private static int enumSize(JsonObject body) throws Failure {
-        if (!body.has("size") || body.get("size").isJsonNull()) return 0;
-        try {
-            int size = body.get("size").getAsInt();
-            if (size >= 1 && size <= 8) return size;
-        } catch (RuntimeException notANumber) {
-            // Said below.
-        }
-        throw new Failure(400, "size is an enum's width in bytes, 1 to 8, not " + body.get("size"));
-    }
-
-    /**
-     * Each enum the C defines keeps the width it had before: the parser
-     * makes every enum four bytes. The one the text ends with takes `size`
-     * when the call gives one — C cannot say three bytes, which a 24-bit
-     * value passed in three byte registers needs. Resized in place, so its
-     * id, and the equates bound to it, stay. A kept width a member no longer
-     * fits is refused rather than widened silently: a parameter typed with
-     * the enum would no longer match its storage. Whether a width now
-     * differs from what it was before the call.
-     */
-    private boolean enumWidths(DataType resolved, java.util.Map<String, DataType> previous, String c, int size)
-            throws Failure {
-        DataType last = resolved instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : resolved;
-        if (size != 0 && !(last instanceof ghidra.program.model.data.Enum)) {
-            throw new Failure(400, "`size` is for an enum; " + resolved.getName() + " is not one");
-        }
-        java.util.LinkedHashSet<ghidra.program.model.data.Enum> defined = new java.util.LinkedHashSet<>();
-        for (String name : declaredNames(c)) {
-            DataType named = find(program.getDataTypeManager(), name);
-            if (named instanceof ghidra.program.model.data.TypeDef def) named = def.getBaseDataType();
-            if (named instanceof ghidra.program.model.data.Enum e && e.getDataTypeManager() == program.getDataTypeManager()) {
-                defined.add(e);
-            }
-        }
-        if (last instanceof ghidra.program.model.data.Enum e) defined.add(e);
-        boolean changed = false;
-        for (ghidra.program.model.data.Enum e : defined) {
-            DataType before = previous.get(e.getName());
-            if (before instanceof ghidra.program.model.data.TypeDef def) before = def.getBaseDataType();
-            int was = before instanceof ghidra.program.model.data.Enum old ? old.getLength() : 0;
-            int width = e == last && size != 0 ? size : was;
-            if (width == 0) continue;
-            if (width != e.getLength()) {
-                // Built at the width and filled member by member: Ghidra's
-                // setLength takes only the power of two its values need, so
-                // 0x2BC00 would be refused three bytes it fits.
-                ghidra.program.model.data.EnumDataType resized = new ghidra.program.model.data.EnumDataType(
-                    e.getCategoryPath(), e.getName(), width);
-                try {
-                    for (String member : e.getNames()) resized.add(member, e.getValue(member), e.getComment(member));
-                } catch (IllegalArgumentException tooNarrow) {
-                    throw new Failure(400, e == last && size != 0
-                        ? e.getName() + " has a member that does not fit " + width + " byte(s)"
-                        : e.getName() + " was " + width + " byte(s) wide and a member no longer fits;"
-                          + " define it alone with `size` for its new width");
-                }
-                e.replaceWith(resized);
-            }
-            if (was != 0 && width != was) changed = true;
-        }
-        return changed;
-    }
-
-    /** The structures, unions, enums and typedefs a C gives a body or a name to. */
-    private static java.util.List<String> declaredNames(String c) {
-        java.util.List<String> names = new java.util.ArrayList<>();
-        String text = c.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\n]*", " ");
-        java.util.regex.Matcher tags = java.util.regex.Pattern
-            .compile("\\b(?:struct|union|enum)\\s+(?:__attribute__\\s*\\(\\(.*?\\)\\)\\s*)*([A-Za-z_][A-Za-z0-9_]*)\\s*\\{").matcher(text);
-        while (tags.find()) if (!names.contains(tags.group(1))) names.add(tags.group(1));
-        java.util.regex.Matcher typedefs = java.util.regex.Pattern
-            .compile("\\}\\s*(?:__attribute__\\s*\\(\\(.*?\\)\\)\\s*)*([A-Za-z_][A-Za-z0-9_]*)\\s*[;,]").matcher(text);
-        while (typedefs.find()) if (!names.contains(typedefs.group(1))) names.add(typedefs.group(1));
-        return names;
-    }
-
-    private java.util.TreeMap<String, DataType> namedTypes(String c) {
-        java.util.TreeMap<String, DataType> found = new java.util.TreeMap<>();
-        java.util.regex.Matcher words = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(c);
-        while (words.find()) {
-            DataType existing = find(program.getDataTypeManager(), words.group());
-            if (existing == null || existing.getDataTypeManager() != program.getDataTypeManager()) continue;
-            // A copy, not the type: resolve changes a replaced type in place,
-            // so a reference taken here would show the new layout when the C
-            // is compared after parsing.
-            found.putIfAbsent(existing.getName(), existing.copy(null));
-            if (existing instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-                && def.getBaseDataType().getDataTypeManager() == program.getDataTypeManager()) {
-                found.putIfAbsent(def.getBaseDataType().getName(), def.getBaseDataType().copy(null));
-            }
-        }
-        return found;
-    }
-
-    /**
-     * The program's structures and unions with fields that the C names but
-     * gives no body — `struct _NAME *This` in a prototype — each with a copy
-     * of what it holds now (issue 9a4b1fa7). The parser makes an empty
-     * structure of such a reference, and resolving it empties the program's.
-     */
-    private java.util.Map<DataType, DataType> onlyReferenced(java.util.TreeMap<String, DataType> previous, String c) {
-        java.util.Map<DataType, DataType> found = new java.util.LinkedHashMap<>();
-        String text = c.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\n]*", " ");
-        for (DataType copy : previous.values()) {
-            if (!(copy instanceof ghidra.program.model.data.Composite composite) || composite.getNumComponents() == 0) continue;
-            String name = java.util.regex.Pattern.quote(copy.getName());
-            if (java.util.regex.Pattern.compile("\\b(?:struct|union)\\s+" + name + "\\s*\\{").matcher(text).find()) continue;
-            DataType live = find(program.getDataTypeManager(), copy.getName());
-            if (live instanceof ghidra.program.model.data.TypeDef def) live = def.getBaseDataType();
-            if (live instanceof ghidra.program.model.data.Composite held && held.getName().equals(copy.getName())
-                && live.getDataTypeManager() == program.getDataTypeManager()) {
-                found.put(live, copy);
-            }
-        }
-        return found;
-    }
-
-    /** A referenced structure the parse left empty gets its fields back, in place. */
-    private void restoreReferenced(java.util.Map<DataType, DataType> referenced) {
-        for (java.util.Map.Entry<DataType, DataType> entry : referenced.entrySet()) {
-            DataType live = entry.getKey();
-            if (live.isDeleted() || !(live instanceof ghidra.program.model.data.Composite held)
-                || held.getNumComponents() > 0) continue;
-            live.replaceWith(entry.getValue());
-            live.setDescription(entry.getValue().getDescription());
-        }
-    }
-
-    /**
-     * The comments of the types a C names, by type and field. Comments sit on
-     * the structure or enum a typedef names, and a C names both: one entry per
-     * such type, or a field would be counted once per spelling.
-     */
-    private java.util.Map<String, java.util.Map<String, String>> keptComments(java.util.TreeMap<String, DataType> named) {
-        java.util.Map<String, java.util.Map<String, String>> kept = new java.util.LinkedHashMap<>();
-        for (DataType type : named.values()) {
-            DataType base = type instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-                ? def.getBaseDataType() : type;
-            java.util.Map<String, String> comments = fieldComments(base);
-            if (!comments.isEmpty()) kept.putIfAbsent(base.getName(), comments);
-        }
-        return kept;
-    }
-
-    /**
-     * The descriptions of the types a C names, by name. A type defined again
-     * with the same C keeps its description the way it keeps its fields'
-     * comments: the parsed C carries neither.
-     */
-    private java.util.Map<String, String> keptDescriptions(java.util.TreeMap<String, DataType> named) {
-        java.util.Map<String, String> kept = new java.util.TreeMap<>();
-        for (DataType type : named.values()) {
-            DataType base = type instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-                ? def.getBaseDataType() : type;
-            String description = base.getDescription();
-            if (description != null && !description.isEmpty()) kept.putIfAbsent(base.getName(), description);
-        }
-        return kept;
-    }
-
-    /** Puts a kept description back, unless the call gives one of its own. */
-    private static void restoreDescriptions(DataType resolved, java.util.Map<String, String> kept) {
-        if (resolved == null) return;
-        DataType base = resolved instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
-            ? def.getBaseDataType() : resolved;
-        String description = kept.get(base.getName());
-        if (description == null) return;
-        String now = base.getDescription();
-        if (now != null && !now.isEmpty()) return;
-        base.setDescription(description);
-    }
-
-    /** Do the types a C declares match the ones the program held before it was parsed? */
-    private static boolean declaredSame(java.util.TreeMap<String, DataType> previous, DataType parsed) {
-        DataType named = previous.get(parsed.getName());
-        if (named == null || !sameShape(named, parsed)) return false;
-        if (!(parsed instanceof ghidra.program.model.data.TypeDef def) || def.getBaseDataType() == null) return true;
-        DataType base = def.getBaseDataType();
-        DataType before = previous.get(base.getName());
-        return before != null && sameShape(before, base);
-    }
-
-    /**
-     * The same type in shape: fields, names and offsets. Comments and the
-     * description are not the C's, so a type whose comments a review has set
-     * still matches the C that declares it.
-     */
-    private static boolean sameShape(DataType a, DataType b) {
-        DataType left = a instanceof ghidra.program.model.data.TypeDef defA && defA.getBaseDataType() != null
-            ? defA.getBaseDataType() : a;
-        DataType right = b instanceof ghidra.program.model.data.TypeDef defB && defB.getBaseDataType() != null
-            ? defB.getBaseDataType() : b;
-        if (left instanceof ghidra.program.model.data.Composite mine
-            && right instanceof ghidra.program.model.data.Composite theirs) {
-            return sameShape(mine, theirs, new java.util.HashSet<>());
-        }
-        return left.isEquivalent(right);
-    }
-
-    /** The comments a structure's fields, or an enum's members, hold, by name. */
-    /**
-     * A field's display, strictly: only the known keys, each of its type.
-     * kind number|enum|hex|text; unit text; scale and offset numbers;
-     * signed boolean; base 10 or 16; none a list of integers.
-     */
-    static JsonObject checkedDisplay(String field, com.google.gson.JsonElement element) throws Failure {
-        if (!element.isJsonObject()) throw new Failure(400, "display of " + field + " is an object");
-        JsonObject display = element.getAsJsonObject();
-        JsonObject out = new JsonObject();
-        for (String key : display.keySet()) {
-            com.google.gson.JsonElement value = display.get(key);
-            String where = "display of " + field + ": " + key;
-            switch (key) {
-                case "kind" -> {
-                    String kind = value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : "";
-                    if (!java.util.Set.of("number", "enum", "hex", "text").contains(kind)) {
-                        throw new Failure(400, where + " is number, enum, hex or text");
-                    }
-                    out.addProperty(key, kind);
-                }
-                case "unit" -> {
-                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) throw new Failure(400, where + " is text");
-                    out.addProperty(key, value.getAsString());
-                }
-                case "scale", "offset" -> {
-                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw new Failure(400, where + " is a number");
-                    out.add(key, value);
-                }
-                case "signed" -> {
-                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) throw new Failure(400, where + " is true or false");
-                    out.add(key, value);
-                }
-                case "base" -> {
-                    if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
-                            || (value.getAsInt() != 10 && value.getAsInt() != 16) || value.getAsDouble() != value.getAsInt()) {
-                        throw new Failure(400, where + " is 10 or 16");
-                    }
-                    out.addProperty(key, value.getAsInt());
-                }
-                case "none" -> {
-                    if (!value.isJsonArray()) throw new Failure(400, where + " is a list of integers");
-                    JsonArray list = new JsonArray();
-                    for (com.google.gson.JsonElement item : value.getAsJsonArray()) {
-                        if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isNumber()
-                                || item.getAsDouble() != Math.rint(item.getAsDouble())) {
-                            throw new Failure(400, where + " is a list of integers");
-                        }
-                        list.add(item.getAsLong());
-                    }
-                    out.add(key, list);
-                }
-                default -> throw new Failure(400, "display of " + field + " has no key " + key
-                    + " (kind, unit, scale, offset, signed, base, none)");
-            }
-        }
-        if (!out.has("kind")) throw new Failure(400, "display of " + field + " needs kind");
-        return out;
-    }
-
-    private static java.util.Map<String, String> fieldComments(DataType type) {
-        DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
-        java.util.Map<String, String> comments = new java.util.LinkedHashMap<>();
-        if (base instanceof ghidra.program.model.data.Composite composite) {
-            for (ghidra.program.model.data.DataTypeComponent component : composite.getDefinedComponents()) {
-                String comment = component.getComment();
-                if (comment != null && !comment.isEmpty()) comments.put(ExportCode.fieldName(component), comment);
-            }
-        } else if (base instanceof ghidra.program.model.data.Enum values) {
-            for (String member : values.getNames()) {
-                String comment = values.getComment(member);
-                if (comment != null && !comment.isEmpty()) comments.put(member, comment);
-            }
-        }
-        return comments;
-    }
-
-    /** Puts kept comments back on the types that replaced them; answers how many landed. */
-    private int restoreComments(DataType resolved, java.util.Map<String, java.util.Map<String, String>> kept) {
-        int restored = 0;
-        for (java.util.Map.Entry<String, java.util.Map<String, String>> entry : kept.entrySet()) {
-            DataType type = find(program.getDataTypeManager(), entry.getKey());
-            if (type == null || type.getDataTypeManager() != program.getDataTypeManager()) continue;
-            DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
-            for (java.util.Map.Entry<String, String> comment : entry.getValue().entrySet()) {
-                if (comment(base, comment.getKey(), comment.getValue())) restored++;
-            }
-        }
-        return restored;
-    }
-
-    /** A field's or an enum member's comment; false when the type has no such member. */
-    private static boolean comment(DataType type, String member, String text) {
-        String value = text.isBlank() ? null : text;
-        if (type instanceof ghidra.program.model.data.Composite composite) {
-            for (ghidra.program.model.data.DataTypeComponent component : composite.getDefinedComponents()) {
-                if (member.equals(ExportCode.fieldName(component))) {
-                    component.setComment(value);
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (type instanceof ghidra.program.model.data.Enum values && values.contains(member)) {
-            long number = values.getValue(member);
-            values.remove(member);
-            values.add(member, number, value == null ? "" : value);
-            return true;
-        }
-        return false;
-    }
-
-    /**
      * A type by name as the program holds it, as the shared review archive
      * holds it now — read afresh, since another owner may have published
      * into it since this one opened — and as EDK2's archive holds it, each
@@ -10868,7 +9695,7 @@ public class Owner {
      * back as its base (issue 0d3b3e59): the exact name wins, and a
      * `.conflict` name nobody holds is nothing.
      */
-    private static DataType find(ghidra.program.model.data.DataTypeManager manager, String name) {
+    static DataType find(ghidra.program.model.data.DataTypeManager manager, String name) {
         java.util.List<DataType> found = new java.util.ArrayList<>();
         manager.findDataTypes(name, found);
         for (DataType type : found) {
@@ -10883,12 +9710,18 @@ public class Owner {
      * names it. An EC's program takes none by itself: they say what another
      * board means by the name, and a review asks for one with `take_shared`.
      */
-    private FileDataTypeManager reviewImports() {
+    FileDataTypeManager reviewImports() {
         return boardTypes() ? null : reviewArchive;
     }
 
+    /** The shared review types, also those of another board; null where this owner has none. */
+    FileDataTypeManager reviewArchive() { return reviewArchive; }
+
+    /** EDK2's types for this module's processor; null where there are none. */
+    FileDataTypeManager edk2Types() { return archive; }
+
     /** What a refusal for an unknown type adds where another board shares one by that name; else nothing. */
-    private String otherBoards(String name) {
+    String otherBoards(String name) {
         if (!boardTypes() || reviewArchive == null || find(reviewArchive, name) == null) return "";
         return "The shared review types hold a `" + name + "` of another board: read it with "
             + "`ghidra_type_definition`, check its values and comments against this board, and take it with "
@@ -10915,7 +9748,7 @@ public class Owner {
                 java.util.List<DataType> there = new java.util.ArrayList<>();
                 source.findDataTypes(word, there);
                 if (!there.isEmpty()) {
-                    program.getDataTypeManager().resolve(there.get(0), DataTypeConflictHandler.DEFAULT_HANDLER);
+                    program.getDataTypeManager().resolve(there.get(0), Types.STANDS);
                     break;
                 }
             }
@@ -10929,7 +9762,7 @@ public class Owner {
      * first write that reads a type — in the write's transaction, never from
      * a read.
      */
-    private void ecBaseTypes() {
+    void ecBaseTypes() {
         String processor = program.getLanguage().getProcessor().toString();
         if (!"NDS32".equalsIgnoreCase(processor) && !"8051".equals(processor)) return;
         if (program.getCurrentTransactionInfo() == null) return;
@@ -11088,7 +9921,7 @@ public class Owner {
         for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
             if (type != null || source == null) continue;
             DataType there = source.getDataType(parts.group(1));
-            if (there != null) type = manager.resolve(there, DataTypeConflictHandler.DEFAULT_HANDLER);
+            if (there != null) type = manager.resolve(there, Types.STANDS);
         }
         if (type == null) throw new Failure(400, "no type " + text);
         for (char mark : parts.group(2).toCharArray()) {

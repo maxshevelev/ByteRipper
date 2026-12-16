@@ -34,6 +34,7 @@ public struct OwnerSources: Equatable, Sendable {
                                     owner.appendingPathComponent("Variables.java"),
                                     owner.appendingPathComponent("Signatures.java"),
                                     owner.appendingPathComponent("Memories.java"),
+                                    owner.appendingPathComponent("Types.java"),
                                     scripts.appendingPathComponent("ExportCode.java"),
                                     scripts.appendingPathComponent("ApplyUefi.java"),
                                     scripts.appendingPathComponent("ApplyItEc.java"),
