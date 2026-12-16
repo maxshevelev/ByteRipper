@@ -450,7 +450,11 @@ extension GhidraHost {
         } else {
             try await readJoining(ModuleFormat.Export(raw), index: index, module: module, writer: writer)
         }
-        let links = try await Self.stored(raw, writer: writer).entries
+        let links = if let readings {
+            try await readings.entries(raw, index: index, writer: writer)
+        } else {
+            try await Self.stored(raw, writer: writer).entries
+        }
         guard !links.isEmpty else { return (joining, []) }
         let names = await readings?.names(raw, index: index) ?? Self.functionNames(raw)
         let offeredAt = Set(offered.compactMap { Self.addressValue($0.address) })

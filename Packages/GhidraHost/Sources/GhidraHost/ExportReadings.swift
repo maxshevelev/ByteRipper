@@ -11,9 +11,10 @@ import Foundation
 /// for the export and the registry it was made from: a registry that another
 /// write moved on is asked again.
 actor ExportReadings {
-    private var export: ModuleFormat.Export?
+    private var raw: Data?
     private var index: LibraryIndex?
     private var stored: ModuleFormat.Stored?
+    private var entries: [String: String]?
     private var joining: [LibraryProposal]?
     private var names: [UInt64: String]?
     private var began = ContinuousClock.now
@@ -34,37 +35,46 @@ actor ExportReadings {
             .joined(separator: ", ")
     }
 
-    /// The export as read, with the answers of another export or registry gone.
-    @discardableResult
-    private func turn(to raw: Data, _ index: LibraryIndex) -> ModuleFormat.Export {
-        if let export, export.raw == raw {
-            if self.index == index { return export }
-        } else {
-            export = nil
+    private func turn(to raw: Data, _ index: LibraryIndex) {
+        if self.raw != raw {
+            self.raw = raw
             names = nil
+        } else if self.index == index {
+            return
         }
-        let export = self.export ?? ModuleFormat.Export(raw)
-        self.export = export
         self.index = index
         stored = nil
+        entries = nil
         joining = nil
-        return export
     }
 
     func stored(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async throws -> ModuleFormat.Stored {
-        let export = turn(to: raw, index)
+        turn(to: raw, index)
         if let stored { return stored }
-        let made = try await GhidraHost.readStored(export, index: index, writer: writer)
+        let made = try await GhidraHost.readStored(ModuleFormat.Export(raw), index: index, writer: writer)
         turn(to: raw, index)
         stored = made
         return made
     }
 
+    /// The entry each function would be stored as a link to.
+    func entries(_ raw: Data, index: LibraryIndex, writer: any AnalysisWriter) async throws -> [String: String] {
+        turn(to: raw, index)
+        if let entries = entries ?? stored?.entries { return entries }
+        let export = ModuleFormat.Export(raw)
+        let made = try ModuleFormat.entries(export, index: index,
+                                            code: try await GhidraHost.libraryCode(export, index: index, writer: writer),
+                                            groups: try await writer.languageGroups(for: index))
+        turn(to: raw, index)
+        entries = made
+        return made
+    }
+
     func joining(_ raw: Data, index: LibraryIndex, module: SHA256Digest,
                  writer: any AnalysisWriter) async throws -> [LibraryProposal] {
-        let export = turn(to: raw, index)
+        turn(to: raw, index)
         if let joining { return joining }
-        let made = try await GhidraHost.readJoining(export, index: index, module: module, writer: writer)
+        let made = try await GhidraHost.readJoining(ModuleFormat.Export(raw), index: index, module: module, writer: writer)
         turn(to: raw, index)
         joining = made
         return made

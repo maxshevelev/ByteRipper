@@ -325,13 +325,26 @@ public enum ModuleFormat {
         stored(Export(raw), index: index, code: code, groups: groups)
     }
 
-    public static func stored(_ export: Export, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
-                              groups: [SHA256Digest: String] = [:]) -> Stored {
-        let raw = export.raw
-        let same = Stored(artifact: raw, functions: [], addresses: [])
-        guard let rows = Rows(export, index: index, groups: groups) else { return same }
-        let unread = codeNeeded(rows, index: index).filter { code[$0] == nil }
-        var object = rows.object, functions = rows.functions
+    /// The entry each function is stored as a link to, by its entry address:
+    /// `stored(…).entries`, without writing the artifact, which takes a large
+    /// module seconds.
+    public static func entries(_ export: Export, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                               groups: [SHA256Digest: String] = [:]) throws -> [String: String] {
+        guard let rows = Rows(export, index: index, groups: groups) else { return [:] }
+        if let missing = codeNeeded(rows, index: index).first(where: { code[$0] == nil }) {
+            throw CodeAnalysisError.objectMissing(missing.hex)
+        }
+        let numbers = links(rows, index: index, code: code).numbers
+        var entries: [String: String] = [:]
+        for function in rows.functions {
+            if let entry = function["entry"] as? String, let at = LibraryCode.address(entry) { entries[entry] = numbers[at] }
+        }
+        return entries
+    }
+
+    /// The entry of each link, by address, and where its code's names lead.
+    private static func links(_ rows: Rows, index: LibraryIndex, code: [SHA256Digest: Data])
+        -> (numbers: [UInt64: String], targets: [UInt64: [String: String]]) {
         // A link is what the rule identifies and the entry's code gives byte
         // for byte. What the code does not give is not that entry, and the
         // rule is asked again: its callers may lose theirs.
@@ -372,6 +385,17 @@ public enum ModuleFormat {
                 }
             }
         }
+        return (numbers, targets)
+    }
+
+    public static func stored(_ export: Export, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                              groups: [SHA256Digest: String] = [:]) -> Stored {
+        let raw = export.raw
+        let same = Stored(artifact: raw, functions: [], addresses: [])
+        guard let rows = Rows(export, index: index, groups: groups) else { return same }
+        let unread = codeNeeded(rows, index: index).filter { code[$0] == nil }
+        var object = rows.object, functions = rows.functions
+        let (numbers, targets) = Self.links(rows, index: index, code: code)
         var links = Set<String>(), addresses = Set<String>(), entries: [String: String] = [:], changed = false
         for position in functions.indices {
             var function = functions[position]
@@ -401,9 +425,7 @@ public enum ModuleFormat {
                     function["review_level"] = ((function["review_gaps"] as? [Any]) ?? []).isEmpty ? "full" : "partial"
                 }
             }
-            // Two dictionaries, not `isEqual(to:)`: given a Swift one, that calls
-            // equal values different on Linux.
-            if !NSDictionary(dictionary: function).isEqual(NSDictionary(dictionary: functions[position])) {
+            if differs(function, from: functions[position]) {
                 functions[position] = function
                 changed = true
             }
@@ -454,6 +476,24 @@ public enum ModuleFormat {
         }
         return Stored(artifact: data, functions: links, addresses: addresses, entries: entries, unread: unread)
     }
+
+    /// Whether the fold changed a function. Only the fields it writes are
+    /// compared: the whole of every function — its instructions, its C — took
+    /// Linux ten seconds in a large module.
+    private static func differs(_ function: [String: Any], from before: [String: Any]) -> Bool {
+        guard function.count == before.count else { return true }
+        // Two dictionaries, not `isEqual(to:)`: given a Swift one, that calls
+        // equal values different on Linux.
+        func written(_ object: [String: Any]) -> NSDictionary {
+            var fields: [String: Any] = [:]
+            for key in writtenFields { fields[key] = object[key] }
+            return NSDictionary(dictionary: fields)
+        }
+        return !written(function).isEqual(written(before))
+    }
+
+    /// The fields `stored` sets; every other it keeps or removes.
+    private static let writtenFields = ["registry", "targets", "name", "name_source", "review_level", "review_gaps"]
 
     /// The review document without what it says of the links: their decisions,
     /// and the comments written at their instructions.
