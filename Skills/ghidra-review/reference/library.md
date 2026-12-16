@@ -298,7 +298,7 @@ and the listing say what this project holds.
 `code_query` and `ghidra_function` give the entry's name, signature, plate, comments and C with
 `text: "registry"`, and addresses and names that are this module's own. `parameters` and
 `locals` stay the project's. Any write in the function makes it `edited`: it answers as Ghidra
-holds it. A `ghidra_publish` that changes its review makes that the entry's next version, for
+holds it. A call that changes nothing (the same name, signature or type sent again) leaves the state as it was; a signature that changes anything, the calling convention included, makes the function `edited`, so re-sign linked functions only where the review means it. A `ghidra_publish` that changes its review makes that the entry's next version, for
 every module that holds it, from any holder. One that does not — a temporary's name, a label,
 an equate alone — leaves the entry as it is, and the function reads as the entry again; a name on
 a temporary is then not kept. A review ends with

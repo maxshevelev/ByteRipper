@@ -207,8 +207,8 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: a named pointer typedef never round-trips and leaves conflicts that do not converge.
 - **S5.** Type a function-pointer local through a function typedef (`typedef VOID NAME(args);`, local `NAME *`), each typedef in its own `ghidra_type` call.
   Why: inline pointer types are refused; a typedef sent with its struct prints `(code *)`.
-- **S6.** One struct per `ghidra_type` call; never redeclare a shared member typedef.
-  Why: two structs in one text can rewrite a program `_func_N`; a redeclared shared typedef becomes a conflict.
+- **S6.** Several types may go in one `ghidra_type` text. Read the answer: `definitions` (new, changed or unchanged per type), `resized` (retype every local it names), `not_kept` (comments of members that are gone) and `edk2_replaced`. Never redeclare a shared member typedef, and replace an EDK2 type only when the code shows another layout.
+  Why: a redeclared shared typedef becomes a conflict, and `edk2_replaced` changes the type in the whole module.
 - **S10.** Code outside any function shows as `ghidra_xrefs {to}` call sites with no `function` field; create the function at the prologue.
   Why: function lists cover only what Ghidra created.
 - **S11.** Merge a frame split into byte locals by typing its first slot as the whole buffer (`UINT8[N]` or the record), then state offsets from it.
