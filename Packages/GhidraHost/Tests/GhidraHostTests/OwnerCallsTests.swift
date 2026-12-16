@@ -11,7 +11,7 @@ final class OwnerCallsTests: XCTestCase {
     private let hello: [String: Any] = [
         "module": "ab", "project": "p", "program": "X.efi", "language": "x86:LE:64:default", "image_base": "0x0",
         "protocol": 1, "schema": OwnerCalls.schema, "build": 7, "ghidra": "12.2", "functions": 3,
-        "changed": false, "modification": 4, "writes": 2
+        "changed": false, "writes": 2
     ]
 
     private func read(_ change: (inout [String: Any]) -> Void) throws -> OwnerCalls.Hello {

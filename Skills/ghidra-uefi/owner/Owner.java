@@ -135,15 +135,9 @@ public class Owner {
     private long reviewTypesLength = -1;
     private final Map<Address, DecompileResults> decompiled = new HashMap<>();
     private long decompiledAt = -1;
-    /** How far rollbacks have moved the program's number: see `modification()`. */
-    private long rolledBack;
-    /** See `writes()`: the file beside the project, what it held at open, the number then, what it holds now. */
+    /** The program's count of writes (`writes()`) beside the project, and the note of those lost. */
     private File writesFile;
-    private long writesCarried;
-    private long modificationAtOpen;
-    private File savedFile;
     private File lostFile;
-    private long writesWritten;
     /**
      * The writes since the last publish, by where they went (`unpublished()`):
      * group (a function's entry, an address outside any function, or
@@ -265,14 +259,9 @@ public class Owner {
         if (scalars > 0) saveProgram("EDK2 BOOLEAN, UINT8, INT8 (" + scalars + " types)");
         partDone("preparation" + (recorded || efiApi + enumValues + scalars > 0 ? " with its saves" : ""));
         ExportCode.analysisComments = Harvest.baselineComments(program);
-        // From here a change counts; the count goes on from the last session's.
         writesFile = new File(options.get("project-dir"), "writes");
-        writesCarried = readWrites();
-        writesWritten = writesCarried;
-        modificationAtOpen = program.getModificationNumber();
         lostFile = new File(options.get("project-dir"), "writes-lost");
-        savedFile = new File(options.get("project-dir"), "writes-saved");
-        noteLostWrites();
+        settleWrites();
         journalFile = new File(options.get("project-dir"), "writes-journal");
         readJournal();
 
@@ -336,7 +325,6 @@ public class Owner {
             if (program.isChanged()) saveProgram("owner");
             else sayOnDisk("CLOSES with nothing left to save");
             keepWrites();
-            keepSaved();
             if (decompilers != null) decompilers.dispose();
             else if (decompiler != null) decompiler.dispose();
             if (archive != null) archive.close();
@@ -368,7 +356,7 @@ public class Owner {
         String method = exchange.getRequestMethod();
         String path = exchange.getRequestURI().getPath();
         Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
-        journalKind = method.equals("GET") ? null : journalKindOf(path);
+        journalKind = method.equals("GET") ? null : journalKindOf(path, query);
         journalPlaces = null;
         try {
             if (method.equals("GET")) {
@@ -528,7 +516,6 @@ public class Owner {
         answer.decompilerPatch = decompilerPatch();
         answer.functions = (long) program.getFunctionManager().getFunctionCount();
         answer.changed = program.isChanged();
-        answer.modification = modification();
         answer.writes = writes();
         if (lostFile != null && lostFile.isFile()) {
             try {
@@ -2128,7 +2115,6 @@ public class Owner {
             exchange.getResponseHeaders().set("X-Owner-Dry-Run", Boolean.toString(dryRun));
             exchange.getResponseHeaders().set("X-Owner-Types-Merged", Boolean.toString(!dryRun && mergeTypes));
             exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.getResponseHeaders().set("X-Owner-Modification", Long.toString(modification()));
             exchange.getResponseHeaders().set("X-Owner-Reviewed", Boolean.toString(published.reviewed));
             if (!merge.conflicts.isEmpty()) {
                 exchange.getResponseHeaders().set("X-Owner-Type-Conflicts", String.join(",", merge.conflicts));
@@ -4879,6 +4865,7 @@ public class Owner {
                 JsonObject answer;
                 try {
                     answer = applyEntry(item);
+                    countWrite(before);
                     answer.addProperty("ok", true);
                     done = true;
                 } catch (Failure failure) {
@@ -6978,11 +6965,7 @@ public class Owner {
      * committed only if the change succeeded. A refused change rolls back
      * itself and nothing before it — the lesson of phase 0.
      */
-    /**
-     * Ends a transaction begun when the program's number stood at `before`. A
-     * rollback leaves the program as it was and still moves that number, so
-     * what it moved is counted aside: a refused call is not a write.
-     */
+    /** Ends a transaction begun when the program's number stood at `before`. */
     private void endTransaction(int transaction, boolean commit, long before) {
         // A function type the change brought in from an archive is EFIAPI
         // too, and a UINT8 it brought in is shown in hex.
@@ -6993,7 +6976,6 @@ public class Owner {
         program.endTransaction(transaction, commit);
         if (commit && program.getModificationNumber() != before) noteJournal();
         if (commit) keepWrites();
-        else rolledBack += program.getModificationNumber() - before;
     }
 
     /**
@@ -7035,27 +7017,30 @@ public class Owner {
         return changed;
     }
 
-    /**
-     * How much the program has changed over all its sessions: what a publish
-     * records, and what tells a later read whether the store has it. The
-     * modification number cannot say that alone, since it starts again at
-     * every open, and a number from the session before compares with nothing.
-     */
-    private long writes() {
-        return writesCarried + modification() - modificationAtOpen;
-    }
+    /** The program option that counts a review's writes. */
+    private static final String WRITES = "writes";
 
     /**
-     * Writes the count down as soon as it moves: an owner that dies keeps
-     * nothing it did not write. A count ahead of the program after such a death
-     * reads as work to publish, which a publish clears; the reverse would hide
-     * work.
+     * How many changes a review made in the program, over all its sessions. The
+     * number is the program's own and moves in the transaction of the change:
+     * a rollback takes it back, and a program that lost its last minutes has
+     * lost it with them. What the host does by itself — its links, a publish's
+     * marks, the preparation of an older project — is not counted.
      */
-    /** Every save goes here: what the count stood at when the program last reached the disk. */
+    private long writes() {
+        return program.getOptions(Harvest.OPTIONS).getLong(WRITES, 0);
+    }
+
+    /** Counts the change of the transaction that is open, if the request is a review's write and changed anything. */
+    private void countWrite(long before) {
+        if (journalKind == null || program.getModificationNumber() == before) return;
+        program.getOptions(Harvest.OPTIONS).setLong(WRITES, writes() + 1);
+    }
+
+    /** Every save goes here. */
     private void saveProgram(String why) throws Exception {
         program.save(why, TaskMonitor.DUMMY);
         keepWrites();
-        keepSaved();
         sayOnDisk("SAVED (" + why + ")");
     }
 
@@ -7083,64 +7068,64 @@ public class Owner {
         }
     }
 
-    private void keepSaved() {
-        if (savedFile == null) return;
-        try {
-            File next = new File(savedFile.getPath() + ".new");
-            Files.writeString(next.toPath(), Long.toString(writes()));
-            Files.move(next.toPath(), savedFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
-                       StandardCopyOption.ATOMIC_MOVE);
-        } catch (Exception error) {
-            System.err.println("OWNER saved: " + error);
+    /**
+     * At open: a project from before the count was the program's own takes it
+     * from the file beside it, so what its last publish recorded still
+     * compares. After that a file ahead of the program means an owner went away
+     * with writes it had not saved: a kill, or a save that failed. They cannot
+     * be had back, so it is said once here and stays in a file beside the
+     * project.
+     */
+    private void settleWrites() {
+        long written = readWrites();
+        if (!program.getOptions(Harvest.OPTIONS).contains(WRITES)) {
+            int transaction = program.startTransaction("count of writes");
+            try {
+                program.getOptions(Harvest.OPTIONS).setLong(WRITES, written);
+            } finally {
+                program.endTransaction(transaction, true);
+            }
         }
+        if (written > writes()) {
+            String line = java.time.Instant.now() + ": " + (written - writes())
+                + " writes were not saved when the last owner ended\n";
+            System.out.print("OWNER LOST " + line);
+            try {
+                Files.writeString(lostFile.toPath(), line, java.nio.file.StandardOpenOption.CREATE,
+                                  java.nio.file.StandardOpenOption.APPEND);
+            } catch (Exception error) {
+                System.err.println("OWNER lost: " + error);
+            }
+        }
+        keepWrites();
     }
 
     /**
-     * A count ahead of the last save means an owner went away with writes it had
-     * not saved: a kill, or a save that failed. They cannot be had back, and
-     * the count alone reads only as work to publish, so it is said once here
-     * and stays in a file beside the project. A project from before the file
-     * has no last save to compare with, and says nothing.
+     * The count in a file, for a reader with no owner up and for the next owner
+     * to find what this one lost: written as soon as it moves.
      */
-    private void noteLostWrites() {
-        try {
-            if (savedFile.isFile()) {
-                long saved = Long.parseLong(Files.readString(savedFile.toPath()).trim());
-                if (writesCarried > saved) {
-                    String line = java.time.Instant.now() + ": at least " + (writesCarried - saved)
-                        + " writes were not saved when the last owner ended\n";
-                    System.out.print("OWNER LOST " + line);
-                    Files.writeString(lostFile.toPath(), line, java.nio.file.StandardOpenOption.CREATE,
-                                      java.nio.file.StandardOpenOption.APPEND);
-                }
-            }
-        } catch (Exception error) {
-            System.err.println("OWNER lost: " + error);
-        }
-        keepSaved();
-    }
-
     private void keepWrites() {
-        long now = writes();
-        if (now == writesWritten || writesFile == null) return;
+        if (writesFile == null || writesFile.isFile() && readWrites() == writes()) return;
         try {
             File next = new File(writesFile.getPath() + ".new");
-            Files.writeString(next.toPath(), Long.toString(now));
+            Files.writeString(next.toPath(), Long.toString(writes()));
             Files.move(next.toPath(), writesFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
                        StandardCopyOption.ATOMIC_MOVE);
-            writesWritten = now;
         } catch (Exception error) {
             System.err.println("OWNER writes: " + error);
         }
     }
 
     /** `/v1/rename/function` → `rename_function`; a request that is no review write has no kind. */
-    private static String journalKindOf(String path) {
+    private static String journalKindOf(String path, Map<String, String> query) {
+        // Links the host makes of itself are stored and are no review's writes;
+        // it says which are (`review=1`).
+        if (path.equals("/v1/library/apply") && !"1".equals(query.get("review"))) return null;
         if (!path.startsWith("/v1/") || path.equals("/v1/publish") || path.equals("/v1/lease")
             || path.equals("/v1/save") || path.equals("/v1/stop") || path.startsWith("/v1/preview/")
             || path.equals("/v1/export") || path.equals("/v1/settle")
             // A publish's own last steps: no review wrote them.
-            || path.equals("/v1/library/mark") || path.equals("/v1/types/merge")) return null;
+            || path.equals("/v1/library/mark") || path.equals("/v1/library/release") || path.equals("/v1/types/merge")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 
@@ -7293,15 +7278,6 @@ public class Owner {
         }
     }
 
-    /**
-     * What a publish records and a later read compares: the program's number
-     * without the rollbacks. The decompiler's cache keeps the plain number,
-     * since a rollback does restore the program it read.
-     */
-    private long modification() {
-        return program.getModificationNumber() - rolledBack;
-    }
-
     /** The body of a call that asks what a write would do: no lease, no transaction, `dry_run` whatever it says. */
     private JsonObject previewBody(HttpExchange exchange) throws Exception {
         JsonObject body = body(exchange);
@@ -7322,6 +7298,7 @@ public class Owner {
         try {
             JsonObject answer = change.apply(body);
             noteWriteOnMarks(exchange, body, before);
+            countWrite(before);
             done = true;
             System.out.println("OWNER CHANGE " + leaseHolder + " " + exchange.getRequestURI().getPath()
                                + " " + body);
@@ -7381,6 +7358,7 @@ public class Owner {
             try {
                 JsonObject answer = change.apply(element.getAsJsonObject()).deepCopy();
                 noteWriteOnMarks(exchange, element.getAsJsonObject(), before);
+                countWrite(before);
                 answer.addProperty("ok", true);
                 answers.add(answer);
                 done = true;
@@ -11244,7 +11222,9 @@ public class Owner {
         CodeUnit unit = program.getListing().getCodeUnitAt(address);
         if (unit == null) throw new Failure(404, "nothing starts at " + hex(address));
         String text = string(body, "text", null);
-        unit.setComment(kind, text == null || text.isEmpty() ? null : text);
+        if (text != null && text.isEmpty()) text = null;
+        // The text it has already is no change, and leaves nothing to publish.
+        if (!java.util.Objects.equals(text, unit.getComment(kind))) unit.setComment(kind, text);
         JsonObject answer = identity();
         answer.addProperty("address", hex(address));
         answer.addProperty("kind", kind.name().toLowerCase());

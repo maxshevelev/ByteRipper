@@ -23,7 +23,6 @@ extension GhidraHost {
         var types: TypesDecision?
         /// The owner's count of writes at that moment.
         var writes: Int?
-        var modification: Int?
         var staleLinks: [StaleLink]
         /// Whether the module's writes were kept out while it was read.
         var held: Bool
@@ -118,7 +117,6 @@ extension GhidraHost {
         // prints, and that is in what was read.
         let hello = try? await Self.ask(port, OwnerCalls.hello, timeout: 10)
         seen.writes = hello?.writes
-        seen.modification = hello?.modification
         return seen
     }
 
@@ -209,7 +207,6 @@ extension GhidraHost {
             typeConflictOrigins: types?.merged.origins ?? seen.typeConflictOrigins)
         journal.objects = [journal.exported, journal.document, journal.description]
         journal.writesAt = seen.writes
-        journal.modificationAt = seen.modification
         journal.typesInOwner = false
         if let types {
             journal.typesBits = types.bits

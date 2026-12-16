@@ -32,11 +32,8 @@ struct PublishJournal: Codable, Sendable {
     /// What the store is to hold in place of what it holds, the module's
     /// analysis last, with the contents beside the journal.
     var files: [StagedFile]?
-    /// The owner's counts when the program was read, and whether nothing was
-    /// written between that and the marks.
+    /// The program's count of writes when it was read.
     var writesAt: Int?
-    var modificationAt: Int?
-    var quiet: Bool?
     /// How often the owner failed at a step, by the step.
     var failed: [String: Int]?
     var id: String
@@ -334,12 +331,6 @@ extension GhidraHost {
     private func settleProject(_ journal: inout PublishJournal, project: GhidraProject, record: OwnerRecord) async throws {
         let module = journal.module
         if !journal.did(.marks) {
-            if journal.quiet == nil, let at = journal.writesAt {
-                // A write since the program was read is in no revision yet.
-                // Written down before the marks, which move the count too.
-                journal.quiet = try await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes == at
-                try await writeDown(journal)
-            }
             if journal.files != nil {
                 do {
                     _ = try await write(module, "/v1/settle", body: Data("{}".utf8), byHost: true)
@@ -389,13 +380,10 @@ extension GhidraHost {
         if !journal.did(.state) {
             guard let manifest = journal.manifest else { throw GhidraHostError(.owner, "the journal names no analysis") }
             var state = try project.state()
-            // The number the program stood at when this publish stored it: a
-            // later one is a write the store has not got. Read after the marks,
-            // which save the program themselves.
-            let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
-            let quiet = journal.quiet ?? true
-            let number = quiet ? hello?.modification : journal.modificationAt
-            let writes = quiet ? hello?.writes : journal.writesAt
+            // Where the count stood when the program was read; a journal of
+            // before it was written down has no write since.
+            var writes = journal.writesAt
+            if writes == nil { writes = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes }
             // A publish that stored nothing new keeps its time: `at` says when
             // this revision was published, and a release with no writes
             // publishes none.
@@ -407,7 +395,7 @@ extension GhidraHost {
                                     review: journal.review?.hex, description: journal.described?.hex,
                                     rev: journal.reading?.rev,
                                     at: same ? (before?.at ?? Self.now()) : Self.now(),
-                                    modification: number, writes: writes)
+                                    writes: writes)
             // What the module's own reading says: entries it only links are
             // the registry's review, not one of this module.
             let document = try await writer.readObject(journal.review ?? journal.document)

@@ -23,7 +23,6 @@
         "decompiler_patch?": "string",
         "functions": "int",
         "changed": "bool",
-        "modification": "int",
         "writes": "int",
         "writes_lost?": "string",
         "lease_holder?": "string",

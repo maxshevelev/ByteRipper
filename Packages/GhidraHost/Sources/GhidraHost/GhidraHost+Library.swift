@@ -312,7 +312,10 @@ extension GhidraHost {
             }
             let items = try await linkItems(steps, index: index, request: request)
             let body = try JSONSerialization.data(withJSONObject: ["items": items])
-            let path = request.dryRun == true ? "/v1/library/apply?dry_run=1" : "/v1/library/apply"
+            // A function named is a review's decision; linking every match is
+            // what an open does, and a text taken for a write is part of that.
+            let path = request.dryRun == true ? "/v1/library/apply?dry_run=1"
+                : request.address != nil && !Self.passesHold ? "/v1/library/apply?review=1" : "/v1/library/apply"
             let applied = try JSONSerialization.jsonObject(with: try await write(module, path, body: body, byHost: true))
             answer["results"] = (applied as? [String: Any])?["items"] ?? []
             return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
@@ -618,16 +621,14 @@ extension GhidraHost {
         let project = self.project(module)
         guard project.exists, let record = await runningOwner(project) else { return nil }
         let hello = try await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
-        return Self.holdsUnpublishedWrites(writes: hello.writes, changed: hello.changed,
-                                           published: (try? project.state())?.published)
+        return Self.holdsUnpublishedWrites(writes: hello.writes, published: (try? project.state())?.published)
     }
 
-    /// The owner's count of changes against the one the last publish recorded.
+    /// The program's count of writes against the one the last publish recorded.
     /// A publish made before the count existed recorded none: any count at all
     /// is then work done since.
-    static func holdsUnpublishedWrites(writes: Int, changed: Bool, published: ProjectState.Published?) -> Bool {
-        if let recorded = published?.writes { return writes > recorded }
-        return writes > 0 || changed
+    static func holdsUnpublishedWrites(writes: Int, published: ProjectState.Published?) -> Bool {
+        writes > (published?.writes ?? 0)
     }
 
     /// The group a module's types and registry entries belong to — `Ia32`,

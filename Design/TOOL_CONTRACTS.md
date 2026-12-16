@@ -78,9 +78,10 @@ two processes: the host renews it, and no agent ever hears of it.
 
 ### 2.2 Writes
 
-The program has one number, `writes`. It grows by one with every call of an agent that
-changed the program, and never otherwise. A refused change, a read, a dry run and a save
-do not move it. Nor does anything the host does by itself: the automatic links of a
+The program has one number, `writes`. It grows by one with every change an agent's call
+made in the program — a call with several items counts each — and never otherwise. A refused
+change, a read, a dry run, a save and a comment or description set to the text it has do not
+move it. Nor does anything the host does by itself: the automatic links of a
 create, the marks and links of a publish's last phase, the preparation of an older
 project. Such changes are stored, but a review has not written them.
 
@@ -690,14 +691,14 @@ Found by reading; the ones marked * were not reproduced.
 | C2 | A publish links functions in the program **before** the registry decides, so a refused publish has changed the project. The dry run does not link | M5, P3 |
 | C3 | The dry run is a second copy of the publish's decision, and exports without refreshing the registry states the publish refreshes | M6 |
 | C4* | The export and the offers are two calls. A write between them is in one and not in the other | P2 |
-| C5* | The number recorded as published is read after the store steps. A write made during the publish is counted as published, and a later `ghidra_done` publishes nothing | §2.2 |
+| C5* | The number recorded as published was read after the store steps, so a write made during the publish counted as published | corrected: the count is read with the program (§2.2) |
 | C6 | The steps after the decision decide again: an entry's code can be refused after the publish was accepted | §8.1, commit |
 | C7 | Failed steps after the commit are noted as done and reported in a text field | §8.2 |
 | C8 | `library_apply` on an edited function makes it `linked`: the review's text stays in the project and nobody is shown it. The tool's description says so, the answer does not name what was hidden | D1 |
 | C9 | Where several entries match, apply and decline take the first | `ambiguous` |
 | C10 | A linked function whose entry is taken out gets the entry's text; one that declines the entry does not | M4 |
 | C11 | Any exception in an apply is answered like a refusal | M9 |
-| C12 | The count of writes follows Ghidra's modification number (rollbacks subtracted), which also moves with what the host does itself. That is why C5 reads it so late. The host compares whole exports to find out whether anything was written | §2.2 |
+| C12 | The count of writes followed Ghidra's modification number, which also moves with what the host does itself, and a `done` compared whole exports to find out whether anything was written | corrected: the count is an option of the program, moved in the transaction of the change. A project from before takes the number its `writes` file holds. The number each function keeps comes with its state (step 5) |
 | C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected with step 5 |
 | C14 | Citations, take-outs, restores, splits and relinks do not take the lock a publish holds | P9 |
 | C15 | Other modules are relinked by a step that decides after the commit, and applied proposals are noted after the journal is gone | §8.1, commit |

@@ -231,15 +231,6 @@ public actor GhidraHost {
     /// for `ecReapply` to add and refresh them.
     var ecCreatesAsBefore866 = false
     func setECCreatesAsBefore866(_ value: Bool) { ecCreatesAsBefore866 = value }
-    var leaseBaselines: [SHA256Digest: (writes: Int?, content: LeaseBaseline)] = [:]
-    /// How many exports a baseline has cost, for the tests.
-    private(set) var leaseBaselinesTaken = 0
-
-    struct LeaseBaseline: Equatable {
-        var artifact: SHA256Digest
-        var review: SHA256Digest
-        var description: SHA256Digest
-    }
     /// Writes begun and writes still running, per module: a done's answers come
     /// over several awaits, and a write can land between them.
     private var writesBegun: [SHA256Digest: Int] = [:]
@@ -522,7 +513,6 @@ public actor GhidraHost {
             try await checkGuidNames(path, body: body, port: record.port)
         }
         let held = leases[module] != nil
-        if !held { await keepLeaseBaseline(module, record) }
         var token = try await lease(module, record)
         let answer: Data
         do {
@@ -585,36 +575,7 @@ public actor GhidraHost {
     /// it. An owner that does not answer has not said so.
     private func holdsNoWrites(_ project: GhidraProject, _ record: OwnerRecord) async -> Bool {
         guard let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10) else { return false }
-        return Self.holdsUnpublishedWrites(writes: hello.writes, changed: hello.changed,
-                                           published: try? project.state().published) == false
-    }
-
-    private func ownerWrites(_ record: OwnerRecord) async -> Int? {
-        try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes
-    }
-
-    /// Writes a done found to have changed nothing are not the store's to get:
-    /// the next session must not take them for work still unpublished.
-    private func recordNoChange(_ project: GhidraProject, record writes: Int?) {
-        guard let writes, var state = try? project.state(), state.published != nil else { return }
-        state.published?.writes = writes
-        try? project.write(state)
-    }
-
-    /// The one kept stands while nothing has been counted since it was taken. A
-    /// project already holding writes the store has not got takes none: they are
-    /// what a done is there to publish, and comparing against them would hide them.
-    private func keepLeaseBaseline(_ module: SHA256Digest, _ record: OwnerRecord) async {
-        let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10)
-        if let hello, Self.holdsUnpublishedWrites(writes: hello.writes, changed: hello.changed,
-                                                  published: try? project(module).state().published) {
-            leaseBaselines[module] = nil
-            return
-        }
-        let writes = hello?.writes
-        if let writes, leaseBaselines[module]?.writes == writes { return }
-        leaseBaselinesTaken += 1
-        leaseBaselines[module] = await leaseBaseline(record).map { (writes, $0) }
+        return !Self.holdsUnpublishedWrites(writes: hello.writes, published: try? project.state().published)
     }
 
     /// Whether the project holds writes the store has not got, asked of its owner
@@ -627,18 +588,7 @@ public actor GhidraHost {
         }
         guard let text = try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8),
               let writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
-        return Self.holdsUnpublishedWrites(writes: writes, changed: false, published: state.published)
-    }
-
-    /// nil when the owner does not answer: a done then publishes as it would.
-    private func leaseBaseline(_ record: OwnerRecord) async -> LeaseBaseline? {
-        guard let artifact = try? await Self.call(record.port, "POST", "/v1/publish?dry_run=1", timeout: 3600).data,
-              let review = try? await Self.call(record.port, "GET", "/v1/review").data,
-              let description = try? await Self.call(record.port, "GET", "/v1/review/description").data else {
-            return nil
-        }
-        return LeaseBaseline(artifact: SHA256Digest(data: artifact), review: SHA256Digest(data: review),
-                             description: SHA256Digest(data: description))
+        return Self.holdsUnpublishedWrites(writes: writes, published: state.published)
     }
 
     private func lease(_ module: SHA256Digest, _ record: OwnerRecord) async throws -> String {
@@ -955,49 +905,23 @@ public actor GhidraHost {
         return publication
     }
 
-    /// Publish what the lease changed; nil when the host holds no owner lease
-    /// of the module, or the lease changed nothing: nothing counted since the
-    /// last publish, or what would be stored is what would have been when the
-    /// lease was taken. A new exporter's different artifact is no reason for a
-    /// revision nobody wrote — unless it grades the functions differently from
-    /// the store (`gradesStale`).
+    /// Publish what the store has not got: the writes counted since the last
+    /// publish, whoever held the module when they were made. Nil when there are
+    /// none. A new exporter's different artifact is no reason for a revision
+    /// nobody wrote — unless it grades the functions differently from the store
+    /// (`gradesStale`).
     private func publishChanges(_ module: SHA256Digest, by: String?) async throws -> Publication? {
-        guard let token = leases[module], let record = await runningOwner(project(module)) else {
-            leases[module] = nil
-            // No lease here, as after a restart of this server: a done still means
-            // the store gets what the project holds and it has not got.
-            var due = await holdsUnpublishedWrites(module)
-            if !due, let record = await runningOwner(project(module)) { due = await gradesStale(module, record) }
-            guard due else { return nil }
-            let publication = try await publish(module, by: by, byHost: true)
-            leaseBaselines[module] = nil
-            return publication
-        }
         let begun = writesBegun[module, default: 0]
-        // A write that overlaps the comparison may not be in what it compared:
-        // an extra revision costs little, a lost publish does not.
-        func quiet() -> Bool { writesRunning[module, default: 0] == 0 && writesBegun[module, default: 0] == begun }
-        var unchanged = quiet()
-        if unchanged { unchanged = await holdsNoWrites(project(module), record) }
-        if !unchanged, quiet(), let baseline = leaseBaselines[module]?.content, let now = await leaseBaseline(record) {
-            unchanged = now == baseline
-        }
-        if unchanged, quiet(), await gradesStale(module, record) { unchanged = false }
+        var due = await holdsUnpublishedWrites(module)
+        if !due, let record = await runningOwner(project(module)) { due = await gradesStale(module, record) }
         await releaseStep?(.compared)
-        if unchanged, quiet() {
-            leases[module] = nil
-            leaseBaselines[module] = nil
+        // A write that landed meanwhile may not be in what was asked.
+        if writesRunning[module, default: 0] > 0 || writesBegun[module, default: 0] != begun { due = true }
+        let publication = due ? try await publish(module, by: by, byHost: true) : nil
+        if let token = leases.removeValue(forKey: module), let record = await runningOwner(project(module)) {
             _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
-            await releaseStep?(.givenBack)
-            // After the lease: giving it back saves, and the count moves with that.
-            let writes = await ownerWrites(record)
-            if quiet() { recordNoChange(project(module), record: writes) }
-            return nil
         }
-        let publication = try await publish(module, by: by, byHost: true)
-        leases[module] = nil
-        leaseBaselines[module] = nil
-        _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
+        await releaseStep?(.givenBack)
         return publication
     }
 

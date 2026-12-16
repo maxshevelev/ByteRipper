@@ -150,21 +150,21 @@ final class GhidraHostUnitTests: XCTestCase {
 
     /// An owner that exited on its idle timeout is the host's zombie until
     /// reaped; it must read as gone, not as an owner too busy to answer.
-    /// The count survives an owner's restart, where the modification number
-    /// starts again and a number from the session before compares with nothing.
+    /// What the program counts against what the last publish recorded, and nothing else.
     func testUnpublishedWritesAreReadFromTheCount() {
         func published(writes: Int?) -> ProjectState.Published {
-            ProjectState.Published(artifact: "a", recipe: "r", at: "now", modification: 834, writes: writes)
+            ProjectState.Published(artifact: "a", recipe: "r", at: "now", writes: writes)
         }
-        func unpublished(_ writes: Int, changed: Bool = false, _ published: ProjectState.Published?) -> Bool {
-            GhidraHost.holdsUnpublishedWrites(writes: writes, changed: changed, published: published)
+        func unpublished(_ writes: Int, _ published: ProjectState.Published?) -> Bool {
+            GhidraHost.holdsUnpublishedWrites(writes: writes, published: published)
         }
         XCTAssertTrue(unpublished(501, published(writes: 500)))
         XCTAssertFalse(unpublished(500, published(writes: 500)))
         // A publish made before the count: only what was counted since is work.
         XCTAssertFalse(unpublished(0, published(writes: nil)))
         XCTAssertTrue(unpublished(1, published(writes: nil)))
-        XCTAssertTrue(unpublished(0, changed: true, nil))
+        XCTAssertFalse(unpublished(0, nil))
+        XCTAssertTrue(unpublished(1, nil))
     }
 
     /// Two hosts share the cache: only the same sources may share a jar.

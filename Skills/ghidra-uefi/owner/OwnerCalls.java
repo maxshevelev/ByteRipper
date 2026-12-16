@@ -15,7 +15,7 @@ final class OwnerCalls {
     private OwnerCalls() {}
 
     /** What both sides must agree on; said in `hello`. */
-    static final String SCHEMA = "851f55bd913f";
+    static final String SCHEMA = "4e5a755909cf";
 
     /** What every answer is about. */
     static final class Identity {
@@ -68,13 +68,12 @@ final class OwnerCalls {
         String decompilerPatch;
         Long functions;
         Boolean changed;
-        Long modification;
         Long writes;
         String writesLost;
         String leaseHolder;
         Long leaseExpiresIn;
 
-        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base", "protocol", "schema", "build", "ghidra", "language_patch", "decompiler_patch", "functions", "changed", "modification", "writes", "writes_lost", "lease_holder", "lease_expires_in");
+        private static final Set<String> KNOWN = Set.of("module", "project", "program", "language", "image_base", "protocol", "schema", "build", "ghidra", "language_patch", "decompiler_patch", "functions", "changed", "writes", "writes_lost", "lease_holder", "lease_expires_in");
 
         static Hello read(JsonElement value, String place) {
             JsonObject from = object(value, place, KNOWN);
@@ -92,7 +91,6 @@ final class OwnerCalls {
             read.decompilerPatch = take(from, place, "decompiler_patch", false, OwnerCalls::string);
             read.functions = take(from, place, "functions", true, OwnerCalls::integer);
             read.changed = take(from, place, "changed", true, OwnerCalls::bool);
-            read.modification = take(from, place, "modification", true, OwnerCalls::integer);
             read.writes = take(from, place, "writes", true, OwnerCalls::integer);
             read.writesLost = take(from, place, "writes_lost", false, OwnerCalls::string);
             read.leaseHolder = take(from, place, "lease_holder", false, OwnerCalls::string);
@@ -119,7 +117,6 @@ final class OwnerCalls {
             put(out, "Hello", "decompiler_patch", false, decompilerPatch, JsonPrimitive::new);
             put(out, "Hello", "functions", true, functions, JsonPrimitive::new);
             put(out, "Hello", "changed", true, changed, JsonPrimitive::new);
-            put(out, "Hello", "modification", true, modification, JsonPrimitive::new);
             put(out, "Hello", "writes", true, writes, JsonPrimitive::new);
             put(out, "Hello", "writes_lost", false, writesLost, JsonPrimitive::new);
             put(out, "Hello", "lease_holder", false, leaseHolder, JsonPrimitive::new);

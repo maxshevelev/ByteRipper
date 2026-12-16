@@ -239,7 +239,6 @@ extension GhidraHost {
         let project = self.project(module)
         guard project.exists else { return }
         _ = await stop(module)
-        leaseBaselines[module] = nil
         _ = try Platform.trash(project.folder)
     }
 

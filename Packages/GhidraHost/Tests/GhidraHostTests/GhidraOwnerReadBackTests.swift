@@ -971,7 +971,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertFalse(after)
     }
 
-    /// A write can count and change nothing. Each of these holds the lease, and a done makes no revision for it.
+    /// What says again what is there changes nothing and is not counted: a done makes no revision for it.
     func testAWriteThatChangesNothingMakesNoRevision() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
         let before = try published()
@@ -1040,32 +1040,50 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
     }
 
-    /// A run of refused first writes pays for one export, and what follows it is judged as ever: a real write
-    /// publishes, and a baseline older than that write does not make the next session's no-op look like a change.
-    func testRefusedWritesShareABaselineAndARealWriteStillPublishes() async throws {
+    /// Refused writes leave nothing to publish, and a real one after them is published.
+    func testARealWriteAfterRefusedOnesIsPublished() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
         let before = try published()
-        let taken = await host.leaseBaselinesTaken
         for _ in 0..<3 {
             do { try await post("/v1/rename/function", ["address": "0x1", "name": "ProbeName"]) } catch {}
         }
-        let afterRefusals = await host.leaseBaselinesTaken
-        XCTAssertEqual(afterRefusals, taken + 1)
-
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
-        let afterWrite = await host.leaseBaselinesTaken
-        XCTAssertEqual(afterWrite, taken + 1)
         let done = try await release()
         XCTAssertNotNil(done)
         XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
-
-        do { try await post("/v1/rename/function", ["address": "0x1", "name": "ProbeName"]) } catch {}
-        let afterPublish = await host.leaseBaselinesTaken
-        XCTAssertEqual(afterPublish, taken + 2)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
         let noOp = try await release()
         XCTAssertNil(noOp)
         XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
+    }
+
+    /// The count is the review's: one for each change it made, none for what the host does by itself — a
+    /// publish's marks, a save, an open — and a project from before the count was the program's goes on from
+    /// the number its file holds.
+    func testTheCountMovesWithTheReviewsWritesAlone() async throws {
+        try await open(try image())
+        let all = try await entries()
+        func count() async throws -> Int {
+            let hello = try await read("/v1/hello")
+            return try XCTUnwrap(hello["writes"] as? Int)
+        }
+        let start = try await count()
+        XCTAssertEqual(start, 0, "making the project is no review")
+        try await post("/v1/set/comment", ["address": all[0], "kind": "plate", "text": "One."])
+        try await post("/v1/set/comments", ["items": [["address": all[0], "kind": "plate", "text": "Two."],
+                                                      ["address": "0x1", "kind": "plate", "text": "Nowhere."],
+                                                      ["address": all[1], "kind": "plate", "text": "Three."]]])
+        let written = try await count()
+        XCTAssertEqual(written, 3, "each change of a call, and not the refused one")
+        _ = try await host.publish(module, by: "agent")
+        let published = try await count()
+        XCTAssertEqual(published, 3)
+        XCTAssertEqual(try self.published()?.writes, 3)
+        await host.stop(module)
+        let again = try await count()
+        XCTAssertEqual(again, 3)
+        let file = directory.appendingPathComponent("projects").appendingPathComponent(module.hex).appendingPathComponent("writes")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "3")
     }
 
     /// A placeholder the C prints that no local or parameter carries — a
@@ -1120,8 +1138,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 2)
     }
 
-    /// A publish moves the count, so a baseline from before it says nothing about the next session's no-op.
-    func testABaselineFromBeforeAPublishIsNotKept() async throws {
+    /// The same text in the session after a publish is no write.
+    func testTheSameTextInALaterSessionIsNoWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
         let before = try published()
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "eol", "text": "probe"])
@@ -1327,7 +1345,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertEqual(answer?["dry_run"] as? Bool, true, "\(answer ?? [:])")
         XCTAssertNotNil(answer?["applied"], "\(answer ?? [:])")
         let after = try await read("/v1/hello")
-        XCTAssertEqual(before["modification"] as? Int, after["modification"] as? Int)
+        XCTAssertEqual(before["writes"] as? Int, after["writes"] as? Int)
         // The module is in work from the take; a dry run counts as no write under it.
         let lease = await host.workLease(module)
         XCTAssertNotNil(lease)
@@ -1404,7 +1422,10 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         }
         let after = try await read("/v1/hello")
         let said = try XCTUnwrap(after["writes_lost"] as? String, "\(after)")
-        XCTAssertTrue(said.contains("were not saved"), said)
+        XCTAssertTrue(said.contains(": 1 writes were not saved"), said)
+        XCTAssertEqual(after["writes"] as? Int, orderly["writes"] as? Int, "the count is lost with the writes")
+        let due = await host.holdsUnpublishedWrites(module)
+        XCTAssertFalse(due, "nothing is left to publish")
         let row = await host.summaries().first { $0.module == module.hex }
         XCTAssertEqual(row?.writesLost?.contains("were not saved"), true)
         let name = try await read("/v1/function/\(entry)")["name"] as? String
@@ -1724,7 +1745,6 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         print("UNDECODED", start, instructions.map { "\($0["address"] ?? "") \($0["bytes"] ?? "") \($0["text"] ?? "")" }, answer["stopped_by"] ?? "-", answer["next"] ?? "-")
         if answer["stopped_by"] == nil { XCTAssertEqual(instructions.count, 4, "\(answer)") }
         let after = try await read("/v1/hello")
-        XCTAssertEqual(before["modification"] as? Int, after["modification"] as? Int)
         XCTAssertEqual(before["writes"] as? Int, after["writes"] as? Int)
     }
 

@@ -226,9 +226,9 @@ public enum GhidraTools {
                 The modules that have a kept Ghidra project: `module` (SHA-256), `name`, whether an owner \
                 is `running`, whether the project holds a review of its own (`reviewed`; entries it only links are none), and its last publish \
                 (`published`: artifact, recipe, revision, and `at`, when what is stored last changed). \
-                `modification` and `writes` under `published` count this project's writes up to that \
-                publish, for telling what is still unpublished: they move at a publish that stores \
-                nothing new, and are no figure of the publish itself. `leased` says whether the module \
+                `writes` under `published` counts this project's writes up to that \
+                publish, for telling what is still unpublished: it moves at a publish that stores \
+                nothing new, and is no figure of the publish itself. `leased` says whether the module \
                 is in work, `holder` by whom and `since` since when; `closed` is a lease an \
                 administrator closed, until its holder takes the module again. `busy: true` answers only \
                 the modules that are leased or have an owner running, under `busy`, with `modules`, how \

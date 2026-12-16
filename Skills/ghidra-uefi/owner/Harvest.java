@@ -277,6 +277,8 @@ final class Harvest {
     /** Sets the description; null or blank removes it. Inside a transaction. */
     static void setDescription(Program program, String text) {
         String normal = normalized(text);
+        // The text it has already is no change, and leaves nothing to publish.
+        if (java.util.Objects.equals(normal, description(program))) return;
         Options options = program.getOptions(OPTIONS);
         if (normal == null) options.removeOption(DESCRIPTION); else options.setString(DESCRIPTION, normal);
     }
