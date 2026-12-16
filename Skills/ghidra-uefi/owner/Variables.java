@@ -56,11 +56,18 @@ final class Variables {
      * `joined`: the value asked for is part of this named variable.
      */
     private record Place(Kind kind, HighSymbol symbol, Variable variable, Varnode piece, Address pieceAt,
-                         boolean apart, boolean joined) {
+                         boolean apart, boolean joined, VariableStorage storage, Address firstUse) {
+        /**
+         * Where the variable is as the caller asked for it, read once: a write
+         * moves Ghidra's own symbol, a slot's to the temporary it committed.
+         */
+        Place(Kind kind, HighSymbol symbol, Variable variable, Varnode piece, Address pieceAt, boolean apart, boolean joined) {
+            this(kind, symbol, variable, piece, pieceAt, apart, joined,
+                symbol != null ? symbol.getStorage() : variable.getVariableStorage(),
+                piece != null ? pieceAt : symbol != null ? symbol.getPCAddress() : null);
+        }
         String name() { return symbol != null ? symbol.getName() : variable.getName(); }
-        VariableStorage storage() { return symbol != null ? symbol.getStorage() : variable.getVariableStorage(); }
         DataType type() { return symbol != null ? symbol.getDataType() : variable.getDataType(); }
-        Address firstUse() { return piece != null ? pieceAt : symbol != null ? symbol.getPCAddress() : null; }
     }
 
     /** A local of the function's table as it stood before the write. */
