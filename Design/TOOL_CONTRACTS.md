@@ -715,9 +715,7 @@ BIOS that did not report in on another).
   it with `ghidra_type_definition`, which names the module it is from, and takes it with
   `take_shared`. The refusal says so.
 - Only a new or an identical type is shared. A module corrects a shared type it wrote while
-  no other module holds it, each type for itself, whatever else of it differs. Who holds them
-  is asked once for all the types a publish changes: each module of the group is read one
-  time, however many types there are, and a module of another group is not read.
+  no other module holds it, each type for itself, whatever else of it differs.
 - Of the 61 names that differed between NM-D562, NM-D711 and NM-E681 that day, 18 describe
   the chip or a standard and may get one text: `KBC_I8042_CMD`, `KBC_KBD_CMD`,
   `KBC_KBD_REPLY`, `HOSTIF_PM1STS_BITS`, `SMB_HOST_PRTCL`, `SMB_HOST_STS`,
