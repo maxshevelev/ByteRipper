@@ -1,0 +1,136 @@
+import com.google.gson.JsonObject;
+
+import java.io.File;
+
+/** `ghidra_type` (`Design/TOOL_CONTRACTS.md` §16): T1–T7, and the bit fields of each processor. */
+final class TypeCases {
+    private TypeCases() { }
+
+    static Bench x64(File types) throws Exception {
+        Bench bench = new Bench("x86:LE:64:default", 0x1000, new byte[0x1000], types);
+        bench.test("T1 a text of several types is told one by one", b -> {
+            Bench.same(Bench.states(b.define("typedef enum _K { KA = 1 } K; typedef struct _H { unsigned int Size; K Kind; } H;"
+                + " typedef struct _A { H Head; struct _A *Next; unsigned int (*Call)(H *Head); } A;")),
+                "A new, A_Call new, H new, K new");
+        });
+        bench.test("T4 the same text again is no write", b -> {
+            String c = "typedef struct _A { unsigned int X; unsigned int (*Call)(int Y); struct { int Z; } In; } A;";
+            b.define(c);
+            long before = b.writes();
+            JsonObject again = b.define(c);
+            Bench.check(again.get("unchanged").getAsBoolean(), again);
+            Bench.same(b.writes(), before);
+        });
+        bench.test("T1 an error after a good type leaves nothing", b -> {
+            b.refused("invalid", x -> x.define("typedef struct _G { int A; } G; this is not C"));
+            Bench.has(b.refused("unknown_type", x -> x.define("typedef struct _G { int A; } G; typedef struct _B { NO_SUCH B; } B;")), "NO_SUCH");
+            Bench.same(b.held("G"), null);
+        });
+        bench.test("T1 a typedef of itself is refused", b -> {
+            b.define("typedef struct _G { int A; } G;");
+            b.refused("invalid", x -> x.define("typedef G * G;"));
+        });
+        bench.test("two verbs in one call are refused", b -> {
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef int X;\", \"name\": \"X\", \"take_shared\": true}"));
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef int X;\", \"name\": \"X\", \"delete\": true}"));
+        });
+        bench.test("T2 a type the text only names stays, with its comments", b -> {
+            b.type("{\"c\": \"typedef struct _N { int A; int B; } N;\", \"description\": \"Named.\", \"comments\": {\"A\": \"of A\"}}");
+            String before = String.valueOf(b.held("N"));
+            Bench.same(Bench.states(b.define("typedef struct _O { N In; struct _N *By; } O;")), "O new");
+            Bench.same(b.held("N"), before);
+        });
+        bench.test("T3 comments and the description are kept, what is gone is told", b -> {
+            b.type("{\"c\": \"typedef struct _N { int A; int Gone; } N;\", \"description\": \"What.\","
+                + " \"comments\": {\"A\": \"of A\", \"Gone\": \"of Gone\"}}");
+            JsonObject grown = b.define("typedef struct _N { int A; int C; } N;");
+            Bench.same(Bench.number(grown, "comments_kept"), 1);
+            Bench.same(Bench.text(grown.getAsJsonArray("not_kept").get(0).getAsJsonObject(), "member"), "Gone");
+            Bench.same(Bench.text(b.held("N"), "description"), "What.");
+            Bench.has(b.c("N"), "of A");
+        });
+        bench.test("T3 an enum keeps its width while its values fit", b -> {
+            b.type("{\"c\": \"typedef enum _E { EA = 1 } E;\", \"size\": 1}");
+            b.define("typedef enum _E { EA = 1, EB = 2 } E;");
+            Bench.same(Bench.number(b.held("E"), "size"), 1);
+            b.refused("invalid", x -> x.define("typedef enum _E { EA = 1, EB = 0x1234 } E;"));
+            Bench.hasNot(b.c("E"), "1234");
+        });
+        bench.test("T1 inline types of two texts are two types", b -> {
+            b.define("typedef struct _ONE { struct { int F; } In; int (*Call)(int A); } ONE;");
+            String one = b.c("ONE");
+            b.define("typedef struct _TWO { struct { long long F; long long G; } In; long long (*Call)(long long A); } TWO;");
+            Bench.same(b.c("ONE"), one);
+            Bench.same(Bench.number(b.held("ONE_In"), "size") + " " + Bench.number(b.held("TWO_In"), "size"), "4 16");
+        });
+        bench.test("T1 a member renamed takes its type with it", b -> {
+            b.define("typedef struct _R { int (*Old)(int X); } R;");
+            b.define("typedef struct _R { int (*Fresh)(int X); } R;");
+            Bench.check(b.held("R_Fresh") != null && b.held("R_Old") == null, b.held("R_Old"));
+        });
+        bench.test("T5 what holds a type by value follows its size", b -> {
+            b.define("typedef struct _S { int A; } S; typedef struct _W { S In; int After; } W;");
+            JsonObject grown = b.define("typedef struct _S { int A; int B; } S;");
+            Bench.check(Bench.row(grown.getAsJsonObject("resized"), "structures", "W") != null, grown);
+            Bench.same(Bench.number(b.held("W"), "size"), 12);
+        });
+        bench.test("T5 a name may become another kind", b -> {
+            b.define("typedef struct S { int A; } S; typedef struct _W { S In; } W;");
+            b.define("typedef long long S;");
+            Bench.same(Bench.number(b.held("W"), "size"), 8);
+        });
+        bench.test("T6 a type in use is not deleted, one out of use is", b -> {
+            b.define("typedef struct _S { int A; } S; typedef struct _W { S In; } W;");
+            try {
+                b.type("{\"name\": \"S\", \"delete\": true}");
+                throw new AssertionError("deleted in use");
+            } catch (Owner.Failure failure) { Bench.has(failure.getMessage(), "still used"); }
+            b.type("{\"name\": \"W\", \"delete\": true}");
+            b.type("{\"name\": \"S\", \"delete\": true}");
+            Bench.same(b.held("S"), null);
+        });
+        unnamed(bench, "unsigned int F:3; unsigned int :10; unsigned int G:3;", 13);
+        unnamed(bench, "unsigned char F:3; unsigned char :0; unsigned char G:4;", -1);
+        unnamed(bench, "unsigned short :9; unsigned short G:3;", 9);
+        if (types != null) {
+            bench.test("T1 EDK2's type defined again is replaced in its place", b -> {
+                b.define("typedef struct _HOB { EFI_HOB_GENERIC_HEADER Header; } HOB;");
+                JsonObject answer = b.define("typedef struct _EFI_HOB_GENERIC_HEADER { UINT32 Own; UINT32 Two; UINT32 More; } EFI_HOB_GENERIC_HEADER;");
+                Bench.has(answer.get("edk2_replaced").toString(), "EFI_HOB_GENERIC_HEADER");
+                Bench.same(Bench.number(b.held("HOB"), "size"), 12);
+            });
+        }
+        return bench;
+    }
+
+    /** The 8051: pointers say their memory, and bit fields lie as Keil lays them out. */
+    static Bench keil() throws Exception {
+        Bench bench = new Bench("8051:BE:16:default", 0, new byte[0x1000], null);
+        unnamed(bench, "unsigned char F:3; unsigned char :2; unsigned char G:3;", 5);
+        unnamed(bench, "unsigned char F:3; unsigned char :0; unsigned char G:4;", -1);
+        bench.test("8051 a pointer says its memory, and its C defines it again", b -> {
+            b.define("typedef struct _Q { byte xdata *Slot; byte code *Table; } Q;");
+            String printed = b.c("Q");
+            Bench.check(b.define(printed).get("unchanged").getAsBoolean(), printed);
+        });
+        bench.test("8051 fields the two compilers place apart are refused", b -> {
+            b.refused("invalid", x -> x.define("typedef struct _M { unsigned char A:3; unsigned short B:3; } M;"));
+            b.refused("invalid", x -> x.define("typedef union _U { unsigned char A:3; unsigned char All; } U;"));
+        });
+        return bench;
+    }
+
+    /** Bits without a name print without one, `G` stands at `bit` (-1: not asked), and the printed C is the same type. */
+    private static void unnamed(Bench bench, String members, int bit) {
+        bench.test(bench.program.getLanguageID() + " unnamed bits: " + members, b -> {
+            b.define("typedef struct _UN { " + members + " } UN;");
+            JsonObject held = b.held("UN"), field = Bench.row(held, "fields", "G");
+            int at = Integer.decode(Bench.text(field, "offset")) * 8 + Bench.number(field, "bit_offset");
+            if (bit >= 0) Bench.same(at, bit);
+            String printed = Bench.text(held, "c");
+            Bench.hasNot(printed, "field");
+            JsonObject back = b.define(printed);
+            Bench.check(back.get("unchanged").getAsBoolean(), printed + " " + back);
+        });
+    }
+}

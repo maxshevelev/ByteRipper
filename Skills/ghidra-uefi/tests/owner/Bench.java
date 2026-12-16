@@ -1,0 +1,235 @@
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import ghidra.GhidraApplicationLayout;
+import ghidra.app.decompiler.DecompInterface;
+import ghidra.framework.Application;
+import ghidra.framework.HeadlessGhidraApplicationConfiguration;
+import ghidra.program.database.ProgramDB;
+import ghidra.program.model.data.FileDataTypeManager;
+import ghidra.program.model.lang.LanguageID;
+import ghidra.program.util.DefaultLanguageService;
+import ghidra.util.task.TaskMonitor;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * The contracts of the owner's writers, case by case (`Design/TOOL_CONTRACTS.md`
+ * §10, §17), without a project, a server or a publish: Ghidra starts once, a
+ * program is made in memory, and a case's writes are undone after it, so every
+ * case sees the same program. `Scripts/owner-cases.sh` runs them.
+ */
+final class Bench {
+    interface Case { void run(Bench bench) throws Exception; }
+    interface Write { JsonObject apply(JsonObject body) throws Exception; }
+    private record Named(String name, Case run) { }
+
+    static final List<String> failures = new ArrayList<>();
+    static int passed;
+
+    final ProgramDB program;
+    final Owner owner;
+    private final List<Named> cases = new ArrayList<>();
+    private final File folder;
+
+    /** A program of `language` with `bytes` at `base` in one block that reads, writes and runs. */
+    Bench(String language, long base, byte[] bytes, File types) throws Exception {
+        var held = DefaultLanguageService.getLanguageService().getLanguage(new LanguageID(language));
+        program = new ProgramDB("case", held, held.getDefaultCompilerSpec(), this);
+        folder = Files.createTempDirectory("owner-cases-").toFile();
+        Map<String, String> options = new HashMap<>(Map.of("module", "case", "project-id", "case"));
+        owner = new Owner(options);
+        int transaction = program.startTransaction("the program");
+        var block = program.getMemory().createInitializedBlock("CODE",
+            program.getAddressFactory().getDefaultAddressSpace().getAddress(base),
+            new java.io.ByteArrayInputStream(bytes), bytes.length, TaskMonitor.DUMMY, false);
+        block.setWrite(true);
+        block.setExecute(true);
+        set("program", program);
+        ExportCode.addressMap = ExportCode.AddressMap.of(program);
+        DecompInterface decompiler = new DecompInterface();
+        decompiler.setOptions(ExportCode.decompileOptions(program));
+        decompiler.openProgram(program);
+        set("decompiler", decompiler);
+        set("decompilers", new ExportCode.Decompilers(program, decompiler));
+        if (types != null) set("archive", FileDataTypeManager.openFileArchive(types, false));
+        Harvest.recordBaseline(program);
+        call("migrateLibraryStates");
+        set("writesFile", new File(folder, "writes"));
+        program.endTransaction(transaction, true);
+        program.clearUndo();
+    }
+
+    // MARK: - The owner's parts
+
+    private void set(String name, Object value) throws Exception {
+        Field field = Owner.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(owner, value);
+    }
+
+    Object get(String name) throws Exception {
+        Field field = Owner.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
+
+    Object call(String name, Object... arguments) throws Exception {
+        for (Method method : Owner.class.getDeclaredMethods()) {
+            if (!method.getName().equals(name) || method.getParameterCount() != arguments.length) continue;
+            method.setAccessible(true);
+            try {
+                return method.invoke(owner, arguments);
+            } catch (InvocationTargetException error) {
+                if (error.getCause() instanceof Exception cause) throw cause;
+                throw error;
+            }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    /** One write as `Owner.write` makes it: one transaction, undone whole when it is refused. */
+    JsonObject write(Write write, JsonObject body) throws Exception {
+        long before = program.getModificationNumber();
+        int transaction = program.startTransaction("write");
+        boolean done = false;
+        try {
+            JsonObject answer = write.apply(body);
+            call("countWrite", before);
+            done = true;
+            return answer;
+        } finally {
+            call("endTransaction", transaction, done, before);
+        }
+    }
+
+    JsonObject type(String json) throws Exception { return type(object(json)); }
+    JsonObject type(JsonObject body) throws Exception { return write(((Types) get("types"))::write, body); }
+    JsonObject define(String c) throws Exception { return type(body("c", c)); }
+
+    /** The type as the program holds it, or null. */
+    JsonObject held(String name) throws Exception {
+        JsonObject answer = (JsonObject) call("readType", Map.of("name", name));
+        return answer.has("program") && answer.get("program").isJsonObject() ? answer.getAsJsonObject("program") : null;
+    }
+
+    String c(String name) throws Exception { return text(held(name), "c"); }
+    long writes() throws Exception { return (Long) call("writes"); }
+
+    // MARK: - JSON
+
+    static JsonObject object(String json) { return JsonParser.parseString(json).getAsJsonObject(); }
+
+    static JsonObject body(Object... pairs) {
+        JsonObject body = new JsonObject();
+        for (int i = 0; i < pairs.length; i += 2) {
+            Object value = pairs[i + 1];
+            if (value instanceof JsonElement element) body.add((String) pairs[i], element);
+            else if (value instanceof Number number) body.addProperty((String) pairs[i], number);
+            else if (value instanceof Boolean flag) body.addProperty((String) pairs[i], flag);
+            else body.addProperty((String) pairs[i], (String) value);
+        }
+        return body;
+    }
+
+    static String text(JsonObject object, String key) {
+        return object == null || !object.has(key) || object.get(key).isJsonNull() ? "" : object.get(key).getAsString();
+    }
+
+    static int number(JsonObject object, String key) {
+        return object == null || !object.has(key) ? -1 : object.get(key).getAsInt();
+    }
+
+    static JsonObject row(JsonObject object, String list, String name) {
+        if (object == null || !object.has(list)) return null;
+        for (JsonElement each : object.getAsJsonArray(list)) {
+            if (text(each.getAsJsonObject(), "name").equals(name)) return each.getAsJsonObject();
+        }
+        return null;
+    }
+
+    /** `A new, B changed`: what a definition says of each type, by name. */
+    static String states(JsonObject answer) {
+        java.util.TreeSet<String> said = new java.util.TreeSet<>();
+        for (JsonElement each : answer.has("definitions") ? answer.getAsJsonArray("definitions") : new JsonArray()) {
+            said.add(text(each.getAsJsonObject(), "name") + " " + text(each.getAsJsonObject(), "state"));
+        }
+        return String.join(", ", said);
+    }
+
+    // MARK: - Checks
+
+    static void check(boolean holds, Object said) {
+        if (!holds) throw new AssertionError(String.valueOf(said));
+    }
+
+    static void same(Object found, Object wanted) {
+        if (!String.valueOf(found).equals(String.valueOf(wanted))) {
+            throw new AssertionError("found " + found + "\n        wanted " + wanted);
+        }
+    }
+
+    static void has(String text, String part) { check(text.contains(part), "no \"" + part + "\" in: " + text); }
+    static void hasNot(String text, String part) { check(!text.contains(part), "\"" + part + "\" in: " + text); }
+
+    /** The write is refused by `code`, counts as no write and leaves the program as it was; what it said. */
+    String refused(String code, Case write) throws Exception {
+        long writes = writes();
+        try {
+            write.run(this);
+        } catch (Owner.Failure failure) {
+            same(failure.code + ": " + failure.getMessage(), code + ": " + failure.getMessage());
+            same(writes(), writes);
+            return failure.getMessage();
+        }
+        throw new AssertionError("taken, where " + code + " was expected");
+    }
+
+    // MARK: - Running
+
+    void test(String name, Case run) { cases.add(new Named(name, run)); }
+
+    void run(Pattern only) throws Exception {
+        for (Named each : cases) {
+            if (only != null && !only.matcher(each.name()).find()) continue;
+            long began = System.nanoTime();
+            String wrong = null;
+            try {
+                each.run().run(this);
+            } catch (AssertionError error) {
+                wrong = error.getMessage();
+            } catch (Throwable error) {
+                wrong = error + "\n        at " + error.getStackTrace()[0];
+            }
+            while (program.canUndo()) program.undo();
+            System.out.printf("%s %s (%d ms)%n", wrong == null ? "ok  " : "FAIL", each.name(), (System.nanoTime() - began) / 1_000_000);
+            if (wrong == null) { passed++; continue; }
+            System.out.println("        " + wrong);
+            failures.add(each.name());
+        }
+        new File(folder, "writes").delete();
+        folder.delete();
+    }
+
+    public static void main(String[] args) throws Exception {
+        long began = System.nanoTime();
+        Application.initializeApplication(new GhidraApplicationLayout(), new HeadlessGhidraApplicationConfiguration());
+        File types = args.length > 0 && !args[0].isEmpty() ? new File(args[0]) : null;
+        Pattern only = args.length > 1 && !args[1].isEmpty() ? Pattern.compile(args[1]) : null;
+        TypeCases.x64(types).run(only);
+        TypeCases.keil().run(only);
+        System.out.printf("%d passed, %d failed in %.1f s%n", passed, failures.size(), (System.nanoTime() - began) / 1e9);
+        for (String name : failures) System.out.println("FAILED " + name);
+        System.exit(failures.isEmpty() && passed > 0 ? 0 : 1);
+    }
+}
