@@ -112,6 +112,7 @@ final class Types {
         if (!manager.remove(found)) throw new Owner.Failure(409, deleted + " is still used and cannot be deleted");
         Harvest.forgetType(program, deleted);
         if (tagged != null && tagged.getDataTypeManager() == manager && tagged.getName().equals("_" + deleted)
+                && !Harvest.reviewTypes(program).containsKey("_" + deleted)
                 && owner.typeUsedBy(tagged, 1).isEmpty() && manager.remove(tagged)) {
             Harvest.forgetType(program, "_" + deleted);
         }

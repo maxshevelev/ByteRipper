@@ -4046,6 +4046,8 @@ public class Owner {
         }
         JsonObject answer = identity();
         answer.add("withdrawn", gone);
+        // The shared file moved, not the program.
+        answer.addProperty("unchanged", false);
         answer.addProperty("reason", reason);
         answer.addProperty("kept_in_program", findAny(program.getDataTypeManager(), name, alternate) != null);
         answer.addProperty("next", "ghidra_type_uses names the functions and modules that still use it");

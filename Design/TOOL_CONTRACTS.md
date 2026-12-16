@@ -1070,8 +1070,8 @@ none, because they are the members of one enum.
 (`functions_removed`) and the named ones whose entry now falls inside an instruction
 (`entries_inside_instructions`), whether the change was a redecode or a code mode.
 
-**W5. A typedef deleted takes its tag along** (`_NAME`), if nothing else uses it.
+**W5. A typedef deleted takes its tag along** (`_NAME`), if nothing else uses it and the review did not define it by itself.
 
 **W6. A name given to a temporary value stays on that value.** Where the decompiler would put it
-on the stack slot the value is stored to, the call is refused (`not_kept`): the variable of that
-slot would leave the C.
+on the stack over another named variable, the call is refused (`not_kept`): that variable would
+leave the C.

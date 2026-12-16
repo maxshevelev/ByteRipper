@@ -134,6 +134,27 @@ final class WriterCases {
             for (var write : ports.resolve()) said.append(write.site).append(' ').append(write.port).append(' ').append(write.value).append(';');
             Bench.same(said, "0000112b 1638 128;");
         });
+        bench.test("a port picked between a parameter and the parameter plus a constant gives both", b -> {
+            // 0x1140: movzx edx,cx; lea ecx,[rdx+4]; test r8b,r8b; cmovnz edx,ecx; mov al,r9b; out dx,al; ret
+            byte[] helper = bytes(0x0F, 0xB7, 0xD1, 0x8D, 0x4A, 0x04, 0x45, 0x84, 0xC0, 0x0F, 0x45, 0xD1, 0x44, 0x88, 0xC8, 0xEE, 0xC3);
+            // 0x1160: mov ecx,0x62; mov r9d,0x81; call 0x1140; ret
+            byte[] caller = bytes(0xB9, 0x62, 0, 0, 0, 0x41, 0xB9, 0x81, 0, 0, 0, 0xE8, 0xD0, 0xFF, 0xFF, 0xFF, 0xC3);
+            int own = b.program.startTransaction("code");
+            b.program.getMemory().setBytes(at(b, 0x1140), helper);
+            b.program.getMemory().setBytes(at(b, 0x1160), caller);
+            b.program.endTransaction(own, true);
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1140', 'name': 'WriteEither'}"));
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1160', 'name': 'CallEither'}"));
+            b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write, body("{'address': '0x1140', 'signature': 'void WriteEither(ushort DataPort, uint Unused, byte Command, byte Value)'}"));
+            var ports = new ExportCode.PortWrites(b.program);
+            for (long entry : new long[] {0x1140, 0x1160}) {
+                var function = b.program.getFunctionManager().getFunctionAt(at(b, entry));
+                ports.collect(function, b.owner.decompile(function).getHighFunction());
+            }
+            StringBuilder said = new StringBuilder();
+            for (var write : ports.resolve()) said.append(write.port).append(' ').append(write.value).append(';');
+            Bench.same(said, "98 129;102 129;");
+        });
         bench.test("/v1/set/code-mode tells a named function whose entry fell inside an instruction", b -> {
             // 31 C0 90 C3 as 16-bit code from 0xFFF's side: decode from one byte later and back.
             JsonObject answer = b.owner("/v1/set/code-mode", "setCodeMode", body("{'start': '0x1010', 'end': '0x1016', 'bits': 16}"));

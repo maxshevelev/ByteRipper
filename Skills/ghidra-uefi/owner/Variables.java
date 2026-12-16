@@ -598,13 +598,17 @@ final class Variables {
         }
         if (high != null) {
             HighSymbol symbol = named(high, applied);
-            // A value whose halves go to the stack: the decompiler puts a name
-            // given to it on the slot, over the variable that holds it, and the
-            // value itself stays as it was (issue 89b84dd1).
+            // A value whose halves go to the stack: the decompiler can put a name
+            // given to it over the variable named there, which then leaves the C
+            // (issue 89b84dd1). A slot that only holds the value is its own.
             if (symbol != null && place.storage().isHashStorage() && symbol.getStorage().isStackStorage()) {
-                throw new Owner.Failure(409, "not_kept", "the decompiler puts " + applied + (type == null ? "" : " with this type")
-                    + " on the stack slot " + symbol.getStorage() + " the value is stored to, not on the value at " + at
-                    + ", and whatever is named there would leave the C. Nothing was changed; say in a comment what the value is");
+                for (Held each : before) {
+                    if (!each.named() || each.name().equals(asked) || each.name().equals(applied)) continue;
+                    if (!each.place().isStackStorage() || !each.place().intersects(symbol.getStorage())) continue;
+                    throw new Owner.Failure(409, "not_kept", "the decompiler puts " + applied + " on the stack over "
+                        + each.said() + ", not on the value at " + at + ", and " + each.name()
+                        + " would leave the C. Nothing was changed; say in a comment what the value is");
+                }
             }
             if (type != null) requireType(results, symbol, applied, type);
             if (place.kind() != Kind.LEFTOVER) {
