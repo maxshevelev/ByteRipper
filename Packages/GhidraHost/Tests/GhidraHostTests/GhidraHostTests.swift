@@ -550,7 +550,7 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
         OwnerCalls.FunctionFact(address: address, name: "F\(address.suffix(4))", named: named, thunk: false,
                                 body: (body ?? setMem).key, globals: [],
                                 calls: calls.enumerated().map { .init(place: $0.offset, to: $0.element) },
-                                mark: mark, declined: declined)
+                                mark: mark, ownText: false, declined: declined)
     }
 
     private func plan(_ functions: [OwnerCalls.FunctionFact], index: LibraryIndex? = nil,
@@ -716,10 +716,10 @@ final class GhidraHostLibraryPlanTests: XCTestCase {
     func testADeclinesDryRunAnswersAndADeclineSaidTwiceFindsItsEntry() throws {
         let id = setMem.key
         let plan = try plan([fact("0x1000"), fact("0x6000", declined: [id])])
-        XCTAssertEqual(GhidraHost.declineTarget(plan, address: "0x1000", id: nil), id)
-        XCTAssertEqual(GhidraHost.declineTarget(plan, address: "0x6000", id: nil), id, "already declined")
-        XCTAssertEqual(GhidraHost.declineTarget(plan, address: "0X6000", id: nil), id)
-        XCTAssertNil(GhidraHost.declineTarget(plan, address: "0x9000", id: nil))
+        XCTAssertEqual(try GhidraHost.declineTarget(plan, address: "0x1000", id: nil), id)
+        XCTAssertEqual(try GhidraHost.declineTarget(plan, address: "0x6000", id: nil), id, "already declined")
+        XCTAssertEqual(try GhidraHost.declineTarget(plan, address: "0X6000", id: nil), id)
+        XCTAssertNil(try GhidraHost.declineTarget(plan, address: "0x9000", id: nil))
         let dry = GhidraHost.dryDecline(plan, address: "0x1000", id: id)
         XCTAssertEqual(dry["declined"] as? [String], [id])
         XCTAssertEqual(dry["dry_run"] as? Bool, true)

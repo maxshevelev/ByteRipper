@@ -5,7 +5,7 @@ import Foundation
 /// The calls of a module's owner and what they carry (`Design/TOOL_CONTRACTS.md` §5).
 enum OwnerCalls {
     /// What both sides must agree on: an owner that says another is replaced.
-    static let schema = "4e5a755909cf"
+    static let schema = "7b90cfa80bf1"
 
     static let hello = OwnerCall<OwnerNothing, Hello>(
         name: "hello", method: "GET", path: "/v1/hello")
@@ -155,7 +155,7 @@ enum OwnerCalls {
         }
     }
 
-    /// One function. A thunk has no body here; a short body, under four instructions, lists its rows.
+    /// One function. A thunk has no body here; a short body, under four instructions, lists its rows. `own_text`: the program holds words of a review that are not offered and not an entry's.
     struct FunctionFact: OwnerMessage, Equatable {
         var address: String
         var name: String
@@ -168,6 +168,7 @@ enum OwnerCalls {
         var calls: [FactCall]
         var constants: [FactConstant]?
         var mark: FactMark?
+        var ownText: Bool
         var declined: [String]
 
         enum CodingKeys: String, CodingKey, CaseIterable {
@@ -182,6 +183,7 @@ enum OwnerCalls {
             case calls
             case constants
             case mark
+            case ownText = "own_text"
             case declined
         }
     }
@@ -383,6 +385,7 @@ extension OwnerCalls.FunctionFact {
         calls = try fields.decode([OwnerCalls.FactCall].self, forKey: .calls)
         constants = fields.contains(.constants) ? try fields.decode([OwnerCalls.FactConstant].self, forKey: .constants) : nil
         mark = fields.contains(.mark) ? try fields.decode(OwnerCalls.FactMark.self, forKey: .mark) : nil
+        ownText = try fields.decode(Bool.self, forKey: .ownText)
         declined = try fields.decode([String].self, forKey: .declined)
     }
 }

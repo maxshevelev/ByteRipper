@@ -15,7 +15,7 @@ final class OwnerCalls {
     private OwnerCalls() {}
 
     /** What both sides must agree on; said in `hello`. */
-    static final String SCHEMA = "4e5a755909cf";
+    static final String SCHEMA = "7b90cfa80bf1";
 
     /** What every answer is about. */
     static final class Identity {
@@ -296,7 +296,7 @@ final class OwnerCalls {
         }
     }
 
-    /** One function. A thunk has no body here; a short body, under four instructions, lists its rows. */
+    /** One function. A thunk has no body here; a short body, under four instructions, lists its rows. `own_text`: the program holds words of a review that are not offered and not an entry's. */
     static final class FunctionFact {
         String address;
         String name;
@@ -309,9 +309,10 @@ final class OwnerCalls {
         List<FactCall> calls;
         List<FactConstant> constants;
         FactMark mark;
+        Boolean ownText;
         List<String> declined;
 
-        private static final Set<String> KNOWN = Set.of("address", "name", "named", "thunk", "body", "rows", "reference_bytes", "globals", "calls", "constants", "mark", "declined");
+        private static final Set<String> KNOWN = Set.of("address", "name", "named", "thunk", "body", "rows", "reference_bytes", "globals", "calls", "constants", "mark", "own_text", "declined");
 
         static FunctionFact read(JsonElement value, String place) {
             JsonObject from = object(value, place, KNOWN);
@@ -327,6 +328,7 @@ final class OwnerCalls {
             read.calls = take(from, place, "calls", true, list(FactCall::read));
             read.constants = take(from, place, "constants", false, list(FactConstant::read));
             read.mark = take(from, place, "mark", false, FactMark::read);
+            read.ownText = take(from, place, "own_text", true, OwnerCalls::bool);
             read.declined = take(from, place, "declined", true, list(OwnerCalls::string));
             return read;
         }
@@ -348,6 +350,7 @@ final class OwnerCalls {
             put(out, "FunctionFact", "calls", true, calls, listOut(FactCall::json));
             put(out, "FunctionFact", "constants", false, constants, listOut(FactConstant::json));
             put(out, "FunctionFact", "mark", false, mark, FactMark::json);
+            put(out, "FunctionFact", "own_text", true, ownText, JsonPrimitive::new);
             put(out, "FunctionFact", "declined", true, declined, listOut(JsonPrimitive::new));
             return out;
         }

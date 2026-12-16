@@ -13,6 +13,13 @@ extension GhidraHost {
         public var id: String
         public var name: String
         public var was: String?
+        /// The project holds a review's text of it, which a reader no longer sees.
+        public var ownText: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case address, id, name, was
+            case ownText = "own_text"
+        }
     }
 
     /// A function that was an entry's and is the module's own: the facts say it
@@ -170,7 +177,8 @@ extension GhidraHost {
                         continue
                     }
                     linked.append(LibraryLinked(address: address, id: id, name: held.name,
-                                                was: (result["renamed"] as? [String: Any])?["from"] as? String))
+                                                was: (result["renamed"] as? [String: Any])?["from"] as? String,
+                                                ownText: settled.link.first { $0.address == address }?.ownText))
                 }
             }
         } catch {
@@ -183,7 +191,8 @@ extension GhidraHost {
     /// the one the program holds none of, and each link to move.
     func leaveBody(_ settled: LibrarySettlement, index: LibraryIndex) async throws -> Data {
         let moved: [[String: Any]] = settled.move.map { step in
-            // The text stands on what the split took over: the new entry's first version.
+            // The edit stands on the text the split took over, the new entry's first
+            // version. It decides nothing: a conflict names it beside the current one.
             ["address": step.address, "to": step.id, "version": 1, "kind": index.entries[step.id]?.kind ?? ""]
         }
         return try JSONSerialization.data(withJSONObject: ["items": try await leaveItems(settled.leave, index: index) + moved])

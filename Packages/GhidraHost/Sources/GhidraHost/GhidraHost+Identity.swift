@@ -206,10 +206,13 @@ extension GhidraHost {
             guard let at = CodeAddress(hex: function.address)?.value, let identity = module.answers[at] else { continue }
             func step(_ id: String, _ state: String, mode: String? = nil, why: String? = nil) -> LibraryStep? {
                 index.entries[id].map {
-                    LibraryStep(address: function.address, name: function.name, entryName: $0.name, id: id,
-                                version: $0.version, mode: mode, state: state, why: why)
+                    var step = LibraryStep(address: function.address, name: function.name, entryName: $0.name, id: id,
+                                           version: $0.version, mode: mode, state: state, why: why)
+                    step.ownText = function.ownText ? true : nil
+                    return step
                 }
             }
+            if function.mark?.edited == true { plan.edits.insert(function.address) }
             func add(_ list: WritableKeyPath<LibraryPlan, [LibraryStep]>, _ step: LibraryStep?) {
                 if let step { plan[keyPath: list].append(step) }
             }

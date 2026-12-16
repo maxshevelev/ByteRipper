@@ -914,7 +914,8 @@ final class GhidraHostLibraryTests: XCTestCase {
         _ = try await host.write(other, "/v1/rename/function", body: body(["address": theirs, "name": "GuidCopy", "by": "agent"]))
         let published = try await host.publish(other, by: "agent")
         XCTAssertNil(published.libraryError)
-        XCTAssertEqual(published.libraryLinked, [.init(address: theirs, id: id, name: "CopyGuid", was: "GuidCopy")])
+        XCTAssertEqual(published.libraryLinked, [.init(address: theirs, id: id, name: "CopyGuid", was: "GuidCopy",
+                                                        ownText: true)])
         let status = try json(await host.library(other, .init(action: .status)))
         XCTAssertEqual((status["applied"] as? [[String: Any]])?.compactMap { $0["address"] as? String }, [theirs])
         XCTAssertEqual((status["to_apply"] as? [Any])?.count, 0, "\(status)")

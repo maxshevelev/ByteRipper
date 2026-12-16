@@ -489,8 +489,9 @@ public enum GhidraTools {
                     entry. \
                     Without `address`: every match `ghidra_library` lists in `to_apply`. With `address`: \
                     that function — a candidate only with `reason` (why its other constants make no \
-                    difference: it becomes a variant of the entry), a dirty function stops being dirty and offers \
-                    nothing. With `take_text: true` the entry's text replaces what the project holds on the \
+                    difference: it becomes a variant of the entry), several entries may fit, and `id` says which. \
+                    A function holding text of a review — a dirty one, or one with `own_text` — is refused without \
+                    `take_text`. With `take_text: true` the entry's text replaces what the project holds on the \
                     function: do this before adding to a function of the registry, so that an addition stands on \
                     the entry's text. \
                     `dry_run: true` answers the same, with `dry_run: true` at its top, and writes nothing: its `renamed` and `marked` are what an apply would do. `decline: true` refuses the entry \
@@ -498,7 +499,8 @@ public enum GhidraTools {
                     linked to that entry is unlinked (`unmarked`) and publishes as the module's own, its \
                     names and text as the review wrote them. A caller linked to an entry that calls the declined \
                     one is no longer that entry's: it is unlinked in the same step, and its callers after it, \
-                    each listed in `unlinked`. With `dry_run` they are listed and nothing is written.
+                    each listed in `unlinked`: all of them or none, so one that cannot be unlinked refuses the \
+                    decline. With `dry_run` they are listed and nothing is written.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
@@ -562,7 +564,9 @@ public enum GhidraTools {
                     and type, and the offset of the instruction that reads it. `ghidra_publish` with `dry_run: true` asks the registry without publishing. \
                     A refusal is resolved by bringing the function to the bar, renaming, or `remove`: a \
                     function the registry cannot hold is the module's. A function the registry already holds \
-                    is refused here: a change to it offers itself at a publish. A new function under a name \
+                    takes no candidate mark: if the project holds a review's text of it (`own_text` in \
+                    `ghidra_library`), that text is offered as the entry's next version and the function is dirty; \
+                    with no such text the call is refused. A change made from then on offers itself at a publish. A new function under a name \
                     the registry holds takes another name; renaming an entry is a proposal's. A body under four instructions is told \
                     by how it is called, not by its bytes: read `short_candidate` in `ghidra_library` first \
                     and bind an entry that fits with `ghidra_library_apply`; propose it only when none does. \
@@ -614,6 +618,9 @@ public enum GhidraTools {
         guard case .json(let value) = answer, case .object(var plan) = value else { return answer }
         if let applied = plan.removeValue(forKey: "applied")?.arrayValue {
             plan["already_applied"] = .count(applied.count)
+            // Those still ask something of the review.
+            let over = applied.filter { $0["own_text"]?.boolValue == true }
+            if !over.isEmpty { plan["linked_over_text"] = .array(over) }
         }
         return .json(.object(plan))
     }
@@ -2247,7 +2254,8 @@ public enum GhidraTools {
                 `library_kept_in_module` (the dry run too). A function \
                 whose body the registry holds is linked to its entry first, as `ghidra_create` does, unless the \
                 review declined it: it and its callers take the entry's name, and `library_linked` lists each \
-                with the name it had. A function linked to an entry the facts now refute — its body, what it \
+                with the name it had; `own_text: true` says the project still holds a review's text of it, which \
+                readers no longer see: offer it with `ghidra_library_candidate` or drop it with `take_text`. A function linked to an entry the facts now refute — its body, what it \
                 calls or the data it reads is no longer that entry's, or the entry was taken out — becomes the \
                 module's own, with the entry's text where the project held none: `library_unlinked` names each, \
                 the entry's `version`, who wrote it (`by`) and `why`. A dry run lists both and changes neither. A \

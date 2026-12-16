@@ -53,7 +53,7 @@
       "fields": { "functions": "[FunctionFact]" }
     },
     "FunctionFact": {
-      "about": "One function. A thunk has no body here; a short body, under four instructions, lists its rows.",
+      "about": "One function. A thunk has no body here; a short body, under four instructions, lists its rows. `own_text`: the program holds words of a review that are not offered and not an entry's.",
       "fields": {
         "address": "string",
         "name": "string",
@@ -66,6 +66,7 @@
         "calls": "[FactCall]",
         "constants?": "[FactConstant]",
         "mark?": "FactMark",
+        "own_text": "bool",
         "declined": "[string]"
       }
     },

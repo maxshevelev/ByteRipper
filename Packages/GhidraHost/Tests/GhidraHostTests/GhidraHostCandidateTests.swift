@@ -309,13 +309,16 @@ final class GhidraHostCandidateTests: XCTestCase {
         XCTAssertEqual(sourceRaw["plate"] as? String, "EDK2 BaseLib CopyGuid: the plate of the entry.")
         XCTAssertEqual((sourceRaw["comments"] as? [[String: Any]])?.first?["text"] as? String, "first dword of the GUID")
 
-        // A function the registry holds is no candidate.
+        // A function the registry holds takes no candidate mark: its own words
+        // are offered to its entry, and replace what it says.
+        try await propose(host, other, holder)
         do {
-            try await propose(host, other, holder)
-            XCTFail("a registry function was proposed")
+            _ = try await host.publish(other, by: "agent")
+            XCTFail("a replacement nobody agreed to was taken")
         } catch {
-            XCTAssertTrue("\(error)".contains(id) && "\(error)".contains("no candidate"), "\(error)")
+            XCTAssertTrue("\(error)".contains(id), "\(error)")
         }
+        XCTAssertEqual(try store.libraryIndex().entries[id]?.version, 1)
     }
 
     /// A body under Function ID's four instructions: the review names, comments

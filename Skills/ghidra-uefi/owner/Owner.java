@@ -4741,6 +4741,7 @@ public class Owner {
             fact.thunk = function.isThunk();
             fact.globals = new java.util.ArrayList<>();
             fact.calls = new java.util.ArrayList<>();
+            fact.ownText = states.ownText(function);
             fact.declined = states.declined(function);
             answer.functions.add(fact);
             ghidra.feature.fid.hash.FidHashQuad hash = fact.thunk ? null : ExportCode.bodyHash(function);
@@ -4880,6 +4881,7 @@ public class Owner {
                     answer.addProperty("ok", false);
                     answer.addProperty("error", failure.getMessage());
                     answer.addProperty("name_taken", failure.status == 409);
+                    answer.addProperty("refused", failure.status < 500);
                 } catch (Exception error) {
                     answer = new JsonObject();
                     answer.addProperty("address", string(item, "address", ""));
@@ -5392,6 +5394,19 @@ public class Owner {
                     throw new Failure(400, kind + " is not a library kind: edk2, amd, intel, ite or toolchain");
                 }
                 Function function = functionAt(required(item, "address"));
+                // It is an entry's already, as the host found: what the project
+                // says of it is offered to that entry (F14).
+                if (item.has("entry") && !item.get("entry").isJsonNull()) {
+                    String plate = function.getComment();
+                    if (!states.ownText(function) && (plate == null || plate.isBlank())) {
+                        throw new Failure(409, function.getName() + " at " + hex(function.getEntryPoint()) + " is entry "
+                            + required(item.getAsJsonObject("entry"), "id") + " of the registry already: no candidate, "
+                            + "since the project holds no text of its own to offer. Take the entry's with "
+                            + "`ghidra_library_apply` and `take_text`, and write over it");
+                    }
+                    states.offer(function, item.getAsJsonObject("entry"));
+                    continue;
+                }
                 if (libraryMark(function) != null) {
                     throw new Failure(409, function.getName() + " at " + hex(function.getEntryPoint())
                         + " links to the registry already: a change to it goes to its entry at a publish");
@@ -7490,8 +7505,12 @@ public class Owner {
         for (java.util.Map.Entry<Address, String> was : before.entrySet()) {
             Function function = program.getFunctionManager().getFunctionAt(was.getKey());
             if (function == null || bodyNow(path, function).equals(was.getValue())) continue;
-            if (!states.holdsText(function)) untaken.add(hex(function.getEntryPoint()));
-            else states.wrote(function, writes());
+            if (states.holdsText(function)) {
+                states.wrote(function, writes());
+                continue;
+            }
+            refuseOverOwnText(function, states.link(function));
+            untaken.add(hex(function.getEntryPoint()));
         }
         refuseUntaken(untaken);
     }
@@ -7527,9 +7546,23 @@ public class Owner {
             Function function = program.getFunctionManager().getFunctionContaining(at);
             JsonObject mark = function == null ? null : libraryMark(function);
             if (mark == null || states.holdsText(function)) continue;
+            refuseOverOwnText(function, mark);
             untaken.add(hex(function.getEntryPoint()));
         }
         refuseUntaken(untaken);
+    }
+
+    /**
+     * A link put over words of a review: the reader is shown the entry, and a
+     * write would stand either on the entry's text or on those words. Which one
+     * is the review's to say, and neither goes without it (D1).
+     */
+    private void refuseOverOwnText(Function function, JsonObject mark) throws Failure {
+        if (!states.ownText(function)) return;
+        throw new Failure(409, function.getName() + " at " + hex(function.getEntryPoint()) + " is linked to entry "
+            + string(mark, "id", "") + ", and the project holds older text of a review under that link. Nothing was written. "
+            + "Say first which text to write on: `ghidra_library_apply` with `address` and `take_text` drops the older text "
+            + "for the entry's, `ghidra_library_candidate` offers the older text as the entry's next version");
     }
 
     private static void refuseUntaken(java.util.Set<String> untaken) throws Failure {

@@ -85,6 +85,18 @@ final class LibraryStates {
         return link == null || link.has("text") || link.has("dirty");
     }
 
+    /**
+     * Whether the program holds words of a review that no publish offers: those
+     * of an `own` function, or those a link was put over. `written` is known for
+     * writes made since the count was kept; what is older stays in the project
+     * all the same.
+     */
+    boolean ownText(Function function) {
+        JsonObject link = link(function);
+        if (link != null && (link.has("dirty") || link.has("text"))) return false;
+        return candidate(function) == null && written(function) > 0;
+    }
+
     // MARK: - Transitions
 
     /**
@@ -126,6 +138,17 @@ final class LibraryStates {
     void candidate(Function function, JsonObject candidate) throws Exception {
         if (link(function) != null) throw new IllegalStateException("a linked function is no candidate");
         strings(CANDIDATE).add(function.getEntryPoint(), COMPACT.toJson(candidate));
+    }
+
+    /**
+     * F14: the text the project holds is offered as the next version of the
+     * entry the function is. The caller has made sure there is such a text.
+     */
+    void offer(Function function, JsonObject link) throws Exception {
+        link(function, link);
+        JsonObject kept = link(function);
+        kept.addProperty("dirty", true);
+        strings(LINK).add(function.getEntryPoint(), COMPACT.toJson(kept));
     }
 
     /** F2: offered no more. */

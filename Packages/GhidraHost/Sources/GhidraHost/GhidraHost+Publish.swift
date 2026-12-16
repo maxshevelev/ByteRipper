@@ -348,23 +348,26 @@ extension GhidraHost {
                      byHost: Bool) async throws -> Publication {
         if !byHost { try requireLease(module, holder: holder) }
         let record = try await owner(of: module)
-        // What the registry says of the module's functions is settled as at any
-        // other call, in writes of their own: the C the publish stores then reads so.
+        return try await takingTurn(module) {
+            try await publishInTurn(module, record: record, by: by, options: options, holder: holder, byHost: byHost)
+        }
+    }
+
+    /// What the registry says of the module's functions, settled as at any other
+    /// call and in writes of their own: the C the publish stores then reads so.
+    /// In the publish's turn: another publish's marks are on the functions by now.
+    private func settleFirst(_ module: SHA256Digest, port: Int) async -> Settled {
         var settled = Settled()
         if (try? project(module).state())?.reviewed == true {
             do {
-                let found = try await settlement(module, port: record.port)
+                let found = try await settlement(module, port: port)
                 settled.plan = found.settlement
                 (settled.linked, settled.unlinked, settled.error) = await settle(found.settlement, in: module, index: found.index)
             } catch {
                 settled.error = "not settled with the registry: \(error)"
             }
         }
-        let first = settled
-        return try await takingTurn(module) {
-            try await publishInTurn(module, record: record, settled: first, by: by, options: options,
-                                    holder: holder, byHost: byHost)
-        }
+        return settled
     }
 
     private struct Settled: Sendable {
@@ -374,9 +377,10 @@ extension GhidraHost {
         var error: String?
     }
 
-    private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, settled: Settled,
-                               by: String?, options: PublishOptions, holder: String?, byHost: Bool) async throws -> Publication {
+    private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, by: String?, options: PublishOptions,
+                               holder: String?, byHost: Bool) async throws -> Publication {
         try refuseUnlessFollowed(module)
+        let settled = await settleFirst(module, port: record.port)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
@@ -526,7 +530,7 @@ extension GhidraHost {
         if !settled.link.isEmpty {
             preview["library_linked"] = try Self.plain(settled.link.map { step in
                 LibraryLinked(address: step.address, id: step.id, name: step.entryName,
-                              was: step.name == step.entryName ? nil : step.name)
+                              was: step.name == step.entryName ? nil : step.name, ownText: step.ownText)
             })
         }
         if !settled.leave.isEmpty { preview["library_unlinked"] = try Self.plain(settled.leave) }

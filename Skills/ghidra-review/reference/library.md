@@ -349,6 +349,10 @@ match is by body: the same code, with the addresses a relocation moves masked.
 - A matching function links: it takes the entry's number, its name (the old one is
   kept in the name's reason) and its signature with its storage, and what the project
   wrote on it stays in the project, unread: a reader is shown the entry.
+  Where a review had written on it, its row says `own_text` (`linked_over_text` in
+  `ghidra_library_apply`'s answer): decide it. `ghidra_library_candidate` offers that text as the
+  entry's next version; `ghidra_library_apply` with `address` and `take_text` drops it. Until
+  then a write on the function is refused.
   `results[].marked` says it is linked, `results[].renamed` what was renamed. There are
   never two names or two descriptions for one body in the store.
 - Before adding to such a function, take the entry's text: `ghidra_library_apply`,
@@ -359,8 +363,8 @@ match is by body: the same code, with the addresses a relocation moves masked.
   none for a register or a value split over registers — those are the
   decompiler's pieces, as the bar reads them, and never a gap.
 - `edited`: a dirty function. A publish offers it, with no candidate mark, and the
-  table above decides; `ghidra_library_apply` with `address` makes it clean again, and it
-  offers nothing. A success takes the dirty and candidate marks off, and nothing else.
+  table above decides; `ghidra_library_apply` with `address` and `take_text` drops the edit for
+  the entry's text, and it offers nothing. A success takes the dirty and candidate marks off, and nothing else.
 - `dry_run: true` on an apply answers the same `results` and writes nothing: each
   entry is applied in its transaction and rolled back.
 - `candidates`: a body of an entry's shape with other constants, each one

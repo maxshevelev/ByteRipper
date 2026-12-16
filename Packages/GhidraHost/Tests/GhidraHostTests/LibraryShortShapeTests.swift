@@ -69,7 +69,7 @@ final class LibraryShortShapeTests: XCTestCase {
             }
             let facts = OwnerCalls.Facts(module: "m", program: "p", language: "x86:LE:64:default", imageBase: "0x0", functions: [
                 .init(address: "0x128C", name: "FUN_0000128c", named: false, thunk: false,
-                      body: "3-0123456789abcdef-fedcba9876543210", rows: rows, globals: [], calls: [], declined: [])
+                      body: "3-0123456789abcdef-fedcba9876543210", rows: rows, globals: [], calls: [], ownText: false, declined: [])
             ])
             return GhidraHost.libraryPlan(try GhidraHost.identified(facts, comparisons: [:], index: index, shortShapes: shapes) { _, _ in
                 .placed([:])

@@ -135,7 +135,7 @@ only one of the two can be recorded. Linking lifts the decline; declining unlink
 | F11 | any | the function was deleted | no state; its declined entries go with it |
 | F12 | `linked`, `edited` | the entry was split | the same state, to the entry that now holds its body |
 | F13 | `edited` | the entry was taken out | `own`; the review's text stays |
-| F14 | `own` with text of a review, identified as an entry | `library_candidate` | `edited`: the text is offered as the entry's next version |
+| F14 | `own` or `linked`, identified as an entry, the project holding text of a review that is not offered | `library_candidate` | `edited`: the text is offered as the entry's next version |
 
 `LibraryStates` (`owner/LibraryStates.java`) is the only code that writes a state. `edited`
 is recorded when the write is made, not found later by comparing texts; each function also
@@ -151,8 +151,7 @@ A publish settles these transitions before it reads the program: F8, F9, F10 to 
 and the automatic link (§7.4), in writes of the host. They stand if the publish is refused, as the
 automatic link does: the same facts give them at any other call. A caller of a function whose other
 body this module gives its entry (`recut`) is left for the next publish, since the entry's body is
-not decided yet. A dry run works out the same settlement, lists it and changes nothing. Still to
-do: F14. A project of an older build is brought to these states once, when it is opened.
+not decided yet. A dry run works out the same settlement, lists it and changes nothing. A project of an older build is brought to these states once, when it is opened.
 
 A `candidate` whose body changed stays a candidate. An entry that was taken out and is
 restored links nothing by itself: it is listed in `to_link`.
@@ -329,11 +328,13 @@ another function and no reason changes that.
 ### 7.4 Automatic link
 
 `ghidra_create`, `library_apply` without `address`, and a publish link every function
-for which §7.2 gives one entry and whose state is `own` with no text of a review.
-One whose text says what the entry says (verdict `same`, §7.5) links too, since nothing is
-lost. Other text is not dropped silently: the function is listed in `to_link` as `has_text`, the
-publish warns of it, and the review either takes the entry's text (D1) or offers its own
-(F14). A further copy of a routine
+for which §7.2 gives one entry and whose state is `own`. A library function lives in the
+registry alone (the person, 2026-11), and a new entry turns the same body into a link in every
+stored module at once, so text a review wrote on it does not hold the link up. It is not
+dropped silently either: it stays in the project, the row says `own_text`, and the next write on
+the function is refused until the review takes the entry's text (`take_text`) or offers its own
+(F14). Text is known where the write was counted on the function (§2.3); in a project of an
+older build earlier text stays in the project and is not announced. A further copy of a routine
 keeps its own name and is stored as a link. A `candidate` is not linked
 automatically: the publish answers that the entry exists.
 
@@ -544,7 +545,7 @@ entry.
 | Call | On | Does |
 |---|---|---|
 | no `address` | every `to_link` | F3 each, its own transaction |
-| `address` | `own`, `candidate` with one entry and no text of a review | F3 |
+| `address` | `own`, `candidate`, `linked` with one entry and no text of a review | F3 |
 | `address`, `id` | `several`, or a short body | F3 to that entry |
 | `address`, `reason` | other constants, none in a call | F3 as a variant |
 | `address`, `take_text` | any with one entry | F3 or F5, the review's text dropped; on `linked` the text only |
@@ -552,7 +553,7 @@ entry.
 
 Refused: `no_entry` (none is identified), `facts_differ` (the call, datum or global),
 `reason_needed`, `name_in_module` (another function of the module has the name),
-`ambiguous` (several and no `id`; today the first is taken), `edited_text` (D1).
+`ambiguous` (several and no `id`, for a decline as well), `edited_text` (D1).
 
 **Declining has consequences and says them.** A function linked to an entry that calls the
 declined one no longer agrees with it (§7.2, step 4). The same transaction unlinks these
@@ -562,7 +563,7 @@ run lists them beforehand.
 ### 9.4 `ghidra_library_candidate`
 
 F1, F2 and F14. Refused: `entry_exists` (the function is identified and has no text of its
-own to offer), `linked`, `kind_unknown`, `no_body`.
+own to offer, or is `edited` and offers it already), `kind_unknown`, `no_body`.
 The bar is not checked here: the publish checks it.
 
 ### 9.5 `ghidra_library_cite`

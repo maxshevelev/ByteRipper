@@ -211,6 +211,68 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
         XCTAssertEqual(plate, Self.plate)
     }
 
+    /// §7.4, D1 and F14: a body the review wrote on links all the same. Its text
+    /// stays and is announced, a write waits for the review's word on it, and
+    /// `library_candidate` offers it.
+    func testALinkOverAReviewsTextWaitsForTheReviewsWord() async throws {
+        try await open()
+        _ = try await host.library(other, .init(action: .decline, address: linked, id: id))
+        let comment = try body(["address": linked, "kind": "pre", "text": "A step of this review."])
+        _ = try await host.write(other, "/v1/set/comment", body: comment)
+        func refused(_ what: String, saying: String, _ call: () async throws -> Void) async {
+            do {
+                try await call()
+                XCTFail("\(what) is not refused")
+            } catch {
+                XCTAssertTrue("\(error)".contains(saying) && (error as? GhidraHostError)?.status == 409, "\(error)")
+            }
+        }
+        // Declined, a link by name is the review's change of mind, and its text the question.
+        await refused("a link over text", saying: "take_text") {
+            _ = try await host.library(other, .init(action: .apply, address: linked, id: id))
+        }
+        // As a publish or an open links it: the owner's own call.
+        let entry = try JSONSerialization.jsonObject(with: store.object(XCTUnwrap(store.libraryIndex().entries[id]).entry))
+        _ = try await host.write(other, "/v1/library/apply", body: body([
+            "items": [["address": linked, "id": id, "version": 1, "entry": entry, "mode": "link"]]]), byHost: true)
+        let status = try json(await host.library(other, .init(action: .status)))
+        let row = (status["applied"] as? [[String: Any]])?.first { $0["address"] as? String == linked }
+        XCTAssertEqual(row?["own_text"] as? Bool, true, "\(status)")
+        await refused("a write on it", saying: "older text") {
+            _ = try await host.write(other, "/v1/set/comment", body: comment)
+        }
+        _ = try await host.library(other, .init(action: .candidate, candidates: [.init(address: linked, kind: "edk2")]))
+        var now = try await state()
+        XCTAssertEqual(now, "edited")
+        await refused("an edit linked over", saying: "take_text") {
+            _ = try await host.library(other, .init(action: .apply, address: linked))
+        }
+        await refused("an offered text offered again", saying: "no candidate") {
+            _ = try await host.library(other, .init(action: .candidate, candidates: [.init(address: linked, kind: "edk2")]))
+        }
+        let plain = try json(await host.library(other, .init(action: .apply)))
+        XCTAssertEqual((plain["results"] as? [Any])?.count, 0)
+        now = try await state()
+        XCTAssertEqual(now, "edited", "an apply of every match leaves the edit")
+        let published = try await host.publish(other, by: "agent")
+        XCTAssertEqual(published.library?.updated.map(\.id), [id], "\(String(describing: published.library))")
+        now = try await state()
+        XCTAssertEqual(now, "entry")
+    }
+
+    /// With no text of a review there is nothing to offer: no candidate.
+    func testALinkAloneIsNoCandidate() async throws {
+        try await open()
+        do {
+            _ = try await host.library(other, .init(action: .candidate, candidates: [.init(address: linked, kind: "edk2")]))
+            XCTFail("a bare link was proposed")
+        } catch {
+            XCTAssertTrue("\(error)".contains("no candidate") && "\(error)".contains(id), "\(error)")
+        }
+        let now = try await state()
+        XCTAssertEqual(now, "entry")
+    }
+
     /// F12: the link and its edit go to the entry the split made.
     func testAnEditMovesToTheEntryThatHoldsTheBodyNow() async throws {
         try await open()

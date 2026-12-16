@@ -64,9 +64,17 @@ extension GhidraHost {
         /// An assert routine: the codes it is called with make variants of the
         /// entries that call it, not functions of their own.
         public var assertRoutine: Bool?
+        /// The entry the function is, as the host found: its text is offered to it.
+        var entry: Entry?
+
+        struct Entry: Codable, Equatable, Sendable {
+            var id: String
+            var version: Int
+            var kind: String
+        }
 
         enum CodingKeys: String, CodingKey {
-            case address, kind
+            case address, kind, entry
             case assertRoutine = "assert_routine"
         }
 
@@ -117,9 +125,13 @@ extension GhidraHost {
         /// What the entry's review lacks, filled by the host from the entry
         /// object for the steps a decision is made about.
         public var entryGaps: [String]?
+        /// The project holds a review's text of this function that nothing
+        /// offers: once linked, a reader is shown the entry's.
+        public var ownText: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case address, name, id, version, mode, state, codes, differences, why, gaps
+            case ownText = "own_text"
             case entryName = "entry_name"
             case entryGaps = "entry_gaps"
         }
@@ -149,6 +161,8 @@ extension GhidraHost {
         /// Further copies of a routine the module holds more than once: one
         /// function has the entry's name, and no other can take it.
         public var duplicates: [LibraryStep] = []
+        /// The functions with an edit of a review, by address, whatever they are.
+        var edits: Set<String> = []
 
         private enum CodingKeys: String, CodingKey {
             case entries, hashed, applied, edited, candidates, declined, released, refuted, duplicates
@@ -237,22 +251,32 @@ extension GhidraHost {
             if let history = try await writer.readLibraryHistory(id: id) { answer["history"] = try Self.plain(history) }
             return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
         case .candidate:
-            let candidates = request.candidates ?? [], remove = request.remove ?? []
+            var candidates = request.candidates ?? []
+            let remove = request.remove ?? []
             guard !candidates.isEmpty || !remove.isEmpty else {
                 throw GhidraHostError(.refused, "name the functions: `functions`, each with its `kind`, or `remove`", status: 400)
             }
             // A candidate is a function new to the registry. One it holds already
             // is bound to its entry, and a change to it offers itself at a publish.
             if !candidates.isEmpty {
-                let (plan, _) = try await libraryPlan(module)
+                let (plan, index) = try await libraryPlan(module)
                 let held = plan.toApply + plan.applied + plan.edited + plan.duplicates
                     + plan.candidates.filter { ["waits_for", "calls_unknown"].contains($0.state) }
-                for candidate in candidates {
+                // Identified as an entry: what the project says of it is offered
+                // to that entry (F14). The owner refuses one that says nothing.
+                let identified = plan.toApply + plan.applied
+                for position in candidates.indices {
+                    let candidate = candidates[position]
                     // An entry holding no C learns it from a marked review here at
                     // the next publish, as an addition (issue 6feea19a): the mark is
                     // what makes the owner offer it.
                     if let step = held.first(where: { $0.address.caseInsensitiveCompare(candidate.address) == .orderedSame }),
                        try await Self.holdsText(step.id, writer: writer) {
+                        if identified.contains(where: { $0.address == step.address && $0.id == step.id }) {
+                            candidates[position].entry = .init(id: step.id, version: step.version,
+                                                               kind: index.entries[step.id]?.kind ?? candidate.kind)
+                            continue
+                        }
                         throw GhidraHostError(.refused, "the function at \(candidate.address) is entry \(step.id) (\(step.entryName)) "
                             + "of the registry already: no candidate. A change to it offers itself at a publish", status: 409)
                     }
@@ -268,7 +292,7 @@ extension GhidraHost {
                 throw GhidraHostError(.refused, "name the function by `address`", status: 400)
             }
             let (plan, _) = try await libraryPlan(module)
-            guard let id = Self.declineTarget(plan, address: address, id: request.id) else {
+            guard let id = try Self.declineTarget(plan, address: address, id: request.id) else {
                 if let asked = request.id {
                     throw GhidraHostError(.refused, "entry \(asked) does not match the function at \(address): "
                         + "`ghidra_library` lists the entries that do", status: 404)
@@ -308,9 +332,14 @@ extension GhidraHost {
                 }
             }
             let (plan, index) = try await libraryPlan(module)
-            var steps = plan.toApply
+            // A review's edit is no match to link over: it goes as the entry's
+            // next version, or `take_text` drops it by name.
+            var steps = plan.toApply.filter { !plan.edits.contains($0.address) }
             if let address = request.address {
                 steps = try Self.chosen(plan, address: address, id: request.id, reason: request.reason)
+                if request.takeText != true, let step = steps.first {
+                    try Self.refuseOverText(step, edited: plan.edits.contains(step.address))
+                }
             }
             var answer = try Self.plain(plan) as? [String: Any] ?? [:]
             // A dry run's results read like an apply's: the answer says it was
@@ -332,9 +361,26 @@ extension GhidraHost {
             let path = request.dryRun == true ? "/v1/library/apply?dry_run=1"
                 : request.address != nil && !Self.passesHold ? "/v1/library/apply?review=1" : "/v1/library/apply"
             let applied = try JSONSerialization.jsonObject(with: try await write(module, path, body: body, byHost: true))
-            answer["results"] = (applied as? [String: Any])?["items"] ?? []
+            let results = (applied as? [String: Any])?["items"] as? [[String: Any]] ?? []
+            // One function was asked for: what failed is the call's own answer.
+            if request.address != nil, let row = results.first, row["ok"] as? Bool == false {
+                let refused = row["refused"] as? Bool == true
+                throw GhidraHostError(refused ? .refused : .owner,
+                                      "\(row["error"] as? String ?? "not linked"). Nothing was changed",
+                                      status: refused ? 409 : 500)
+            }
+            answer["results"] = results
             return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
         }
+    }
+
+    /// D1: what a review wrote goes only where the call says so.
+    static func refuseOverText(_ step: LibraryStep, edited: Bool) throws {
+        guard edited || step.ownText == true else { return }
+        throw GhidraHostError(.refused, "the function at \(step.address) holds text of a review, and linking it to "
+            + "\(step.entryName) would put that text out of sight: `take_text: true` replaces it with the entry's, and "
+            + (edited ? "a publish offers it as the entry's next version" : "`ghidra_library_candidate` offers it to the registry")
+            + ". Nothing was changed", status: 409)
     }
 
     /// What the owner's `/v1/library/apply` takes for these steps.
@@ -367,10 +413,19 @@ extension GhidraHost {
     /// answers the same rather than "no entry".
     /// An `id` no entry at `address` has is none: declining it would leave
     /// the entry that does match to be linked later.
-    static func declineTarget(_ plan: LibraryPlan, address: String, id: String?) -> String? {
+    static func declineTarget(_ plan: LibraryPlan, address: String, id: String?) throws -> String? {
         let all = plan.toApply + plan.candidates + plan.applied + plan.edited + plan.duplicates + plan.declined
         let here = all.filter { $0.address.caseInsensitiveCompare(address) == .orderedSame }
         if let id { return here.first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame })?.id }
+        // The one it is linked to or would be, before those it only resembles.
+        if let first = here.first, (plan.toApply + plan.applied + plan.edited).contains(where: { $0.address == first.address }) {
+            return (plan.applied + plan.edited + plan.toApply).first { $0.address == first.address }?.id
+        }
+        let ids = Set(here.map(\.id))
+        guard ids.count < 2 else {
+            throw GhidraHostError(.refused, "\(ids.count) entries are listed for the function at \(address): name one by `id` — "
+                + here.map { "\($0.id) (\($0.entryName))" }.joined(separator: ", "), status: 409)
+        }
         return here.first?.id
     }
 
