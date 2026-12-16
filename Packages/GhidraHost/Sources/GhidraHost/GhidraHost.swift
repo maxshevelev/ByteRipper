@@ -516,28 +516,34 @@ public actor GhidraHost {
         var token = try await lease(module, record)
         let answer: Data
         do {
-            do {
-                answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
-            } catch let error as GhidraHostError where error.status == 403 {
-                // The lease lapsed between two writes: take it again, once.
-                leases[module] = nil
-                token = try await lease(module, record)
-                answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
-            } catch let error as GhidraHostError where !byHost && !Self.untakenText(error).isEmpty {
-                // A link reads as its entry's text, which the program does not
-                // hold: the entry's text goes into the program first, so the
-                // write stands on it rather than on Ghidra's defaults (issue
-                // 41e8efe7). Once: a second refusal is answered as it is.
-                // Part of this write, which a publish that begins now waits for.
-                try await Self.$passesHold.withValue(true) {
-                    for address in Self.untakenText(error) {
-                        _ = try await library(module, .init(action: .apply, address: address,
-                                                            reason: "the entry's text, taken before a write on its link",
-                                                            takeText: true), holder: holder)
+            var lapsed = false, taken = 0
+            while true {
+                do {
+                    answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
+                    break
+                } catch let error as GhidraHostError where error.status == 403 && !lapsed {
+                    // The lease lapsed between two writes: take it again, once.
+                    lapsed = true
+                    leases[module] = nil
+                    token = try await lease(module, record)
+                } catch let error as GhidraHostError where !byHost && taken < 2 && !Self.untakenText(error).isEmpty {
+                    // A link reads as its entry's text, which the program does not
+                    // hold: the entry's text goes into the program first, so the
+                    // write stands on it rather than on Ghidra's defaults (issue
+                    // 41e8efe7). Twice at most: first the functions the write
+                    // names, then those whose body it turns out to change. A
+                    // further refusal is answered as it is. Part of this write,
+                    // which a publish that begins now waits for.
+                    taken += 1
+                    try await Self.$passesHold.withValue(true) {
+                        for address in Self.untakenText(error) {
+                            _ = try await library(module, .init(action: .apply, address: address,
+                                                                reason: "the entry's text, taken before a write on its link",
+                                                                takeText: true), holder: holder)
+                        }
                     }
+                    token = leases[module] ?? token
                 }
-                token = leases[module] ?? token
-                answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
             }
         } catch {
             // A refused write wrote nothing, so the lease it took goes back: a

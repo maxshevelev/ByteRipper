@@ -137,6 +137,15 @@ only one of the two can be recorded. Linking lifts the decline; declining unlink
 | F13 | `edited` | the entry was taken out | `own`; the review's text stays |
 | F14 | `own` with text of a review, identified as an entry | `library_candidate` | `edited`: the text is offered as the entry's next version |
 
+`LibraryStates` (`owner/LibraryStates.java`) is the only code that writes a state. `edited`
+is recorded when the write is made, not found later by comparing texts; each function also
+keeps the module's number of writes (§2.2) at its last write, so a function written on while
+a publish runs is `edited` again after it, on the version the publish made. For F10 the owner
+compares the bodies of all linked functions before and after a call that can change one,
+because such a call need not name every function it changes. The owner records `edited`; the
+facts (§7.2) then say whether that body is still the entry's. A project of an older build is
+brought to these states once, when it is opened.
+
 A `candidate` whose body changed stays a candidate. An entry that was taken out and is
 restored links nothing by itself: it is listed in `to_link`.
 

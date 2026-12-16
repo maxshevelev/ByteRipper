@@ -180,7 +180,11 @@ extension GhidraHost {
                     if let address = mark["address"] as? String, let id = mark["id"] as? String { entries[address] = id }
                 }
                 raw = ModuleFormat.decided(raw, entries: entries)
-                journal.marks = marks.isEmpty ? nil : try JSONSerialization.data(withJSONObject: ["items": marks])
+                // The count the export was read at: a function written on
+                // since is edited on the version this publish makes.
+                var fields: [String: Any] = ["items": marks]
+                if let writes = journal.writesAt { fields["writes"] = writes }
+                journal.marks = marks.isEmpty ? nil : try JSONSerialization.data(withJSONObject: fields)
             }
             let decided = try await writer.writeObject(raw)
             journal.decided = decided

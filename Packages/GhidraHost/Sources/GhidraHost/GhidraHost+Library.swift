@@ -280,8 +280,14 @@ extension GhidraHost {
                 return try JSONSerialization.data(withJSONObject: Self.dryDecline(plan, address: address, id: id),
                                                   options: [.sortedKeys])
             }
-            let body = try JSONSerialization.data(withJSONObject: ["address": address, "id": id,
-                                                                   "reason": request.reason ?? "", "by": "agent"])
+            // The entry goes with it: a function that only links to it has no
+            // text of its own, and keeps the entry's when the link goes.
+            var fields: [String: Any] = ["address": address, "id": id, "reason": request.reason ?? "", "by": "agent"]
+            if let held = try await writer.readLibraryIndex().entries[id] {
+                fields["entry"] = try JSONSerialization.jsonObject(with: try await writer.readObject(held.entry))
+                fields["version"] = held.version
+            }
+            let body = try JSONSerialization.data(withJSONObject: fields)
             return try await write(module, "/v1/library/decline", body: body, byHost: true)
         case .apply:
             // Linking entries, as an open does, is no review of this module.

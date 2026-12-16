@@ -146,15 +146,20 @@ final class GhidraHostCandidateTests: XCTestCase {
         XCTAssertEqual(due["total"] as? Int, 0, "a publish's own marks are no write of a review: \(due)")
     }
 
-    /// A project from before candidates holds library tags. Its next publish takes
-    /// them off: a function it links keeps the kind on its mark, and one with no
-    /// entry is the module's, with nothing offered for it.
-    func testAnOldTagInAProjectIsRetiredAtAPublish() async throws {
+    /// A project of an older build is brought to the states of now when it is
+    /// opened. Library tags go: a function it links keeps the kind on its link, and
+    /// one with no entry is the module's, with nothing offered for it. A link with
+    /// the older note of a change is edited, and one its review declined is none.
+    /// None of it is a review's write.
+    func testAnOlderProjectIsBroughtToTheStatesOfNow() async throws {
         let (host, store, module, directory) = try await setUp("tags")
         defer { try? FileManager.default.removeItem(at: directory) }
         defer { Task { await host.stop(module) } }
         let list = try await functions(host, module)
         let entry = try XCTUnwrap(list.first { $0["size"] as? Int == 25 }?["entry"] as? String)
+        let others = list.filter { ($0["size"] as? Int ?? 0) > 25 }.compactMap { $0["entry"] as? String }
+        let edited = try XCTUnwrap(others.first), declined = try XCTUnwrap(others.dropFirst().first)
+        let writes = try json(await host.read(module, "/v1/hello"))["writes"] as? Int
         await host.stop(module)
         let script = directory.appendingPathComponent("scripts", isDirectory: true)
         try FileManager.default.createDirectory(at: script, withIntermediateDirectories: true)
@@ -163,6 +168,12 @@ final class GhidraHostCandidateTests: XCTestCase {
             public class PlantTag extends GhidraScript {
                 @Override public void run() throws Exception {
                     currentProgram.getFunctionManager().getFunctionAt(toAddr("\(entry)")).addTag("library.edk2");
+                    currentProgram.getFunctionManager().getFunctionAt(toAddr("\(edited)")).addTag("library.amd");
+                    ghidra.program.model.util.PropertyMapManager maps = currentProgram.getUsrPropertyManager();
+                    ghidra.program.model.util.StringPropertyMap links = maps.createStringPropertyMap("ByteRipper.libraryEntry");
+                    links.add(toAddr("\(edited)"), "{\\"id\\":\\"1a-00\\",\\"version\\":3,\\"digest\\":\\"00\\",\\"dirty\\":true}");
+                    links.add(toAddr("\(declined)"), "{\\"id\\":\\"1a-01\\",\\"version\\":1,\\"digest\\":\\"00\\"}");
+                    maps.createStringPropertyMap("ByteRipper.libraryDeclined").add(toAddr("\(declined)"), "1a-01");
                 }
             }
             """.write(to: script.appendingPathComponent("PlantTag.java"), atomically: true, encoding: .utf8)
@@ -175,8 +186,21 @@ final class GhidraHostCandidateTests: XCTestCase {
             log: log, timeout: 600, environment: install.environment)
         XCTAssertEqual(status, 0, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
 
-        let planted = try json(await host.read(module, "/v1/function/\(entry)"))
-        XCTAssertEqual(planted["tags"] as? [String], ["library.edk2"])
+        let hello = try json(await host.read(module, "/v1/hello"))
+        XCTAssertEqual(hello["writes"] as? Int, writes, "no review's write")
+        let facts = try await host.identity(module, index: try store.libraryIndex()).facts.functions
+        let kept = try XCTUnwrap(facts.first { $0.address == edited }?.mark)
+        XCTAssertEqual(kept.id, "1a-00")
+        XCTAssertEqual(kept.version, 3)
+        XCTAssertTrue(kept.edited)
+        let refused = try XCTUnwrap(facts.first { $0.address == declined })
+        XCTAssertNil(refused.mark)
+        XCTAssertEqual(refused.declined, ["1a-01"])
+        let offered = try json(await host.read(module, "/v1/library"))
+        let rows = ["entries", "below_bar"].flatMap { offered[$0] as? [[String: Any]] ?? [] }
+        XCTAssertEqual(rows.first { $0["address"] as? String == edited }?["kind"] as? String, "amd", "\(rows)")
+        // What the rest is about is the tag alone.
+        _ = try await host.write(module, "/v1/library/decline", body: body(["address": edited, "id": "1a-00"]))
         _ = try await host.write(module, "/v1/set/comment", body: body([
             "address": entry, "kind": "plate", "text": "A word, so that something is published."]))
         _ = try await host.publish(module, by: "agent")

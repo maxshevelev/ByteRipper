@@ -259,6 +259,7 @@ public class Owner {
         if (scalars > 0) saveProgram("EDK2 BOOLEAN, UINT8, INT8 (" + scalars + " types)");
         partDone("preparation" + (recorded || efiApi + enumValues + scalars > 0 ? " with its saves" : ""));
         ExportCode.analysisComments = Harvest.baselineComments(program);
+        migrateLibraryStates();
         writesFile = new File(options.get("project-dir"), "writes");
         lostFile = new File(options.get("project-dir"), "writes-lost");
         settleWrites();
@@ -2447,7 +2448,8 @@ public class Owner {
      * how a function stood to its entry. Neither means anything now: a tag's kind
      * goes into its function's mark, and a function with no mark is the module's.
      */
-    private void retireLibraryTags() throws Exception {
+    private int retireLibraryTags() throws Exception {
+        int retired = 0;
         for (Function function : program.getFunctionManager().getFunctions(true)) {
             String kind = null;
             boolean tagged = false;
@@ -2459,14 +2461,30 @@ public class Owner {
                 if (name.startsWith("library.")) kind = name.substring(8);
             }
             if (!tagged) continue;
-            JsonObject mark = libraryMark(function);
-            if (mark != null && !mark.has("kind") && kind != null) {
-                mark.addProperty("kind", kind);
-                propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
-            }
+            if (kind != null) states.kind(function, kind);
             removeLibraryTags(function);
+            retired++;
         }
-        program.getUsrPropertyManager().removePropertyMap("ByteRipper.libraryIssue");
+        if (program.getUsrPropertyManager().removePropertyMap("ByteRipper.libraryIssue")) retired++;
+        return retired;
+    }
+
+    /** A project of an older build brought to the states of `LibraryStates`, once: no review's write. */
+    private void migrateLibraryStates() throws Exception {
+        states = new LibraryStates(program);
+        int transaction = program.startTransaction("library states of an older project");
+        int changed = 0;
+        try {
+            changed = retireLibraryTags() + states.migrate((function, link) -> {
+                ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
+                return hash != null && !link.has("dirty") && !link.has("written")
+                    && reviewDigest(function, hash).equals(string(link, "digest", ""));
+            });
+        } finally {
+            program.endTransaction(transaction, changed > 0);
+        }
+        if (changed > 0) saveProgram("library states of " + changed + " functions");
+        partDone("library states");
     }
 
     /** The registry states the exporter reads, in a transaction of their own. */
@@ -4272,13 +4290,8 @@ public class Owner {
         JsonArray entries = new JsonArray();
         JsonArray below = new JsonArray();
         for (Function function : program.getFunctionManager().getFunctions(true)) {
-            JsonObject heldMark = libraryMark(function);
-            // A mark of an entry the review declined is no link: the function
-            // is the module's, and nothing is offered to that entry. Such a
-            // mark is left by a decline from before a decline took it off
-            // (issue 93d59e47).
-            if (heldMark != null && declined(function).contains(string(heldMark, "id", ""))) heldMark = null;
-            JsonObject candidate = libraryCandidate(function);
+            JsonObject heldMark = states.link(function);
+            JsonObject candidate = states.candidate(function);
             if (heldMark == null && candidate == null) continue;
             String kind = candidate != null ? candidate.get("kind").getAsString() : markKind(function, heldMark);
             ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
@@ -4291,7 +4304,7 @@ public class Owner {
             for (String target : undecodedJumpTargets(function)) gaps.add("undecoded " + target);
             // Linked to an entry and not edited since: its description is the
             // entry's, and what the project lacks is no gap of anyone's.
-            boolean linked = heldMark != null && atItsMark(function, hash, heldMark);
+            boolean linked = states.of(function) == LibraryStates.State.LINKED;
             if (linked && !gaps.isEmpty()) continue;
             if (!gaps.isEmpty()) {
                 JsonObject item = new JsonObject();
@@ -4592,12 +4605,8 @@ public class Owner {
 
     // MARK: - The library registry: matching and applying (LIBRARY_REGISTRY_PLAN.md §4)
 
-    /** Where a function applied from the registry keeps its entry: id, version, the digest of what was applied, codes. */
-    static final String LIBRARY_MARK = "ByteRipper.libraryEntry";
-    /** A function a review proposes for the registry: the project's, until a publish decides it. */
-    static final String LIBRARY_CANDIDATE = "ByteRipper.libraryCandidate";
-    /** The entries a review declined for a function, by id, comma-separated. */
-    static final String LIBRARY_DECLINED = "ByteRipper.libraryDeclined";
+    /** How each function stands to the registry: the only writer of it. */
+    private LibraryStates states;
     /** Whose library a registry entry can say it is. */
     static final java.util.List<String> LIBRARY_KINDS = java.util.List.of("edk2", "amd", "intel", "ite", "toolchain");
     /** The tag of an assert routine: the codes it is called with make variants, not functions. */
@@ -4665,17 +4674,8 @@ public class Owner {
         return list;
     }
 
-    /** The registry mark of a function, or null: `{id, version, digest, codes?}`. */
-    private JsonObject libraryMark(Function function) {
-        StringPropertyMap marks = program.getUsrPropertyManager().getStringPropertyMap(LIBRARY_MARK);
-        String text = marks == null ? null : marks.getString(function.getEntryPoint());
-        if (text == null || text.isBlank()) return null;
-        try {
-            return JsonParser.parseString(text).getAsJsonObject();
-        } catch (Exception error) {
-            return null;
-        }
-    }
+    /** The registry mark of a function, or null. */
+    private JsonObject libraryMark(Function function) { return states.link(function); }
 
     /** Whose library the entry a function links to is, as its mark keeps it. */
     private static String markKind(Function function, JsonObject mark) {
@@ -4687,14 +4687,6 @@ public class Owner {
             if (name.startsWith("library.")) return name.substring(8);
         }
         return "";
-    }
-
-    private java.util.List<String> declined(Function function) {
-        StringPropertyMap map = program.getUsrPropertyManager().getStringPropertyMap(LIBRARY_DECLINED);
-        String text = map == null ? null : map.getString(function.getEntryPoint());
-        java.util.List<String> ids = new java.util.ArrayList<>();
-        if (text != null) for (String id : text.split(",")) if (!id.isBlank()) ids.add(id.trim());
-        return ids;
     }
 
     /**
@@ -4750,7 +4742,7 @@ public class Owner {
             fact.thunk = function.isThunk();
             fact.globals = new java.util.ArrayList<>();
             fact.calls = new java.util.ArrayList<>();
-            fact.declined = declined(function);
+            fact.declined = states.declined(function);
             answer.functions.add(fact);
             ghidra.feature.fid.hash.FidHashQuad hash = fact.thunk ? null : ExportCode.bodyHash(function);
             JsonObject mark = libraryMark(function);
@@ -4758,7 +4750,7 @@ public class Owner {
                 fact.mark = new OwnerCalls.FactMark();
                 fact.mark.id = mark.get("id").getAsString();
                 fact.mark.version = mark.get("version").getAsLong();
-                fact.mark.edited = !atItsMark(function, hash, mark);
+                fact.mark.edited = states.of(function) == LibraryStates.State.EDITED;
                 if (mark.has("codes")) {
                     fact.mark.codes = new java.util.ArrayList<>();
                     for (JsonElement code : mark.getAsJsonArray("codes")) fact.mark.codes.add(code.getAsString());
@@ -4978,7 +4970,6 @@ public class Owner {
                 answer.add("leftovers", left);
             }
         }
-        ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
         JsonObject mark = new JsonObject();
         mark.addProperty("id", id);
         mark.addProperty("version", version);
@@ -4987,20 +4978,10 @@ public class Owner {
         // The program holds the entry's text, not only the link to it: a write
         // made on it from here on stands on that text.
         if (!link) mark.addProperty("text", true);
-        propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
         // Applied after all: the decline it answers is over. Left beside the
         // mark it made the link none at a publish, and a caller's body then
         // called something else than its entry does (issues 208c50d8, f2573d29).
-        java.util.List<String> refused = declined(function);
-        if (refused.remove(id)) {
-            if (refused.isEmpty()) propertyMap(LIBRARY_DECLINED).remove(function.getEntryPoint());
-            else propertyMap(LIBRARY_DECLINED).add(function.getEntryPoint(), String.join(",", refused));
-            answer.addProperty("decline_lifted", true);
-        }
-        if (hash != null) {
-            mark.addProperty("digest", reviewDigest(function, hash));
-            propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
-        }
+        if (states.link(function, mark)) answer.addProperty("decline_lifted", true);
         answer.addProperty("marked", true);
         if (filled.size() > 0) answer.add("filled", filled);
         if (differences.size() > 0) answer.add("differences", differences);
@@ -5277,11 +5258,13 @@ public class Owner {
      * `POST /v1/library/mark`: after a publish, the functions the registry
      * took or matched carry the version it holds now — `{"items": [{address,
      * id, version}]}` — so the next change to one is made on that version.
-     * A function's codes stay when it keeps its entry.
+     * A function's codes stay when it keeps its entry. `writes` is the count
+     * the publish read the program at: a function written on since is edited,
+     * on the version the publish made.
      */
     private JsonObject libraryMarkAll(JsonObject body) throws Exception {
         JsonArray items = body.has("items") ? body.getAsJsonArray("items") : new JsonArray();
-        ghidra.feature.fid.service.FidService fid = new ghidra.feature.fid.service.FidService();
+        long read = body.has("writes") && !body.get("writes").isJsonNull() ? body.get("writes").getAsLong() : Long.MAX_VALUE;
         int marked = 0, changed = 0;
         for (JsonElement element : items) {
             JsonObject item = element.getAsJsonObject();
@@ -5290,9 +5273,8 @@ public class Owner {
             String before = libraryState(function);
             String id = required(item, "id");
             // An entry the review declined does not mark its function again.
-            if (declined(function).contains(id)) continue;
-            ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
-            if (hash == null) continue;
+            if (states.declined(function).contains(id)) continue;
+            if (ExportCode.bodyHash(function) == null) continue;
             JsonObject held = libraryMark(function);
             JsonObject mark = new JsonObject();
             mark.addProperty("id", id);
@@ -5302,15 +5284,14 @@ public class Owner {
             JsonObject candidate = libraryCandidate(function);
             if (candidate != null) {
                 if (candidate.has("assert_routine")) function.addTag(ASSERT_TAG);
-                propertyMap(LIBRARY_CANDIDATE).remove(function.getEntryPoint());
             }
-            propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
-            mark.addProperty("digest", reviewDigest(function, hash));
             if (held != null && id.equals(string(held, "id", "")) && held.has("codes")) mark.add("codes", held.get("codes"));
             // What a publish marks is what this module offered: the program
             // holds that review's text, not only a link to it.
             mark.addProperty("text", true);
-            propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
+            long written = states.written(function);
+            states.link(function, mark);
+            if (written > read) states.wrote(function, written);
             marked++;
             if (!java.util.Objects.equals(before, libraryState(function))) changed++;
         }
@@ -5331,17 +5312,10 @@ public class Owner {
     private String libraryState(Function function) {
         JsonObject mark = libraryMark(function);
         if (mark == null) return null;
-        boolean same;
-        try {
-            ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
-            same = atItsMark(function, hash, mark);
-        } catch (Exception error) {
-            same = false;
-        }
         JsonObject state = new JsonObject();
         state.add("id", mark.get("id"));
         state.add("version", mark.get("version"));
-        state.addProperty("state", same ? "entry" : "edited");
+        state.addProperty("state", states.of(function) == LibraryStates.State.LINKED ? "entry" : "edited");
         if (mark.has("codes")) state.add("codes", mark.get("codes"));
         return COMPACT.toJson(state);
     }
@@ -5362,13 +5336,12 @@ public class Owner {
 
     /** Every function's `library_entry` written where the exporter reads it. */
     private void refreshLibraryStates() throws Exception {
-        retireLibraryTags();
-        StringPropertyMap states = propertyMap(ExportCode.LIBRARY_STATE);
+        StringPropertyMap written = propertyMap(ExportCode.LIBRARY_STATE);
         for (Function function : program.getFunctionManager().getFunctions(true)) {
             String state = libraryState(function);
-            String held = states.getString(function.getEntryPoint());
+            String held = written.getString(function.getEntryPoint());
             if (java.util.Objects.equals(state, held)) continue;
-            if (state == null) states.remove(function.getEntryPoint()); else states.add(function.getEntryPoint(), state);
+            if (state == null) written.remove(function.getEntryPoint()); else written.add(function.getEntryPoint(), state);
         }
     }
 
@@ -5394,11 +5367,7 @@ public class Owner {
     }
 
     /** A function this review proposes for the registry: its kind, in this project only. */
-    private JsonObject libraryCandidate(Function function) {
-        StringPropertyMap map = program.getUsrPropertyManager().getStringPropertyMap(LIBRARY_CANDIDATE);
-        String text = map == null ? null : map.getString(function.getEntryPoint());
-        return text == null ? null : JsonParser.parseString(text).getAsJsonObject();
-    }
+    private JsonObject libraryCandidate(Function function) { return states.candidate(function); }
 
     /**
      * `POST /v1/library/candidate`: functions proposed for the registry,
@@ -5424,12 +5393,12 @@ public class Owner {
                 if (item.has("assert_routine") && item.get("assert_routine").getAsBoolean()) {
                     candidate.addProperty("assert_routine", true);
                 }
-                propertyMap(LIBRARY_CANDIDATE).add(function.getEntryPoint(), COMPACT.toJson(candidate));
+                states.candidate(function, candidate);
             }
         }
         if (body.has("remove")) {
             for (JsonElement element : body.getAsJsonArray("remove")) {
-                propertyMap(LIBRARY_CANDIDATE).remove(functionAt(element.getAsString()).getEntryPoint());
+                states.withdraw(functionAt(element.getAsString()));
             }
         }
         JsonArray list = new JsonArray();
@@ -5450,24 +5419,23 @@ public class Owner {
         Function function = functionAt(required(body, "address"));
         String id = required(body, "id");
         if (!id.matches("[0-9a-f-]{1,80}")) throw new Failure(400, id + " is not an entry id");
-        java.util.List<String> ids = declined(function);
-        if (!ids.contains(id)) ids.add(id);
-        propertyMap(LIBRARY_DECLINED).add(function.getEntryPoint(), String.join(",", ids));
         JsonObject answer = identity();
         answer.addProperty("address", hex(function.getEntryPoint()));
         // A function declining the entry it is marked with is no longer that
         // entry's: the mark comes off, so a publish offers nothing to it and
         // the function's names and text are the module's (issue 22b4a577).
-        // What the review wrote stays as it is.
+        // What the review wrote stays as it is; with nothing written, the
+        // entry's text stays as the module's start.
         JsonObject mark = libraryMark(function);
         if (mark != null && id.equals(string(mark, "id", ""))) {
-            program.getUsrPropertyManager().getStringPropertyMap(LIBRARY_MARK).remove(function.getEntryPoint());
-            noLongerLibrary(Harvest.REASON, function.getEntryPoint());
-            noLongerLibrary(Harvest.SIGNATURE_REASON, function.getEntryPoint());
+            boolean taken = keepText(function, body, "the review declined this entry");
+            leaveEntry(function);
             answer.addProperty("unmarked", true);
+            answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
         }
+        states.decline(function, id);
         JsonArray list = new JsonArray();
-        ids.forEach(list::add);
+        states.declined(function).forEach(list::add);
         answer.add("declined", list);
         return answer;
     }
@@ -5487,25 +5455,40 @@ public class Owner {
             JsonObject answer = new JsonObject();
             answer.addProperty("address", hex(function.getEntryPoint()));
             answer.addProperty("id", required(item, "id"));
-            String plate = function.getComment();
-            if (plate == null || plate.isBlank()) {
-                JsonObject whole = item.deepCopy();
-                whole.addProperty("mode", "whole");
-                whole.addProperty("reason", "the registry gave this body back");
-                applyEntry(whole);
-                answer.addProperty("text", "taken from the entry");
-            } else {
-                answer.addProperty("text", "the module's own");
-            }
-            StringPropertyMap marks = program.getUsrPropertyManager().getStringPropertyMap(LIBRARY_MARK);
-            if (marks != null) marks.remove(function.getEntryPoint());
-            noLongerLibrary(Harvest.REASON, function.getEntryPoint());
-            noLongerLibrary(Harvest.SIGNATURE_REASON, function.getEntryPoint());
+            boolean taken = keepText(function, item, "the registry gave this body back");
+            answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
+            leaveEntry(function);
             list.add(answer);
         }
         JsonObject answer = identity();
         answer.add("items", list);
         return answer;
+    }
+
+    /**
+     * M4 of the contract: a function on its way from an entry to the module
+     * never ends without text. One the program holds no text for takes the
+     * entry's, which `item` carries, as its start. Answers whether it did.
+     */
+    private boolean keepText(Function function, JsonObject item, String reason) throws Exception {
+        String plate = function.getComment();
+        if (states.holdsText(function) || (plate != null && !plate.isBlank())) return false;
+        if (!item.has("entry") || item.get("entry").isJsonNull()) {
+            throw new Failure(409, function.getName() + " at " + hex(function.getEntryPoint())
+                + " reads as its entry's text, which the program does not hold, and the call brought none. Nothing was changed");
+        }
+        JsonObject whole = item.deepCopy();
+        whole.addProperty("mode", "whole");
+        whole.addProperty("reason", reason);
+        applyEntry(whole);
+        return true;
+    }
+
+    /** The function is the module's own from here on, and its reasons say so. */
+    private void leaveEntry(Function function) throws Exception {
+        states.own(function);
+        noLongerLibrary(Harvest.REASON, function.getEntryPoint());
+        noLongerLibrary(Harvest.SIGNATURE_REASON, function.getEntryPoint());
     }
 
     /** A reason that cites an entry says the function is no longer that entry's; a review's own stays as it is. */
@@ -7310,9 +7293,11 @@ public class Owner {
         boolean done = false;
         refusedSlot = null;
         try {
+            java.util.Map<Address, String> bodies = linkedBodies(exchange.getRequestURI().getPath());
             JsonObject answer = change.apply(body);
-            noteWriteOnMarks(exchange, body, before);
             countWrite(before);
+            noteWrites(exchange, body, before);
+            noteBodies(bodies);
             done = true;
             System.out.println("OWNER CHANGE " + leaseHolder + " " + exchange.getRequestURI().getPath()
                                + " " + body);
@@ -7371,8 +7356,8 @@ public class Owner {
             refusedSlot = null;
             try {
                 JsonObject answer = change.apply(element.getAsJsonObject()).deepCopy();
-                noteWriteOnMarks(exchange, element.getAsJsonObject(), before);
                 countWrite(before);
+                noteWrites(exchange, element.getAsJsonObject(), before);
                 answer.addProperty("ok", true);
                 answers.add(answer);
                 done = true;
@@ -7400,15 +7385,14 @@ public class Owner {
     }
 
     /**
-     * A write inside a marked function is the review's own from then on, also
-     * when what it changed is not of the entry's description: a temporary's
-     * name, a label, an equate leave the digest as it was, and the function
-     * would go on reading as the entry, hiding the write. It is `dirty` until a
-     * publish's registry takes what it says, and marks it afresh.
+     * Each function the write named gets the module's number of writes, and a
+     * linked one is edited from here on — also when what the write changed is no
+     * part of the entry's description: a temporary's name, a label, an equate.
+     * A function is named by any address in its body.
      */
-    private void noteWriteOnMarks(HttpExchange exchange, JsonObject body, long before) {
-        if (program.getModificationNumber() == before) return;
-        if (exchange.getRequestURI().getPath().startsWith("/v1/library/")) return;
+    private void noteWrites(HttpExchange exchange, JsonObject body, long before) throws Exception {
+        if (program.getModificationNumber() == before || !isEdit(exchange.getRequestURI().getPath())) return;
+        long number = writes();
         for (String place : writePlaces(body)) {
             Address at;
             try {
@@ -7417,15 +7401,50 @@ public class Owner {
                 continue;
             }
             Function function = program.getFunctionManager().getFunctionContaining(at);
-            JsonObject mark = function == null ? null : libraryMark(function);
-            if (mark == null || isDirty(mark)) continue;
-            mark.addProperty("dirty", true);
-            try {
-                propertyMap(LIBRARY_MARK).add(function.getEntryPoint(), COMPACT.toJson(mark));
-            } catch (Exception error) {
-                System.out.println("OWNER MARK not noted " + place + " " + error);
-            }
+            if (function != null) states.wrote(function, number);
         }
+    }
+
+    /** The calls that can change a function's body, also one they do not name. */
+    private static final java.util.Set<String> BODY_WRITES = java.util.Set.of(
+        "/v1/create/function", "/v1/delete/function", "/v1/merge/functions", "/v1/function/extend",
+        "/v1/set/flow", "/v1/set/code-mode", "/v1/redecode", "/v1/ec/reapply");
+
+    /** The body of every function that links to an entry, before a call that can change one; null for any other call. */
+    private java.util.Map<Address, String> linkedBodies(String path) throws Exception {
+        if (!BODY_WRITES.contains(path)) return null;
+        java.util.Map<Address, String> bodies = new java.util.LinkedHashMap<>();
+        for (Function function : program.getFunctionManager().getFunctions(true)) {
+            if (states.link(function) != null) bodies.put(function.getEntryPoint(), bodyNow(function));
+        }
+        return bodies;
+    }
+
+    private static String bodyNow(Function function) throws Exception {
+        ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
+        return hash == null ? "" : bodyKey(hash);
+    }
+
+    /**
+     * F10: a linked function whose body the call changed is edited. One that
+     * reads as its entry's text needs that text first: the call is refused and
+     * rolled back, and the host sends it again with the text taken.
+     */
+    private void noteBodies(java.util.Map<Address, String> before) throws Exception {
+        if (before == null) return;
+        java.util.LinkedHashSet<String> untaken = new java.util.LinkedHashSet<>();
+        for (java.util.Map.Entry<Address, String> was : before.entrySet()) {
+            Function function = program.getFunctionManager().getFunctionAt(was.getKey());
+            if (function == null || bodyNow(function).equals(was.getValue())) continue;
+            if (!states.holdsText(function)) untaken.add(hex(function.getEntryPoint()));
+            else states.wrote(function, writes());
+        }
+        refuseUntaken(untaken);
+    }
+
+    /** Whether a write on a linked function edits its entry: its group and its state are the module's own. */
+    private static boolean isEdit(String path) {
+        return !path.startsWith("/v1/library/") && !path.equals("/v1/set/group");
     }
 
     /** The addresses a write's body names. */
@@ -7442,7 +7461,7 @@ public class Owner {
      * program (`take_text`) and sends the write again.
      */
     private void requireEntryText(HttpExchange exchange, JsonObject body) throws Exception {
-        if (exchange.getRequestURI().getPath().startsWith("/v1/library/")) return;
+        if (!isEdit(exchange.getRequestURI().getPath())) return;
         java.util.LinkedHashSet<String> untaken = new java.util.LinkedHashSet<>();
         for (String place : writePlaces(body)) {
             Address at;
@@ -7453,11 +7472,13 @@ public class Owner {
             }
             Function function = program.getFunctionManager().getFunctionContaining(at);
             JsonObject mark = function == null ? null : libraryMark(function);
-            if (mark == null || mark.has("text") || isDirty(mark)) continue;
-            ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
-            if (!atItsMark(function, hash, mark)) continue;
+            if (mark == null || states.holdsText(function)) continue;
             untaken.add(hex(function.getEntryPoint()));
         }
+        refuseUntaken(untaken);
+    }
+
+    private static void refuseUntaken(java.util.Set<String> untaken) throws Failure {
         if (untaken.isEmpty()) return;
         throw new Failure(409, UNTAKEN_TEXT + String.join(",", untaken) + ": the function reads as its registry "
             + "entry's text, which the program does not hold; a write on it would leave Ghidra's defaults. "
@@ -7479,16 +7500,6 @@ public class Owner {
             }
         }
         return places;
-    }
-
-    /** Whether a marked function is still what the mark says. */
-    private boolean atItsMark(Function function, ghidra.feature.fid.hash.FidHashQuad hash, JsonObject mark) throws Exception {
-        return hash != null && !isDirty(mark) && reviewDigest(function, hash).equals(string(mark, "digest", ""));
-    }
-
-    /** Whether a write was made on a marked function since. A mark from before the word says `written`. */
-    private static boolean isDirty(JsonObject mark) {
-        return mark.has("dirty") || mark.has("written");
     }
 
     /** An equate bound to a member of an enum, as it was before the enum was defined again. */
@@ -7915,6 +7926,7 @@ public class Owner {
         long size = function.getBody().getNumAddresses();
         java.util.Map<Address, String> thunks = thunksOf(function);
         program.getFunctionManager().removeFunction(entry);
+        states.deleted(entry);
         decompiled.remove(entry);
         JsonObject answer = identity();
         answer.addProperty("entry", hex(entry));
@@ -8026,6 +8038,7 @@ public class Owner {
         String keptName = into.getName();
         java.util.Map<Address, String> thunks = thunksOf(from);
         program.getFunctionManager().removeFunction(gone);
+        states.deleted(gone);
         // Removing a function can drop the object held for its neighbour: read
         // again, a stale one answers "Object has been deleted" to setBody.
         into = program.getFunctionManager().getFunctionAt(kept);
@@ -9072,6 +9085,7 @@ public class Owner {
             if (function == null) continue;
             if (function.getSymbol().getSource() == SourceType.DEFAULT) {
                 program.getFunctionManager().removeFunction(entry);
+                states.deleted(entry);
                 touched.remove(entry);
                 removed.add(hex(entry));
             } else {
