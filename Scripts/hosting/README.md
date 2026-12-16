@@ -81,7 +81,7 @@ BYTERIPPER_DATA=~/ByteRipperDocker docker compose -f compose.local.yaml up -d
 The console is `http://localhost:8780/admin`, an agent's MCP
 `http://localhost:8780/mcp`.
 
-To serve a private network instead — a Tailscale address — keep the settings in
+To serve a private network as well — a Tailscale address — keep the settings in
 a file beside the data and start with it:
 
 ```
