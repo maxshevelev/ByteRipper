@@ -218,15 +218,15 @@ module follows a function from its C alone. Every review applies eight rules.
 
 ### Rule 3 in practice
 
-- **V1.** After each `ghidra_rename_variable`, compare the answer's storage and `first_use` with those sent; `shown: false` or an unexpected `parameter: true` is a miss. Read locals and types back.
+- **V1.** After each `ghidra_rename_variable`, compare the answer's storage and `first_use` with those sent; `shown: false` or an unexpected `parameter: true` is a miss. Read locals and types back. `unchanged: true` means the program already held exactly this: not a miss, do not repeat. A refusal's `code` says what to do: `not_found`, list again before retrying.
   Why: `ok` has landed on another local, renamed parameter 0, and kept a type other than the one sent.
 - **V2.** Name temporaries — register pieces, `HASH:` locals, `bVar1`, `pEVar1` — in the first pass, with `storage` and `first_use`, by what the code does with them. Try the call before saying it is refused, and quote the answer.
   Why: a reopen to name them costs a second full read; plates have claimed refusals no call made.
 - **V3.** Name a chain of temporaries each built from the one before in descending `first_use` order, last link first, re-reading after each write.
   Why: ascending, 13 of 14 were refused as "landed on another variable"; descending, all took.
-- **V4.** After typing a HASH local, read `temporaries` and the locals again until no new default names appear.
+- **V4.** After typing any local, read the locals (and `temporaries`) again before the next write: HASH storages change, and a stale one lands elsewhere or is `not_found`.
   Why: one listed local can stand for two occurrences; naming one surfaces the other.
-- **V5.** A local the decompiler merges or copies (`HASH`, "only finds X after its types are settled", two locals sharing storage and `first_use`) takes no name or type: the server answers 409. Give the value an `eol` comment at its first use, or a plate line, and name every other local.
+- **V5.** A local the decompiler merges or copies (`HASH`, "only finds X after its types are settled", two locals sharing storage and `first_use`) takes no name or type: the server refuses it with `code: not_kept` and changes nothing. Do not retry with another storage. Give the value an `eol` comment at its first use, or a plate line, and name every other local.
   Why: Ghidra holds one variable per storage at a first use; retries only renumber the temporaries.
 - **V6.** For a register pair (`EDX:4,EAX:4`) or a 64-bit register and its 32-bit piece at the same `first_use`, name only one. When a piece's name is refused, write its type first and the name second, or name the wider variable and comment the piece.
   Why: the two share one variable; the refusal (409) names the other. A type often settles which variable the decompiler keeps.
@@ -238,7 +238,7 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: a convention that aligns a `UINT64` to 8 moves every parameter after it a slot.
 - **V10.** After signing a tail-jump stub, read the jump target's signature and a few callers' locals before publishing.
   Why: a stub's signature rewrote its target and its siblings; the answer named only the stub.
-- **V11.** A `locals` gap with every local named means an untyped local: give each `undefined…` a real type (`void **` is honest for an unknown target).
+- **V11.** A `locals` gap with every local named means an untyped local: give each `undefined…` a real type (`void **` is honest for an unknown target). A slot the decompiler cannot name is not a gap; comment it if it matters.
   Why: the gap counts untyped locals, not unnamed ones.
 - **V12.** A thunk shares its target's locals: name them in the target, explain them in the stub's plate, never reset a thunk's locals.
   Why: the store keeps no C for a thunk.
