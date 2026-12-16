@@ -197,7 +197,7 @@ final class Harvest {
     /** Sets the origin; null removes it. Inside a transaction. */
     static void setOrigin(Program program, JsonObject origin) {
         Options options = program.getOptions(OPTIONS);
-        if (origin == null) options.removeOption(ORIGIN); else options.setString(ORIGIN, origin.toString());
+        keep(options, ORIGIN, origin == null ? null : origin.toString());
     }
 
     // MARK: - The module's interfaces
@@ -217,8 +217,7 @@ final class Harvest {
     /** Sets the record; null or one with no list removes it. Inside a transaction. */
     static void setInterfaces(Program program, JsonObject record) {
         Options options = program.getOptions(OPTIONS);
-        if (record == null || record.size() == 0) options.removeOption(INTERFACES);
-        else options.setString(INTERFACES, record.toString());
+        keep(options, INTERFACES, record == null || record.size() == 0 ? null : record.toString());
     }
 
     // MARK: - The review's groups
@@ -241,8 +240,7 @@ final class Harvest {
     /** Sets the groups; an empty array removes them. Inside a transaction. */
     static void setGroups(Program program, JsonArray groups) {
         Options options = program.getOptions(OPTIONS);
-        if (groups == null || groups.size() == 0) options.removeOption(VARIABLE_GROUPS);
-        else options.setString(VARIABLE_GROUPS, groups.toString());
+        keep(options, VARIABLE_GROUPS, groups == null || groups.size() == 0 ? null : groups.toString());
     }
 
     // MARK: - The module's records
@@ -262,8 +260,7 @@ final class Harvest {
     /** Sets the records; null or an empty object removes them. Inside a transaction. */
     static void setRecords(Program program, JsonObject records) {
         Options options = program.getOptions(OPTIONS);
-        if (records == null || records.size() == 0) options.removeOption(RECORDS);
-        else options.setString(RECORDS, records.toString());
+        keep(options, RECORDS, records == null || records.size() == 0 ? null : records.toString());
     }
 
     // MARK: - The module description
@@ -272,6 +269,12 @@ final class Harvest {
     static String description(Program program) {
         String text = program.getOptions(OPTIONS).getString(DESCRIPTION, null);
         return text == null || text.isEmpty() ? null : text;
+    }
+
+    /** The text under `name`, or nothing: the one it has already is no change, and leaves nothing to publish. */
+    private static void keep(Options options, String name, String text) {
+        if (java.util.Objects.equals(text, options.getString(name, null))) return;
+        if (text == null) options.removeOption(name); else options.setString(name, text);
     }
 
     /** Sets the description; null or blank removes it. Inside a transaction. */

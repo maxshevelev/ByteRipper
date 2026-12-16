@@ -64,9 +64,13 @@ final class Bench {
         set("decompilers", new ExportCode.Decompilers(program, decompiler));
         if (types != null) set("archive", FileDataTypeManager.openFileArchive(types, false));
         Harvest.recordBaseline(program);
+        program.endTransaction(transaction, true);
+        // Its own transaction, taken back when there is nothing to migrate.
         call("migrateLibraryStates");
         set("writesFile", new File(folder, "writes"));
-        program.endTransaction(transaction, true);
+        // A review's write is counted under its kind; without one nothing is.
+        set("journalKind", "case");
+        set("journalFile", new File(folder, "writes-journal"));
         program.clearUndo();
     }
 
@@ -98,23 +102,22 @@ final class Bench {
         throw new NoSuchMethodException(name);
     }
 
-    /** One write as `Owner.write` makes it: one transaction, undone whole when it is refused. */
-    JsonObject write(Write write, JsonObject body) throws Exception {
-        long before = program.getModificationNumber();
-        int transaction = program.startTransaction("write");
-        boolean done = false;
-        try {
-            JsonObject answer = write.apply(body);
-            call("countWrite", before);
-            done = true;
-            return answer;
-        } finally {
-            call("endTransaction", transaction, done, before);
-        }
+    /** One write, the owner's own way: `Owner.changed`. */
+    JsonObject write(String path, Write write, JsonObject body) throws Exception {
+        Class<?> change = Class.forName("Owner$Change");
+        Object asked = java.lang.reflect.Proxy.newProxyInstance(change.getClassLoader(), new Class<?>[] {change}, (self, method, given) -> {
+            return write.apply((JsonObject) given[0]);
+        });
+        return (JsonObject) call("changed", path, body, asked);
+    }
+
+    /** A writer of `Owner` by its method's name. */
+    JsonObject owner(String path, String method, JsonObject body) throws Exception {
+        return write(path, given -> (JsonObject) call(method, given), body);
     }
 
     JsonObject type(String json) throws Exception { return type(object(json)); }
-    JsonObject type(JsonObject body) throws Exception { return write(((Types) get("types"))::write, body); }
+    JsonObject type(JsonObject body) throws Exception { return write("/v1/type", ((Types) get("types"))::write, body); }
     JsonObject define(String c) throws Exception { return type(body("c", c)); }
 
     /** The type as the program holds it, or null. */
@@ -217,7 +220,8 @@ final class Bench {
             System.out.println("        " + wrong);
             failures.add(each.name());
         }
-        new File(folder, "writes").delete();
+        File[] left = folder.listFiles();
+        for (File each : left == null ? new File[0] : left) each.delete();
         folder.delete();
     }
 
@@ -228,6 +232,7 @@ final class Bench {
         Pattern only = args.length > 1 && !args[1].isEmpty() ? Pattern.compile(args[1]) : null;
         TypeCases.x64(types).run(only);
         TypeCases.keil().run(only);
+        WriterCases.x64().run(only);
         System.out.printf("%d passed, %d failed in %.1f s%n", passed, failures.size(), (System.nanoTime() - began) / 1e9);
         for (String name : failures) System.out.println("FAILED " + name);
         System.exit(failures.isEmpty() && passed > 0 ? 0 : 1);

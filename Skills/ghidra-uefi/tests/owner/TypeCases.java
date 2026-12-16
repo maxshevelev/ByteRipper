@@ -89,6 +89,12 @@ final class TypeCases {
             b.type("{\"name\": \"S\", \"delete\": true}");
             Bench.same(b.held("S"), null);
         });
+        bench.test("T1 a first definition takes comments with an inline function pointer (f15e10c9)", b -> {
+            b.type(Bench.body("c", "#pragma pack(1)\ntypedef struct _SCAN {\n  unsigned int (*Callback)(unsigned int Device, void *Data);\n"
+                + "  void *Std;\n  unsigned char Found;\n  unsigned char Reserved[2];\n} SCAN;", "description", "A scan.",
+                "comments", Bench.object("{\"Callback\": \"called\", \"Std\": \"of Std\", \"Found\": \"one\", \"Reserved\": \"none\"}")));
+            Bench.has(b.c("SCAN"), "of Std");
+        });
         unnamed(bench, "unsigned int F:3; unsigned int :10; unsigned int G:3;", 13);
         unnamed(bench, "unsigned char F:3; unsigned char :0; unsigned char G:4;", -1);
         unnamed(bench, "unsigned short :9; unsigned short G:3;", 9);

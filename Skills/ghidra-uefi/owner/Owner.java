@@ -340,9 +340,17 @@ public class Owner {
 
     static final class Failure extends Exception {
         final int status;
-        /** The refusal by name (`Design/TOOL_CONTRACTS.md` §4), for code that reads it; null where the call has no list yet. */
+        /** The refusal by name (`Design/TOOL_CONTRACTS.md` §4), for code that reads it: its class, where the call has no name of its own for it. */
         final String code;
-        Failure(int status, String message) { this(status, null, message); }
+        Failure(int status, String message) { this(status, classOf(status), message); }
+        static String classOf(int status) {
+            return switch (status) {
+                case 404 -> "not_found";
+                case 409 -> "refused";
+                case 503 -> "busy";
+                default -> status >= 500 ? "failed" : "invalid";
+            };
+        }
         Failure(int status, String code, String message) { super(message); this.status = status; this.code = code; }
     }
 
@@ -458,10 +466,7 @@ public class Owner {
         } catch (Failure failure) {
             error(exchange, failure.status, failure.code, failure.getMessage());
         } catch (Exception error) {
-            // An unexpected failure is the owner's bug: its stack goes to the
-            // log, or a report of it can only be guessed at (issue f15e10c9).
-            System.out.println("OWNER FAILED " + method + " " + path + ": " + error);
-            for (StackTraceElement frame : error.getStackTrace()) System.out.println("    at " + frame);
+            sayFailed(method + " " + path, error);
             error(exchange, 500, error.toString());
         }
     }
@@ -7310,27 +7315,46 @@ public class Owner {
         return body;
     }
 
+    /** An unexpected failure is the owner's bug: its stack goes to the log, or a report of it can only be guessed at (issue f15e10c9). */
+    private static void sayFailed(String call, Exception error) {
+        System.out.println("OWNER FAILED " + call + ": " + error);
+        for (StackTraceElement frame : error.getStackTrace()) System.out.println("    at " + frame);
+    }
+
     private JsonObject write(HttpExchange exchange, Change change) throws Exception {
         requireLease(exchange);
         JsonObject body = body(exchange);
         requireEntryText(exchange, body);
+        String path = exchange.getRequestURI().getPath();
+        JsonObject answer = changed(path, body, change);
+        System.out.println("OWNER CHANGE " + leaseHolder + " " + path + " " + body);
+        return answer;
+    }
+
+    /**
+     * One write in one transaction (`Design/TOOL_CONTRACTS.md` §3): refused, it
+     * leaves the program as it was; one that found everything as asked says
+     * `unchanged` and is not counted.
+     */
+    private JsonObject changed(String path, JsonObject body, Change change) throws Exception {
         journalPlaces = writePlaces(body);
         long before = program.getModificationNumber();
-        int transaction = program.startTransaction(exchange.getRequestURI().getPath());
+        int transaction = program.startTransaction(path);
         boolean done = false;
         refusedSlot = null;
         try {
-            String path = exchange.getRequestURI().getPath();
             java.util.Map<Address, String> bodies = linkedBodies(path);
             java.util.Set<Address> named = functionsNamed(body);
             JsonObject answer = change.apply(body);
+            if (journalKind != null && program.getModificationNumber() == before && !path.startsWith("/v1/library/")
+                    && !answer.has("unchanged") && !answer.has("dry_run")) {
+                answer.addProperty("unchanged", true);
+            }
             countWrite(before);
             named.addAll(functionsNamed(body));
             noteWrites(path, named, before);
             noteBodies(path, bodies);
             done = true;
-            System.out.println("OWNER CHANGE " + leaseHolder + " " + exchange.getRequestURI().getPath()
-                               + " " + body);
             return answer;
         } finally {
             endTransaction(transaction, done, before);
@@ -7370,48 +7394,39 @@ public class Owner {
         JsonArray requests = items.getAsJsonArray();
         if (requests.size() > 200) throw new Failure(400, "items holds at most 200 changes");
         requireEntryText(exchange, body);
+        String path = exchange.getRequestURI().getPath();
         JsonArray answers = new JsonArray();
         for (JsonElement element : requests) {
             if (!element.isJsonObject()) {
                 JsonObject refused = new JsonObject();
                 refused.addProperty("ok", false);
+                refused.addProperty("status", 400);
+                refused.addProperty("code", "invalid");
                 refused.addProperty("error", "an item is an object");
                 answers.add(refused);
                 continue;
             }
-            journalPlaces = writePlaces(element.getAsJsonObject());
-            long before = program.getModificationNumber();
-            int transaction = program.startTransaction("batch item");
-            boolean done = false;
-            refusedSlot = null;
             try {
-                java.util.Set<Address> named = functionsNamed(element.getAsJsonObject());
-                JsonObject answer = change.apply(element.getAsJsonObject()).deepCopy();
-                countWrite(before);
-                noteWrites(exchange.getRequestURI().getPath(), named, before);
+                JsonObject answer = changed(path, element.getAsJsonObject(), change).deepCopy();
                 answer.addProperty("ok", true);
                 answers.add(answer);
-                done = true;
-            } catch (Failure failure) {
+            } catch (Exception error) {
+                Failure failure = error instanceof Failure known ? known : new Failure(500, error.toString());
+                if (failure != error) sayFailed(path, error);
                 JsonObject refused = new JsonObject();
                 refused.addProperty("ok", false);
                 refused.addProperty("status", failure.status);
-                if (failure.code != null) refused.addProperty("code", failure.code);
+                refused.addProperty("code", failure.code);
                 refused.addProperty("error", failure.getMessage());
                 answers.add(refused);
-            } catch (Exception error) {
-                JsonObject refused = new JsonObject();
-                refused.addProperty("ok", false);
-                refused.addProperty("error", error.toString());
-                answers.add(refused);
-            } finally {
-                endTransaction(transaction, done, before);
-                recordRefusedSlot();
             }
         }
         System.out.println("OWNER BATCH " + leaseHolder + " "
                            + exchange.getRequestURI().getPath() + " " + answers.size());
         JsonObject answer = identity();
+        int refusals = 0;
+        for (JsonElement each : answers) if (!each.getAsJsonObject().get("ok").getAsBoolean()) refusals++;
+        if (refusals > 0) answer.addProperty("refused", refusals);
         answer.add("items", answers);
         return answer;
     }
@@ -7596,9 +7611,12 @@ public class Owner {
             if (!stub.equals("stub") && !stub.equals("not_stub") && !stub.equals("auto")) {
                 throw new Failure(400, "stub is `stub`, `not_stub` or `auto`, not " + stub);
             }
-            function.removeTag("stub");
-            function.removeTag("not_stub");
-            if (!stub.equals("auto")) function.addTag(stub);
+            java.util.Set<String> tags = new java.util.HashSet<>();
+            for (ghidra.program.model.listing.FunctionTag tag : function.getTags()) tags.add(tag.getName());
+            for (String tag : new String[] {"stub", "not_stub"}) {
+                if (!tag.equals(stub) && tags.contains(tag)) function.removeTag(tag);
+            }
+            if (!stub.equals("auto") && !tags.contains(stub)) function.addTag(stub);
         }
         if (stub != null && !body.has("name")) {
             JsonObject answer = identity();
@@ -7681,8 +7699,10 @@ public class Owner {
         }
         try {
             Symbol primary = program.getSymbolTable().getPrimarySymbol(at);
-            if (primary != null && !primary.isDynamic()) primary.setName(name, SourceType.USER_DEFINED);
-            else program.getSymbolTable().createLabel(at, name, SourceType.USER_DEFINED);
+            if (primary != null && !primary.isDynamic()) {
+                if (!primary.getName().equals(name)) primary.setName(name, SourceType.USER_DEFINED);
+                else if (primary.getSource() != SourceType.USER_DEFINED) primary.setSource(SourceType.USER_DEFINED);
+            } else program.getSymbolTable().createLabel(at, name, SourceType.USER_DEFINED);
         } catch (Exception error) {
             throw new Failure(400, error.getMessage());
         }
@@ -8130,16 +8150,10 @@ public class Owner {
 
         Function atStart = program.getFunctionManager().getFunctionAt(start);
         if (atStart != null) touched.add(start);
-        JsonArray functions = new JsonArray();
-        for (Address entry : touched) {
-            Function function = program.getFunctionManager().getFunctionAt(entry);
-            if (function == null) continue;
-            ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program, function, TaskMonitor.DUMMY);
-            functions.add(hex(entry));
-        }
         int decoded = 0;
         for (Instruction instruction : program.getListing().getInstructions(range, true)) decoded++;
         if (decoded == 0) throw new Failure(400, "no instruction decodes at " + hex(start) + " as " + bits + "-bit code");
+        JsonObject settled = settleFunctions(touched, clearFrom, clearTo);
         changeReason(Harvest.CODE_REASON, start, body);
 
         JsonObject answer = identity();
@@ -8147,7 +8161,7 @@ public class Owner {
         answer.addProperty("end", hex(end));
         answer.addProperty("bits", bits);
         answer.addProperty("instructions", decoded);
-        answer.add("functions", functions);
+        for (String key : settled.keySet()) answer.add(key, settled.get(key));
         if (marksLost.size() > 0) answer.add("marks_lost", marksLost);
         return answer;
     }
@@ -8420,6 +8434,7 @@ public class Owner {
             }
         }
         ghidra.program.model.symbol.Equate equate;
+        boolean placed;
         if (owner != null) {
             // A plain equate of this name moves to the member below — only
             // when it stands for the same value, or its other operands would
@@ -8431,11 +8446,12 @@ public class Owner {
                     + "; nothing was changed");
             }
             long member = member(owner, name, stored, storedSigned, comment);
-            if (enumComment != null) owner.setDescription(enumComment.isBlank() ? null : enumComment);
+            describeEnum(owner, enumComment);
             Harvest.recordType(program, owner.getName(), ExportCode.typeC(owner));
             String formatted = ghidra.program.database.symbol.EquateManager
                 .formatNameForEquate(owner.getUniversalID(), member);
-            dropEquates(table, at, operand);
+            placed = standsAlone(table, at, operand, formatted);
+            if (!placed) dropEquates(table, at, operand);
             equate = table.getEquate(formatted);
             if (equate == null) equate = table.createEquate(formatted, member);
             // The same name given before without its enum moves to the member.
@@ -8463,7 +8479,11 @@ public class Owner {
             if (equate != null && equate.getValue() != held && equate.getValue() != signed) {
                 throw new Failure(409, name + " already stands for 0x" + Long.toHexString(equate.getValue()).toUpperCase());
             }
-            dropEquates(table, at, operand);
+            placed = standsAlone(table, at, operand, name);
+            if (!placed) {
+                dropEquates(table, at, operand);
+                equate = table.getEquate(name);
+            }
             if (equate == null) equate = table.createEquate(name, held);
         }
         int dropped = dropFalseAddress(instruction, operand);
@@ -8472,10 +8492,37 @@ public class Owner {
                                           instruction.getScalar(operand).getUnsignedValue());
             answer.addProperty("address_references_dropped", dropped);
         }
-        equate.addReference(at, operand);
+        if (!placed) equate.addReference(at, operand);
         answer.addProperty("name", equate.getDisplayName());
         answer.addProperty("references", equate.getReferenceCount());
         return answer;
+    }
+
+    /** The enum's comment as the call gives it; the one it has already is no change. */
+    private static void describeEnum(ghidra.program.model.data.Enum owner, String comment) {
+        if (comment == null) return;
+        String now = java.util.Objects.toString(owner.getDescription(), "");
+        if (!now.equals(comment.isBlank() ? "" : comment)) owner.setDescription(comment.isBlank() ? null : comment);
+    }
+
+    /** Whether the operand has this equate already and no other. */
+    private static boolean standsAlone(ghidra.program.model.symbol.EquateTable table, Address at, int operand, String name) {
+        java.util.List<ghidra.program.model.symbol.Equate> there = table.getEquates(at, operand);
+        return there.size() == 1 && there.get(0).getName().equals(name);
+    }
+
+    /** The same for a constant of the C, found by its hash. */
+    private static boolean standsOnC(ghidra.program.model.symbol.EquateTable table, CConstant constant, String name) {
+        int held = 0;
+        boolean named = false;
+        for (ghidra.program.model.symbol.Equate other : table.getEquates(constant.at())) {
+            for (ghidra.program.model.symbol.EquateReference reference : other.getReferences(constant.at())) {
+                if (reference.getDynamicHashValue() != constant.hash()) continue;
+                held++;
+                named |= other.getName().equals(name);
+            }
+        }
+        return held == 1 && named;
     }
 
     /**
@@ -8674,6 +8721,7 @@ public class Owner {
             }
         }
         ghidra.program.model.symbol.Equate equate;
+        boolean placed;
         if (owner != null) {
             ghidra.program.model.symbol.Equate same = table.getEquate(name);
             if (same != null && same.getValue() != value) {
@@ -8682,11 +8730,12 @@ public class Owner {
                     + "; nothing was changed");
             }
             long member = member(owner, name, value, value, comment);
-            if (enumComment != null) owner.setDescription(enumComment.isBlank() ? null : enumComment);
+            describeEnum(owner, enumComment);
             Harvest.recordType(program, owner.getName(), ExportCode.typeC(owner));
             String formatted = ghidra.program.database.symbol.EquateManager
                 .formatNameForEquate(owner.getUniversalID(), member);
-            dropEquatesOnC(table, constant);
+            placed = standsOnC(table, constant, formatted);
+            if (!placed) dropEquatesOnC(table, constant);
             equate = table.getEquate(formatted);
             if (equate == null) equate = table.createEquate(formatted, member);
             answer.addProperty("enum", owner.getName());
@@ -8698,10 +8747,14 @@ public class Owner {
             if (equate != null && equate.getValue() != value) {
                 throw new Failure(409, name + " already stands for 0x" + Long.toHexString(equate.getValue()).toUpperCase());
             }
-            dropEquatesOnC(table, constant);
+            placed = standsOnC(table, constant, name);
+            if (!placed) {
+                dropEquatesOnC(table, constant);
+                equate = table.getEquate(name);
+            }
             if (equate == null) equate = table.createEquate(name, value);
         }
-        equate.addReference(constant.hash(), constant.at());
+        if (!placed) equate.addReference(constant.hash(), constant.at());
         Function function = program.getFunctionManager().getFunctionContaining(asked);
         if (function != null) decompiled.remove(function.getEntryPoint());
         int dropped = dropCarriedAddress(function, value);
@@ -9002,6 +9055,25 @@ public class Owner {
             new ghidra.app.cmd.disassemble.DisassembleCommand(end, null, true).applyTo(program, TaskMonitor.DUMMY);
         }
 
+        JsonObject settled = settleFunctions(touched, clearFrom, clearTo);
+        JsonArray marksLost = restoreMarks(kept);
+        changeReason(Harvest.CODE_REASON, start, body);
+
+        JsonObject answer = identity();
+        answer.addProperty("start", hex(start));
+        answer.addProperty("end", hex(end));
+        answer.add("instructions", decoded);
+        if (marksLost.size() > 0) answer.add("marks_lost", marksLost);
+        for (String key : settled.keySet()) answer.add(key, settled.get(key));
+        return answer;
+    }
+
+    /**
+     * The functions over code that was decoded again: the body of each follows
+     * its instructions; one whose entry now lies inside an instruction goes when
+     * nobody named it, and is told when somebody did.
+     */
+    private JsonObject settleFunctions(java.util.Set<Address> touched, Address clearFrom, Address clearTo) throws Exception {
         JsonArray removed = new JsonArray();
         JsonArray inside = new JsonArray();
         for (Address entry : new java.util.ArrayList<>(touched)) {
@@ -9026,18 +9098,11 @@ public class Owner {
             ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(program, function, TaskMonitor.DUMMY);
             functions.add(hex(entry));
         }
-        JsonArray marksLost = restoreMarks(kept);
-        changeReason(Harvest.CODE_REASON, start, body);
-
-        JsonObject answer = identity();
-        answer.addProperty("start", hex(start));
-        answer.addProperty("end", hex(end));
-        answer.add("instructions", decoded);
-        if (marksLost.size() > 0) answer.add("marks_lost", marksLost);
-        answer.add("functions", functions);
-        if (removed.size() > 0) answer.add("functions_removed", removed);
-        if (inside.size() > 0) answer.add("entries_inside_instructions", inside);
-        return answer;
+        JsonObject settled = new JsonObject();
+        settled.add("functions", functions);
+        if (removed.size() > 0) settled.add("functions_removed", removed);
+        if (inside.size() > 0) settled.add("entries_inside_instructions", inside);
+        return settled;
     }
 
     /**
@@ -9409,6 +9474,7 @@ public class Owner {
         JsonObject answer = identity();
         answer.addProperty("address", hex(address));
         answer.addProperty("kind", kind.name().toLowerCase());
+        answer.addProperty("text", unit.getComment(kind));
         return answer;
     }
 
@@ -9511,8 +9577,14 @@ public class Owner {
                 if (label != null && !label.isDynamic()) item.addProperty("name", label.getName());
                 dataCleared.add(item);
             }
-            DataUtilities.createData(program, address, type, -1,
-                                     DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+            // The datum that is there already is no change.
+            Data there = program.getListing().getDefinedDataAt(address);
+            if (there == null || there.getLength() != type.getLength()
+                    || !there.getDataType().getPathName().equals(type.getPathName())
+                    || !there.getDataType().isEquivalent(type)) {
+                DataUtilities.createData(program, address, type, -1,
+                                         DataUtilities.ClearDataMode.CLEAR_ALL_CONFLICT_DATA);
+            }
             if (program.getListing().getDefinedDataAt(address) == null) {
                 throw new Failure(409, "no datum was made at " + hex(address));
             }
@@ -10166,7 +10238,7 @@ public class Owner {
         try (OutputStream body = exchange.getResponseBody()) { body.write(bytes); }
     }
 
-    private void error(HttpExchange exchange, int status, String message) { error(exchange, status, null, message); }
+    private void error(HttpExchange exchange, int status, String message) { error(exchange, status, Failure.classOf(status), message); }
 
     private void error(HttpExchange exchange, int status, String code, String message) {
         try {

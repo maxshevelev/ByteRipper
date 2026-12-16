@@ -105,10 +105,18 @@ final class Types {
             throw new Owner.Failure(409, found.getName() + " is still used — " + String.join("; ", uses)
                 + " — retype those first; nothing was deleted");
         }
-        if (!manager.remove(found)) throw new Owner.Failure(409, found.getName() + " is still used and cannot be deleted");
-        Harvest.forgetType(program, found.getName());
+        // The structure or enum under a typedef, by its tag, is the same type to
+        // a review: left behind it would hold its members' types in use.
+        DataType tagged = found instanceof TypeDef typedef ? typedef.getDataType() : null;
+        String deleted = found.getName();
+        if (!manager.remove(found)) throw new Owner.Failure(409, deleted + " is still used and cannot be deleted");
+        Harvest.forgetType(program, deleted);
+        if (tagged != null && tagged.getDataTypeManager() == manager && tagged.getName().equals("_" + deleted)
+                && owner.typeUsedBy(tagged, 1).isEmpty() && manager.remove(tagged)) {
+            Harvest.forgetType(program, "_" + deleted);
+        }
         JsonObject answer = owner.identity();
-        answer.addProperty("deleted", found.getName());
+        answer.addProperty("deleted", deleted);
         return answer;
     }
 

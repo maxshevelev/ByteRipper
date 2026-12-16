@@ -2159,6 +2159,8 @@ public class ExportCode extends GhidraScript {
         static final class Value {
             final java.util.TreeSet<Long> constants = new java.util.TreeSet<>();
             int parameter = -1;
+            /** What is added to the parameter: an EC's command port is its data port plus 4. */
+            long plus;
             int pointee = -1;
             boolean computed;
 
@@ -2169,7 +2171,11 @@ public class ExportCode extends GhidraScript {
 
             void merge(Value other) {
                 constants.addAll(other.constants);
-                if (other.parameter >= 0) parameter = parameter < 0 || parameter == other.parameter ? other.parameter : parameter;
+                if (other.parameter >= 0) {
+                    if (parameter < 0) plus = other.plus;
+                    else if (parameter == other.parameter && plus != other.plus) computed = true;
+                    if (parameter < 0) parameter = other.parameter;
+                }
                 if (other.pointee >= 0) pointee = pointee < 0 || pointee == other.pointee ? other.pointee : pointee;
                 computed |= other.computed;
                 if (constants.size() > MOST) { constants.clear(); computed = true; }
@@ -2179,7 +2185,7 @@ public class ExportCode extends GhidraScript {
                 Value v = new Value();
                 long mask = size >= 8 ? -1L : (1L << (8 * size)) - 1;
                 for (long c : constants) v.constants.add(c & mask);
-                v.parameter = parameter; v.pointee = pointee; v.computed = computed;
+                v.parameter = parameter; v.plus = plus; v.pointee = pointee; v.computed = computed;
                 return v;
             }
         }
@@ -2282,7 +2288,7 @@ public class ExportCode extends GhidraScript {
                     int from = def.getInput(0).getSize();
                     Value v = new Value();
                     for (long c : inner.constants) v.constants.add((c << (64 - 8 * from)) >> (64 - 8 * from));
-                    v.parameter = inner.parameter; v.pointee = inner.pointee; v.computed = inner.computed;
+                    v.parameter = inner.parameter; v.plus = inner.plus; v.pointee = inner.pointee; v.computed = inner.computed;
                     return v.masked(size);
                 }
                 case PcodeOp.SUBPIECE: {
@@ -2291,7 +2297,7 @@ public class ExportCode extends GhidraScript {
                     if (shift != 0 && inner.open()) return Value.computed();
                     Value v = new Value();
                     for (long c : inner.constants) v.constants.add(c >>> shift);
-                    v.parameter = inner.parameter; v.pointee = inner.pointee; v.computed = inner.computed;
+                    v.parameter = inner.parameter; v.plus = inner.plus; v.pointee = inner.pointee; v.computed = inner.computed;
                     return v.masked(size);
                 }
                 case PcodeOp.MULTIEQUAL: {
@@ -2302,7 +2308,7 @@ public class ExportCode extends GhidraScript {
                 case PcodeOp.LOAD: {
                     Value pointer = value(def.getInput(1), depth + 1);
                     Value v = new Value();
-                    if (pointer.parameter >= 0 && pointer.constants.isEmpty()) v.pointee = pointer.parameter;
+                    if (pointer.parameter >= 0 && pointer.plus == 0 && pointer.constants.isEmpty()) v.pointee = pointer.parameter;
                     else v.computed = true;
                     return v;
                 }
@@ -2310,6 +2316,16 @@ public class ExportCode extends GhidraScript {
                 case PcodeOp.INT_LEFT: case PcodeOp.INT_RIGHT: {
                     Value left = value(def.getInput(0), depth + 1);
                     Value right = value(def.getInput(1), depth + 1);
+                    if (def.getOpcode() == PcodeOp.INT_ADD) {
+                        Value base = left.parameter >= 0 ? left : right, added = base == left ? right : left;
+                        if (base.parameter >= 0 && base.pointee < 0 && !base.computed && base.constants.isEmpty()
+                                && !added.open() && !added.computed && added.constants.size() == 1) {
+                            Value v = new Value();
+                            v.parameter = base.parameter;
+                            v.plus = base.plus + added.constants.first();
+                            return v;
+                        }
+                    }
                     if (left.open() || right.open() || left.computed || right.computed
                             || left.constants.size() * right.constants.size() > MOST) return Value.computed();
                     Value v = new Value();
@@ -2340,7 +2356,7 @@ public class ExportCode extends GhidraScript {
             if (def == null || def.getOpcode() != PcodeOp.PTRSUB || !def.getInput(1).isConstant()) {
                 Value passed = value(argument, 0);
                 Value v = new Value();
-                if (passed.parameter >= 0) v.parameter = passed.parameter;
+                if (passed.parameter >= 0 && passed.plus == 0) v.parameter = passed.parameter;
                 else v.computed = true;
                 return v;
             }
@@ -2368,8 +2384,16 @@ public class ExportCode extends GhidraScript {
             v.constants.addAll(value.constants);
             v.computed = value.computed;
             if (value.parameter >= 0) {
-                if (value.parameter < call.arguments.size()) v.merge(call.arguments.get(value.parameter));
-                else v.computed = true;
+                if (value.parameter < call.arguments.size()) {
+                    Value passed = call.arguments.get(value.parameter), moved = new Value();
+                    for (long c : passed.constants) moved.constants.add(c + value.plus);
+                    moved.parameter = passed.parameter;
+                    moved.plus = passed.plus + value.plus;
+                    // What a parameter points at, plus something, is followed no further.
+                    if (value.plus == 0) moved.pointee = passed.pointee;
+                    moved.computed = passed.computed || value.plus != 0 && passed.pointee >= 0;
+                    v.merge(moved);
+                } else v.computed = true;
             }
             if (value.pointee >= 0) {
                 if (value.pointee < call.pointees.size()) {
@@ -2402,8 +2426,8 @@ public class ExportCode extends GhidraScript {
                     Sink next = new Sink();
                     next.site = call.site;
                     next.function = caller.getEntryPoint();
-                    next.port = substitute(sink.port, call);
-                    next.value = substitute(sink.value, call);
+                    next.port = substitute(sink.port, call).masked(2);
+                    next.value = substitute(sink.value, call).masked(sink.width);
                     next.width = sink.width;
                     next.via.add(sink.function);
                     next.via.addAll(sink.via);
