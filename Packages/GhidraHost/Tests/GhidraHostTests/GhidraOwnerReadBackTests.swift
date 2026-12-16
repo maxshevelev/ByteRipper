@@ -1079,11 +1079,24 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let published = try await count()
         XCTAssertEqual(published, 3)
         XCTAssertEqual(try self.published()?.writes, 3)
-        await host.stop(module)
+        _ = try await host.library(module, .init(action: .apply))
+        let linked = try await count()
+        XCTAssertEqual(linked, 3, "linking every match is what an open does")
+        // What a publish counted is on the disk: a killed owner comes back with
+        // it, and the next write is due.
+        let record = try await host.owner(of: module)
+        kill(pid_t(record.pid), SIGKILL)
+        for _ in 0..<30 where (try? await GhidraHost.call(record.port, "GET", "/v1/hello", timeout: 1)) != nil {
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
         let again = try await count()
         XCTAssertEqual(again, 3)
+        try await post("/v1/set/comment", ["address": all[0], "kind": "plate", "text": "Four."])
+        let due = await host.holdsUnpublishedWrites(module)
+        XCTAssertTrue(due)
+        await host.stop(module)
         let file = directory.appendingPathComponent("projects").appendingPathComponent(module.hex).appendingPathComponent("writes")
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "3")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "4")
     }
 
     /// A placeholder the C prints that no local or parameter carries — a

@@ -113,10 +113,11 @@ extension GhidraHost {
             typeConflictOrigins: Self.typeOrigins(headers["x-owner-type-origins"]), types: types,
             staleLinks: await staleLinks(port: port), held: held)
         await Self.readings?.ended("offers and facts")
-        // Last, the module still held: the export saves and settles what it
-        // prints, and that is in what was read.
-        let hello = try? await Self.ask(port, OwnerCalls.hello, timeout: 10)
-        seen.writes = hello?.writes
+        // The module still held. The export saved the program before it read
+        // it, so the disk holds every write this number counts: an owner that
+        // dies later comes back with no smaller one. Without the number there
+        // is no snapshot: one asked for later would count a later write.
+        seen.writes = try await Self.ask(port, OwnerCalls.hello, timeout: 60).writes
         return seen
     }
 

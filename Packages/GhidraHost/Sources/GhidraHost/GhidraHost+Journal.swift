@@ -380,8 +380,9 @@ extension GhidraHost {
         if !journal.did(.state) {
             guard let manifest = journal.manifest else { throw GhidraHostError(.owner, "the journal names no analysis") }
             var state = try project.state()
-            // Where the count stood when the program was read; a journal of
-            // before it was written down has no write since.
+            // Where the count stood when the program was read. Only a journal of
+            // an older build has none, and takes today's: a publish made now
+            // stops before its commit when the owner does not say the number.
             var writes = journal.writesAt
             if writes == nil { writes = try? await Self.ask(record.port, OwnerCalls.hello, timeout: 10).writes }
             // A publish that stored nothing new keeps its time: `at` says when

@@ -492,7 +492,8 @@ public enum ModuleFormat {
         return !written(function).isEqual(written(before))
     }
 
-    /// The fields `stored` sets; every other it keeps or removes.
+    /// The fields `stored` and `graded` set; every other they keep or remove.
+    /// One set there and not named here would leave the old artifact in place.
     private static let writtenFields = ["registry", "targets", "name", "name_source", "review_level", "review_gaps"]
 
     /// The review document without what it says of the links: their decisions,

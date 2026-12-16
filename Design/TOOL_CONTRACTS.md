@@ -82,7 +82,7 @@ The program has one number, `writes`. It grows by one with every change an agent
 made in the program — a call with several items counts each — and never otherwise. A refused
 change, a read, a dry run, a save and a comment or description set to the text it has do not
 move it. Nor does anything the host does by itself: the automatic links of a
-create, the marks and links of a publish's last phase, the preparation of an older
+create, the same links made by `ghidra_library_apply` with no address, the marks and links of a publish's last phase, the preparation of an older
 project. Such changes are stored, but a review has not written them.
 
 The number is kept **in the program, in the same transaction as the change**. A rollback
@@ -96,8 +96,8 @@ is above 0. What Ghidra named by itself never counts.
 The store's record of the module says `published_through = N`: every write up to N
 is in the last revision. **Unpublished** means `writes > N`; a function is unpublished when
 its own number is above N. Nothing else is consulted: no modification number, no flag, no
-comparison of two exports. A publish saves the program before it commits, so N is never
-above what the disk holds.
+comparison of two exports. A publish saves the program before it reads it, with the writes
+held, so N is never above what the disk holds.
 
 ### 2.3 Function
 
