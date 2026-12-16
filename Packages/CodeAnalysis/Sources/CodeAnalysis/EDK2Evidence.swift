@@ -188,7 +188,11 @@ public enum EDK2Evidence {
                         #"^\s*global\s+ASM_PFX\(\s*"# + escaped + #"\s*\)"#]
         let regexes = patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
         var found: [Int] = []
-        for (index, line) in text.components(separatedBy: "\n").enumerated() {
+        // EDK2 keeps many sources with CRLF, which Swift reads as one character:
+        // on Linux a split at "\n" found no line end there (issue d10045a3).
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
+        for (index, part) in lines.enumerated() {
+            let line = String(part)
             let range = NSRange(line.startIndex..., in: line)
             if regexes.contains(where: { $0.firstMatch(in: line, range: range) != nil }) { found.append(index + 1) }
         }

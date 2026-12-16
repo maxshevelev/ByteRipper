@@ -120,6 +120,17 @@ final class EDK2EvidenceTests: XCTestCase {
         XCTAssertEqual(comment.outcome, .notDefinition)
     }
 
+    /// Windows line ends number the lines as any others (issue d10045a3).
+    func testAFileWithWindowsLineEndsHasTheSameLines() {
+        let text = "; a comment\r\n\r\nglobal ASM_PFX(SevIoReadFifo8)\r\nASM_PFX(SevIoReadFifo8):\r\n    ret\r\n"
+        let unix = text.replacingOccurrences(of: "\r\n", with: "\n")
+        for source in [text, unix] {
+            XCTAssertEqual(EDK2Evidence.definitions(of: "SevIoReadFifo8", in: source, path: "IoFifoSev.nasm"), [3, 4])
+        }
+        let c = "VOID\r\nFill (\r\n  VOID\r\n  )\r\n{\r\n}\r\n"
+        XCTAssertEqual(EDK2Evidence.definitions(of: "Fill", in: c, path: "Fill.c"), [2])
+    }
+
     func testEachWayItFailsIsItsOwnOutcome() {
         XCTAssertEqual(outcome("A plate with no evidence.").outcome, .noEvidence)
         XCTAssertEqual(outcome("Evidence: EDK2 BaseMemoryLib CopyMem: returns Destination").outcome, .unparseable)

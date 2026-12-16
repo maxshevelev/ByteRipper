@@ -71,7 +71,9 @@ public struct GuidSeed: Codable, Equatable, Sendable {
         var found: [Declared] = []
         let pattern = #"^\s*(g\w+)\s*=\s*\{\s*0x([0-9A-Fa-f]+)\s*,\s*0x([0-9A-Fa-f]+)\s*,\s*0x([0-9A-Fa-f]+)\s*,\s*\{([^}]*)\}\s*\}"#
         let regex = try? NSRegularExpression(pattern: pattern)
-        for (index, raw) in text.components(separatedBy: "\n").enumerated() {
+        // EDK2's `.dec` files end their lines with CRLF, which is one character
+        // to Swift: on Linux a split at "\n" finds no line end there.
+        for (index, raw) in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("[") {
                 let section = line.dropFirst().prefix { $0 != "]" }.lowercased()
