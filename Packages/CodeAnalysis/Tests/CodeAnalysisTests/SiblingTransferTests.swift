@@ -51,6 +51,24 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(plan.unpaired, [0x500])
     }
 
+    /// The places a reader gave the source's parameters go along, where they
+    /// mean the same in the target: registers and the stack, all of them.
+    func testASignatureCarriesThePlacesOfItsParameters() {
+        func storage(_ params: [[String: Any]]) -> [String]? {
+            let source: [String: Any] = ["functions": ["0x400": ["name": "Put", "signature": "void Put(byte A, byte B)",
+                                                                 "params": params]]]
+            return writes(SiblingTransfer.plan(input(source: source)), "set/signature").first?["storage"] as? [String]
+        }
+        func item(_ ordinal: Int, _ place: String) -> [String: Any] {
+            ["ordinal": ordinal, "name": "P\(ordinal)", "type": "byte", "storage": place]
+        }
+        XCTAssertEqual(storage([item(1, "R2:1,R3:1"), item(0, "R7:1")]), ["R7:1", "R2:1,R3:1"])
+        XCTAssertEqual(storage([item(0, "ECX:4"), item(1, "Stack[0x4]:4")]), ["ECX:4", "Stack[0x4]:4"])
+        XCTAssertNil(storage([item(0, "R7:1"), item(1, "EXTMEM:0787:1")]), "another build keeps it elsewhere")
+        XCTAssertNil(storage([item(1, "R5:1")]), "the first is not a review's")
+        XCTAssertNil(storage([]))
+    }
+
     func testAChangedFunctionGetsItsNameSignatureAndANote() {
         let source: [String: Any] = [
             "functions": ["0x480": ["name": "Fan", "signature": "void Fan(int Speed)",

@@ -196,7 +196,12 @@ final class Signatures {
         Places places = places(function, body, held, sizes, byHand, answer);
         Places given = current(function);
         if (!places.parameters().equals(given.parameters()) || !places.result().equals(given.result())) {
+            String wanted = parsed.convention();
             put(function, places);
+            if (wanted != null && !wanted.equals(function.getCallingConventionName())) {
+                answer.addProperty("convention_dropped", wanted + " does not give these places: the function has the default one, "
+                    + "and the C prints none against them");
+            }
         }
         String unsettled = settleConvention(function);
         if (unsettled != null) answer.addProperty("convention_stays_unknown", unsettled);
@@ -218,7 +223,7 @@ final class Signatures {
         // flag is the function's, not its prototype's.
         boolean noReturn = NO_RETURN.matcher(said).find();
         String written = NO_RETURN.matcher(said).replaceAll(" ").trim();
-        String text = Owner.edk2(written);
+        String text = owner.memories.read(Owner.edk2(written));
         // Ghidra's signature parser misreads the pointers of the return type
         // when the function's name is already a symbol of the program (`T *`
         // came back as `T`, or as `T **`). The text is parsed under a name
@@ -325,6 +330,8 @@ final class Signatures {
         parts.addProperty("name", addressed.getName());
         parts.addProperty("signature", addressed.getPrototypeString(false, false));
         parts.addProperty("return_type", function.getReturnType().getDisplayName());
+        String into = owner.memories.pointsInto(function.getReturnType());
+        if (into != null) parts.addProperty("return_points_into", into);
         parts.addProperty("return_storage", function.getReturn().getVariableStorage().toString());
         JsonArray parameters = new JsonArray();
         for (Parameter parameter : function.getParameters()) {
@@ -332,6 +339,8 @@ final class Signatures {
             item.addProperty("name", parameter.getName());
             item.addProperty("type", parameter.getDataType().getDisplayName());
             item.addProperty("storage", parameter.getVariableStorage().toString());
+            into = owner.memories.pointsInto(parameter.getDataType());
+            if (into != null) item.addProperty("points_into", into);
             parameters.add(item);
         }
         parts.add("parameters", parameters);

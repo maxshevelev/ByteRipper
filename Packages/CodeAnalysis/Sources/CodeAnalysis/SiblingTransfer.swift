@@ -674,6 +674,23 @@ public enum SiblingTransfer {
         return numbers[0]
     }
 
+    /// The places of a function's parameters as a signature's `storage`, where
+    /// they can be said in another module: every parameter, each in registers or
+    /// on the stack. A place in data memory is the module's own address.
+    static func storage(_ params: [[String: Any]]) -> [String]? {
+        let placed = params.compactMap { item -> (Int, String)? in
+            guard let ordinal = item["ordinal"] as? Int, let place = item["storage"] as? String else { return nil }
+            return (ordinal, place)
+        }.sorted { $0.0 < $1.0 }
+        guard !placed.isEmpty, placed.count == params.count, placed.map(\.0) == Array(0..<placed.count) else { return nil }
+        let portable = placed.allSatisfy { _, place in
+            place.split(separator: ",").allSatisfy { piece in
+                piece.hasPrefix("Stack[") || (piece.split(separator: ":").count == 2 && piece.first?.isLetter == true)
+            }
+        }
+        return portable ? placed.map(\.1) : nil
+    }
+
     /// The signature with its function named `name`: the identifier before
     /// the parameter list.
     public static func signature(_ signature: String, named name: String) -> String {
@@ -956,10 +973,14 @@ public enum SiblingTransfer {
                         earlier = (earlier as? String).map { SiblingTransfer.signature($0, named: kept) }
                     }
                     let before = plan.writes.count
+                    // One body is one set of places: what the source's reader
+                    // found, also where no rule of a compiler gives it.
+                    let storage = pair.status == .changed ? nil : SiblingTransfer.storage(item["params"] as? [[String: Any]] ?? [])
                     offer("signature", place: place, source: signature, previous: earlier,
                           target: now?["signature"], held: held?["signature"]) {
-                        Write(path: "set/signature", body: ["address": place, "signature": signature],
-                              what: "signature", place: place)
+                        var body: [String: Any] = ["address": place, "signature": signature]
+                        if let storage { body["storage"] = storage }
+                        return Write(path: "set/signature", body: body, what: "signature", place: place)
                     }
                     if kept != nil, plan.writes.count > before { plan.namesKeptInSignatures.append(place) }
                 }

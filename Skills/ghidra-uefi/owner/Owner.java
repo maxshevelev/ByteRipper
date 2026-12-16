@@ -2473,6 +2473,7 @@ public class Owner {
     private void migrateLibraryStates() throws Exception {
         variables = new Variables(this, program);
         signatures = new Signatures(this, program, variables);
+        memories = new Memories(this, program);
         states = new LibraryStates(program, function -> {
             ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
             return hash == null ? null : reviewDigest(function, hash);
@@ -3517,6 +3518,7 @@ public class Owner {
     private static String wholeText(DataType type) {
         if (type == null) return "";
         if (type instanceof ghidra.program.model.data.TypeDef def) {
+            if (ExportCode.dataMemory(type) != null) return memberText(type);
             DataType base = def.getBaseDataType();
             return base instanceof ghidra.program.model.data.AbstractIntegerDataType ? integerText(base)
                 : wholeText(base);
@@ -3559,6 +3561,11 @@ public class Owner {
             return memberText(bits.getBaseDataType()) + ":" + bits.getBitSize() + "@" + bits.getBitOffset();
         }
         if (type instanceof ghidra.program.model.data.Pointer pointer) return memberText(pointer.getDataType()) + "*";
+        // A pointer into a data memory is that memory's, not a plain one under another name.
+        if (type instanceof ghidra.program.model.data.TypeDef def && ExportCode.dataMemory(type) != null
+            && def.getBaseDataType() instanceof ghidra.program.model.data.Pointer pointer) {
+            return memberText(pointer.getDataType()) + " " + ExportCode.dataMemory(type) + "*";
+        }
         if (type instanceof ghidra.program.model.data.Array array) {
             return memberText(array.getDataType()) + "[" + array.getNumElements() + "]";
         }
@@ -4612,6 +4619,8 @@ public class Owner {
     private Variables variables;
 
     private Signatures signatures;
+
+    Memories memories;
     /** Whose library a registry entry can say it is. */
     static final java.util.List<String> LIBRARY_KINDS = java.util.List.of("edk2", "amd", "intel", "ite", "toolchain");
     /** The tag of an assert routine: the codes it is called with make variants, not functions. */
@@ -9679,6 +9688,8 @@ public class Owner {
         if (!program.getMemory().contains(address)) answer.addProperty("outside_memory", true);
         Data datum = program.getListing().getDefinedDataAt(address);
         if (datum != null) answer.addProperty("type", datum.getDataType().getDisplayName());
+        String into = datum == null ? null : memories.pointsInto(datum.getDataType());
+        if (into != null) answer.addProperty("points_into", into);
         Symbol named = program.getSymbolTable().getPrimarySymbol(address);
         answer.addProperty("name", named == null ? null : named.getName());
         if (answerCleared != null) answer.add("code_cleared", answerCleared);
@@ -11047,6 +11058,7 @@ public class Owner {
     DataType type(String text) throws Failure {
         text = edk2(text);
         if (text.startsWith("/")) return typeAtPath(text);
+        text = memories.read(text).trim();
         importTypes(text);
         String paired = pointerTypedefPath(text);
         if (paired != null) return typeAtPath(paired);

@@ -142,6 +142,8 @@ final class GhidraSignaturesTests: XCTestCase {
         let shaped = try await sign("VOID * Placed(VOID *Pointer, UINT32 Count, UINT32 More)")
         XCTAssertEqual(places(shaped["after"]), ["Stack[0x4]:4", "Stack[0x8]:4", "Stack[0xc]:4"], "\(shaped)")
         XCTAssertEqual(shaped["storage_reset"] as? [String], ["parameters"], "\(shaped)")
+        let said = try await sign("VOID * __stdcall Placed(VOID *Pointer, UINT32 Count)", ["storage": ["EDX:4", "ECX:4"]])
+        XCTAssertTrue((said["convention_dropped"] as? String ?? "").contains("__stdcall"), "\(said)")
         // The result alone by hand: the parameters are still the rule's.
         let result = try await sign("UINT32 Placed(UINT32 One)", ["return_storage": "EDX:4"])
         XCTAssertEqual(part(result, "return_storage") as? String, "EDX:4", "\(result)")
@@ -162,6 +164,7 @@ final class GhidraSignaturesTests: XCTestCase {
         try await refused(two, ["storage": ["ECX:4", "NOPE:4"]], "wrong_storage", saying: "NOPE")
         try await refused(two, ["return_storage": "AL:1"], "wrong_storage", saying: "the result")
         try await refused("UINT32 Refused(NoSuchType One)", [:], "invalid", saying: "NoSuchType")
+        try await refused("UINT32 Refused(UINT8 xdata *One)", [:], "no_such_memory", saying: "xdata")
         try await refused("UINT32", [:], "invalid", saying: "names no function")
     }
 

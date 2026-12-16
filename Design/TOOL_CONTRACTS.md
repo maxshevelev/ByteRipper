@@ -908,7 +908,8 @@ as its type, none used twice. Otherwise `wrong_storage`, with the parameter.
 
 **S4. The convention agrees with the body.** What it takes off the stack is what the
 function's returns take. One left `unknown` goes to the first that agrees; if none does,
-`convention_stays_unknown` says why. One the text names is set as said (S1), and one that stands
+`convention_stays_unknown` says why. A convention that does not give the places the parameters
+have by hand is dropped, and `convention_dropped` names it if the text asked for it. One the text names is set as said (S1), and one that stands
 stays: where it does not agree, `convention_disagrees` says what each takes.
 
 **S5. Read back.** The prototype, read from the program after the write, has the types, places,
@@ -943,7 +944,7 @@ alike: `BYTE xdata *Index`.
 | `code` | CODE | 2 |
 | `xdata` | EXTMEM | 2 |
 | `pdata` | EXTMEM, the page in P2 | 1: refused, the page is not in the type |
-| `idata`, `data` | INTMEM | 1 |
+| `idata`, `data` | INTMEM | 1: one type, named with `idata` |
 
 - Keil's generic pointer, three bytes with the memory in the first, is no pointer type here:
   the decompiler cannot follow a memory that is known only as the program runs. It is a
@@ -951,7 +952,8 @@ alike: `BYTE xdata *Index`.
 - A two-byte pointer without a word stays what it is today, code memory; the answer says
   `points_into`, so the reader sees which memory was taken.
 - The program holds such a pointer as a typedef of Ghidra's own kind for it, named
-  `BYTE_xdata_ptr`, and the C prints that name. Tried on 2026-12-16 in Ghidra 12.2: a caller
+  `BYTE_xdata_ptr`, and the C prints that name. The name alone, in a text from another program
+  (a registry entry's signature), makes the type where it is missing. Tried on 2026-12-16 in Ghidra 12.2: a caller
   then prints the variable in XDATA and no code label, for `xdata` and `idata` alike, and a
   structure's fields are read through it.
 - The word is in the type's C as it is read back, and in the shared types. Two types that

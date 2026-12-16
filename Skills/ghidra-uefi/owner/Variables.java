@@ -697,6 +697,9 @@ final class Variables {
             answer.addProperty("type", stored.getDataType().getDisplayName());
             answer.addProperty("parameter", stored instanceof Parameter);
         }
+        DataType typed = symbol != null ? symbol.getDataType() : stored != null ? stored.getDataType() : null;
+        String into = owner.memories.pointsInto(typed);
+        if (into != null) answer.addProperty("points_into", into);
         answer.addProperty("unchanged", false);
         answer.addProperty("shown", symbol != null && prints(results, name));
         return answer;

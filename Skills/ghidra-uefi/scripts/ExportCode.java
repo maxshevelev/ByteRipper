@@ -1669,6 +1669,12 @@ public class ExportCode extends GhidraScript {
             // `typedef R (*X)(…)` is Ghidra's typedef X of `/functions/X *`:
             // printed by display name it read `typedef X * X;`, a typedef of
             // itself, and taken back as C it became one (issue 07cb5e92).
+            String memory = dataMemory(def);
+            if (memory != null && base instanceof Pointer pointer) {
+                DataType pointee = pointer.getDataType();
+                return "typedef " + (pointee == null ? "void" : pointee.getDisplayName()) + " " + memory + " * "
+                    + def.getName() + ";";
+            }
             String pointerToFunction = functionPointerDeclarator(base, def.getName());
             if (pointerToFunction != null) return "typedef " + pointerToFunction + ";";
             return "typedef " + declarator(base, def.getName()) + ";";
@@ -1676,6 +1682,20 @@ public class ExportCode extends GhidraScript {
         if (type instanceof Composite || type instanceof Enum) return typeBody(type) + ";";
         if (type instanceof FunctionDefinition function) return function.getPrototypeString() + ";";
         return type.getDisplayName();
+    }
+
+    /**
+     * Keil's word for the data memory of an 8051 a pointer type points into,
+     * which Ghidra keeps as the address-space setting of a typedef: `xdata`,
+     * `idata`; another space by its name, null for a type that names none.
+     */
+    static String dataMemory(DataType type) {
+        while (type instanceof TypeDef def) {
+            String space = ghidra.program.model.data.AddressSpaceSettingsDefinition.DEF.getValue(def.getDefaultSettings());
+            if (space != null) return space.equals("EXTMEM") ? "xdata" : space.equals("INTMEM") ? "idata" : space;
+            type = def.getDataType();
+        }
+        return null;
     }
 
     private static String typeBody(DataType type) {

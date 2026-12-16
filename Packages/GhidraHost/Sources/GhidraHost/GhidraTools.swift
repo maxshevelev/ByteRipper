@@ -1414,7 +1414,7 @@ public enum GhidraTools {
                     "storage": AgentSchema.string("The local's storage, e.g. \"EAX:4\" or \"Stack[-0x18]:4\"."),
                     "first_use": AgentSchema.string("For a register local: the address of its first use."),
                     "ordinal": AgentSchema.integer("Or a parameter by its position, from 0."),
-                    "type": AgentSchema.string("A C type for it, e.g. \"EFI_PEI_SERVICES **\"."),
+                    "type": AgentSchema.string("A C type for it, e.g. \"EFI_PEI_SERVICES **\"; on an 8051 `BYTE xdata *` says which memory a pointer points into (`xdata`, `idata`, `code`)."),
                     "shared": AgentSchema.boolean(
                         "Name the whole storage once, for a slot the decompiler shows as several "
                         + "variables; with this, `storage` alone names it and `first_use` is not given."),
@@ -1492,7 +1492,7 @@ public enum GhidraTools {
                   + "(`EDX:4,EAX:4` for 64 bits, high part first, `void`); no dummy parameter is needed for a "
                   + "register the function does not read. Places given by hand stay at the next signature while the "
                   + "number and the sizes of the parameters are the same; otherwise the rule gives them again, and "
-                  + "`storage_reset` says so. A convention that does not give such places is dropped, so the C "
+                  + "`storage_reset` says so. A convention that does not give such places is dropped (`convention_dropped` names one the text asked for), so the C "
                   + "prints none against them. `unaffected` names registers the function leaves as they were beyond "
                   + "what its convention keeps (`[\"EDX\"]` for a helper that never writes EDX): every caller's C then "
                   + "reads the value across the call. Claim it only from the function's instructions, every path, "
@@ -1507,7 +1507,7 @@ public enum GhidraTools {
                   + "its type's, one place twice), `storage_needed`, `name_taken` (a local or another function holds "
                   + "the name), `not_kept` (read back, the program does not hold what was asked).",
                   ["address": AgentSchema.string("The function's entry address."),
-                   "signature": AgentSchema.string("The C prototype."),
+                   "signature": AgentSchema.string("The C prototype. On an 8051 Keil's word before the `*` says which memory a pointer points into: `BYTE xdata *Index` (`xdata`, `idata`, `data`, `code`); without one it is code, and `points_into` in the answer says so."),
                    "storage": .object(["type": "array", "items": .object(["type": "string"]),
                                        "description": "Where each parameter is, in order: \"EDX:4\", \"Stack[0x4]:4\"."]),
                    "return_storage": AgentSchema.string("Where the result is: \"EAX:4\", \"EDX:4,EAX:4\", \"void\"."),
@@ -1711,7 +1711,7 @@ public enum GhidraTools {
                   ["address": AgentSchema.string("The address."),
                    "clear_code": AgentSchema.boolean("Remove instructions the type covers and shorten the body."),
                    "name": AgentSchema.string("Its name; empty removes the label."),
-                   "type": AgentSchema.string("Its C type, e.g. \"EFI_GUID\" or \"UINT32[4]\"; empty removes the datum.")],
+                   "type": AgentSchema.string("Its C type, e.g. \"EFI_GUID\" or \"UINT32[4]\", on an 8051 also `BYTE xdata *`; empty removes the datum.")],
                   required: ["address"]) { arguments in
                 var body = try optional(arguments, ["address", "name", "type"])
                 // A boolean, as the schema says: read as a string it was refused every time.
