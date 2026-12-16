@@ -64,7 +64,7 @@ final class Variables {
     }
 
     /** A local of the function's table as it stood before the write. */
-    private record Held(Variable variable, String name, String storage, String firstUse, String type, boolean named) {
+    record Held(Variable variable, String name, String storage, String firstUse, String type, boolean named) {
         JsonObject row(String why) {
             JsonObject row = new JsonObject();
             row.addProperty("name", name);
@@ -75,6 +75,7 @@ final class Variables {
             if (why != null) row.addProperty("why", why);
             return row;
         }
+        VariableStorage place() { return variable.getVariableStorage(); }
         String said() { return name + " (" + storage + " @ " + firstUse + ")"; }
     }
 
@@ -743,7 +744,7 @@ final class Variables {
 
     // MARK: - Reading
 
-    private List<Held> held(Function function) {
+    List<Held> held(Function function) {
         List<Held> held = new ArrayList<>();
         for (Variable variable : function.getLocalVariables()) {
             held.add(new Held(variable, variable.getName(), variable.getVariableStorage().toString(),
@@ -853,7 +854,7 @@ final class Variables {
     }
 
     /** The very type a place holds: its path in the program as well as its layout. */
-    private static boolean sameHeldType(DataType held, DataType asked) {
+    static boolean sameHeldType(DataType held, DataType asked) {
         return held.isEquivalent(asked) && held.getPathName().equals(asked.getPathName());
     }
 

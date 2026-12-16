@@ -224,12 +224,12 @@ final class GhidraOwnerSilentWritesTests: XCTestCase {
         let entry = try XCTUnwrap(all.last)
         let stdcall = try await post("/v1/set/signature", ["address": entry,
                                                        "signature": "UINTN __stdcall PurgedHelper (UINTN Value)"])
-        XCTAssertEqual(stdcall["calling_convention"] as? String, "__stdcall", "\(stdcall)")
+        XCTAssertEqual((stdcall["after"] as? [String: Any])?["calling_convention"] as? String, "__stdcall", "\(stdcall)")
         let before = try await read("/v1/function/\(entry)")
         XCTAssertNil(before["stack_purge"], "\(before)")
         let efiapi = try await post("/v1/set/signature", ["address": entry,
                                                       "signature": "UINTN EFIAPI PurgedHelper (IN UINTN Value)"])
-        XCTAssertEqual(efiapi["calling_convention"] as? String, "__cdecl", "\(efiapi)")
+        XCTAssertEqual((efiapi["after"] as? [String: Any])?["calling_convention"] as? String, "__cdecl", "\(efiapi)")
         let after = try await read("/v1/function/\(entry)")
         XCTAssertNil(after["stack_purge"], "\(after)")
     }

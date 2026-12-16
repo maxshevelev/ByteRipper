@@ -660,10 +660,12 @@ final class GhidraHostCandidateTests: XCTestCase {
             "address": thunk, "signature": "UINT32 ThunkSigned(UINT32 First, UINT32 Second)", "by": "agent"])))
         let target = try XCTUnwrap(signed["thunk_of"] as? [String: Any], "\(signed)")
         XCTAssertNotEqual(target["entry"] as? String, thunk)
-        XCTAssertTrue((target["signature"] as? String ?? "").contains("Second"), "\(target)")
-        XCTAssertFalse((target["signature_before"] as? String ?? "").contains("Second"), "\(target)")
-        let note = try XCTUnwrap(signed["note"] as? String, "\(signed)")
-        XCTAssertTrue(note.contains(target["name"] as? String ?? "?") && note.contains("sign the target"), note)
+        func signature(_ side: String) -> String { (signed[side] as? [String: Any])?["signature"] as? String ?? "" }
+        XCTAssertTrue(signature("after").contains("Second"), "\(signed)")
+        XCTAssertFalse(signature("before").contains("Second"), "\(signed)")
+        let read = try json(await host.read(module, "/v1/function/\(try XCTUnwrap(target["entry"] as? String))"))
+        XCTAssertTrue((read["signature"] as? String ?? "").contains("Second"), "\(read)")
+        XCTAssertEqual(read["name"] as? String, target["name"] as? String, "the name in the text is the thunk's")
     }
 
     func testANameOnTheOldListDoesNotMakeALibraryFunction() async throws {

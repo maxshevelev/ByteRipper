@@ -49,7 +49,7 @@ final class ECSignatureAndTempsTests: XCTestCase {
             do { _ = try await signature(text); return "answered" } catch { return "\(error)" }
         }
         let bool = try await signature("BOOL UtilMemEqual(const UINT8 *A, const UINT8 *B, UINT8 Count)")
-        XCTAssertTrue((bool["signature"] as? String ?? "\(bool)").hasPrefix("BOOL UtilMemEqual(UINT8 * A"), "\(bool)")
+        XCTAssertTrue(((bool["after"] as? [String: Any])?["signature"] as? String ?? "\(bool)").hasPrefix("BOOL UtilMemEqual(UINT8 * A"), "\(bool)")
         let boolean = try await signature("BOOLEAN UtilMemEqual(CONST UINT8 *A, CONST CHAR8 *B, UINTN Count)")
         XCTAssertTrue("\(boolean)".contains("BOOLEAN UtilMemEqual"), "\(boolean)")
         XCTAssertTrue("\(boolean)".contains("UINTN Count"), "\(boolean)")

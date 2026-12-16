@@ -892,30 +892,40 @@ places (`storage`, `return_storage`), registers kept (`unaffected`), `no_return`
 | places | given by hand: they stay while the number and sizes of the parameters are the same, otherwise the convention gives them again and the answer says `storage_reset`. Never by hand: the convention's |
 | `unaffected`, `no_return` | stay |
 
-By hand means the function carries Ghidra's mark of custom storage, and the mark of the rule of
-S2 is not on it: the rule's own places are given again at each signature.
+By hand means the places are not those the rule of S2 gives the function's present prototype.
+Nothing is marked in the program for it, so a project made before this rule is read the same.
+Parameters and result are told apart: either can be by hand while the other is the rule's, and
+`storage_reset` names which went. A registry entry's prototype (§7) is taken whole, and keeps
+nothing of what stood there.
 
 **S2. Places by rule.** Without places given by hand: a 32-bit UEFI stack has no hole before
 a 64-bit value; an 8051 function takes Keil C51's registers. Where the rule has no answer,
 the call names the parameter it stops at, says that Keil keeps it in the function's own
-segment of XDATA or DATA, asks for `storage`, and changes nothing. Today
-such a call is answered as done with Ghidra's own places, which are wrong there.
+segment of XDATA or DATA, asks for `storage`, and changes nothing: `storage_needed`.
 
 **S3. A place fits its type.** The number of places is the number of parameters, each as large
 as its type, none used twice. Otherwise `wrong_storage`, with the parameter.
 
 **S4. The convention agrees with the body.** What it takes off the stack is what the
-function's returns take. One left `unknown` goes to the first that agrees; if none does, the
-answer says why.
+function's returns take. One left `unknown` goes to the first that agrees; if none does,
+`convention_stays_unknown` says why. One the text names is set as said (S1), and one that stands
+stays: where it does not agree, `convention_disagrees` says what each takes.
 
 **S5. Read back.** The prototype, read from the program after the write, has the types, places,
 convention and flags asked for; the function decompiles if it did before. Otherwise
-`not_kept`. Every name a review gave to a local is kept, or is in `locals_removed`, as in V4.
+`not_kept`. Every name a review gave to a local is kept, or is in `locals_removed`, as in V4:
+`why: parameter` where a parameter now lies on its place.
 
 **S6.** The answer has `before` and `after`, each with every part. What changed is the
-difference of the two, so no part needs a field of its own for "was".
+difference of the two, so no part needs a field of its own for "was". Where they are equal the
+answer says `unchanged`, and a call whose every part stands already writes nothing.
 
-**S7. A thunk has no prototype.** The call on it signs the target, and `thunk_of` names that. A
+The refusals: `invalid` (the text does not parse, or the language has no such register),
+`wrong_storage`, `storage_needed`, `name_taken` (a local holds a parameter's name, or the module
+has another symbol of the function's name), `not_kept`.
+
+**S7. A thunk has no prototype.** The call on it signs the target, and `thunk_of` names that;
+the name in the text is the thunk's own. A
 target linked to the registry follows §2.3, F7: the write is a write on the target.
 
 ### 15.1 Where a pointer points

@@ -96,16 +96,14 @@ final class GhidraOwnerRemarksTests: XCTestCase {
         throw XCTSkip("no function printed the comment")
     }
 
-    /// A UINT64 a 32-bit convention moves is put back, and named in the answer.
-    func testASignatureSaysWhatTheConventionAligned() async throws {
+    /// A UINT64 on a 32-bit stack has no hole before it, and the answer says where everything is.
+    func testASignatureSaysWhereItsParametersAre() async throws {
         let all = try await entries()
         let entry = try XCTUnwrap(all.first)
         let answer = try await post("/v1/set/signature", ["address": entry, "signature": "void RemarkFn(UINT32 First, UINT64 Wide, UINT32 Last)"])
-        let aligned = (answer["aligned"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-        let plain = try await post("/v1/set/signature", ["address": entry, "signature": "void RemarkFn(UINT32 First, UINT32 Last)"])
-        XCTAssertNil(plain["aligned"], "\(plain)")
-        print("aligned: \(aligned), storage \(answer)")
-        XCTAssertEqual(aligned.first, "Wide", "\(answer)")
+        let placed = (answer["after"] as? [String: Any])?["parameters"] as? [[String: Any]] ?? []
+        XCTAssertEqual(placed.compactMap { $0["storage"] as? String }, ["Stack[0x4]:4", "Stack[0x8]:8", "Stack[0x10]:4"],
+                       "\(answer)")
     }
 
     /// Several operands in one call; `in_c` on one, `not_in_c` over many.

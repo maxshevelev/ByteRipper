@@ -234,8 +234,8 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: a stale symbol invisible in the C can hold a name across sessions.
 - **V8.** When `ghidra_signature` answers "Parameter name conflict, likely due to concurrent operation", rename the local holding that name and sign again.
   Why: a local already held the name; there is no concurrency.
-- **V9.** For a 64-bit argument on a 32-bit stack, pass `storage` for every parameter and `return_storage`, and check them at the instructions. Type a 64-bit stack local by its 4-byte storage (`Stack[-0x18]:4`, type `UINT64`).
-  Why: a `UINT64` parameter was aligned to 8 and moved the next one a slot, with `ok`.
+- **V9.** For a 64-bit argument on a 32-bit stack, check the places in the answer's `after` at the instructions; the signature puts no hole before it. Type a 64-bit stack local by its 4-byte storage (`Stack[-0x18]:4`, type `UINT64`).
+  Why: a convention that aligns a `UINT64` to 8 moves every parameter after it a slot.
 - **V10.** After signing a tail-jump stub, read the jump target's signature and a few callers' locals before publishing.
   Why: a stub's signature rewrote its target and its siblings; the answer named only the stub.
 - **V11.** A `locals` gap with every local named means an untyped local: give each `undefined…` a real type (`void **` is honest for an unknown target).

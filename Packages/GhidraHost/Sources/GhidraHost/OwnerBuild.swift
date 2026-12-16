@@ -32,6 +32,7 @@ public struct OwnerSources: Equatable, Sendable {
                                     owner.appendingPathComponent("LibraryStates.java"),
                                     owner.appendingPathComponent("TypeText.java"),
                                     owner.appendingPathComponent("Variables.java"),
+                                    owner.appendingPathComponent("Signatures.java"),
                                     scripts.appendingPathComponent("ExportCode.java"),
                                     scripts.appendingPathComponent("ApplyUefi.java"),
                                     scripts.appendingPathComponent("ApplyItEc.java"),

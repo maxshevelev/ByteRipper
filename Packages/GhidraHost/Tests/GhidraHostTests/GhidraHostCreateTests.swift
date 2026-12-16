@@ -370,7 +370,7 @@ final class GhidraHostLibraryTests: XCTestCase {
         let set = try json(await host.write(source, "/v1/set/signature", body: body([
             "address": at, "signature": "void * GetHobList(void)", "by": "agent", "reason": "EDK2 HobLib GetHobList",
             "unaffected": ["edx"]])))
-        let convention = try XCTUnwrap(set["calling_convention"] as? String)
+        let convention = try XCTUnwrap((set["after"] as? [String: Any])?["calling_convention"] as? String)
         XCTAssertTrue(convention.hasSuffix("_keeps_EDX"), "\(set)")
         _ = try await host.write(source, "/v1/set/comment", body: body([
             "address": at, "kind": "plate", "text": "EDK2 HobLib GetHobList: the plate."]))

@@ -38,10 +38,8 @@ import com.sun.net.httpserver.HttpServer;
 import ghidra.GhidraApplicationLayout;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
-import ghidra.app.cmd.function.ApplyFunctionSignatureCmd;
 import ghidra.app.script.GhidraState;
 import ghidra.app.util.cparser.C.CParser;
-import ghidra.app.util.cparser.C.CParserUtils;
 import ghidra.app.script.ScriptControls;
 import ghidra.base.project.GhidraProject;
 import ghidra.framework.Application;
@@ -56,7 +54,6 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeConflictHandler;
 import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.FileDataTypeManager;
-import ghidra.program.model.data.FunctionDefinitionDataType;
 import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.CommentType;
 import ghidra.program.model.listing.Data;
@@ -423,7 +420,7 @@ public class Owner {
                     case "/v1/rename/variable" -> write(exchange, variables::write);
                     case "/v1/rename/variables" -> batch(exchange, variables::write);
                     case "/v1/set/comments" -> batch(exchange, this::setComment);
-                    case "/v1/set/signature" -> write(exchange, this::setSignature);
+                    case "/v1/set/signature" -> write(exchange, signatures::write);
                     case "/v1/set/comment" -> write(exchange, this::setComment);
                     case "/v1/set/data" -> write(exchange, grouped(this::setData, "variables"));
                     case "/v1/set/description" -> write(exchange, this::setDescription);
@@ -1279,7 +1276,7 @@ public class Owner {
         // The bytes it takes off the stack as it returns, which every
         // caller's C is built from: said when there are any.
         if (function.getStackPurgeSize() != 0) answer.addProperty("stack_purge", function.getStackPurgeSize());
-        JsonArray keptRegisters = keptRegisters(function);
+        JsonArray keptRegisters = Signatures.keptRegisters(function);
         if (keptRegisters != null) answer.add("unaffected_kept", keptRegisters);
         String plate = function.getComment();
         if (plate != null && !plate.isBlank()) answer.addProperty("plate", plate);
@@ -2109,7 +2106,7 @@ public class Owner {
             // A preview's links read as the publish's do, and are given back too.
             if (dryRun) refreshLibraryStates();
             named = nameFunctionPointerMembers();
-            named |= settleUnknownConventions();
+            named |= signatures.settleUnknownConventions();
         } finally {
             if (!dryRun) endTransaction(transaction, named, before);
         }
@@ -2169,7 +2166,7 @@ public class Owner {
         boolean named = false;
         try {
             named = nameFunctionPointerMembers();
-            named |= settleUnknownConventions();
+            named |= signatures.settleUnknownConventions();
         } finally {
             endTransaction(transaction, named, before);
         }
@@ -2475,6 +2472,7 @@ public class Owner {
     /** A project of an older build brought to the states of `LibraryStates`, once: no review's write. */
     private void migrateLibraryStates() throws Exception {
         variables = new Variables(this, program);
+        signatures = new Signatures(this, program, variables);
         states = new LibraryStates(program, function -> {
             ghidra.feature.fid.hash.FidHashQuad hash = ExportCode.bodyHash(function);
             return hash == null ? null : reviewDigest(function, hash);
@@ -4612,6 +4610,8 @@ public class Owner {
     private LibraryStates states;
     /** A function's variables: the only writer of them. */
     private Variables variables;
+
+    private Signatures signatures;
     /** Whose library a registry entry can say it is. */
     static final java.util.List<String> LIBRARY_KINDS = java.util.List.of("edk2", "amd", "intel", "ite", "toolchain");
     /** The tag of an assert routine: the codes it is called with make variants, not functions. */
@@ -4680,7 +4680,7 @@ public class Owner {
     }
 
     /** The registry mark of a function, or null. */
-    private JsonObject libraryMark(Function function) { return states.link(function); }
+    JsonObject libraryMark(Function function) { return states.link(function); }
 
     /** Whose library the entry a function links to is, as its mark keeps it. */
     private static String markKind(Function function, JsonObject mark) {
@@ -4960,7 +4960,7 @@ public class Owner {
         why.addProperty("reason", oldName.equals(name) ? reason : reason + " (was " + oldName + ")");
         why.addProperty("by", "agent");
         if (!sameSignature(function, entry)) {
-            applySignature(function, entry, why);
+            signatures.apply(function, entry, why);
             filled.add("signature");
         }
         why(at, why);
@@ -5098,35 +5098,6 @@ public class Owner {
         return true;
     }
 
-    private void applySignature(Function function, JsonObject entry, JsonObject why) throws Exception {
-        JsonObject request = why.deepCopy();
-        request.addProperty("address", hex(function.getEntryPoint()));
-        request.addProperty("signature", required(entry, "signature"));
-        setSignature(request);
-        String convention = namedConvention(entry);
-        if (convention != null && !convention.equals(function.getCallingConventionName())) {
-            useConvention(function, convention);
-        }
-        JsonArray params = entry.has("params") ? entry.getAsJsonArray("params") : new JsonArray();
-        Parameter[] current = function.getParameters();
-        if (params.size() != current.length) {
-            throw new Failure(400, "the signature gave " + current.length + " parameters, the entry lists "
-                              + params.size());
-        }
-        boolean moved = false;
-        JsonArray storage = new JsonArray();
-        for (int index = 0; index < current.length; index++) {
-            String place = params.get(index).getAsJsonObject().get("storage").getAsString();
-            storage.add(place);
-            if (!current[index].getVariableStorage().toString().equals(place)) moved = true;
-        }
-        if (moved) {
-            JsonObject places = new JsonObject();
-            places.add("storage", storage);
-            applyStorage(function, places);
-        }
-    }
-
     private void applyLocals(Function function, JsonObject entry, boolean whole, JsonArray filled,
                              JsonArray differences, JsonArray unplaced) throws Exception {
         JsonArray locals = entry.has("locals") ? entry.getAsJsonArray("locals") : new JsonArray();
@@ -5199,7 +5170,7 @@ public class Owner {
             try {
                 if (held == null) {
                     function.addLocalVariable(new ghidra.program.model.listing.LocalVariableImpl(
-                        name, firstUse, type, storage(place, type.getLength()), program), SourceType.USER_DEFINED);
+                        name, firstUse, type, signatures.storage(place, type.getLength()), program), SourceType.USER_DEFINED);
                     filled.add("local " + name);
                     continue;
                 }
@@ -5888,10 +5859,7 @@ public class Owner {
             JsonObject answer = identity();
             JsonObject cases = ApplyIte8051.keilCases(program, TaskMonitor.DUMMY);
             for (String key : cases.keySet()) answer.add(key, cases.get(key));
-            decompiler.closeProgram();
-            decompiler.setOptions(ExportCode.decompileOptions(program));
-            decompiler.openProgram(program);
-            decompilers.reopen();
+            reopenDecompilers();
             return answer;
         }
         if (!body.has("extent") || !body.has("refs_past_extent") || !body.get("refs_past_extent").isJsonArray()) {
@@ -7541,7 +7509,13 @@ public class Owner {
      * program (`take_text`) and sends the write again.
      */
     private void requireEntryText(HttpExchange exchange, JsonObject body) throws Exception {
-        if (!isEdit(exchange.getRequestURI().getPath())) return;
+        String path = exchange.getRequestURI().getPath();
+        if (!isEdit(path)) return;
+        // Signing a thunk is a write on its target (§2.3, F7).
+        if (path.equals("/v1/set/signature") && body.has("address")) {
+            Function target = Signatures.signed(functionAt(body.get("address").getAsString()));
+            body.addProperty(Signatures.THUNK_TARGET, hex(target.getEntryPoint()));
+        }
         java.util.LinkedHashSet<String> untaken = new java.util.LinkedHashSet<>();
         for (String place : writePlaces(body)) {
             Address at;
@@ -7581,7 +7555,7 @@ public class Owner {
 
     private static java.util.List<String> writePlaces(JsonObject body) {
         java.util.List<String> places = new java.util.ArrayList<>();
-        for (String key : new String[] {"function", "address"}) {
+        for (String key : new String[] {"function", "address", Signatures.THUNK_TARGET}) {
             if (body.has(key) && body.get(key).isJsonPrimitive()) places.add(body.get(key).getAsString());
         }
         for (String key : new String[] {"functions", "items"}) {
@@ -9332,13 +9306,13 @@ public class Owner {
     }
 
     /** Why a change other than a name was made, kept apart from the name's reason. */
-    private void changeReason(String property, Address address, JsonObject body) throws Exception {
+    void changeReason(String property, Address address, JsonObject body) throws Exception {
         String reason = string(body, "reason", null);
         if (reason != null && !reason.isBlank()) propertyMap(property).add(address, reason);
     }
 
     /** Who made a name and why, beside the reason ApplyUefi gives its own. */
-    private void why(Address address, JsonObject body) throws Exception {
+    void why(Address address, JsonObject body) throws Exception {
         String reason = string(body, "reason", null);
         String by = string(body, "by", "agent");
         if (!by.equals("agent") && !by.equals("person")) throw new Failure(400, "by is agent or person");
@@ -9498,697 +9472,6 @@ public class Owner {
     }
 
     /**
-     * An inline function-pointer parameter, `BOOLEAN (**Table)(void)`, comes
-     * out of Ghidra's parser as a function type named after the parameter —
-     * `Table * * Table`, and a program type `/functions/Table` that collides
-     * with any other `Table` (issue 25962cd2). Its function type is named
-     * after the function and the parameter instead, as a structure's member is
-     * after the structure and the field.
-     */
-    private void nameFunctionPointerParameters(FunctionDefinitionDataType signature, String function) {
-        ghidra.program.model.data.ParameterDefinition[] parameters = signature.getArguments();
-        boolean changed = false;
-        for (ghidra.program.model.data.ParameterDefinition parameter : parameters) {
-            int depth = 0;
-            DataType inner = parameter.getDataType();
-            while (inner instanceof ghidra.program.model.data.Pointer pointer && pointer.getDataType() != null) {
-                inner = pointer.getDataType();
-                depth++;
-            }
-            if (depth == 0 || !(inner instanceof ghidra.program.model.data.FunctionDefinition definition)
-                || parameter.getName() == null || !definition.getName().equals(parameter.getName())) continue;
-            DataType copy = definition.copy(program.getDataTypeManager());
-            try {
-                copy.setName(function + "_" + parameter.getName());
-            } catch (Exception error) {
-                continue;
-            }
-            DataType wrapped = program.getDataTypeManager().resolve(copy, DataTypeConflictHandler.REPLACE_HANDLER);
-            for (int level = 0; level < depth; level++) {
-                wrapped = new ghidra.program.model.data.PointerDataType(wrapped, program.getDataTypeManager());
-            }
-            parameter.setDataType(wrapped);
-            changed = true;
-        }
-        if (changed) signature.setArguments(parameters);
-    }
-
-    private JsonObject setSignature(JsonObject body) throws Exception {
-        Function function = functionAt(required(body, "address"));
-        String nameBefore = function.getName();
-        // A thunk has no prototype of its own: Ghidra keeps one, the target's,
-        // so a signature given to the thunk is the target's too. The answer
-        // names the target and its prototype before, so the change is not silent.
-        Function target = function.isThunk() ? function.getThunkedFunction(true) : null;
-        String targetBefore = target == null ? null : target.getPrototypeString(false, false);
-        String said = required(body, "signature");
-        // A function that never returns says so in C (`__noreturn`,
-        // `_Noreturn`, `noreturn`, `__attribute__((noreturn))`), or with
-        // `no_return`; Ghidra's parser takes none of the spellings, and the
-        // flag is the function's, not its prototype's. A signature that says
-        // nothing leaves the flag as it was.
-        java.util.regex.Matcher noReturnWord = NO_RETURN.matcher(said);
-        Boolean noReturn = noReturnWord.find() ? Boolean.TRUE : null;
-        String written = NO_RETURN.matcher(said).replaceAll(" ").trim();
-        if (body.has("no_return")) noReturn = body.get("no_return").getAsBoolean();
-        String text = edk2(written);
-        // Ghidra's signature parser misreads the pointers of the return type
-        // when the function's name is already a symbol of the program (`T *`
-        // came back as `T`, or as `T **`). The text is parsed under a name
-        // nothing has, and the real one is set afterwards.
-        java.util.regex.Matcher named = java.util.regex.Pattern
-            .compile("([A-Za-z_][A-Za-z0-9_]*)\\s*\\(").matcher(text);
-        if (!named.find()) throw new Failure(400, "the signature names no function");
-        String name = named.group(1);
-        String parsed = text.substring(0, named.start(1)) + " __byteripper_signature"
-                        + text.substring(named.end(1));
-        importTypes(parsed);
-        FunctionDefinitionDataType signature;
-        try {
-            signature = CParserUtils.parseSignature((ghidra.app.services.DataTypeManagerService) null,
-                                                    program, parsed, false);
-        } catch (Exception error) {
-            throw new Failure(400, "the signature does not parse: " + parseRefusal(error.getMessage(), parsed));
-        }
-        if (signature == null) throw new Failure(400, "the signature does not parse");
-        signature.setName(name);
-        nameFunctionPointerParameters(signature, name);
-        // EDK2 defines EFIAPI as `__cdecl` on IA32 (ProcessorBind.h): the
-        // caller takes the arguments off the stack. Erased as a macro, it left
-        // the function with whatever convention analysis guessed — `__stdcall`
-        // for SetJump, which ends in `JMP ECX` (issue 4d07e597).
-        if (written.matches("(?s).*\\bEFIAPI\\b.*") && program.getDefaultPointerSize() == 4
-                && program.getCompilerSpec().getCallingConvention("__cdecl") != null
-                && !text.matches("(?s).*\\b__(cdecl|stdcall|fastcall|thiscall|vectorcall)\\b.*")) {
-            signature.setCallingConvention("__cdecl");
-        }
-        ApplyFunctionSignatureCmd command =
-            new ApplyFunctionSignatureCmd(function.getEntryPoint(), signature, SourceType.USER_DEFINED);
-        if (!command.applyTo(program)) {
-            String held = nameInTheWay(function, signature);
-            throw new Failure(held == null ? 400 : 409, held != null ? held : command.getStatusMsg());
-        }
-        // The command renames only a function Ghidra named; a signature's name
-        // is the reviewer's either way.
-        if (!function.getName().equals(name)) {
-            try {
-                function.setName(name, SourceType.USER_DEFINED);
-            } catch (Exception error) {
-                throw new Failure(409, error.getMessage());
-            }
-        }
-        // Nothing on a 32-bit UEFI stack is aligned past 4 bytes, whatever the
-        // convention's model says of a UINT64: left as it is, the value reads
-        // one slot too high and the C prints `Address._4_4_`. Places given by
-        // the caller are the caller's.
-        JsonArray aligned = new JsonArray();
-        if (!body.has("storage")) {
-            JsonArray packed = packedStack(function, aligned);
-            if (aligned.size() > 0) body.add("storage", packed);
-        }
-        String keil = null;
-        if (!body.has("storage") && "8051".equals(program.getLanguage().getProcessor().toString())) {
-            keil = keilStorage(function, body);
-        }
-        if (body.has("storage") || body.has("return_storage")) applyStorage(function, body);
-        String unsettled = settleConvention(function);
-        if (body.has("unaffected")) keepRegisters(function, body.getAsJsonArray("unaffected"));
-        // Before the purge is settled: a function that never returns purges nothing.
-        if (noReturn != null && function.hasNoReturn() != noReturn) function.setNoReturn(noReturn);
-        Integer purgeBefore = settlePurge(function);
-        // Why the signature is what it is has a place of its own: the name's
-        // reason says where the name came from, and a signature is not that. A
-        // signature that changes the name says so there, and what it replaced.
-        changeReason(Harvest.SIGNATURE_REASON, function.getEntryPoint(), body);
-        if (!function.getName().equals(nameBefore)) {
-            JsonObject renaming = new JsonObject();
-            renaming.addProperty("reason", "named in its signature (was " + nameBefore + ")");
-            if (body.has("by")) renaming.add("by", body.get("by"));
-            why(function.getEntryPoint(), renaming);
-        }
-        JsonObject answer = identity();
-        answer.addProperty("entry", hex(function.getEntryPoint()));
-        answer.addProperty("signature", function.getPrototypeString(false, false));
-        if (aligned.size() > 0) answer.add("aligned", aligned);
-        if (unsettled != null) answer.addProperty("convention_stays_unknown", unsettled);
-        if (keil != null) answer.addProperty("keil_c51_storage", keil);
-        answer.addProperty("calling_convention", function.getCallingConventionName());
-        answer.addProperty("no_return", function.hasNoReturn());
-        if (function.hasNoReturn()) {
-            JsonArray runOn = callersRunningOn(function);
-            if (runOn.size() > 0) {
-                answer.add("callers_running_on", runOn);
-                answer.addProperty("callers_note", "these callers' bodies still hold the instruction after the call: "
-                    + "their C stops at it, but the body ends there only after `ghidra_flow_override` or a body fix");
-            }
-        }
-        if (purgeBefore != null) {
-            answer.addProperty("stack_purge", function.getStackPurgeSize());
-            answer.addProperty("stack_purge_was", purgeBefore);
-        }
-        JsonArray kept = keptRegisters(function);
-        if (kept != null) answer.add("unaffected_kept", kept);
-        if (function.hasCustomVariableStorage()) {
-            JsonArray storage = new JsonArray();
-            for (Parameter parameter : function.getParameters()) storage.add(parameter.getVariableStorage().toString());
-            answer.add("storage", storage);
-            answer.addProperty("return_storage", function.getReturn().getVariableStorage().toString());
-        }
-        if (target != null) {
-            JsonObject thunk = new JsonObject();
-            thunk.addProperty("entry", hex(target.getEntryPoint()));
-            thunk.addProperty("name", target.getName());
-            thunk.addProperty("signature_before", targetBefore);
-            thunk.addProperty("signature", target.getPrototypeString(false, false));
-            answer.add("thunk_of", thunk);
-            if (!target.getPrototypeString(false, false).equals(targetBefore)) {
-                answer.addProperty("note", "this function is a thunk of " + target.getName() + " at "
-                    + hex(target.getEntryPoint()) + ", and a thunk shares its target's prototype: the target's "
-                    + "signature changed too (was `" + targetBefore + "`). Read its callers again; to keep the "
-                    + "target's own signature, sign the target, not the thunk.");
-            }
-        }
-        return answer;
-    }
-
-    /** Call sites of `function` whose caller's body goes on past the call. */
-    private JsonArray callersRunningOn(Function function) {
-        JsonArray found = new JsonArray();
-        for (ghidra.program.model.symbol.Reference reference
-                : program.getReferenceManager().getReferencesTo(function.getEntryPoint())) {
-            if (!reference.getReferenceType().isCall()) continue;
-            Address site = reference.getFromAddress();
-            Function caller = program.getFunctionManager().getFunctionContaining(site);
-            ghidra.program.model.listing.Instruction call = program.getListing().getInstructionAt(site);
-            if (caller == null || call == null) continue;
-            Address next = call.getMaxAddress().next();
-            if (next != null && caller.getBody().contains(next)) {
-                JsonObject item = new JsonObject();
-                item.addProperty("caller", caller.getName());
-                item.addProperty("entry", hex(caller.getEntryPoint()));
-                item.addProperty("call", hex(site));
-                found.add(item);
-            }
-        }
-        return found;
-    }
-
-    /** C's ways of saying a function never returns, as a signature may carry them. */
-    private static final java.util.regex.Pattern NO_RETURN = java.util.regex.Pattern.compile(
-        "__attribute__\\s*\\(\\(\\s*(?:__)?noreturn(?:__)?\\s*\\)\\)|__declspec\\s*\\(\\s*noreturn\\s*\\)"
-        + "|\\b(?:__noreturn|_Noreturn|noreturn|NORETURN)\\b");
-
-    /** What a convention of the program's own adds to the one it is made from. */
-    private static final String KEEPS = "_keeps_";
-
-    /**
-     * Registers the function leaves as they were beyond what its convention
-     * keeps — a helper that never writes EDX, which every x86 convention says
-     * a call destroys. A call's effect on registers is the callee's
-     * convention's, not the function's, so the program gets one of its own:
-     * the function's convention plus these registers as unaffected, kept in
-     * the program as a compiler-spec extension (`__stdcall_keeps_EDX`) and
-     * shared by every function that keeps the same ones. An empty list goes
-     * back to the convention it was made from.
-     */
-    private void keepRegisters(Function function, JsonArray names) throws Exception {
-        ghidra.program.model.lang.CompilerSpec spec = program.getCompilerSpec();
-        String current = function.getCallingConventionName();
-        String root = current.contains(KEEPS) ? current.substring(0, current.indexOf(KEEPS)) : current;
-        ghidra.program.model.lang.PrototypeModel rootModel = spec.getCallingConvention(root);
-        if (rootModel == null) rootModel = spec.getDefaultCallingConvention();
-        root = rootModel.getName();
-        java.util.TreeSet<String> kept = new java.util.TreeSet<>();
-        for (com.google.gson.JsonElement item : names) {
-            String asked = item.getAsString().trim();
-            ghidra.program.model.lang.Register register = program.getRegister(asked.toUpperCase());
-            if (register == null) register = program.getRegister(asked);
-            if (register == null) throw new Failure(400, "no register " + asked + " in this program's language");
-            kept.add(register.getName());
-        }
-        if (kept.isEmpty()) {
-            function.setCallingConvention(root);
-            return;
-        }
-        String name = root + KEEPS + String.join("_", kept);
-        if (spec.getCallingConvention(name) == null) {
-            ghidra.program.model.pcode.XmlEncode encoder = new ghidra.program.model.pcode.XmlEncode();
-            rootModel.encode(encoder, spec.getPcodeInjectLibrary());
-            String xml = keeping(encoder.toString(), name, kept);
-            try {
-                new ghidra.program.database.SpecExtension(program).addReplaceCompilerSpecExtension(xml, TaskMonitor.DUMMY);
-            } catch (Exception error) {
-                throw new Failure(400, "the convention " + name + " was not taken: " + error.getMessage());
-            }
-            // The decompiler process took the compiler spec when it opened the
-            // program: without opening it again, a call to the function reads
-            // as the default convention's.
-            decompiler.closeProgram();
-            decompiler.setOptions(ExportCode.decompileOptions(program));
-            decompiler.openProgram(program);
-            decompilers.reopen();
-        }
-        function.setCallingConvention(name);
-    }
-
-    /**
-     * Sets a convention an entry names. One of a program's own
-     * (`__fastcall_keeps_EDX`) exists only where a review made it, so in
-     * another program it is made the same way first: its root convention
-     * plus the registers its name lists (issue df74bdc2).
-     */
-    private void useConvention(Function function, String name) throws Exception {
-        if (!name.contains(KEEPS) || program.getCompilerSpec().getCallingConvention(name) != null) {
-            function.setCallingConvention(name);
-            return;
-        }
-        String root = name.substring(0, name.indexOf(KEEPS));
-        if (program.getCompilerSpec().getCallingConvention(root) == null) {
-            throw new Failure(400, "the convention " + name + " is made from " + root + ", which this program's language has not got");
-        }
-        function.setCallingConvention(root);
-        JsonArray registers = new JsonArray();
-        for (String register : name.substring(name.indexOf(KEEPS) + KEEPS.length()).split("_")) {
-            if (!register.isEmpty()) registers.add(register);
-        }
-        keepRegisters(function, registers);
-    }
-
-    /** The registers a function's own convention adds as unaffected, or null for a plain one. */
-    private JsonArray keptRegisters(Function function) {
-        String name = function.getCallingConventionName();
-        if (name == null || !name.contains(KEEPS)) return null;
-        JsonArray kept = new JsonArray();
-        for (String register : name.substring(name.indexOf(KEEPS) + KEEPS.length()).split("_")) kept.add(register);
-        return kept;
-    }
-
-    /**
-     * The convention's XML renamed, with the registers out of `killedbycall`
-     * and `likelytrash` and into `unaffected`. A result place that uses one
-     * goes too — x86's `EDX:EAX` for 64 bits: the output is killed by the
-     * call as a whole, so a register in any of its places is destroyed by
-     * every call however `killedbycall` reads.
-     */
-    private String keeping(String xml, String name, java.util.Set<String> kept) throws Exception {
-        javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        org.w3c.dom.Document document = factory.newDocumentBuilder()
-            .parse(new org.xml.sax.InputSource(new java.io.StringReader(xml)));
-        org.w3c.dom.Element prototype = document.getDocumentElement();
-        prototype.setAttribute("name", name);
-        org.w3c.dom.Element unaffected = null;
-        org.w3c.dom.Element output = null;
-        java.util.List<org.w3c.dom.Element> lists = new java.util.ArrayList<>();
-        for (org.w3c.dom.Node child = prototype.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (!(child instanceof org.w3c.dom.Element element)) continue;
-            switch (element.getTagName()) {
-                case "unaffected" -> unaffected = element;
-                case "output" -> output = element;
-                case "killedbycall", "likelytrash" -> lists.add(element);
-                default -> { }
-            }
-        }
-        for (String registerName : kept) {
-            ghidra.program.model.lang.Register register = program.getRegister(registerName);
-            for (org.w3c.dom.Element list : lists) {
-                java.util.List<org.w3c.dom.Node> gone = new java.util.ArrayList<>();
-                for (org.w3c.dom.Node entry = list.getFirstChild(); entry != null; entry = entry.getNextSibling()) {
-                    if (entry instanceof org.w3c.dom.Element element && names(element, register)) gone.add(entry);
-                }
-                for (org.w3c.dom.Node entry : gone) list.removeChild(entry);
-            }
-            if (output != null) {
-                java.util.List<org.w3c.dom.Node> gone = new java.util.ArrayList<>();
-                for (org.w3c.dom.Node entry = output.getFirstChild(); entry != null; entry = entry.getNextSibling()) {
-                    if (!(entry instanceof org.w3c.dom.Element pentry)) continue;
-                    for (org.w3c.dom.Node place = pentry.getFirstChild(); place != null; place = place.getNextSibling()) {
-                        if (place instanceof org.w3c.dom.Element element && (names(element, register) || joins(element, register))) {
-                            gone.add(entry);
-                            break;
-                        }
-                    }
-                }
-                for (org.w3c.dom.Node entry : gone) output.removeChild(entry);
-            }
-            if (unaffected == null) {
-                unaffected = document.createElement("unaffected");
-                prototype.insertBefore(unaffected, lists.isEmpty() ? null : lists.get(0));
-            }
-            org.w3c.dom.Element entry = document.createElement("register");
-            entry.setAttribute("name", register.getName());
-            unaffected.appendChild(entry);
-        }
-        // A list left with no entry goes: the compiler spec's grammar takes
-        // `killedbycall` and `likelytrash` only with one, and x86's
-        // `likelytrash` holds nothing but ECX (issue 1413016b).
-        for (org.w3c.dom.Element list : lists) {
-            boolean empty = true;
-            for (org.w3c.dom.Node entry = list.getFirstChild(); entry != null; entry = entry.getNextSibling()) {
-                if (entry instanceof org.w3c.dom.Element) { empty = false; break; }
-            }
-            if (empty) prototype.removeChild(list);
-        }
-        javax.xml.transform.Transformer transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer();
-        transformer.setOutputProperty(javax.xml.transform.OutputKeys.OMIT_XML_DECLARATION, "yes");
-        java.io.StringWriter out = new java.io.StringWriter();
-        transformer.transform(new javax.xml.transform.dom.DOMSource(document), new javax.xml.transform.stream.StreamResult(out));
-        return out.toString();
-    }
-
-    /** Whether a `join` place has this register as a piece: `piece1="register:0x8:4"`. */
-    private static boolean joins(org.w3c.dom.Element place, ghidra.program.model.lang.Register register) {
-        if (!"join".equals(place.getAttribute("space"))) return false;
-        org.w3c.dom.NamedNodeMap attributes = place.getAttributes();
-        for (int index = 0; index < attributes.getLength(); index++) {
-            org.w3c.dom.Node attribute = attributes.item(index);
-            if (!attribute.getNodeName().startsWith("piece")) continue;
-            String[] parts = attribute.getNodeValue().split(":");
-            if (parts.length < 2) continue;
-            if (parts[0].equalsIgnoreCase(register.getName())) return true;
-            if (!parts[0].equals("register")) continue;
-            try {
-                if (Long.decode(parts[1]) == register.getOffset()) return true;
-            } catch (NumberFormatException error) {
-                // not an offset
-            }
-        }
-        return false;
-    }
-
-    /** Whether a `<register>` or a register `<addr>` entry is this register. */
-    private static boolean names(org.w3c.dom.Element entry, ghidra.program.model.lang.Register register) {
-        if (entry.getTagName().equals("register")) return register.getName().equalsIgnoreCase(entry.getAttribute("name"));
-        if (!entry.getTagName().equals("addr") && !entry.getTagName().equals("varnode")) return false;
-        if (!"register".equals(entry.getAttribute("space"))) return false;
-        try {
-            return Long.decode(entry.getAttribute("offset")) == register.getOffset()
-                && (entry.getAttribute("size").isEmpty()
-                    || Integer.decode(entry.getAttribute("size")) == register.getMinimumByteSize());
-        } catch (NumberFormatException error) {
-            return false;
-        }
-    }
-
-    /**
-     * A signature someone wrote, on a function analysis left at `unknown`: the
-     * decompiler would put a warning in its C for as long as it stays so. A
-     * convention is taken only if it leaves every place where it was and takes
-     * off the stack what the function's own RET does. On IA32 `__cdecl` comes
-     * first, as EFIAPI is `__cdecl` there (ProcessorBind.h); `default` is the
-     * windows spec's `__stdcall`, which would have a plain RET purge its
-     * arguments, and every direct caller's C read the stack wrong after the call.
-     * Answers why not, or null.
-     */
-    private String settleConvention(Function function) throws Exception {
-        if (!Function.UNKNOWN_CALLING_CONVENTION_STRING.equals(function.getCallingConventionName())) return null;
-        ghidra.program.model.lang.CompilerSpec spec = program.getCompilerSpec();
-        java.util.List<String> candidates = new java.util.ArrayList<>();
-        if (program.getDefaultPointerSize() == 4 && spec.getCallingConvention("__cdecl") != null) candidates.add("__cdecl");
-        candidates.add(Function.DEFAULT_CALLING_CONVENTION_STRING);
-        Integer pops = returnPops(function);
-        String before = placesOf(function);
-        java.util.List<String> why = new java.util.ArrayList<>();
-        for (String name : candidates) {
-            ghidra.program.model.lang.PrototypeModel model = name.equals(Function.DEFAULT_CALLING_CONVENTION_STRING)
-                ? spec.getDefaultCallingConvention() : spec.getCallingConvention(name);
-            if (model == null) continue;
-            int extrapop = model.getExtrapop();
-            if (pops != null && extrapop != ghidra.program.model.lang.PrototypeModel.UNKNOWN_EXTRAPOP
-                && extrapop - model.getStackshift() != pops) {
-                why.add(model.getName() + " would take " + (extrapop - model.getStackshift())
-                        + " bytes off the stack, and the function's RET takes " + pops);
-                continue;
-            }
-            function.setCallingConvention(name);
-            String after = placesOf(function);
-            if (before.equals(after)) return null;
-            function.setCallingConvention(Function.UNKNOWN_CALLING_CONVENTION_STRING);
-            why.add(model.getName() + " would move it: " + before + " to " + after);
-        }
-        return why.isEmpty() ? "no convention of this language fits it" : String.join("; ", why);
-    }
-
-    /**
-     * What the function's RET instructions take off the stack beyond the return
-     * address: `RET` 0, `RET 0xc` 12. Null when it has none, or when two disagree.
-     */
-    private Integer returnPops(Function function) {
-        Integer pops = null;
-        for (ghidra.program.model.listing.Instruction instruction
-                : program.getListing().getInstructions(function.getBody(), true)) {
-            if (!instruction.getFlowType().isTerminal() || !instruction.getMnemonicString().toUpperCase().startsWith("RET")) {
-                continue;
-            }
-            int taken = 0;
-            if (instruction.getNumOperands() > 0
-                && instruction.getOpObjects(0).length > 0
-                && instruction.getOpObjects(0)[0] instanceof ghidra.program.model.scalar.Scalar scalar) {
-                taken = (int) scalar.getUnsignedValue();
-            }
-            if (pops != null && pops != taken) return null;
-            pops = taken;
-        }
-        return pops;
-    }
-
-    /**
-     * Functions a signature was written on before a signature settled the
-     * convention, still at `unknown` with their storage locked: each prints
-     * "WARNING: Unknown calling convention -- yet parameter storage is locked" in
-     * its C. A publish settles them the way a signature written now does, and
-     * leaves one no convention fits as it is. A function that reads as a
-     * registry entry is left too: its signature is the entry's, which only a
-     * proposal changes. Inside a transaction; answers whether any changed.
-     */
-    private boolean settleUnknownConventions() {
-        int settled = 0;
-        for (Function function : program.getFunctionManager().getFunctions(true)) {
-            if (function.isThunk() || function.isExternal()
-                || function.getSignatureSource() == SourceType.DEFAULT
-                || !Function.UNKNOWN_CALLING_CONVENTION_STRING.equals(function.getCallingConventionName())
-                || libraryMark(function) != null) continue;
-            try {
-                if (settleConvention(function) == null) {
-                    settlePurge(function);
-                    decompiled.remove(function.getEntryPoint());
-                    settled++;
-                }
-            } catch (Exception error) {
-                System.err.println("OWNER CONVENTION " + hex(function.getEntryPoint()) + ": " + error);
-            }
-        }
-        if (settled > 0) System.out.println("OWNER CONVENTIONS settled " + settled);
-        return settled > 0;
-    }
-
-    /**
-     * The bytes a function takes off the stack as it returns are kept apart
-     * from its convention, as analysis read them, and every caller's C is
-     * built from them. A convention whose model fixes them — `__cdecl` takes
-     * none — sets them; one that leaves them to the function (`__stdcall`)
-     * keeps what analysis found. Answers the size before, or null if unchanged.
-     */
-    private static Integer settlePurge(Function function) throws Exception {
-        ghidra.program.model.lang.PrototypeModel model = function.getCallingConvention();
-        int purge;
-        if (model != null && model.getExtrapop() != ghidra.program.model.lang.PrototypeModel.UNKNOWN_EXTRAPOP) {
-            purge = model.getExtrapop() - model.getStackshift();
-        } else {
-            // A convention that leaves it to the function, or none — the
-            // default one a signature with its own storage takes: the RET
-            // says it (issue 4f6bb983). Left alone, a function made by hand
-            // keeps an unknown purge, and Ghidra counts every parameter in,
-            // the register ones too.
-            Integer returns = purgeOfReturns(function);
-            if (returns == null) return null;
-            purge = returns;
-        }
-        int before = function.getStackPurgeSize();
-        if (before == purge) return null;
-        function.setStackPurgeSize(purge);
-        return before;
-    }
-
-    /**
-     * What every RET of the function takes off the stack: 0 for a plain RET,
-     * n for RET n. Null when the body has none, or when they disagree.
-     */
-    static Integer purgeOfReturns(Function function) {
-        Integer found = null;
-        ghidra.program.model.listing.InstructionIterator instructions =
-            function.getProgram().getListing().getInstructions(function.getBody(), true);
-        while (instructions.hasNext()) {
-            ghidra.program.model.listing.Instruction instruction = instructions.next();
-            String mnemonic = instruction.getMnemonicString().toUpperCase(java.util.Locale.ROOT);
-            if (!mnemonic.equals("RET") && !mnemonic.equals("RETN")) continue;
-            int popped = 0;
-            if (instruction.getNumOperands() > 0) {
-                ghidra.program.model.scalar.Scalar scalar = instruction.getScalar(0);
-                if (scalar == null) return null;
-                popped = (int) scalar.getUnsignedValue();
-            }
-            if (found != null && found != popped) return null;
-            found = popped;
-        }
-        return found;
-    }
-
-    private static String placesOf(Function function) {
-        StringBuilder places = new StringBuilder(function.getReturn().getVariableStorage().toString());
-        for (Parameter parameter : function.getParameters()) places.append(", ").append(parameter.getVariableStorage());
-        return places.toString() + ", purge " + function.getStackPurgeSize();
-    }
-
-    /**
-     * What Ghidra calls a "Parameter name conflict, likely due to concurrent
-     * operation", which no concurrency caused: a local of this function
-     * already holds the name a new parameter asks for.
-     */
-    private String nameInTheWay(Function function, FunctionDefinitionDataType signature) {
-        for (ghidra.program.model.data.ParameterDefinition asked : signature.getArguments()) {
-            for (ghidra.program.model.listing.Variable local : function.getLocalVariables()) {
-                if (local.getName().equals(asked.getName())) {
-                    return "the parameter name " + asked.getName() + " is held by a local of this function ("
-                        + local.getVariableStorage() + "): rename that local first, or name the parameter otherwise";
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Each parameter's place with the holes a 32-bit convention left closed.
-     * A parameter that moves goes in `moved` with the place the convention gave
-     * it, what follows a UINT64 moving with it.
-     */
-    private JsonArray packedStack(Function function, JsonArray moved) {
-        JsonArray places = new JsonArray();
-        if (program.getDefaultPointerSize() != 4) return places;
-        long free = -1;
-        for (Parameter parameter : function.getParameters()) {
-            ghidra.program.model.listing.VariableStorage storage = parameter.getVariableStorage();
-            if (!storage.isStackStorage()) {
-                places.add(storage.toString());
-                continue;
-            }
-            long at = storage.getStackOffset();
-            long place = free >= 0 && at > free ? free : at;
-            String written = String.format("Stack[0x%X]:%d", place, parameter.getLength());
-            places.add(written);
-            if (place != at) {
-                JsonObject item = new JsonObject();
-                item.addProperty("name", parameter.getName());
-                item.addProperty("convention", storage.toString());
-                item.addProperty("storage", written);
-                moved.add(item);
-            }
-            free = (place + Math.max(parameter.getLength(), 4) + 3) & ~3L;
-        }
-        return places;
-    }
-
-    /**
-     * Where each parameter and the result really are, for a function no
-     * calling convention describes: a linker's clone that takes its argument
-     * in EDX, or hands its result back through a pointer in ECX. `storage`
-     * has one entry per parameter of the signature just applied, written as
-     * `ghidra_function` lists storage — `EDX:4`, `Stack[0x4]:4`, `EDX:4,EAX:4`
-     * for a value split over two; `return_storage` the result's, `EAX:4` by
-     * default as the convention put it.
-     */
-    private void applyStorage(Function function, JsonObject body) throws Exception {
-        Parameter[] current = function.getParameters();
-        java.util.List<ghidra.program.model.listing.Variable> parameters = new java.util.ArrayList<>();
-        JsonArray storage = body.has("storage") && body.get("storage").isJsonArray()
-            ? body.getAsJsonArray("storage") : null;
-        if (storage != null && storage.size() != current.length) {
-            throw new Failure(400, "storage names " + storage.size() + " places for " + current.length
-                + " parameters of the signature");
-        }
-        for (int index = 0; index < current.length; index++) {
-            ghidra.program.model.listing.VariableStorage place = storage == null
-                ? current[index].getVariableStorage()
-                : storage(storage.get(index).getAsString(), current[index].getLength());
-            parameters.add(new ghidra.program.model.listing.ParameterImpl(
-                current[index].getName(), current[index].getDataType(), place, program, SourceType.USER_DEFINED));
-        }
-        ghidra.program.model.listing.Parameter result = function.getReturn();
-        ghidra.program.model.listing.VariableStorage resultPlace = body.has("return_storage")
-            ? storage(body.get("return_storage").getAsString(), result.getLength())
-            : result.getVariableStorage();
-        ghidra.program.model.listing.ReturnParameterImpl returned =
-            new ghidra.program.model.listing.ReturnParameterImpl(result.getDataType(), resultPlace, program);
-        // A convention that does not give this storage would print in the C
-        // against it; the default one prints nothing. "unknown" is no way out:
-        // the decompiler writes a warning into the C for it.
-        String convention = conventionGives(function.getCallingConventionName(), returned, parameters)
-            ? function.getCallingConventionName() : Function.DEFAULT_CALLING_CONVENTION_STRING;
-        try {
-            function.updateFunction(convention, returned, parameters,
-                Function.FunctionUpdateType.CUSTOM_STORAGE, true, SourceType.USER_DEFINED);
-        } catch (Exception error) {
-            throw new Failure(400, "the storage does not fit: " + error.getMessage());
-        }
-    }
-
-    /** Keil C51's registers by parameter position: one byte, two, a generic pointer's three, four. */
-    private static final String[][] KEIL_PARAMETERS = {
-        {"R7", "R6R7", "R1R2R3", "R4R5R6R7"},
-        {"R5", "R4R5", "R1R2R3", "R4R5R6R7"},
-        {"R3", "R2R3", "R1R2R3", null},
-    };
-
-    /**
-     * Where Keil C51 passes a signature's parameters and its result, as
-     * `storage` and `return_storage` of the call: the first three parameters
-     * in registers by position and size — a byte in R7, R5, R3; two bytes in
-     * R6:R7, R4:R5, R2:R3; a generic pointer in R1–R3; four bytes in R4–R7 —
-     * the result in R7, R6:R7, R1–R3 or R4–R7. A parameter Keil passes in
-     * memory (a fourth, one whose registers an earlier one took, a size
-     * with no registers, varargs) leaves the places as the convention put
-     * them, and the answer says which; nil when Keil's places were given.
-     * A `return_storage` given by hand (a bit result in CY) is kept, and the
-     * parameters still take Keil's registers (issue 62cc520c).
-     */
-    private String keilStorage(Function function, JsonObject body) {
-        if (function.hasVarArgs()) return "not applied: Keil passes a variadic function's parameters in memory; give `storage`";
-        Parameter[] parameters = function.getParameters();
-        JsonArray places = new JsonArray();
-        java.util.Set<String> taken = new java.util.HashSet<>();
-        for (int index = 0; index < parameters.length; index++) {
-            int size = parameters[index].getLength();
-            int column = size == 1 ? 0 : size == 2 ? 1 : size == 3 ? 2 : size == 4 ? 3 : -1;
-            String register = index < KEIL_PARAMETERS.length && column >= 0 ? KEIL_PARAMETERS[index][column] : null;
-            String why = index >= KEIL_PARAMETERS.length ? "it is past the third"
-                : column < 0 ? "Keil has no registers for " + size + " bytes" : register == null ? "Keil passes a third long in memory" : null;
-            if (register != null) {
-                for (String part : register.substring(1).split("R")) {
-                    if (!taken.add("R" + part)) why = "an earlier parameter holds R" + part;
-                }
-            }
-            if (why != null) {
-                return "not applied: Keil passes " + parameters[index].getName() + " in memory (" + why
-                    + "); give `storage` for every parameter";
-            }
-            places.add(register + ":" + size);
-        }
-        int size = function.getReturn().getLength();
-        DataType returned = function.getReturnType();
-        String result = returned == null || returned instanceof ghidra.program.model.data.VoidDataType || size == 0 ? "void"
-            : size == 1 ? "R7:1" : size == 2 ? "R6R7:2" : size == 3 ? "R1R2R3:3" : size == 4 ? "R4R5R6R7:4" : null;
-        // A result given by hand — a carry in PSW — stays as given; the parameters are still Keil's.
-        if (body.has("return_storage")) {
-            body.add("storage", places);
-            return null;
-        }
-        if (result == null) return "not applied: Keil returns " + size + " bytes in memory; give `return_storage`";
-        body.add("storage", places);
-        body.addProperty("return_storage", result);
-        return null;
-    }
-
-    /**
      * A structure's bit fields laid out from the least significant bit of
      * their unit, as Keil C51 lays them out (issue 9e81ef11). Ghidra's parser
      * follows the big-endian data organization of an 8051 program and gives
@@ -10232,93 +9515,6 @@ public class Owner {
             }
         }
         return true;
-    }
-
-    /** Whether the named convention puts this return value and these parameters where they are. */
-    private boolean conventionGives(String name, ghidra.program.model.listing.ReturnParameterImpl returned,
-                                    java.util.List<ghidra.program.model.listing.Variable> parameters) {
-        ghidra.program.model.lang.PrototypeModel model = program.getCompilerSpec().getCallingConvention(name);
-        if (model == null) return false;
-        ghidra.program.model.data.DataType[] types = new ghidra.program.model.data.DataType[parameters.size() + 1];
-        types[0] = returned.getDataType();
-        for (int index = 0; index < parameters.size(); index++) types[index + 1] = parameters.get(index).getDataType();
-        ghidra.program.model.listing.VariableStorage[] places = model.getStorageLocations(program, types, false);
-        if (places.length != types.length || !places[0].toString().equals(returned.getVariableStorage().toString())) return false;
-        for (int index = 0; index < parameters.size(); index++) {
-            if (!places[index + 1].toString().equals(parameters.get(index).getVariableStorage().toString())) return false;
-        }
-        return true;
-    }
-
-    /**
-     * `EDX:4`, `Stack[0x4]:4`, `EDX:4,EAX:4` (high part first), or `void`.
-     * Where a program has data memory apart from its code — the XDATA and
-     * IDATA of an 8051 — also a place there, which Keil passes a fourth
-     * parameter in: `0xF00787:1`, or `EXTMEM:0787:1` as Ghidra writes it.
-     */
-    private ghidra.program.model.listing.VariableStorage storage(String text, int length) throws Exception {
-        text = text.trim();
-        if (text.isEmpty() || text.equalsIgnoreCase("void")) return ghidra.program.model.listing.VariableStorage.VOID_STORAGE;
-        java.util.List<ghidra.program.model.pcode.Varnode> pieces = new java.util.ArrayList<>();
-        int total = 0;
-        for (String piece : text.split(",")) {
-            piece = piece.trim();
-            java.util.regex.Matcher stack = java.util.regex.Pattern
-                .compile("(?i)stack\\[(-?)(0x[0-9a-f]+|\\d+)\\](?::(\\d+))?").matcher(piece);
-            if (stack.matches()) {
-                long offset = Long.decode(stack.group(2));
-                if (!stack.group(1).isEmpty()) offset = -offset;
-                int size = stack.group(3) != null ? Integer.parseInt(stack.group(3)) : length;
-                pieces.add(new ghidra.program.model.pcode.Varnode(
-                    program.getAddressFactory().getStackSpace().getAddress(offset), size));
-                total += size;
-                continue;
-            }
-            Address memory = dataPlace(piece);
-            if (memory != null) {
-                int size = Integer.parseInt(piece.substring(piece.lastIndexOf(':') + 1));
-                pieces.add(new ghidra.program.model.pcode.Varnode(memory, size));
-                total += size;
-                continue;
-            }
-            String[] parts = piece.split(":");
-            ghidra.program.model.lang.Register register = program.getRegister(parts[0].trim());
-            if (register == null) {
-                throw new Failure(400, "no register or stack place " + piece + ("8051".equals(program.getLanguage().getProcessor().toString())
-                    ? "; a place in XDATA or IDATA is its address and size, as 0xF00787:1 or EXTMEM:0787:1" : ""));
-            }
-            int size = parts.length > 1 ? Integer.parseInt(parts[1].trim()) : register.getMinimumByteSize();
-            pieces.add(new ghidra.program.model.pcode.Varnode(register.getAddress(), size));
-            total += size;
-        }
-        if (length > 0 && total != length) {
-            throw new Failure(400, text + " holds " + total + " bytes for a value of " + length);
-        }
-        return new ghidra.program.model.listing.VariableStorage(program,
-            pieces.toArray(new ghidra.program.model.pcode.Varnode[0]));
-    }
-
-    /** The data memory a storage piece names with its size, nil for any other piece. */
-    private Address dataPlace(String piece) throws Failure {
-        java.util.regex.Matcher place = java.util.regex.Pattern
-            .compile("(?i)(?:([a-z]+):)?(0x)?([0-9a-f]+):\\d+").matcher(piece);
-        if (!place.matches() || (place.group(1) == null) == (place.group(2) == null)) return null;
-        Address at;
-        if (place.group(1) == null) {
-            at = address("0x" + place.group(3));
-        } else {
-            ghidra.program.model.address.AddressSpace space = program.getAddressFactory().getAddressSpace(place.group(1));
-            if (space == null) return null;
-            try {
-                at = space.getAddress(Long.parseUnsignedLong(place.group(3), 16));
-            } catch (Exception error) {
-                throw new Failure(400, piece + " is outside " + space.getName());
-            }
-        }
-        if (!at.isMemoryAddress() || at.getAddressSpace().equals(program.getAddressFactory().getDefaultAddressSpace())) {
-            throw new Failure(400, piece + " is in the code's memory: a parameter's place is a register, the stack or data memory");
-        }
-        return at;
     }
 
     private JsonObject setComment(JsonObject body) throws Exception {
@@ -11693,7 +10889,7 @@ public class Owner {
      * not hold but the EDK2 archive does — `VOID`, a protocol, a PI table —
      * so a signature or a variable can be written the way EDK2 spells it.
      */
-    private void importTypes(String text) {
+    void importTypes(String text) {
         ecBaseTypes();
         if (archive == null && reviewImports() == null) return;
         java.util.regex.Matcher words = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(text);
@@ -11781,7 +10977,7 @@ public class Owner {
         return found;
     }
 
-    private String parseRefusal(String message, String text) {
+    String parseRefusal(String message, String text) {
         String said = message == null ? "" : message.replaceAll("\\s+", " ").trim();
         java.util.regex.Matcher word = java.util.regex.Pattern
             .compile("<IDENTIFIER>\\W*\"\\s*([A-Za-z_][A-Za-z0-9_]*)").matcher(said);
@@ -11795,19 +10991,18 @@ public class Owner {
             if (met != null) said = said.replace("\"" + name, "\"" + met.replace("__byteripper_signature", "<the function's name>"));
             name = maskedWord(text, name.length(), said, true);
         }
-        // A type the parser does not know before a `*` reads to it as a
-        // parameter's name, and it stops at the `*`: the words where a
-        // type stands are looked up instead.
-        if (name == null || knownType(name)) {
-            name = null;
-            java.util.regex.Matcher place = java.util.regex.Pattern
-                .compile("(?:^|[(,])\\s*(?:(?:const|volatile|struct|union|enum|signed|unsigned)\\s+)*([A-Za-z_][A-Za-z0-9_]*)")
-                .matcher(text);
-            while (name == null && place.find()) {
-                if (!knownType(place.group(1)) && !C_WORDS.contains(place.group(1))) name = place.group(1);
-            }
-            if (name == null) return said;
+        // A type the parser does not know reads to it as a parameter's name,
+        // and it stops at the word or the `*` after it: the words where a type
+        // stands are looked up first.
+        java.util.regex.Matcher place = java.util.regex.Pattern
+            .compile("(?:^|[(,])\\s*(?:(?:const|volatile|struct|union|enum|signed|unsigned)\\s+)*([A-Za-z_][A-Za-z0-9_]*)")
+            .matcher(text);
+        while (place.find()) {
+            if (knownType(place.group(1))) continue;
+            name = place.group(1);
+            break;
         }
+        if (name == null || knownType(name)) return said;
         return "unknown type `" + name + "` (" + said + "). " + otherBoards(name) + "The base types this module has: "
             + String.join(", ", baseTypeNames())
             + ", and C's own (void, char, short, int, long, long long, their unsigned forms, bool)";
@@ -11985,7 +11180,7 @@ public class Owner {
         return function;
     }
 
-    private Address address(String text) throws Failure {
+    Address address(String text) throws Failure {
         String digits = text.startsWith("0x") || text.startsWith("0X") ? text.substring(2) : text;
         try {
             long offset = Long.parseUnsignedLong(digits, 16);
@@ -11993,6 +11188,14 @@ public class Owner {
         } catch (Exception error) {
             throw new Failure(400, text + " is not an address");
         }
+    }
+
+    /** A decompiler takes the compiler spec when it opens the program: after a change of it, each opens it again. */
+    void reopenDecompilers() {
+        decompiler.closeProgram();
+        decompiler.setOptions(ExportCode.decompileOptions(program));
+        decompiler.openProgram(program);
+        decompilers.reopen();
     }
 
     /** Drops what was decompiled of a function. */

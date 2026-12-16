@@ -63,7 +63,7 @@ final class GhidraOwnerCustomStorageExportTests: XCTestCase {
         try await post("/v1/set/signature", [
             "address": entry,
             "signature": "EFI_STATUS Dispatch(UINT32 Type, UINT32 Value, UINT32 Instance, EFI_GUID * CallerId, void * Data)",
-            "storage": ["ECX:4", "EDX:4", "R8D:4", "R9:8", "Stack[0x28]:8"], "return_storage": "RAX:8"])
+            "storage": ["ECX:4", "EDX:4", "R8D:4", "R9:8", "Stack[0x30]:8"], "return_storage": "RAX:8"])
         // As the review did: RCX as a whole, from the entry, named and typed.
         // Ghidra would settle the overlap with ECX:4 by deleting Type, and the
         // body sets no value of it to name, so the rename is refused.
@@ -87,7 +87,7 @@ final class GhidraOwnerCustomStorageExportTests: XCTestCase {
         let after = try await read("/v1/function/\(entry)")
         XCTAssertEqual(after["signature"] as? String, liveSignature, "the publish leaves the live function as it was")
         let storage = (after["parameters"] as? [[String: Any]] ?? []).map { $0["storage"] as? String ?? "" }
-        XCTAssertEqual(storage, ["ECX:4", "EDX:4", "R8D:4", "R9:8", "Stack[0x28]:8"])
+        XCTAssertEqual(storage, ["ECX:4", "EDX:4", "R8D:4", "R9:8", "Stack[0x30]:8"])
         let storedC = row["c"] as? String ?? ""
         XCTAssertFalse(storedC.contains("in_ECX"), storedC)
     }

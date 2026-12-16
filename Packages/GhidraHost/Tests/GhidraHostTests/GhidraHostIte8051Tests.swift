@@ -127,6 +127,10 @@ final class GhidraHostIte8051Tests: XCTestCase {
         XCTAssertEqual(after?["entry"] as? String, "0x" + String(lstk.entry.value, radix: 16, uppercase: true), "\(after ?? [:])")
 
         // A signature without storage takes Keil C51's registers.
+        func places(_ answer: [String: Any]) -> [String] {
+            ((answer["after"] as? [String: Any])?["parameters"] as? [[String: Any]] ?? []).compactMap { $0["storage"] as? String }
+        }
+        func result(_ answer: [String: Any]) -> String? { (answer["after"] as? [String: Any])?["return_storage"] as? String }
         func sign(_ signature: String) async throws -> [String: Any] {
             let body = try JSONSerialization.data(withJSONObject: ["address": "0x" + String(switching.entry.value, radix: 16),
                                                                    "signature": signature])
@@ -134,19 +138,40 @@ final class GhidraHostIte8051Tests: XCTestCase {
             return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         }
         var signed = try await sign("unsigned short KeilTest(unsigned char a, unsigned short b, unsigned char c)")
-        XCTAssertEqual(signed["storage"] as? [String], ["R7:1", "R4R5:2", "R3:1"], "\(signed)")
-        XCTAssertEqual(signed["return_storage"] as? String, "R6R7:2")
-        XCTAssertNil(signed["keil_c51_storage"])
-        signed = try await sign("unsigned char KeilTest(unsigned long a, unsigned char b)")
-        XCTAssertNotNil(signed["keil_c51_storage"], "\(signed)")
+        XCTAssertEqual(places(signed), ["R7:1", "R4R5:2", "R3:1"], "\(signed)")
+        XCTAssertEqual(result(signed), "R6R7:2")
+        signed = try await sign("unsigned short KeilTest(unsigned char a, unsigned short b, unsigned char c)")
+        XCTAssertEqual(signed["unchanged"] as? Bool, true, "\(signed)")
+        signed = try await sign("unsigned long KeilTest(unsigned long a)")
+        XCTAssertEqual(places(signed), ["R4R5R6R7:4"], "\(signed)")
+        XCTAssertEqual(result(signed), "R4R5R6R7:4")
+        XCTAssertNil(signed["storage_reset"], "the rule's own places are not given by hand: \(signed)")
+        // Where Keil has no register, the call is refused and names the parameter.
+        for (text, parameter) in [("unsigned char KeilTest(unsigned long a, unsigned char b)", "b"),
+                                  ("void KeilTest(unsigned char a, unsigned char b, unsigned char c, unsigned char d)", "d"),
+                                  ("void KeilTest(unsigned char a, unsigned char b, unsigned long c)", "c")] {
+            do {
+                let answer = try await sign(text)
+                XCTFail("taken: \(answer)")
+            } catch let error as GhidraHostError {
+                XCTAssertEqual(error.code, "storage_needed", "\(error)")
+                XCTAssertTrue("\(error)".contains("passes \(parameter) in memory"), "\(error)")
+            }
+        }
         // A result given by hand (a carry) keeps the parameters Keil's.
         let carry = try JSONSerialization.data(withJSONObject: ["address": "0x" + String(switching.entry.value, radix: 16),
                                                                 "signature": "unsigned char KeilTest(unsigned char a)",
                                                                 "return_storage": "PSW:1"])
         let carryAnswer = try await host.write(module, "/v1/set/signature", body: carry)
         let carried = try XCTUnwrap(try JSONSerialization.jsonObject(with: carryAnswer) as? [String: Any])
-        XCTAssertEqual(carried["storage"] as? [String], ["R7:1"], "\(carried)")
-        XCTAssertEqual(carried["return_storage"] as? String, "PSW:1")
+        XCTAssertEqual(places(carried), ["R7:1"], "\(carried)")
+        XCTAssertEqual(result(carried), "PSW:1")
+        // Signed again in the same shape, the result stays where it was put.
+        signed = try await sign("unsigned char KeilTest(unsigned char Level)")
+        XCTAssertEqual(result(signed), "PSW:1", "\(signed)")
+        signed = try await sign("unsigned short KeilTest(unsigned char Level)")
+        XCTAssertEqual(result(signed), "R6R7:2", "\(signed)")
+        XCTAssertEqual(signed["storage_reset"] as? [String], ["result"], "\(signed)")
 
         // A fourth parameter has its place in XDATA, by its address or as
         // Ghidra writes it (issue 5091e96b); a place in the code is refused.
@@ -158,7 +183,7 @@ final class GhidraHostIte8051Tests: XCTestCase {
         for fourth in ["0xF00787:1", "EXTMEM:0787:1"] {
             let answer = try await host.write(module, "/v1/set/signature", body: try place(fourth))
             let placed = try XCTUnwrap(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
-            XCTAssertEqual((placed["storage"] as? [String])?.last, "EXTMEM:0787:1", "\(placed)")
+            XCTAssertEqual(places(placed).last, "EXTMEM:0787:1", "\(placed)")
         }
         let debounced = try JSONSerialization.jsonObject(with: try await host.read(module, "/v1/function/0x1898D")) as? [String: Any]
         XCTAssertTrue((debounced?["c"] as? String ?? "").contains("Count"), "\(debounced?["c"] ?? "")")

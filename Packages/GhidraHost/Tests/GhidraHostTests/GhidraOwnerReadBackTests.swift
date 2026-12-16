@@ -58,6 +58,11 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         return try await host.release(module, by: "agent")
     }
 
+    /// Where a signature's answer says the parameters are now.
+    private func places(_ answer: [String: Any]) -> [String] {
+        ((answer["after"] as? [String: Any])?["parameters"] as? [[String: Any]] ?? []).compactMap { $0["storage"] as? String }
+    }
+
     private func entries() async throws -> [String] {
         (try await read("/v1/functions")["functions"] as? [[String: Any]] ?? []).compactMap { $0["entry"] as? String }
     }
@@ -266,8 +271,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let answer = try await post("/v1/set/signature", ["address": entry,
                                              "signature": "UINT32 __cdecl Probe(UINT32 First, UINT64 Second, UINT32 Third)",
                                              "by": "agent", "reason": "test"])
-        XCTAssertNil(answer["aligned"], "the convention left a hole the owner had to close: \(answer["aligned"] ?? "")")
-        XCTAssertEqual(answer["calling_convention"] as? String, "__cdecl")
+        XCTAssertEqual((answer["after"] as? [String: Any])?["calling_convention"] as? String, "__cdecl")
         let read = try await read("/v1/function/\(entry)")
         XCTAssertEqual((read["parameters"] as? [[String: Any]])?.map { $0["storage"] as? String },
                        ["Stack[0x4]:4", "Stack[0x8]:8", "Stack[0x10]:4"])
@@ -754,7 +758,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let answer = try await post("/v1/set/signature", ["address": entry,
                                     "signature": "BOOLEAN ProbeCallTable(BOOLEAN (**Table)(void))",
                                     "by": "agent", "reason": "test"])
-        let signature = answer["signature"] as? String ?? ""
+        let signature = (answer["after"] as? [String: Any])?["signature"] as? String ?? ""
         XCTAssertTrue(signature.contains("ProbeCallTable_Table * * Table"), "\(answer)")
         let stray = try? await read("/v1/type?name=Table")
         XCTAssertNil((stray?["program"] as? [String: Any])?["c"], "\(stray ?? [:])")
@@ -1566,10 +1570,10 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let set = try await post("/v1/set/signature", ["address": "0x9A0FD2A", "signature": signature,
                                                        "storage": ["ECX:4"], "return_storage": "EAX:4",
                                                        "unaffected": ["edx"]])
-        XCTAssertEqual(set["unaffected_kept"] as? [String], ["EDX"], "\(set)")
-        let root = try XCTUnwrap((set["calling_convention"] as? String)?.components(separatedBy: "_keeps_").first)
-        XCTAssertEqual(set["calling_convention"] as? String, "\(root)_keeps_EDX", "\(set)")
-        XCTAssertEqual(set["storage"] as? [String], ["ECX:4"], "the places stay: \(set)")
+        XCTAssertEqual((set["after"] as? [String: Any])?["unaffected"] as? [String], ["EDX"], "\(set)")
+        let root = try XCTUnwrap((set["after"] as? [String: Any]).flatMap { $0["calling_convention"] as? String }?.components(separatedBy: "_keeps_").first)
+        XCTAssertEqual((set["after"] as? [String: Any])?["calling_convention"] as? String, "\(root)_keeps_EDX", "\(set)")
+        XCTAssertEqual(places(set), ["ECX:4"], "the places stay: \(set)")
         let callee = try await read("/v1/function/0x9A0FD2A")
         XCTAssertEqual(callee["unaffected_kept"] as? [String], ["EDX"])
         let after = try await read("/v1/function/0x9A0FC4F")["c"] as? String ?? ""
@@ -1581,8 +1585,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let plain = try await post("/v1/set/signature", ["address": "0x9A0FD2A", "signature": signature,
                                                          "storage": ["ECX:4"], "return_storage": "EAX:4",
                                                          "unaffected": [String]()])
-        XCTAssertNil(plain["unaffected_kept"], "\(plain)")
-        XCTAssertEqual(plain["calling_convention"] as? String, root)
+        XCTAssertEqual((plain["after"] as? [String: Any])?["unaffected"] as? [String], [], "\(plain)")
+        XCTAssertEqual((plain["after"] as? [String: Any])?["calling_convention"] as? String, root)
         do {
             _ = try await post("/v1/set/signature", ["address": "0x9A0FD2A", "signature": signature, "unaffected": ["XYZ"]])
             XCTFail("a register the language has not got")
@@ -1600,13 +1604,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let set = try await post("/v1/set/signature", ["address": "0x9A0FD2A", "signature": signature,
                                                        "storage": ["EDX:4"], "return_storage": "EAX:4",
                                                        "unaffected": ["ecx"]])
-        XCTAssertEqual(set["unaffected_kept"] as? [String], ["ECX"], "\(set)")
-        XCTAssertTrue((set["calling_convention"] as? String)?.hasSuffix("_keeps_ECX") == true, "\(set)")
-        XCTAssertEqual(set["storage"] as? [String], ["EDX:4"], "the places stay: \(set)")
+        XCTAssertEqual((set["after"] as? [String: Any])?["unaffected"] as? [String], ["ECX"], "\(set)")
+        XCTAssertTrue(((set["after"] as? [String: Any])?["calling_convention"] as? String)?.hasSuffix("_keeps_ECX") == true, "\(set)")
+        XCTAssertEqual(places(set), ["EDX:4"], "the places stay: \(set)")
         let both = try await post("/v1/set/signature", ["address": "0x9A0FD2A", "signature": signature,
                                                         "storage": ["EDX:4"], "return_storage": "EAX:4",
                                                         "unaffected": ["ecx", "edx"]])
-        XCTAssertEqual(both["unaffected_kept"] as? [String], ["ECX", "EDX"], "\(both)")
+        XCTAssertEqual((both["after"] as? [String: Any])?["unaffected"] as? [String], ["ECX", "EDX"], "\(both)")
         let callee = try await read("/v1/function/0x9A0FD2A")
         XCTAssertEqual(callee["unaffected_kept"] as? [String], ["ECX", "EDX"])
     }
@@ -1788,17 +1792,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         let expected = ["Stack[0x4]:4", "Stack[0x8]:4", "Stack[0xc]:4", "Stack[0x10]:8", "Stack[0x18]:4"]
         let now = try await places()
         XCTAssertEqual(now, expected, "\(answer)")
-        if try GhidraInstall.find().decompilerPatch == nil {
-            let moved = try XCTUnwrap(answer["aligned"] as? [[String: Any]], "\(answer)")
-            XCTAssertEqual(moved.compactMap { $0["name"] as? String }, ["Address", "Buffer"])
-            XCTAssertEqual(moved.first?["convention"] as? String, "Stack[0x14]:8", "\(answer)")
-        } else {
-            // stack-params-1: the convention puts them there, nothing is moved.
-            XCTAssertNil(answer["aligned"], "\(answer)")
-        }
         // Set again, with nothing to move or something else: no storage of the last call stays.
         let narrow = try await post("/v1/set/signature", ["address": entry, "signature": "EFI_STATUS PciRead(UINT32 One, UINT32 Two)"])
-        XCTAssertNil(narrow["aligned"], "\(narrow)")
         let narrowed = try await places()
         XCTAssertEqual(narrowed, ["Stack[0x4]:4", "Stack[0x8]:4"], "\(narrow)")
         let wide = try await post("/v1/set/signature", ["address": entry, "signature": "EFI_STATUS PciRead(UINT32 One, UINT64 Two, UINT32 Three)"])
@@ -1807,7 +1802,6 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         // Places the caller gives stay the caller's.
         let given = try await post("/v1/set/signature", ["address": entry, "signature": signature,
             "storage": ["Stack[0x4]:4", "Stack[0x8]:4", "Stack[0xc]:4", "Stack[0x14]:8", "Stack[0x1c]:4"]])
-        XCTAssertNil(given["aligned"], "\(given)")
         let kept = try await places()
         XCTAssertEqual(kept[3], "Stack[0x14]:8", "\(given)")
     }

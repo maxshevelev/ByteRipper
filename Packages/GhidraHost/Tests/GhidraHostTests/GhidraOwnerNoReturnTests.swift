@@ -48,7 +48,7 @@ final class GhidraOwnerNoReturnTests: XCTestCase {
         let before = try await function(caller)["c"] as? String ?? ""
 
         let marked = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void __noreturn WdtForceReset(void)"])
-        XCTAssertEqual(marked["no_return"] as? Bool, true, "\(marked)")
+        XCTAssertEqual((marked["after"] as? [String: Any])?["no_return"] as? Bool, true, "\(marked)")
         // The caller's body still goes on past the call: said, for a flow override.
         XCTAssertTrue((marked["callers_running_on"] as? [[String: Any]] ?? []).contains { $0["entry"] as? String == caller },
                       "\(marked)")
@@ -62,15 +62,15 @@ final class GhidraOwnerNoReturnTests: XCTestCase {
         for spelling in ["__attribute__((noreturn)) void WdtForceReset(void)", "_Noreturn void WdtForceReset(void)",
                          "noreturn void WdtForceReset(void)"] {
             let answer = try await post("/v1/set/signature", ["address": "0xF958", "signature": spelling])
-            XCTAssertEqual(answer["no_return"] as? Bool, true, "\(spelling): \(answer)")
+            XCTAssertEqual((answer["after"] as? [String: Any])?["no_return"] as? Bool, true, "\(spelling): \(answer)")
         }
         let cleared = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void WdtForceReset(void)",
                                                            "no_return": false])
-        XCTAssertEqual(cleared["no_return"] as? Bool, false, "\(cleared)")
+        XCTAssertEqual((cleared["after"] as? [String: Any])?["no_return"] as? Bool, false, "\(cleared)")
         // A signature that does not say leaves it as it was.
         _ = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void WdtForceReset(void)", "no_return": true])
         let kept = try await post("/v1/set/signature", ["address": "0xF958", "signature": "void WdtForceReset(void)"])
-        XCTAssertEqual(kept["no_return"] as? Bool, true, "\(kept)")
+        XCTAssertEqual((kept["after"] as? [String: Any])?["no_return"] as? Bool, true, "\(kept)")
 
         // A word the parser does not know before the name is named as written.
         do {

@@ -61,7 +61,7 @@ final class GhidraOwnerConventionTests: XCTestCase {
 
         let signed = try await post("/v1/set/signature", [
             "address": body, "signature": "EFI_STATUS Probe(EFI_PEI_SERVICES **PeiServices, VOID *Ppi)"])
-        XCTAssertEqual(signed["calling_convention"] as? String, "__cdecl", "\(signed)")
+        XCTAssertEqual((signed["after"] as? [String: Any])?["calling_convention"] as? String, "__cdecl", "\(signed)")
         XCTAssertNil(signed["convention_stays_unknown"], "\(signed)")
         let function = try await read("/v1/function/\(body)")
         XCTAssertNil(function["stack_purge"], "a plain RET purges nothing: \(function)")
