@@ -93,6 +93,32 @@ public extension CodeArtifact {
                             holdsTheType: types.contains { names.contains($0.name) })
     }
 
+    /// Which of `names` this analysis names anywhere `typeUses` looks, or holds
+    /// as a type of its own: one reading for any number of names.
+    func typesNamed(of names: Set<String>) -> Set<String> {
+        var found: Set<String> = []
+        func look(_ text: String?) {
+            guard let text else { return }
+            for word in Self.identifiers(in: text) {
+                let name = String(word)
+                if names.contains(name) { found.insert(name) }
+            }
+        }
+        for function in functions {
+            look(function.signature)
+            look(function.c)
+        }
+        for symbol in symbols {
+            look(symbol.type)
+            look(symbol.comment)
+        }
+        for type in types {
+            look(type.name)
+            look(type.c)
+        }
+        return found
+    }
+
     private static func identifiers(in text: String) -> [Substring] {
         text.split { !($0.isLetter || $0.isNumber || $0 == "_") }
     }

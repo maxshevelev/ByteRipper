@@ -330,4 +330,17 @@ final class CodeTypeUsesTests: XCTestCase {
     func testANameNothingUsesIsEmpty() throws {
         XCTAssertTrue(try artifact().typeUses(of: ["NOT_HERE"]).isEmpty)
     }
+
+    /// The one reading for many names finds what the reading for each finds.
+    func testTypesNamedAgreeWithTheUsesOfEach() throws {
+        let artifact = try artifact()
+        var words: Set<String> = ["NOT_HERE", "ROM_COPY", "_ROM_COPY"]
+        for type in artifact.types { words.formUnion([type.name, "_" + type.name]) }
+        for symbol in artifact.symbols { if let type = symbol.type { words.insert(type) } }
+        let found = artifact.typesNamed(of: words)
+        XCTAssertFalse(found.isEmpty)
+        for word in words where !word.contains(" ") && !word.contains("*") && !word.contains("[") {
+            XCTAssertEqual(found.contains(word), !artifact.typeUses(of: [word]).isEmpty, word)
+        }
+    }
 }

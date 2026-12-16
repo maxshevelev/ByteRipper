@@ -279,24 +279,14 @@ extension GhidraHost {
     /// replacement.
     func otherTypeHolders(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
         var holders: [String: Set<String>] = [:]
-        var published: Set<SHA256Digest> = []
         let manifests = (try? await writer.newestAnalyses()) ?? []
         let width = Dictionary(manifests.map { ($0.module.sha256, Self.archiveBits(language: $0.module.language ?? "")) },
                                uniquingKeysWith: { first, _ in first })
         let label = Dictionary(manifests.map { ($0.module.sha256, $0.module.name) }, uniquingKeysWith: { first, _ in first })
-        for name in names {
-            for holder in await reviewTypeHolders([name]) where holder.module != module && width[holder.module] == bits {
-                holders[name, default: []].insert(holder.name)
-                published.insert(holder.module)
-            }
-            if let data = try? await typeUses(name: name, limit: 10_000),
-               let modules = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["modules"] as? [[String: Any]] {
-                for row in modules {
-                    guard let hex = row["module"] as? String, let digest = SHA256Digest(hex: hex), digest != module,
-                          width[digest] == bits else { continue }
-                    holders[name, default: []].insert(row["name"] as? String ?? hex)
-                }
-            }
+        let writer = self.writer
+        let others = manifests.filter { $0.module.sha256 != module && width[$0.module.sha256] == bits }
+        for (name, modules) in await Self.typeHolders(names, in: others, read: { try await writer.readObject($0) }) {
+            holders[name, default: []].formUnion(modules)
         }
         for project in GhidraProject.all(in: configuration.projectsRoot) where project.module != module {
             guard let state = try? project.state(), Self.typeGroup(state) == bits else { continue }
@@ -314,6 +304,33 @@ extension GhidraHost {
             }
         }
         return holders.mapValues { $0.sorted() }
+    }
+
+    /// The modules of `manifests` whose last published review or analysis holds
+    /// or names each of `names`, a tag (`_PROBE`) being its typedef's type. Every
+    /// object is read once, however many names: a publish that changed a hundred
+    /// types read every module a hundred times, and ran for an hour.
+    nonisolated static func typeHolders(_ names: [String], in manifests: [AnalysisManifest],
+                                        read: @Sendable (SHA256Digest) async throws -> Data) async -> [String: Set<String>] {
+        func twin(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name }
+        let wanted = Set(names).union(names.map(twin))
+        var holders: [String: Set<String>] = [:]
+        for manifest in manifests {
+            var found: Set<String> = []
+            if let review = manifest.reading?.review, let data = try? await read(review),
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               let types = object["types"] as? [[String: Any]] {
+                found = wanted.intersection(types.compactMap { $0["name"] as? String })
+            }
+            if let data = try? await read(manifest.artifact.sha256),
+               let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) {
+                found.formUnion(artifact.typesNamed(of: wanted))
+            }
+            for name in names where found.contains(name) || found.contains(twin(name)) {
+                holders[name, default: []].insert(manifest.module.name)
+            }
+        }
+        return holders
     }
 
     /// What a refusal adds when the module wrote the types itself: who else

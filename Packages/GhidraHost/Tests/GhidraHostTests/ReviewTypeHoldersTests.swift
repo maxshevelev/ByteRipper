@@ -141,6 +141,33 @@ final class OtherTypeHoldersTests: XCTestCase {
         XCTAssertTrue(GhidraHost.holdersNote(blocking).contains("BdsDxe"))
     }
 
+    /// A publish that changed 117 types read every module 117 times and never
+    /// answered in time (NM-E681, 2026-12-16).
+    func testManyTypesReadEachModuleOnce() async throws {
+        let names = (0..<40).map { "TYPE_\($0)" }
+        for module in 0..<6 {
+            try publish("Board\(module)", language: "NDS32:LE:32:default", types: module == 2 ? ["_TYPE_7"] : [])
+        }
+        let reads = Reads()
+        let store = self.store!
+        let held = await GhidraHost.typeHolders(names, in: try await store.newestAnalyses(), read: {
+            await reads.add($0)
+            return try store.object($0)
+        })
+        XCTAssertEqual(held, ["TYPE_7": ["Board2"]])
+        let most = await reads.most
+        XCTAssertLessThanOrEqual(most, 6, "an object is read once for each module it belongs to")
+        let all = await reads.all
+        XCTAssertEqual(all, 12, "a review and an analysis for each of the six modules, for forty types")
+    }
+
+    private actor Reads {
+        private var counts: [SHA256Digest: Int] = [:]
+        var all: Int { counts.values.reduce(0, +) }
+        var most: Int { counts.values.max() ?? 0 }
+        func add(_ digest: SHA256Digest) { counts[digest, default: 0] += 1 }
+    }
+
     /// An X64 proposal applied tells no Ia32 module that holds a type of the
     /// same name: that one is the Ia32 archive's, and the apply left it alone.
     func testAnX64ApplyTellsNoIa32HolderOfTheSameName() async throws {
