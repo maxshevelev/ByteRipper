@@ -1164,21 +1164,35 @@ final class Types {
         if (!any) return false;
         StructureDataType laid = new StructureDataType(
             structure.getCategoryPath(), structure.getName(), structure.getLength(), structure.getDataTypeManager());
-        for (DataTypeComponent each : structure.getDefinedComponents()) {
-            if (!each.isBitFieldComponent()) {
-                laid.replaceAtOffset(each.getOffset(), each.getDataType(), each.getLength(), each.getFieldName(),
-                                     each.getComment());
+        DataTypeComponent[] members = structure.getDefinedComponents();
+        for (int at = 0; at < members.length;) {
+            DataTypeComponent first = members[at];
+            if (!first.isBitFieldComponent()) {
+                laid.replaceAtOffset(first.getOffset(), first.getDataType(), first.getLength(), first.getFieldName(),
+                                     first.getComment());
+                at++;
                 continue;
             }
-            BitFieldDataType field = (BitFieldDataType) each.getDataType();
-            DataType base = field.getBaseDataType();
-            int unit = Math.max(1, base.getLength());
-            int unitStart = each.getOffset() / unit * unit;
-            // From the most significant bit of the unit, as the parser placed it.
-            int fromTop = each.getOffset() * 8 + (each.getLength() * 8 - field.getBitOffset() - field.getBitSize())
-                - unitStart * 8;
-            laid.insertBitFieldAt(unitStart, unit, fromTop, base, field.getDeclaredBitSize(), each.getFieldName(),
-                                  each.getComment());
+            // The unit starts at its first field, which the parser put at its
+            // top: an offset does not tell it, since an 8051 aligns nothing.
+            // A packed unit not filled is as long as its fields, no longer.
+            int size = bitUnit(first), start = first.getOffset(), next = at + 1;
+            while (next < members.length && members[next].isBitFieldComponent() && bitUnit(members[next]) == size
+                   && members[next].getOffset() + members[next].getLength() <= start + size) next++;
+            int limit = next < members.length ? members[next].getOffset() : structure.getLength();
+            int span = Math.max(members[next - 1].getOffset() + members[next - 1].getLength(), Math.min(start + size, limit)) - start;
+            for (; at < next; at++) {
+                DataTypeComponent each = members[at];
+                BitFieldDataType field = (BitFieldDataType) each.getDataType();
+                // From the most significant bit of the unit, as the parser placed it.
+                int fromTop = (each.getOffset() - start + each.getLength()) * 8 - field.getBitOffset() - field.getBitSize();
+                laid.insertBitFieldAt(start, span, fromTop, field.getBaseDataType(), field.getDeclaredBitSize(),
+                                      each.getFieldName(), each.getComment());
+            }
+        }
+        if (laid.getLength() != structure.getLength() || laid.getDefinedComponents().length != members.length) {
+            throw new Owner.Failure(400, "invalid", "the bit fields of " + structure.getName() + " cannot be laid out from "
+                + "the least significant bit: a field crosses its unit. Nothing was changed");
         }
         laid.setDescription(structure.getDescription());
         // A packed structure lays its fields out again by the data
@@ -1191,6 +1205,10 @@ final class Types {
             }
         }
         return true;
+    }
+
+    private static int bitUnit(DataTypeComponent component) {
+        return Math.max(1, ((BitFieldDataType) component.getDataType()).getBaseDataType().getLength());
     }
 
     /**

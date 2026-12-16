@@ -1757,36 +1757,28 @@ public class ExportCode extends GhidraScript {
      */
     static List<DataTypeComponent> asDeclared(Composite composite) {
         List<DataTypeComponent> order = new ArrayList<>(java.util.Arrays.asList(composite.getDefinedComponents()));
-        if (composite instanceof Union) return order;
-        boolean big = composite.getDataOrganization().isBigEndian();
-        int from = 0;
-        while (from < order.size()) {
-            int to = from + 1;
-            if (order.get(from).isBitFieldComponent()) {
-                long unit = bitUnit(order.get(from));
-                while (to < order.size() && order.get(to).isBitFieldComponent() && bitUnit(order.get(to)) == unit) to++;
-                order.subList(from, to).sort(java.util.Comparator.comparingInt(each -> firstBit(each, big)));
+        if (composite instanceof Union || !composite.getDataOrganization().isBigEndian()) return order;
+        // From the end: the field declared first holds the unit's lowest bit,
+        // which is in its last byte, so a unit not filled still ends there.
+        // Its start cannot be told from an offset: an 8051 aligns nothing.
+        int to = order.size();
+        while (to > 0) {
+            int from = to - 1;
+            DataTypeComponent last = order.get(from);
+            if (last.isBitFieldComponent()) {
+                int size = bitUnitSize(last), end = last.getOffset() + last.getLength();
+                while (from > 0 && order.get(from - 1).isBitFieldComponent() && bitUnitSize(order.get(from - 1)) == size
+                       && order.get(from - 1).getOffset() >= end - size) from--;
+                order.subList(from, to).sort(java.util.Comparator.comparingInt(each ->
+                    (end - each.getOffset() - each.getLength()) * 8 + ((BitFieldDataType) each.getDataType()).getBitOffset()));
             }
-            from = to;
+            to = from;
         }
         return order;
     }
 
     private static int bitUnitSize(DataTypeComponent component) {
         return Math.max(1, ((BitFieldDataType) component.getDataType()).getBaseDataType().getLength());
-    }
-
-    /** The unit a bit field lies in: where it starts, and its size. */
-    private static long bitUnit(DataTypeComponent component) {
-        int size = bitUnitSize(component);
-        return ((long) (component.getOffset() / size * size) << 8) | size;
-    }
-
-    /** A bit field's lowest bit, counted from the least significant one of its unit. */
-    private static int firstBit(DataTypeComponent component, boolean big) {
-        int size = bitUnitSize(component), within = component.getOffset() % size;
-        int below = big ? size - within - component.getLength() : within;
-        return below * 8 + ((BitFieldDataType) component.getDataType()).getBitOffset();
     }
 
     /**

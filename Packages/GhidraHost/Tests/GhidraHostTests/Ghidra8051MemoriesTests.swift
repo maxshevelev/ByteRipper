@@ -168,6 +168,29 @@ final class Ghidra8051MemoriesTests: XCTestCase {
         let bitsBack = try await post("/v1/type", ["c": bitsPrinted])
         XCTAssertEqual(bitsBack["unchanged"] as? Bool, true, "\(bitsPrinted): \(bitsBack)")
 
+        // Fields of two bytes at an odd offset, and two units of one byte. Each
+        // field's lowest bit, counted from its unit's, over the bytes given.
+        for (name, members, expected) in [
+            ("TRY_ODD", "UINT8 A; UINT16 F:3; UINT16 G:13; UINT8 Z;", ["F": (3, 0), "G": (3, 3)]),
+            ("TRY_THREE", "UINT8 A; UINT16 F:4; UINT16 G:4; UINT16 H:8;", ["F": (3, 0), "G": (3, 4), "H": (3, 8)]),
+            ("TRY_PART", "UINT8 A; UINT16 F:3; UINT16 G:2; UINT8 Z;", ["F": (2, 0), "G": (2, 3)]),
+            ("TRY_PAIR", "UINT8 A:1; UINT8 B:7; UINT8 C:2; UINT8 D:6;", ["A": (1, 0), "B": (1, 1), "C": (2, 0), "D": (2, 2)]),
+        ] {
+            let text = "#pragma pack(1)\ntypedef struct _\(name) { \(members) } \(name);"
+            _ = try await post("/v1/type", ["c": text])
+            let held = try await read("/v1/type?name=\(name)")["program"] as? [String: Any]
+            let fields = try XCTUnwrap(held?["fields"] as? [[String: Any]])
+            for (field, place) in expected {
+                let said = try XCTUnwrap(fields.first { $0["name"] as? String == field }, "\(fields)")
+                let offset = try XCTUnwrap(Int((said["offset"] as? String ?? "").dropFirst(2), radix: 16))
+                let end = offset + (said["size"] as? Int ?? 0)
+                XCTAssertEqual((place.0 - end) * 8 + (said["bit_offset"] as? Int ?? -99), place.1, "\(name).\(field): \(fields)")
+            }
+            let printed = try XCTUnwrap(held?["c"] as? String)
+            let back = try await post("/v1/type", ["c": "#pragma pack(1)\n" + printed])
+            XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
+        }
+
         _ = try await post("/v1/type", ["c": "typedef UINT8 xdata *TRY_AT;"])
         let code = try await post("/v1/type", ["c": "typedef UINT8 *TRY_AT;"])
         XCTAssertEqual(code["unchanged"] as? Bool, false, "\(code)")
