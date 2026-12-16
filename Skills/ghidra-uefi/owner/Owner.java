@@ -416,6 +416,7 @@ public class Owner {
                 if (path.equals("/v1/settle")) { json(exchange, 200, settle(exchange)); return; }
                 if (path.equals("/v1/types/merge")) { json(exchange, 200, typesMerge(exchange)); return; }
                 if (path.equals("/v1/types/efiapi")) { json(exchange, 200, typesEfiApi(exchange)); return; }
+                if (path.equals("/v1/types/drop")) { json(exchange, 200, typesDrop(exchange)); return; }
                 if (path.equals("/v1/types/edk2enums")) { json(exchange, 200, typesEdk2Enums(exchange)); return; }
                 if (path.equals("/v1/export")) { exportAgain(exchange); return; }
                 JsonObject write = switch (path) {
@@ -2195,13 +2196,16 @@ public class Owner {
      * correction of the module that wrote the types: this
      * review's version of each conflicting type replaces the shared one; an
      * enum takes this review's members in place of the clashing ones
-     * (`takeEnum`). Merging again what is merged changes nothing.
+     * (`takeEnum`). For an EC module, whose other types stay its own, the host
+     * names them instead: `take`. Merging again what is merged changes nothing.
      */
     private JsonObject typesMerge(HttpExchange exchange) throws Exception {
         requireLease(exchange);
         boolean take = "1".equals(query(exchange.getRequestURI().getRawQuery()).get("take_type_conflicts"));
         JsonObject body = body(exchange);
-        Merge merge = mergeReviewTypes(true, take, archiveNamed(body));
+        java.util.Set<String> names = new java.util.HashSet<>();
+        if (body.has("take")) for (JsonElement name : body.getAsJsonArray("take")) names.add(name.getAsString());
+        Merge merge = mergeReviewTypes(true, take, archiveNamed(body), names);
         JsonObject answer = new JsonObject();
         answer.addProperty("changed", merge.written || merge.changed);
         JsonArray added = new JsonArray();
@@ -2407,12 +2411,14 @@ public class Owner {
 
     /**
      * The shared archive this program's types belong to, as the host names it
-     * (`GhidraHost.archiveBits`): an EC processor's own, else the x86 size's.
+     * (`GhidraHost.archiveBits`): an EC processor's own, the x86 size's, or
+     * `none` for a processor that shares no types.
      */
     private String typeGroup() {
         String processor = program.getLanguage().getProcessor().toString().toUpperCase(java.util.Locale.ROOT);
         if (processor.equals("NDS32")) return "Nds32";
-        if (processor.startsWith("8051")) return "I8051";
+        if (processor.equals("8051")) return "I8051";
+        if (!processor.equals("X86")) return "none";
         return program.getDefaultPointerSize() == 8 ? "X64" : "Ia32";
     }
 
@@ -2547,6 +2553,8 @@ public class Owner {
         final java.util.TreeMap<String, String> origins = new java.util.TreeMap<>();
         /** The names withdrawn from the shared archive: a publish does not bring them back. */
         JsonObject withdrawn = new JsonObject();
+        /** The types of an EC module the host lets replace the shared ones. */
+        final java.util.Set<String> take = new java.util.HashSet<>();
         /** A shared type was added or replaced: the sidecar has something to record. */
         boolean written;
         /** Something of the archive changed: a member, a comment, a description. */
@@ -2568,11 +2576,12 @@ public class Owner {
      * The lock is held for the length of the merge, a second or so.
      */
     private Merge mergeReviewTypes(boolean apply, boolean take) throws Exception {
-        return mergeReviewTypes(apply, take, reviewTypes);
+        return mergeReviewTypes(apply, take, reviewTypes, java.util.Set.of());
     }
 
-    private Merge mergeReviewTypes(boolean apply, boolean take, File target) throws Exception {
+    private Merge mergeReviewTypes(boolean apply, boolean take, File target, java.util.Set<String> names) throws Exception {
         Merge merge = new Merge();
+        merge.take.addAll(names);
         java.util.TreeMap<String, String> mine = Harvest.reviewTypes(program);
         if (target == null || mine.isEmpty()) return merge;
         if (!apply) {
@@ -2651,6 +2660,7 @@ public class Owner {
                 }
             }
         }
+        if (boardTypes()) return mergeBoard(shared, ours, merge, origins, module) || changed;
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, DataType> entry : ours.entrySet()) {
             String name = entry.getKey();
@@ -2677,13 +2687,7 @@ public class Owner {
             String memberName = member.getName();
             if (memberName == null || memberName.isEmpty()) continue;
             if (mergeDeepestFirst(shared, memberName, member, ours, merge, take, origins, module, seen)) changed = true;
-            // Shared without its member, it would name another board's.
-            if (boardTypes() && merge.conflicts.contains(memberName)) {
-                recordConflict(merge, origins, name);
-                if (merge.origins.get(name).isEmpty()) merge.origins.put(name, merge.origins.get(memberName));
-            }
         }
-        if (boardTypes() && merge.conflicts.contains(name)) return changed;
         return mergeOne(shared, name, here, merge, take, origins, module) || changed;
     }
 
@@ -2729,16 +2733,6 @@ public class Owner {
         }
         DataType theirs = exactly(there, name);
         if (theirs == null) theirs = there.get(0);
-        if (boardTypes()) {
-            if (wholeText(here).equals(wholeText(theirs))) return false;
-            if (!take) { recordConflict(merge, origins, name); return false; }
-            if (!merge.taken.contains(name)) merge.taken.add(name);
-            merge.origins.put(name, originOf(origins, name));
-            takeWhole(shared, theirs, here);
-            merge.written = true;
-            recordOrigin(origins, name, module);
-            return true;
-        }
         if (theirs instanceof ghidra.program.model.data.Enum sharedEnum
             && here instanceof ghidra.program.model.data.Enum ownEnum) {
             int merged = mergeEnum(ownEnum, sharedEnum);
@@ -3520,16 +3514,23 @@ public class Owner {
         if (type instanceof ghidra.program.model.data.Enum own) {
             java.util.TreeSet<String> rows = new java.util.TreeSet<>();
             for (String name : own.getNames()) rows.add(name + "=" + own.getValue(name) + "//" + said(own.getComment(name)));
-            text.append("enum ").append(own.getLength()).append(rows);
+            text.append("enum ").append(own.getLength()).append(own.isSigned() ? "s" : "u").append(rows);
         } else if (type instanceof ghidra.program.model.data.Composite own) {
-            text.append(own instanceof ghidra.program.model.data.Union ? "union " : "struct ").append(own.getLength());
+            text.append(own instanceof ghidra.program.model.data.Union ? "union " : "struct ").append(own.getLength())
+                .append(own.isPackingEnabled() ? " packed " + own.getExplicitPackingValue() : "")
+                .append(" aligned ").append(own.getAlignment());
             for (ghidra.program.model.data.DataTypeComponent part : own.getDefinedComponents()) {
                 text.append('\n').append(part.getOffset()).append(':').append(part.getLength()).append(' ')
                     .append(memberText(part.getDataType())).append(' ').append(said(part.getFieldName()))
                     .append("//").append(said(part.getComment()));
             }
         } else if (type instanceof ghidra.program.model.data.FunctionDefinition own) {
-            text.append(own.getPrototypeString(false).replace(own.getName(), "#"));
+            text.append(own.getCallingConventionName()).append(' ')
+                .append(memberText(own.getReturnType())).append(own.hasVarArgs() ? " ..." : "");
+            for (ghidra.program.model.data.ParameterDefinition parameter : own.getArguments()) {
+                text.append('\n').append(memberText(parameter.getDataType())).append(' ').append(said(parameter.getName()))
+                    .append("//").append(said(parameter.getComment()));
+            }
         } else {
             return memberText(type);
         }
@@ -3556,25 +3557,188 @@ public class Owner {
     }
 
     /** The shared type made to say what this module's does, comments taken out included. */
-    private static void takeWhole(FileDataTypeManager shared, DataType theirs, DataType ours) throws Exception {
+    private static void takeWhole(FileDataTypeManager shared, String name, DataType ours) throws Exception {
+        DataType theirs = sharedNamed(shared, name);
         if (theirs instanceof ghidra.program.model.data.Enum there && ours instanceof ghidra.program.model.data.Enum own
             && there.getLength() == own.getLength()) {
-            for (String name : there.getNames()) there.remove(name);
-            for (String name : own.getNames()) there.add(name, own.getValue(name), said(own.getComment(name)));
+            for (String member : there.getNames()) there.remove(member);
+            for (String member : own.getNames()) there.add(member, own.getValue(member), said(own.getComment(member)));
             there.setDescription(said(own.getDescription()));
             return;
         }
-        String name = ours.getName();
         replaceShared(shared, theirs, ours);
-        java.util.List<DataType> found = new java.util.ArrayList<>();
-        shared.findDataTypes(name, found);
-        DataType now = exactly(found, name);
+        DataType now = sharedNamed(shared, name);
         if (now instanceof ghidra.program.model.data.Composite there && ours instanceof ghidra.program.model.data.Composite own) {
             ghidra.program.model.data.DataTypeComponent[] to = there.getDefinedComponents();
             ghidra.program.model.data.DataTypeComponent[] from = own.getDefinedComponents();
             for (int i = 0; i < to.length && i < from.length; i++) to[i].setComment(from[i].getComment());
             there.setDescription(said(own.getDescription()));
         }
+    }
+
+    /**
+     * The merge of an EC module's types (`boardTypes`). What stays the module's
+     * is settled first, for every type at once: one that says anything else
+     * than the shared type of its name, unless `merge.take` names it, and
+     * whatever is made of such a type or points to one — shared, it would name
+     * another board's. Then the rest goes in. So neither the names' order nor
+     * a circle of pointers changes the answer.
+     */
+    private static boolean mergeBoard(FileDataTypeManager shared, java.util.TreeMap<String, DataType> ours, Merge merge,
+                                      JsonObject origins, String module) throws Exception {
+        java.util.TreeMap<String, DataType> all = new java.util.TreeMap<>();
+        java.util.ArrayDeque<DataType> open = new java.util.ArrayDeque<>(ours.values());
+        while (!open.isEmpty()) {
+            DataType type = open.poll();
+            if (type.getName() == null || type.getName().isEmpty()) continue;
+            if (all.putIfAbsent(type.getName(), type) == null) open.addAll(namedParts(type));
+        }
+        java.util.TreeMap<String, String> kept = new java.util.TreeMap<>();
+        java.util.TreeSet<String> missing = new java.util.TreeSet<>(), taken = new java.util.TreeSet<>();
+        for (java.util.Map.Entry<String, DataType> entry : all.entrySet()) {
+            String name = entry.getKey();
+            String carried = withdrawnWithin(entry.getValue(), merge.withdrawn);
+            DataType theirs = sharedNamed(shared, name);
+            if (carried != null) kept.put(name, "withdrawn " + carried);
+            else if (theirs == null) missing.add(name);
+            else if (!wholeText(entry.getValue()).equals(wholeText(theirs))) {
+                if (merge.take.contains(name)) taken.add(name);
+                else kept.put(name, originOf(origins, name));
+            }
+        }
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (java.util.Map.Entry<String, DataType> entry : all.entrySet()) {
+                if (kept.containsKey(entry.getKey())) continue;
+                for (DataType part : namedParts(entry.getValue())) {
+                    String why = kept.get(part.getName());
+                    if (why == null) continue;
+                    kept.put(entry.getKey(), why);
+                    more = true;
+                    break;
+                }
+            }
+        }
+        for (java.util.Map.Entry<String, String> entry : kept.entrySet()) {
+            merge.conflicts.add(entry.getKey());
+            merge.origins.put(entry.getKey(), entry.getValue());
+        }
+        missing.removeAll(kept.keySet());
+        taken.removeAll(kept.keySet());
+        // A typedef says what its type says: taken after it, there is mostly
+        // nothing left to do.
+        java.util.List<String> order = new java.util.ArrayList<>(taken);
+        order.sort(java.util.Comparator.comparing(name -> all.get(name) instanceof ghidra.program.model.data.TypeDef));
+        for (String name : order) {
+            merge.taken.add(name);
+            merge.origins.put(name, originOf(origins, name));
+            if (!wholeText(all.get(name)).equals(wholeText(sharedNamed(shared, name)))) takeWhole(shared, name, all.get(name));
+            recordOrigin(origins, name, module);
+        }
+        for (String name : missing) {
+            // A type brings what it is made of along: it may be there by now.
+            if (sharedNamed(shared, name) == null) shared.resolve(all.get(name), DataTypeConflictHandler.KEEP_HANDLER);
+            merge.added.add(name);
+            recordOrigin(origins, name, module);
+        }
+        if (missing.isEmpty() && taken.isEmpty()) return false;
+        merge.written = true;
+        return true;
+    }
+
+    private static DataType sharedNamed(FileDataTypeManager shared, String name) {
+        java.util.List<DataType> found = new java.util.ArrayList<>();
+        shared.findDataTypes(name, found);
+        return exactly(found, name);
+    }
+
+    /** The named types a type is made of or points to, through pointers and arrays; no plain number. */
+    private static java.util.List<DataType> namedParts(DataType type) {
+        java.util.List<DataType> given = new java.util.ArrayList<>(), found = new java.util.ArrayList<>();
+        if (type instanceof ghidra.program.model.data.TypeDef def) given.add(def.getDataType());
+        else if (type instanceof ghidra.program.model.data.Composite own) {
+            for (ghidra.program.model.data.DataTypeComponent part : own.getDefinedComponents()) given.add(part.getDataType());
+        } else if (type instanceof ghidra.program.model.data.FunctionDefinition own) {
+            given.add(own.getReturnType());
+            for (ghidra.program.model.data.ParameterDefinition parameter : own.getArguments()) given.add(parameter.getDataType());
+        }
+        for (DataType part : given) {
+            while (part != null) {
+                if (part instanceof ghidra.program.model.data.Pointer pointer) part = pointer.getDataType();
+                else if (part instanceof ghidra.program.model.data.Array array) part = array.getDataType();
+                else if (part instanceof ghidra.program.model.data.BitFieldDataType bits) part = bits.getBaseDataType();
+                else break;
+            }
+            if (part instanceof ghidra.program.model.data.TypeDef || part instanceof ghidra.program.model.data.Composite
+                || part instanceof ghidra.program.model.data.Enum
+                || part instanceof ghidra.program.model.data.FunctionDefinition) found.add(part);
+        }
+        return found;
+    }
+
+    /**
+     * `POST /v1/types/drop`: the types the modules in `modules` wrote taken out
+     * of the archive `archive` names, without withdrawing their names: an EC's
+     * types once went into the x86 archive. One that a type of another module
+     * is made of stays, and the answer names it.
+     */
+    private JsonObject typesDrop(HttpExchange exchange) throws Exception {
+        requireLease(exchange);
+        JsonObject body = body(exchange);
+        File target = archiveNamed(body);
+        java.util.Set<String> modules = new java.util.HashSet<>();
+        for (JsonElement module : body.getAsJsonArray("modules")) modules.add(module.getAsString());
+        java.util.TreeMap<String, DataType> going = new java.util.TreeMap<>();
+        JsonArray dropped = new JsonArray(), kept = new JsonArray();
+        if (isArchive(target)) {
+            try (FileChannel channel = lockChannel(target); FileLock lock = channel.lock()) {
+                JsonObject origins = readOrigins(target);
+                FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, true);
+                try {
+                    for (String name : new java.util.ArrayList<>(origins.keySet())) {
+                        if (!modules.contains(originOf(origins, name))) continue;
+                        DataType type = sharedNamed(shared, name);
+                        if (type != null) going.put(name, type);
+                    }
+                    java.util.List<DataType> all = new java.util.ArrayList<>();
+                    shared.getAllDataTypes(all);
+                    boolean more = true;
+                    while (more) {
+                        more = false;
+                        for (DataType other : all) {
+                            if (going.get(other.getName()) == other) continue;
+                            for (DataType part : namedParts(other)) {
+                                if (going.get(part.getName()) != part) continue;
+                                going.remove(part.getName());
+                                kept.add(part.getName());
+                                more = true;
+                            }
+                        }
+                    }
+                    int transaction = shared.startTransaction("types of other processors");
+                    try {
+                        for (java.util.Map.Entry<String, DataType> entry : going.entrySet()) {
+                            shared.remove(entry.getValue());
+                            origins.remove(entry.getKey());
+                            dropped.add(entry.getKey());
+                        }
+                    } finally {
+                        shared.endTransaction(transaction, true);
+                    }
+                    if (!going.isEmpty()) {
+                        shared.save();
+                        writeOrigins(target, origins);
+                    }
+                } finally {
+                    shared.close();
+                }
+            }
+        }
+        JsonObject answer = new JsonObject();
+        answer.add("dropped", dropped);
+        answer.add("kept", kept);
+        return answer;
     }
 
     private static void recordConflict(Merge merge, JsonObject origins, String name) {

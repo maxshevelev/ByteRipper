@@ -276,6 +276,8 @@ public actor GhidraHost {
     var sharedEFIAPIDone = false
     /// The sizes whose shared types this process gave EDK2's enum values.
     var sharedEDK2EnumsDone: Set<String> = []
+    /// The sizes whose shared types this process freed of the EC modules'.
+    var foreignTypesDone: Set<String> = []
     /// The step a test stops a publish after.
     var publishStop: PublishStop?
     func setPublishStop(_ stop: PublishStop?) { publishStop = stop }
@@ -1106,6 +1108,7 @@ public actor GhidraHost {
         if Self.draft == nil {
             await migrateSharedEFIAPI(module)
             await migrateSharedEDK2Enums(module)
+            await migrateForeignTypes(module)
         }
         return record
     }

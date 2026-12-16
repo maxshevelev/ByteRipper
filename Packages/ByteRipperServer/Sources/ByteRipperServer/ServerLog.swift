@@ -11,6 +11,7 @@ public final class ServerLog: @unchecked Sendable {
     private let lock = NSLock()
     private var handle: FileHandle?
     private var size: UInt64 = 0
+    private var tried = Date()
     private let stamp = ISO8601DateFormatter()
 
     public init(folder: URL, limit: UInt64 = 10 << 20, keep: Int = 5) {
@@ -25,6 +26,8 @@ public final class ServerLog: @unchecked Sendable {
         FileHandle.standardError.write(Data((line + "\n").utf8))
         lock.lock()
         defer { lock.unlock() }
+        // The folder may take the file again: asked once a minute.
+        if handle == nil, Date().timeIntervalSince(tried) > 60 { open() }
         let data = Data("\(stamp.string(from: Date())) \(line)\n".utf8)
         if size > 0, size + UInt64(data.count) > limit { rotate() }
         guard let handle, (try? handle.write(contentsOf: data)) != nil else { return }
@@ -32,6 +35,7 @@ public final class ServerLog: @unchecked Sendable {
     }
 
     private func open() {
+        tried = Date()
         let manager = FileManager.default
         try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                      attributes: [.posixPermissions: 0o700])

@@ -615,13 +615,15 @@ BIOS that did not report in on another).
 
 - Each processor has its own shared archive: `Nds32`, `I8051`. One rule names it, in the
   host (`archiveBits`) and in the owner (`typeGroup`); a merge that left no file of that
-  name stores nothing.
-- The same type is one that says the same everywhere: members, places, values, comments
-  and descriptions. An integer is its size and sign, whatever it is called.
-- A type that differs in anything, or that holds one that does, stays its module's. The
-  shared one is not changed, the publish is not refused, and `type_conflicts` lists the name.
+  name stores nothing. A processor that is none of these shares no types.
+- The same type is one that says the same everywhere: members, places, packing, values,
+  comments and descriptions. An integer is its size and sign, whatever it is called.
+- A type that differs in anything, or that is made of one that does or points to one, stays
+  its module's. Which these are is settled for all types before any is merged, so neither
+  their names' order nor a circle of pointers changes it. The shared type is not changed, the
+  publish is not refused, and `type_conflicts` lists the name.
 - Only a new or an identical type is shared. A module corrects a shared type it wrote while
-  no other module holds it.
+  no other module holds it, each type for itself, whatever else of it differs.
 - Of the 61 names that differed between NM-D562, NM-D711 and NM-E681 that day, 18 describe
   the chip or a standard and may get one text: `KBC_I8042_CMD`, `KBC_KBD_CMD`,
   `KBC_KBD_REPLY`, `HOSTIF_PM1STS_BITS`, `SMB_HOST_PRTCL`, `SMB_HOST_STS`,
@@ -699,7 +701,7 @@ Found by reading; the ones marked * were not reproduced.
 | C13 | `LIBRARY_REGISTRY_PLAN.md` still describes tags, `replace` and `fill`, which are gone | corrected with step 5 |
 | C14 | Citations, take-outs, restores, splits and relinks do not take the lock a publish holds | P9 |
 | C15 | Other modules are relinked by a step that decides after the commit, and applied proposals are noted after the journal is gone | §8.1, commit |
-| C16 | The owner looked for `review-types-Ia32.gdt` for every program that is not 64-bit, the host kept an NDS32 program's types as `Nds32`: the merge went into a file nobody read, and the shared NDS32 archive was empty. An 8051 program's types went into the x86 archive `Ia32` (versions 221–227 hold 47 of the Getac EC's) | corrected with the rule of §11 for EC modules; the 47 types are still to be taken out of `Ia32` |
+| C16 | The owner looked for `review-types-Ia32.gdt` for every program that is not 64-bit, the host kept an NDS32 program's types as `Nds32`: the merge went into a file nobody read, and the shared NDS32 archive was empty. An 8051 program's types went into the x86 archive `Ia32` (versions 221–227 hold 47 of the Getac EC's) | corrected with the rule of §11 for EC modules; at the next open of a 32-bit x86 module the 47 types leave `Ia32` as a version of its own, all but one an x86 type is made of |
 
 ### Decisions
 

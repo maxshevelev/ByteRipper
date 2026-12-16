@@ -107,6 +107,40 @@ extension GhidraHost {
         }
     }
 
+    /// The types an EC module's publishes once put into this x86 archive — the
+    /// owner named one file for every program that is not 64-bit — taken out,
+    /// once in this process: a version of their own. The module's next publish
+    /// puts them into its own processor's archive. Under the publishes' hold.
+    func migrateForeignTypes(_ module: SHA256Digest) async {
+        guard writer.keepsTypeArchives, let state = try? project(module).state(), state.module.kind != "EC" else { return }
+        let bits = Self.typeGroup(state)
+        guard !foreignTypesDone.contains(bits) else { return }
+        do {
+            let (folder, current) = try await archiveWorkingCopy(bits: bits)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let sidecar = folder.appendingPathComponent("review-types-\(bits).gdt.origin.json")
+            let origins = (try? String(contentsOf: sidecar, encoding: .utf8)) ?? ""
+            let foreign = GhidraProject.all(in: configuration.projectsRoot)
+                .filter { (try? $0.state().module.kind) == "EC" && origins.contains($0.module.hex) }.map(\.module.hex)
+            if current != nil, !foreign.isEmpty {
+                let answer = try JSONSerialization.jsonObject(with: try await typesCall(
+                    module, "/v1/types/drop", body: try JSONSerialization.data(
+                        withJSONObject: ["archive": folder.path, "modules": foreign] as [String: Any]))) as? [String: Any] ?? [:]
+                let dropped = answer["dropped"] as? [String] ?? []
+                if !dropped.isEmpty, let version = try await nextTypeVersion(
+                    bits: bits, folder: folder, after: current, answer: TypesMerged(Data(#"{"changed": true}"#.utf8)),
+                    by: "server", module: module,
+                    reason: "types of EC modules, which belong to their processor's archive: " + dropped.joined(separator: ", ")) {
+                    _ = try await writer.writeTypeArchive(bits: bits, version: version)
+                    try? await refreshArchiveCopy(bits: bits)
+                }
+            }
+            foreignTypesDone.insert(bits)
+        } catch {
+            // The next owner of this size tries again.
+        }
+    }
+
     /// The shared 32-bit review types given the convention, once in this
     /// process, through the owner of a 32-bit module: a version of their own
     /// when any function type had none. Under the publishes' hold, so no

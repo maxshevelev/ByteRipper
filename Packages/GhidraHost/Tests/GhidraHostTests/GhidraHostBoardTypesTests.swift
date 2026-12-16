@@ -13,6 +13,7 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         XCTAssertEqual(GhidraHost.archiveBits(language: "8051:BE:16:default"), "I8051")
         XCTAssertEqual(GhidraHost.archiveBits(language: "x86:LE:32:default"), "Ia32")
         XCTAssertEqual(GhidraHost.archiveBits(language: "x86:LE:64:default"), "X64")
+        XCTAssertEqual(GhidraHost.archiveBits(language: "ARM:LE:32:Cortex"), "none", "not an x86 archive's guest")
         for group in ["Nds32", "I8051", "Ia32", "X64"] { XCTAssertTrue(ContentStore.typeArchiveBits.contains(group)) }
     }
 
@@ -63,6 +64,15 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         try await define(a, "typedef enum _TT_VALUES { TtA = 1 } TT_VALUES;")
         try await define(a, holds)
         try await define(a, "typedef enum _TT_MINE { TtMine = 1 } TT_MINE;", comments: ["TtMine": "wrong"])
+        // A circle of pointers, its names in both orders, and an array member.
+        let circles = { (value: Int) in [
+            "typedef struct _TT_C1 { struct _TT_C2 *Other; int Value\(value); } TT_C1;",
+            "typedef struct _TT_C2 { TT_C1 *Other; int Same; } TT_C2;",
+            "typedef struct _TT_D2 { struct _TT_D1 *Other; int Value\(value); } TT_D2;",
+            "typedef struct _TT_D1 { TT_D2 *Other; int Same; } TT_D1;",
+            "typedef struct _TT_ARRAY { TT_VALUES Values[4]; } TT_ARRAY;"
+        ] }
+        for c in circles(1) { try await define(a, c) }
         let one = try await host.publish(a, by: "agent")
         XCTAssertEqual(one.typeConflicts, [])
         XCTAssertEqual(try versions(), 2, "the first types follow the version that held none")
@@ -75,8 +85,10 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         try await define(b, "typedef enum _TT_VALUES { TtA = 1, TtB = 2 } TT_VALUES;")
         try await define(b, holds)
         try await define(b, "typedef struct _TT_NEW { int Size; } TT_NEW;")
+        for c in circles(2) { try await define(b, c) }
         let two = try await host.publish(b, by: "agent")
-        XCTAssertEqual(Set(two.typeConflicts.filter { !$0.hasPrefix("_") }), ["TT_TEXT", "TT_VALUES", "TT_HOLDS"])
+        let staying: Set = ["TT_TEXT", "TT_VALUES", "TT_HOLDS", "TT_C1", "TT_C2", "TT_D1", "TT_D2", "TT_ARRAY"]
+        XCTAssertEqual(Set(two.typeConflicts.filter { !$0.hasPrefix("_") }), staying)
         XCTAssertEqual(two.typeConflictOrigins["TT_TEXT"], a.hex)
         XCTAssertEqual(try versions(), 3, "what is new is shared")
         // Read back from the shared side: the other board's text untouched.
@@ -98,6 +110,76 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         _ = try await host.publish(a, by: "agent")
         _ = try await host.publish(b, by: "agent")
         XCTAssertEqual(try versions(), 4, "nothing new, no version")
+
+        // So does one whose other types differ from another board's.
+        try await define(b, "typedef struct _TT_NEW { int Size; int Count; } TT_NEW;")
+        let beside = try await host.publish(b, by: "agent")
+        XCTAssertEqual(Set(beside.typeConflicts.filter { !$0.hasPrefix("_") }), staying)
+        XCTAssertEqual(try versions(), 5)
+        let grown = try await shared(a, "TT_NEW")
+        XCTAssertTrue(grown?.contains("Count") == true, grown ?? "nil")
         XCTAssertEqual(store.verify(), [])
+    }
+
+    /// What an EC module's publishes once put into an x86 archive leaves it at
+    /// the next open of a module of that size; a type an x86 one is made of stays.
+    func testAnECModulesTypesLeaveTheX86Archive() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let x86 = environment["GHIDRA_TYPE_MODULE"], !x86.isEmpty,
+              let ec = environment["GHIDRA_EC_MODULE"], !ec.isEmpty else {
+            throw XCTSkip("GHIDRA_TYPE_MODULE and GHIDRA_EC_MODULE name no modules")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostForeignTypesTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        func newHost() -> GhidraHost {
+            GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                            idle: 300, holder: "GhidraHostForeignTypesTests"), writer: store)
+        }
+        let image = try Data(contentsOf: URL(fileURLWithPath: ec))
+        let board = GhidraHost.moduleDigest(of: image)
+        let host = newHost()
+        _ = try await host.createCached(module: image, name: "Board", source: .init(document: "dump", node: "0"))
+        await host.stop(board)
+
+        let peim = try Data(contentsOf: URL(fileURLWithPath: x86))
+        let module = SHA256Digest(data: peim)
+        _ = try await host.createCached(module: peim, name: "Module")
+        try await host.take(module)
+        for c in ["typedef enum _TT_BOARD { TtBoard = 1 } TT_BOARD;", "typedef enum _TT_PART { TtPart = 1 } TT_PART;",
+                  "typedef struct _TT_X86 { TT_PART Part; } TT_X86;"] {
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+        }
+        _ = try await host.publish(module, by: "agent")
+        await host.stop(module)
+
+        // Two of them recorded as the board's, as the old owner left them.
+        let current = try XCTUnwrap(try store.typeArchive(bits: "Ia32")?.current)
+        let kept = try await store.readObject(try XCTUnwrap(current.files["origin.json"]))
+        var origins = try XCTUnwrap(JSONSerialization.jsonObject(with: kept) as? [String: Any])
+        for name in ["TT_BOARD", "_TT_BOARD", "TT_PART", "_TT_PART"] {
+            origins[name] = ["module": board.hex, "at": "2026-12-07T22:27:44Z"]
+        }
+        var files = current.files
+        files["origin.json"] = try await store.writeObject(try JSONSerialization.data(withJSONObject: origins))
+        _ = try await store.writeTypeArchive(bits: "Ia32", version: TypeArchiveVersion(
+            version: current.version + 1, files: files, at: "2026-12-07T22:27:44Z", by: nil, module: board, rev: nil, reason: nil))
+
+        let later = newHost()
+        defer { Task { await later.stop(module) } }
+        func shared(_ name: String) async throws -> Bool {
+            let answer = try JSONSerialization.jsonObject(with: await later.read(module, "/v1/type?name=\(name)")) as? [String: Any]
+            return answer?["shared"] is [String: Any]
+        }
+        let gone = try await shared("TT_BOARD"), part = try await shared("TT_PART"), own = try await shared("TT_X86")
+        XCTAssertFalse(gone)
+        XCTAssertTrue(part, "an x86 type is made of it")
+        XCTAssertTrue(own)
+        let after = try XCTUnwrap(try store.typeArchive(bits: "Ia32")?.current)
+        XCTAssertEqual(after.version, current.version + 2)
+        XCTAssertTrue(after.reason?.contains("TT_BOARD") == true, after.reason ?? "nil")
+        XCTAssertTrue(after.withdrawn.isEmpty, "the name is free for an x86 module")
     }
 }
