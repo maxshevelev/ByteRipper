@@ -25,10 +25,11 @@ extension ContentStore {
             if let bodies, let root = try? objectRoot(found.artifact.sha256),
                !bodies.contains(where: { root.range(of: Data($0.utf8)) != nil }) { continue }
             guard let whole = try? object(found.artifact.sha256) else { continue }
-            let code = libraryCode(for: whole, index: index).merging(learned) { held, _ in held }
+            let export = ModuleFormat.Export(whole)
+            let code = libraryCode(for: export, index: index).merging(learned) { held, _ in held }
             // An entry whose code cannot be read now says nothing of this
             // module: it stays as it is stored.
-            guard let stored = try? ModuleFormat.stored(whole, index: index, code: code, groups: groups).checked() else { continue }
+            guard let stored = try? ModuleFormat.stored(export, index: index, code: code, groups: groups).checked() else { continue }
             let review = try found.reading?.review.map { try object($0) }
             let newReview = review.map { ModuleFormat.review($0, of: stored) }
             guard stored.artifact != whole || newReview != review else { continue }
@@ -90,7 +91,7 @@ extension ContentStore {
     }
 
     /// The code objects an artifact's functions read through.
-    func libraryCode(for artifact: Data, index: LibraryIndex) -> [SHA256Digest: Data] {
+    func libraryCode(for artifact: ModuleFormat.Export, index: LibraryIndex) -> [SHA256Digest: Data] {
         var code: [SHA256Digest: Data] = [:]
         for digest in ModuleFormat.codeNeeded(artifact, index: index) {
             if let held = try? object(digest) { code[digest] = held }
@@ -106,7 +107,7 @@ extension ContentStore {
         let all = analyses(), groups = languageGroups()
         func teach(_ found: [AnalysisManifest], onlySource: Bool) throws {
             for analysis in found {
-                guard let whole = try? object(analysis.artifact.sha256) else { continue }
+                guard let whole = (try? object(analysis.artifact.sha256)).map(ModuleFormat.Export.init) else { continue }
                 for teaching in ModuleFormat.teachings(
                     whole, index: index, code: libraryCode(for: whole, index: index).merging(learned) { held, _ in held },
                     groups: groups, from: analysis.module.sha256) {
@@ -176,7 +177,8 @@ extension ContentStore {
                 }
             }
             // What the store would link of them: the same decision `stored` makes.
-            let wouldLink = ModuleFormat.stored(whole, index: index, code: libraryCode(for: whole, index: index),
+            let export = ModuleFormat.Export(whole)
+            let wouldLink = ModuleFormat.stored(export, index: index, code: libraryCode(for: export, index: index),
                                                 groups: groups).functions
             holding.ownBodiesInRegistry = own.intersection(wouldLink).count
             return holding

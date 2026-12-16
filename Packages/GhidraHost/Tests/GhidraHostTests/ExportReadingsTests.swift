@@ -26,7 +26,7 @@ final class ExportReadingsTests: XCTestCase {
                                               module: SHA256Digest(data: raw))])
                 index.hold(key, by: key)
             }
-            let fresh = try await GhidraHost.readStored(raw, index: index, writer: store)
+            let fresh = try await GhidraHost.readStored(ModuleFormat.Export(raw), index: index, writer: store)
             let kept = try await readings.stored(raw, index: index, writer: store)
             XCTAssertEqual(kept.artifact, fresh.artifact, "round \(round)")
             XCTAssertEqual(kept.entries, fresh.entries, "round \(round)")

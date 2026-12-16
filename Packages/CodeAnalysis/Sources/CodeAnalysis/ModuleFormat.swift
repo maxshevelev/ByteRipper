@@ -108,6 +108,19 @@ public enum ModuleFormat {
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? raw
     }
 
+    /// An artifact read once for everything asked of it: tens of megabytes of
+    /// JSON, and a publish asks half a dozen questions. What it holds is never
+    /// changed, so several tasks may read it.
+    public final class Export: @unchecked Sendable {
+        public let raw: Data
+        fileprivate let object: [String: Any]?
+
+        public init(_ raw: Data) {
+            self.raw = raw
+            object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any]
+        }
+    }
+
     /// The functions of one artifact as the identity rule reads them
     /// (`LibraryIndex.identify`).
     private struct Rows {
@@ -120,8 +133,8 @@ public enum ModuleFormat {
         var whole: [UInt64: [String: Any]] = [:]
         var foreign: Set<String> = []
 
-        init?(_ raw: Data, index: LibraryIndex, groups: [SHA256Digest: String] = [:]) {
-            guard let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
+        init?(_ export: Export, index: LibraryIndex, groups: [SHA256Digest: String] = [:]) {
+            guard let object = export.object,
                   let functions = object["functions"] as? [[String: Any]] else { return nil }
             self.object = object
             self.functions = functions
@@ -182,7 +195,11 @@ public enum ModuleFormat {
     /// The code objects `stored` and `teachings` need for this artifact: that
     /// of every entry a function with its instructions could be.
     public static func codeNeeded(_ raw: Data, index: LibraryIndex) -> [SHA256Digest] {
-        Rows(raw, index: index).map { codeNeeded($0, index: index) } ?? []
+        codeNeeded(Export(raw), index: index)
+    }
+
+    public static func codeNeeded(_ export: Export, index: LibraryIndex) -> [SHA256Digest] {
+        Rows(export, index: index).map { codeNeeded($0, index: index) } ?? []
     }
 
     private static func codeNeeded(_ rows: Rows, index: LibraryIndex) -> [SHA256Digest] {
@@ -226,7 +243,12 @@ public enum ModuleFormat {
     /// its body came from: elsewhere the same body may call other functions.
     public static func teachings(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
                                  groups: [SHA256Digest: String] = [:], from module: SHA256Digest) -> [Teaching] {
-        Rows(raw, index: index, groups: groups).map { teachings($0, index: index, code: code, from: module) } ?? []
+        teachings(Export(raw), index: index, code: code, groups: groups, from: module)
+    }
+
+    public static func teachings(_ export: Export, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                                 groups: [SHA256Digest: String] = [:], from module: SHA256Digest) -> [Teaching] {
+        Rows(export, index: index, groups: groups).map { teachings($0, index: index, code: code, from: module) } ?? []
     }
 
     private static func teachings(_ rows: Rows, index: LibraryIndex, code: [SHA256Digest: Data],
@@ -270,7 +292,12 @@ public enum ModuleFormat {
     /// function (`LibraryShortShape`), and the function is then a link.
     public static func shortVariants(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
                                      groups: [SHA256Digest: String] = [:], from module: SHA256Digest) -> [Teaching] {
-        guard let rows = Rows(raw, index: index, groups: groups) else { return [] }
+        shortVariants(Export(raw), index: index, code: code, groups: groups, from: module)
+    }
+
+    public static func shortVariants(_ export: Export, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                                     groups: [SHA256Digest: String] = [:], from module: SHA256Digest) -> [Teaching] {
+        guard let rows = Rows(export, index: index, groups: groups) else { return [] }
         var found: [Teaching] = []
         for function in rows.facts where rows.whole[function.address] != nil {
             guard let key = function.body, LibraryBody.isShort(key: key), let id = function.mark,
@@ -295,8 +322,14 @@ public enum ModuleFormat {
     /// each module the registry's entries come from (`LibraryIndex.foreign`).
     public static func stored(_ raw: Data, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
                               groups: [SHA256Digest: String] = [:]) -> Stored {
+        stored(Export(raw), index: index, code: code, groups: groups)
+    }
+
+    public static func stored(_ export: Export, index: LibraryIndex, code: [SHA256Digest: Data] = [:],
+                              groups: [SHA256Digest: String] = [:]) -> Stored {
+        let raw = export.raw
         let same = Stored(artifact: raw, functions: [], addresses: [])
-        guard let rows = Rows(raw, index: index, groups: groups) else { return same }
+        guard let rows = Rows(export, index: index, groups: groups) else { return same }
         let unread = codeNeeded(rows, index: index).filter { code[$0] == nil }
         var object = rows.object, functions = rows.functions
         // A link is what the rule identifies and the entry's code gives byte

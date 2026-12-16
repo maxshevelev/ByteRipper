@@ -155,7 +155,8 @@ extension GhidraHost {
     /// next 32-bit owner this process starts.
     func migrateSharedEFIAPI(_ module: SHA256Digest) async {
         guard !sharedEFIAPIDone, writer.keepsTypeArchives, let state = try? project(module).state(),
-              Self.typedIa32(state) else { return }
+              Self.typedIa32(state), let language = try? await ownerLanguage(module),
+              Self.archiveBits(language: language) == "Ia32" else { return }
         do {
             let bits = "Ia32"
             let (folder, current) = try await archiveWorkingCopy(bits: bits)

@@ -231,8 +231,9 @@ public struct ContentStore: Sendable {
         }
         // What goes into a store is the stored form, from whatever writes it.
         let index = (try? libraryIndex()) ?? LibraryIndex()
+        let export = ModuleFormat.Export(artifact)
         let artifact = try ModuleFormat.stored(
-            artifact, index: index, code: libraryCode(for: artifact, index: index),
+            export, index: index, code: libraryCode(for: export, index: index),
             groups: index.entries.isEmpty ? [:] : languageGroups()).checked().artifact
         let digest = try putObject(artifact)
         let manifest = AnalysisManifest(

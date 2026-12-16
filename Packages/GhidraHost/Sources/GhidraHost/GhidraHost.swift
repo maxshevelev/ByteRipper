@@ -758,7 +758,7 @@ public actor GhidraHost {
     static func stored(_ raw: Data, writer: any AnalysisWriter) async throws -> ModuleFormat.Stored {
         let index = (try? await writer.readLibraryIndex()) ?? LibraryIndex()
         if let readings { return try await readings.stored(raw, index: index, writer: writer) }
-        return try await readStored(raw, index: index, writer: writer)
+        return try await readStored(ModuleFormat.Export(raw), index: index, writer: writer)
     }
 
     /// A function bound to an entry and not dirty has nothing to say to the

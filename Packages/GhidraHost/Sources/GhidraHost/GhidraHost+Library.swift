@@ -448,7 +448,7 @@ extension GhidraHost {
         let joining = if let readings {
             try await readings.joining(raw, index: index, module: module, writer: writer)
         } else {
-            try await readJoining(raw, index: index, module: module, writer: writer)
+            try await readJoining(ModuleFormat.Export(raw), index: index, module: module, writer: writer)
         }
         let links = try await Self.stored(raw, writer: writer).entries
         guard !links.isEmpty else { return (joining, []) }
@@ -503,6 +503,7 @@ extension GhidraHost {
     /// The bodies the registry holds with no code take it from this module.
     func teachEntryCode(_ module: SHA256Digest, artifact: Data, rev: Int?, by: String?) async throws -> LibraryWriteResult? {
         let index = try await writer.readLibraryIndex()
+        let artifact = ModuleFormat.Export(artifact)
         let proposals = ModuleFormat.teachings(
             artifact, index: index, code: try await Self.libraryCode(artifact, index: index, writer: writer),
             groups: try await writer.languageGroups(for: index), from: module).map(\.proposal)
