@@ -1,6 +1,7 @@
 # Contracts of the review tools
 
-Status: **reviewed by a second session and settled, 2026-12-15. No code follows it yet.**
+Status: **settled on 2026-12-15 after a second session's review; the writers' code was brought
+in line with it by 2026-12-16.** §0.1 says how a tool is changed from here on.
 The person left the decisions to the maintainers; they are in §13.
 
 Part 1 is the model every `ghidra_` tool shares. Part 2 is the full contract of
@@ -27,6 +28,49 @@ together, most of them have a few causes in common:
 | The rest: shared types, proposals, leases, texts, single defects | 21 |
 
 §11 lists all 43 with the rule that answers each.
+
+## 0.1 How a tool is changed
+
+This holds for every `ghidra_` tool and for the code behind it: owner, host, store.
+
+**R1. The contract comes first.** A problem, reported or found, is sorted before any code
+changes, and it has one of three outcomes:
+
+| The contract | What is done |
+|---|---|
+| says what should happen, and the code does otherwise | a case that fails is written, then the code is corrected |
+| does not say | the rule is written here first, then a case, then the code |
+| says what the tool did | the code stays; the issue is closed with the rule that answers it |
+
+An issue is not closed by code that only makes its one example pass. The cause is named in the
+commit: which rule was broken, and where the decision was made wrongly. A check added behind a
+wrong decision does not replace correcting that decision.
+
+**R2. The second time is not a point fix.** When one rule turns out broken a second time, in any
+tool, every tool the rule applies to is checked before either is repaired, and the decision
+moves to one place if it is made in several.
+
+**R3. A new tool has its contract before its code**: what it takes, what it answers, when it is
+`unchanged`, each refusal by name, what it leaves alone. Its cases cover each of these.
+
+**R4. A test runs in memory unless it cannot.** The cases of a tool run in one Java process,
+without a project, a server or a publish (`Scripts/owner-cases.sh`,
+`Skills/ghidra-uefi/tests/owner`); all of them together take seconds. A test that opens a Ghidra
+project, starts an owner or publishes is for what exists only there: the publish, the journal,
+leases, a restart, the passage between host and owner. It says in its header why memory is not
+enough, and it shares a prepared project (`TestProjectCache`) instead of making its own.
+
+**R5. One pass to a release**: the cases and the filtered tests of what changed, a review by a
+second session, its findings corrected together, one full run, one image, one trial on a copy of
+the server's data, the install. The review compares the change with this document as well as
+looking for defects. After the review only wrong data written, lost work or a crash reopens
+the build; anything else waits for the next one.
+
+**R6. An issue is closed by whoever maintains the tools**, once the answer was checked on the
+installed build, with what was seen. A closing without full proof says so.
+
+R1 to R6 are kept by people so far. Still to be added to the test run: that every tool has its
+section here and its cases, a time limit for each case, and a list of the tests that may be slow.
 
 # Part 1. The common model
 

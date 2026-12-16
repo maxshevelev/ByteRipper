@@ -163,6 +163,13 @@ Running the tests:
   constructor installs the same swizzle. A test that needs a window to be
   drawn does not belong here.
 
+The review tools (`ghidra_`), their owner, host and store:
+- They are changed only by `Design/TOOL_CONTRACTS.md` (§0.1): the rule first,
+  then a case that fails, then the code. Never a fix that only makes one
+  issue's example pass.
+- A new test of them runs in memory (`Scripts/owner-cases.sh`); one that needs
+  a Ghidra project or a server says in its header why.
+
 Workspace and project format (`Design/WORKSPACE_PLAN.md`, "Versions"):
 - A build opens the session and projects every earlier build wrote, from
   version 4 on. A newer version is refused, never guessed at.
