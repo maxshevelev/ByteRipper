@@ -4272,6 +4272,11 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertNil(view.cMenu(at: c.range(of: "void").location), "nothing to offer off a name")
         textView.setSelectedRange(c.range(of: "void"))
         XCTAssertEqual(view.cMenu(at: c.range(of: "void").location)?.items.map(\.title), ["Copy"])
+        XCTAssertEqual(view.cMenu(at: c.range(of: "entry").location)?.items.map(\.title), ["Show Usages"],
+                       "a click off the selection is about the name under it")
+        textView.setSelectedRange(NSRange(location: 0, length: c.length))
+        XCTAssertEqual(view.cMenu(at: c.range(of: "entry").location)?.items.map(\.title), ["Show Usages", "", "Copy"],
+                       "a function's name inside the selection")
 
         let header = try XCTUnwrap(first(CodeTitleField.self, in: view) { _ in true })
         XCTAssertEqual(header.stringValue, "entry")
@@ -5544,6 +5549,17 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(pointed, [0x78..<0x7A], "both bytes of the UINT16")
         XCTAssertEqual(selected, [], "pointed at, not only selected")
         XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy Value"])
+        // Copy is about the selection: offered on it, not from elsewhere, and
+        // not beside a Copy Name that takes the same word.
+        let name = shown.range(of: "mPort")
+        textView.setSelectedRange(name)
+        XCTAssertEqual(view.cMenu(at: name.location)?.items.map(\.title),
+                       ["Show in Dump", "Copy Name", "", "Show Usages"])
+        XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy Value"])
+        textView.setSelectedRange(NSRange(location: name.location, length: name.length + 1))
+        XCTAssertEqual(view.cMenu(at: name.location)?.items.map(\.title),
+                       ["Show in Dump", "Copy Name", "", "Show Usages", "", "Copy"])
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
                                                      timestamp: 0, windowNumber: 0, context: nil,
                                                      eventNumber: 0, clickCount: 1, pressure: 1))

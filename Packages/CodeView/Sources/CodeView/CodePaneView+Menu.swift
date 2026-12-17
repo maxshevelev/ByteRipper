@@ -234,18 +234,22 @@ extension CodePaneView: NSMenuDelegate {
     /// The C's right-click menu, the pane's own and never the text view's:
     /// a function's on a function's name; on a global, a string or a GUID
     /// Show in Dump; on any other name or a constant Copy Name or Copy Value;
-    /// Copy on a selection. Nil where there is nothing to offer, and then no
-    /// menu opens.
+    /// Copy on the selection (`addCopy`). Nil where there is nothing to offer,
+    /// and then no menu opens. `clicked` is the place in another text that
+    /// shows this C — the comparison — whose selection Copy then takes.
     // help: panel.code.c-menu
-    func cMenu(at character: Int?, selectionIn selected: NSTextView? = nil) -> NSMenu? {
-        let selected = selected ?? cTextView
+    func cMenu(at character: Int?, clicked: (text: NSTextView, character: Int)? = nil) -> NSMenu? {
+        let selected = clicked?.text ?? cTextView
+        let inSelected = clicked?.character ?? character
         let token = character.flatMap { index in
             shownCTokens.filter { $0.start <= index && index < $0.start + $0.length }
                 .min { $0.length < $1.length }
         }
         if let token, case .function(let index)? = token.link {
             let range = NSRange(location: token.start, length: token.length)
-            return functionMenu(for: index, call: range == signatureName()?.range ? nil : range, name: range)
+            let menu = functionMenu(for: index, call: range == signatureName()?.range ? nil : range, name: range)
+            if let menu { addCopy(to: menu, of: selected, at: inSelected) }
+            return menu
         }
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -269,28 +273,37 @@ extension CodePaneView: NSMenuDelegate {
             }
         }
         addShowUsages(to: menu, at: character, separated: true)
-        if selected.selectedRange().length > 0 {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
-                .target = selected
-        }
+        addCopy(to: menu, of: selected, at: inSelected)
         return menu.items.isEmpty ? nil : menu
+    }
+
+    /// Copy, for a click on the selection: away from it the reader points at
+    /// something else, and Copy would take what they do not look at. Left out
+    /// when the selection is just the name Copy Name already offers.
+    private func addCopy(to menu: NSMenu, of text: NSTextView, at character: Int?) {
+        let selection = text.selectedRange()
+        guard let character, NSLocationInRange(character, selection) else { return }
+        let words = (text.string as NSString).substring(with: selection)
+        let offered = menu.items.contains {
+            $0.action == #selector(copyNameChosen(_:)) && $0.representedObject as? String == words
+        }
+        guard !offered else { return }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "").target = text
     }
 
     // help: panel.code.c-menu
     /// The comparison's right-click menu, the pane's own as in the C: on a
     /// line of the revision on screen, the C's menu for the same place; on a
-    /// line only the earlier revision has, Copy alone, for a selection.
+    /// line only the earlier revision has, Copy alone, on the selection.
     func diffMenu(at character: Int?) -> NSMenu? {
         let text = diffView.textView
         if let character, state.node == nil, let place = diffView.placeInC(at: character), place.currentSide {
-            return cMenu(at: place.offset + cShift, selectionIn: text)
+            return cMenu(at: place.offset + cShift, clicked: (text, character))
         }
-        guard text.selectedRange().length > 0 else { return nil }
         let menu = NSMenu()
-        menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
-            .target = text
-        return menu
+        addCopy(to: menu, of: text, at: character)
+        return menu.items.isEmpty ? nil : menu
     }
 
     @objc private func showInDumpChosen(_ sender: NSMenuItem) {
