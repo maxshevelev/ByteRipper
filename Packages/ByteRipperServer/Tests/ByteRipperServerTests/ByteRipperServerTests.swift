@@ -539,12 +539,25 @@ final class ServerTests: XCTestCase {
         let hersID = try XCTUnwrap((try JSONSerialization.jsonObject(with: hers) as? [String: Any])?["id"] as? String)
         let one = try await asAda()
         XCTAssertEqual(one, [hersID])
+        // An agent over `/mcp` is the account's too.
+        let (_, agent) = try tokens.add(name: "agent", rights: TokenPreset.agent.rights,
+                                        account: try XCTUnwrap(accounts.account(ada.id)))
+        var asked = URLRequest(url: URL(string: "mcp", relativeTo: base)!)
+        asked.httpMethod = "POST"
+        asked.setValue("Bearer \(agent)", forHTTPHeaderField: "Authorization")
+        asked.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        asked.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ghidra_report_issue","arguments":{"tool":"ghidra_data","expected":"over mcp"}}}"#.utf8)
+        let (said, _) = try await URLSession.shared.data(for: asked)
+        let told = String(decoding: said, as: UTF8.self)
+        let withAgent = try await asAda()
+        XCTAssertEqual(withAgent.count, 2, told)
+        let byAgent = try XCTUnwrap(withAgent.first)
         try tokens.give("old-mac", to: ada.id)
         let both = try await asAda()
-        XCTAssertEqual(both, [hersID, oldID])
+        XCTAssertEqual(both, [byAgent, hersID, oldID])
         try tokens.revoke("old-mac")
         let still = try await asAda()
-        XCTAssertEqual(still, [hersID, oldID], "a revoked token's reports stay its account's")
+        XCTAssertEqual(still, [byAgent, hersID, oldID], "a revoked token's reports stay its account's")
 
         // A shared definition is replaced by a proposal alone: the console's
         // routes that published replacing them are gone.

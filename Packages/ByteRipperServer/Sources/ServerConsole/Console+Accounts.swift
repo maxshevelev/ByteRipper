@@ -34,7 +34,9 @@ extension Console {
     /// revoked ones too.
     func holders(of request: HTTPRequest) throws -> Set<String> {
         guard let account = request.principal?.account else { return [] }
-        return Set(try tokens.tokens(of: account).map { Self.holder(token: $0.name) })
+        // An agent on `/mcp` is kept by the token's name alone, a client of the
+        // Ghidra routes as "token <name>".
+        return Set(try tokens.tokens(of: account).flatMap { [$0.name, Self.holder(token: $0.name)] })
     }
 
     typealias Adding = (_ method: String, _ path: String, _ door: Door, _ maxBodyBytes: Int?,
