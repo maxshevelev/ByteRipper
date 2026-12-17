@@ -13,7 +13,10 @@ JDK. Everything the server keeps lives in one folder of the host, mounted at
 | `config.json` | optional: the server's settings — `idle`, `maxDocuments`, `maxOpenBytes`, `maxUploadBytes` (`INSTALL.md`). The folders, the address and `/mcp` are the container's |
 | `admin-token.txt` | the first admin token, written on the first start |
 
-`store/` and `projects/` are the work of every review: back them up off the host.
+`store/`, `projects/` and `support/` are the work of every review: back them up
+off the host. Of the database in `support/` the copy to restore is
+`server-backup.db`, renewed every hour: `server.db` itself, taken from a running
+server, may be caught in the middle of a write.
 
 ## Requirements
 
@@ -46,6 +49,16 @@ the server's files over it.
 Scripts/hosting/build-image.sh --save byteripper-server.tar.gz
 scp byteripper-server.tar.gz Scripts/hosting/compose.yaml Scripts/hosting/Caddyfile host:/opt/byteripper/
 ssh host 'gunzip -c /opt/byteripper/byteripper-server.tar.gz | docker load'
+```
+
+To put a build on a host that already runs one, `install-image.sh` does the
+rest — carries the image over, waits until nobody is working, stops the server,
+checks that every open project is saved, copies the data, starts the new
+version:
+
+```bash
+Scripts/hosting/install-image.sh --host me@server --check v0.12.4   # only looks
+Scripts/hosting/install-image.sh --host me@server v0.12.4
 ```
 
 ## First start
