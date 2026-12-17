@@ -4268,15 +4268,16 @@ final class CodePaneViewTests: XCTestCase {
         let c = textView.string as NSString
 
         let own = try XCTUnwrap(view.cMenu(at: c.range(of: "entry").location))
-        XCTAssertEqual(own.items.map(\.title), ["Show Usages"])
-        XCTAssertNil(view.cMenu(at: c.range(of: "void").location), "nothing to offer off a name")
-        textView.setSelectedRange(c.range(of: "void"))
+        XCTAssertEqual(own.items.map(\.title), ["Show Usages", "", "Copy"])
+        XCTAssertEqual(textView.selectedRange(), c.range(of: "entry"), "the name under the pointer is selected")
         XCTAssertEqual(view.cMenu(at: c.range(of: "void").location)?.items.map(\.title), ["Copy"])
-        XCTAssertEqual(view.cMenu(at: c.range(of: "entry").location)?.items.map(\.title), ["Show Usages"],
-                       "a click off the selection is about the name under it")
-        textView.setSelectedRange(NSRange(location: 0, length: c.length))
-        XCTAssertEqual(view.cMenu(at: c.range(of: "entry").location)?.items.map(\.title), ["Show Usages", "", "Copy"],
-                       "a function's name inside the selection")
+        XCTAssertEqual(textView.selectedRange(), c.range(of: "void"), "any word is")
+        XCTAssertNil(view.cMenu(at: c.range(of: "{").location), "nothing to offer off a word")
+        // A click on a stretch selected before leaves it as it is.
+        let all = NSRange(location: 0, length: c.length)
+        textView.setSelectedRange(all)
+        XCTAssertEqual(view.cMenu(at: c.range(of: "entry").location)?.items.map(\.title), ["Show Usages", "", "Copy"])
+        XCTAssertEqual(textView.selectedRange(), all)
 
         let header = try XCTUnwrap(first(CodeTitleField.self, in: view) { _ in true })
         XCTAssertEqual(header.stringValue, "entry")
@@ -4324,9 +4325,9 @@ final class CodePaneViewTests: XCTestCase {
         let c = view.decompiledAttributedText.string as NSString
         let call = c.range(of: "entry")
         let menu = try XCTUnwrap(view.cMenu(at: call.location))
-        XCTAssertEqual(menu.items.map(\.title), ["Jump to Definition", "Show Usages"])
+        XCTAssertEqual(menu.items.map(\.title), ["Jump to Definition", "Show Usages", "", "Copy"])
         let signature = try XCTUnwrap(view.cMenu(at: c.range(of: "FUN_00000220").location))
-        XCTAssertEqual(signature.items.map(\.title), ["Show Usages"], "the function's own name is no call")
+        XCTAssertEqual(signature.items.map(\.title), ["Show Usages", "", "Copy"], "the function's own name is no call")
 
         let jump = menu.items[0]
         _ = (jump.target as? NSObject)?.perform(jump.action, with: jump)
@@ -5509,7 +5510,7 @@ final class CodePaneViewTests: XCTestCase {
 
     /// The C's right-click menu is the pane's on every name, never the text
     /// view's link menu (Open Link, Copy Link, Search With Google, Services):
-    /// a global offers Show in Dump and Copy Name, a number Copy Value. Show in
+    /// a global offers Show in Dump, and Copy takes the word clicked. Show in
     /// Dump and ⌘-click hand the global's bytes to the app as bytes to point
     /// at — the dump marks them as a search's current match.
     func testANameOfDataHasThePanesMenuAndPointsAtItsBytes() throws {
@@ -5544,23 +5545,13 @@ final class CodePaneViewTests: XCTestCase {
         view.onSelectRange = { selected.append($0) }
 
         let menu = try XCTUnwrap(view.cMenu(at: shown.range(of: "mPort").location + 1))
-        XCTAssertEqual(menu.items.map(\.title), ["Show in Dump", "Copy Name", "", "Show Usages"])
+        XCTAssertEqual(menu.items.map(\.title), ["Show in Dump", "", "Show Usages", "", "Copy"])
+        XCTAssertEqual(textView.selectedRange(), shown.range(of: "mPort"))
         menu.performActionForItem(at: 0)
         XCTAssertEqual(pointed, [0x78..<0x7A], "both bytes of the UINT16")
         XCTAssertEqual(selected, [], "pointed at, not only selected")
-        XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy Value"])
-        // Copy is about the selection: offered on it, not from elsewhere, and
-        // not beside a Copy Name that takes the same word.
-        let name = shown.range(of: "mPort")
-        textView.setSelectedRange(name)
-        XCTAssertEqual(view.cMenu(at: name.location)?.items.map(\.title),
-                       ["Show in Dump", "Copy Name", "", "Show Usages"])
-        XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy Value"])
-        textView.setSelectedRange(NSRange(location: name.location, length: name.length + 1))
-        XCTAssertEqual(view.cMenu(at: name.location)?.items.map(\.title),
-                       ["Show in Dump", "", "Show Usages", "", "Copy"], "a stretch selected goes before the name")
-        textView.setSelectedRange(NSRange(location: 0, length: shown.length))
         XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy"])
+        XCTAssertEqual(textView.selectedRange(), shown.range(of: "7"))
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
                                                      timestamp: 0, windowNumber: 0, context: nil,

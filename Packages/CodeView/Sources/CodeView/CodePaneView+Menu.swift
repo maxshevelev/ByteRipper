@@ -233,76 +233,87 @@ extension CodePaneView: NSMenuDelegate {
 
     /// The C's right-click menu, the pane's own and never the text view's:
     /// a function's on a function's name; on a global, a string or a GUID
-    /// Show in Dump; on any other name or a constant Copy Name or Copy Value,
-    /// or, on a selected stretch, Copy in their place (`addCopy`). Nil where there is nothing to offer,
-    /// and then no menu opens. `clicked` is the place in another text that
-    /// shows this C — the comparison — whose selection Copy then takes.
+    /// Show in Dump; Show Usages on what has them; and Copy. A click off the
+    /// selection selects the name or the word under it first, so Copy always
+    /// takes what is seen selected. Nil off a word, and then no menu opens.
+    /// `clicked` is the place in another text that shows this C — the
+    /// comparison — whose selection is then the one.
     // help: panel.code.c-menu
     func cMenu(at character: Int?, clicked: (text: NSTextView, character: Int)? = nil) -> NSMenu? {
-        let selected = clicked?.text ?? cTextView
-        let inSelected = clicked?.character ?? character
-        let token = character.flatMap { index in
-            shownCTokens.filter { $0.start <= index && index < $0.start + $0.length }
-                .min { $0.length < $1.length }
+        guard let character else { return nil }
+        let text = clicked?.text ?? cTextView
+        let place = clicked?.character ?? character
+        let token = shownCTokens.filter { $0.start <= character && character < $0.start + $0.length }
+            .min { $0.length < $1.length }
+        // A comment is words: the one under the pointer is meant, not all.
+        let prose: Set<CodeToken.Kind> = [.comment, .note, .personNote]
+        var name: NSRange?
+        if let token, token.link != nil || !prose.contains(token.kind) {
+            let range = NSRange(location: place - (character - token.start), length: token.length)
+            let words = (cTextView.string as NSString).substring(with: NSRange(location: token.start, length: token.length))
+            let shown = text.string as NSString
+            if range.location >= 0, NSMaxRange(range) <= shown.length, shown.substring(with: range) == words {
+                name = range
+            }
         }
+        selectWord(at: place, in: text, name: name)
         if let token, case .function(let index)? = token.link {
             let range = NSRange(location: token.start, length: token.length)
             let menu = functionMenu(for: index, call: range == signatureName()?.range ? nil : range, name: range)
-            if let menu { addCopy(to: menu, of: selected, at: inSelected) }
+            if let menu { addCopy(to: menu, of: text, at: place) }
             return menu
         }
         let menu = NSMenu()
         menu.autoenablesItems = false
-        var copiesSelection = true
-        if let token {
-            if case .bytes? = token.link, let link = token.link {
-                let show = menu.addItem(withTitle: L("Show in Dump"), action: #selector(showInDumpChosen(_:)),
-                                        keyEquivalent: "")
-                show.target = self
-                show.representedObject = CodeLinkBox(link)
-            }
-            let text = (cTextView.string as NSString).substring(with: NSRange(location: token.start, length: token.length))
-            let named: Set<CodeToken.Kind> = [.global, .label, .parameter, .local, .pcode, .bytes]
-            let title = named.contains(token.kind) || token.link != nil ? L("Copy Name")
-                : token.kind == .constant ? L("Copy Value") : nil
-            // One copying command: a stretch selected goes before the name
-            // under the pointer, and the name alone is Copy Name's.
-            if let title, [nil, text].contains(selectedText(in: selected, at: inSelected)) {
-                copiesSelection = false
-                let copy = menu.addItem(withTitle: title, action: #selector(copyNameChosen(_:)), keyEquivalent: "")
-                copy.target = self
-                copy.representedObject = text
-            }
+        if case .bytes? = token?.link, let link = token?.link {
+            let show = menu.addItem(withTitle: L("Show in Dump"), action: #selector(showInDumpChosen(_:)),
+                                    keyEquivalent: "")
+            show.target = self
+            show.representedObject = CodeLinkBox(link)
         }
         addShowUsages(to: menu, at: character, separated: true)
-        if copiesSelection { addCopy(to: menu, of: selected, at: inSelected) }
+        addCopy(to: menu, of: text, at: place)
         return menu.items.isEmpty ? nil : menu
     }
 
-    /// Copy, for a click on the selection: away from it the reader points at
-    /// something else, and Copy would take what they do not look at.
-    private func addCopy(to menu: NSMenu, of text: NSTextView, at character: Int?) {
-        guard selectedText(in: text, at: character) != nil else { return }
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "").target = text
+    /// Selects what a right click at `character` is about — `name`, or the
+    /// word there — unless the click is on the selection, which then stays.
+    private func selectWord(at character: Int, in text: NSTextView, name: NSRange? = nil) {
+        guard !NSLocationInRange(character, text.selectedRange()) else { return }
+        let string = text.string as NSString
+        func isWord(_ at: Int) -> Bool {
+            guard at >= 0, at < string.length, let scalar = Unicode.Scalar(string.character(at: at)) else { return false }
+            return CharacterSet.alphanumerics.contains(scalar) || scalar == "_"
+        }
+        if let name {
+            text.setSelectedRange(name)
+        } else if isWord(character) {
+            var start = character, end = character + 1
+            while isWord(start - 1) { start -= 1 }
+            while isWord(end) { end += 1 }
+            text.setSelectedRange(NSRange(location: start, length: end - start))
+        }
     }
 
-    /// The selection of `text`, when the click at `character` is on it.
-    private func selectedText(in text: NSTextView, at character: Int?) -> String? {
-        let selection = text.selectedRange()
-        guard let character, NSLocationInRange(character, selection) else { return nil }
-        return (text.string as NSString).substring(with: selection)
+    /// Copy, for a click on the selection: a selection elsewhere is not what
+    /// the reader points at.
+    private func addCopy(to menu: NSMenu, of text: NSTextView, at character: Int) {
+        guard NSLocationInRange(character, text.selectedRange()) else { return }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "").target = text
     }
 
     // help: panel.code.c-menu
     /// The comparison's right-click menu, the pane's own as in the C: on a
     /// line of the revision on screen, the C's menu for the same place; on a
-    /// line only the earlier revision has, Copy alone, on the selection.
+    /// line only the earlier revision has, Copy alone.
     func diffMenu(at character: Int?) -> NSMenu? {
         let text = diffView.textView
-        if let character, state.node == nil, let place = diffView.placeInC(at: character), place.currentSide {
+        guard let character else { return nil }
+        if state.node == nil, let place = diffView.placeInC(at: character), place.currentSide {
             return cMenu(at: place.offset + cShift, clicked: (text, character))
         }
+        selectWord(at: character, in: text)
         let menu = NSMenu()
         addCopy(to: menu, of: text, at: character)
         return menu.items.isEmpty ? nil : menu

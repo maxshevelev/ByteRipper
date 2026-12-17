@@ -165,6 +165,11 @@ final class CodeNodesNavigatorTests: XCTestCase {
         XCTAssertEqual(view.diffMenu(at: old)?.items.map(\.title), ["Copy"])
         view.diffView.textView.setSelectedRange(NSRange(location: old, length: 0))
         XCTAssertNil(view.diffMenu(at: old + 1), "nothing to offer, no menu at all")
+        // Right-clicked, a word is selected, on either revision's lines.
+        XCTAssertEqual(view.diffMenu(at: old + 5)?.items.map(\.title), ["Copy"])
+        XCTAssertEqual(view.diffView.textView.selectedRange(), shown.range(of: "GPIO_GPDRB"))
+        _ = view.diffMenu(at: name + 1)
+        XCTAssertEqual(view.diffView.textView.selectedRange(), shown.range(of: "ReadLid"))
     }
 
     /// A function's comparison on screen makes way for a node chosen, and

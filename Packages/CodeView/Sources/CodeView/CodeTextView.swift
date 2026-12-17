@@ -201,6 +201,8 @@ final class CodeTextView: NSTextView, FindBoxHost {
 
     private func showOwnMenu(for event: NSEvent) {
         guard let menu = menu(for: event) else { return }
+        // The word the menu selected is this text's, for ⌘C too.
+        window?.makeFirstResponder(self)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
