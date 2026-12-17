@@ -181,14 +181,6 @@ import ToolModuleKit
     /// bar, over the whole panel.
     public let titleBarHelp: NSView = HelpButton.greyCircle(for: .topic(.codePanel))
 
-    /// Whoever holds the pane puts a status of its own right after the revision
-    /// at the head of the navigator; the pane does not know what it says.
-    public func setModuleStatus(_ status: NSView?) {
-        moduleStatus?.removeFromSuperview()
-        moduleStatus = status
-        if let status { moduleLine?.addView(status, in: .leading) }
-    }
-
     let descriptionView = CodeDescriptionView()
     let diffView = CodeDiffView()
     /// The artifact this pane showed before a later revision of its reading
@@ -423,10 +415,8 @@ import ToolModuleKit
     private let readinessMark = NSImageView()
     private let originBadge = ToolPanelOriginBadge()
     private var readinessSize: [NSLayoutConstraint] = []
-    private var moduleLine: NSStackView?
     /// The module line over the versions line.
     private var moduleBlock: NSStackView?
-    private var moduleStatus: NSView?
     private var revisionLabel: NSTextField?
     let functionLabel = CodeTitleField(labelWithString: "")
     /// The function over the code; nothing while the description is on screen.
@@ -3050,7 +3040,6 @@ import ToolModuleKit
         moduleLine.orientation = .horizontal
         moduleLine.alignment = .centerY
         moduleLine.spacing = 6
-        self.moduleLine = moduleLine
         let versionsLine = recipeVersions()
         let moduleBlock = NSStackView(views: [moduleLine, versionsLine])
         self.moduleBlock = moduleBlock

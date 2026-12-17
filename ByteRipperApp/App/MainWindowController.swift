@@ -48,6 +48,9 @@ final class MainWindowController: NSWindowController {
     /// The Agent button: in the toolbar only while the agent service is on
     /// (`MainViewController.syncAgentToolbarItem`).
     private(set) var agentWindowItem: NSToolbarItem?
+    /// The analysis server's state: in the toolbar only while the analyses
+    /// are kept on a server (`NSToolbar.syncAnalysisServerItem`).
+    private(set) var analysisServerItem: NSToolbarItem?
     /// The red dot that blinks on it while an agent is at work.
     let agentBadge = AgentActivityBadge()
     /// The Tools pull-down (Design/TOOL_MODULES_PLAN.md): the wrench, and the
@@ -743,6 +746,7 @@ extension MainWindowController {
         case .wordSize: return makeWordSizeItem(target: target)
         case .paneLayout: return makePaneLayoutItem(target: target)
         case .help: return makeHelpItem()
+        case .analysisServer: return NSToolbar.makeAnalysisServerItem()
         case .agentWindow: return makeAgentWindowItem()
         case .toggleMinimap: return makeMinimapItem(target: target)
         default: return nil
@@ -765,7 +769,7 @@ extension MainWindowController: NSToolbarDelegate {
         // from the default items and the diff block ends up on the LEFT edge.
         [.flexibleSpace, .space,
          .tools, .historyNavigation, .goTo, .find, .segments, .notes, .wordSize,
-         .diffNavigation, .filesIdentical, .help, .agentWindow, .paneLayout, .toggleMinimap]
+         .diffNavigation, .filesIdentical, .help, .analysisServer, .agentWindow, .paneLayout, .toggleMinimap]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -854,6 +858,11 @@ extension MainWindowController: NSToolbarDelegate {
                 helpItem = Self.makeHelpItem()
             }
             return helpItem
+        case .analysisServer:
+            if analysisServerItem == nil {
+                analysisServerItem = NSToolbar.makeAnalysisServerItem()
+            }
+            return analysisServerItem
         case .agentWindow:
             if agentWindowItem == nil {
                 agentWindowItem = Self.makeAgentWindowItem()

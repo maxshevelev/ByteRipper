@@ -30,6 +30,7 @@ final class MainViewController: NSViewController {
     /// Whether a toolbar sync is already queued for the next run-loop turn.
     /// The agent service's switch, which the toolbar's Agent button follows.
     private var agentServiceObserver: NSObjectProtocol?
+    private var analysisServerObserver: NSObjectProtocol?
     private var diffToolbarSyncScheduled = false
 
     /// Current diff-navigation availability. Recomputed on every mode, index,
@@ -3280,6 +3281,11 @@ final class MainViewController: NSViewController {
                     self?.applyCodeNotes()
                 }
             }
+            analysisServerObserver = NotificationCenter.default.addObserver(
+                forName: CodeAnalysisLocation.didChange, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncAgentToolbarItem() }
+            }
         }
         syncAgentToolbarItem()
     }
@@ -5830,18 +5836,20 @@ final class MainViewController: NSViewController {
     /// is connected, as the menu bar's are: on a MacBook with a notch the menu bar's mark is often
     /// hidden behind it, and the window is then the one place that shows it.
     /// Between the help book and the pane arrangement, each with a space of
-    /// its own on either side, as the right-hand group's items have.
+    /// its own on either side, as the right-hand group's items have. The
+    /// analysis server's sign, between the two, is kept in step here too.
     func syncAgentToolbarItem() {
         DispatchQueue.main.async { [weak self] in self?.applyAgentToolbarItem() }
     }
 
     private func applyAgentToolbarItem() {
         guard let window = viewIfLoaded?.window, window.isVisible, let toolbar = window.toolbar else { return }
+        toolbar.syncAnalysisServerItem()
         let wanted = AgentService.shared?.isEnabled == true
         let shown = toolbar.items.firstIndex { $0.itemIdentifier == .agentWindow }
-        if wanted, shown == nil, let help = toolbar.items.firstIndex(where: { $0.itemIdentifier == .help }) {
-            toolbar.insertItem(withItemIdentifier: .agentWindow, at: help + 1)
-            toolbar.insertItem(withItemIdentifier: .space, at: help + 1)
+        if wanted, shown == nil, let place = toolbar.agentItemIndex {
+            toolbar.insertItem(withItemIdentifier: .agentWindow, at: place)
+            toolbar.insertItem(withItemIdentifier: .space, at: place)
         } else if !wanted, let shown {
             toolbar.removeItem(at: shown)
             if shown > 0, toolbar.items[shown - 1].itemIdentifier == .space { toolbar.removeItem(at: shown - 1) }

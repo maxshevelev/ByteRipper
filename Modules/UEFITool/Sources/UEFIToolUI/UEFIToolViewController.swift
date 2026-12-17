@@ -291,8 +291,6 @@ import UEFITool
     private var queuedRefresh: Bool?
 
     private let summaryLabel = NSTextField(labelWithString: "")
-    /// What the app put after the image's name (`UEFIToolModule.makeTitleStatus`).
-    private(set) var titleStatus: NSView?
     /// The title row's right-hand button: reveal in the tree the node under
     /// the caret in the dump. Same glyph as the toolbar's Go To, because it is
     /// the same act — go where the caret points — pointed at the tree instead
@@ -606,15 +604,6 @@ import UEFITool
         view.addSubview(splitter)
         view.addSubview(bottomRow)
 
-        // The app's server sign right after the image's name; the name
-        // truncates before it, and it before the buttons at the right end.
-        // help: panel.uefi.server
-        let titleStatus = UEFIToolModule.makeTitleStatus?()
-        if let titleStatus {
-            titleStatus.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(titleStatus)
-            self.titleStatus = titleStatus
-        }
         summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         // Hidden, the button takes no room and leaves no gap.
@@ -629,7 +618,7 @@ import UEFITool
             summaryLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             // The button owns the title row's right end; a long image name
             // truncates before it rather than running under it.
-            (titleStatus ?? summaryLabel).trailingAnchor.constraint(
+            summaryLabel.trailingAnchor.constraint(
                 lessThanOrEqualTo: dmiButton.leadingAnchor, constant: -8
             ),
             dmiWidth,
@@ -664,12 +653,6 @@ import UEFITool
             bottomRow.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8),
             barWidth
         ])
-        if let titleStatus {
-            NSLayoutConstraint.activate([
-                titleStatus.leadingAnchor.constraint(equalTo: summaryLabel.trailingAnchor, constant: 6),
-                titleStatus.centerYAnchor.constraint(equalTo: summaryLabel.centerYAnchor)
-            ])
-        }
 
         // The tree starts under the title, or under the search bar while it is
         // open; one of the two is always in force.

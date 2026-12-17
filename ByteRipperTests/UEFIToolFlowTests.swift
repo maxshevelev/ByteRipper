@@ -899,8 +899,6 @@ final class UEFIToolFlowTests: XCTestCase {
         let action = try XCTUnwrap(copy.action)
         XCTAssertTrue(NSApp.sendAction(action, to: copy.target, from: copy))
         XCTAssertEqual(pasteboard.string(forType: .string), name)
-
-        XCTAssertTrue(vc.titleStatus is CodeServerIndicator, "the title wears the app's server sign")
     }
 
     /// The tree's menu starts with what a double click on the row opens, and

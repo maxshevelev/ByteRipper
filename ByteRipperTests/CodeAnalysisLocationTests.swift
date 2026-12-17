@@ -380,6 +380,57 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertTrue(cloud.isHidden)
     }
 
+    /// The cloud stands in the toolbar between the help book and the Agent
+    /// button while the analyses are kept on a server, whichever of the two
+    /// came first, and goes with the server: on a dump's window and on the
+    /// Annotations window.
+    func testTheCloudStandsBetweenHelpAndTheAgentButton() throws {
+        NSToolbar.analysisLocation = location
+        NotesWindowController.discardForTesting()
+        defer {
+            NotesWindowController.discardForTesting()
+            NSToolbar.analysisLocation = .shared
+        }
+        let notes = NotesWindowController.instance
+        let toolbar = try XCTUnwrap(notes.window?.toolbar)
+        func right() -> [NSToolbarItem.Identifier] {
+            Array(toolbar.items.map(\.itemIdentifier).drop { $0 != .help })
+        }
+        notes.syncAgentItem(enabled: true, connected: false)
+        XCTAssertEqual(right(), [.help, .space, .agentWindow], "on this Mac there is no server to speak of")
+        try location.choose(.server, server: address, token: "secret")
+        XCTAssertEqual(right(), [.help, .space, .analysisServer, .space, .agentWindow])
+        notes.syncAgentItem(enabled: false)
+        XCTAssertEqual(right(), [.help, .space, .analysisServer])
+        notes.syncAgentItem(enabled: true, connected: false)
+        XCTAssertEqual(right(), [.help, .space, .analysisServer, .space, .agentWindow])
+        let cloud = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .analysisServer }?.view as? CodeServerIndicator)
+        XCTAssertFalse(cloud.isHidden)
+        try location.choose(.thisMac, server: "", token: nil)
+        XCTAssertEqual(right(), [.help, .space, .agentWindow])
+
+        let main = MainWindowController()
+        main.showWindow(nil)
+        defer { main.close() }
+        let bar = try XCTUnwrap(main.window?.toolbar)
+        func clouds() -> Int { bar.items.filter { $0.itemIdentifier == .analysisServer }.count }
+        _ = pumpUntil(2) { !bar.items.contains { $0.itemIdentifier == .diffNavigation } }
+        XCTAssertEqual(clouds(), 0)
+        try location.choose(.server, server: address, token: "secret")
+        XCTAssertTrue(pumpUntil(2) { clouds() == 1 })
+        let ids = bar.items.map(\.itemIdentifier)
+        let help = try XCTUnwrap(ids.firstIndex(of: .help))
+        XCTAssertEqual(Array(ids[help...].prefix(5)), [.help, .space, .analysisServer, .space, .paneLayout])
+        main.window?.setFrame(NSRect(x: 100, y: 100, width: MainViewController.launchContentWidth(), height: 600),
+                              display: true)
+        main.window?.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(bar.items.filter { !$0.isVisible }.map(\.itemIdentifier.rawValue), [],
+                       "every item is on screen at the width the window opens at")
+        try location.choose(.thisMac, server: "", token: nil)
+        XCTAssertTrue(pumpUntil(2) { clouds() == 0 })
+    }
+
     /// A heartbeat that stops: a doubt first, then a lost connection, and the
     /// feed connecting again brings the cloud back.
     func testALateHeartbeatIsADoubtThenALostConnection() async throws {
@@ -399,11 +450,11 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(cloud.contentTintColor, SemanticColors.caution)
         XCTAssertNotNil(cloud.image)
         XCTAssertEqual(cloud.toolTip, L("The analysis server's heartbeat is late: %1$@", address))
-        XCTAssertEqual(cloud.symbolConfiguration, NSImage.SymbolConfiguration(pointSize: 14, weight: .bold))
+        XCTAssertEqual(cloud.symbolConfiguration, NSImage.SymbolConfiguration(pointSize: CodeServerIndicator.pointSize, weight: .bold))
 
         await wait("the next beat") { !location.isServerDoubtful }
         XCTAssertEqual(cloud.symbolName, "icloud")
-        XCTAssertEqual(cloud.symbolConfiguration, NSImage.SymbolConfiguration(pointSize: 14, weight: .regular))
+        XCTAssertEqual(cloud.symbolConfiguration, NSImage.SymbolConfiguration(pointSize: CodeServerIndicator.pointSize, weight: .regular))
 
         location.checkHeartbeat(at: Date().addingTimeInterval(HeartbeatWatch.lostAfter + 1))
         XCTAssertEqual(cloud.symbolName, "xmark.icloud.fill", "the server is up, and the heartbeat says otherwise")

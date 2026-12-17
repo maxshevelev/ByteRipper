@@ -125,6 +125,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         toolbar.centeredItemIdentifiers = [.appTabTitle]
         window.toolbar = toolbar
         window.toolbarStyle = .unified
+        toolbarDelegate?.followServer(on: toolbar)
         agentObserver = NotificationCenter.default.addObserver(
             forName: AgentService.didChange, object: nil, queue: .main
         ) { [weak self] _ in
@@ -260,11 +261,12 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     /// is at work — as on the dumps' toolbars.
     func syncAgentItem(enabled: Bool? = nil, connected: Bool? = nil) {
         guard let toolbar = window?.toolbar else { return }
+        toolbar.syncAnalysisServerItem()
         let wanted = enabled ?? (AgentService.shared?.isEnabled == true)
         let shown = toolbar.items.firstIndex { $0.itemIdentifier == .agentWindow }
-        if wanted, shown == nil, let help = toolbar.items.firstIndex(where: { $0.itemIdentifier == .help }) {
-            toolbar.insertItem(withItemIdentifier: .agentWindow, at: help + 1)
-            toolbar.insertItem(withItemIdentifier: .space, at: help + 1)
+        if wanted, shown == nil, let place = toolbar.agentItemIndex {
+            toolbar.insertItem(withItemIdentifier: .agentWindow, at: place)
+            toolbar.insertItem(withItemIdentifier: .space, at: place)
         } else if !wanted, let shown {
             toolbar.removeItem(at: shown)
             if shown > 0, toolbar.items[shown - 1].itemIdentifier == .space { toolbar.removeItem(at: shown - 1) }

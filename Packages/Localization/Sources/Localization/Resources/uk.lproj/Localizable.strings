@@ -1946,6 +1946,7 @@
 "Reading the function…" = "Читання функції…";
 "Reading all functions…" = "Читання всіх функцій…";
 "The code of this function has not been read, and the analysis store cannot give it now." = "Код цієї функції ще не прочитано, а сховище розборів зараз не може його надати.";
+"Analysis server" = "Сервер розборів";
 "The analysis server is available: %1$@" = "Сервер розборів доступний: %1$@";
 "The analysis server is not available. %1$@" = "Сервер розборів недоступний. %1$@";
 "The module's bytes could not be read." = "Не вдалося прочитати байти модуля.";

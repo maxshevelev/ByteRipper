@@ -30,6 +30,7 @@ enum AppTabWindow {
         toolbar.centeredItemIdentifiers = [.appTabTitle]
         window.toolbar = toolbar
         window.toolbarStyle = .unified
+        delegate.followServer(on: toolbar)
         return delegate
     }
 
@@ -38,11 +39,12 @@ enum AppTabWindow {
     /// is connected.
     static func syncAgentItem(in window: NSWindow?) {
         guard let toolbar = window?.toolbar else { return }
+        toolbar.syncAnalysisServerItem()
         let wanted = AgentService.shared?.isEnabled == true
         let shown = toolbar.items.firstIndex { $0.itemIdentifier == .agentWindow }
-        if wanted, shown == nil, let help = toolbar.items.firstIndex(where: { $0.itemIdentifier == .help }) {
-            toolbar.insertItem(withItemIdentifier: .agentWindow, at: help + 1)
-            toolbar.insertItem(withItemIdentifier: .space, at: help + 1)
+        if wanted, shown == nil, let place = toolbar.agentItemIndex {
+            toolbar.insertItem(withItemIdentifier: .agentWindow, at: place)
+            toolbar.insertItem(withItemIdentifier: .space, at: place)
         } else if !wanted, let shown {
             toolbar.removeItem(at: shown)
             if shown > 0, toolbar.items[shown - 1].itemIdentifier == .space { toolbar.removeItem(at: shown - 1) }
@@ -156,6 +158,17 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     private var ownSizeKey: String?
     private var firstSize = NSSize.zero
     private var resizeObserver: NSObjectProtocol?
+    private var serverObserver: NSObjectProtocol?
+
+    /// Keeps the analysis server's sign on `toolbar`, as the dumps' have it.
+    func followServer(on toolbar: NSToolbar) {
+        serverObserver = NotificationCenter.default.addObserver(
+            forName: CodeAnalysisLocation.didChange, object: nil, queue: .main
+        ) { [weak toolbar] _ in
+            MainActor.assumeIsolated { toolbar?.syncAnalysisServerItem() }
+        }
+        toolbar.syncAnalysisServerItem()
+    }
 
     /// Keeps the size `window` has standing alone, as the person resizes it
     /// — never one a tab group gave it — under `key`, and gives it back when
@@ -199,6 +212,7 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
 
     deinit {
         if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+        if let serverObserver { NotificationCenter.default.removeObserver(serverObserver) }
     }
 
     init(historyTarget: AnyObject?) {
@@ -300,7 +314,7 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, .space] + MainWindowController.defaultItemIdentifiers + [.agentWindow, .appTabTitle]
+        [.flexibleSpace, .space] + MainWindowController.defaultItemIdentifiers + [.analysisServer, .agentWindow, .appTabTitle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -340,7 +354,7 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
         // What is the app's works in any tab, with nothing here to ask: the
         // help book has no action to validate, and these windows are not the
         // controller a dump's toolbar asks.
-        if [.notes, .help, .agentWindow].contains(itemIdentifier) {
+        if [.notes, .help, .analysisServer, .agentWindow].contains(itemIdentifier) {
             item?.autovalidates = false
             item?.isEnabled = true
         }
