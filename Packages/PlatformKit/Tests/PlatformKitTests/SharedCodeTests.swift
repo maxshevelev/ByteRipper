@@ -10,7 +10,7 @@ final class SharedCodeTests: XCTestCase {
     private let platformTargets: Set<String> = ["PlatformApple", "PlatformLinux", "HTTPTransportNetwork", "HTTPTransportNIO"]
     /// What every system's toolchain has, and the C libraries of the repository's
     /// that stand for a system's own.
-    private let portable: Set<String> = ["Foundation", "FoundationNetworking", "Dispatch", "zlib", "CBZip2"]
+    private let portable: Set<String> = ["Foundation", "FoundationNetworking", "Dispatch", "zlib", "CBZip2", "CSQLite"]
     private let appOnly: Set<String> = ["Localization", "HelpBook", "HelpUI", "ToolModuleKit", "AppPalette", "Analytics"]
 
     func testTheServersCodeNamesNoPlatform() throws {

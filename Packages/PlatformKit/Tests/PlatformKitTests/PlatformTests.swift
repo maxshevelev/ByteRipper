@@ -4,6 +4,14 @@ import PlatformKit
 /// What every platform must answer, asked of the one this is built for: the
 /// same tests hold a new platform to the same answers.
 final class PlatformTests: XCTestCase {
+    /// The published vector for PBKDF2-HMAC-SHA256 ("password", "salt", 4096):
+    /// a password hashed on one system opens the account on the other.
+    func testAPasswordsKeyIsTheSameOnEverySystem() throws {
+        let key = try Platform.passwordKey(Data("password".utf8), salt: Data("salt".utf8), rounds: 4096)
+        XCTAssertEqual(key.map { String(format: "%02x", $0) }.joined(),
+                       "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a")
+    }
+
     private var folder: URL!
 
     override func setUpWithError() throws {

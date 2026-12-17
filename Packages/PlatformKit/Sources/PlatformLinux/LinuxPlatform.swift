@@ -1,4 +1,5 @@
 import Crypto
+import CryptoExtras
 import Foundation
 import PlatformInterface
 
@@ -12,6 +13,14 @@ public enum LinuxPlatform: PlatformServices {
         case .sha384: return CryptoHasher(function: SHA384())
         case .sha512: return CryptoHasher(function: SHA512())
         }
+    }
+
+    public static func passwordKey(_ password: Data, salt: Data, rounds: Int) throws -> Data {
+        // The rounds are the caller's and kept with the hash: the library's own
+        // floor would refuse a published test vector.
+        try KDF.Insecure.PBKDF2.deriveKey(from: password, salt: salt, using: .sha256, outputByteCount: 32,
+                                          unsafeUncheckedRounds: rounds)
+            .withUnsafeBytes { Data($0) }
     }
 
     /// A file of `/proc`, whole: its size reads as zero, so it is read to the

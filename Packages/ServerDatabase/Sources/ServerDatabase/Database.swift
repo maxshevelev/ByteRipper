@@ -1,9 +1,5 @@
-import Foundation
-#if canImport(SQLite3)
-import SQLite3
-#else
 import CSQLite
-#endif
+import Foundation
 
 /// One SQLite file, readable by its owner only. Every call takes the same
 /// lock, so it may be used from any thread; another process — a command run

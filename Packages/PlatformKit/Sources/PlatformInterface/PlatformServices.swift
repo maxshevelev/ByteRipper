@@ -14,6 +14,9 @@ public protocol PlatformServices {
 
     static func hasher(_ algorithm: HashAlgorithm) -> any PlatformHasher
 
+    /// PBKDF2 with HMAC-SHA256, 32 bytes: a password's slow hash.
+    static func passwordKey(_ password: Data, salt: Data, rounds: Int) throws -> Data
+
     // MARK: Processes
 
     /// Starts `executable` with its output in the file `log`. With

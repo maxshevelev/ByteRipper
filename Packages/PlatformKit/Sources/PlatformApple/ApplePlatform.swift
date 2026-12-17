@@ -1,3 +1,4 @@
+import CommonCrypto
 import CryptoKit
 import Foundation
 import PlatformInterface
@@ -11,6 +12,17 @@ public enum ApplePlatform: PlatformServices {
         case .sha384: return CryptoKitHasher(function: SHA384())
         case .sha512: return CryptoKitHasher(function: SHA512())
         }
+    }
+
+    public static func passwordKey(_ password: Data, salt: Data, rounds: Int) throws -> Data {
+        let password = password.map { CChar(bitPattern: $0) }
+        let salt = [UInt8](salt)
+        var key = [UInt8](repeating: 0, count: 32)
+        guard let rounds = UInt32(exactly: rounds),
+              CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), password, password.count, salt, salt.count,
+                                   CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), rounds, &key, key.count)
+                == kCCSuccess else { throw PlatformError("the password could not be hashed") }
+        return Data(key)
     }
 
     /// What a tool of the system's printed, or nil when it would not start.

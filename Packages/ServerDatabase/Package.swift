@@ -8,25 +8,16 @@
 //
 import PackageDescription
 
-#if os(Linux)
-let system: [Target] = [
-    // The distribution's `libsqlite3`.
-    .systemLibrary(name: "CSQLite")
-]
-let systemDependencies: [Target.Dependency] = ["CSQLite"]
-#else
-let system: [Target] = []
-let systemDependencies: [Target.Dependency] = []
-#endif
-
 let package = Package(
     name: "ServerDatabase",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "ServerDatabase", targets: ["ServerDatabase"])
     ],
-    targets: system + [
-        .target(name: "ServerDatabase", dependencies: systemDependencies),
+    targets: [
+        // The system's `libsqlite3`, macOS's or the distribution's.
+        .systemLibrary(name: "CSQLite"),
+        .target(name: "ServerDatabase", dependencies: ["CSQLite"]),
         .testTarget(name: "ServerDatabaseTests", dependencies: ["ServerDatabase"])
     ]
 )

@@ -26,7 +26,8 @@ let systemTargets: [Target] = [
     .target(name: "PlatformLinux", dependencies: [
         "PlatformInterface",
         "CZlib",
-        .product(name: "Crypto", package: "swift-crypto")
+        .product(name: "Crypto", package: "swift-crypto"),
+        .product(name: "CryptoExtras", package: "swift-crypto")
     ]),
     // The distribution's `libz`.
     .systemLibrary(name: "CZlib"),

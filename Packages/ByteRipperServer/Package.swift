@@ -21,6 +21,7 @@ let package = Package(
         .package(path: "../PlatformKit"),
         .package(path: "../CodeAnalysis"),
         .package(path: "../HTTPService"),
+        .package(path: "../ServerDatabase"),
         .package(path: "../CASService"),
         .package(path: "../GhidraHost"),
         .package(path: "../AgentKit"),
@@ -37,6 +38,7 @@ let package = Package(
         // is can be tested without a listener or a store.
         .target(name: "ServerAuth", dependencies: [
             .product(name: "PlatformKit", package: "PlatformKit"),
+            .product(name: "ServerDatabase", package: "ServerDatabase"),
             .product(name: "HTTPService", package: "HTTPService")
         ]),
         // The documents the server holds: snapshots read whole at open, the
@@ -104,7 +106,8 @@ let package = Package(
         ]),
         .testTarget(name: "ServerAuthTests", dependencies: [
             "ServerAuth",
-            .product(name: "HTTPService", package: "HTTPService")
+            .product(name: "HTTPService", package: "HTTPService"),
+            .product(name: "ServerDatabase", package: "ServerDatabase")
         ]),
         .testTarget(name: "ByteRipperServerTests", dependencies: [
             "ByteRipperServer",
