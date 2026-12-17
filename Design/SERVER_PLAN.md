@@ -120,8 +120,10 @@ carries `Authorization: Bearer <token>`.
   its directory (a `byteripper-cas` or `code_artifact.py` run on the server
   writes there directly). It restarts with the server; a client that sees a
   different store id or a sequence lower than its own syncs everything.
-- **Refs are per installation of the app**: `refs/<mac name>/…`, so `gc` on the
-  server knows what every Mac's projects use.
+- **References are the server's own.** The app writes none: a project
+  keeps nothing in a store (`Design/CODE_PANEL_PLAN.md`, 5d), and a client's
+  names and paths have no business in the server's directory. `refs` stays
+  for the person and the scripts.
 - **Who claimed a reading** (§13 of the Ghidra plan): every writer is a token
   of the person's, so a token names the client and its rights, not a person;
   the history's `by` records `agent` or `person` and the server adds the
@@ -140,9 +142,10 @@ carries `Authorization: Bearer <token>`.
 - **Objects on demand.** `ContentStore.object(_:)` gains an optional fallback
   source: a missing object is fetched, checked against its hash and written to
   the mirror before it is returned. Reads already happen off the main actor.
-- **Writes go to the server.** The app's only writes — a project's bundle
-  import on open — become `POST import`; the answer is the report the open
-  shows (2b). A bundle export reads the mirror, fetching what it lacks.
+- **The app does not write the server's store.** What reaches it is
+  published through the server (stage 2.5); a project neither imports a
+  bundle nor sets a reference. A bundle export by a script reads the mirror,
+  fetching what it lacks.
 - **Offline.** Reading works from what the mirror holds. A write fails with a
   message naming the server; nothing queues — a second source of truth would
   have to be merged later. A publish from the desktop host is not involved:
@@ -273,7 +276,8 @@ or `HelpBook`, which are the app's.
    read through every place that opens the store by its root (an object
    source registered for the mirror's root), the three watchers following a
    changed root, a project's bundle sent to the server with the server's
-   report as the notice, project references kept on the server per Mac,
+   report as the notice, and project references on the server per Mac
+   (both withdrawn since: a project keeps nothing in a store),
    *Send This Mac's Analyses*, the help page. The token is a 0600 file shared
    with the scripts, not a keychain item (an ad-hoc signed app would be asked
    again after every update).

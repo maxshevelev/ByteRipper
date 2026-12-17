@@ -1,6 +1,5 @@
 import ByteRipperCore
 import Cocoa
-import CodeAnalysis
 import Localization
 import Workspace
 
@@ -80,24 +79,14 @@ final class WorkspaceRecorder {
             .appendingPathComponent("Workspace", isDirectory: true))
     }
 
-    /// What the open project's bundle last held: its folder and the analyses
-    /// in it. A snapshot with the same set writes nothing.
-    private var bundledAnalyses: (project: URL, versions: Set<String>)?
+    /// The project whose `Analyses.bundle` — what earlier versions wrote
+    /// beside `Project.json` — has been looked for since it was opened.
+    private var oldBundleChecked: URL?
 
     /// Records into `project` from now on, or — nil — into the session the
     /// app keeps by itself. The keeper starts afresh: what it knows was
     /// written is in the folder it leaves.
     func switchTo(project: WorkspaceFolder?) {
-        if let old = self.project, old.url != project?.url {
-            let ref = CodeAnalysisStore.projectRefName(for: old.url)
-            if let remote = CodeAnalysisLocation.shared.remote {
-                Task { try? await remote.removeRef(CodeAnalysisLocation.serverRefName(ref)) }
-            } else {
-                let store = try? ContentStore(root: CodeAnalysisStore.root, create: false)
-                _ = try? store?.removeRef(ref)
-            }
-        }
-        if self.project?.url != project?.url { bundledAnalyses = nil }
         // What the keeper being left still writes goes on in its own queue,
         // into its own folder.
         self.project = project
@@ -178,7 +167,7 @@ final class WorkspaceRecorder {
             keeper.beginSnapshot()
             let state = snapshot()
             keeper.commit(state, final: final)
-            bundleAnalyses(of: state, in: project)
+            removeOldBundle(of: project)
             return
         }
         // Neither written nor deleted: it is a newer build's.
@@ -222,69 +211,20 @@ final class WorkspaceRecorder {
 
     // MARK: - The project's analyses
 
-    /// A project keeps the analyses its Code screens show: a bundle beside
-    /// `Project.json`, and a reference in the store so the objects the bundle
-    /// was made from are not collected. Viewing a module in the session
-    /// without a project creates neither.
-    private func bundleAnalyses(of workspace: Workspace, in project: WorkspaceFolder) {
-        let manifests = Self.codeManifests(in: workspace)
-        let keys = Set(manifests.compactMap(\.key))
-        // A republished reading keeps its key and changes its artifact or
-        // revision: the bundle is written again for that too, or a project
-        // carried to another Mac would carry the reading it first saw.
-        let versions = Set(manifests.map {
-            "\($0.key?.description ?? "")/\($0.artifact.sha256.hex)/\($0.reading?.rev ?? 0)"
-        })
-        guard bundledAnalyses?.project != project.url || bundledAnalyses?.versions != versions else { return }
-        bundledAnalyses = (project.url, versions)
-        let root = CodeAnalysisStore.root
-        let ref = CodeAnalysisStore.projectRefName(for: project.url)
-        let bundleURL = CodeAnalysisStore.bundleURL(in: project.url)
-        // With the analyses on a server, the reference is the server's — it is
-        // what keeps the server's collection from taking them — and the bundle
-        // is written from the mirror, which fetches what it has not read yet.
-        let remote = CodeAnalysisLocation.shared.remote
-        let serverRef = CodeAnalysisLocation.serverRefName(ref)
+    /// A project carries no code analyses: the Code screens read the store
+    /// — this Mac's, or the server's — as they do without a project, and a
+    /// project is no more carried to another Mac than the files it opens.
+    /// What earlier versions wrote for it, `Analyses.bundle`, nothing reads:
+    /// it goes at the project's first snapshot. The `project-…` references
+    /// they left in a store stay until removed there
+    /// (`byteripper-cas refs`, `remove-ref`).
+    private func removeOldBundle(of project: WorkspaceFolder) {
+        guard oldBundleChecked != project.url else { return }
+        oldBundleChecked = project.url
+        let bundle = project.url.appendingPathComponent("Analyses.bundle")
         keeper.writer.enqueue { _ in
-            guard let store = try? ContentStore(root: root, create: !keys.isEmpty) else { return }
-            if keys.isEmpty {
-                try? FileManager.default.removeItem(at: bundleURL)
-                if let remote {
-                    try? RemoteStore.blocking { try await remote.removeRef(serverRef) }
-                } else {
-                    _ = try? store.removeRef(ref)
-                }
-            } else {
-                let ordered = keys.sorted()
-                if let remote {
-                    _ = try? RemoteStore.blocking { try await remote.setRef(serverRef, analyses: ordered) }
-                } else {
-                    _ = try? store.setRef(ref, analyses: ordered)
-                }
-                _ = try? store.exportBundle(ordered, to: bundleURL)
-            }
+            try? FileManager.default.removeItem(at: bundle)
         }
-    }
-
-    /// Every analysis a Code screen in `workspace` names, once.
-    private static func codeManifests(in workspace: Workspace) -> [AnalysisManifest] {
-        let decoder = JSONDecoder()
-        var seen = Set<AnalysisKey>()
-        var manifests: [AnalysisManifest] = []
-        for window in workspace.windows {
-            for tab in window.tabs {
-                for state in [tab.code] + tab.fragments.map(\.code) {
-                    guard let state,
-                          let data = state.manifest.data(using: .utf8),
-                          let manifest = try? decoder.decode(AnalysisManifest.self, from: data),
-                          let key = manifest.key,
-                          seen.insert(key).inserted
-                    else { continue }
-                    manifests.append(manifest)
-                }
-            }
-        }
-        return manifests
     }
 
     /// Waits until every snapshot taken so far is on disk — for a test.

@@ -512,10 +512,13 @@ Each stage builds, tests and is committable on its own.
      panel there instead of the bytes. The panel shows the module's notes: a
      mark beside the function, the title at the end of the instruction's row,
      a comment over the function's C; its rows' right-click adds one. Done.
-   - **5d, projects:** a project writes its Code analyses into an
-     `Analyses.bundle` beside `Project.json` and keeps a store reference to the
-     same keys, so a moved project comes back with its code and viewing alone
-     creates no reference. Done.
+   - **5d, projects:** withdrawn. A project carried its Code analyses in an
+     `Analyses.bundle` and kept a store reference to them, so it would open
+     with its code on another Mac. A project is not carried to another Mac —
+     it opens files by their local paths — so the Code screens read the store
+     as they do without a project, and a project writes nothing into it. A
+     bundle an earlier version wrote is deleted at the project's first
+     snapshot.
 
 ## Verification
 
@@ -547,8 +550,6 @@ Each stage builds, tests and is committable on its own.
 - Do bookmarks and the find bar belong in the Code panel's hex side, or is the
   panel read-only with no bookmark space? The first version says read-only and
   no bookmarks; the fragment-panel rules may want a different answer.
-- What does a project reference protect, and when is it created — when an
-  analysis is made, when it is imported, or when the user explicitly keeps it?
 - Is there an in-app "Analyze with Ghidra…" entry at all, or does the help page
   send the reader to the skill? If there is one, where does it live?
 - Can a Code panel outlive its parent dump and be reopened from the CAS alone,

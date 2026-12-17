@@ -213,56 +213,6 @@ enum CodeAnalysisStore {
             return file.pins(package: chip.package)
         }.value
     }
-
-    /// The analyses a project carries, beside its `Project.json`.
-    static func bundleURL(in project: URL) -> URL {
-        project.appendingPathComponent("Analyses.bundle")
-    }
-
-    /// A stable reference for a project's analyses in the store. A project
-    /// keeps its own bundle; the reference is what keeps the store from
-    /// collecting the objects the bundle was made from.
-    static func projectRefName(for project: URL) -> String {
-        "project-" + SHA256Digest(data: Data(project.standardizedFileURL.path.utf8)).hex
-    }
-
-    /// Bring a project's bundle into the local store before its Code screens
-    /// are restored. Missing or unreadable bundles are not an error: the
-    /// project still opens, and a Code screen that cannot find its artifact
-    /// says so. The import's report is returned for the window to tell what
-    /// the project will not show as it was saved (`noticeLines(for:)`).
-    @discardableResult
-    static func importProjectBundle(at project: URL, root: URL? = nil) -> BundleImport? {
-        let url = bundleURL(in: project)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let store = try? ContentStore(root: root ?? self.root) else { return nil }
-        return try? store.importBundle(from: url, acceptingPartial: true)
-    }
-
-    /// What a notice says about a bundle import, or nothing when every
-    /// analysis is shown as the project has it — or is superseded by a later
-    /// reading, which is the same work further on.
-    static func noticeLines(for result: BundleImport) -> [String]? {
-        let kept = result.conflicts.count
-        let other = result.skipped.filter { $0.kind == .otherAnalysis }.count
-        let damaged = result.skipped.filter { $0.kind == .damaged }.count
-        let incomplete = result.skipped.filter { $0.kind == .incomplete }.count
-        guard kept + other + damaged + incomplete > 0 else { return nil }
-        var lines = [L("Not every code analysis of the project is shown as it was saved")]
-        if kept > 0 {
-            lines.append(L("Another project's analysis is shown instead: %1$@", String(kept)))
-        }
-        if other > 0 {
-            lines.append(L("A different stored analysis is shown instead: %1$@", String(other)))
-        }
-        if damaged > 0 {
-            lines.append(L("Damaged in the project and not read: %1$@", String(damaged)))
-        }
-        if incomplete > 0 {
-            lines.append(L("Saved in part, and the server does not have the rest: %1$@", String(incomplete)))
-        }
-        return lines
-    }
 }
 
 extension CodePaneView {

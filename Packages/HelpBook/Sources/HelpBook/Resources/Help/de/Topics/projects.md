@@ -1,4 +1,4 @@
-@source-sha 7f45f16d636a119a260bb56219602aeb26db0f6a5f367fafbd75d78c35c618d2
+@source-sha a3cd145081ada047f41db093be3e5dcd9840d40b6d89303b73c352ae30691645
 # Projekte
 
 > Ein Projekt ist ein Arbeitsbereich in einer eigenen Datei: alles, was für einen Auftrag geöffnet ist, wird als Ganzes wieder geöffnet, und zwischen Projekten lässt sich wechseln.
@@ -31,16 +31,3 @@ Eine Version von ByteRipper öffnet die Projekte, die frühere Versionen gespeic
 ## Geänderte und fehlende Dateien
 
 Eine Datei, die weder unter ihrem Pfad noch relativ zum Projekt gefunden wird, wird nicht geöffnet. Eine Datei, die sich auf dem Datenträger geändert hat, während das Projekt geschlossen war, öffnet sich ohne die ungesicherten Änderungen des Projekts an ihr, da diese an anderen Bytes vorgenommen wurden. Eine Meldung nach dem Öffnen nennt beides, wie beim Arbeitsbereich.
-
-## Codeanalysen im Projekt
-
-Ein Projekt enthält auch die Codeanalysen, die seine Codebereiche zeigen — im Paket `.brp`, sodass sie sich auf einem anderen Mac ohne Ghidra öffnen. Solange das Projekt offen ist, wird eine neue Analyse eines darin gezeigten Moduls — das Modul erneut analysiert oder seine Durchsicht erneut veröffentlicht — ebenfalls ins Projekt geschrieben.
-
-Liegen die Analysen auf einem Analyseserver, enthält das Projekt das, was dieser Mac bis zum Sichern vom Server gelesen hat; beim Sichern wird nichts nachgeladen. Eine bis dahin nicht gelesene Funktion lässt sich nur öffnen, wenn der Server erreichbar ist.
-
-Beim Öffnen wird jede Analyse zu den auf diesem Mac gespeicherten hinzugefügt — oder, wenn die Analysen auf einem Analyseserver liegen, zu der Kopie, die dieser Mac von den gelesenen Serverdaten führt; an den Server wird nichts gesendet ([[topic:code-analyses|Codeanalysen und der Analyseserver]]). Eine hier gespeicherte Analyse wird nur durch eine spätere Revision derselben Durchsicht ersetzt; liegt die spätere Revision auf diesem Mac, wird sie gezeigt. Wird eine Analyse anders gezeigt, als das Projekt sie gesichert hat, nennt eine Meldung nach dem Öffnen dies mit der Anzahl:
-
-- **Stattdessen wird die Analyse eines anderen Projekts gezeigt** — dieser Mac hat eine Durchsicht des Moduls aus einem anderen Ghidra-Projekt. Die Kopie des Projekts wird beiseitegelegt, nicht verworfen.
-- **Stattdessen wird eine andere gespeicherte Analyse gezeigt** — dieser Mac hat eine andere, auf dieselbe Weise erstellte Analyse des Moduls.
-- **Im Projekt beschädigt und nicht gelesen** — die Kopie des Projekts lässt sich nicht lesen.
-- **Teilweise gesichert, und dem Server fehlt der Rest** — das Projekt enthält nur einen Teil der Analyse, und dem Server fehlt der Rest; sie wird deshalb nicht gezeigt.

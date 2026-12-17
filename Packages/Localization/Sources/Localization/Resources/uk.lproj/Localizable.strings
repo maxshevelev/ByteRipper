@@ -1895,11 +1895,6 @@
 "This panel reads the module's stored code analysis. Its bytes are a read-only snapshot." = "Панель показує збережений розбір коду модуля. Її байти — знімок, доступний лише для читання.";
 "Hide hex dump" = "Сховати дамп";
 "Show hex dump" = "Показати дамп";
-"Not every code analysis of the project is shown as it was saved" = "Не всі розбори коду проєкту показано в тому вигляді, у якому їх було збережено";
-"Another project's analysis is shown instead: %1$@" = "Замість збереженого показано розбір іншого проєкту: %1$@";
-"A different stored analysis is shown instead: %1$@" = "Замість збереженого показано інший розбір зі сховища: %1$@";
-"Damaged in the project and not read: %1$@" = "Пошкоджено в проєкті й не прочитано: %1$@";
-"Saved in part, and the server does not have the rest: %1$@" = "Збережено частково, а решти на сервері немає: %1$@";
 
 /* Settings ▸ Code Analysis: where the code analyses are kept (Design/SERVER_PLAN.md). */
 "Code Analysis" = "Розбір коду";

@@ -271,20 +271,6 @@ final class CodeAnalysisLocation {
         }
     }
 
-    // MARK: - Writes
-
-    /// A reference name unique to this Mac, so the server's `gc` knows what
-    /// every Mac's projects use and two Macs never overwrite each other's.
-    nonisolated static func serverRefName(_ name: String) -> String {
-        let host = (Host.current().localizedName ?? "mac").unicodeScalars.map { scalar -> Character in
-            switch scalar.value {
-            case 0x61...0x7A, 0x41...0x5A, 0x30...0x39, 0x2D: return Character(scalar)
-            default: return "-"
-            }
-        }
-        return String(host) + "." + name
-    }
-
     /// What the tab says about a failed connection: a token the server
     /// refuses is not a server out of reach, and a 403 names the right the
     /// token lacks (`Design/SERVER_HEADLESS_PLAN.md` decision 4).

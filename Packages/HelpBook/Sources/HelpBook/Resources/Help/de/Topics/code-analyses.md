@@ -1,4 +1,4 @@
-@source-sha e623a430967c5f2fb2790da438f54f209f8b32148e0508a784c93abaf0763a1b
+@source-sha 8e11d4393bed25093cbd3853394e4fae7e11fed531138e128c04d5e3397e0c28
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines Embedded Controllers (EC) gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
@@ -59,7 +59,6 @@ Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Serve
 
 - **Neue Analysen erscheinen von selbst.** Der Server meldet jede Änderung sofort; eine von einem beliebigen Rechner gespeicherte Analyse oder veröffentlichte Durchsicht erscheint daher binnen ein bis zwei Sekunden auf allen Macs, und eine offene Codepalette wird an derselben Stelle neu aus ihr aufgebaut.
 - **Bereits Gelesenes bleibt lesbar.** Dieser Mac behält eine Kopie dessen, was er vom Server gelesen hat. Der Code einer Funktion wird gelesen, wenn sie angezeigt wird; von einer früheren Revision, mit der eine Funktion verglichen wird, wird nur diese Funktion gelesen. Die Suche durchläuft den gesamten Code des Moduls und liest deshalb zuerst die übrigen Funktionen. Ist der Server nicht erreichbar, meldet die Zeile in den Einstellungen dies. Bereits Gelesenes wird weiter gezeigt; eine noch nicht gelesene Funktion steht mit ihrem Namen in der Liste, und die Palette meldet, dass ihr Code nicht verfügbar ist. Die Suche erfasst dann nur die bereits gelesenen Funktionen. Die Verbindung wird selbsttätig erneut aufgebaut.
-- **Projekte bleiben auf diesem Mac.** Beim Öffnen eines Projekts werden seine Analysen in die Kopie übernommen, die dieser Mac von den gelesenen Serverdaten führt; die Code-Panels zeigen sie so, wie das Projekt sie gesichert hat (siehe [[topic:projects|Projekte]]). An den Server wird nichts gesendet: In seinen Speicher gelangt nur, was über ihn veröffentlicht wird.
 
 ## Durchsicht durch einen Agenten
 

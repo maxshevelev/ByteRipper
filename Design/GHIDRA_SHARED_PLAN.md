@@ -115,9 +115,8 @@ review of `8395f046` are folded in.
   runs it as `byteripper-cas` (`Design/CAS_SERVICE_PLAN.md`). The manifest's
   optional `reading`, the table of §5.6 at put and at bundle import,
   per-key import with a report, and `conflicts/` exist since `CAS_SERVICE_PLAN`
-  phase 3. The app imports a project's `Analyses.bundle` on open but does not
-  yet show what the import skipped or kept aside
-  (`CodeAnalysisStore.swift:42`).
+  phase 3. A ByteRipper project no longer carries a bundle of its own
+  (`Design/CODE_PANEL_PLAN.md`, 5d).
 - **The badge matches by SHA.** `UEFICodeScan.scan` hashes candidate bodies and
   looks the digest up; `source.document`/`source.node` only say which branches
   to open first. A moved dump costs nothing.
@@ -382,8 +381,8 @@ back, rename more, publish again.
 ### 5.6 Readings across bundles and machines
 
 Replacing an artifact in place means the same key can hold different readings
-in different places: a ByteRipper project's `Analyses.bundle` saved before the
-last publish, a second Mac with its own owner, a batch run. The manifest's
+in different places: a bundle exported before the last publish, a second Mac
+with its own owner, a batch run. The manifest's
 `reading` decides, at `putAnalysis` and at bundle import alike:
 
 | stored | incoming | result |

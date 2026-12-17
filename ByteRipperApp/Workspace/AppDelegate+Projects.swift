@@ -125,12 +125,6 @@ extension AppDelegate {
             presentProjectError(L("The project could not be read."), url: url)
             return
         }
-        // A project carries its Code analyses beside `Project.json`: bring
-        // them into the store the screens read before they open — this Mac's,
-        // or a server's mirror. Nothing goes to the server: what reaches its
-        // store is what is published through it (`Design/SERVER_PLAN.md`
-        // stage 2.5).
-        let imported = CodeAnalysisStore.importProjectBundle(at: url)
         leaveCurrentSession { [weak self] in
             guard let self else { return }
             recorder.switchTo(project: folder)
@@ -138,11 +132,6 @@ extension AppDelegate {
                 self.makeWindow()
             }
             self.projectOpened(url)
-            // help: code.project-analyses
-            if let imported, let lines = CodeAnalysisStore.noticeLines(for: imported) {
-                self.windowControllers.last?.mainViewController
-                    .showNotice(symbol: "exclamationmark.triangle", lines: lines)
-            }
         }
     }
 
