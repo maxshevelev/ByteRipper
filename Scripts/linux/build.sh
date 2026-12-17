@@ -37,8 +37,8 @@ for folder in Packages Modules Skills; do
 done
 # How a test knows the repository's root.
 cp "$repo/project.yml" "$work/src/"
-# Once for each Dockerfile: a build looks its base up at Docker Hub even when
-# nothing changed, and fails when that does not answer.
+# Once for each Dockerfile, from the Ubuntu kept in the work folder.
+"$repo/Scripts/linux/ubuntu-image.sh" "$work"
 compiler="byteripper-linux-build:$(shasum -a 256 < "$repo/Scripts/linux/Dockerfile" | cut -c1-12)"
 docker image inspect "$compiler" >/dev/null 2>&1 \
     || docker build --platform linux/amd64 -t "$compiler" "$repo/Scripts/linux"

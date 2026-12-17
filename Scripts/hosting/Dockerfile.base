@@ -5,7 +5,8 @@
 #
 # The context `ghidra` is the patched install, made outside the image.
 
-ARG UBUNTU_IMAGE=ubuntu:24.04
+# Loaded by `Scripts/linux/ubuntu-image.sh`.
+ARG UBUNTU_IMAGE=byteripper-ubuntu:24.04
 FROM ${UBUNTU_IMAGE}
 # A JDK, not a JRE: the server compiles its owner against the Ghidra it runs.
 # curl answers the health check; tar and gzip unpack EDK2 into the cache;
