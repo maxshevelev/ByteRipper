@@ -1066,6 +1066,8 @@ final class GhidraHostCandidateTests: XCTestCase {
     /// the step open. Before the state is written the module takes no write;
     /// with only the packed copy left it does; the next call finishes either.
     func testAProjectStepThatFailsIsDoneAtTheNextCall() async throws {
+        // As in the container the Linux tests run in.
+        try XCTSkipIf(geteuid() == 0, "root writes into a folder whose rights forbid it")
         let (host, store, module, directory) = try await setUp("unfinished")
         defer { try? FileManager.default.removeItem(at: directory) }
         let files = FileManager.default

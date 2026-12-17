@@ -1118,7 +1118,10 @@ public actor GhidraHost {
         let install = try ghidra()
         let jar = try OwnerBuild.jar(for: install, sources: configuration.sources)
         let (state, archive) = try await openingArchive(project, try project.state())
-        var arguments = ["-Xmx4G", "-Djava.awt.headless=true"]
+        let temporary = try OwnerTemporaryFolder(project: project.folder)
+        var serving = false
+        defer { if !serving { temporary.delete() } }
+        var arguments = ["-Xmx4G", "-Djava.awt.headless=true", "-Dapplication.tempdir=\(temporary.url.path)"]
         if let user = project.user {
             arguments.append("-Duser.name=\(user)")
             GhidraInstall.prepareCache(user: user)
@@ -1141,6 +1144,8 @@ public actor GhidraHost {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                 try (encoder.encode(record) + Data("\n".utf8)).write(to: project.ownerURL, options: .atomic)
+                serving = true
+                temporary.deleteEarlier()
                 return record
             }
             if !process.isRunning {

@@ -310,10 +310,24 @@ public class Owner {
      * server's thread, so it never lands in the middle of a change.
      */
     private void closeAndExit(HttpServer server) {
-        server.getExecutor().execute(() -> {
-            close();
-            System.exit(0);
-        });
+        server.getExecutor().execute(this::closeAndExit);
+    }
+
+    private void closeAndExit() {
+        close();
+        dropTemporaryFolder();
+        System.exit(0);
+    }
+
+    /** The temporary folder the host made for this owner alone, and gave it as Ghidra's. */
+    private static void dropTemporaryFolder() {
+        String path = System.getProperty("application.tempdir");
+        if (path == null || !new File(path).getName().startsWith("byteripper-owner-")) return;
+        try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(new File(path).toPath())) {
+            all.sorted(java.util.Comparator.reverseOrder()).forEach(each -> each.toFile().delete());
+        } catch (java.io.IOException | java.io.UncheckedIOException left) {
+            // The host deletes what is left when it starts the project's next owner.
+        }
     }
 
     /** Save what changed and let the program go: on stop, idle and a signal. */
@@ -458,7 +472,7 @@ public class Owner {
                     OwnerCalls.Stopping answer = new OwnerCalls.Stopping();
                     answer.stopping = true;
                     json(exchange, 200, answer.json());
-                    new Thread(() -> { close(); System.exit(0); }).start();
+                    new Thread(this::closeAndExit).start();
                     return;
                 }
             }
