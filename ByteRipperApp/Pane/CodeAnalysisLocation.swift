@@ -125,8 +125,11 @@ final class CodeAnalysisLocation {
         state = .connecting
         // The mirror of the store this Mac last copied is read at once, so
         // the badges do not wait on the network — or on a server that is off.
-        if let storeID = AppDefaults.store.string(forKey: Self.storeKey) {
-            UEFIToolModule.codeAnalysisRoot = StoreMirror.root(of: storeID, in: mirrorsRoot)
+        // It is registered first: a panel restored at launch reads it before
+        // the connection, and must find a mirror, not a store of this Mac's.
+        if let storeID = AppDefaults.store.string(forKey: Self.storeKey),
+           let root = try? mirror.register(storeID: storeID) {
+            UEFIToolModule.codeAnalysisRoot = root
         }
         // Every address asks for a token, loopback included (decision 3):
         // without one there is nothing to try, and "the server does not

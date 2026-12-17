@@ -125,6 +125,21 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, directory.appendingPathComponent("local"))
     }
 
+    /// The mirror is a mirror from the moment the choice is applied, the
+    /// server not yet asked or off: a panel restored at launch must not take
+    /// it for a store of this Mac's own and make an index in it.
+    func testTheMirrorIsAMirrorBeforeTheServerIsConnected() throws {
+        let storeID = try served.identity()
+        AppDefaults.store.set(storeID, forKey: "CodeAnalysisServerStore")
+        try location.choose(.server, server: "http://127.0.0.1:1", token: "secret")
+        XCTAssertEqual(location.state, .connecting)
+        let root = StoreMirror.root(of: storeID, in: directory.appendingPathComponent("mirrors"))
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, root)
+        let store = try ContentStore(root: root, create: false)
+        XCTAssertNotNil(store.partSource)
+        XCTAssertNotNil(store.objectSource)
+    }
+
     /// A project's bundle reaches the store its screens read — with a server,
     /// the mirror — and never the server's store: what reaches that is what
     /// is published through it (`Design/SERVER_PLAN.md` stage 2.5).

@@ -36,6 +36,7 @@ extension CodePaneView {
     func startIndexing() {
         indexing?.cancel()
         indexing = nil
+        nextIndexSource = nil
         guard let source = indexSource else { return }
         let generation = readingGeneration
         let artifact = manifest.artifact.sha256
@@ -85,11 +86,18 @@ extension CodePaneView {
                 self.endWork(work)
                 guard !Task.isCancelled, self.readingGeneration == generation else { return }
                 self.indexing = nil
+                self.nextIndexSource = nil
                 self.indexParts = parts
                 self.takeIndex(record: record, nodes: nodes.nodes, usages: usages)
             case let .failure(error):
                 self.endWork(work)
                 self.indexing = nil
+                // The server came back while this reading was failing: the
+                // moves that wait go on waiting.
+                if let next = self.nextIndexSource {
+                    self.indexSource = next
+                    return
+                }
                 self.indexProblem = Self.indexProblemWords(error)
                 self.updateProblemLine()
                 if self.searchPanel.showsUsages, let problem = self.indexProblem {
@@ -100,6 +108,17 @@ extension CodePaneView {
                 // A move that waited has nothing to go by: it says so.
                 if !waiting.isEmpty { NSSound.beep() }
             }
+        }
+    }
+
+    /// Reads the index from `source` if it could not be read before: the
+    /// analysis server is connected now. One being read is left to finish,
+    /// and is read again only if it fails; one taken in stays.
+    public func readIndexAgain(from source: CodeIndexSource) {
+        if indexing != nil {
+            nextIndexSource = source
+        } else if indexProblem != nil {
+            indexSource = source
         }
     }
 

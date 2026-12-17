@@ -1,6 +1,7 @@
 import AppKit
 import CodeAnalysis
 import CodeView
+import Combine
 import Foundation
 import Localization
 
@@ -115,6 +116,18 @@ func wireCodeRevisions(_ codePane: CodePaneView,
     // background as soon as the reading is here.
     codePane.indexSource = .store(CodeAnalysisStore.root, module: manifest.module.sha256,
                                   moduleBytes: codePane.moduleBytes)
+    // A panel restored at launch, or opened while the server was out of
+    // reach, may have failed to read it: it is read when the server answers.
+    codePane.serverWatch = NotificationCenter.default
+        .publisher(for: CodeAnalysisLocation.didChange)
+        .sink { [weak codePane] note in
+            MainActor.assumeIsolated {
+                guard let codePane, let location = note.object as? CodeAnalysisLocation,
+                      case .connected = location.state else { return }
+                codePane.readIndexAgain(from: .store(CodeAnalysisStore.root, module: manifest.module.sha256,
+                                                     moduleBytes: codePane.moduleBytes))
+            }
+        }
     let module = manifest.module.sha256
     let recipe = manifest.recipe.id
     var digests: [Int: SHA256Digest] = [:]

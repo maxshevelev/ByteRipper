@@ -3,6 +3,7 @@ import AnalysisProfiles
 import AppKit
 import AppPalette
 import CodeAnalysis
+import Combine
 import ECRuntimeData
 import Find
 import HelpBook
@@ -140,6 +141,12 @@ import ToolModuleKit
         didSet { startIndexing() }
     }
     var indexing: Task<Void, Never>?
+    /// Where to read the index next if the reading under way fails
+    /// (`readIndexAgain`).
+    var nextIndexSource: CodeIndexSource?
+    /// Keeps the app's watch on the analysis server for as long as the pane
+    /// shows the reading it was made for.
+    public var serverWatch: AnyCancellable?
     /// The index taken in: its record, the usages and the names they read.
     var indexed: (record: CodeIndexRecord, usages: CodeUsages, names: CodeNames)?
     /// Why the index could not be read, while it could not.
@@ -618,6 +625,7 @@ import ToolModuleKit
         // function this revision did not change reads the same object.
         indexing?.cancel()
         indexing = nil
+        nextIndexSource = nil
         indexed = nil
         indexProblem = nil
         waitingForIndex = []

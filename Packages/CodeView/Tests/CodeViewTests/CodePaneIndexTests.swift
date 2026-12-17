@@ -137,6 +137,48 @@ final class CodePaneIndexTests: XCTestCase {
         XCTAssertEqual(view.shownProblem, "No code index: the analysis server is older than this app.")
     }
 
+    private var unreachable: CodeIndexSource {
+        CodeIndexSource(record: { throw CodeAnalysisError.objectMissing($0.hex) },
+                        nodes: { _ in throw CodeAnalysisError.objectMissing("") }, parts: { _ in [:] })
+    }
+
+    /// The server answers after the index could not be read: it is read then,
+    /// the problem line goes, and an index taken in is not read once more.
+    func testAnIndexThatFailedIsReadWhenTheServerAnswers() async throws {
+        let artifact = try artifact()
+        let view = pane(artifact)
+        view.indexSource = unreachable
+        try await settled(view)
+        XCTAssertNotNil(view.shownProblem)
+        let gate = Gate()
+        await gate.release()
+        view.readIndexAgain(from: source(artifact, gate: gate))
+        try await settled(view)
+        XCTAssertNil(view.shownProblem)
+        XCTAssertFalse(view.state.nodes.nodes.isEmpty)
+        view.readIndexAgain(from: unreachable)
+        XCTAssertFalse(view.isIndexing, "an index taken in stays")
+    }
+
+    /// The server answers while the reading that will fail is still under
+    /// way: it is read again after the failure, and Show Usages waits on.
+    func testAServerThatAnswersDuringAFailingReadIsAskedAfterIt() async throws {
+        let artifact = try artifact()
+        let view = pane(artifact)
+        let failing = Gate()
+        view.indexSource = CodeIndexSource(
+            record: { await failing.pass([$0]); throw CodeAnalysisError.objectMissing($0.hex) },
+            nodes: { _ in throw CodeAnalysisError.objectMissing("") }, parts: { _ in [:] })
+        view.showUsages(of: .global(CodeAddress(0x80000)), name: "gPowerState")
+        let gate = Gate()
+        await gate.release()
+        view.readIndexAgain(from: source(artifact, gate: gate))
+        await failing.release()
+        try await settled(view)
+        XCTAssertNil(view.shownProblem)
+        XCTAssertEqual(view.usageResultsForTests.map(\.category), ["Defined", "Written by", "Read by"])
+    }
+
     func testAnIndexOfAnotherVersionSaysSo() async throws {
         let view = pane(try artifact())
         view.indexSource = CodeIndexSource(

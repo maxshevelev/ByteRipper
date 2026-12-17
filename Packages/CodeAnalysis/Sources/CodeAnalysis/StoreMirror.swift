@@ -106,9 +106,13 @@ public actor StoreMirror {
 
     // MARK: -
 
-    private func open(_ id: String) throws -> ContentStore {
+    /// Makes the mirror of `id` a mirror for whoever opens it by its root,
+    /// before any connection: what it lacks is asked of the server. Without
+    /// it the folder would be read as a store of this machine's own, which
+    /// makes what it lacks itself. Returns the mirror's root.
+    @discardableResult
+    public nonisolated func register(storeID id: String) throws -> URL {
         guard SafeName.isSafe(id) else { throw CodeAnalysisError.invalidName(id) }
-        if let mirror, storeID == id { return mirror }
         let root = Self.root(of: id, in: mirrorsRoot)
         let remote = self.remote
         // Registered, not only set: the app opens the store by its root in
@@ -118,7 +122,12 @@ public actor StoreMirror {
                                                 files: { try remote.gzippedObjectsBlocking($0) },
                                                 index: { try remote.codeIndexBlocking(of: $0, module: $1) }),
                               forRoot: root)
-        let store = try ContentStore(root: root)
+        return root
+    }
+
+    private func open(_ id: String) throws -> ContentStore {
+        if let mirror, storeID == id { return mirror }
+        let store = try ContentStore(root: try register(storeID: id))
         mirror = store
         storeID = id
         epoch = nil
