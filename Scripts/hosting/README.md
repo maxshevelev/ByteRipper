@@ -68,8 +68,8 @@ is kept somewhere safe.
 Under **Users** an administrator makes the other accounts, each with a temporary
 password. Under **My tokens** everybody makes the tokens of their own clients:
 `app` for a Mac's ByteRipper, `agent` for an agent's MCP at
-`https://analysis.example.org/mcp`. Both need an account that may review; without
-it an account makes tokens that only read the store.
+`https://analysis.example.org/mcp`. An account that may not review makes tokens
+that only read: its agents get the published analyses and no tool that writes.
 
 A lost administrator's password is set again on the host:
 
