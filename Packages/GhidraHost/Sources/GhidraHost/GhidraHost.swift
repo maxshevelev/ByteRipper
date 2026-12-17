@@ -1119,8 +1119,9 @@ public actor GhidraHost {
         let jar = try OwnerBuild.jar(for: install, sources: configuration.sources)
         let (state, archive) = try await openingArchive(project, try project.state())
         let temporary = try OwnerTemporaryFolder(project: project.folder)
-        var serving = false
-        defer { if !serving { temporary.delete() } }
+        var started: Spawned?
+        // One still running deletes it itself, or the project's next owner does.
+        defer { if started?.isRunning != true { temporary.delete() } }
         var arguments = ["-Xmx4G", "-Djava.awt.headless=true", "-Dapplication.tempdir=\(temporary.url.path)"]
         if let user = project.user {
             arguments.append("-Duser.name=\(user)")
@@ -1135,6 +1136,7 @@ public actor GhidraHost {
                       "--port", "0", "--idle", String(configuration.idle)]
         let log = project.folder.appendingPathComponent("owner.log")
         let process = try Subprocess.spawn(install.java, arguments, log: log, ownSession: true)
+        started = process
         let deadline = Date().addingTimeInterval(configuration.startTimeout)
         while true {
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
@@ -1144,7 +1146,6 @@ public actor GhidraHost {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                 try (encoder.encode(record) + Data("\n".utf8)).write(to: project.ownerURL, options: .atomic)
-                serving = true
                 temporary.deleteEarlier()
                 return record
             }
