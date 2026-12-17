@@ -139,7 +139,7 @@ backing up `var/`:
 ```
 var/store/      the code store: artifacts, analyses, reviews, descriptions
 var/projects/   the kept Ghidra project of each module, when `projects` names it
-var/support/    tokens.json, sessions.json, documents.json, Uploads/, mcp.sock
+var/support/    server.db, server-backup.db, documents.json, Uploads/, mcp.sock
 var/log/        server.log
 var/port        the console's port, as last started
 ```

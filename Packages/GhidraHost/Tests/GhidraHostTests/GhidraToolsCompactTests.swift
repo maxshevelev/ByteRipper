@@ -184,4 +184,11 @@ final class GhidraToolsCompactTests: XCTestCase {
         XCTAssertEqual(one["modules"]?.arrayValue?.first?["name"]?.stringValue, "IT5507E EC (Legion 7 NM-E681)")
         XCTAssertThrowsError(try GhidraTools.pagedModules(data, module: nil, search: nil, limit: 100, after: "x"))
     }
+
+    /// A reader's list: the published modules, without who works on what.
+    func testAReadersModulesAreThePublishedOnes() throws {
+        let rows = Data(#"[{"module":"a","name":"A","leased":true,"holder":"mac","published":{"revision":3,"writes":9}},{"module":"b","name":"B","leased":true}]"#.utf8)
+        XCTAssertEqual(try JSONValue.parse(GhidraTools.publishedModules(rows)),
+                       try JSONValue.parse(Data(#"[{"module":"a","name":"A","published":{"revision":3}}]"#.utf8)))
+    }
 }

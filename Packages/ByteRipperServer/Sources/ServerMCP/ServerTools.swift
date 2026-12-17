@@ -51,9 +51,39 @@ public enum ServerTools {
         "ghidra_report_issue", "ghidra_issues", "ghidra_issue_confirm"
     ]
 
-    public static func reading(of tools: [AgentTool]) -> [AgentTool] {
-        tools.filter { readingNames.contains($0.name) }
+    public static func reading(of tools: [AgentTool], ghidra: GhidraBackend?) -> [AgentTool] {
+        tools.filter { readingNames.contains($0.name) }.map { tool in
+            switch tool.name {
+            case "code_query": return byModule(tool)
+            case "ghidra_modules": return ghidra.map(GhidraTools.publishedModulesTool) ?? tool
+            default: return tool
+            }
+        }
     }
+
+    /// `code_query` with the `module` as the only way in: by a node or a
+    /// document it reads the dumps, and its refusals name them.
+    private static func byModule(_ tool: AgentTool) -> AgentTool {
+        var properties = tool.inputSchema["properties"]?.objectValue ?? [:]
+        properties["node"] = nil
+        properties["document"] = nil
+        properties["module"] = AgentSchema.string("The module by its bytes' SHA-256, as `ghidra_modules` lists it.")
+        return AgentTool(name: tool.name, title: tool.title, description: readingQuery,
+                         inputSchema: AgentSchema.object(properties, required: ["module"]),
+                         annotations: tool.annotations) { call in
+            _ = try call.arguments.string("module")
+            return try await tool.run(call)
+        }
+    }
+
+    /// How `code_query` names the module: to a review, and to a reader.
+    private static let queryByNode = """
+        The module is a PE32/TE image `node` of a dump — `code_modules` lists the ones with an analysis — \
+        its bytes hashed to find the analysis; or a `module` SHA-256, read from the store alone.
+        """
+    static let readingQuery = wording.query
+        .replacingOccurrences(of: queryByNode, with: "The module is a `module` SHA-256, as `ghidra_modules` lists it.")
+        .replacingOccurrences(of: "notified of, as `code_modules` gives it.", with: "notified of.")
 
     public static let readingInstructions = """
         This server keeps the published code analyses of firmware modules, and this connection reads them: its \
@@ -78,9 +108,7 @@ public enum ServerTools {
     /// Code panel, which this server has not got.
     public static let wording = CodeReadings.Wording(
         query: """
-            Read a module's stored code analysis. The module is a PE32/TE image `node` of a dump — \
-            `code_modules` lists the ones with an analysis — its bytes hashed to find the analysis; or a \
-            `module` SHA-256, read from the store alone. `what` picks the list (default "functions"): \
+            Read a module's stored code analysis. \(queryByNode) `what` picks the list (default "functions"): \
             "functions"; one function's "instructions" (paged: `limit`, then `next` as `after`, until it is null) or decompiled "c", or with `search` and no `function` the lines of "c" holding that text across the module (`matches`: function, entry, line, text; `total` lines, `functions_matched`); a function's callers and \
             callees ("references"); the instructions that "uses" an address — who calls a function, \
             jumps to a label, or reads a global or a string; "strings"; "symbols", the named data — \

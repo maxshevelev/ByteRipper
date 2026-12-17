@@ -259,6 +259,46 @@ public enum GhidraTools {
         }
     }
 
+    /// `ghidra_modules` for who reads the published analyses only: what is in
+    /// work, and by whom, is the reviewers'.
+    public static func publishedModulesTool(_ backend: GhidraBackend) -> AgentTool {
+        AgentTool(
+            name: "ghidra_modules",
+            title: "List the modules with a published analysis",
+            description: """
+                The modules with a published analysis: `module` (SHA-256), `name` and `published` (artifact, recipe, \
+                revision, and `at`, when what is stored last changed). The rows come in pages under `modules`, \
+                with `total`, how many match, and `next`: pass it back as `after` until it is null. `module` \
+                answers that module's row alone, `search` the modules whose name holds the text.
+                """,
+            inputSchema: AgentSchema.object([
+                "module": AgentSchema.string("Only this module: the SHA-256 of its bytes, or its first characters."),
+                "search": AgentSchema.string("Only the modules whose name holds this text, any case."),
+                "limit": AgentSchema.integer("The most rows one page holds. Default 100, at most 500."),
+                "after": AgentSchema.string("The `next` of the page before.")
+            ])
+        ) { call in
+            let module = try call.arguments.optionalString("module")
+            let search = try call.arguments.optionalString("search")
+            let limit = try call.arguments.limit(default: 100, maximum: 500)
+            let after = try call.arguments.optionalString("after")
+            return try await answer {
+                try pagedModules(publishedModules(try await backend.listModules()),
+                                 module: module, search: search, limit: limit, after: after)
+            }
+        }
+    }
+
+    static func publishedModules(_ data: Data) throws -> Data {
+        guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return data }
+        let published = rows.compactMap { row -> [String: Any]? in
+            guard var last = row["published"] as? [String: Any] else { return nil }
+            last["writes"] = nil
+            return ["module": row["module"] ?? NSNull(), "name": row["name"] ?? NSNull(), "published": last]
+        }
+        return try JSONSerialization.data(withJSONObject: published, options: [.sortedKeys])
+    }
+
     /// The modules a deploy has to wait for — leased, or with an owner
     /// running — and how many there are in all: before a restart only that
     /// fact is wanted, not every module's row.

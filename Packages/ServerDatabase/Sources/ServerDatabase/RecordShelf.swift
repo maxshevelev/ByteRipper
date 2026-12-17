@@ -91,13 +91,25 @@ extension Database {
 
     /// Does `body` and notes it, unless `what` was noted before. `files` are
     /// what it takes in: deleted once the database holds it, so nothing is left
-    /// that nobody reads. One a stopped server left goes at the next start.
+    /// that nobody reads. One a stopped server left goes at the next start; one
+    /// written after that was written by an older build started on this folder,
+    /// is in no database, and stays.
     public func once(_ what: String, from files: [URL], _ body: () throws -> Void) throws {
         try transaction {
             guard try rows("SELECT what FROM done WHERE what = ?", [.text(what)]).isEmpty else { return }
             try body()
             try run("INSERT INTO done (what, at) VALUES (?, ?)", [.text(what), .real(Date().timeIntervalSince1970)])
         }
-        for file in files { try? FileManager.default.removeItem(at: file) }
+        let taken = try rows("SELECT at FROM done WHERE what = ?", [.text(what)]).first?["at"]
+        guard case .real(let at)? = taken else { return }
+        for file in files {
+            guard let written = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+            else { continue }
+            if written.timeIntervalSince1970 <= at {
+                try? FileManager.default.removeItem(at: file)
+            } else {
+                FileHandle.standardError.write(Data("\(file.path) was written by an older build after its records were taken in: it is not read, and is kept\n".utf8))
+            }
+        }
     }
 }

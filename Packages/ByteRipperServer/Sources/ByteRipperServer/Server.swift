@@ -173,7 +173,7 @@ public final class Server {
         // The console lists its connections beside the socket's.
         // One whose account may not review is given the reading tools.
         let readingServer = AgentServer(info: agentServer.info, instructions: ServerTools.readingInstructions,
-                                        tools: ServerTools.reading(of: tools), limits: agentServer.limits)
+                                        tools: ServerTools.reading(of: tools, ghidra: backend), limits: agentServer.limits)
         router.merge(MCPOverHTTP(server: agentServer, reading: readingServer, activity: socket.activity,
                                  remote: configuration.remoteMCP).routes())
 

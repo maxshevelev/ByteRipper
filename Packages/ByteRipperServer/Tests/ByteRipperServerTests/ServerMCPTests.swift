@@ -93,11 +93,29 @@ final class ServerMCPTests: XCTestCase {
     @MainActor
     func testAReadersToolsChangeNoArtifact() throws {
         let all = tools(ghidra: NoGhidra())
-        let reading = ServerTools.reading(of: all)
+        let reading = ServerTools.reading(of: all, ghidra: NoGhidra())
         XCTAssertEqual(Set(reading.map(\.name)), ServerTools.readingNames)
         XCTAssertEqual(reading.filter { !$0.annotations.readOnly }.map(\.name).sorted(),
                        ["ghidra_issue_confirm", "ghidra_report_issue"])
         for name in reading.map(\.name) { XCTAssertTrue(ServerTools.readingInstructions.contains(name), name) }
+    }
+
+    /// A reader names a module by its hash alone: a node, a document or no
+    /// module is refused, and no refusal names a dump the server holds.
+    func testAReadersQueryReachesNoDump() async throws {
+        let query = try tool("code_query", ServerTools.reading(of: tools(ghidra: NoGhidra()), ghidra: NoGhidra()))
+        XCTAssertNil(query.inputSchema["properties"]?["node"])
+        XCTAssertNil(query.inputSchema["properties"]?["document"])
+        for word in ["`node`", "`code_modules`", "a dump"] { XCTAssertFalse(query.description.contains(word), word) }
+        try await registry.upload(SyntheticDump.image(), name: "second.bin")
+        for arguments: [String: JSONValue] in [[:], ["node": "0"], ["document": "d1", "node": "0"]] {
+            do {
+                _ = try await query.run(AgentCall(tool: "code_query", arguments: AgentArguments(arguments)))
+                XCTFail("\(arguments) was answered")
+            } catch {
+                XCTAssertFalse("\(error)".contains(".bin"), "\(error)")
+            }
+        }
     }
 
     /// Every owner call a Ghidra tool makes is a route of the bridge: the app

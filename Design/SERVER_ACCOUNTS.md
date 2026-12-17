@@ -47,7 +47,8 @@ permissions; `review` is given to an account by itself.
 - Every account may have `cas.read` and `agent`; `review` adds `cas.write` and
   `ghidra.use`.
 - `/mcp` serves an agent whose account has `review` every tool. One without it
-  reads: `code_query`, the registries and the list of modules, and it may report
+  reads: `code_query` by a module's SHA-256, the registries and the list of
+  modules with a published analysis, without who works on what, and it may report
   a problem with a tool and follow the answer, which are its account's issues.
   Dumps and Ghidra's programs, with their unpublished work, are a review's. The
   list is named in code (`ServerTools.readingNames`). A change of the permission

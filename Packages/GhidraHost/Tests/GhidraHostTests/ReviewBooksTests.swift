@@ -49,13 +49,22 @@ final class ReviewBooksTests: XCTestCase {
         }
         // Taken off the board, it does not come back, not even from a file a
         // server stopped before it was deleted has left.
-        try TicketBook.encoder.encode(earlier.1).write(to: folder.appendingPathComponent("tickets.json"))
+        let leftover = folder.appendingPathComponent("tickets.json")
+        try TicketBook.encoder.encode(earlier.1).write(to: leftover)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)],
+                                              ofItemAtPath: leftover.path)
         _ = try await books.tickets.remove(module: module)
         _ = try await books.issues.resolve(issues[0].id, by: "console", note: "done")
         let again = try ReviewBooks(database: testDatabase(in: folder), earlier: folder)
         let left = await again.tickets.list()
         XCTAssertEqual(left, [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("tickets.json").path))
+        // One an older build wrote here since is in no database: it stays.
+        try TicketBook.encoder.encode(earlier.1).write(to: leftover)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 3600)],
+                                              ofItemAtPath: leftover.path)
+        _ = try ReviewBooks(database: testDatabase(in: folder), earlier: folder)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: leftover.path))
         let moved = await again.issues.list(all: true)
         XCTAssertEqual(moved.map(\.id), issues.map(\.id), "in the order they were reported")
         XCTAssertEqual(moved.first?.status, .awaitingConfirmation)
