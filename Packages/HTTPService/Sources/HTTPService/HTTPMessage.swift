@@ -58,7 +58,22 @@ public struct HTTPRequest: Sendable {
         do {
             return try JSONDecoder().decode(type, from: body)
         } catch {
-            throw HTTPError(.badRequest, "the body is not the JSON expected: \(error)")
+            throw HTTPError(.badRequest, "the body is not the JSON expected: \(Self.said(error))")
+        }
+    }
+
+    /// What is wrong with the body, in words a person reads.
+    private static func said(_ error: Error) -> String {
+        func at(_ context: DecodingError.Context) -> String {
+            let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+            return path.isEmpty ? "it" : "`\(path)`"
+        }
+        switch error as? DecodingError {
+        case .keyNotFound(let key, let context)?:
+            return "`\((context.codingPath + [key]).map(\.stringValue).joined(separator: "."))` is missing"
+        case .typeMismatch(_, let context)?, .valueNotFound(_, let context)?: return "\(at(context)) is of another type"
+        case .dataCorrupted(let context)?: return "\(at(context)) does not read"
+        default: return "\(error)"
         }
     }
 }

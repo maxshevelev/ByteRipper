@@ -149,6 +149,7 @@ final class ServerConsoleTests: XCTestCase {
         let wrong = try await call("POST", "/admin/login", json: ["login": "max", "password": "not the one"])
         XCTAssertEqual(wrong.status, 401)
         let byToken = try await call("POST", "/admin/login", json: ["token": admin])
+        XCTAssertTrue("\(String(describing: byToken.body))".contains("Reload it"), "an earlier build's page")
         XCTAssertEqual(byToken.status, 400)
         let again = try await call("POST", "/admin/setup",
                                    json: ["token": admin, "login": "eve", "password": Self.password])

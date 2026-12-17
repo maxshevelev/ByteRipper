@@ -127,10 +127,15 @@ extension Console {
     }
 
     private func signIn(_ request: HTTPRequest) async throws -> HTTPResponse {
-        struct SignIn: Decodable { let login: String; let password: String }
+        struct SignIn: Decodable { let login: String?; let password: String?; let token: String? }
         let given = try request.json(SignIn.self)
+        guard let login = given.login, let password = given.password else {
+            // A tab left open since the builds that took an admin token here.
+            throw HTTPError(.badRequest, given.token == nil ? "a login and a password are required"
+                : "This page is from an earlier version of the server. Reload it.")
+        }
         let authorizer = self.authorizer
-        return Self.signedIn(try await gate.attempt { try authorizer.signIn(login: given.login, password: given.password) })
+        return Self.signedIn(try await gate.attempt { try authorizer.signIn(login: login, password: password) })
     }
 
     /// Max-Age: the browser keeps the session when it closes, as the server

@@ -477,4 +477,15 @@ final class Activities: @unchecked Sendable {
     private var items: [HTTPActivity] = []
     func add(_ activity: HTTPActivity) { lock.lock(); items.append(activity); lock.unlock() }
     var all: [HTTPActivity] { lock.lock(); defer { lock.unlock() }; return items }
+
+    /// A body that does not fit says which field, in no words of Swift's.
+    func testABodyThatDoesNotFitNamesTheField() {
+        struct Form: Decodable { let login: String }
+        for (body, said) in [("{}", "`login` is missing"), (#"{"login":1}"#, "`login` is of another type"), ("{", "it does not read")] {
+            let request = HTTPRequest(method: "POST", path: "/", body: Data(body.utf8))
+            XCTAssertThrowsError(try request.json(Form.self)) {
+                XCTAssertEqual(($0 as? HTTPError)?.message, "the body is not the JSON expected: \(said)")
+            }
+        }
+    }
 }
