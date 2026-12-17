@@ -4,12 +4,14 @@ import Localization
 import Network
 import UEFIToolUI
 
-/// Where the app keeps its code analyses: on this Mac, or on a
-/// `byteripper-server` in the person's network, read through a mirror on this
-/// Mac (`Design/SERVER_PLAN.md` §5). The choice is the Code analysis tab's.
+/// Where the app reads its code analyses: a `byteripper-server`, through a
+/// mirror on this Mac (`Design/SERVER_PLAN.md` §5). There is no mode to choose:
+/// with the server's address and a token the app is connected; without a token
+/// it shows the copy this Mac has. Both are the Code analysis tab's.
 ///
 /// Everything that reads the store reads `UEFIToolModule.codeAnalysisRoot`;
-/// this only points it at the local store or at the mirror, and keeps the
+/// this points it at the mirror — or, on a Mac that never had one, at the
+/// local store an earlier build kept — and keeps the
 /// mirror current by following the server's change feed. The mirror is
 /// readable while the server is out of reach — what it fetched stays — so a
 /// lost connection costs the new analyses, never the ones already seen.
@@ -34,13 +36,8 @@ final class CodeAnalysisLocation {
     /// Posted when `state` changes, for the Settings tab.
     static let didChange = Notification.Name("CodeAnalysisLocationDidChange")
 
-    enum Mode: String {
-        case thisMac
-        case server
-    }
-
     enum State: Equatable {
-        /// The local store.
+        /// No token: the copy on this Mac, and no server asked.
         case local
         /// Reaching the server; the mirror it last copied, if any, is read.
         case connecting
@@ -54,7 +51,6 @@ final class CodeAnalysisLocation {
         case unreachable(reason: String)
     }
 
-    private static let modeKey = "CodeAnalysisLocation"
     private static let serverKey = "CodeAnalysisServer"
     private static let storeKey = "CodeAnalysisServerStore"
 
@@ -65,8 +61,10 @@ final class CodeAnalysisLocation {
         }
     }
 
-    var mode: Mode {
-        Mode(rawValue: AppDefaults.store.string(forKey: Self.modeKey) ?? "") ?? .thisMac
+    /// The server this Mac connects to and its token; nil without either.
+    var server: (url: URL, token: String)? {
+        guard let url = Self.serverURL(serverAddress), let token = try? readToken(), !token.isEmpty else { return nil }
+        return (url, token)
     }
 
     /// The server, `http://host:port`, as the person typed it.
@@ -106,19 +104,21 @@ final class CodeAnalysisLocation {
     /// The server refuses to send a heartbeat, being older than it.
     var serverHasNoHeartbeat: Bool { heartbeatWatch.serverHasNone }
 
-    /// Applies the stored choice; at launch, and after the tab changes it.
+    /// Connects, or reads the copy; at launch, and after the tab changes the
+    /// address or the token.
     func apply() {
         following?.cancel()
         following = nil
         stopWatchingTheConnection()
         remote = nil
         mirror = nil
-        guard mode == .server, let url = Self.serverURL(serverAddress) else {
+        let lastStore = AppDefaults.store.string(forKey: Self.storeKey)
+        guard let server else {
+            UEFIToolModule.codeAnalysisRoot = lastStore.flatMap { StoreMirror.copy(of: $0, in: mirrorsRoot) } ?? localRoot
             state = .local
-            UEFIToolModule.codeAnalysisRoot = localRoot
             return
         }
-        let remote = RemoteStore(base: url, token: try? readToken())
+        let remote = RemoteStore(base: server.url, token: server.token)
         let mirror = StoreMirror(remote: remote, mirrorsRoot: mirrorsRoot)
         self.remote = remote
         self.mirror = mirror
@@ -127,16 +127,8 @@ final class CodeAnalysisLocation {
         // the badges do not wait on the network — or on a server that is off.
         // It is registered first: a panel restored at launch reads it before
         // the connection, and must find a mirror, not a store of this Mac's.
-        if let storeID = AppDefaults.store.string(forKey: Self.storeKey),
-           let root = try? mirror.register(storeID: storeID) {
+        if let storeID = lastStore, let root = try? mirror.register(storeID: storeID) {
             UEFIToolModule.codeAnalysisRoot = root
-        }
-        // Every address asks for a token, loopback included (decision 3):
-        // without one there is nothing to try, and "the server does not
-        // accept the token" would send the reader looking for a wrong one.
-        guard let token = try? readToken(), !token.isEmpty else {
-            state = .refused(reason: L("This Mac keeps no token for the server: enter the one made on the server by byteripper-server token add."))
-            return
         }
         following = Task { [weak self] in await self?.follow(mirror) }
         watchTheConnection(remote)
@@ -231,15 +223,13 @@ final class CodeAnalysisLocation {
         following = Task { [weak self] in await self?.follow(mirror) }
     }
 
-    /// Choose where the analyses are kept, and keep the choice.
-    func choose(_ mode: Mode, server: String, token: String?) throws {
-        if mode == .server {
-            guard Self.serverURL(server) != nil else {
-                throw RemoteStore.Failure.unexpected(L("The server's address is not of the form http://host:port."))
-            }
-            if let token, !token.isEmpty { try writeToken(token) }
+    /// Connects to `server` with `token`, or with the one already kept.
+    func connect(server: String, token: String?) throws {
+        guard Self.serverURL(server) != nil else {
+            throw RemoteStore.Failure.unexpected(L("The server's address is not of the form http://host:port."))
         }
-        AppDefaults.store.set(mode.rawValue, forKey: Self.modeKey)
+        if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try writeToken(token) }
+        guard hasToken else { throw RemoteStore.Failure.unexpected(L("Enter the server's token.")) }
         AppDefaults.store.set(server.trimmingCharacters(in: .whitespaces), forKey: Self.serverKey)
         apply()
     }
@@ -350,6 +340,18 @@ final class CodeAnalysisLocation {
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", let host = url.host, !host.isEmpty else { return nil }
         return url
+    }
+
+    /// Whether this Mac keeps a token.
+    var hasToken: Bool { (try? readToken())?.isEmpty == false }
+
+    /// Deletes the token and leaves the server: what was read from it stays,
+    /// and so does its address.
+    func removeToken() throws {
+        if FileManager.default.fileExists(atPath: tokenFile.path) {
+            try FileManager.default.removeItem(at: tokenFile)
+        }
+        apply()
     }
 
     func readToken() throws -> String? {

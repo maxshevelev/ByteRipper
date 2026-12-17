@@ -119,9 +119,17 @@ final class CodeAgentTests: XCTestCase {
         let server = HTTPServer(configuration: .init(port: 0, authorizer: OpenDoor()), router: router)
         let port = try await server.start()
         defer { server.stop() }
-        AppDefaults.store.set("server", forKey: "CodeAnalysisLocation")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CodeAgentTests-\(UUID().uuidString)")
+        let location = CodeAnalysisLocation(localRoot: folder, mirrorsRoot: folder,
+                                            tokenFile: folder.appendingPathComponent("token"))
+        try location.writeToken("secret")
+        CurrentGhidraBackend.location = location
         AppDefaults.store.set("http://127.0.0.1:\(port)", forKey: "CodeAnalysisServer")
-        defer { for key in ["CodeAnalysisLocation", "CodeAnalysisServer"] { AppDefaults.store.removeObject(forKey: key) } }
+        defer {
+            CurrentGhidraBackend.location = .shared
+            AppDefaults.store.removeObject(forKey: "CodeAnalysisServer")
+            try? FileManager.default.removeItem(at: folder)
+        }
 
         let opened = try await client.answer("ghidra_create", ["node": .string(node)])
         XCTAssertEqual(received.body, Self.teModule(), "the node's image is what went to the server")

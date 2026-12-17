@@ -54,8 +54,8 @@ final class CodeAnalysisLocationTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        try? location?.choose(.thisMac, server: "", token: nil)
-        for key in ["CodeAnalysisLocation", "CodeAnalysisServer", "CodeAnalysisServerStore"] {
+        try? location?.removeToken()
+        for key in ["CodeAnalysisServer", "CodeAnalysisServerStore"] {
             AppDefaults.store.removeObject(forKey: key)
         }
         UEFIToolModule.codeAnalysisRoot = previousRoot
@@ -99,7 +99,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
             forName: CodeAnalysisPaths.rootDidChange, object: nil, queue: .main) { _ in rootChanges += 1 }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         try await wait("the connection") { location.state == .connected(store: try served.identity()) }
         let mirrorRoot = StoreMirror.root(of: try served.identity(), in: directory.appendingPathComponent("mirrors"))
         XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, mirrorRoot)
@@ -120,9 +120,15 @@ final class CodeAnalysisLocationTests: XCTestCase {
         await service.feed.rescan()
         try await wait("the second module") { try store.analysis(module: module("second").sha256) != nil }
 
-        try location.choose(.thisMac, server: address, token: nil)
+        try location.removeToken()
         XCTAssertEqual(location.state, .local)
-        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, directory.appendingPathComponent("local"))
+        XCTAssertFalse(location.hasToken)
+        XCTAssertNil(location.server)
+        XCTAssertEqual(location.serverAddress, address, "the address stays, to connect again")
+        let copy = StoreMirror.root(of: try served.identity(), in: directory.appendingPathComponent("mirrors"))
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, copy, "what was read stays readable")
+        let copied = try ContentStore(root: copy, create: false)
+        XCTAssertNotNil(copied.partSource, "a copy makes nothing of its own")
     }
 
     /// The mirror is a mirror from the moment the choice is applied, the
@@ -131,7 +137,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
     func testTheMirrorIsAMirrorBeforeTheServerIsConnected() throws {
         let storeID = try served.identity()
         AppDefaults.store.set(storeID, forKey: "CodeAnalysisServerStore")
-        try location.choose(.server, server: "http://127.0.0.1:1", token: "secret")
+        try location.connect(server: "http://127.0.0.1:1", token: "secret")
         XCTAssertEqual(location.state, .connecting)
         let root = StoreMirror.root(of: storeID, in: directory.appendingPathComponent("mirrors"))
         XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, root)
@@ -144,29 +150,50 @@ final class CodeAnalysisLocationTests: XCTestCase {
     /// the token is refused, and the analyses already read stay readable
     /// (`Design/SERVER_HEADLESS_PLAN.md` decision 4).
     func testAWrongTokenSaysSoAndKeepsTryingWithoutTheLocalStore() async throws {
-        try location.choose(.server, server: address, token: "wrong")
+        try location.connect(server: address, token: "wrong")
         await wait("the refusal") { if case .refused = location.state { return true } else { return false } }
         XCTAssertEqual(location.state, .refused(reason: L("The server does not accept the token.")))
         XCTAssertNotEqual(UEFIToolModule.codeAnalysisRoot, directory.appendingPathComponent("local"))
-        XCTAssertThrowsError(try location.choose(.server, server: "not an address", token: nil))
+        XCTAssertThrowsError(try location.connect(server: "not an address", token: nil))
     }
 
-    /// No anonymous mode, loopback included (decision 3): the app reaches
-    /// the server on this Mac with its token, and a Mac that keeps none is
-    /// told so instead of being told its token is wrong.
-    func testOnLoopbackTheAppSendsItsTokenAndSaysWhenItHasNone() async throws {
-        try location.choose(.server, server: address, token: nil)
-        XCTAssertEqual(location.state, .refused(reason: L(
-            "This Mac keeps no token for the server: enter the one made on the server by byteripper-server token add.")))
+    /// No token, no connection: a Mac that never had a server reads its own
+    /// store, and Connect asks for the token instead of trying without one.
+    func testWithoutATokenNoServerIsAsked() async throws {
+        location.apply()
+        XCTAssertEqual(location.state, .local)
+        XCTAssertEqual(UEFIToolModule.codeAnalysisRoot, directory.appendingPathComponent("local"))
+        XCTAssertThrowsError(try location.connect(server: address, token: ""))
+        XCTAssertEqual(location.state, .local)
 
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
+        try location.connect(server: address, token: "")
+        XCTAssertEqual(location.server?.token, "secret", "the kept token is used")
+    }
+
+    /// The tab shows that a token is kept, never its text, and the field again
+    /// once it is removed.
+    func testTheTabShowsTheKeptTokenAndRemovesIt() throws {
+        let settings = CodeAnalysisSettingsViewController()
+        settings.location = location
+        let window = NSWindow(contentViewController: settings)
+        defer { window.close() }
+        settings.refresh()
+        XCTAssertFalse(settings.showsKeptToken)
+        try location.connect(server: address, token: "secret")
+        settings.refresh()
+        XCTAssertTrue(settings.showsKeptToken)
+        XCTAssertFalse(Self.labels(in: settings.view).contains { $0.stringValue.contains("secret") })
+        settings.removeToken()
+        XCTAssertFalse(settings.showsKeptToken)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: location.tokenFile.path))
     }
 
     /// The line under the fields wraps: an unreachable server's line carries
     /// the system's words and the address, longer than the tab is wide.
     func testTheStatusLineWrapsRatherThanCuttingOff() async throws {
-        try location.choose(.server, server: "http://127.0.0.1:1", token: "secret")
+        try location.connect(server: "http://127.0.0.1:1", token: "secret")
         await wait("the failure") { if case .unreachable = location.state { return true } else { return false } }
         let settings = CodeAnalysisSettingsViewController()
         settings.location = location
@@ -224,7 +251,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
     /// connected and gives this token its kit, and only then: a token the
     /// kit is refused to, and the analyses on this Mac, show none.
     func testTheReviewAgentsShowWhenTheServerGivesTheirRoles() async throws {
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
         let kit = ReviewKit(texts: ["review-roles/roles/review.md": "Review · {{mac}}",
                                     "ghidra-review/SKILL.md": "# Rules"])
@@ -266,7 +293,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
 
         settings.reviewKit = cache(refused: false)
         await wait("the commands again") { !settings.reviewAgents.isHidden }
-        try location.choose(.thisMac, server: address, token: nil)
+        try location.removeToken()
         settings.refresh()
         XCTAssertTrue(settings.reviewAgents.isHidden, "no review with the analyses on this Mac")
     }
@@ -278,7 +305,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         let key = CodeAnalysisSettingsViewController.reviewAgentsExpandedKey
         AppDefaults.store.removeObject(forKey: key)
         defer { AppDefaults.store.removeObject(forKey: key) }
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
         let kit = ReviewKit(texts: ["review-roles/roles/review.md": "Review · {{mac}}",
                                     "ghidra-review/SKILL.md": "# Rules"])
@@ -333,7 +360,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         let cloud = CodeServerIndicator(location: location)
         XCTAssertTrue(cloud.isHidden, "on this Mac there is no server to speak of")
 
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         XCTAssertTrue(cloud.isPulsing, "connecting")
         XCTAssertEqual(cloud.symbolName, "icloud")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
@@ -355,7 +382,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(cloud.toolTip, L("The analysis server is not available. %1$@", reason))
         XCTAssertEqual(cloud.accessibilityLabel(), cloud.toolTip)
 
-        try location.choose(.thisMac, server: "", token: nil)
+        try location.removeToken()
         XCTAssertTrue(cloud.isHidden)
     }
 
@@ -377,7 +404,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         }
         notes.syncAgentItem(enabled: true, connected: false)
         XCTAssertEqual(right(), [.help, .space, .agentWindow], "on this Mac there is no server to speak of")
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         XCTAssertEqual(right(), [.help, .space, .analysisServer, .space, .agentWindow])
         notes.syncAgentItem(enabled: false)
         XCTAssertEqual(right(), [.help, .space, .analysisServer])
@@ -385,7 +412,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(right(), [.help, .space, .analysisServer, .space, .agentWindow])
         let cloud = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .analysisServer }?.view as? CodeServerIndicator)
         XCTAssertFalse(cloud.isHidden)
-        try location.choose(.thisMac, server: "", token: nil)
+        try location.removeToken()
         XCTAssertEqual(right(), [.help, .space, .agentWindow])
 
         let main = MainWindowController()
@@ -395,7 +422,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         func clouds() -> Int { bar.items.filter { $0.itemIdentifier == .analysisServer }.count }
         _ = pumpUntil(2) { !bar.items.contains { $0.itemIdentifier == .diffNavigation } }
         XCTAssertEqual(clouds(), 0)
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         XCTAssertTrue(pumpUntil(2) { clouds() == 1 })
         let ids = bar.items.map(\.itemIdentifier)
         let help = try XCTUnwrap(ids.firstIndex(of: .help))
@@ -406,7 +433,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(bar.items.filter { !$0.isVisible }.map(\.itemIdentifier.rawValue), [],
                        "every item is on screen at the width the window opens at")
-        try location.choose(.thisMac, server: "", token: nil)
+        try location.removeToken()
         XCTAssertTrue(pumpUntil(2) { clouds() == 0 })
     }
 
@@ -418,7 +445,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         server = HTTPServer(configuration: .init(port: 0, token: "secret"), router: service.routes())
         address = "http://127.0.0.1:\(try await server.start())"
         let cloud = CodeServerIndicator(location: location)
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
         // A beat has been heard: nothing says so but what silence then means.
         await wait("the doubt") {
@@ -445,7 +472,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
     /// The Mac's own network going is known at once, and its return reconnects.
     func testTheMacsNetworkGoingIsALostConnection() async throws {
         let cloud = CodeServerIndicator(location: location)
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         await wait("the connection") { if case .connected = location.state { return true } else { return false } }
         location.networkChanged(satisfied: false)
         XCTAssertEqual(cloud.symbolName, "xmark.icloud.fill")
@@ -464,7 +491,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
         }), router: service.routes())
         address = "http://127.0.0.1:\(try await server.start())"
         let cloud = CodeServerIndicator(location: location)
-        try location.choose(.server, server: address, token: "secret")
+        try location.connect(server: address, token: "secret")
         await wait("the doubt") {
             if case .connected = location.state { return location.isServerDoubtful } else { return false }
         }
@@ -529,7 +556,7 @@ final class CodeAnalysisLocationTests: XCTestCase {
 
     func testAWrongTokenStrikesTheCloudThrough() async throws {
         let cloud = CodeServerIndicator(location: location)
-        try location.choose(.server, server: address, token: "wrong")
+        try location.connect(server: address, token: "wrong")
         await wait("the refusal") { if case .refused = location.state { return true } else { return false } }
         XCTAssertEqual(cloud.symbolName, "xmark.icloud.fill")
         XCTAssertNotNil(cloud.image, "a symbol the system has: a name it lacks draws nothing")

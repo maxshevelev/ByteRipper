@@ -1898,25 +1898,26 @@
 
 /* Settings ▸ Code Analysis: where the code analyses are kept (Design/SERVER_PLAN.md). */
 "Code Analysis" = "Codeanalyse";
-"Code analyses are kept:" = "Codeanalysen liegen:";
-"On this Mac" = "Auf diesem Mac";
-"On an analysis server" = "Auf einem Analyseserver";
 "A server is shared: every Mac that names it reads the same analyses." = "Ein Server ist gemeinsam: Alle Macs, die ihn angeben, lesen dieselben Analysen.";
 "Server:" = "Server:";
 "The analysis server's address, as http://host:port" = "Die Adresse des Analyseservers in der Form http://host:port";
 "Token:" = "Token:";
-"The token made on the server by byteripper-server token add" = "Das Token, das byteripper-server token add auf dem Server erzeugt hat";
 "Connect" = "Verbinden";
-"Keep the analyses on this server and read them from it" = "Die Analysen auf diesem Server speichern und von dort lesen";
-"An empty token field keeps the token already stored." = "Bleibt das Token-Feld leer, gilt das bereits gespeicherte Token.";
 "Kept on this Mac" = "Auf diesem Mac gespeichert";
-"Analyses are read from this Mac." = "Die Analysen werden von diesem Mac gelesen.";
+"The token made for this Mac in the server's console" = "Das Token, das in der Konsole des Servers für diesen Mac erstellt wurde";
+"Remove Token…" = "Token entfernen …";
+"Delete the token from this Mac and disconnect from the server" = "Das Token von diesem Mac löschen und die Verbindung zum Server trennen";
+"Read the analyses from this server" = "Die Analysen von diesem Server lesen";
+"No token: only the analyses copied to this Mac are shown." = "Kein Token: Gezeigt werden nur die auf diesen Mac kopierten Analysen.";
+"Remove the token from this Mac?" = "Token von diesem Mac entfernen?";
+"ByteRipper disconnects from the server and shows only the analyses copied to this Mac. To connect again, a token has to be entered." = "ByteRipper trennt die Verbindung zum Server und zeigt nur die auf diesen Mac kopierten Analysen. Für eine neue Verbindung muss ein Token eingegeben werden.";
+"Remove Token" = "Token entfernen";
+"Enter the server's token." = "Geben Sie das Token des Servers ein.";
 "Connecting to the analysis server…" = "Verbindung mit dem Analyseserver …";
 "Connected. Analyses are read from the server and follow it." = "Verbunden. Die Analysen werden vom Server gelesen und folgen ihm.";
 "The server cannot be reached; what this Mac has read is shown. %1$@" = "Der Server ist nicht erreichbar; gezeigt wird, was dieser Mac bereits gelesen hat. %1$@";
 "The token lacks the %1$@ right." = "Dem Token fehlt das Recht %1$@.";
 "%1$@ What this Mac has read is shown." = "%1$@ Gezeigt wird, was dieser Mac bereits gelesen hat.";
-"This Mac keeps no token for the server: enter the one made on the server by byteripper-server token add." = "Auf diesem Mac ist kein Token für den Server gespeichert: Geben Sie das Token ein, das byteripper-server token add auf dem Server erzeugt hat.";
 "The token lacks the rights %1$@." = "Dem Token fehlen die Rechte %1$@.";
 "The server's address is not of the form http://host:port." = "Die Adresse des Servers hat nicht die Form http://host:port.";
 "The server does not accept the token." = "Der Server nimmt das Token nicht an.";

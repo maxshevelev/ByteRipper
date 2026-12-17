@@ -33,12 +33,10 @@ For another controller firmware, the row is decoded with the published analysis 
 
 ## Where the analyses are kept
 
-**Settings ▸ Code Analysis** chooses the store.
+The analyses are made and kept on an analysis server: `byteripper-server`, a program running on a machine in the network. Every Mac connected to the same server reads the same analyses, so a module reviewed once is available to all of them. The server's address and this Mac's token are entered in **Settings ▸ Code Analysis**.
 
-- **On this Mac** — the analyses are read from this Mac's own folder, `~/Library/Application Support/ByteRipper/Analysis`. They can be read without a server, but new ones are made on an analysis server only.
-- **On an analysis server** — the analyses are read from `byteripper-server`, a program running on a machine in the network. Every Mac that names the same server reads the same analyses, so a module analysed or reviewed once is available to all of them.
-
-The setting changes only where analyses are read from. Nothing is copied or deleted when it is changed: the folder on this Mac stays as it is, and choosing **On this Mac** again shows its analyses again.
+- **With a token** — ByteRipper connects to the server and shows its analyses.
+- **Without a token** — only the analyses copied to this Mac are shown: those already read from the server, or, on a Mac that has never been connected to one, those in `~/Library/Application Support/ByteRipper/Analysis`.
 
 ## Readiness circle and New marks
 
@@ -59,11 +57,12 @@ Every address the server listens on, its own loopback included, requires a token
 
 On each Mac, in **Settings ▸ Code Analysis**:
 
-1. Choose **On an analysis server**.
-2. Enter the address as `http://host:port` — on the server itself, `http://localhost:8765` — and the token the server printed for this Mac.
-3. Click **Connect**.
+1. Enter the address as `http://host:port` — on the server itself, `http://localhost:8765` — and the token made for this Mac.
+2. Click **Connect**.
 
-The line below the fields says whether the server is reached. A token the server refuses, or no token kept on this Mac, is reported as that, not as an unreachable server; a refusal names the rights the token lacks. The token is kept in a file only the current user may read, `~/Library/Application Support/ByteRipper/Server/token`. When the token field is left empty, the token already kept is used.
+While a token is kept, the tab shows **Kept on this Mac** in place of the token field. **Remove Token…** deletes the token and disconnects from the server; the address and the analyses already copied to this Mac stay. To replace a token, remove it and enter the new one.
+
+The line below the fields says whether the server is reached. A token the server refuses is reported as that, not as an unreachable server; a refusal names the rights the token lacks. The token is kept in a file only the current user may read, `~/Library/Application Support/ByteRipper/Server/token`.
 
 ## Working with a server
 
@@ -76,7 +75,7 @@ When the analysis server also hosts Ghidra, an agent connected to ByteRipper (se
 
 The server also gives an agent its role and the rules of a review. ByteRipper connected to such a server offers its agents a prompt — in Claude Code, the command `/mcp__byteripper__review` — and the rules as MCP resources. While ByteRipper is connected to such a server with a token that may use Ghidra, **Settings ▸ Code Analysis** shows how to start a review: start `claude` in Terminal, type the command in the session, then say which module to review. The session needs the agent service switched on and ByteRipper added to Claude Code, as **Settings ▸ Agent** shows. The command is not given to `claude` as it starts: Claude Code learns ByteRipper's commands only once it has connected to it, and before that it reports the command as unknown.
 
-One session can review any number of modules, UEFI modules and EC firmware alike. It gives each module to a separate agent that it starts itself, checks the result against the code, has the faults corrected and reports the outcome. The server's console shows these agents under the name of this Mac. The role and the rules are the server's own, of the same version as its tools, and nothing has to be installed on this Mac for them. ByteRipper keeps the last copy it received and offers it while the server cannot be reached. With the analyses on this Mac, they are not offered. A tree of EDK2 sources, which the review of a UEFI module cites, is not part of them: the session asks for it to be cloned once.
+One session can review any number of modules, UEFI modules and EC firmware alike. It gives each module to a separate agent that it starts itself, checks the result against the code, has the faults corrected and reports the outcome. The server's console shows these agents under the name of this Mac. The role and the rules are the server's own, of the same version as its tools, and nothing has to be installed on this Mac for them. ByteRipper keeps the last copy it received and offers it while the server cannot be reached. Without a token, they are not offered. A tree of EDK2 sources, which the review of a UEFI module cites, is not part of them: the session asks for it to be cloned once.
 
 When one of the server's tools gives a wrong answer or fails, the agent reports it to the server: the call, what came back and what was expected. The server keeps these reports, and its administrator reads them in the server's console, on the **Server Issues** page, and resolves each with an answer: what was fixed and in which version, or why nothing changes. The agents of the Mac that sent a report read the answers and act on them. A report changes nothing in any module.
 

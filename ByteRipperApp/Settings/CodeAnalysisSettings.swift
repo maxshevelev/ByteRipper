@@ -8,11 +8,10 @@ import HelpUI
 import Localization
 import ToolModuleKit
 
-/// The Code Analysis tab of the Settings window: where the code analyses are
-/// kept — on this Mac, or on an analysis server in the person's network — the
-/// server's address and token, and whether it is reached
-/// (`Design/SERVER_PLAN.md` §5). What reaches a server's store is what is
-/// published through it: nothing from this Mac's store is sent (stage 2.5).
+/// The Code Analysis tab of the Settings window: the analysis server's address
+/// and token, and whether it is reached (`Design/SERVER_PLAN.md` §5). A token
+/// this Mac keeps is shown as kept, never its text, and can be removed: the
+/// tab then says that only the copy on this Mac is read.
 final class CodeAnalysisSettingsViewController: NSViewController {
     /// The location the tab sets. The app's own unless a test hands it
     /// another.
@@ -26,10 +25,11 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         didSet { refresh() }
     }
 
-    private let thisMacButton = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
-    private let serverButton = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
     private let addressField = NSTextField()
     private let tokenField = NSSecureTextField()
+    /// Stands in the field's place while a token is kept.
+    private let keptToken = NSStackView()
+    private let removeTokenButton = NSButton(title: "", target: nil, action: nil)
     private let connectButton = NSButton(title: "", target: nil, action: nil)
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     /// How to start the review session: shown while the server is
@@ -52,13 +52,8 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         let root = NSView()
 
         // help: settings.code-analysis
-        let keptLabel = NSTextField(labelWithString: L("Code analyses are kept:"))
-        thisMacButton.title = L("On this Mac")
-        thisMacButton.target = self
-        thisMacButton.action = #selector(modeChanged(_:))
-        serverButton.title = L("On an analysis server")
-        serverButton.target = self
-        serverButton.action = #selector(modeChanged(_:))
+        let heading = NSTextField(labelWithString: L("Analysis server"))
+        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         let caption = small(L("A server is shared: every Mac that names it reads the same analyses."))
 
         // help: settings.code-analysis.server
@@ -66,19 +61,31 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         addressField.placeholderString = "http://100.64.0.7:8765"
         ControlHelp.describe(addressField, L("The analysis server's address, as http://host:port"))
         let tokenLabel = NSTextField(labelWithString: L("Token:"))
-        ControlHelp.describe(tokenField, L("The token made on the server by byteripper-server token add"))
+        ControlHelp.describe(tokenField, L("The token made for this Mac in the server's console"))
+        let keptMark = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
+        keptMark.contentTintColor = SemanticColors.good
+        removeTokenButton.title = L("Remove Token…")
+        removeTokenButton.bezelStyle = .rounded
+        removeTokenButton.target = self
+        removeTokenButton.action = #selector(askToRemoveToken)
+        ControlHelp.describe(removeTokenButton, L("Delete the token from this Mac and disconnect from the server"))
+        keptToken.setViews([keptMark, NSTextField(labelWithString: L("Kept on this Mac")), removeTokenButton], in: .leading)
+        keptToken.spacing = 6
+        let tokenCell = NSStackView(views: [tokenField, keptToken])
+        tokenCell.orientation = .vertical
+        tokenCell.alignment = .leading
         connectButton.title = L("Connect")
         connectButton.bezelStyle = .rounded
         connectButton.target = self
         connectButton.action = #selector(connect)
-        ControlHelp.describe(connectButton, L("Keep the analyses on this server and read them from it"))
-        let grid = NSGridView(views: [[addressLabel, addressField], [tokenLabel, tokenField]])
+        ControlHelp.describe(connectButton, L("Read the analyses from this server"))
+        let grid = NSGridView(views: [[addressLabel, addressField], [tokenLabel, tokenCell]])
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing
+        grid.row(at: 1).yPlacement = .center
         addressField.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         tokenField.widthAnchor.constraint(equalTo: addressField.widthAnchor).isActive = true
-        let serverCaption = small(L("An empty token field keeps the token already stored."))
 
         statusLabel.font = .systemFont(ofSize: 11)
         buildReviewAgents()
@@ -107,47 +114,37 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         let displayLabel = NSTextField(labelWithString: L("Display"))
         displayLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
 
-        for subview in [keptLabel, thisMacButton, serverButton, caption, grid, connectButton, serverCaption,
-                        tail, displayLabel, readinessCheckbox, newMarksCheckbox, help] {
+        for subview in [heading, caption, grid, connectButton, tail, displayLabel, readinessCheckbox, newMarksCheckbox, help] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
         NSLayoutConstraint.activate([
-            help.centerYAnchor.constraint(equalTo: keptLabel.centerYAnchor),
+            help.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
             help.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
 
-            keptLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
-            keptLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            thisMacButton.topAnchor.constraint(equalTo: keptLabel.bottomAnchor, constant: 8),
-            thisMacButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 38),
-            serverButton.topAnchor.constraint(equalTo: thisMacButton.bottomAnchor, constant: 6),
-            serverButton.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
-
-            caption.topAnchor.constraint(equalTo: serverButton.bottomAnchor, constant: 8),
-            caption.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
+            heading.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            heading.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            caption.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+            caption.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 38),
             caption.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
 
             grid.topAnchor.constraint(equalTo: caption.bottomAnchor, constant: 12),
-            grid.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
-            connectButton.firstBaselineAnchor.constraint(equalTo: tokenField.firstBaselineAnchor),
+            grid.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
+            connectButton.centerYAnchor.constraint(equalTo: tokenCell.centerYAnchor),
             connectButton.leadingAnchor.constraint(equalTo: grid.trailingAnchor, constant: 8),
             connectButton.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
 
-            serverCaption.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
-            serverCaption.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
-            serverCaption.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-
-            tail.topAnchor.constraint(equalTo: serverCaption.bottomAnchor, constant: 8),
-            tail.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
+            tail.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 8),
+            tail.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
             tail.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
 
             displayLabel.topAnchor.constraint(equalTo: tail.bottomAnchor, constant: 16),
             displayLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
             readinessCheckbox.topAnchor.constraint(equalTo: displayLabel.bottomAnchor, constant: 8),
-            readinessCheckbox.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
+            readinessCheckbox.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
             readinessCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
             newMarksCheckbox.topAnchor.constraint(equalTo: readinessCheckbox.bottomAnchor, constant: 6),
-            newMarksCheckbox.leadingAnchor.constraint(equalTo: thisMacButton.leadingAnchor),
+            newMarksCheckbox.leadingAnchor.constraint(equalTo: caption.leadingAnchor),
             newMarksCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -20),
             newMarksCheckbox.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
 
@@ -284,16 +281,10 @@ final class CodeAnalysisSettingsViewController: NSViewController {
     /// Reads the choice and the connection into the tab.
     func refresh() {
         guard isViewLoaded else { return }
-        let server = selectedMode == .server
-        thisMacButton.state = server ? .off : .on
-        serverButton.state = server ? .on : .off
-        addressField.isEnabled = server
-        tokenField.isEnabled = server
-        connectButton.isEnabled = server
+        tokenField.isHidden = location.hasToken
+        keptToken.isHidden = !location.hasToken
         readinessCheckbox.state = CodeReadinessDisplay.showsReadiness ? .on : .off
         newMarksCheckbox.state = CodeRevisionSeen.tracksNewMarks ? .on : .off
-        tokenField.placeholderString = (try? location.readToken()) != nil
-            ? L("Kept on this Mac") : L("None")
         statusLabel.stringValue = Self.statusText(of: location.state)
         switch location.state {
         case .unreachable, .refused:
@@ -304,16 +295,11 @@ final class CodeAnalysisSettingsViewController: NSViewController {
         checkReviewAgents()
     }
 
-    /// The radio buttons show the choice being made; until Connect is clicked
-    /// for a server, the stored choice is still the one in force.
-    private var pendingMode: CodeAnalysisLocation.Mode?
-    private var selectedMode: CodeAnalysisLocation.Mode { pendingMode ?? location.mode }
-
     /// One line on where the analyses are read from now.
     static func statusText(of state: CodeAnalysisLocation.State) -> String {
         switch state {
         case .local:
-            return L("Analyses are read from this Mac.")
+            return L("No token: only the analyses copied to this Mac are shown.")
         case .connecting:
             return L("Connecting to the analysis server…")
         case .connected:
@@ -329,15 +315,34 @@ final class CodeAnalysisSettingsViewController: NSViewController {
 
     // MARK: - Actions
 
-    @objc private func modeChanged(_ sender: NSButton) {
-        if sender === thisMacButton {
-            pendingMode = nil
-            try? location.choose(.thisMac, server: addressField.stringValue, token: nil)
-        } else {
-            pendingMode = .server
+    /// The server shows a token's text once, so one removed by a slip is gone:
+    /// asked first.
+    @objc private func askToRemoveToken() {
+        let alert = NSAlert()
+        alert.messageText = L("Remove the token from this Mac?")
+        alert.informativeText = L("ByteRipper disconnects from the server and shows only the analyses copied to this Mac. To connect again, a token has to be entered.")
+        alert.addButton(withTitle: L("Remove Token"))
+        alert.addButton(withTitle: L("Cancel"))
+        guard let window = view.window else { return }
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            MainActor.assumeIsolated {
+                if answer == .alertFirstButtonReturn { self?.removeToken() }
+            }
         }
-        refresh()
     }
+
+    /// What the sheet's button does.
+    func removeToken() {
+        do {
+            try location.removeToken()
+            refresh()
+        } catch {
+            say(error)
+        }
+    }
+
+    /// What the tab shows of the token, for a test.
+    var showsKeptToken: Bool { !keptToken.isHidden && tokenField.isHidden }
 
     @objc private func readinessChanged(_ sender: NSButton) {
         CodeReadinessDisplay.set(showsReadiness: sender.state == .on)
@@ -355,14 +360,21 @@ final class CodeAnalysisSettingsViewController: NSViewController {
 
     @objc private func connect() {
         do {
-            try location.choose(.server, server: addressField.stringValue, token: tokenField.stringValue)
-            pendingMode = nil
+            try location.connect(server: addressField.stringValue, token: tokenField.stringValue)
             tokenField.stringValue = ""
         } catch {
-            statusLabel.stringValue = "\(error)"
-            statusLabel.textColor = SemanticColors.bad
-            return
+            return say(error)
         }
         refresh()
+    }
+
+    private func say(_ error: Error) {
+        statusLabel.stringValue = (error as? RemoteStore.Failure).map(Self.words) ?? error.localizedDescription
+        statusLabel.textColor = SemanticColors.bad
+    }
+
+    private static func words(_ failure: RemoteStore.Failure) -> String {
+        if case .unexpected(let reason) = failure { return reason }
+        return failure.description
     }
 }

@@ -32,11 +32,11 @@
    mirror exactly as it reads a local store now, FSEvents included. An object
    the mirror lacks is fetched on first read and kept, since objects never
    change.
-5. **A setting, not a mode.** Settings ▸ Code analysis ▸ *Analyses are kept*:
-   **on this Mac** (the default, and all a DMG user ever needs) or **on a
-   server** (address and token). Switching keeps both directories; the first
-   switch to a server offers to send it the analyses only this Mac has, as a
-   bundle import with its usual report.
+5. **The token decides, there is nothing to choose.** Settings ▸ Code Analysis
+   holds the server's address and this Mac's token. With a token the app
+   connects and reads the server's analyses; without one it shows only the copy
+   on this Mac. The tab says that a token is kept, never its text, and removes
+   it: the address and what was read stay.
 6. **Owners are Java, everything around them is Swift.** An owner lives inside
    Ghidra's JVM because Ghidra's API is Java. Locating Ghidra, building
    `Owner.jar`, making a project, starting, stopping, the lease, publishing into

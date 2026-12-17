@@ -1,4 +1,4 @@
-@source-sha b6b5601b0288b5906d72c3a4440ff917855bdc565c791bf4ef64819b1628cecb
+@source-sha 4898e7360985d2e82fa5e868ac312d546b0e500b24973ef66e30275ea429c400
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines Embedded Controllers (EC) gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
@@ -23,12 +23,10 @@ Bei einer anderen Controller-Firmware wird die Zeile anhand der veröffentlichte
 
 ## Wo die Analysen liegen
 
-Der Speicher wird unter **Einstellungen ▸ Codeanalyse** gewählt.
+Die Analysen entstehen und liegen auf einem Analyseserver: `byteripper-server`, einem Programm auf einem Rechner im Netzwerk. Alle Macs, die mit demselben Server verbunden sind, lesen dieselben Analysen; ein einmal durchgesehenes Modul steht damit allen zur Verfügung. Die Adresse des Servers und das Token dieses Macs werden unter **Einstellungen ▸ Codeanalyse** eingegeben.
 
-- **Auf diesem Mac** — die Analysen werden aus dem eigenen Ordner dieses Macs gelesen, `~/Library/Application Support/ByteRipper/Analysis`. Sie lassen sich ohne Server lesen; neue Analysen entstehen nur auf einem Analyseserver.
-- **Auf einem Analyseserver** — die Analysen werden von `byteripper-server` gelesen, einem Programm auf einem Rechner im Netzwerk. Alle Macs, die denselben Server angeben, lesen dieselben Analysen; ein einmal analysiertes oder durchgesehenes Modul steht damit allen zur Verfügung.
-
-Die Einstellung legt nur fest, woher die Analysen gelesen werden. Beim Umstellen wird nichts kopiert oder gelöscht: Der Ordner auf diesem Mac bleibt unverändert, und mit **Auf diesem Mac** sind seine Analysen wieder sichtbar.
+- **Mit Token** — ByteRipper verbindet sich mit dem Server und zeigt dessen Analysen.
+- **Ohne Token** — gezeigt werden nur die auf diesen Mac kopierten Analysen: die bereits vom Server gelesenen oder, wenn der Mac noch nie mit einem Server verbunden war, die im Ordner `~/Library/Application Support/ByteRipper/Analysis`.
 
 ## Analysestand und Neu-Kennzeichnung
 
@@ -49,11 +47,12 @@ Jede Adresse, auf der der Server lauscht, verlangt ein Token, die Loopback-Adres
 
 Auf jedem Mac unter **Einstellungen ▸ Codeanalyse**:
 
-1. **Auf einem Analyseserver** wählen.
-2. Die Adresse in der Form `http://host:port` — auf dem Server selbst `http://localhost:8765` — und das Token eingeben, das der Server für diesen Mac ausgegeben hat.
-3. Auf **Verbinden** klicken.
+1. Die Adresse in der Form `http://host:port` — auf dem Server selbst `http://localhost:8765` — und das für diesen Mac erstellte Token eingeben.
+2. Auf **Verbinden** klicken.
 
-Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Server das Token zurück oder ist auf diesem Mac kein Token gespeichert, meldet die Zeile genau das und nicht, der Server sei nicht erreichbar; bei einer Zurückweisung nennt sie die Rechte, die dem Token fehlen. Das Token liegt in einer Datei, die nur der angemeldete Benutzer lesen kann, `~/Library/Application Support/ByteRipper/Server/token`. Bleibt das Tokenfeld leer, wird das bereits gespeicherte Token verwendet.
+Solange ein Token gespeichert ist, steht anstelle des Tokenfelds **Auf diesem Mac gespeichert**. **Token entfernen …** löscht das Token und trennt die Verbindung zum Server; die Adresse und die bereits auf diesen Mac kopierten Analysen bleiben erhalten. Um ein Token zu ersetzen, wird es entfernt und das neue eingegeben.
+
+Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Server das Token zurück, meldet die Zeile genau das und nicht, der Server sei nicht erreichbar; dabei nennt sie die Rechte, die dem Token fehlen. Das Token liegt in einer Datei, die nur der angemeldete Benutzer lesen kann, `~/Library/Application Support/ByteRipper/Server/token`.
 
 ## Arbeiten mit einem Server
 
@@ -66,7 +65,7 @@ Betreibt der Analyseserver auch Ghidra, kann ein mit ByteRipper verbundener Agen
 
 Der Server gibt einem Agenten auch seine Rolle und die Regeln der Durchsicht. Ein mit einem solchen Server verbundenes ByteRipper bietet seinen Agenten eine Vorlage an — in Claude Code den Befehl `/mcp__byteripper__review` — sowie die Regeln als MCP-Ressourcen. Solange ByteRipper mit einem solchen Server verbunden ist und das Token Ghidra nutzen darf, zeigt **Einstellungen ▸ Codeanalyse**, wie eine Durchsicht begonnen wird: `claude` im Terminal starten, in der Sitzung den Befehl eingeben und danach das Modul nennen, das durchgesehen werden soll. Voraussetzung ist, dass der Agentendienst eingeschaltet und ByteRipper in Claude Code eingetragen ist, wie **Einstellungen ▸ Agent** zeigt. Beim Start lässt sich der Befehl nicht an `claude` übergeben: Claude Code kennt die Befehle von ByteRipper erst, nachdem es sich damit verbunden hat, und meldet ihn vorher als unbekannt.
 
-In einer Sitzung lassen sich beliebig viele Module durchsehen, UEFI-Module ebenso wie EC-Firmware. Die Sitzung übergibt jedes Modul einem eigenen Agenten, den sie selbst startet, prüft dessen Ergebnis am Code, lässt Fehler beheben und berichtet über das Ergebnis. Die Konsole des Servers führt diese Agenten unter dem Namen dieses Macs. Rolle und Regeln gehören dem Server und haben stets dieselbe Version wie seine Werkzeuge; auf diesem Mac muss dafür nichts installiert werden. ByteRipper bewahrt die zuletzt erhaltene Fassung auf und bietet sie an, solange der Server nicht erreichbar ist. Liegen die Analysen auf diesem Mac, werden Rolle und Regeln nicht angeboten. Ein Baum der EDK2-Quellen, auf den die Durchsicht eines UEFI-Moduls verweist, gehört nicht dazu: Die Sitzung bittet einmal darum, ihn zu klonen.
+In einer Sitzung lassen sich beliebig viele Module durchsehen, UEFI-Module ebenso wie EC-Firmware. Die Sitzung übergibt jedes Modul einem eigenen Agenten, den sie selbst startet, prüft dessen Ergebnis am Code, lässt Fehler beheben und berichtet über das Ergebnis. Die Konsole des Servers führt diese Agenten unter dem Namen dieses Macs. Rolle und Regeln gehören dem Server und haben stets dieselbe Version wie seine Werkzeuge; auf diesem Mac muss dafür nichts installiert werden. ByteRipper bewahrt die zuletzt erhaltene Fassung auf und bietet sie an, solange der Server nicht erreichbar ist. Ohne Token werden Rolle und Regeln nicht angeboten. Ein Baum der EDK2-Quellen, auf den die Durchsicht eines UEFI-Moduls verweist, gehört nicht dazu: Die Sitzung bittet einmal darum, ihn zu klonen.
 
 Antwortet ein Werkzeug des Servers falsch oder schlägt fehl, meldet der Agent dies dem Server: den Aufruf, die erhaltene Antwort und das erwartete Ergebnis. Der Server bewahrt diese Meldungen auf; sein Administrator liest sie in der Konsole des Servers auf der Seite **Server Issues** und schließt jede Meldung mit einer Antwort ab: was behoben wurde und in welcher Version, oder warum sich nichts ändert. Die Agenten des Mac, von dem die Meldung kam, lesen die Antworten und handeln danach. Eine Meldung ändert an keinem Modul etwas.
 

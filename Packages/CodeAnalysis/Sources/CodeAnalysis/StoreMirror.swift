@@ -125,6 +125,20 @@ public actor StoreMirror {
         return root
     }
 
+    /// The copy of the store `id` already here, to be read with no server to
+    /// ask: what it lacks is missing, and is not made here as a store of this
+    /// machine's own would. Nil when there is no copy.
+    public static func copy(of id: String, in mirrorsRoot: URL) -> URL? {
+        guard SafeName.isSafe(id) else { return nil }
+        let root = root(of: id, in: mirrorsRoot)
+        guard FileManager.default.fileExists(atPath: root.path) else { return nil }
+        ContentStore.register(objectSource: { throw CodeAnalysisError.objectMissing($0.hex) }, forRoot: root)
+        ContentStore.register(partSource: .init(root: { _ in nil }, files: { _ in [:] }, index: { digest, _ in
+            throw CodeAnalysisError.objectMissing(digest.hex)
+        }), forRoot: root)
+        return root
+    }
+
     private func open(_ id: String) throws -> ContentStore {
         if let mirror, storeID == id { return mirror }
         let store = try ContentStore(root: try register(storeID: id))

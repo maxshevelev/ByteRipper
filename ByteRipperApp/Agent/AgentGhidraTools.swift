@@ -50,23 +50,15 @@ final class AgentGhidraTools {
 
 /// The `byteripper-server` the setting names, at the moment of each call.
 struct CurrentGhidraBackend: GhidraBackend {
+    /// The app's own, unless a test hands it another.
+    @MainActor static var location: CodeAnalysisLocation = .shared
+
     private func resolve() async throws -> GhidraBackend {
-        let choice = await MainActor.run {
-            () -> (mode: CodeAnalysisLocation.Mode, url: URL?, token: String?) in
-            let location = CodeAnalysisLocation.shared
-            return (location.mode, CodeAnalysisLocation.serverURL(location.serverAddress), try? location.readToken())
+        guard let server = await MainActor.run(body: { Self.location.server }) else {
+            throw GhidraHostError(.install, "Modules are reviewed on an analysis server, and this Mac is connected to none: "
+                + "enter the server's address and token in Settings ▸ Code Analysis.")
         }
-        switch choice.mode {
-        case .server:
-            guard let url = choice.url else {
-                throw GhidraHostError(.install, "The analysis server's address is not of the form "
-                    + "http://host:port: set it in Settings ▸ Code Analysis.")
-            }
-            return GhidraRemote(base: url, token: choice.token)
-        case .thisMac:
-            throw GhidraHostError(.install, "Modules are reviewed on an analysis server, and none is named: "
-                + "choose one in Settings ▸ Code Analysis.")
-        }
+        return GhidraRemote(base: server.url, token: server.token)
     }
 
     func listModules() async throws -> Data { try await resolve().listModules() }

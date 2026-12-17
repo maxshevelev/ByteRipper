@@ -74,7 +74,7 @@ final class AgentService {
     /// the lead's role as a prompt, its subagents' roles and the review rules as
     /// resources (`ReviewKit`) — kept beside the store so a session started while the
     /// server cannot be reached still has the last copy. Nothing is offered
-    /// with the analyses on this Mac: the kit describes a server's tools.
+    /// without a server: the kit describes a server's tools.
     // help: agent.review-kit
     static let reviewKit = ReviewKitCache(
         folder: CodeAnalysisPaths.defaultRoot.deletingLastPathComponent()
@@ -82,10 +82,8 @@ final class AgentService {
         source: {
             await MainActor.run { () -> ReviewKitCache.Source? in
                 let location = CodeAnalysisLocation.shared
-                guard location.mode == .server, let url = CodeAnalysisLocation.serverURL(location.serverAddress) else {
-                    return nil
-                }
-                return GhidraRemote(base: url, token: try? location.readToken()).kitSource
+                guard let server = location.server else { return nil }
+                return GhidraRemote(base: server.url, token: server.token).kitSource
             }
         })
 

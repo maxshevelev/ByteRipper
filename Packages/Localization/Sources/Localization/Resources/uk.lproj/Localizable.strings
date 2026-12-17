@@ -1898,25 +1898,26 @@
 
 /* Settings ▸ Code Analysis: where the code analyses are kept (Design/SERVER_PLAN.md). */
 "Code Analysis" = "Розбір коду";
-"Code analyses are kept:" = "Розбори коду зберігаються:";
-"On this Mac" = "На цьому Mac";
-"On an analysis server" = "На сервері розборів";
 "A server is shared: every Mac that names it reads the same analyses." = "Сервер спільний: усі Mac, на яких його вказано, читають ті самі розбори.";
 "Server:" = "Сервер:";
 "The analysis server's address, as http://host:port" = "Адреса сервера розборів у вигляді http://host:port";
 "Token:" = "Токен:";
-"The token made on the server by byteripper-server token add" = "Токен, створений на сервері командою byteripper-server token add";
 "Connect" = "Підключити";
-"Keep the analyses on this server and read them from it" = "Зберігати розбори на цьому сервері та читати їх із нього";
-"An empty token field keeps the token already stored." = "Якщо поле токена порожнє, залишається раніше збережений токен.";
 "Kept on this Mac" = "Збережено на цьому Mac";
-"Analyses are read from this Mac." = "Розбори читаються з цього Mac.";
+"The token made for this Mac in the server's console" = "Токен, створений для цього Mac у консолі сервера";
+"Remove Token…" = "Видалити токен…";
+"Delete the token from this Mac and disconnect from the server" = "Видалити токен із цього Mac і від’єднатися від сервера";
+"Read the analyses from this server" = "Читати розбори з цього сервера";
+"No token: only the analyses copied to this Mac are shown." = "Токена немає: показано лише розбори, скопійовані на цей Mac.";
+"Remove the token from this Mac?" = "Видалити токен із цього Mac?";
+"ByteRipper disconnects from the server and shows only the analyses copied to this Mac. To connect again, a token has to be entered." = "ByteRipper від’єднається від сервера й показуватиме лише розбори, скопійовані на цей Mac. Щоб підключитися знову, токен потрібно буде ввести.";
+"Remove Token" = "Видалити токен";
+"Enter the server's token." = "Введіть токен сервера.";
 "Connecting to the analysis server…" = "Підключення до сервера розборів…";
 "Connected. Analyses are read from the server and follow it." = "Підключено. Розбори читаються із сервера й оновлюються разом із ним.";
 "The server cannot be reached; what this Mac has read is shown. %1$@" = "Сервер недоступний; показано дані, які цей Mac уже прочитав. %1$@";
 "The token lacks the %1$@ right." = "Токен не надає права %1$@.";
 "%1$@ What this Mac has read is shown." = "%1$@ Показано дані, які цей Mac уже прочитав.";
-"This Mac keeps no token for the server: enter the one made on the server by byteripper-server token add." = "На цьому Mac немає токена для сервера: введіть токен, створений на сервері командою byteripper-server token add.";
 "The token lacks the rights %1$@." = "Токен не надає прав %1$@.";
 "The server's address is not of the form http://host:port." = "Адреса сервера повинна мати вигляд http://host:port.";
 "The server does not accept the token." = "Сервер не приймає токен.";
