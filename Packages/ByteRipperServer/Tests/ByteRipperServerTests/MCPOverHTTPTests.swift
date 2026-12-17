@@ -82,12 +82,14 @@ final class MCPOverHTTPTests: XCTestCase {
             ["jsonrpc": "2.0", "id": 7, "method": "tools/call",
              "params": ["name": "who", "arguments": [:],
                         "_meta": ["io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                                  "io.modelcontextprotocol/clientCapabilities": [:],
                                   "io.modelcontextprotocol/clientInfo": ["name": "probe", "version": "1"]]]],
             by: other))
         XCTAssertEqual(answer.status.code, 200, String(decoding: answer.body, as: UTF8.self))
         XCTAssertNil(answer.headers["mcp-session-id"])
         let body = try JSONValue.parse(answer.body)
         XCTAssertEqual(body["id"], 7, "\(body)")
+        XCTAssertEqual(body["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue, "studio-mac", "\(body)")
         let count = await mcp.sessionCount
         XCTAssertEqual(count, 0)
     }
@@ -99,6 +101,7 @@ final class MCPOverHTTPTests: XCTestCase {
         let router = mcp.routes()
         var reader = HTTPPrincipal(id: "t3", name: "ada/agent", rights: [.casRead, .agent], account: "a", readOnly: true)
         let meta: JSONValue = ["io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                               "io.modelcontextprotocol/clientCapabilities": [:],
                                "io.modelcontextprotocol/clientInfo": ["name": "probe", "version": "1"]]
         func call(_ tool: String, session: String? = nil) async throws -> JSONValue {
             let answer = await router.handle(request(
@@ -107,7 +110,7 @@ final class MCPOverHTTPTests: XCTestCase {
             return try JSONValue.parse(answer.body)
         }
         let looked = try await call("look")
-        XCTAssertEqual(looked["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue, "read")
+        XCTAssertEqual(looked["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue, "read", "\(looked)")
         let refused = try await call("who")
         XCTAssertNotNil(refused["error"], "\(refused)")
 

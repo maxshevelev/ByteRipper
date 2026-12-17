@@ -36,11 +36,14 @@ final class OwnerCallsTests: XCTestCase {
         }
     }
 
-    /// Both generated files are what the schema says now.
+    /// Both generated files are what the schema says now. The Linux build has
+    /// the packages alone, and `Scripts/linux/build.sh` asks this itself.
     func testTheGeneratedTypesAreTheSchemas() throws {
+        let script = repository.appendingPathComponent("Scripts/owner-calls.py")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: script.path), "no \(script.path) here")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["python3", "-I", repository.appendingPathComponent("Scripts/owner-calls.py").path, "--check"]
+        process.arguments = ["python3", "-I", script.path, "--check"]
         let said = Pipe()
         process.standardError = said
         try process.run()

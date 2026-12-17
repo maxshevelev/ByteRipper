@@ -31,6 +31,10 @@ if [ $# -eq 0 ]; then
         Packages/AgentDocuments Packages/ByteRipperServer
 fi
 
+# What is written by a script from its schema, asked here: the container has the
+# packages alone, and no Python.
+python3 -I "$repo/Scripts/owner-calls.py" --check
+
 mkdir -p "$work/src" "$work/build"
 for folder in Packages Modules Skills; do
     rsync -a --delete --exclude .build --exclude Package.resolved "$repo/$folder" "$work/src/"

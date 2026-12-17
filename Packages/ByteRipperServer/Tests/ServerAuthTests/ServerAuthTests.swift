@@ -132,7 +132,8 @@ final class TokenStoreTests: XCTestCase {
         XCTAssertEqual(try store.principal(for: secret)?.permissions, Set(Permission.allCases.map(\.rawValue)))
         _ = try accounts.update(ada.id, role: .user)
         XCTAssertEqual(try store.principal(for: secret)?.permissions, [])
-        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead])
+        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead, .agent])
+        XCTAssertEqual(try store.principal(for: secret)?.readOnly, true)
     }
 
     func testATokenGivenToAnAccountKeepsItsName() throws {
