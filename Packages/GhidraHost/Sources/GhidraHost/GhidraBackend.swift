@@ -65,7 +65,7 @@ public extension GhidraBackend {
 /// A backend with no analysis server behind it — a test's stand-in. The calls
 /// only a server or a host answers say so here. They are defaults of this
 /// protocol and not of `GhidraBackend`, so a backend that passes calls on
-/// (the app's, which picks the server or this Mac's host per call) has to
+/// (the app's, which reads the server's address per call) has to
 /// pass every one: a forgotten one fails to compile instead of answering
 /// "there is no analysis server" while there is one.
 public protocol GhidraBackendWithoutServer: GhidraBackend {}

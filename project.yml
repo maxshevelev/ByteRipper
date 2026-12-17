@@ -318,8 +318,8 @@ targets:
       # The agent service: the protocol, the tools' shape, the socket
       # (`Design/AGENT_PLAN.md`).
       - package: AgentKit
-      # The Ghidra tools the agent gets beside the tree's: relayed to an
-      # analysis server, or (later) a host in the app (`Design/SERVER_PLAN.md` §6).
+      # The Ghidra tools the agent gets beside the tree's: relayed to
+      # the analysis server (`Design/SERVER_PLAN.md` §6).
       - package: GhidraHost
       # The tools the server serves too, over the app's panes.
       - package: AgentDocuments

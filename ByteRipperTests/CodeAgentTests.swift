@@ -97,14 +97,14 @@ final class CodeAgentTests: XCTestCase {
     // MARK: - Ghidra on the analysis server
 
     /// `ghidra_create` sends a node's image to the server Settings name; with
-    /// the analyses on this Mac the tools are answered by the host inside the
-    /// app, not refused.
+    /// none named the tools refuse and say where to name one.
     func testGhidraOpenSendsTheNodesImageToTheAnalysisServer() async throws {
         try open()
         let node = try await moduleNode()
         for key in ["CodeAnalysisLocation", "CodeAnalysisServer"] { AppDefaults.store.removeObject(forKey: key) }
         let local = try await client.call("ghidra_modules")
-        XCTAssertFalse(local.isError, "the host in the app answers: \(local.answer)")
+        XCTAssertTrue(local.isError)
+        XCTAssertTrue("\(local.answer)".contains("Settings ▸ Code Analysis"), "\(local.answer)")
 
         final class Received: @unchecked Sendable { var body = Data(); var query: [String: String] = [:] }
         let received = Received()

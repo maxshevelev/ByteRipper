@@ -66,7 +66,7 @@
 
 | | store | Ghidra | agent connects to |
 |---|---|---|---|
-| desktop (DMG) | this Mac | the app starts owners (`GhidraHost` in-process) | the app's MCP |
+| desktop (DMG) | this Mac, read only | none: a review needs an analysis server | the app's MCP, whose `ghidra_` tools refuse |
 | server, app on the same Mac | server | server | the app's MCP |
 | server, app on a laptop | server, mirrored on the laptop | server | the laptop app's MCP |
 | server, agent alone | server | server | `byteripper-server relay` → the server's local MCP on `mcp.sock` |
@@ -300,12 +300,11 @@ or `HelpBook`, which are the app's.
    list with the dumps it holds over `<Server>/mcp.sock`
    (`Design/SERVER_HEADLESS_PLAN.md` §7). The `/mcp` endpoint this phase
    first built is gone (§9 of that plan).
-5. **Desktop — the host is done.** With the analyses on this Mac, the app
-   answers the `ghidra_` tools from a `GhidraHost` in its own process
-   (`LocalGhidraHost`): the same `GhidraProjects` folder a server on this Mac
-   uses, the same Ghidra found by `GhidraInstall.find`, and publications
-   written into the local store. Still open: the owner's Java in the app's
-   resources, and the Settings pane saying which Ghidra and JDK it uses.
+5. **Desktop — taken out (December 2026).** The app once ran a `GhidraHost` of
+   its own when the analyses were on this Mac. A review needs the patched
+   Ghidra, which the app does not ship, so modules are reviewed on the central
+   server only. With no server named, the app reads the analyses it has and
+   its `ghidra_` tools refuse.
 
 These replace phase 2c and phase 3 of `Design/GHIDRA_SHARED_PLAN.md`.
 

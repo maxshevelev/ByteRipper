@@ -13,11 +13,10 @@ import UEFIToolUI
 /// bytes — `GhidraNodeOpen`, which `byteripper-server` serves too
 /// (`Packages/AgentDocuments`).
 ///
-/// The list is fixed while the app runs, like every list here; which host
+/// The list is fixed while the app runs, like every list here; which server
 /// answers is decided at each call, so a change of the setting needs no
-/// restart: an analysis server when the setting names one, and — with the
-/// analyses on this Mac — a `GhidraHost` in this process, over the same
-/// `GhidraProjects` folder and publishing into the local store.
+/// restart. Modules are reviewed on an analysis server only: its Ghidra is
+/// patched, and the app ships none. With no server named, a call says so.
 @MainActor
 final class AgentGhidraTools {
     private let desk: AgentDesk
@@ -32,16 +31,15 @@ final class AgentGhidraTools {
                              document: "The dump the node is in. Default: the focused one.")
     }
 
-    /// `ghidra_create` by a node, in the app's words: Ghidra is the analysis
-    /// server's or this Mac's, by the setting.
+    /// `ghidra_create` by a node, in the app's words.
     private nonisolated static let openDescription = """
             Opens a module for a review in Ghidra and answers its owner's `hello`: program, functions, \
             unpublished changes. Give the PE32/TE image `node` of a dump (`uefi_find` with \
             `name: "PE32 image"` or `"TE image"` lists them) and its `document`: its bytes go to \
             Ghidra, whose project is made the first time — seconds for a PEIM, a minute for a large \
             DXE driver. A module seen before opens by `module`, the SHA-256 the answer gives. Ghidra is \
-            the analysis server's when Settings ▸ Code Analysis names one, and this Mac's own \
-            otherwise. Then read, rename, type and comment with the other `ghidra_` tools and \
+            the analysis server's, which Settings ▸ Code Analysis names; without one the tool \
+            refuses. Then read, rename, type and comment with the other `ghidra_` tools and \
             `ghidra_publish`: every ByteRipper reading shows the result. A review aims at C that reads \
             like source — enums for constants, structures for pointer walks, comments a source would \
             have; the rules are the review kit's, offered as resources when an analysis server is \
@@ -50,28 +48,24 @@ final class AgentGhidraTools {
             """
 }
 
-/// The host the setting names, at the moment of each call: a
-/// `byteripper-server`'s Ghidra role over the network, or the same
-/// `GhidraHost` running inside this app when the analyses are on this Mac.
+/// The `byteripper-server` the setting names, at the moment of each call.
 struct CurrentGhidraBackend: GhidraBackend {
     private func resolve() async throws -> GhidraBackend {
         let choice = await MainActor.run {
-            () -> (mode: CodeAnalysisLocation.Mode, url: URL?, token: String?, storeRoot: URL) in
+            () -> (mode: CodeAnalysisLocation.Mode, url: URL?, token: String?) in
             let location = CodeAnalysisLocation.shared
-            // The store every other reader uses: the local folder, or what a
-            // test pointed the tree at. In local mode it is the same folder.
-            return (location.mode, CodeAnalysisLocation.serverURL(location.serverAddress),
-                    try? location.readToken(), UEFIToolModule.codeAnalysisRoot ?? location.localRoot)
+            return (location.mode, CodeAnalysisLocation.serverURL(location.serverAddress), try? location.readToken())
         }
         switch choice.mode {
         case .server:
             guard let url = choice.url else {
                 throw GhidraHostError(.install, "The analysis server's address is not of the form "
-                    + "http://host:port: set it in Settings ▸ Code Analysis, or choose On this Mac.")
+                    + "http://host:port: set it in Settings ▸ Code Analysis.")
             }
             return GhidraRemote(base: url, token: choice.token)
         case .thisMac:
-            return try await LocalGhidraHost.shared.backend(storeRoot: choice.storeRoot)
+            throw GhidraHostError(.install, "Modules are reviewed on an analysis server, and none is named: "
+                + "choose one in Settings ▸ Code Analysis.")
         }
     }
 
@@ -121,8 +115,6 @@ struct CurrentGhidraBackend: GhidraBackend {
     func library(_ module: SHA256Digest, _ request: GhidraHost.LibraryRequest) async throws -> Data {
         try await resolve().library(module, request)
     }
-    /// To the analysis server; with the analyses on this Mac there is no one
-    /// to send it to, and the tool says so.
     func reportIssue(_ report: IssueBook.Report) async throws -> Data {
         try await resolve().reportIssue(report)
     }
@@ -141,42 +133,5 @@ struct CurrentGhidraBackend: GhidraBackend {
 
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         try await resolve().typeProposals(request)
-    }
-}
-
-/// The Ghidra host running inside the app when the analyses are on this Mac:
-/// the same `GhidraHost` a `byteripper-server` runs, reached through the same
-/// `GhidraBackend`, with no process and no port between them.
-///
-/// One host for the app's life, because it holds each module's owner and the
-/// lease a review keeps between calls. Its projects are the
-/// `GhidraProjects` folder a server on this Mac uses — the same projects, the
-/// same Ghidra — and what it publishes goes into the local store, whose
-/// FSEvents the app already follows.
-actor LocalGhidraHost {
-    static let shared = LocalGhidraHost()
-    private var host: GhidraHost?
-    private var storeRoot: URL?
-
-    func backend(storeRoot root: URL) throws -> GhidraHost {
-        if let host, storeRoot == root { return host }
-        let store: ContentStore
-        do {
-            store = try ContentStore(root: root)
-        } catch {
-            throw GhidraHostError(.install, "The local store at \(root.path) could not be opened: \(error)")
-        }
-        let host = GhidraHost(
-            configuration: .init(projectsRoot: GhidraHost.defaultProjectsRoot,
-                                 holder: "\(NSUserName()) via ByteRipper",
-                                 leasesFile: root.appendingPathComponent("private/leases.json")),
-            writer: store)
-        self.host = host
-        self.storeRoot = root
-        // A publish the app stopped in the middle is finished from its journal:
-        // the store's steps now, the owner's at the module's next open. It and
-        // a publish hold the store in turn.
-        Task { try? await host.recoverPublishes() }
-        return host
     }
 }
