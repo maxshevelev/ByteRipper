@@ -233,8 +233,8 @@ extension CodePaneView: NSMenuDelegate {
 
     /// The C's right-click menu, the pane's own and never the text view's:
     /// a function's on a function's name; on a global, a string or a GUID
-    /// Show in Dump; on any other name or a constant Copy Name or Copy Value;
-    /// Copy on the selection (`addCopy`). Nil where there is nothing to offer,
+    /// Show in Dump; on any other name or a constant Copy Name or Copy Value,
+    /// or, on a selected stretch, Copy in their place (`addCopy`). Nil where there is nothing to offer,
     /// and then no menu opens. `clicked` is the place in another text that
     /// shows this C — the comparison — whose selection Copy then takes.
     // help: panel.code.c-menu
@@ -253,6 +253,7 @@ extension CodePaneView: NSMenuDelegate {
         }
         let menu = NSMenu()
         menu.autoenablesItems = false
+        var copiesSelection = true
         if let token {
             if case .bytes? = token.link, let link = token.link {
                 let show = menu.addItem(withTitle: L("Show in Dump"), action: #selector(showInDumpChosen(_:)),
@@ -262,34 +263,35 @@ extension CodePaneView: NSMenuDelegate {
             }
             let text = (cTextView.string as NSString).substring(with: NSRange(location: token.start, length: token.length))
             let named: Set<CodeToken.Kind> = [.global, .label, .parameter, .local, .pcode, .bytes]
-            if named.contains(token.kind) || token.link != nil {
-                let copy = menu.addItem(withTitle: L("Copy Name"), action: #selector(copyNameChosen(_:)), keyEquivalent: "")
-                copy.target = self
-                copy.representedObject = text
-            } else if token.kind == .constant {
-                let copy = menu.addItem(withTitle: L("Copy Value"), action: #selector(copyNameChosen(_:)), keyEquivalent: "")
+            let title = named.contains(token.kind) || token.link != nil ? L("Copy Name")
+                : token.kind == .constant ? L("Copy Value") : nil
+            // One copying command: a stretch selected goes before the name
+            // under the pointer, and the name alone is Copy Name's.
+            if let title, [nil, text].contains(selectedText(in: selected, at: inSelected)) {
+                copiesSelection = false
+                let copy = menu.addItem(withTitle: title, action: #selector(copyNameChosen(_:)), keyEquivalent: "")
                 copy.target = self
                 copy.representedObject = text
             }
         }
         addShowUsages(to: menu, at: character, separated: true)
-        addCopy(to: menu, of: selected, at: inSelected)
+        if copiesSelection { addCopy(to: menu, of: selected, at: inSelected) }
         return menu.items.isEmpty ? nil : menu
     }
 
     /// Copy, for a click on the selection: away from it the reader points at
-    /// something else, and Copy would take what they do not look at. Left out
-    /// when the selection is just the name Copy Name already offers.
+    /// something else, and Copy would take what they do not look at.
     private func addCopy(to menu: NSMenu, of text: NSTextView, at character: Int?) {
-        let selection = text.selectedRange()
-        guard let character, NSLocationInRange(character, selection) else { return }
-        let words = (text.string as NSString).substring(with: selection)
-        let offered = menu.items.contains {
-            $0.action == #selector(copyNameChosen(_:)) && $0.representedObject as? String == words
-        }
-        guard !offered else { return }
+        guard selectedText(in: text, at: character) != nil else { return }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         menu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "").target = text
+    }
+
+    /// The selection of `text`, when the click at `character` is on it.
+    private func selectedText(in text: NSTextView, at character: Int?) -> String? {
+        let selection = text.selectedRange()
+        guard let character, NSLocationInRange(character, selection) else { return nil }
+        return (text.string as NSString).substring(with: selection)
     }
 
     // help: panel.code.c-menu

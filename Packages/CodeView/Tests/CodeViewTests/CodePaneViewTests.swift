@@ -5558,7 +5558,9 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy Value"])
         textView.setSelectedRange(NSRange(location: name.location, length: name.length + 1))
         XCTAssertEqual(view.cMenu(at: name.location)?.items.map(\.title),
-                       ["Show in Dump", "Copy Name", "", "Show Usages", "", "Copy"])
+                       ["Show in Dump", "", "Show Usages", "", "Copy"], "a stretch selected goes before the name")
+        textView.setSelectedRange(NSRange(location: 0, length: shown.length))
+        XCTAssertEqual(view.cMenu(at: shown.range(of: "7").location)?.items.map(\.title), ["Copy"])
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
                                                      timestamp: 0, windowNumber: 0, context: nil,
