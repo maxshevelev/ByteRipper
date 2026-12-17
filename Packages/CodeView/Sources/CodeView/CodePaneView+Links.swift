@@ -232,6 +232,7 @@ extension CodePaneView {
         }
         syncingSelection = false
         drawnC = nil
+        drawnNode = nil
         updateC()
     }
 
@@ -239,7 +240,9 @@ extension CodePaneView {
     func indexNotes() {
         notesByFunction = [:]
         notesByLine = [:]
+        notesByRecord = [:]
         for note in notes {
+            if let record = note.location.record { notesByRecord[record, default: []].append(note) }
             let place = model.indices(of: note.location)
             if let function = place.function { notesByFunction[function, default: []].append(note) }
             if let line = place.line { notesByLine[line, default: []].append(note) }
@@ -251,6 +254,14 @@ extension CodePaneView {
     /// annotation on code and an agent's `open_code` open at.
     public func go(to location: CodeLocation) {
         opensOnDescription = false
+        if let record = location.record {
+            // The records come with the code index: the move waits for it.
+            whenIndexed { [weak self] in
+                guard let self, let node = self.state.nodes.nodes.firstIndex(where: { $0.key == record }) else { return }
+                self.jump { self.openSearchHit(.node(node), hit: nil) }
+            }
+            return
+        }
         let place = model.indices(of: location)
         if let line = place.line {
             follow(.line(line))

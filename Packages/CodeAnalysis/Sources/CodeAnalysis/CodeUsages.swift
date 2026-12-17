@@ -80,6 +80,15 @@ public struct CodeUsages: Equatable, Sendable {
             .sorted(by: Self.ordered)
     }
 
+    /// What a place's C defines, in the order it is written: an enum's type
+    /// and its members, a group's variables, a peripheral's registers.
+    public func definitions(in place: Place) -> [Subject] {
+        var seen = Set<Subject>()
+        return (byPlace[place] ?? []).filter { $0.1.kind == .definition }
+            .sorted { $0.1.range.location < $1.1.range.location }
+            .map(\.0).filter { seen.insert($0).inserted }
+    }
+
     /// What stands at `location` of a place's C: the narrowest usage there,
     /// a field before the global it is a field of.
     public func subject(at location: Int, in place: Place) -> Subject? {

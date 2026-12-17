@@ -377,6 +377,26 @@ final class CodeAgentTests: XCTestCase {
         XCTAssertEqual(controller.fragments.codePane(panel)?.notes.first?.title, "Mine")
     }
 
+    /// A note on a record of the code — a type, a table — is kept by the
+    /// record, names it on its card, and reaches the panel showing it.
+    func testThePersonsNoteOnARecordOfTheCode() async throws {
+        let controller = try open()
+        let node = try await moduleNode()
+        _ = try await client.answer("open_code", ["node": .string(node)])
+        let panel = try XCTUnwrap(controller.fragments.expanded)
+        let codePane = try XCTUnwrap(controller.fragments.pane(panel))
+        let id = try await service.annotationTools.addNote(
+            title: "Mine", note: "", at: CodeLocation(record: "type:FAN"), named: "FAN", of: codePane)
+        let annotation = try XCTUnwrap(service.annotationTools.all().first { $0.id == id })
+        XCTAssertEqual(annotation.code?.label, "CpuPei ▸ FAN")
+        XCTAssertNil(annotation.range)
+        let stored = try XCTUnwrap(AnnotationsFile.Stored(annotation))
+        let back = try JSONDecoder().decode(AnnotationsFile.Stored.self, from: JSONEncoder().encode(stored))
+        XCTAssertEqual(back.annotation.code?.location, CodeLocation(record: "type:FAN"))
+        try await until { controller.fragments.codePane(panel)?.notes.isEmpty == false }
+        XCTAssertEqual(controller.fragments.codePane(panel)?.notes.first?.location.record, "type:FAN")
+    }
+
     /// A rename published after the note was made renames what the note is
     /// about, found by the function's address; the note's title stays the
     /// person's.

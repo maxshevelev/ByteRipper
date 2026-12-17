@@ -1,20 +1,25 @@
 import Foundation
 
 /// A place in a module's code, as Ghidra addresses it: a function, and
-/// perhaps one instruction in it. What an annotation on code, an agent's
+/// perhaps one instruction in it; or a record of the module's other code — a
+/// type, a table, a group of variables, a peripheral. What an annotation on code, an agent's
 /// `open_code` and a Code panel opened at a place all name.
 public struct CodeLocation: Equatable, Hashable, Sendable {
     /// The entry of the function.
     public var function: CodeAddress?
     /// An instruction; the function holding it when `function` is nil.
     public var address: CodeAddress?
+    /// A record, by its kind and name (`CodeNodes.Node.key`); then there is
+    /// neither a function nor an instruction.
+    public var record: String?
 
-    public init(function: CodeAddress? = nil, address: CodeAddress? = nil) {
+    public init(function: CodeAddress? = nil, address: CodeAddress? = nil, record: String? = nil) {
         self.function = function
         self.address = address
+        self.record = record
     }
 
-    public var isEmpty: Bool { function == nil && address == nil }
+    public var isEmpty: Bool { function == nil && address == nil && record == nil }
 }
 
 extension CodeArtifact {

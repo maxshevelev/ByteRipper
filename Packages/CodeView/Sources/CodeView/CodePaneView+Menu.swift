@@ -51,12 +51,18 @@ extension CodePaneView: NSMenuDelegate {
         return menu
     }
 
-    /// The place the right-click is on, and the notes there.
-    func clickedPlace(in tableView: NSTableView) -> (location: CodeLocation, name: String, notes: [CodeNote])? {
-        let row = tableView.clickedRow
+    /// The place a row stands for, and the notes there: in the list of code a
+    /// function or a record — a type, a table, a group of variables, a
+    /// peripheral; in the listing an instruction. Nil for a heading.
+    func place(atRow row: Int, in tableView: NSTableView) -> (location: CodeLocation, name: String, notes: [CodeNote])? {
         guard row >= 0 else { return nil }
         if tableView === functionTable {
-            guard state.list == .functions, let index = state.function(atRow: row) else { return nil }
+            guard state.list == .functions, let item = state.functionRow(at: row) else { return nil }
+            if let index = item.node, state.nodes.nodes.indices.contains(index) {
+                let node = state.nodes.nodes[index]
+                return (CodeLocation(record: node.key), Self.shownName(of: node), notesByRecord[node.key] ?? [])
+            }
+            guard let index = item.function, model.functions.indices.contains(index) else { return nil }
             let function = model.functions[index]
             let onFunction = (notesByFunction[index] ?? []).filter { $0.location.address == nil }
             return (CodeLocation(function: function.entry), function.name, onFunction)
@@ -71,28 +77,33 @@ extension CodePaneView: NSMenuDelegate {
     }
 
     public func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
         let tableView = menu === functionTable.menu ? functionTable : table
-        guard let place = clickedPlace(in: tableView) else {
-            // A type's or a table's row is no place in the code: its name,
-            // and where it is used.
-            if tableView === functionTable { addNodeItems(to: menu, row: tableView.clickedRow) }
-            return
-        }
+        fill(menu, forRow: tableView.clickedRow, of: tableView)
+    }
+
+    /// The right-click menu of one row: Copy Name, Show Usages and Add
+    /// Annotation… on everything the list of code holds.
+    func fill(_ menu: NSMenu, forRow row: Int, of tableView: NSTableView) {
+        menu.removeAllItems()
+        guard let place = place(atRow: row, in: tableView) else { return }
         if tableView === functionTable {
             // help: panel.code.copy-name
             let copy = menu.addItem(withTitle: L("Copy Name"), action: #selector(copyNameChosen(_:)),
                                     keyEquivalent: "")
             copy.target = self
             copy.representedObject = place.name
-            addShowUsages(to: menu, ofRow: tableView.clickedRow)
-            if state.functionOrder == .calls, state.searchText.isEmpty {
+            // help: panel.code.usages
+            let usages = menu.addItem(withTitle: L("Show Usages"), action: #selector(showRowUsagesChosen(_:)),
+                                      keyEquivalent: "")
+            usages.target = self
+            usages.representedObject = CodePlaceBox(location: place.location, name: place.name)
+            if state.functionOrder == .calls, state.searchText.isEmpty, state.function(atRow: row) != nil {
                 // help: panel.code.function-view
                 let only = state.showsOnlyOpenWay
                 let ways = menu.addItem(withTitle: only ? L("Show All Paths") : L("Show Only This Path"),
                                         action: #selector(callWaysChosen(_:)), keyEquivalent: "")
                 ways.target = self
-                ways.representedObject = NSNumber(value: tableView.clickedRow)
+                ways.representedObject = NSNumber(value: row)
             }
             menu.addItem(.separator())
         }
@@ -110,40 +121,12 @@ extension CodePaneView: NSMenuDelegate {
         add.representedObject = CodePlaceBox(location: place.location, name: place.name)
     }
 
-    /// The menu of a type's or a table's row in the list.
-    func addNodeItems(to menu: NSMenu, row: Int) {
-        guard state.list == .functions, let index = state.functionRow(at: row)?.node,
-              state.nodes.nodes.indices.contains(index) else { return }
-        let copy = menu.addItem(withTitle: L("Copy Name"), action: #selector(copyNameChosen(_:)), keyEquivalent: "")
-        copy.target = self
-        copy.representedObject = Self.shownName(of: state.nodes.nodes[index])
-        addShowUsages(to: menu, ofRow: row)
-    }
-
-    // help: panel.code.usages
-    /// Show Usages of what a row of the list stands for, when it is one
-    /// thing with usages.
-    func addShowUsages(to menu: NSMenu, ofRow row: Int) {
-        guard let (subject, name) = usageTarget(ofRow: row) else { return }
-        let item = menu.addItem(withTitle: L("Show Usages"), action: #selector(showUsagesChosen(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = CodeUsageBox(subject: subject, name: name)
-    }
-
-    /// What a row of the list stands for, as the usages know it: a function,
-    /// a type or a table. Nil for a heading, and for a list of variables or a
-    /// peripheral, which are many things.
-    func usageTarget(ofRow row: Int) -> (CodeUsages.Subject, String)? {
-        guard state.list == .functions, let item = state.functionRow(at: row) else { return nil }
-        if let index = item.function, model.functions.indices.contains(index) {
-            return (.function(model.functions[index].entry), model.functions[index].name)
-        }
-        guard let index = item.node, state.nodes.nodes.indices.contains(index) else { return nil }
-        let node = state.nodes.nodes[index]
-        switch node.kind {
-        case .type: return (.type(node.name), node.name)
-        case .constant: return node.address.map { (.global($0), node.name) }
-        case .variable, .peripheral: return nil
+    @objc private func showRowUsagesChosen(_ sender: NSMenuItem) {
+        guard let box = sender.representedObject as? CodePlaceBox else { return }
+        if let entry = box.location.function {
+            showUsages(of: .function(entry), name: box.name)
+        } else if let record = box.location.record {
+            showUsages(ofRecord: record, name: box.name)
         }
     }
 
@@ -203,10 +186,10 @@ extension CodePaneView: NSMenuDelegate {
             place = .node(node)
         } else if let function = state.function {
             place = .function(model.functions[function].entry)
-            location -= cShift
         } else {
             return nil
         }
+        location -= cShift
         guard location >= 0, let subject = usageIndex().subject(at: location, in: place) else { return nil }
         // A type is the module's own: a base type's usages are everywhere.
         if case let .type(name) = subject, !model.artifact.types.contains(where: { $0.name == name }) { return nil }

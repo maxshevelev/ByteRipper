@@ -1,4 +1,4 @@
-@source-sha a7ba65281a4d64ebc4a79a40fb8345c871898d5d220685c3e7b9e10e9c5b22f0
+@source-sha fbe28e9915e03ff441d2b70e609f3ac3c1e5881ef1816ec0bcd22539c3390546
 # Code-Bereich
 
 > Ein Modul als Code gelesen: seine Funktionen, das ASM-Listing, der dekompilierte C und die Bytes, auf die eine Instruktion zeigt.
@@ -51,7 +51,7 @@ Solange die Beschreibung angezeigt wird, vergleicht dieselbe Leiste die Beschrei
 
 ## Verwendungen
 
-**Verwendungen anzeigen** listet auf, wo ein Name im ganzen Modul definiert ist und verwendet wird: eine Funktion, eine globale Variable, ein Typ, eine Konstante, ein Feld einer Struktur oder ein Parameter oder eine lokale Variable der gezeigten Funktion. Der Befehl steht im Kontextmenü eines Namens im C, im Menü des Funktionsnamens im Kopf, im Kontextmenü einer Funktion, eines Typs oder einer Tabelle in der Liste und im Popover einer aufgerufenen Funktion oder eines Namens, der sich selbst erklärt. Der Such-Tab öffnet sich mit **Verwendungen:** und dem Namen an Stelle des Suchfelds und führt die Stellen in Gruppen auf: **Definiert**, **Aufgerufen von** für eine Funktion, **Geschrieben von**, **Gelesen von** (**Referenziert von** für eine Funktion, deren Adresse genommen wird) und **Verwendet von** für einen Typ oder eine Konstante. Jede Stelle ist eine Funktion oder ein Eintrag unter **Code**, mit den Zeilen C, die den Namen enthalten; ein Klick auf eine Zeile öffnet die Stelle mit ausgewähltem Namen. Die Schaltfläche **✕** neben dem Namen stellt das Suchfeld wieder her, wie **Bearbeiten ▸ In allen Funktionen suchen**.
+**Verwendungen anzeigen** listet auf, wo ein Name im ganzen Modul definiert ist und verwendet wird: eine Funktion, eine globale Variable, ein Typ, eine Konstante, ein Feld einer Struktur oder ein Parameter oder eine lokale Variable der gezeigten Funktion. Der Befehl steht im Kontextmenü eines Namens im C, im Menü des Funktionsnamens im Kopf, im Kontextmenü jeder Funktion und jedes Eintrags unter **Code** in der Liste und im Popover einer aufgerufenen Funktion oder eines Namens, der sich selbst erklärt. Der Such-Tab öffnet sich mit **Verwendungen:** und dem Namen an Stelle des Suchfelds und führt die Stellen in Gruppen auf: **Definiert**, **Aufgerufen von** für eine Funktion, **Geschrieben von**, **Gelesen von** (**Referenziert von** für eine Funktion, deren Adresse genommen wird) und **Verwendet von** für einen Typ oder eine Konstante. Jede Stelle ist eine Funktion oder ein Eintrag unter **Code**, mit den Zeilen C, die den Namen enthalten; ein Klick auf eine Zeile öffnet die Stelle mit ausgewähltem Namen. Die Schaltfläche **✕** neben dem Namen stellt das Suchfeld wieder her, wie **Bearbeiten ▸ In allen Funktionen suchen**.
 
 Verwendungen und Sprünge zur Definition benötigen den Index des Moduls, der mit seiner Analyse gespeichert ist. Was gewählt wird, während der Index noch geladen wird, wird ausgeführt, sobald er bereitsteht. Ein Analyseserver, der älter als die App ist, hat keinen Index; dann stehen sie nicht zur Verfügung.
 
@@ -85,7 +85,7 @@ Die Zeile über der Liste nennt den Abschnitt und den Stand des Eintrags. Das (i
 Das Feld **Filter** am Fuß des Bereichs, an derselben Stelle wie bei der Funktionsliste, filtert die Zeilen nach Schlüssel und Kurzname und blendet in einem Baum Zweige ohne passende Zeile aus. **Zeile als TSV kopieren** im Kontextmenü kopiert die Zeile mit allen Feldern tabulatorgetrennt, etwa für eine Tabellenkalkulation oder einen Bericht.
 ## Einen Namen kopieren
 
-Den Namen des Moduls oben im Code-Bereich kann man auswählen und kopieren, ebenso den Namen einer Funktion in der Funktionsliste: mit **Namen kopieren** im Kontextmenü der Zeile oder mit **Bearbeiten ▸ Kopieren** (**⌘C**), solange die Liste die Tastatur hat.
+Den Namen des Moduls oben im Code-Bereich kann man auswählen und kopieren, ebenso den Namen einer Funktion, eines Typs, einer Tabelle, einer Variablengruppe oder eines Peripherieblocks in der Liste: mit **Namen kopieren** im Kontextmenü der Zeile. Bei einer Funktion bewirkt **Bearbeiten ▸ Kopieren** (**⌘C**) dasselbe, solange die Liste die Tastatur hat.
 
 ## Die Listen
 

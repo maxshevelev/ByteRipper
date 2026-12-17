@@ -4875,7 +4875,7 @@ final class CodePaneViewTests: XCTestCase {
             $0.tableColumns.contains { $0.identifier.rawValue == "function" }
         })
         let menu = try XCTUnwrap(functions.menu)
-        XCTAssertNil(view.clickedPlace(in: functions))
+        XCTAssertNil(view.place(atRow: functions.clickedRow, in: functions))
         view.menuNeedsUpdate(menu)
         XCTAssertTrue(menu.items.isEmpty)
     }

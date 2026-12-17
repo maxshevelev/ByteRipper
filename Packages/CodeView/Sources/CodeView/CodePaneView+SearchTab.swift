@@ -154,6 +154,7 @@ extension CodePaneView {
             selectNode(index)
             showDecompiledC(true)
             view = cTextView
+            shift = cShift
         }
         guard let hit else { return }
         // A usage in a function not read yet is marked once its C is in,

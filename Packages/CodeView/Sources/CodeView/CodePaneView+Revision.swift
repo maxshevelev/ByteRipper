@@ -203,6 +203,7 @@ extension CodePaneView {
         mode = showsC ? 1 : 0
         applyMode()
         resetHistory()
+        if let location, location.record != nil { go(to: location) }
     }
 
     /// Shows the decompiled C instead of the assembly, or the other way round,

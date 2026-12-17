@@ -62,9 +62,14 @@ struct AgentAnnotation: Equatable {
         var functionName: String
         /// An instruction in the function, when the place is one.
         var address: String? = nil
+        /// A record of the module's code in place of a function — a type, a
+        /// table, a group of variables, a peripheral — by its kind and name.
+        /// `function` is empty then, and `functionName` is the record's name.
+        var record: String? = nil
 
         var location: CodeLocation {
-            CodeLocation(function: CodeAddress(hex: function), address: address.flatMap { CodeAddress(hex: $0) })
+            if let record { return CodeLocation(record: record) }
+            return CodeLocation(function: CodeAddress(hex: function), address: address.flatMap { CodeAddress(hex: $0) })
         }
 
         /// "CpuPei ▸ FUN_000004bf", "… @ 0x535": what the card says the place is.

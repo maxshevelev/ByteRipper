@@ -80,7 +80,7 @@ extension MainViewController {
                      button: L("Add"), title: name, in: view.window) { title, note in
             Task { @MainActor [weak self] in
                 do {
-                    _ = try await AgentAnnotationTools.current?.addNote(title: title, note: note, at: location,
+                    _ = try await AgentAnnotationTools.current?.addNote(title: title, note: note, at: location, named: name,
                                                                         of: pane)
                     Analytics.shared.record(.noteAction(action: .add))
                     self?.showNotesWindow(leaving: pane)

@@ -413,6 +413,64 @@ final class CodeUsagesTabTests: XCTestCase {
 /// table's function is a link, and the usages and the search find them.
 @MainActor
 final class CodeNodeNavigationTests: XCTestCase {
+    /// Copy Name, Show Usages and Add Annotation… are in the menu of every
+    /// row of the list of code but a heading: a function, a type, an enum, a
+    /// table, a group of variables, a peripheral. The usages of a record are
+    /// those of all it defines.
+    func testEveryRowOfTheCodeListHasTheSameCommands() throws {
+        let json: [String: Any] = [
+            "script_version": 13, "ghidra": "12.2", "program": ["language": "NDS32:LE:32:default"],
+            "functions": [["entry": "0x220", "name": "SetFan", "c": "void SetFan(void)\n{\n}\n",
+                           "instructions": [["address": "0x220", "bytes": "C3", "text": "RET"]]]]]
+        let artifact = try JSONDecoder().decode(CodeArtifact.self, from: JSONSerialization.data(withJSONObject: json))
+        func node(_ kind: CodeNodes.Kind, _ name: String, _ c: String, _ address: UInt64? = nil) -> CodeNodes.Node {
+            CodeNodes.Node(kind: kind, name: name, c: c, level: .full, gaps: [], address: address.map { CodeAddress($0) })
+        }
+        let nodes = [
+            node(.type, "FAN", "typedef struct _FAN {\n    /* 0x00 */ UINT8 Duty;\n} /* size 0x1 */ FAN;"),
+            node(.peripheral, "PWM", "volatile UINT8 Dcr0; /* at 0xF000 */\nvolatile UINT8 Dcr1; /* at 0xF001 */", 0xF000),
+            node(.variable, "Fan", "UINT8 gDuty; /* at 0x80000 */\nUINT8 gRpm; /* at 0x80001 */", 0x80000),
+            node(.constant, "FAN_MODE", "typedef enum _FAN_MODE {\n    FanOff = 0,\n    FanOn = 1\n} FAN_MODE;"),
+            node(.constant, "FanTable", "const UINT8 FanTable[2] = { /* at 0x800 */\n    1, 2\n};", 0x800)
+        ]
+        let bytes = Data(count: 0x1000)
+        let manifest = AnalysisManifest(
+            module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "Ec", kind: "EC",
+                                   language: "x86:LE:32:default", imageBase: "0x0"),
+            recipe: AnalysisRecipe(id: "code-v13", exporter: 13, ghidra: "12.2", script: "ExportCode.java"),
+            artifact: AnalysisArtifact(sha256: SHA256Digest(data: Data("b".utf8)), size: 1, mediaType: "application/json"),
+            analyzedAt: "2026-12-17T00:00:00+00:00", stats: AnalysisStats(functions: 1, instructions: 1))
+        let view = CodePaneView(manifest: manifest, artifact: artifact, moduleBytes: bytes, hexView: NSView())
+        view.onAnnotate = { _, _ in }
+        view.indexNowForTests(nodes: CodeNodes(nodes: nodes, registerNames: []))
+        view.state.show(.groups)
+        for kind in CodeNodes.Kind.allCases where !view.state.isKindExpanded(kind) { view.state.toggleKindExpanded(kind) }
+
+        var seen = Set<Int>()
+        var functions = 0
+        for row in 0..<view.state.rowCount {
+            let item = try XCTUnwrap(view.state.functionRow(at: row))
+            let menu = NSMenu()
+            view.fill(menu, forRow: row, of: view.functionTable)
+            guard !item.isHeading else { XCTAssertTrue(menu.items.isEmpty); continue }
+            XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
+                           ["Copy Name", "Show Usages", "Add Annotation…"], "\(item)")
+            if let node = item.node { seen.insert(node) } else { functions += 1 }
+        }
+        XCTAssertEqual(seen, Set(nodes.indices))
+        XCTAssertEqual(functions, 1)
+
+        let globals = { (addresses: [UInt64]) in addresses.map { CodeUsages.Subject.global(CodeAddress($0)) } }
+        XCTAssertEqual(view.subjects(ofRecord: nodes[0].key), [.type("FAN")])
+        XCTAssertEqual(view.subjects(ofRecord: nodes[1].key), globals([0xF000, 0xF001]))
+        XCTAssertEqual(view.subjects(ofRecord: nodes[2].key), globals([0x80000, 0x80001]))
+        XCTAssertEqual(Set(view.subjects(ofRecord: nodes[3].key)), [.type("FAN_MODE"), .constant("FanOff"), .constant("FanOn")])
+        XCTAssertEqual(view.subjects(ofRecord: nodes[4].key), globals([0x800]))
+        view.showUsages(ofRecord: nodes[2].key, name: "Fan")
+        XCTAssertEqual(view.usageTokenForTests, "Usages: Fan")
+        XCTAssertEqual(view.usageResultsForTests.first?.places.first?.lines.count, 2, "both variables")
+    }
+
     func testATablesNamesLeadWhereAFunctionsDo() throws {
         let json: [String: Any] = [
             "script_version": 13, "ghidra": "12.2",
@@ -494,17 +552,36 @@ final class CodeNodeNavigationTests: XCTestCase {
             try XCTUnwrap((0..<view.state.rowCount).first { view.state.functionRow(at: $0).map(matches) == true })
         }
         view.state.show(.address)
-        XCTAssertEqual(view.usageTarget(ofRow: try row { $0.function == 0 })?.0, .function(CodeAddress(0x220)))
+        view.onAnnotate = { _, _ in }
+        let list = view.functionTable
+        func items(_ row: Int) -> [String] {
+            let menu = NSMenu()
+            view.fill(menu, forRow: row, of: list)
+            return menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+        }
+        XCTAssertEqual(items(try row { $0.function == 0 }), ["Copy Name", "Show Usages", "Add Annotation…"])
         view.state.show(.groups)
         for (node, subject) in [(typeNode, CodeUsages.Subject.type("PWR_STEP")), (table, .global(CodeAddress(0x800)))] {
             if !(0..<view.state.rowCount).contains(where: { view.state.functionRow(at: $0)?.node == node }) {
                 view.state.toggleKindExpanded(nodes[node].kind)
             }
-            let menu = NSMenu()
-            view.addNodeItems(to: menu, row: try row { $0.node == node })
-            XCTAssertEqual(menu.items.map(\.title), ["Copy Name", "Show Usages"])
-            XCTAssertEqual(view.usageTarget(ofRow: try row { $0.node == node })?.0, subject)
+            XCTAssertEqual(items(try row { $0.node == node }), ["Copy Name", "Show Usages", "Add Annotation…"])
+            XCTAssertEqual(view.subjects(ofRecord: nodes[node].key), [subject])
         }
+
+        // An annotation on a record heads its C, and what stands in the C is
+        // still found under it; the card's double-click opens the record.
+        view.selectFunction(at: 0)
+        view.setNotes([CodeNote(id: "a1", title: "Order", note: "S5 to S0.",
+                                location: CodeLocation(record: nodes[table].key), byPerson: true)])
+        view.go(to: CodeLocation(record: nodes[table].key))
+        XCTAssertEqual(view.state.node, table)
+        XCTAssertTrue(view.decompiledText.hasPrefix("// ◆ a1 Order — S5 to S0.\n\n"), view.decompiledText)
+        let called = (view.decompiledText as NSString).range(of: "GpioEnableSyson")
+        XCTAssertEqual(view.usageTarget(at: called.location)?.0, .function(CodeAddress(0x220)))
+        XCTAssertTrue(items(try row { $0.node == table }).contains("Open Annotation “Order”"))
+        view.setNotes([])
+        XCTAssertFalse(view.decompiledText.contains("◆"), "the note gone, the C is drawn without it")
     }
 }
 

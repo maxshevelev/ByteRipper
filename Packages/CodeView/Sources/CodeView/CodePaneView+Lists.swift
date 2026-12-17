@@ -214,17 +214,9 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
                 field.attributedStringValue = text
             }
             cell.toolTip = reason
-            if state.list == .functions, let index = functionRow?.function,
-               let notes = notesByFunction[index], !notes.isEmpty,
-               let field = cell.textField {
-                let marked = NSMutableAttributedString(string: field.stringValue, attributes: [
-                    .foregroundColor: color, .font: field.font ?? Self.navigatorFont()
-                ])
-                marked.append(NSAttributedString(string: "  ◆", attributes: [
-                    .foregroundColor: CodeColors.color(for: notes[0].kind), .font: field.font ?? Self.navigatorFont()
-                ]))
-                field.attributedStringValue = marked
-                cell.toolTip = ([reason].compactMap { $0 } + notes.map(\.heading)).joined(separator: "\n")
+            if state.list == .functions, let index = functionRow?.function {
+                cell.textField?.textColor = color
+                mark(cell, with: notesByFunction[index] ?? [])
             }
             return cell
         }
@@ -253,6 +245,21 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             self.explainListing(line: global, token: token, text: text, rect: rect, in: view)
         }
         return cell
+    }
+
+    /// The annotations' mark after a row's name, and their titles in its
+    /// tooltip; nothing for a row with none.
+    func mark(_ cell: CodeNavigatorCell, with notes: [CodeNote]) {
+        guard !notes.isEmpty, let field = cell.textField else { return }
+        let font = field.font ?? Self.navigatorFont()
+        let marked = NSMutableAttributedString(string: field.stringValue, attributes: [
+            .foregroundColor: field.textColor ?? .labelColor, .font: font
+        ])
+        marked.append(NSAttributedString(string: "  ◆", attributes: [
+            .foregroundColor: CodeColors.color(for: notes[0].kind), .font: font
+        ]))
+        field.attributedStringValue = marked
+        cell.toolTip = ([cell.toolTip].compactMap { $0 } + notes.map(\.heading)).joined(separator: "\n")
     }
 
     // help: panel.code.lists
@@ -573,6 +580,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             cell.showsBadge(true)
         }
         cell.toolTip = Self.nodeDetail(node)
+        mark(cell, with: notesByRecord[node.key] ?? [])
         return cell
     }
 
@@ -699,7 +707,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
 
     /// What a node is known by across revisions: its kind and name.
     static func nodeKey(_ node: CodeNodes.Node) -> String {
-        "\(node.kind):\(node.name)"
+        node.key
     }
 
     /// Opens or closes a library kind's functions.

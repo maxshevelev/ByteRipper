@@ -323,10 +323,10 @@ extension CodePaneView {
             place = .node(node)
         } else if let function = state.function {
             place = .function(model.functions[function].entry)
-            location -= cShift
         } else {
             return nil
         }
+        location -= cShift
         guard location >= 0 else { return nil }
         return definition(of: usageIndex().subject(at: location, in: place), from: place, at: location)
     }

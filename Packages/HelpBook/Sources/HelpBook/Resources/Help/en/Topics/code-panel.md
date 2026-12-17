@@ -77,7 +77,7 @@ Over a code panel, **Edit ▸ Find** (**⌘F**) puts the find bar over the code 
 
 ## Usages
 
-**Show Usages** lists where a name is defined and used across the whole module: a function, a global, a type, a constant, a field of a structure, or a parameter or local of the function shown. It is offered in the right-click menu on the name in the C, in the header's menu on the function's name, in the right-click menu of a function, a type or a table in the list, and in the popover of a called function or of a name that explains itself. The Search tab opens with **Usages:** and the name in place of the search field, and lists the places in groups: **Defined**, **Called by** for a function, **Written by**, **Read by** — **Referenced by** for a function whose address is taken — and **Used by** for a type or a constant. Each place is a function or an entry under **Code**, with the lines of C that hold the name; a click on a line opens it with the name selected. The **✕** beside the name gives the search field back, as **Edit ▸ Find in All Functions** does.
+**Show Usages** lists where a name is defined and used across the whole module: a function, a global, a type, a constant, a field of a structure, or a parameter or local of the function shown. It is offered in the right-click menu on the name in the C, in the header's menu on the function's name, in the right-click menu of every function and every entry under **Code** in the list, and in the popover of a called function or of a name that explains itself. The Search tab opens with **Usages:** and the name in place of the search field, and lists the places in groups: **Defined**, **Called by** for a function, **Written by**, **Read by** — **Referenced by** for a function whose address is taken — and **Used by** for a type or a constant. Each place is a function or an entry under **Code**, with the lines of C that hold the name; a click on a line opens it with the name selected. The **✕** beside the name gives the search field back, as **Edit ▸ Find in All Functions** does.
 
 Usages and jumps to a definition need the module's index, which is kept with its analysis. One chosen while the index is still loading is made when it is ready. An analysis server older than the app keeps no index, and then they are not available.
 
@@ -111,7 +111,7 @@ The line over the list gives the section's name and how far the review has got w
 The **Filter** field at the foot of the panel, where the Functions list has its own, filters the rows by their key and short name, and in a tree hides a branch with no matching row. **Copy Row as TSV** in the right-click menu copies the row with all its fields, tab-separated, for a spreadsheet or a report.
 ## Copying a name
 
-The module's name at the top of the code panel can be selected and copied, and so can a function's name in the list of functions: **Copy Name** in the row's right-click menu, or **Edit ▸ Copy** (**⌘C**) while the list has the keyboard.
+The module's name at the top of the code panel can be selected and copied, and so can the name of a function, a type, a table, a group of variables or a peripheral in the list: **Copy Name** in the row's right-click menu. For a function **Edit ▸ Copy** (**⌘C**) does the same while the list has the keyboard.
 
 ## The lists
 

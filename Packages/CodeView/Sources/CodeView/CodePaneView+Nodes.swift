@@ -162,7 +162,13 @@ extension CodePaneView {
             }
         }
         tokens.sort { $0.start < $1.start }
-        return (CodeColors.attributed(node.c, tokens: tokens, font: font, links: &links,
+        // The record's annotations head its C, as a function's do.
+        let header = noteHeader(notesByRecord[node.key] ?? [])
+        cShift = header.text.utf16.count
+        tokens = header.tokens + tokens.map {
+            CodeToken(start: $0.start + cShift, length: $0.length, kind: $0.kind, link: $0.link)
+        }
+        return (CodeColors.attributed(header.text + node.c, tokens: tokens, font: font, links: &links,
                                       asTextLinks: true, spacedCommas: false), tokens)
     }
 }

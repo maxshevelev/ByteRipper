@@ -95,6 +95,9 @@ import ToolModuleKit
     /// instruction they are on.
     public internal(set) var notes: [CodeNote] = []
     var notesByFunction: [Int: [CodeNote]] = [:]
+    /// By a record's key (`CodeNodes.Node.key`): a type, a table, a group of
+    /// variables, a peripheral.
+    var notesByRecord: [String: [CodeNote]] = [:]
     var notesByLine: [Int: [CodeNote]] = [:]
     /// Which link each `code:N` in the C text is.
     private var cLinks: [CodeLink] = []
@@ -3917,6 +3920,22 @@ import ToolModuleKit
         }
     }
 
+    /// The annotations as comments over the C, an empty line after them;
+    /// empty for none.
+    func noteHeader(_ notes: [CodeNote]) -> (text: String, tokens: [CodeToken]) {
+        var header = ""
+        var tokens: [CodeToken] = []
+        for note in notes {
+            var line = "// ◆ \(note.heading)"
+            if let address = note.location.address { line += " @ \(model.displayAddress(address))" }
+            if !note.note.isEmpty { line += " — \(note.note)" }
+            tokens.append(CodeToken(start: header.utf16.count, length: line.utf16.count, kind: note.kind))
+            header += line + "\n"
+        }
+        if !header.isEmpty { header += "\n" }
+        return (header, tokens)
+    }
+
     /// The selected function's C. Set only when it is another text: a new
     /// instruction in the same function does not lay the text out again.
     func updateC(keepingPlace: Bool = false) {
@@ -3941,16 +3960,9 @@ import ToolModuleKit
         } else if let index = state.function, let c = model.functions[index].c {
             // The function's annotations head its C, as comments in the note's
             // hue: what was found, over what it was found in.
-            var header = ""
-            var tokens: [CodeToken] = []
-            for note in notesByFunction[index] ?? [] {
-                var line = "// ◆ \(note.heading)"
-                if let address = note.location.address { line += " @ \(model.displayAddress(address))" }
-                if !note.note.isEmpty { line += " — \(note.note)" }
-                tokens.append(CodeToken(start: header.utf16.count, length: line.utf16.count, kind: note.kind))
-                header += line + "\n"
-            }
-            if !header.isEmpty { header += "\n" }
+            let notes = noteHeader(notesByFunction[index] ?? [])
+            let header = notes.text
+            var tokens = notes.tokens
             let shift = header.utf16.count
             cShift = shift
             tokens += model.cTokens(ofFunction: index).map {

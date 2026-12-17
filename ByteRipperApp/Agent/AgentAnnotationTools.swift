@@ -330,7 +330,7 @@ final class AgentAnnotationTools {
     /// The person's note on a place in the code of the Code panel `pane`:
     /// placed as the agent's `function`/`address` form places one.
     @discardableResult
-    func addNote(title: String, note: String, at location: CodeLocation,
+    func addNote(title: String, note: String, at location: CodeLocation, named name: String = "",
                  of pane: PaneViewModel) async throws -> String {
         guard let place = desk.places().first(where: { $0.pane === pane }) else {
             throw AgentToolError("The document is not open.")
@@ -340,7 +340,13 @@ final class AgentAnnotationTools {
         ]
         if let function = location.function { arguments["function"] = .string(function.description) }
         if let address = location.address { arguments["address"] = .string(address.description) }
-        let answer = try await annotate(AgentArguments(arguments), author: .person)
+        let answer: AgentAnswer
+        if let record = location.record {
+            answer = try await annotateCode(AgentArguments(arguments), title: title, note: note, related: [],
+                                            author: .person, record: (record, name))
+        } else {
+            answer = try await annotate(AgentArguments(arguments), author: .person)
+        }
         guard case .json(let json) = answer, let id = json["id"]?.stringValue else { return "" }
         return id
     }
@@ -981,9 +987,14 @@ final class AgentAnnotationTools {
         if let site = annotation.site { entry["label"] = .string(site.agentLabel) }
         if let code = annotation.code {
             var described: [String: JSONValue] = [
-                "module": .string(code.moduleName), "sha256": .string(code.module),
-                "function": .string(code.functionName), "entry": .string(code.function)
+                "module": .string(code.moduleName), "sha256": .string(code.module)
             ]
+            if code.record != nil {
+                described["record"] = .string(code.functionName)
+            } else {
+                described["function"] = .string(code.functionName)
+                described["entry"] = .string(code.function)
+            }
             if let address = code.address { described["address"] = .string(address) }
             entry["code"] = .object(described)
         }
@@ -1012,8 +1023,12 @@ final class AgentAnnotationTools {
     /// module's code. It belongs to the dump the module is in — kept with it,
     /// drawn over the function's bytes when they are the file's own — and is
     /// opened as the person reads code: in the Code panel, at the place.
+    ///
+    /// `record` is the person's note on a type, a table, a group of variables
+    /// or a peripheral, by its key and the name it is shown by.
     private func annotateCode(_ arguments: AgentArguments, title: String, note: String, related: [String],
-                              author: AgentAnnotation.Author) async throws -> AgentAnswer {
+                              author: AgentAnnotation.Author,
+                              record: (key: String, name: String)? = nil) async throws -> AgentAnswer {
         let code = AgentCodeTools(desk: desk)
         let named = try resolve(arguments.optionalString("document"))
         // The dump: the one named, or the one a Code panel was opened over.
@@ -1023,13 +1038,25 @@ final class AgentAnnotationTools {
             throw AgentToolError("The dump \(named.named) was opened from is no longer open.")
         }
         let source = try await code.source(arguments)
-        guard let location = try code.location(arguments, in: source.artifact) else {
-            throw AgentToolError("Give `function` or `address`.")
-        }
         let model = CodeModel(artifact: source.artifact, moduleBytes: source.bytes)
-        let place_ = model.artifact.indices(of: location)
-        guard let functionIndex = place_.function else { throw AgentToolError("That place is in no function.") }
-        let function = model.functions[functionIndex]
+        var place_: (function: Int, line: Int?)?
+        let noted: AgentAnnotation.Code
+        if let record {
+            noted = AgentAnnotation.Code(
+                module: source.manifest.module.sha256.hex, moduleName: source.manifest.module.name,
+                function: "", functionName: record.name, record: record.key)
+        } else {
+            guard let location = try code.location(arguments, in: source.artifact) else {
+                throw AgentToolError("Give `function` or `address`.")
+            }
+            let found = model.artifact.indices(of: location)
+            guard let index = found.function else { throw AgentToolError("That place is in no function.") }
+            place_ = (index, found.line)
+            noted = AgentAnnotation.Code(
+                module: source.manifest.module.sha256.hex, moduleName: source.manifest.module.name,
+                function: model.functions[index].entry.description, functionName: model.functions[index].name,
+                address: location.address?.description)
+        }
 
         // The module's node in the dump, and where its bytes are there.
         let host = PaneToolHost(pane: dump, owner: place.controller, tools: nil)
@@ -1043,8 +1070,9 @@ final class AgentAnnotationTools {
             throw AgentToolError("The module of \(named.named) was not found in \(place.named)'s tree.")
         }
         var range: Range<UInt64>?
-        if let id = try? UEFIAgentQueries.nodeID(nodeText), let node = tree.image().node(id), node.space == .file {
-            let inModule = place_.line.flatMap(model.moduleRange(ofLine:)) ?? model.moduleRange(ofFunction: functionIndex)
+        if let place_, let id = try? UEFIAgentQueries.nodeID(nodeText), let node = tree.image().node(id),
+           node.space == .file {
+            let inModule = place_.line.flatMap(model.moduleRange(ofLine:)) ?? model.moduleRange(ofFunction: place_.function)
             range = inModule.map { (node.body.lowerBound + $0.lowerBound)..<(node.body.lowerBound + $0.upperBound) }
         }
 
@@ -1054,10 +1082,7 @@ final class AgentAnnotationTools {
         let annotation = AgentAnnotation(
             id: "a\(nextID)", file: file, range: range, node: nodeText, title: title, note: note,
             relatedTo: related, site: site, author: author,
-            code: AgentAnnotation.Code(
-                module: source.manifest.module.sha256.hex, moduleName: source.manifest.module.name,
-                function: function.entry.description, functionName: function.name,
-                address: location.address?.description))
+            code: noted)
         nextID += 1
         add(annotation)
         refreshCodeNames()

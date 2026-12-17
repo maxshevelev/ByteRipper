@@ -65,6 +65,9 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         /// group, and for a peripheral.
         public var group: String? = nil
 
+        /// What the node is known by across revisions: its kind and name.
+        public var key: String { "\(kind):\(name)" }
+
         public init(kind: Kind, name: String, c: String, level: Level, gaps: [Gap], address: CodeAddress?,
                     declaration: String? = nil, grouping: Grouping? = nil, group: String? = nil) {
             self.kind = kind

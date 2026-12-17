@@ -57,6 +57,35 @@ extension CodePaneView {
         showUsages(of: [subject], name: name)
     }
 
+    /// Show Usages for a whole record, by its key: a type; an enum with its
+    /// members; a table; every variable of a group or register of a
+    /// peripheral. What it holds is the index's to say, so the list waits
+    /// for it.
+    func showUsages(ofRecord key: String, name: String) {
+        showUsages(of: [], name: name)
+        whenIndexed { [weak self] in
+            guard let self, self.searchPanel.showsUsages, self.shownUsages?.name == name else { return }
+            self.showUsages(of: self.subjects(ofRecord: key), name: name)
+        }
+    }
+
+    /// What a record defines, as the usages know it. A structure's fields
+    /// are not counted in: their usages are listed field by field.
+    func subjects(ofRecord key: String) -> [CodeUsages.Subject] {
+        guard let index = state.nodes.nodes.firstIndex(where: { $0.key == key }) else { return [] }
+        let node = state.nodes.nodes[index]
+        let defined = usageIndex().definitions(in: .node(index)).filter { subject in
+            switch subject {
+            case .field: false
+            // The index takes a table's name for a type's too.
+            case .type: node.address == nil
+            default: true
+            }
+        }
+        guard defined.isEmpty else { return defined }
+        return [node.address.map(CodeUsages.Subject.global) ?? .type(node.name)]
+    }
+
     /// Shows the usages of several things under one name — the fields one
     /// record row spans — as one list.
     func showUsages(of subjects: [CodeUsages.Subject], name: String) {
