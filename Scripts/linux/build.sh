@@ -24,7 +24,7 @@ fi
 if [ $# -eq 0 ]; then
     # Leaves first, so that an error is met where it is.
     set -- Packages/PlatformKit Packages/LocalizedText Packages/HexText Packages/PartCodec Packages/BytePattern \
-        Packages/FirmwareCompression Packages/HTTPService Packages/AgentKit Packages/ECImage \
+        Packages/FirmwareCompression Packages/HTTPService Packages/ServerDatabase Packages/AgentKit Packages/ECImage \
         Packages/AnalysisProfiles Packages/CodeAnalysis Packages/LenovoDMI Packages/ECRuntimeData \
         Packages/UEFIImage Packages/ToolModuleCore Packages/ECRuntimeTables \
         Packages/UEFIContentSource Modules/UEFITool Packages/CASService Packages/GhidraHost \

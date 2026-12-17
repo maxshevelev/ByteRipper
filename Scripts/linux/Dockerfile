@@ -5,7 +5,7 @@
 FROM ubuntu:24.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         binutils ca-certificates g++ git libbz2-dev libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev \
-        libncurses-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libz3-dev lsof make openjdk-25-jdk-headless patch pkg-config tzdata \
+        libncurses-dev libsqlite3-dev libstdc++-13-dev libxml2-dev libz3-dev lsof make openjdk-25-jdk-headless patch pkg-config tzdata \
         zlib1g-dev zip unzip \
     && rm -rf /var/lib/apt/lists/*
 ENV PATH="/work/toolchain/usr/bin:${PATH}" LANG=C.UTF-8
