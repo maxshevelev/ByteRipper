@@ -511,6 +511,41 @@ final class ServerTests: XCTestCase {
         let (page, _) = try await call("GET", "admin/issues", admin)
         XCTAssertEqual(page, 200, "the console's page")
 
+        // A person reads what their own agents reported, and nothing else;
+        // a token given to them brings its earlier reports.
+        let database = try ServerSchema.open(in: directory)
+        let accounts = try AccountStore(database: database)
+        let ada = try accounts.addFirstAdministrator(login: "ada", name: "", password: "correct horse")
+        _ = try accounts.add(login: "max", name: "", role: .admin, temporaryPassword: "correct horse")
+        _ = try accounts.update(ada.id, role: .user, review: true)
+        func asAda() async throws -> [String] {
+            let session = try ServerAuthorizer(database: database).startSession(of: ada.id)
+            var request = URLRequest(url: URL(string: "admin/api/issues", relativeTo: base)!)
+            request.setValue("\(AdminCookie.session)=\(session.id)", forHTTPHeaderField: "Cookie")
+            request.httpShouldHandleCookies = false
+            let (data, _) = try await URLSession.shared.data(for: request)
+            return (try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        }
+        let (_, earlier) = try tokens.add(name: "old-mac", rights: TokenPreset.app.rights)
+        let old = try await GhidraRemote(base: base, token: earlier).reportIssue(
+            .init(tool: "ghidra_data", answer: "none", expected: "one", module: nil))
+        let oldID = try XCTUnwrap((try JSONSerialization.jsonObject(with: old) as? [String: Any])?["id"] as? String)
+        let none = try await asAda()
+        XCTAssertEqual(none, [])
+        let (_, mac) = try tokens.add(name: "mac", rights: TokenPreset.app.rights,
+                                      account: try XCTUnwrap(accounts.account(ada.id)))
+        let hers = try await GhidraRemote(base: base, token: mac).reportIssue(
+            .init(tool: "ghidra_xrefs", answer: "none", expected: "two", module: nil))
+        let hersID = try XCTUnwrap((try JSONSerialization.jsonObject(with: hers) as? [String: Any])?["id"] as? String)
+        let one = try await asAda()
+        XCTAssertEqual(one, [hersID])
+        try tokens.give("old-mac", to: ada.id)
+        let both = try await asAda()
+        XCTAssertEqual(both, [hersID, oldID])
+        try tokens.revoke("old-mac")
+        let still = try await asAda()
+        XCTAssertEqual(still, [hersID, oldID], "a revoked token's reports stay its account's")
+
         // A shared definition is replaced by a proposal alone: the console's
         // routes that published replacing them are gone.
         for (method, path) in [("GET", "conflicts"), ("POST", "publish-taking-conflicts")] {

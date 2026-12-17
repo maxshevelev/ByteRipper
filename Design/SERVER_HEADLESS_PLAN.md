@@ -24,6 +24,11 @@
 > written out on an update. An owner recorded under a pid that now runs
 > something else is no owner: pids are given out again in a container started
 > anew.
+>
+> 2026-12-17: people sign in to the console with a login and a password, and
+> tokens and sessions are kept in `server.db` (`Design/SERVER_ACCOUNTS.md`).
+> What is said below of `tokens.json`, `sessions.json` and the sign-in by admin
+> token describes the earlier build.
 
 ## 1. The decision in one page
 

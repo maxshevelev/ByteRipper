@@ -14,17 +14,24 @@ public enum HTTPRight: String, CaseIterable, Codable, Sendable, Hashable {
     case admin = "admin"
 }
 
-/// Who is behind a request: a token of the server's `tokens.json`, or the
-/// console session that token signed in.
+/// Who is behind a request: one of the server's tokens, or a person signed in
+/// to its console.
 public struct HTTPPrincipal: Equatable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var rights: Set<HTTPRight>
+    /// The account behind it, when there is one.
+    public var account: String?
+    /// What it may do on the server's console, in the console's own words.
+    public var permissions: Set<String>
 
-    public init(id: String, name: String, rights: Set<HTTPRight>) {
+    public init(id: String, name: String, rights: Set<HTTPRight>, account: String? = nil,
+                permissions: Set<String> = []) {
         self.id = id
         self.name = name
         self.rights = rights
+        self.account = account
+        self.permissions = permissions
     }
 
     /// `admin` carries every other right with it but `agent`: it is the

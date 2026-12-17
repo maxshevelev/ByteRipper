@@ -6,8 +6,9 @@ import ServerAuth
 import ServerMCP
 
 /// The web console at `/admin` (`Design/SERVER_HEADLESS_PLAN.md` §8): the
-/// documents, the activity, the tokens and the status, behind a session an
-/// admin token signs in.
+/// documents, the activity, the tokens, the accounts and the status, behind a
+/// session a person signs in to (`Design/SERVER_ACCOUNTS.md`). Each route
+/// names the permission it needs.
 ///
 /// The shell — the page, its stylesheet and its script — holds no data and is
 /// `.open`, named page by page so it can never answer for `/admin/api/*`.
@@ -33,12 +34,14 @@ public struct Console: Sendable {
     public let tickets: ConsoleTickets?
     /// Publishes, leases, starts and stops: nil without the store.
     public let events: ConsoleEvents?
+    let log: @Sendable (String) -> Void
     let assets: ConsoleAssets
 
     public init(registry: DocumentRegistry, tokens: TokenStore, authorizer: ServerAuthorizer,
                 gate: SignInGate = SignInGate(), rest: RESTActivity, mcp: ServerActivity?,
                 agent: ConsoleAgent? = nil, leases: ConsoleLeases? = nil, issues: ConsoleIssues? = nil,
                 tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil,
+                log: @escaping @Sendable (String) -> Void = { _ in },
                 status: @escaping @Sendable () async -> ConsoleStatus) throws {
         self.registry = registry
         self.tokens = tokens
@@ -52,13 +55,14 @@ public struct Console: Sendable {
         self.issues = issues
         self.tickets = tickets
         self.events = events
+        self.log = log
         assets = try ConsoleAssets.load()
     }
 
     /// The pages the shell answers, each by name (§5): a pattern such as
     /// `/admin/*page` would answer the API's GETs too.
     public static let pages = ["/admin", "/admin/login", "/admin/documents", "/admin/activity",
-                               "/admin/tokens", "/admin/issues", "/admin/tickets", "/admin/configuration", "/admin/status"]
+                               "/admin/tokens", "/admin/accounts", "/admin/issues", "/admin/tickets", "/admin/configuration", "/admin/status"]
 
     private static func note(_ row: DocumentRegistry.Row, deleted: Bool, by request: HTTPRequest, in events: ConsoleEvents?) {
         events?.document(.init(deleted: deleted, name: row.name, by: request.principal?.name ?? "an administrator",
@@ -67,10 +71,15 @@ public struct Console: Sendable {
 
     public func routes(uploadLimit: UInt64) -> HTTPRouter {
         var router = HTTPRouter()
-        func add(_ method: String, _ path: String, access: HTTPAccess = .rights([.admin]), maxBodyBytes: Int? = nil,
-                 _ handler: @escaping HTTPRouter.Handler) {
+        // A route changes something by default, so one that forgets its door
+        // is shut to whoever only reads.
+        func add(_ method: String, _ path: String, _ door: Door = .permission(.consoleManage),
+                 maxBodyBytes: Int? = nil, _ handler: @escaping HTTPRouter.Handler) {
+            let access: HTTPAccess
+            if case .open = door { access = .open } else { access = .token }
             router.add(method, path, maxBodyBytes: maxBodyBytes, access: access) { request in
                 do {
+                    try Self.check(door, request)
                     return Self.secured(try await handler(request))
                 } catch {
                     // What the console refuses carries its headers too. A
@@ -86,17 +95,14 @@ public struct Console: Sendable {
 
         // The shell.
         for page in Self.pages {
-            add("GET", page, access: .open) { _ in assets.current("index.html") }
+            add("GET", page, .open) { _ in assets.current("index.html") }
         }
         for name in assets.files.keys.sorted() {
-            add("GET", "/admin/assets/\(name)", access: .open) { _ in assets.current(name) }
+            add("GET", "/admin/assets/\(name)", .open) { _ in assets.current(name) }
         }
 
-        // Signing in and out.
-        add("POST", "/admin/login", access: .open, maxBodyBytes: 4096) { request in try await signIn(request) }
-        add("POST", "/admin/logout") { request in signOut(request) }
-        add("GET", "/admin/api/session") { request in
-            Self.json(["name": .string(request.principal?.name ?? ""), "token": .string(request.principal?.id ?? "")])
+        addAccountRoutes { method, path, door, maxBodyBytes, handler in
+            add(method, path, door, maxBodyBytes: maxBodyBytes, handler)
         }
 
         // An administrator's close of a lease the Activity page shows.
@@ -110,9 +116,12 @@ public struct Console: Sendable {
 
         // What agents reported about the tools, and an administrator's resolve.
         let issues = self.issues
-        add("GET", "/admin/api/issues") { request in
+        add("GET", "/admin/api/issues", .any([.consoleRead, .recordsOwn])) { request in
             guard let issues else { throw HTTPError(.notFound, "this server has no Ghidra role") }
-            let data = await issues.list(request.query["all"] == "1")
+            // Without the whole console, the account's own: closed ones too,
+            // for the page to filter.
+            let data = Self.allows(request, .consoleRead) ? await issues.list(request.query["all"] == "1")
+                : await issues.listOf(try holders(of: request))
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
         add("POST", "/admin/api/issues/:id/resolve", maxBodyBytes: 16 << 10) { request in
@@ -135,9 +144,10 @@ public struct Console: Sendable {
 
         // The review board, and an administrator's say over any status.
         let tickets = self.tickets
-        add("GET", "/admin/api/tickets") { _ in
+        add("GET", "/admin/api/tickets", .any([.consoleRead, .recordsOwn])) { request in
             guard let tickets else { throw HTTPError(.notFound, "this server has no Ghidra role") }
-            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: await tickets.list())
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: Self.allows(request, .consoleRead)
+                ? await tickets.list() : await tickets.listOf(try holders(of: request)))
         }
         add("POST", "/admin/api/tickets/:module/force", maxBodyBytes: 32 << 10) { request in
             guard let tickets else { throw HTTPError(.notFound, "this server has no Ghidra role") }
@@ -158,7 +168,7 @@ public struct Console: Sendable {
 
         // Agents' proposals to replace shared types, and an administrator's
         // decision on one, whatever its votes.
-        add("GET", "/admin/api/type-proposals") { _ in
+        add("GET", "/admin/api/type-proposals", .permission(.consoleRead)) { _ in
             guard let read = tickets?.proposals else { throw HTTPError(.notFound, "this server has no Ghidra role") }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: await read())
         }
@@ -174,7 +184,7 @@ public struct Console: Sendable {
         // Documents.
         let registry = self.registry
         let documentEvents = self.events
-        add("GET", "/admin/api/documents") { _ in
+        add("GET", "/admin/api/documents", .permission(.consoleRead)) { _ in
             let sources = await leases?.sources()
             return Self.json(await Self.documents(registry, sources: sources))
         }
@@ -227,7 +237,7 @@ public struct Console: Sendable {
         // Activity.
         let rest = self.rest
         let mcp = self.mcp
-        add("GET", "/admin/api/activity") { _ in
+        add("GET", "/admin/api/activity", .permission(.consoleRead)) { _ in
             let (agents, takes, uses) = await MainActor.run {
                 (mcp?.listed ?? [], mcp?.takes ?? [:], mcp?.lastUses ?? [:])
             }
@@ -258,7 +268,7 @@ public struct Console: Sendable {
         // The event log under the Activity page's cards, read on from the
         // last number the page has.
         let events = self.events
-        add("GET", "/admin/api/events") { request in
+        add("GET", "/admin/api/events", .permission(.consoleRead)) { request in
             guard let events else { throw HTTPError(.notFound, "this server keeps no store, so no event log") }
             let after = Int(request.query["after"] ?? "") ?? 0
             let limit = min(2000, max(1, Int(request.query["limit"] ?? "") ?? 500))
@@ -267,154 +277,24 @@ public struct Console: Sendable {
 
         // Configuration: how an agent's client connects, for each client.
         let agent = self.agent
-        add("GET", "/admin/api/configuration") { _ in
+        add("GET", "/admin/api/configuration", .permission(.consoleRead)) { _ in
             Self.json(agent.map { ["agent": $0.json()] } ?? [:])
         }
-
-        // Tokens.
-        add("GET", "/admin/api/tokens") { request in Self.json(tokenList(yours: request.principal?.id)) }
-        add("POST", "/admin/api/tokens") { request in try makeToken(request) }
-        add("POST", "/admin/api/tokens/:id/rotate") { request in try rotate(request) }
-        add("POST", "/admin/api/tokens/:id/revoke") { request in try revoke(request) }
 
         // Status.
         let status = self.status
         let sessions = authorizer.sessions
-        add("GET", "/admin/api/status") { _ in
+        add("GET", "/admin/api/status", .permission(.consoleRead)) { _ in
             let now = await status()
             let held = await MainActor.run { () -> (DumpLimits, Int, Int, UInt64) in
                 let open = registry.rows.compactMap(\.host)
                 return (registry.limits, open.count, registry.rows.count - open.count,
                         open.reduce(0) { $0 + $1.contentSize })
             }
-            return Self.json(now.json(limits: held.0, sessions: sessions.count,
+            return Self.json(now.json(limits: held.0, sessions: try sessions.count(),
                                       documents: (held.1, held.2, held.3)))
         }
         return router
-    }
-
-    // MARK: - Signing in
-
-    private func signIn(_ request: HTTPRequest) async throws -> HTTPResponse {
-        let secret = Self.secret(in: request)
-        guard !secret.isEmpty else { throw HTTPError(.badRequest, "give the admin token") }
-        let authorizer = self.authorizer
-        let tokens = self.tokens
-        let session = try await gate.attempt { try authorizer.signIn(secret: secret) }
-        let name = tokens.principal(for: secret)?.name ?? ""
-        var response = Self.json(["name": .string(name)])
-        // Max-Age: the browser keeps the session when it closes, and the
-        // server keeps it in `sessions.json` when it restarts — the operator
-        // pastes an admin token once a month, not once a rebuild.
-        let lifetime = Int(authorizer.sessions.lifetime)
-        response.cookies = [
-            "\(AdminCookie.session)=\(session.id); Path=/admin; Max-Age=\(lifetime); HttpOnly; SameSite=Strict",
-            "\(AdminCookie.csrf)=\(session.csrf); Path=/admin; Max-Age=\(lifetime); SameSite=Strict"
-        ]
-        return response
-    }
-
-    private func signOut(_ request: HTTPRequest) -> HTTPResponse {
-        if let id = ServerAuthorizer.cookie(AdminCookie.session, in: request.headers) {
-            authorizer.sessions.end(id)
-        }
-        var response = Self.json(["signed_out": true])
-        response.cookies = [
-            "\(AdminCookie.session)=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0",
-            "\(AdminCookie.csrf)=; Path=/admin; SameSite=Strict; Max-Age=0"
-        ]
-        return response
-    }
-
-    /// The token a sign-in sends: JSON `{"token": …}` from the page, or a
-    /// form's `token=…`.
-    static func secret(in request: HTTPRequest) -> String {
-        if request.headers["content-type"]?.hasPrefix("application/json") == true {
-            struct SignIn: Decodable { let token: String }
-            return (try? JSONDecoder().decode(SignIn.self, from: request.body).token)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        }
-        let form = String(decoding: request.body, as: UTF8.self)
-        for pair in form.split(separator: "&") {
-            let field = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            guard field.count == 2, field[0] == "token" else { continue }
-            return (String(field[1]).replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return ""
-    }
-
-    // MARK: - Tokens
-
-    private func tokenList(yours: String?) -> JSONValue {
-        let listed = tokens.all().sorted { a, b in
-            a.revoked != b.revoked ? !a.revoked : a.created < b.created
-        }
-        return [
-            "tokens": .array(listed.map { token in
-                var members: [String: JSONValue] = [
-                    "id": .string(token.id),
-                    "name": .string(token.name),
-                    "rights": .array(token.rights.map { .string($0.rawValue) }),
-                    "created": .string(Self.date(token.created)),
-                    "revoked": .bool(token.revoked),
-                    "yours": .bool(token.id == yours)
-                ]
-                if let used = token.lastUsed { members["last_used"] = .string(Self.date(used)) }
-                return .object(members)
-            }),
-            "presets": .object(Dictionary(uniqueKeysWithValues: TokenPreset.allCases.map { preset in
-                (preset.rawValue, JSONValue.array(preset.rights.map(\.rawValue).sorted().map { .string($0) }))
-            })),
-            "rights": .array(HTTPRight.allCases.map { .string($0.rawValue) })
-        ]
-    }
-
-    private func makeToken(_ request: HTTPRequest) throws -> HTTPResponse {
-        struct Making: Decodable {
-            let name: String
-            let preset: String?
-            let rights: [String]?
-        }
-        let making = try request.json(Making.self)
-        var rights: Set<HTTPRight>
-        if let preset = making.preset {
-            guard let known = TokenPreset(rawValue: preset) else {
-                throw HTTPError(.badRequest, "no preset \(preset): \(TokenPreset.allCases.map(\.rawValue).joined(separator: ", "))")
-            }
-            rights = known.rights
-        } else {
-            rights = []
-            for name in making.rights ?? [] {
-                guard let right = HTTPRight(rawValue: name) else {
-                    throw HTTPError(.badRequest, "no right \(name): \(TokenPreset.rightNames)")
-                }
-                rights.insert(right)
-            }
-        }
-        let made = try Self.refusing { try tokens.add(name: making.name, rights: rights) }
-        return Self.json(["id": .string(made.token.id), "name": .string(made.token.name), "secret": .string(made.secret)])
-    }
-
-    private func rotate(_ request: HTTPRequest) throws -> HTTPResponse {
-        let id = request.parameters["id"] ?? ""
-        let secret = try Self.refusing { try tokens.rotate(id) }
-        // A session signed in with the old secret ends at its next request
-        // (`ServerAuthorizer`); the page is told when that is its own.
-        return Self.json(["id": .string(id), "secret": .string(secret),
-                          "signed_out": .bool(request.principal?.id == id)])
-    }
-
-    private func revoke(_ request: HTTPRequest) throws -> HTTPResponse {
-        let id = request.parameters["id"] ?? ""
-        let others = tokens.all().filter { $0.id != id && !$0.revoked && $0.granted.contains(.admin) }
-        if others.isEmpty, tokens.all().contains(where: { $0.id == id && !$0.revoked && $0.granted.contains(.admin) }) {
-            throw HTTPError(.conflict, "this is the last admin token: the console and the next start need one. "
-                + "Make another admin token first.")
-        }
-        try Self.refusing { try tokens.revoke(id) }
-        authorizer.sessions.end(principal: id)
-        return Self.json(["id": .string(id), "signed_out": .bool(request.principal?.id == id)])
     }
 
     // MARK: - Shapes
@@ -591,9 +471,19 @@ public struct Console: Sendable {
             return try await body()
         } catch let failure as DocumentRegistry.Failure {
             throw HTTPError(.unprocessable, failure.description)
-        } catch let failure as TokenStore.Failure {
-            if case .duplicateName = failure { throw HTTPError(.conflict, failure.description) }
-            throw HTTPError(.unprocessable, failure.description)
+        } catch {
+            throw Self.refusal(error)
+        }
+    }
+
+    private static func refusal(_ error: Error) -> Error {
+        switch error {
+        case TokenStore.Failure.duplicateName, AccountStore.Failure.loginTaken, AccountStore.Failure.lastAdministrator,
+             AccountStore.Failure.hasAdministrator: return HTTPError(.conflict, "\(error)")
+        case TokenStore.Failure.rightsBeyondAccount: return HTTPError(.forbidden, "\(error)")
+        case TokenStore.Failure.unknownToken, AccountStore.Failure.unknownAccount: return HTTPError(.notFound, "\(error)")
+        case is TokenStore.Failure, is AccountStore.Failure: return HTTPError(.unprocessable, "\(error)")
+        default: return error
         }
     }
 
@@ -602,9 +492,8 @@ public struct Console: Sendable {
             return try body()
         } catch let failure as DocumentRegistry.Failure {
             throw HTTPError(.unprocessable, failure.description)
-        } catch let failure as TokenStore.Failure {
-            if case .duplicateName = failure { throw HTTPError(.conflict, failure.description) }
-            throw HTTPError(.unprocessable, failure.description)
+        } catch {
+            throw Self.refusal(error)
         }
     }
 }

@@ -18,10 +18,6 @@ public final class Server {
     private var servers: [HTTPServer] = []
     private var watcher: CodeStoreWatcher?
     private var tokens: TokenStore?
-    /// Who is signed in to the console. Kept in `sessions.json` beside the
-    /// tokens, so stopping the server — a rebuild, a restart — does not sign
-    /// the operator out.
-    public let sessions: AdminSessions
     public private(set) var cas: CASService?
     public private(set) var ghidra: GhidraHost?
     /// The dumps the local MCP answers over (`Design/SERVER_HEADLESS_PLAN.md` §6).
@@ -45,30 +41,25 @@ public final class Server {
                 log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
         self.configuration = configuration
         self.log = log
-        // The sessions sit beside the tokens: the server's folder, or the
-        // temporary one a test hands it.
-        self.sessions = AdminSessions(file: configuration.tokensFile
-            .deletingLastPathComponent()
-            .appendingPathComponent("sessions.json"))
     }
 
     /// Opens the roles and listens on every address; returns the first one's port.
     @discardableResult
     public func start() async throws -> UInt16 {
         started = Date()
-        let tokens = try TokenStore.open(at: configuration.tokensFile)
-        tokens.onProblem = log
+        let database = try ServerSchema.open(in: configuration.tokensFile.deletingLastPathComponent())
+        let tokens = TokenStore(database: database)
+        try tokens.takeOver(configuration.tokensFile)
         if let warning = Self.clientTokenWarning(configuration.clientTokenFile, tokens: tokens) {
             log(warning)
         }
-        // Without an admin token the console cannot be opened and the file
-        // cannot be corrected through it, so there is nothing to start
-        // (`Design/SERVER_HEADLESS_PLAN.md` decision 16).
-        guard tokens.hasAdmin else {
-            throw ServerCommand.Failure(description: "\(TokenStore.Failure.noAdmin(configuration.tokensFile.path))")
+        // Without an administrator, or the admin token that makes the first
+        // one, the console cannot be opened, so there is nothing to start.
+        guard try tokens.hasAdmin() else {
+            throw ServerCommand.Failure(description: "\(TokenStore.Failure.noAdmin(database.url.path))")
         }
         self.tokens = tokens
-        let authorizer = ServerAuthorizer(tokens: tokens, sessions: sessions)
+        let authorizer = try ServerAuthorizer(database: database, tokens: tokens)
         var router = HTTPRouter()
         if configuration.roles.contains(.cas) {
             let store = try ContentStore(root: configuration.store)
@@ -193,7 +184,7 @@ public final class Server {
                                   leases: ghidra.map { GhidraRoutes.consoleLeases($0) },
                                   issues: ghidra.flatMap(GhidraRoutes.consoleIssues),
                                   tickets: ghidra.flatMap(GhidraRoutes.consoleTickets),
-                                  events: events.map { [log] in Self.consoleEvents($0, say: log) },
+                                  events: events.map { [log] in Self.consoleEvents($0, say: log) }, log: log,
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
             stop()
@@ -263,7 +254,8 @@ public final class Server {
                              serverNames: configuration.serverNames,
                              roles: configuration.roles.map(\.rawValue).sorted(),
                              store: configuration.store.path, storeID: cas?.feed.storeID, ghidra: ghidraNote,
-                             socket: configuration.mcpSocket.path, tokensFile: configuration.tokensFile.path,
+                             socket: configuration.mcpSocket.path, tokensFile: configuration.tokensFile.deletingLastPathComponent()
+                                 .appendingPathComponent(ServerSchema.fileName).path,
                              typeArchives: typeArchives())
     }
 

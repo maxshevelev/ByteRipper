@@ -36,6 +36,31 @@ final class TicketBookTests: XCTestCase {
         XCTAssertEqual(again, ticket)
     }
 
+    /// A person's tickets are those their agents wrote in, and those of the
+    /// modules their agents review, whoever raised the remark.
+    func testTicketsAreFoundByTheHoldersThatHadAPartInThem() async throws {
+        let book = TicketBook(file: file)
+        let answered = String(repeating: "cd", count: 32), other = String(repeating: "ef", count: 32)
+        try await book.noteReviewer(module, name: "TcgPei", author: "Reviewer", holder: "token ada/mac")
+        _ = try await book.add(.init(severity: .wrong, text: "x"), module: module, name: nil, reviewer: nil, by: reviewManager)
+        let remark = try await book.add(.init(severity: .wrong, text: "x"), module: answered, name: nil, reviewer: nil,
+                                        by: reviewManager).remarks[0].id
+        _ = try await book.reply(module: answered, remark: remark, text: "done", status: .fixed, revision: nil,
+                                 by: .init(author: "Reviewer", holder: "token ada/mac"))
+        _ = try await book.add(.init(severity: .wrong, text: "x"), module: other, name: nil, reviewer: nil, by: verifier)
+
+        let again = TicketBook(file: file)
+        let adas = await again.list(of: ["token ada/mac"])
+        XCTAssertEqual(Set(adas.map(\.module)), [module, answered])
+        let verifiers = await again.list(of: [verifier.holder])
+        XCTAssertEqual(verifiers.map(\.module), [other])
+        let nobodys = await again.list(of: [])
+        XCTAssertEqual(nobodys, [])
+        // The tools' answer is what it was: the holder is the console's.
+        let shown = String(decoding: try TicketBook.encoder.encode(adas.map(TicketBook.Listed.init)), as: UTF8.self)
+        XCTAssertFalse(shown.contains("reviewer_holder"))
+    }
+
     func testTheTicketClosesOnlyWithNothingLeftOpenAndNotByTheReviewer() async throws {
         let book = TicketBook(file: file)
         var ticket = try await book.add(.init(severity: .wrong, text: "wrong offset"), module: module, name: "TcgPei",

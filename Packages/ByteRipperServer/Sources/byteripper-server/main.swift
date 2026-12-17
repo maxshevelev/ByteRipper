@@ -28,6 +28,12 @@ case .token(let command):
     } catch {
         fail("\(error)")
     }
+case .account(let command):
+    do {
+        print(try command.run())
+    } catch {
+        fail("\(error)")
+    }
 case .packProjects(let configuration, let apply):
     // The store and the projects this server is configured with; the folders
     // are read, never changed. Run with the server and its owners stopped.

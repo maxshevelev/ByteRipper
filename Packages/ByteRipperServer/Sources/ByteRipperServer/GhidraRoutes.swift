@@ -48,6 +48,8 @@ enum GhidraRoutes {
         guard let book = host.issues else { return nil }
         return ConsoleIssues(list: { all in
             (try? IssueBook.encoder.encode(await book.list(all: all))) ?? Data("[]".utf8)
+        }, listOf: { holders in
+            (try? IssueBook.encoder.encode(await book.list(of: holders))) ?? Data("[]".utf8)
         }, resolve: { id, by, note in
             let resolved = try await answer { try await book.resolve(id, by: by, note: note) }
             return try IssueBook.encoder.encode(resolved)
@@ -66,6 +68,8 @@ enum GhidraRoutes {
         guard let book = host.tickets else { return nil }
         return ConsoleTickets(list: {
             (try? TicketBook.encoder.encode(await book.list().map(TicketBook.Listed.init))) ?? Data("[]".utf8)
+        }, listOf: { holders in
+            (try? TicketBook.encoder.encode(await book.list(of: holders).map(TicketBook.Listed.init))) ?? Data("[]".utf8)
         }, force: { module, remark, status, close, note, by in
             var value: TicketBook.Status?
             if let status {
@@ -420,7 +424,7 @@ enum GhidraRoutes {
 
     /// Who a request holds a module as: its token's name.
     static func holder(_ request: HTTPRequest) -> String {
-        request.principal.map { "token \($0.name)" } ?? "an HTTP client"
+        request.principal.map { Console.holder(token: $0.name) } ?? "an HTTP client"
     }
 
     static func by(_ request: HTTPRequest) throws -> String {

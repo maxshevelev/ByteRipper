@@ -36,6 +36,8 @@ final class ServerConsoleTests: XCTestCase {
         admin = try tokens.add(name: "admin", rights: TokenPreset.admin.rights).secret
         app = try tokens.add(name: "studio", rights: TokenPreset.app.rights).secret
         reader = try tokens.add(name: "reader", rights: TokenPreset.reader.rights).secret
+        let accounts = try AccountStore(database: try ServerSchema.open(in: directory))
+        _ = try accounts.addFirstAdministrator(login: "max", name: "Max", password: Self.password)
         var configuration = ServerConfiguration()
         configuration.roles = [.cas]
         configuration.port = 0
@@ -95,10 +97,16 @@ final class ServerConsoleTests: XCTestCase {
         return (http.statusCode, try? JSONValue.parse(data), http)
     }
 
-    private func signIn(_ secret: String? = nil) async throws -> Signed {
-        let answer = try await call("POST", "/admin/login", json: ["token": secret ?? admin])
+    private nonisolated static let password = "correct horse"
+
+    private func signIn(_ login: String = "max", _ password: String = password) async throws -> Signed {
+        let answer = try await call("POST", "/admin/login", json: ["login": login, "password": password])
         XCTAssertEqual(answer.status, 200, "\(String(describing: answer.body))")
-        let fields = answer.response.allHeaderFields as? [String: String] ?? [:]
+        return try signed(by: answer.response)
+    }
+
+    private func signed(by response: HTTPURLResponse) throws -> Signed {
+        let fields = response.allHeaderFields as? [String: String] ?? [:]
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: fields, for: base.appendingPathComponent("admin"))
         let session = try XCTUnwrap(cookies.first { $0.name == AdminCookie.session })
         let csrf = try XCTUnwrap(cookies.first { $0.name == AdminCookie.csrf })
@@ -132,20 +140,24 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(status2, 401, "no page answers for a name it does not list")
     }
 
-    /// Only an admin token signs in; the session reads, and a change needs
-    /// its CSRF token as well. The cookie opens nothing outside `/admin`.
+    /// A login and a password sign in, a token does not; the session reads,
+    /// and a change needs its CSRF token as well. The cookie opens nothing
+    /// outside `/admin`.
     func testSignInAndCSRF() async throws {
-        let wrong = try await call("POST", "/admin/login", json: ["token": "not-a-token"])
+        let wrong = try await call("POST", "/admin/login", json: ["login": "max", "password": "not the one"])
         XCTAssertEqual(wrong.status, 401)
-        let notAdmin = try await call("POST", "/admin/login", json: ["token": app])
-        XCTAssertEqual(notAdmin.status, 403)
-        let form = try await call("POST", "/admin/login", body: Data("token=\(admin)".utf8),
-                                  headers: ["Content-Type": "application/x-www-form-urlencoded"])
-        XCTAssertEqual(form.status, 200, "a form's body signs in too")
+        let byToken = try await call("POST", "/admin/login", json: ["token": admin])
+        XCTAssertEqual(byToken.status, 400)
+        let again = try await call("POST", "/admin/setup",
+                                   json: ["token": admin, "login": "eve", "password": Self.password])
+        XCTAssertEqual(again.status, 409, "there is an administrator")
+        let welcome = try await call("GET", "/admin/api/welcome")
+        XCTAssertEqual(welcome.body, ["set_up": true])
 
         let signed = try await signIn()
         let session = try await call("GET", "/admin/api/session", signed: signed)
-        XCTAssertEqual(session.body?["name"]?.stringValue, "admin")
+        XCTAssertEqual(session.body?["name"]?.stringValue, "Max")
+        XCTAssertEqual(session.body?["role"]?.stringValue, "admin")
         let unguarded = try await call("POST", "/admin/api/uploads?name=x.bin", signed: signed, csrf: false, body: Data([1]))
         XCTAssertEqual(unguarded.status, 403, "a change without the CSRF token")
         let store = try await call("GET", "/cas/v1/hello", signed: signed)
@@ -317,36 +329,132 @@ final class ServerConsoleTests: XCTestCase {
     func testTokensThroughTheConsole() async throws {
         let signed = try await signIn()
         let made = try await call("POST", "/admin/api/tokens", signed: signed, json: ["name": "bench", "preset": "app"])
+        XCTAssertEqual(made.body?["name"]?.stringValue, "max/bench")
         let secret = try XCTUnwrap(made.body?["secret"]?.stringValue)
         let id = try XCTUnwrap(made.body?["id"]?.stringValue)
         let listed = try await call("GET", "/admin/api/tokens", signed: signed)
         XCTAssertFalse(String(decoding: listed.body?.encoded() ?? Data(), as: UTF8.self).contains(secret),
                        "the list never carries a secret")
-        let bench = listed.body?["tokens"]?.arrayValue?.first { $0["id"]?.stringValue == id }
-        XCTAssertEqual(bench?["rights"], ["cas.read", "cas.write", "ghidra.use"])
-        let mine = listed.body?["tokens"]?.arrayValue?.first { $0["yours"] == true }
-        XCTAssertEqual(mine?["name"]?.stringValue, "admin")
+        let own = listed.body?["tokens"]?.arrayValue ?? []
+        XCTAssertEqual(own.compactMap { $0["id"]?.stringValue }, [id], "the account's own")
+        XCTAssertEqual(own.first?["rights"], ["cas.read", "cas.write", "ghidra.use"])
+        let everybodys = try await call("GET", "/admin/api/tokens?all=1", signed: signed)
+        XCTAssertEqual(everybodys.body?["tokens"]?.arrayValue?.count, 4)
         let twice = try await call("POST", "/admin/api/tokens", signed: signed, json: ["name": "bench", "preset": "reader"])
         XCTAssertEqual(twice.status, 409)
 
         let rotated = try await call("POST", "/admin/api/tokens/\(id)/rotate", signed: signed)
         XCTAssertNotEqual(rotated.body?["secret"]?.stringValue, secret)
-        let status9 = try await call("GET", "/cas/v1/hello", bearer: secret).status
-        XCTAssertEqual(status9, 401, "the old secret is refused")
+        let old = try await call("GET", "/cas/v1/hello", bearer: secret).status
+        XCTAssertEqual(old, 401, "the old secret is refused")
+        let revoked = try await call("POST", "/admin/api/tokens/\(id)/revoke", signed: signed).status
+        XCTAssertEqual(revoked, 200)
+    }
 
-        let adminID = try XCTUnwrap(mine?["id"]?.stringValue)
-        let last = try await call("POST", "/admin/api/tokens/\(adminID)/revoke", signed: signed)
-        XCTAssertEqual(last.status, 409, "the last admin token stays")
+    /// An account from its making to its end, as the administrator and the
+    /// person see it.
+    func testAnAccountThroughTheConsole() async throws {
+        let max = try await signIn()
+        let made = try await call("POST", "/admin/api/accounts", signed: max, json: ["login": "Ada", "role": "user"])
+        XCTAssertEqual(made.status, 200, "\(String(describing: made.body))")
+        let id = try XCTUnwrap(made.body?["account"]?["id"]?.stringValue)
+        let temporary = try XCTUnwrap(made.body?["password"]?.stringValue)
+        let taken = try await call("POST", "/admin/api/accounts", signed: max, json: ["login": "ada", "role": "user"])
+        XCTAssertEqual(taken.status, 409)
 
-        let second = try await call("POST", "/admin/api/tokens", signed: signed, json: ["name": "ops", "preset": "admin"])
-        let opsSecret = try XCTUnwrap(second.body?["secret"]?.stringValue)
-        let opsSigned = try await signIn(opsSecret)
-        let opsID = try XCTUnwrap(second.body?["id"]?.stringValue)
-        let status10 = try await call("POST", "/admin/api/tokens/\(opsID)/revoke", signed: signed).status
-        XCTAssertEqual(status10, 200)
-        let status11 = try await call("GET", "/admin/api/session", signed: opsSigned).status
-        XCTAssertEqual(status11, 401,
-                       "a revoked token's sessions end")
+        // The temporary password opens nothing but its own change.
+        let first = try await signIn("ada", temporary)
+        let before = try await call("GET", "/admin/api/session", signed: first)
+        XCTAssertEqual(before.body?["must_change_password"], true)
+        let early = try await call("GET", "/admin/api/tokens", signed: first).status
+        XCTAssertEqual(early, 403)
+        let changed = try await call("POST", "/admin/api/password", signed: first,
+                                     json: ["old": temporary, "new": "battery staple"])
+        XCTAssertEqual(changed.status, 200, "\(String(describing: changed.body))")
+        let ended = try await call("GET", "/admin/api/session", signed: first).status
+        XCTAssertEqual(ended, 401)
+        let ada = try signed(by: changed.response)
+
+        // Without review: a token that reads, and no other.
+        let presets = try await call("GET", "/admin/api/tokens", signed: ada)
+        XCTAssertEqual(presets.body?["presets"]?.objectValue?.keys.sorted(), ["reader"])
+        for preset in ["app", "agent", "admin"] {
+            let refused = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": preset, "preset": preset])
+            XCTAssertEqual(refused.status, 403, preset)
+        }
+        // With it: the app and an agent, never admin. Taken away, the token
+        // it made only reads.
+        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["review": true])
+        let mac = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": "mac", "preset": "app"])
+        let secret = try XCTUnwrap(mac.body?["secret"]?.stringValue)
+        let admin = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": "x", "preset": "admin"]).status
+        XCTAssertEqual(admin, 403)
+        let written = try await call("PUT", "/cas/v1/refs/x", bearer: secret, body: Data("x".utf8)).status
+        XCTAssertNotEqual(written, 403)
+        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["review": false])
+        let refused = try await call("PUT", "/cas/v1/refs/x", bearer: secret, body: Data("x".utf8)).status
+        XCTAssertEqual(refused, 403)
+        let read = try await call("GET", "/cas/v1/hello", bearer: secret).status
+        XCTAssertEqual(read, 200)
+        let shown = try await call("GET", "/admin/api/tokens", signed: ada)
+        XCTAssertEqual(shown.body?["tokens"]?.arrayValue?.first?["withheld"], ["cas.write", "ghidra.use"])
+
+        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["disabled": true])
+        let out = try await call("GET", "/admin/api/session", signed: ada).status
+        XCTAssertEqual(out, 401)
+        let dead = try await call("GET", "/cas/v1/hello", bearer: secret).status
+        XCTAssertEqual(dead, 401)
+    }
+
+    /// Every route of the console against every role. A route added without
+    /// its line here fails the count.
+    func testEachRoleOpensItsRoutesAndNoOther() async throws {
+        let max = try await signIn()
+        func account(_ login: String, _ role: String) async throws -> Signed {
+            let made = try await call("POST", "/admin/api/accounts", signed: max, json: ["login": login, "role": role])
+            let temporary = try XCTUnwrap(made.body?["password"]?.stringValue)
+            let first = try await signIn(login, temporary)
+            return try signed(by: try await call("POST", "/admin/api/password", signed: first,
+                                                 json: ["old": temporary, "new": Self.password]).response)
+        }
+        let observer = try await account("olga", "observer")
+        let user = try await account("ada", "user")
+        let tokens = try await call("GET", "/admin/api/tokens?all=1", signed: max)
+        let foreign = try XCTUnwrap(tokens.body?["tokens"]?.arrayValue?.first?["id"]?.stringValue)
+
+        // 1: admin alone; 2: the observer too; 3: everybody.
+        let routes: [(String, String, Int)] = [
+            ("GET", "session", 3), ("GET", "tokens", 3), ("GET", "tokens?all=1", 1),
+            ("POST", "tokens/\(foreign)/account", 1),
+            ("GET", "accounts", 1), ("POST", "accounts", 1), ("POST", "accounts/x", 1), ("POST", "accounts/x/password", 1),
+            ("GET", "documents", 2), ("GET", "activity", 2), ("GET", "events", 2), ("GET", "configuration", 2),
+            ("GET", "status", 2), ("GET", "type-proposals", 2), ("GET", "issues", 3), ("GET", "tickets", 3),
+            ("POST", "leases/x/close", 1), ("POST", "issues/x/resolve", 1), ("POST", "issues/x/status", 1),
+            ("POST", "tickets/x/force", 1), ("DELETE", "tickets/x", 1), ("POST", "type-proposals/x/decide", 1),
+            ("POST", "uploads?name=x", 1), ("POST", "documents/x/describe", 1), ("DELETE", "documents/x", 1),
+            ("PUT", "documents/order", 1)
+        ]
+        for (method, path, level) in routes {
+            for (who, signed, rank) in [("admin", max, 1), ("observer", observer, 2), ("user", user, 3)] {
+                let status = try await call(method, "/admin/api/\(path)", signed: signed).status
+                if rank <= level {
+                    XCTAssertNotEqual(status, 403, "\(who) \(method) \(path)")
+                } else {
+                    XCTAssertEqual(status, 403, "\(who) \(method) \(path)")
+                }
+            }
+            let byApp = try await call(method, "/admin/api/\(path)", bearer: app).status
+            XCTAssertEqual(byApp, path == "session" ? 200 : 403, "an app's token, \(method) \(path)")
+        }
+        // Another's token is not there for who may not see it.
+        for signed in [observer, user] {
+            for verb in ["rotate", "revoke"] {
+                let status = try await call("POST", "/admin/api/tokens/\(foreign)/\(verb)", signed: signed).status
+                XCTAssertEqual(status, 404)
+            }
+        }
+        let byToken = try await call("POST", "/admin/api/password", bearer: admin, json: ["old": "a", "new": "b"]).status
+        XCTAssertEqual(byToken, 403)
     }
 
     /// A REST client is a row per token; the console's own reads are not.

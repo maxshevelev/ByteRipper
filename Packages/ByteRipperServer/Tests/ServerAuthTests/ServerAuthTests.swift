@@ -1,15 +1,8 @@
 import Foundation
 import HTTPService
+import ServerDatabase
 import XCTest
 @testable import ServerAuth
-
-/// What a callback said, in order, from any thread.
-final class Lines: @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [String] = []
-    func add(_ line: String) { lock.lock(); items.append(line); lock.unlock() }
-    var all: [String] { lock.lock(); defer { lock.unlock() }; return items }
-}
 
 /// A temporary directory of its own for one test.
 final class ScratchDirectory: @unchecked Sendable {
@@ -28,344 +21,333 @@ final class ScratchDirectory: @unchecked Sendable {
 
 final class TokenStoreTests: XCTestCase {
     private var scratch: ScratchDirectory!
+    private var store: TokenStore!
 
     override func setUpWithError() throws {
         scratch = try ScratchDirectory("TokenStoreTests")
+        store = try TokenStore.open(at: scratch.tokens)
     }
 
     override func tearDownWithError() throws {
+        store = nil
         scratch.cleanedUp()
     }
 
-    /// The secret exists in the caller's answer and nowhere in the file
-    /// (`Design/SERVER_HEADLESS_PLAN.md` §5).
+    private func accounts() throws -> AccountStore {
+        try AccountStore(database: try ServerSchema.open(in: scratch.url), rounds: 10)
+    }
+
+    private func assertFails<T>(_ failure: TokenStore.Failure, _ body: @autoclosure () throws -> T,
+                                line: UInt = #line) {
+        XCTAssertThrowsError(try body(), line: line) { XCTAssertEqual($0 as? TokenStore.Failure, failure, line: line) }
+    }
+
     func testASecretIsShownOnceAndOnlyItsHashIsKept() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
         let (token, secret) = try store.add(name: "laptop", rights: [.casWrite])
         XCTAssertEqual(secret.count, 43)
         XCTAssertEqual(token.rights, [.casRead, .casWrite], "every token carries cas.read")
+        let file = try Data(contentsOf: scratch.url.appendingPathComponent(ServerSchema.fileName))
+        XCTAssertNil(file.range(of: Data(secret.utf8)))
+        XCTAssertNotNil(file.range(of: Data(TokenStore.hash(secret).utf8)))
 
-        let file = try String(contentsOf: scratch.tokens, encoding: .utf8)
-        XCTAssertFalse(file.contains(secret))
-        XCTAssertTrue(file.contains(TokenStore.hash(secret)))
-        let mode = try FileManager.default.attributesOfItem(atPath: scratch.tokens.path)[.posixPermissions] as! NSNumber
-        XCTAssertEqual(mode.intValue & 0o777, 0o600)
-
-        let principal = store.principal(for: secret)
+        let principal = try store.principal(for: secret)
         XCTAssertEqual(principal?.name, "laptop")
         XCTAssertEqual(principal?.rights, [.casRead, .casWrite])
-        XCTAssertNil(store.principal(for: secret + "x"))
-        XCTAssertNil(store.principal(for: ""))
+        XCTAssertNil(principal?.account)
+        XCTAssertNil(try store.principal(for: secret + "x"))
+        XCTAssertNil(try store.principal(for: ""))
     }
 
-    func testARotatedSecretReplacesTheOldOne() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        let (token, secret) = try store.add(name: "app", rights: TokenPreset.app.rights)
-        let rotated = try store.rotate(token.id)
-        XCTAssertNotEqual(rotated, secret)
-        XCTAssertNil(store.principal(for: secret))
-        XCTAssertEqual(store.principal(for: rotated)?.id, token.id)
+    func testANameIsALiveTokensOwn() throws {
+        let (first, _) = try store.add(name: "app", rights: [])
+        assertFails(.duplicateName("app"), try store.add(name: " app ", rights: []))
+        assertFails(.emptyName, try store.add(name: " ", rights: []))
+        assertFails(.slashInName, try store.add(name: "ada/app", rights: []))
+        try store.revoke("app")
+        let (second, _) = try store.add(name: "app", rights: [])
+        try store.revoke("app")
+        XCTAssertEqual(try store.all().map(\.id), [first.id, second.id])
+        assertFails(.unknownToken("app"), try store.rotate("app"))
+        assertFails(.revokedToken(first.id), try store.rotate(first.id))
     }
 
-    func testARevokedTokenIsRefusedAndItsNameIsFreeAgain() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        let (token, secret) = try store.add(name: "app", rights: [.casWrite])
-        try store.revoke(token.id)
-        XCTAssertNil(store.principal(for: secret))
-        XCTAssertThrowsError(try store.rotate(token.id))
-        XCTAssertNoThrow(try store.add(name: "app", rights: [.casWrite]))
-    }
-
-    func testANameBelongsToOneLiveToken() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        try store.add(name: "app", rights: [])
-        XCTAssertThrowsError(try store.add(name: "app", rights: [])) { error in
-            XCTAssertEqual(error as? TokenStore.Failure, .duplicateName("app"))
-        }
-        XCTAssertThrowsError(try store.add(name: "  ", rights: []))
-    }
-
-    /// A token may be named by its id or by its name, which is what the
-    /// command line shows.
-    func testATokenIsFoundByIdOrByName() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
+    /// A command beside the live server: what it changes holds at the next
+    /// request.
+    func testARevocationElsewhereHoldsAtOnce() throws {
         let (token, secret) = try store.add(name: "laptop", rights: [])
-        try store.revoke("laptop")
-        XCTAssertNil(store.principal(for: secret))
-        XCTAssertEqual(store.all().first(where: { $0.id == token.id })?.revoked, true)
-        XCTAssertThrowsError(try store.revoke("nowhere"))
+        let other = try TokenStore.open(at: scratch.tokens)
+        let rotated = try other.rotate(token.id)
+        XCTAssertNil(try store.principal(for: secret))
+        XCTAssertNotNil(try store.principal(for: rotated))
+        try other.revoke("laptop")
+        XCTAssertNil(try store.principal(for: rotated))
     }
 
-    /// `last_used` is not a file write per request: it reaches the file at
-    /// stop, or once the interval has passed (`Design/SERVER_HEADLESS_PLAN.md`
-    /// §5).
-    func testLastUsedIsNotWrittenPerRequest() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        let (_, secret) = try store.add(name: "agent", rights: [])
-        for _ in 0..<50 { _ = store.principal(for: secret) }
-        XCTAssertNil(try TokenStore.open(at: scratch.tokens).all().first?.lastUsed)
-
+    func testAUseIsWrittenAtTheFlushAndACheckIsNone() throws {
+        let (_, secret) = try store.add(name: "laptop", rights: [])
+        XCTAssertTrue(store.holds(secret: secret))
         try store.flush()
-        XCTAssertNotNil(try TokenStore.open(at: scratch.tokens).all().first?.lastUsed)
+        XCTAssertNil(try store.all().first?.lastUsed)
+        _ = try store.principal(for: secret)
+        XCTAssertNil(try store.all().first?.lastUsed, "no write per request")
+        try store.flush()
+        XCTAssertNotNil(try store.all().first?.lastUsed)
     }
 
-    func testTheServerNeedsAnAdminToken() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        XCTAssertFalse(store.hasAdmin)
-        try store.add(name: "app", rights: TokenPreset.app.rights)
-        XCTAssertFalse(store.hasAdmin)
-        try store.add(name: "admin", rights: TokenPreset.admin.rights)
-        XCTAssertTrue(store.hasAdmin)
+    /// A token does no more than its account may at that moment, and gets
+    /// back what it was made with when the account does.
+    func testATokenIsCutToItsAccount() throws {
+        let accounts = try accounts()
+        let ada = try accounts.add(login: "ada", name: "", role: .user, review: true, temporaryPassword: "0123456789")
+        let (token, secret) = try store.add(name: "mac", rights: TokenPreset.app.rights, account: ada)
+        XCTAssertEqual(token.name, "ada/mac")
+        XCTAssertEqual(try store.principal(for: secret)?.rights, TokenPreset.app.rights)
+        XCTAssertEqual(try store.principal(for: secret)?.account, ada.id)
+
+        let reading = try accounts.update(ada.id, review: false)
+        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead])
+        assertFails(.rightsBeyondAccount([.casWrite, .ghidraUse]),
+                    try store.add(name: "b", rights: TokenPreset.app.rights, account: reading))
+        _ = try accounts.update(ada.id, review: true)
+        XCTAssertEqual(try store.principal(for: secret)?.rights, TokenPreset.app.rights)
+
+        _ = try accounts.update(ada.id, disabled: true)
+        XCTAssertNil(try store.principal(for: secret))
     }
 
-    /// An admin token carries the other rights with it: the one command
-    /// decision 17 names has to be enough.
-    func testAdminCarriesEveryRight() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        let (_, secret) = try store.add(name: "admin", rights: [.admin])
-        let principal = try XCTUnwrap(store.principal(for: secret))
-        XCTAssertTrue(principal.allows(.admin))
-        XCTAssertTrue(principal.allows(.casWrite))
-        XCTAssertTrue(principal.allows(.ghidraUse))
+    /// Only an administrator's token manages the console, and only while its
+    /// account is one.
+    func testAnAdminTokenHoldsThePermissionsOfTheConsole() throws {
+        let accounts = try accounts()
+        _ = try accounts.addFirstAdministrator(login: "max", name: "", password: "0123456789")
+        let ada = try accounts.add(login: "ada", name: "", role: .admin, temporaryPassword: "0123456789")
+        let (_, secret) = try store.add(name: "ops", rights: TokenPreset.admin.rights, account: ada)
+        XCTAssertEqual(try store.principal(for: secret)?.permissions, Set(Permission.allCases.map(\.rawValue)))
+        _ = try accounts.update(ada.id, role: .user)
+        XCTAssertEqual(try store.principal(for: secret)?.permissions, [])
+        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead])
     }
 
-    func testAFileOthersMayReadIsRefused() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        try store.add(name: "admin", rights: [.admin])
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: scratch.tokens.path)
-        XCTAssertThrowsError(try TokenStore.open(at: scratch.tokens)) { error in
-            XCTAssertEqual(error as? TokenStore.Failure, .readableByOthers(scratch.tokens.path))
-        }
+    func testATokenGivenToAnAccountKeepsItsName() throws {
+        let ada = try accounts().add(login: "ada", name: "", role: .user, temporaryPassword: "0123456789")
+        let (token, secret) = try store.add(name: "Ada's Mac", rights: TokenPreset.app.rights)
+        try store.give(token.id, to: ada.id)
+        XCTAssertEqual(try store.tokens(of: ada.id).map(\.name), ["Ada's Mac"])
+        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead], "cut as any token of the account's")
+        XCTAssertThrowsError(try store.give(token.id, to: "nobody"))
     }
 
-    /// A file that stops reading closes the door rather than serving on from
-    /// what was read before — the old cache would still hold tokens the file
-    /// has since revoked. It opens again when the file reads again.
-    func testAFileThatStopsReadingClosesTheDoor() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        let problems = Lines()
-        store.onProblem = { problems.add($0) }
-        let (_, secret) = try store.add(name: "laptop", rights: [.casWrite])
-        XCTAssertNotNil(store.principal(for: secret))
+    func testTheServerNeedsAnAdministratorOrAnAdminToken() throws {
+        XCTAssertFalse(try store.hasAdmin())
+        _ = try store.add(name: "app", rights: TokenPreset.app.rights)
+        XCTAssertFalse(try store.hasAdmin())
+        let (token, _) = try store.add(name: "admin", rights: [.admin])
+        XCTAssertTrue(try store.hasAdmin())
+        try store.revoke(token.id)
+        XCTAssertFalse(try store.hasAdmin())
+        _ = try accounts().addFirstAdministrator(login: "max", name: "", password: "0123456789")
+        XCTAssertTrue(try store.hasAdmin())
+    }
 
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: scratch.tokens.path)
-        // The mode alone changes no stamp; a hand edit that breaks the JSON does.
-        let text = try String(contentsOf: scratch.tokens, encoding: .utf8)
-        try Data((text + "\n").utf8).write(to: scratch.tokens)
-        XCTAssertNil(store.principal(for: secret))
-        XCTAssertNil(store.principal(for: secret))
-        XCTAssertEqual(problems.all.count, 1, "the problem is said once, not per request")
-        XCTAssertTrue(problems.all[0].contains("chmod 600"), problems.all[0])
+    // MARK: - tokens.json
 
+    /// The file as the last build before accounts wrote it.
+    private func writeEarlier(secret: String, mode: Int = 0o600) throws {
+        let text = """
+            {"version": 1, "tokens": [
+              {"created": "2026-10-01T10:00:00Z", "hash": "\(TokenStore.hash(secret))", "id": "t1",
+               "lastUsed": "2026-12-16T21:49:32Z", "name": "macbook-pro-16", "revoked": false,
+               "rights": ["cas.read", "cas.write", "ghidra.use"]},
+              {"created": "2026-10-01T10:00:00Z", "hash": "00", "id": "t2", "name": "macbook-pro-16",
+               "revoked": true, "rights": ["cas.read"]}]}
+            """
+        try Data(text.utf8).write(to: scratch.tokens)
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: scratch.tokens.path)
+    }
+
+    func testTheEarlierFilesTokensGoOnWorking() throws {
+        try writeEarlier(secret: "an earlier secret")
+        let opened = try TokenStore.open(at: scratch.tokens)
+        let principal = try opened.principal(for: "an earlier secret")
+        XCTAssertEqual(principal?.id, "t1")
+        XCTAssertEqual(principal?.name, "macbook-pro-16")
+        XCTAssertEqual(principal?.rights, TokenPreset.app.rights)
+        XCTAssertNotNil(try opened.all().first?.lastUsed)
+
+        // Once: what is revoked since does not come back with the file.
+        try opened.revoke("t1")
+        XCTAssertNil(try TokenStore.open(at: scratch.tokens).principal(for: "an earlier secret"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.tokens.path))
+    }
+
+    /// Nothing is taken from a file that does not read: the server says so
+    /// and starts with it mended.
+    func testAnEarlierFileThatDoesNotReadStopsTheOpening() throws {
+        try writeEarlier(secret: "s", mode: 0o644)
+        assertFails(.readableByOthers(scratch.tokens.path), try TokenStore.open(at: scratch.tokens))
+        try Data("{".utf8).write(to: scratch.tokens)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scratch.tokens.path)
-        XCTAssertNotNil(store.principal(for: secret))
-        XCTAssertTrue(problems.all.last!.contains("reads again"))
-    }
-
-    /// A lock another process holds is waited for, then given up on — never
-    /// waited for forever.
-    func testALockHeldElsewhereIsGivenUpOn() throws {
-        let store = try TokenStore.open(at: scratch.tokens)
-        try store.add(name: "admin", rights: [.admin])
-        let held = open(scratch.tokens.path + ".lock", O_RDWR)
-        XCTAssertEqual(flock(held, LOCK_EX), 0)
-        defer { flock(held, LOCK_UN); close(held) }
-        let started = Date()
-        XCTAssertThrowsError(try store.add(name: "app", rights: [])) { error in
-            XCTAssertEqual(error as? TokenStore.Failure, .cannotLock(scratch.tokens.path + ".lock"))
-        }
-        XCTAssertLessThan(Date().timeIntervalSince(started), TokenStore.lockWait + 1)
-    }
-
-    /// A revocation made by the command line reaches a server that is already
-    /// running: the file's stamp is checked before each request.
-    func testAChangeMadeBesideTheServerIsSeen() throws {
-        let running = try TokenStore.open(at: scratch.tokens)
-        let (_, secret) = try running.add(name: "laptop", rights: [.casWrite])
-        XCTAssertNotNil(running.principal(for: secret))
-
-        let commandLine = try TokenStore.open(at: scratch.tokens)
-        try commandLine.revoke("laptop")
-        XCTAssertNil(running.principal(for: secret))
+        assertFails(.unreadable(scratch.tokens.path), try TokenStore.open(at: scratch.tokens))
+        try writeEarlier(secret: "s")
+        XCTAssertEqual(try TokenStore.open(at: scratch.tokens).all().count, 2)
     }
 }
 
 final class ServerAuthorizerTests: XCTestCase {
     private var scratch: ScratchDirectory!
-    private var store: TokenStore!
+    private var database: Database!
     private var authorizer: ServerAuthorizer!
     private var secret: String!
+    private let password = "correct horse"
 
     override func setUpWithError() throws {
         scratch = try ScratchDirectory("ServerAuthorizerTests")
-        store = try TokenStore.open(at: scratch.tokens)
-        (_, secret) = try store.add(name: "admin", rights: [.admin])
-        authorizer = ServerAuthorizer(tokens: store)
+        database = try ServerSchema.open(in: scratch.url)
+        authorizer = try open(database)
+        (_, secret) = try authorizer.tokens.add(name: "admin", rights: [.admin])
     }
 
     override func tearDownWithError() throws {
+        authorizer = nil
+        database = nil
         scratch.cleanedUp()
     }
 
-    private func request(_ method: String, _ path: String,
-                         headers: [String: String] = [:]) -> HTTPRequest {
+    private func open(_ database: Database) throws -> ServerAuthorizer {
+        ServerAuthorizer(tokens: TokenStore(database: database),
+                         accounts: try AccountStore(database: database, rounds: 10),
+                         sessions: ConsoleSessions(database: database))
+    }
+
+    private func request(_ method: String, _ path: String, headers: [String: String] = [:]) -> HTTPRequest {
         HTTPRequest(method: method, path: path, headers: headers)
     }
 
-    func testABearerIsAcceptedOnAnyPath() async throws {
-        let principal = try authorizer.principal(for: request(
-            "GET", "/cas/v1/hello", headers: ["authorization": "Bearer \(secret!)"]))
-        XCTAssertEqual(principal.name, "admin")
-        do {
-            _ = try authorizer.principal(for: request(
-                "GET", "/cas/v1/hello", headers: ["authorization": "Bearer wrong"]))
-            XCTFail("accepted a wrong secret")
-        } catch let error as HTTPError {
-            XCTAssertEqual(error.status, .unauthorized)
+    private func cookie(_ session: (id: String, csrf: String)) -> [String: String] {
+        ["cookie": "\(AdminCookie.session)=\(session.id); \(AdminCookie.csrf)=\(session.csrf)"]
+    }
+
+    private func assertRefused<T>(_ status: HTTPStatus, _ body: @autoclosure () throws -> T, line: UInt = #line) {
+        XCTAssertThrowsError(try body(), line: line) { XCTAssertEqual(($0 as? HTTPError)?.status, status, line: line) }
+    }
+
+    /// The first administrator, signed in.
+    private func administrator() throws -> (account: AccountStore.Account, session: (id: String, csrf: String)) {
+        let account = try authorizer.setUp(secret: secret, login: "max", name: "Max", password: password)
+        return (account, try authorizer.signIn(login: "max", password: password))
+    }
+
+    func testABearerIsAcceptedOnAnyPath() throws {
+        XCTAssertEqual(try authorizer.principal(for: request(
+            "GET", "/cas/v1/hello", headers: ["authorization": "Bearer \(secret!)"])).name, "admin")
+        assertRefused(.unauthorized, try authorizer.principal(for: request(
+            "GET", "/cas/v1/hello", headers: ["authorization": "Bearer wrong"])))
+    }
+
+    func testWithoutABearerOnlyTheConsoleIsReachableAndOnlySignedIn() {
+        for path in ["/cas/v1/hello", "/ghidra/v1/modules", "/", "/admin/documents", "/administrator"] {
+            assertRefused(.unauthorized, try authorizer.principal(for: request("GET", path)))
         }
     }
 
-    func testWithoutABearerOnlyTheConsoleIsReachableAndOnlySignedIn() async throws {
-        for path in ["/cas/v1/hello", "/ghidra/v1/modules", "/"] {
-            do {
-                _ = try authorizer.principal(for: request("GET", path))
-                XCTFail("served \(path) without a token")
-            } catch let error as HTTPError {
-                XCTAssertEqual(error.status, .unauthorized)
-            }
-        }
-        do {
-            _ = try authorizer.principal(for: request("GET", "/admin/documents"))
-            XCTFail("opened the console without a session")
-        } catch let error as HTTPError {
-            XCTAssertEqual(error.status, .unauthorized)
-        }
+    /// The browser carries the cookie to whatever the address serves; the
+    /// store is not one of the console's pages.
+    func testACookieSessionOpensTheConsoleAndNothingElse() throws {
+        let (account, session) = try administrator()
+        let principal = try authorizer.principal(for: request("GET", "/admin/api/status", headers: cookie(session)))
+        XCTAssertEqual(principal.account, account.id)
+        XCTAssertEqual(principal.permissions, Set(Permission.allCases.map(\.rawValue)))
+        XCTAssertEqual(principal.rights, [])
+        assertRefused(.unauthorized, try authorizer.principal(for: request("GET", "/cas/v1/hello", headers: cookie(session))))
     }
 
-    func testACookieSessionOpensTheConsoleAndNothingElse() async throws {
-        let principal = try XCTUnwrap(store.principal(for: secret))
-        let session = try authorizer.signIn(secret: secret)
-        let cookie = "\(AdminCookie.session)=\(session.id); \(AdminCookie.csrf)=\(session.csrf)"
-
-        let page = try authorizer.principal(for: request("GET", "/admin", headers: ["cookie": cookie]))
-        XCTAssertEqual(page.id, principal.id)
-
-        do {
-            // The browser carries the cookie to whatever the address serves;
-            // the store is not one of the console's pages.
-            _ = try authorizer.principal(for: request("GET", "/cas/v1/hello", headers: ["cookie": cookie]))
-            XCTFail("a console cookie opened the store")
-        } catch let error as HTTPError {
-            XCTAssertEqual(error.status, .unauthorized)
-        }
-    }
-
-    func testAConsoleFormNeedsTheCsrfValueTwice() async throws {
-        let principal = try XCTUnwrap(store.principal(for: secret))
-        let session = try authorizer.signIn(secret: secret)
-        let cookie = "\(AdminCookie.session)=\(session.id); \(AdminCookie.csrf)=\(session.csrf)"
-        let headers = ["cookie": cookie, AdminCookie.header: session.csrf]
-
-        _ = try authorizer.principal(for: request("POST", "/admin/api/tokens", headers: headers))
-        for wrong in [["cookie": cookie],
-                      ["cookie": cookie, AdminCookie.header: "nope"],
+    func testAConsoleFormNeedsTheCsrfValueTwice() throws {
+        let (_, session) = try administrator()
+        let both = cookie(session)
+        XCTAssertNoThrow(try authorizer.principal(for: request(
+            "POST", "/admin/api/tokens", headers: both.merging([AdminCookie.header: session.csrf]) { $1 })))
+        for wrong in [both, both.merging([AdminCookie.header: "nope"]) { $1 },
                       ["cookie": "\(AdminCookie.session)=\(session.id)", AdminCookie.header: session.csrf]] {
-            do {
-                _ = try authorizer.principal(for: request("POST", "/admin/api/tokens", headers: wrong))
-                XCTFail("accepted a form without its CSRF value")
-            } catch let error as HTTPError {
-                XCTAssertEqual(error.status, .forbidden)
-            }
+            assertRefused(.forbidden, try authorizer.principal(for: request("POST", "/admin/api/tokens", headers: wrong)))
         }
     }
 
-    /// A revoked token's console session ends with it.
-    func testARevokedTokenClosesItsConsoleSession() async throws {
-        let principal = try XCTUnwrap(store.principal(for: secret))
-        let session = try authorizer.signIn(secret: secret)
-        let cookie = "\(AdminCookie.session)=\(session.id)"
-        try store.revoke(principal.id)
-        do {
-            _ = try authorizer.principal(for: request("GET", "/admin", headers: ["cookie": cookie]))
-            XCTFail("served the console on a revoked token")
-        } catch let error as HTTPError {
-            XCTAssertEqual(error.status, .unauthorized)
+    func testTheFirstAdministratorIsMadeByAnAdminTokenAndOnce() throws {
+        let (_, app) = try authorizer.tokens.add(name: "app", rights: TokenPreset.app.rights)
+        func setUp(_ secret: String) throws -> AccountStore.Account {
+            try authorizer.setUp(secret: secret, login: "max", name: "", password: password)
         }
-        XCTAssertEqual(authorizer.sessions.count, 0)
+        assertRefused(.unauthorized, try setUp("nope"))
+        assertRefused(.forbidden, try setUp(app))
+        XCTAssertEqual(try setUp(secret).role, .admin)
+        assertRefused(.conflict, try setUp(secret))
+        assertRefused(.unauthorized, try authorizer.signIn(login: "max", password: "not the one"))
     }
 
-    /// A rotated secret ends the console sessions it signed in: a secret is
-    /// rotated because it got out.
-    func testARotatedTokenClosesItsConsoleSession() async throws {
-        let session = try authorizer.signIn(secret: secret)
-        let cookie = "\(AdminCookie.session)=\(session.id)"
-        _ = try authorizer.principal(for: request("GET", "/admin", headers: ["cookie": cookie]))
-        let rotated = try store.rotate("admin")
-        do {
-            _ = try authorizer.principal(for: request("GET", "/admin", headers: ["cookie": cookie]))
-            XCTFail("served the console on a rotated secret's session")
-        } catch let error as HTTPError {
-            XCTAssertEqual(error.status, .unauthorized)
+    /// What an administrator takes away is gone at the next request, with no
+    /// signing out.
+    func testASessionFollowsItsAccount() throws {
+        _ = try administrator()
+        let ada = try authorizer.accounts.add(login: "ada", name: "", role: .observer, temporaryPassword: password)
+        func permissions(_ session: (id: String, csrf: String)) throws -> Set<String> {
+            try authorizer.principal(for: request("GET", "/admin/api/session", headers: cookie(session))).permissions
         }
-        let again = try authorizer.signIn(secret: rotated)
-        _ = try authorizer.principal(for: request("GET", "/admin", headers: ["cookie": "\(AdminCookie.session)=\(again.id)"]))
+        let first = try authorizer.signIn(login: "ada", password: password)
+        XCTAssertEqual(try permissions(first), [], "an administrator's password only lets one change it")
+        try authorizer.accounts.changePassword(ada.id, from: password, to: "battery staple")
+        assertRefused(.unauthorized, try permissions(first))
+
+        let session = try authorizer.signIn(login: "ada", password: "battery staple")
+        XCTAssertEqual(try permissions(session), ["console.read", "records.own", "tokens.own"])
+        _ = try authorizer.accounts.update(ada.id, role: .user)
+        XCTAssertEqual(try permissions(session), ["records.own", "tokens.own"])
+        _ = try authorizer.accounts.update(ada.id, disabled: true)
+        assertRefused(.unauthorized, try permissions(session))
+        _ = try authorizer.accounts.update(ada.id, disabled: false)
+        assertRefused(.unauthorized, try permissions(session))
     }
 
-    /// Only an admin token signs in to the console.
-    func testOnlyAnAdminTokenSignsIn() throws {
-        let (_, app) = try store.add(name: "app", rights: TokenPreset.app.rights)
-        XCTAssertThrowsError(try authorizer.signIn(secret: app)) { error in
-            XCTAssertEqual((error as? HTTPError)?.status, .forbidden)
-        }
-        XCTAssertThrowsError(try authorizer.signIn(secret: "nope")) { error in
-            XCTAssertEqual((error as? HTTPError)?.status, .unauthorized)
-        }
-    }
-
-    func testASessionEndsAtSignOut() async throws {
-        let principal = try XCTUnwrap(store.principal(for: secret))
-        let session = try authorizer.signIn(secret: secret)
-        authorizer.sessions.end(session.id)
-        XCTAssertNil(authorizer.sessions.session(session.id))
-    }
-
-    /// The console's sessions are kept beside the tokens: stopping the server
-    /// does not sign the operator out. What the file holds is the hash of each
-    /// session id, never the id itself — a copy of it cannot sign in.
+    /// A restart signs nobody out, and a copy of the file signs nobody in.
     func testASessionOutlivesTheServer() throws {
-        let file = scratch.tokens.deletingLastPathComponent().appendingPathComponent("sessions.json")
-        let first = ServerAuthorizer(tokens: store, sessions: AdminSessions(file: file))
-        let session = try first.signIn(secret: secret)
-
-        let reopened = ServerAuthorizer(tokens: store, sessions: AdminSessions(file: file))
-        XCTAssertNotNil(reopened.sessions.session(session.id), "a restart keeps the session")
-        XCTAssertNotNil(try reopened.principal(for: request(
-            "GET", "/admin", headers: ["cookie": "\(AdminCookie.session)=\(session.id)"])))
-
-        let text = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertFalse(text.contains(session.id), "the file holds the id's hash, not the id")
-        XCTAssertTrue(text.contains("tokenHash"))
+        let (_, session) = try administrator()
+        let file = try Data(contentsOf: scratch.url.appendingPathComponent(ServerSchema.fileName))
+        XCTAssertNil(file.range(of: Data(session.id.utf8)))
+        let reopened = try open(try ServerSchema.open(in: scratch.url))
+        XCTAssertNoThrow(try reopened.principal(for: request("GET", "/admin", headers: cookie(session))))
+        try reopened.sessions.end(session.id)
+        assertRefused(.unauthorized, try authorizer.principal(for: request("GET", "/admin", headers: cookie(session))))
     }
 
-    /// Signing out reaches the file: the session does not come back with the
-    /// next start.
-    func testSigningOutReachesTheFile() throws {
-        let file = scratch.tokens.deletingLastPathComponent().appendingPathComponent("sessions.json")
-        let sessions = AdminSessions(file: file)
-        let session = try ServerAuthorizer(tokens: store, sessions: sessions).signIn(secret: secret)
-        sessions.end(session.id)
-        XCTAssertNil(AdminSessions(file: file).session(session.id))
+    func testASessionEndsAMonthAfterItsLastRequest() throws {
+        let (_, session) = try administrator()
+        let day: TimeInterval = 24 * 3600
+        XCTAssertNotNil(try authorizer.sessions.session(session.id, now: Date() + 29 * day))
+        XCTAssertNotNil(try authorizer.sessions.session(session.id, now: Date() + 58 * day), "a request keeps it")
+        XCTAssertNil(try authorizer.sessions.session(session.id, now: Date() + 89 * day))
     }
+}
 
-    /// Revoking a token ends its sessions in the file too: a revocation is
-    /// what a leaked secret gets, and it must not need the browser to ask.
-    func testRevokingATokenDropsItsSessionsFromTheFile() throws {
-        let file = scratch.tokens.deletingLastPathComponent().appendingPathComponent("sessions.json")
-        let sessions = AdminSessions(file: file)
-        let session = try ServerAuthorizer(tokens: store, sessions: sessions).signIn(secret: secret)
-        let principal = try XCTUnwrap(store.principal(for: secret))
-        sessions.end(principal: principal.id)
-        XCTAssertNil(AdminSessions(file: file).session(session.id))
+final class AccountCommandTests: XCTestCase {
+    /// The way back in: a disabled administrator with a forgotten password.
+    func testAPasswordIsGivenFromTheServersShell() throws {
+        let scratch = try ScratchDirectory("AccountCommandTests")
+        defer { scratch.cleanedUp() }
+        let accounts = try AccountStore(database: try ServerSchema.open(in: scratch.url), rounds: 10)
+        _ = try accounts.addFirstAdministrator(login: "max", name: "", password: "0123456789")
+
+        let output = try AccountCommand.parse(["password", "Max", "--support", scratch.url.path], folder: scratch.url).run()
+        let password = try XCTUnwrap(output.split(separator: "\n").first.map(String.init))
+        XCTAssertTrue(try accounts.signIn(login: "max", password: password).temporaryPassword)
+        XCTAssertThrowsError(try AccountCommand.parse(["password", "eve"], folder: scratch.url).run())
+        XCTAssertEqual(try AccountCommand.parse(["list"], folder: scratch.url).run(), "max  admin")
+        // A folder that is no server's is refused, and gets no database.
+        let elsewhere = scratch.url.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try AccountCommand.parse(["list"], folder: elsewhere).run())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path), [])
+        for wrong in [[], ["password"], ["list", "x"], ["--frobnicate"]] {
+            XCTAssertThrowsError(try AccountCommand.parse(wrong, folder: scratch.url))
+        }
     }
 }
 
@@ -388,7 +370,7 @@ final class TokenCommandTests: XCTestCase {
         let secret = try XCTUnwrap(output.split(separator: "\n").first.map(String.init))
         XCTAssertEqual(secret.count, 43)
         let store = try TokenStore.open(at: scratch.tokens)
-        let principal = try XCTUnwrap(store.principal(for: secret))
+        let principal = try XCTUnwrap(try store.principal(for: secret))
         XCTAssertEqual(principal.rights, [.casRead, .admin])
         XCTAssertTrue(principal.allows(.casWrite) && principal.allows(.ghidraUse),
                       "admin carries every other right")
@@ -433,10 +415,10 @@ final class TokenCommandTests: XCTestCase {
                                              defaultFile: scratch.tokens).run()
         let newSecret = try XCTUnwrap(rotated.split(separator: "\n").first.map(String.init))
         XCTAssertNotEqual(newSecret, secret)
-        XCTAssertNil(store.principal(for: secret))
-        XCTAssertNotNil(store.principal(for: newSecret))
+        XCTAssertNil(try store.principal(for: secret))
+        XCTAssertNotNil(try store.principal(for: newSecret))
 
         _ = try TokenCommand.parse(["revoke", token.id], defaultFile: scratch.tokens).run()
-        XCTAssertNil(store.principal(for: newSecret))
+        XCTAssertNil(try store.principal(for: newSecret))
     }
 }

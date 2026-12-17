@@ -1,36 +1,30 @@
 import Foundation
 import HTTPService
 import PlatformKit
+import ServerDatabase
 
-/// The server's tokens: one `tokens.json`, holding each token's identity, its
-/// rights and the SHA-256 of its secret — never the secret itself
-/// (`Design/SERVER_HEADLESS_PLAN.md` §5).
+/// The server's tokens, in `server.db`: each token's identity, the account it
+/// belongs to, its rights and the SHA-256 of its secret — never the secret
+/// itself (`Design/SERVER_ACCOUNTS.md` §3).
 ///
-/// The file is the truth and this class is its cache. Every write takes a
-/// sidecar lock, re-reads the file, applies the change and writes it back, so
-/// a `byteripper-server token revoke` run beside a live server is not undone
-/// by that server's next `last_used` flush. A read re-checks the file's stamp
-/// first, so a revocation takes effect at the next request.
-///
-/// A file that can no longer be read — made readable by others, broken by a
-/// hand edit — closes the door: the store holds no token until the file reads
-/// again, and `onProblem` says why. Serving on from what was read before
-/// would keep a token the file has since revoked.
-///
+/// Nothing is cached but `last_used`, so a token revoked by a command beside
+/// the live server, or an account disabled, is refused at the next request.
 /// `last_used` is kept in memory and written at most once a minute, and at
-/// stop — never a file write per request, which would be a write per call the
-/// agent makes.
+/// stop: never a write per request.
 public final class TokenStore: @unchecked Sendable {
-    public struct Token: Codable, Equatable, Sendable, Identifiable {
+    public struct Token: Equatable, Sendable, Identifiable {
         public var id: String
         public var name: String
         /// Lower-case hex of SHA-256 over the secret's bytes.
         public var hash: String
-        /// Sorted by the right's name, so the same set is the same file.
+        /// The rights it was made with, sorted by name. What it may do now is
+        /// cut to what its account may (`principal(for:)`).
         public var rights: [HTTPRight]
         public var created: Date
         public var lastUsed: Date?
         public var revoked: Bool
+        /// nil for a token from before accounts, and for one a command made.
+        public var account: String?
 
         public var granted: Set<HTTPRight> { Set(rights) }
     }
@@ -38,12 +32,13 @@ public final class TokenStore: @unchecked Sendable {
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case readableByOthers(String)
         case unreadable(String)
-        case cannotLock(String)
         case noAdmin(String)
         case duplicateName(String)
         case unknownToken(String)
         case revokedToken(String)
         case emptyName
+        case slashInName
+        case rightsBeyondAccount([HTTPRight])
 
         public var description: String {
             switch self {
@@ -51,10 +46,8 @@ public final class TokenStore: @unchecked Sendable {
                 return "\(path) may be read by others; chmod 600 it"
             case .unreadable(let path):
                 return "cannot read \(path)"
-            case .cannotLock(let path):
-                return "cannot lock \(path); another byteripper-server may be stuck"
             case .noAdmin(let path):
-                return "\(path) holds no admin token: make one with "
+                return "\(path) holds no administrator and no admin token: make one with "
                     + "`byteripper-server token add --name admin --rights admin`"
             case .duplicateName(let name):
                 return "a token named \(name) is already there"
@@ -63,331 +56,252 @@ public final class TokenStore: @unchecked Sendable {
             case .revokedToken(let id):
                 return "token \(id) is revoked"
             case .emptyName:
-                return "a token needs a --name"
+                return "a token needs a name"
+            case .slashInName:
+                return "a token's name has no slash: what stands before one is its account's login"
+            case .rightsBeyondAccount(let rights):
+                return "this account may not have a token with \(rights.map(\.rawValue).joined(separator: ", "))"
             }
         }
-    }
-
-    private struct Contents: Codable {
-        var version: Int
-        var tokens: [Token]
-    }
-
-    private struct Stamp: Equatable {
-        var modified: Date?
-        var size: Int
-        var inode: UInt64
     }
 
     /// How often `last_used` may reach the file while the server runs.
     public static let lastUsedInterval: TimeInterval = 60
 
-    public let url: URL
-    /// What went wrong with the file, and when it reads again — once per
-    /// change, not per request. The server's log.
-    public var onProblem: (@Sendable (String) -> Void)?
+    private let database: Database
     private let lock = NSLock()
-    private var problem: String?
-    /// A flush is on its way to the file, off the request's path.
     private var flushQueued = false
     private let flushQueue = DispatchQueue(label: "TokenStore.flush", qos: .utility)
-    /// How long a writer waits for another process's lock before it gives up.
-    static let lockWait: TimeInterval = 2
-    private var contents = Contents(version: 1, tokens: [])
-    private var stamp: Stamp?
     /// A use seen since the last flush, by token id.
     private var pending: [String: Date] = [:]
     private var lastFlush = Date()
 
-    private init(url: URL) {
-        self.url = url
+    public init(database: Database) {
+        self.database = database
     }
 
-    /// Reads the file, or starts an empty store when there is none yet — an
-    /// empty store has no admin token, and `Server` refuses to start on it.
+    /// The tokens of the server whose `tokens.json` was, or would be, `url`:
+    /// `server.db` beside it, with that file's tokens taken over once.
     public static func open(at url: URL) throws -> TokenStore {
-        let store = TokenStore(url: url)
-        try store.load()
+        let store = TokenStore(database: try ServerSchema.open(in: url.deletingLastPathComponent()))
+        try store.takeOver(url)
         return store
     }
 
     // MARK: - Reading
 
-    public func all() -> [Token] {
-        lock.lock()
-        defer { lock.unlock() }
-        reloadIfChangedLocked()
-        return contents.tokens
+    public func all() throws -> [Token] {
+        try database.rows("SELECT * FROM token ORDER BY created, rowid").compactMap(Self.token)
     }
 
-    public var hasAdmin: Bool {
-        all().contains { !$0.revoked && $0.granted.contains(.admin) }
+    public func tokens(of account: String) throws -> [Token] {
+        try database.rows("SELECT * FROM token WHERE account = ? ORDER BY created, rowid", [.text(account)])
+            .compactMap(Self.token)
     }
 
-    /// The token a secret belongs to, marking it used — the one call every
-    /// HTTP request goes through. nil when no live token has that secret.
-    public func principal(for secret: String) -> HTTPPrincipal? {
-        guard !secret.isEmpty else { return nil }
-        lock.lock()
-        defer { lock.unlock() }
-        reloadIfChangedLocked()
-        let digest = Self.hash(secret)
-        guard let token = contents.tokens.first(where: { !$0.revoked && Self.equal($0.hash, digest) }) else {
-            return nil
+    /// A live token that administers and belongs to nobody, or an account
+    /// that does: without either the console cannot be opened.
+    public func hasAdmin() throws -> Bool {
+        try all().contains { !$0.revoked && $0.account == nil && $0.granted.contains(.admin) }
+            || !database.rows("SELECT id FROM account WHERE role = 'admin' AND disabled = 0 LIMIT 1").isEmpty
+    }
+
+    /// Who a secret makes a request, marking its token used — the one call
+    /// every HTTP request goes through. nil when no live token has that
+    /// secret, or its account is disabled.
+    public func principal(for secret: String) throws -> HTTPPrincipal? {
+        guard !secret.isEmpty, let token = try live(Self.hash(secret)) else { return nil }
+        var rights = token.granted
+        if let id = token.account {
+            guard let account = try AccountStore.account(id, in: database), !account.disabled else { return nil }
+            rights.formIntersection(account.permissions.tokenRights)
         }
-        pending[token.id] = Date()
-        if !flushQueued, Date().timeIntervalSince(lastFlush) >= Self.lastUsedInterval {
-            // The write — and the wait for the file's lock — happens off the
-            // request: a request never waits on the disk.
-            flushQueued = true
-            flushQueue.async { [weak self] in
-                guard let self else { return }
-                try? self.flush()
-                self.lock.lock()
-                self.flushQueued = false
-                self.lock.unlock()
-            }
-        }
-        return HTTPPrincipal(id: token.id, name: token.name, rights: token.granted)
+        noteUse(of: token.id)
+        // An administrator's token drives the console's API from a script.
+        let permissions: Set<Permission> = rights.contains(.admin) ? Set(Permission.allCases) : []
+        return HTTPPrincipal(id: token.id, name: token.name, rights: rights, account: token.account,
+                             permissions: Set(permissions.map(\.rawValue)))
     }
 
-    /// Writes what `last_used` has collected. `Server` calls it at stop; the
-    /// interval covers a server that runs for days.
-    public func flush() throws {
-        lock.lock()
-        defer { lock.unlock() }
-        try flushLocked()
-    }
-
-    /// Whether a live token has this secret — a check, not a use: nothing is
-    /// marked in `last_used`.
+    /// Whether a live token has this secret — a check, not a use.
     public func holds(secret: String) -> Bool {
         guard !secret.isEmpty else { return false }
-        lock.lock()
-        defer { lock.unlock() }
-        reloadIfChangedLocked()
-        let digest = Self.hash(secret)
-        return contents.tokens.contains { !$0.revoked && Self.equal($0.hash, digest) }
-    }
-
-    /// Whether a token is live and still has the secret whose hash is `hash`:
-    /// what a console session signed in with must still be, so a rotation
-    /// ends it as a revocation does.
-    public func isCurrent(id: String, hash: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        reloadIfChangedLocked()
-        return contents.tokens.contains { $0.id == id && !$0.revoked && Self.equal($0.hash, hash) }
+        return (try? live(Self.hash(secret))) != nil
     }
 
     // MARK: - Changing
 
     /// A new token and its secret, which is the only time the secret exists
-    /// outside the caller. Every token carries `cas.read`
-    /// (`Design/SERVER_HEADLESS_PLAN.md` decision 4).
+    /// outside the caller. Every token carries `cas.read`. An account's is
+    /// named `login/name` and has no right its account may not have.
     @discardableResult
-    public func add(name: String, rights: Set<HTTPRight>) throws -> (token: Token, secret: String) {
+    public func add(name: String, rights: Set<HTTPRight>,
+                    account: AccountStore.Account? = nil) throws -> (token: Token, secret: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw Failure.emptyName }
-        let secret = Self.makeSecret()
-        var made: Token?
-        lock.lock()
-        defer { lock.unlock() }
-        try writeLocked { tokens in
-            guard !tokens.contains(where: { $0.name == name && !$0.revoked }) else {
-                throw Failure.duplicateName(name)
-            }
-            let token = Token(id: Self.makeID(), name: name,
-                              hash: Self.hash(secret), rights: Self.sorted(rights.union([.casRead])),
-                              created: Date(), lastUsed: nil, revoked: false)
-            tokens.append(token)
-            made = token
+        guard !name.contains("/") else { throw Failure.slashInName }
+        let rights = rights.union([.casRead])
+        if let account {
+            let beyond = rights.subtracting(account.permissions.tokenRights)
+            guard beyond.isEmpty else { throw Failure.rightsBeyondAccount(Self.sorted(beyond)) }
         }
-        guard let made else { throw Failure.unreadable(url.path) }
-        return (made, secret)
+        let secret = Self.makeSecret()
+        let full = account.map { "\($0.login)/\(name)" } ?? name
+        let token = Token(id: UUID().uuidString.lowercased(), name: full, hash: Self.hash(secret),
+                          rights: Self.sorted(rights), created: Date(), lastUsed: nil, revoked: false,
+                          account: account?.id)
+        do {
+            try insert(token)
+        } catch let failure as Database.Failure where failure.isConstraint {
+            throw Failure.duplicateName(full)
+        }
+        return (token, secret)
     }
 
     /// A new secret for a live token; the old one stops working at once.
     @discardableResult
     public func rotate(_ idOrName: String) throws -> String {
         let secret = Self.makeSecret()
-        lock.lock()
-        defer { lock.unlock() }
-        try writeLocked { tokens in
-            let index = try Self.index(of: idOrName, in: tokens)
-            guard !tokens[index].revoked else { throw Failure.revokedToken(idOrName) }
-            tokens[index].hash = Self.hash(secret)
+        try database.transaction {
+            let token = try find(idOrName)
+            guard !token.revoked else { throw Failure.revokedToken(idOrName) }
+            try database.run("UPDATE token SET hash = ? WHERE id = ?", [.text(Self.hash(secret)), .text(token.id)])
         }
         return secret
     }
 
     public func revoke(_ idOrName: String) throws {
+        try database.transaction {
+            try database.run("UPDATE token SET revoked = 1 WHERE id = ?", [.text(try find(idOrName).id)])
+        }
+    }
+
+    /// Gives a token of nobody's, or another account's, to `account`; its
+    /// reports and tickets go with it. The name stays: leases and records
+    /// hold it.
+    public func give(_ id: String, to account: String) throws {
+        try database.transaction {
+            let token = try find(id)
+            guard try AccountStore.account(account, in: database) != nil else {
+                throw AccountStore.Failure.unknownAccount
+            }
+            try database.run("UPDATE token SET account = ? WHERE id = ?", [.text(account), .text(token.id)])
+        }
+    }
+
+    /// Writes what `last_used` has collected. `Server` calls it at stop.
+    public func flush() throws {
         lock.lock()
-        defer { lock.unlock() }
-        try writeLocked { tokens in
-            let index = try Self.index(of: idOrName, in: tokens)
-            tokens[index].revoked = true
-        }
-    }
-
-    // MARK: - The file
-
-    private func load() throws {
-        lock.lock()
-        defer { lock.unlock() }
-        try loadLocked()
-    }
-
-    private func loadLocked() throws {
-        contents = try read()
-        stamp = Self.stampOf(url)
-    }
-
-    /// A change another process made must reach this one: the stamp is a
-    /// modification date, a size and an inode, which a rename or a write
-    /// always changes. A file that does not read closes the door (see the
-    /// type's comment); one that is gone is an empty store, which the next
-    /// `Server` start refuses.
-    private func reloadIfChangedLocked() {
-        let now = Self.stampOf(url)
-        guard now != stamp || (now != nil && problem != nil) else { return }
-        guard now != nil else {
-            contents = Contents(version: 1, tokens: [])
-            stamp = nil
-            report("\(url.path) is gone: no token is accepted until it is back")
-            return
-        }
-        do {
-            try loadLocked()
-            report(nil)
-        } catch {
-            contents = Contents(version: 1, tokens: [])
-            stamp = nil
-            report("\(error): no token is accepted until it reads again")
-        }
-    }
-
-    private func report(_ text: String?) {
-        guard text != problem else { return }
-        let was = problem
-        problem = text
-        if let text {
-            onProblem?(text)
-        } else if was != nil {
-            onProblem?("\(url.path) reads again")
-        }
-    }
-
-    private func read() throws -> Contents {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return Contents(version: 1, tokens: [])
-        }
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let mode = (attributes?[.posixPermissions] as? NSNumber)?.intValue ?? 0o777
-        guard mode & 0o077 == 0 else { throw Failure.readableByOthers(url.path) }
-        guard let data = try? Data(contentsOf: url) else { throw Failure.unreadable(url.path) }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let file = try? decoder.decode(Contents.self, from: data) else {
-            throw Failure.unreadable(url.path)
-        }
-        return file
-    }
-
-    /// Applies a change to what is on disk now, under the file lock, and
-    /// makes this cache the file again. The caller holds `lock`.
-    private func writeLocked(_ change: (inout [Token]) throws -> Void) throws {
-        let descriptor = try lockFile()
-        defer { unlockFile(descriptor) }
-        var file = try read()
-        try change(&file.tokens)
-        try save(file)
-        contents = file
-        stamp = Self.stampOf(url)
-    }
-
-    private func flushLocked() throws {
-        guard !pending.isEmpty else { return }
         let times = pending
         pending.removeAll()
+        lastFlush = Date()
+        lock.unlock()
+        guard !times.isEmpty else { return }
         do {
-            try writeLocked { tokens in
-                for index in tokens.indices {
-                    if let used = times[tokens[index].id] { tokens[index].lastUsed = used }
+            try database.transaction {
+                for (id, used) in times {
+                    try database.run("UPDATE token SET last_used = ? WHERE id = ?",
+                                     [.real(used.timeIntervalSince1970), .text(id)])
                 }
             }
-            lastFlush = Date()
         } catch {
-            for (id, date) in times { pending[id] = max(date, pending[id] ?? date) }
+            lock.lock()
+            for (id, used) in times { pending[id] = max(used, pending[id] ?? used) }
+            lock.unlock()
             throw error
         }
     }
 
-    /// Written beside the file, 0600 from its first byte, and renamed over it:
-    /// a reader sees the old file or the new one, never a half-written one,
-    /// and never one others could read — which would close the door for the
-    /// moment it took to chmod (see `reloadIfChangedLocked`).
-    private func save(_ file: Contents) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(file)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let temporary = url.path + ".\(UUID().uuidString).new"
-        let descriptor = POSIX.open(temporary, O_CREAT | O_EXCL | O_WRONLY, 0o600)
-        guard descriptor >= 0 else { throw Failure.unreadable(temporary) }
-        let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
-        let synced = fsync(descriptor)
-        close(descriptor)
-        guard written == data.count, synced == 0, rename(temporary, url.path) == 0 else {
-            unlink(temporary)
-            throw Failure.unreadable(url.path)
+    // MARK: - Inside
+
+    private func noteUse(of id: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        pending[id] = Date()
+        guard !flushQueued, Date().timeIntervalSince(lastFlush) >= Self.lastUsedInterval else { return }
+        // The write happens off the request.
+        flushQueued = true
+        flushQueue.async { [weak self] in
+            guard let self else { return }
+            try? self.flush()
+            self.lock.lock()
+            self.flushQueued = false
+            self.lock.unlock()
         }
     }
 
-    /// The sidecar a rename cannot replace, so two processes lock the same
-    /// thing. A lock another process holds is waited for `lockWait`, then
-    /// given up on — a stuck command line must not stop the server.
-    private func lockFile() throws -> Int32 {
-        let path = url.path + ".lock"
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let descriptor = POSIX.open(path, O_CREAT | O_RDWR, 0o600)
-        guard descriptor >= 0 else { throw Failure.cannotLock(path) }
-        let deadline = Date().addingTimeInterval(Self.lockWait)
-        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            guard errno == EWOULDBLOCK, Date() < deadline else {
-                close(descriptor)
-                throw Failure.cannotLock(path)
+    private func live(_ hash: String) throws -> Token? {
+        try database.rows("SELECT * FROM token WHERE hash = ? AND revoked = 0", [.text(hash)]).first
+            .flatMap(Self.token)
+    }
+
+    private func find(_ idOrName: String) throws -> Token {
+        guard let row = try database.rows("""
+            SELECT * FROM token WHERE id = ?1 OR (name = ?1 AND revoked = 0) ORDER BY id = ?1 DESC LIMIT 1
+            """, [.text(idOrName)]).first, let token = Self.token(row) else { throw Failure.unknownToken(idOrName) }
+        return token
+    }
+
+    private func insert(_ token: Token) throws {
+        try database.run("""
+            INSERT INTO token (id, name, hash, rights, created, last_used, revoked, account)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, [.text(token.id), .text(token.name), .text(token.hash),
+                  .text(token.rights.map(\.rawValue).joined(separator: " ")),
+                  .real(token.created.timeIntervalSince1970),
+                  token.lastUsed.map { .real($0.timeIntervalSince1970) } ?? .null,
+                  .int(token.revoked ? 1 : 0), token.account.map { .text($0) } ?? .null])
+    }
+
+    /// A right this build does not know is left out: the token does less, not
+    /// more.
+    private static func token(_ row: Database.Row) -> Token? {
+        guard let id = row.text("id"), let name = row.text("name"), let hash = row.text("hash"),
+              let rights = row.text("rights"), let created = row.date("created") else { return nil }
+        return Token(id: id, name: name, hash: hash,
+                     rights: rights.split(separator: " ").compactMap { HTTPRight(rawValue: String($0)) },
+                     created: created, lastUsed: row.date("last_used"), revoked: row.int("revoked") != 0,
+                     account: row.text("account"))
+    }
+
+    // MARK: - tokens.json
+
+    /// What the builds before accounts kept.
+    private struct Earlier: Decodable {
+        struct Token: Decodable {
+            var id: String
+            var name: String
+            var hash: String
+            var rights: [HTTPRight]
+            var created: Date
+            var lastUsed: Date?
+            var revoked: Bool
+        }
+        var tokens: [Token]
+    }
+
+    /// Takes the tokens of `tokens.json` while the database has none: their
+    /// secrets go on working. The file is left where it is and not read again
+    /// — a token is never deleted, so the database is not empty after it.
+    public func takeOver(_ url: URL) throws {
+        try database.transaction {
+            guard try database.rows("SELECT id FROM token LIMIT 1").isEmpty,
+                  FileManager.default.fileExists(atPath: url.path) else { return }
+            let mode = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?
+                .intValue ?? 0o777
+            guard mode & 0o077 == 0 else { throw Failure.readableByOthers(url.path) }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let data = try? Data(contentsOf: url),
+                  let earlier = try? decoder.decode(Earlier.self, from: data) else { throw Failure.unreadable(url.path) }
+            for token in earlier.tokens {
+                try insert(Token(id: token.id, name: token.name, hash: token.hash, rights: Self.sorted(Set(token.rights)),
+                                 created: token.created, lastUsed: token.lastUsed, revoked: token.revoked, account: nil))
             }
-            usleep(20_000)
         }
-        return descriptor
-    }
-
-    private func unlockFile(_ descriptor: Int32) {
-        flock(descriptor, LOCK_UN)
-        close(descriptor)
-    }
-
-    private static func stampOf(_ url: URL) -> Stamp? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
-        return Stamp(modified: attributes[.modificationDate] as? Date,
-                     size: (attributes[.size] as? NSNumber)?.intValue ?? 0,
-                     inode: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0)
     }
 
     // MARK: - Values
-
-    private static func index(of idOrName: String, in tokens: [Token]) throws -> Int {
-        if let index = tokens.firstIndex(where: { $0.id == idOrName }) { return index }
-        let named = tokens.indices.filter { tokens[$0].name == idOrName && !tokens[$0].revoked }
-        guard let index = named.first, named.count == 1 else { throw Failure.unknownToken(idOrName) }
-        return index
-    }
 
     private static func sorted(_ rights: Set<HTTPRight>) -> [HTTPRight] {
         rights.sorted { $0.rawValue < $1.rawValue }
@@ -403,17 +317,9 @@ public final class TokenStore: @unchecked Sendable {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    static func makeID() -> String {
-        UUID().uuidString.lowercased()
-    }
-
     /// The secret is 32 random bytes, so a slow hash buys nothing; what the
     /// hash buys is that a copied file does not hand over the secrets.
     static func hash(_ secret: String) -> String {
         Platform.sha256Hex(of: Data(secret.utf8))
-    }
-
-    static func equal(_ a: String, _ b: String) -> Bool {
-        HTTPBearer.equal(a, b)
     }
 }

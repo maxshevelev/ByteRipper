@@ -221,7 +221,7 @@
     }
     let data = null;
     try { data = await response.json(); } catch { /* an empty answer */ }
-    if (response.status === 401 && path !== "/admin/login") {
+    if (response.status === 401 && path !== "/admin/login" && path !== "/admin/setup" && path !== "/admin/api/password") {
       signedOut();
       throw new ApiError("Signed out.", 401);
     }
@@ -346,13 +346,13 @@
     });
   }
 
-  function showSecret({ title, name, secret, preset, signedOutAfter }) {
+  function showSecret({ title, name, secret, preset }) {
     const usage = preset === "app"
       ? "Paste it into ByteRipper ▸ Settings ▸ Code Analysis on the Mac that uses this server."
       : preset === "agent"
         ? "The agent's MCP client connects to /mcp on this server's address and sends it as Authorization: Bearer <secret>."
       : preset === "admin"
-        ? "It signs in to this console and opens every route."
+        ? "It opens every route, the console's API included: for an administrator's scripts."
         : "A client sends it as Authorization: Bearer <secret>.";
     return dialog({
       icon: "key",
@@ -365,7 +365,7 @@
         h("div", { class: "notice" }, icon("alert", 16),
           h("div", { text: "This is the only time the secret is shown: the server keeps nothing but its hash. Store it now." })),
         h("p", { class: "hint", text: usage })),
-      actions: [{ label: signedOutAfter ? "Done — sign in again" : "Done", kind: "primary", value: true, focus: true }],
+      actions: [{ label: "Done", kind: "primary", value: true, focus: true }],
     });
   }
 
@@ -391,14 +391,25 @@
   };
 
   const PAGES = {
-    "/admin/documents": { title: "Documents", subtitle: "The firmware images the local MCP serves.", icon: "chip", endpoint: "/admin/api/documents", count: "documents", mount: mountDocuments },
-    "/admin/activity": { title: "Activity", subtitle: "Who is connected now, and what each connection is doing.", icon: "activity", endpoint: "/admin/api/activity", interval: 1000, mount: mountActivity },
-    "/admin/tickets": { title: "Review Tickets", subtitle: "What verifying agents found in each module's review, and the replies.", icon: "reviewFindings", endpoint: "/admin/api/tickets", interval: 10000, count: "tickets", mount: mountTickets },
-    "/admin/issues": { title: "Server Issues", subtitle: "What agents reported about the server's tools.", icon: "alert", endpoint: "/admin/api/issues?all=1", interval: 10000, count: "issues", mount: mountIssues },
-    "/admin/tokens": { title: "Tokens", subtitle: "Who may reach this server, and with which rights.", icon: "key", endpoint: "/admin/api/tokens", mount: mountTokens },
-    "/admin/configuration": { title: "Configuration", subtitle: "How an agent on this machine connects to the server.", icon: "sliders", endpoint: "/admin/api/configuration", interval: 15000, mount: mountConfiguration },
-    "/admin/status": { title: "Status", subtitle: "The server, its roles, its limits.", icon: "gauge", endpoint: "/admin/api/status", mount: mountStatus },
+    "/admin/documents": { needs: "console.read", title: "Documents", subtitle: "The firmware images the local MCP serves.", icon: "chip", endpoint: "/admin/api/documents", count: "documents", mount: mountDocuments },
+    "/admin/activity": { needs: "console.read", title: "Activity", subtitle: "Who is connected now, and what each connection is doing.", icon: "activity", endpoint: "/admin/api/activity", interval: 1000, mount: mountActivity },
+    "/admin/tickets": { needs: "records.own", title: "Review Tickets", subtitle: "What verifying agents found in each module's review, and the replies.", icon: "reviewFindings", endpoint: "/admin/api/tickets", interval: 10000, count: "tickets", mount: mountTickets },
+    "/admin/issues": { needs: "records.own", title: "Server Issues", subtitle: "What agents reported about the server's tools.", icon: "alert", endpoint: "/admin/api/issues?all=1", interval: 10000, count: "issues", mount: mountIssues },
+    "/admin/tokens": { needs: "tokens.own", title: "My tokens", subtitle: "What your Macs, scripts and agents connect with.", icon: "key", endpoint: "/admin/api/tokens", mount: mountTokens },
+    "/admin/accounts": { needs: "accounts.manage", title: "Users", subtitle: "Who signs in here, and the tokens of everybody.", icon: "users", endpoint: "/admin/api/accounts", mount: mountAccounts },
+    "/admin/configuration": { needs: "console.read", title: "Configuration", subtitle: "How an agent on this machine connects to the server.", icon: "sliders", endpoint: "/admin/api/configuration", interval: 15000, mount: mountConfiguration },
+    "/admin/status": { needs: "console.read", title: "Status", subtitle: "The server, its roles, its limits.", icon: "gauge", endpoint: "/admin/api/status", mount: mountStatus },
   };
+
+  // What the person signed in may do; the server refuses the rest whatever
+  // the page shows.
+  function can(permission) {
+    return Boolean(state.session && state.session.permissions.includes(permission));
+  }
+
+  function firstPage() {
+    return Object.keys(PAGES).find((path) => can(PAGES[path].needs)) || "/admin/tokens";
+  }
 
   function go(path, replace = false) {
     if (location.pathname + location.search !== path) {
@@ -435,56 +446,150 @@
         return;
       }
     }
-    if (!(path in PAGES)) { go("/admin/documents", true); return; }
+    if (state.session.must_change_password) { state.page = null; renderNewPassword(app); return; }
+    if (!(path in PAGES) || !can(PAGES[path].needs)) { go(firstPage(), true); return; }
     renderShell(app, path);
   }
 
   // ---------- Sign-in ----------
 
-  function renderLogin(app) {
-    const input = h("input", { class: "field mono", type: "password", id: "token", autocomplete: "current-password",
-      placeholder: "Paste the admin token", spellcheck: "false", autofocus: true });
-    const toggle = iconButton("eye", "Show the token", () => {
+  // A password or a token, with an eye that shows it.
+  function secretField(id, label, attributes = {}) {
+    const input = h("input", { class: "field", type: "password", id, spellcheck: "false", ...attributes });
+    const toggle = iconButton("eye", "Show it", () => {
       const shown = input.type === "text";
       input.type = shown ? "password" : "text";
       toggle.replaceChildren(icon(shown ? "eye" : "eyeOff", 17));
     });
+    return { input, root: h("div", {}, h("label", { class: "label", for: id, text: label }), h("div", { class: "reveal" }, input, toggle)) };
+  }
+
+  function textField(id, label, attributes = {}) {
+    const input = h("input", { class: "field", id, spellcheck: "false", ...attributes });
+    return { input, root: h("div", {}, h("label", { class: "label", for: id, text: label }), input) };
+  }
+
+  // The card in the middle of an empty page: signing in, the first
+  // administrator, a new password. `send` gives what to call, or throws what
+  // to say.
+  function entryCard(app, { lead, fields, label, send, done, foot }) {
     const error = h("div", {});
-    const button = h("button", { class: "btn primary wide", type: "submit" }, "Sign in");
+    const button = h("button", { class: "btn primary wide", type: "submit" }, label);
     const form = h("form", { class: "form", onsubmit: async (event) => {
       event.preventDefault();
-      const token = input.value.trim();
-      if (!token) { input.focus(); return; }
+      const missing = fields.find((field) => field.input.required && !field.input.value);
+      if (missing) { missing.input.focus(); return; }
       button.disabled = true;
-      fill(button, h("span", { class: "spinner" }), "Signing in…");
+      fill(button, h("span", { class: "spinner" }), label);
       fill(error);
       try {
-        await call("POST", "/admin/login", { token });
+        await send();
         state.session = null;
-        const next = new URLSearchParams(location.search).get("next");
-        go(next && next in PAGES ? next : "/admin/documents", true);
+        done();
       } catch (failure) {
-        fill(error, h("div", { class: "error", text: failure.status === 403
-          ? "That token is not an admin token. Only an admin token signs in to the console."
-          : failure.message }));
+        fill(error, h("div", { class: "error", text: failure.message }));
         button.disabled = false;
-        fill(button, "Sign in");
-        input.select();
+        fill(button, label);
       }
-    } },
-      h("div", {}, h("label", { class: "label", for: "token", text: "Admin token" }),
-        h("div", { class: "reveal" }, input, toggle)),
-      error,
-      button);
+    } }, fields.map((field) => field.root), error, button);
     fill(app, h("div", { class: "login" },
       h("div", { class: "login-card" },
         h("img", { class: "login-logo", src: "/admin/assets/icon.png", alt: "" }),
         h("h1", { text: "ByteRipper Server" }),
-        h("p", { class: "lead", text: "Sign in to the console with an admin token." }),
+        h("p", { class: "lead", text: lead }),
         form,
-        h("div", { class: "login-foot" }, "No admin token yet? Make one on the server:",
-          h("code", { text: "byteripper-server token add --name admin --rights admin" })))));
-    input.focus();
+        foot ? h("div", { class: "login-foot" }, foot) : null)));
+    fields[0].input.focus();
+  }
+
+  const PASSWORD_HINT = "At least 10 characters.";
+
+  function twice(first, second) {
+    if (first.input.value !== second.input.value) throw new ApiError("The two passwords differ.", 0);
+  }
+
+  function enter() {
+    const next = new URLSearchParams(location.search).get("next");
+    go(next && next in PAGES ? next : "/admin", true);
+  }
+
+  async function renderLogin(app) {
+    fill(app, h("div", { class: "loading" }, h("div", { class: "spinner" })));
+    let welcome;
+    try {
+      welcome = await call("GET", "/admin/api/welcome");
+    } catch (error) {
+      fill(app, h("div", { class: "loading", text: error.message }));
+      return;
+    }
+    if (location.pathname !== "/admin/login") return;
+    if (!welcome.set_up) { renderSetup(app); return; }
+    const login = textField("login", "Login", { autocomplete: "username", autocapitalize: "none", required: true });
+    const password = secretField("password", "Password", { autocomplete: "current-password", required: true });
+    entryCard(app, {
+      lead: "Sign in to the console.", fields: [login, password], label: "Sign in",
+      send: () => call("POST", "/admin/login", { login: login.input.value, password: password.input.value }),
+      done: enter,
+      foot: "No account, or a forgotten password? Ask an administrator of this server.",
+    });
+  }
+
+  // No administrator yet: whoever holds an admin token makes the first one.
+  function renderSetup(app) {
+    const token = secretField("token", "Admin token", { autocomplete: "off", required: true });
+    const login = textField("login", "Login", { autocomplete: "username", autocapitalize: "none", required: true });
+    const name = textField("name", "Name", { autocomplete: "name" });
+    const password = secretField("password", "Password", { autocomplete: "new-password", placeholder: PASSWORD_HINT, required: true });
+    const again = secretField("again", "Password again", { autocomplete: "new-password", required: true });
+    entryCard(app, {
+      lead: "This server has no administrator yet. Make the first account with its admin token; from then on the console is opened by login and password.",
+      fields: [token, login, name, password, again], label: "Make the account",
+      send: async () => {
+        twice(password, again);
+        await call("POST", "/admin/setup", { token: token.input.value.trim(), login: login.input.value,
+          name: name.input.value, password: password.input.value });
+      },
+      done: enter,
+      foot: ["No admin token? Make one on the server:", h("code", { text: "byteripper-server token add --name setup --rights admin" })],
+    });
+  }
+
+  // Signed in with a password an administrator gave.
+  function renderNewPassword(app) {
+    const old = secretField("old", "Temporary password", { autocomplete: "current-password", required: true });
+    const password = secretField("password", "New password", { autocomplete: "new-password", placeholder: PASSWORD_HINT, required: true });
+    const again = secretField("again", "New password again", { autocomplete: "new-password", required: true });
+    entryCard(app, {
+      lead: `Choose a password of your own, ${state.session.name}.`, fields: [old, password, again], label: "Change the password",
+      send: async () => {
+        twice(password, again);
+        await call("POST", "/admin/api/password", { old: old.input.value, new: password.input.value });
+      },
+      done: () => render(),
+      foot: h("button", { class: "btn ghost small", type: "button", onclick: signOut }, "Sign out"),
+    });
+  }
+
+  async function changePassword() {
+    const old = secretField("old", "Current password", { autocomplete: "current-password" });
+    const password = secretField("new", "New password", { autocomplete: "new-password", placeholder: PASSWORD_HINT });
+    const again = secretField("again", "New password again", { autocomplete: "new-password" });
+    const error = h("div", {});
+    await dialog({
+      icon: "key", title: "Change your password", text: "You are signed out everywhere else. Your tokens go on working.",
+      body: h("div", { class: "form" }, old.root, password.root, again.root, error),
+      actions: [{ label: "Cancel", kind: "ghost", value: null }, { label: "Change", kind: "primary", run: async () => {
+        try {
+          twice(password, again);
+          await call("POST", "/admin/api/password", { old: old.input.value, new: password.input.value });
+          toast("Password changed", "ok");
+          return true;
+        } catch (failure) {
+          fill(error, h("div", { class: "notice", text: failure.message }));
+          return false;
+        }
+      } }],
+    });
   }
 
   // ---------- The shell ----------
@@ -495,7 +600,7 @@
     const page = PAGES[path];
     const name = state.session.name || "admin";
     state.counts = {};
-    const nav = h("nav", { class: "nav" }, Object.entries(PAGES).map(([target, info]) =>
+    const nav = h("nav", { class: "nav" }, Object.entries(PAGES).filter(([, info]) => can(info.needs)).map(([target, info]) =>
       h("a", { href: target, class: target === path ? "active" : "", onclick: (event) => { event.preventDefault(); go(target); } },
         icon(info.icon), h("span", { class: "nav-label", text: info.title }),
         info.count ? (state.counts[info.count] = h("span", { class: "count" })) : null)));
@@ -511,7 +616,8 @@
         h("div", { class: "sidebar-foot" },
           h("div", { class: "who" },
             h("div", { class: "avatar", text: name.slice(0, 1).toUpperCase() }),
-            h("div", { class: "who-text" }, h("div", { class: "who-name", text: name }), h("div", { class: "who-role", text: "admin token" }))),
+            h("div", { class: "who-text" }, h("div", { class: "who-name", text: name }), h("div", { class: "who-role", text: state.session.role || "admin token" })),
+            iconButton("key", "Change your password", changePassword)),
           h("button", { class: "btn ghost small", type: "button", onclick: signOut }, icon("logout", 16), h("span", { class: "who-text", text: "Sign out" })))),
       h("main", { class: "main" },
         h("div", { class: "topbar" },
@@ -538,8 +644,8 @@
     state.countTimer = null;
     const counts = state.counts;
     const [status, issues, tickets, proposals] = await Promise.allSettled([
-      call("GET", "/admin/api/status"), call("GET", "/admin/api/issues"), call("GET", "/admin/api/tickets"),
-      call("GET", "/admin/api/type-proposals")]);
+      can("console.read") ? call("GET", "/admin/api/status") : null, call("GET", "/admin/api/issues"),
+      call("GET", "/admin/api/tickets"), can("console.read") ? call("GET", "/admin/api/type-proposals") : null]);
     if (state.counts !== counts) return;
     const show = (key, value, hot, extra) => {
       const el = counts[key];
@@ -738,7 +844,7 @@
 
     const root = h("div", { class: "stack" },
       h("div", { class: "grid tiles" }, openTile.root, bytesTile.root, missingTile.root),
-      adding,
+      can("console.manage") ? adding : null,
       list.root);
 
     function update(data) {
@@ -788,9 +894,10 @@
         if (described) act(() => call("POST", `/admin/api/documents/${doc.id}/describe`, described), "Saved");
       }),
     ];
+    if (!can("console.manage")) actions.length = 0;
     const inWork = doc.in_work || [];
     const holders = inWork.map((m) => `${m.name} (${m.holder})`).join(", ");
-    actions.push(iconButton("trash", doc.uploaded ? "Delete" : "Remove from the list", async () => {
+    if (can("console.manage")) actions.push(iconButton("trash", doc.uploaded ? "Delete" : "Remove from the list", async () => {
       const work = inWork.length
         ? `In work now: ${holders}. These reviews keep their modules, but can no longer read this dump. ` : "";
       const file = doc.uploaded
@@ -1525,7 +1632,7 @@
         issuePill(issue),
         h("span", { class: "muted", text: `${issue.id} · reported by ${issue.reporter}, ${when(issue.at)}` }),
         h("span", { class: "grow" }),
-        decisionButton("Change status", "sliders", "", false, false, () => moveIssue(issue))),
+        can("console.manage") ? decisionButton("Change status", "sliders", "", false, false, () => moveIssue(issue)) : null),
       issue.module ? h("div", { class: "muted", text: `Module ${issue.module}` }) : null,
       part("Arguments", issue.arguments), part("Answer", issue.answer), part("Expected", issue.expected),
       part("Note", issue.note),
@@ -1591,7 +1698,7 @@
     const board = card("Review board", "one ticket per module; a verifier other than the reviewer closes it");
     const proposals = card("Shared-definition proposals", "a replacement applies once two agents other than its author agree and none objects");
     proposals.head.querySelector("h2").prepend(icon("proposals", 17));
-    const root = h("div", { class: "stack" }, board.root, proposals.root);
+    const root = h("div", { class: "stack" }, board.root, can("console.read") ? proposals.root : null);
 
     function update(tickets) {
       [...seg.children].forEach((b) => b.classList.toggle("on", b.dataset.state === state.ticketState));
@@ -1602,6 +1709,7 @@
       refill(board.body, shown.length ? ticketTable(shown)
         : empty("reviewFindings", state.ticketState === "all" ? "No ticket yet" : `No ${state.ticketState} ticket`,
           "A verifying agent writes a remark on a module's review with ghidra_ticket_remark; the module's ticket is listed here."));
+      if (!can("console.read")) return;
       call("GET", "/admin/api/type-proposals").then((rows) => {
         const shownProposals = rows.filter((p) => state.ticketState === "all"
           || PROPOSAL_STATES[state.ticketState].includes(p.state));
@@ -1760,7 +1868,7 @@
       h("span", { class: objections.length ? "danger-text" : "muted", text: `${objections.length} object` }),
       agrees.length ? h("span", { class: "muted", text: `agreed: ${agrees.join(", ")}` }) : null,
       objections.length ? h("span", { class: "muted", text: `objected: ${objections.join(", ")}` }) : null,
-      h("span", { class: "grow" }), buttons);
+      h("span", { class: "grow" }), can("console.manage") ? buttons : null);
     return h("div", { class: "stack" },
       status,
       h("div", { class: "row" }, h("span", { class: "muted", text: `Proposed ${when(p.at)}` })),
@@ -1849,8 +1957,9 @@
       h("span", { class: "muted", text: `${remarks.length} ${remarks.length === 1 ? "remark" : "remarks"}` }),
       ticket.reviewer ? h("span", { class: "muted", text: `reviewer ${ticket.reviewer}` }) : null,
       h("span", { class: "grow" }),
-      decisionButton(closed ? "Closed" : "Close", "check", "", closed, closed, () => forceTicket(ticket, true)),
-      decisionButton("Open again", "refresh", "", !closed, false, () => forceTicket(ticket, false)));
+      can("console.manage") ? [
+        decisionButton(closed ? "Closed" : "Close", "check", "", closed, closed, () => forceTicket(ticket, true)),
+        decisionButton("Open again", "refresh", "", !closed, false, () => forceTicket(ticket, false))] : null);
     return h("div", { class: "stack" },
       status,
       h("div", { class: "row" }, closing || h("span", { class: "muted", text: `Opened ${when(ticket.opened)}` })),
@@ -1867,7 +1976,7 @@
         h("b", { text: remark.author }),
         h("span", { class: "muted", text: `${when(remark.at)}${remark.revision ? ` · rev ${remark.revision}` : ""}${where ? ` · ${where}` : ""}` }),
         h("span", { class: "grow" }),
-        iconButton("sliders", "Set this remark's status", () => forceRemark(ticket, remark))),
+        can("console.manage") ? iconButton("sliders", "Set this remark's status", () => forceRemark(ticket, remark)) : null),
       h("div", { class: "remark-text", text: remark.text }),
       (remark.thread || []).map((reply) => h("div", { class: "reply" },
         h("div", { class: "row" },
@@ -1907,94 +2016,260 @@
   }
 
   function mountTokens(actions) {
-    let presets = {};
-    let rights = [];
-    append(actions, h("button", { class: "btn primary", type: "button", onclick: () => newToken(presets, rights) }, icon("plus", 16), "New token"));
+    let offered = { presets: {}, rights: [] };
+    append(actions, h("button", { class: "btn primary", type: "button", onclick: () => newToken(offered) }, icon("plus", 16), "New token"));
     const live = card("Tokens", "secrets are kept as hashes only");
     const revoked = h("div", {});
-    const root = h("div", { class: "stack" }, live.root, revoked);
+    const root = h("div", { class: "stack" },
+      can("review") ? null : h("div", { class: "notice" }, icon("alert", 16),
+        h("div", { text: "Your account reads the analysis store. To review modules and publish, ask an administrator for the review permission." })),
+      live.root, revoked);
 
     function update(data) {
-      presets = data.presets;
-      rights = data.rights;
-      const active = data.tokens.filter((t) => !t.revoked);
-      const gone = data.tokens.filter((t) => t.revoked);
-      refill(live.body, active.length ? tokenTable(active) : empty("key", "No live token", "Make one with New token."));
-      if (gone.length) {
-        fill(revoked, h("section", { class: "card" },
-          h("details", { class: "revoked" }, h("summary", { text: `Revoked (${gone.length})` }), tokenTable(gone))));
-      } else {
-        fill(revoked);
-      }
+      offered = data;
+      fillTokens(live, revoked, data.tokens, null);
     }
     return { root, update };
   }
 
-  function rightTag(right) {
-    const kind = right === "admin" ? "admin" : right.endsWith("write") ? "write" : right.startsWith("ghidra") ? "ghidra" : "";
-    return h("span", { class: `right ${kind}`, text: right });
+  // `accounts` is given where an administrator sees everybody's.
+  function fillTokens(live, revoked, tokens, accounts) {
+    const active = tokens.filter((t) => !t.revoked);
+    const gone = tokens.filter((t) => t.revoked);
+    refill(live.body, active.length ? tokenTable(active, accounts)
+      : empty("key", "No live token", accounts ? "Nobody has made one." : "Make one with New token."));
+    if (gone.length) {
+      const open = revoked.querySelector("details");
+      fill(revoked, h("section", { class: "card" },
+        h("details", { class: "revoked", open: Boolean(open && open.open) },
+          h("summary", { text: `Revoked (${gone.length})` }), tokenTable(gone, accounts))));
+    } else {
+      fill(revoked);
+    }
   }
 
-  function tokenTable(tokens) {
+  function rightTag(right, withheld = []) {
+    const kind = right === "admin" ? "admin" : right.endsWith("write") ? "write" : right.startsWith("ghidra") ? "ghidra" : "";
+    const off = withheld.includes(right);
+    return h("span", { class: `right ${kind}${off ? " withheld" : ""}`, title: off ? "Not in force: the account may not have it now" : null, text: right });
+  }
+
+  function tokenTable(tokens, accounts) {
     return h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {},
-        h("th", { text: "Token" }), h("th", { text: "Rights" }), h("th", { text: "Created" }), h("th", { text: "Last used" }), h("th", {}))),
+        h("th", { text: "Token" }), accounts ? h("th", { text: "User" }) : null, h("th", { text: "Rights" }),
+        h("th", { text: "Created" }), h("th", { text: "Last used" }), h("th", {}))),
       h("tbody", {}, tokens.map((token) => h("tr", { class: token.revoked ? "dim" : "" },
         h("td", {}, h("div", { class: "row" },
           h("div", { class: "doc-icon" }, icon("key", 16)),
           h("div", {},
-            h("div", { class: "row" }, h("span", { class: "doc-title", text: token.name }),
-              token.yours ? h("span", { class: "pill accent plain", title: "You signed in with this token", text: "you" }) : null),
+            h("div", { class: "doc-title", text: token.name }),
             h("div", { class: "doc-path", text: token.id })))),
-        h("td", {}, h("div", { class: "chips" }, token.rights.map(rightTag))),
+        accounts ? h("td", {}, token.account ? h("span", { text: token.account.login })
+          : h("span", { class: "muted", title: "Made before accounts, or by a command on the server", text: "nobody" })) : null,
+        h("td", {}, h("div", { class: "chips" }, token.rights.map((right) => rightTag(right, token.withheld || [])))),
         h("td", { class: "muted", text: when(token.created) }),
         h("td", { class: "muted", text: ago(token.last_used) }),
-        h("td", { class: "actions" }, token.revoked ? h("span", { class: "pill danger", text: "Revoked" }) : [
-          iconButton("refresh", "Rotate — a new secret, the old one refused at once", () => rotateToken(token)),
-          iconButton("ban", "Revoke", () => revokeToken(token), "danger"),
-        ]))))));
+        h("td", { class: "actions" },
+          accounts ? iconButton("users", "Give to a user — its reports and tickets go with it", () => giveToken(token, accounts)) : null,
+          token.revoked ? h("span", { class: "pill danger", text: "Revoked" }) : [
+            iconButton("refresh", "Rotate — a new secret, the old one refused at once", () => rotateToken(token)),
+            iconButton("ban", "Revoke", () => revokeToken(token), "danger"),
+          ]))))));
   }
 
   async function rotateToken(token) {
     const sure = await confirmAction({
       title: `Rotate “${token.name}”?`, label: "Rotate", danger: false, iconName: "refresh",
-      text: "A new secret replaces the old one at once: every client and console session still using the old one is refused from now on."
-        + (token.yours ? " You signed in with this token, so you will be signed out." : ""),
+      text: "A new secret replaces the old one at once: every client still using the old one is refused from now on.",
     });
     if (!sure) return;
     const made = await act(() => call("POST", `/admin/api/tokens/${token.id}/rotate`));
     if (!made) return;
     const preset = token.rights.includes("admin") ? "admin" : token.rights.includes("agent") ? "agent"
       : token.rights.includes("cas.write") ? "app" : "reader";
-    await showSecret({ title: "New secret", name: token.name, secret: made.secret, preset, signedOutAfter: made.signed_out });
-    if (made.signed_out) signedOut();
+    await showSecret({ title: "New secret", name: token.name, secret: made.secret, preset });
   }
 
   async function revokeToken(token) {
     const sure = await confirmAction({
       title: `Revoke “${token.name}”?`, label: "Revoke", iconName: "ban",
-      text: "Every request with it is refused from now on and its console sessions end. A revoked token stays listed and cannot be brought back."
-        + (token.yours ? " You signed in with this token, so you will be signed out." : ""),
+      text: "Every request with it is refused from now on. A revoked token stays listed and cannot be brought back.",
     });
     if (!sure) return;
-    const done = await act(() => call("POST", `/admin/api/tokens/${token.id}/revoke`), `${token.name} revoked`);
-    if (done && done.signed_out) signedOut();
+    await act(() => call("POST", `/admin/api/tokens/${token.id}/revoke`), `${token.name} revoked`);
   }
+
+  async function giveToken(token, accounts) {
+    const select = h("select", { class: "field select", "aria-label": "User" }, accounts.map((account) =>
+      h("option", { value: account.id, selected: Boolean(token.account && token.account.id === account.id),
+        text: account.name === account.login ? account.login : `${account.login} — ${account.name}` })));
+    const done = await dialog({
+      icon: "users", title: `Whose is “${token.name}”?`,
+      text: "The user sees the token, and the issues and tickets of the agents that use it. From now on it may do no more than its user may.",
+      body: select,
+      actions: [{ label: "Cancel", kind: "ghost", value: false }, { label: "Give", kind: "primary", value: true, focus: true }],
+    });
+    if (done) await act(() => call("POST", `/admin/api/tokens/${token.id}/account`, { account: select.value }), "Token given");
+  }
+
+  // ---------- Users ----------
+
+  const ROLE_NOTES = {
+    admin: "Full control: users, tokens, documents, every issue and ticket. Reviews and publishes.",
+    observer: "Sees the whole console and changes nothing in it. Makes tokens that read the store.",
+    user: "Makes tokens for their own clients and follows the issues and tickets of their own agents.",
+  };
+
+  function mountAccounts(actions) {
+    append(actions, h("button", { class: "btn primary", type: "button", onclick: () => newAccount() }, icon("plus", 16), "New user"));
+    const people = card("Users", "a change holds from the next request");
+    const live = card("Everybody's tokens", "secrets are kept as hashes only");
+    const revoked = h("div", {});
+    const root = h("div", { class: "stack" }, people.root, live.root, revoked);
+
+    async function update(data) {
+      refill(people.body, accountTable(data.accounts));
+      try {
+        const { tokens } = await call("GET", "/admin/api/tokens?all=1");
+        fillTokens(live, revoked, tokens, data.accounts);
+      } catch (error) {
+        if (error.status !== 401) fill(live.body, empty("alert", "The tokens cannot be read", error.message));
+      }
+    }
+    return { root, update };
+  }
+
+  function accountTable(accounts) {
+    return h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {},
+        h("th", { text: "User" }), h("th", { text: "Role" }), h("th", { text: "Review" }), h("th", { text: "State" }),
+        h("th", { text: "Last sign-in" }), h("th", {}))),
+      h("tbody", {}, accounts.map((account) => h("tr", { class: account.disabled ? "dim" : "" },
+        h("td", {}, h("div", { class: "row" },
+          h("div", { class: "doc-icon" }, icon("users", 16)),
+          h("div", {},
+            h("div", { class: "row" }, h("span", { class: "doc-title", text: account.name }),
+              account.you ? h("span", { class: "pill accent plain", text: "you" }) : null),
+            h("div", { class: "doc-path", text: account.login })))),
+        h("td", { text: account.role }),
+        h("td", {}, account.review ? h("span", { class: "pill ok", text: "yes" }) : h("span", { class: "muted", text: "no" })),
+        h("td", {}, account.disabled ? h("span", { class: "pill danger", text: "Disabled" })
+          : account.must_change_password ? h("span", { class: "pill warn", title: "Signed in, the user must choose a password first", text: "Temporary password" })
+            : h("span", { class: "pill ok", text: "Active" })),
+        h("td", { class: "muted", text: ago(account.signed_in) }),
+        h("td", { class: "actions" },
+          iconButton("pencil", "Name, role and review", () => editAccount(account)),
+          account.you ? null : iconButton("key", "Give a temporary password", () => resetPassword(account)),
+          account.disabled
+            ? iconButton("check", "Let in again", () => act(() => call("POST", `/admin/api/accounts/${account.id}`, { disabled: false }), `${account.login} may sign in again`))
+            : account.you ? null : iconButton("ban", "Disable", () => disableAccount(account), "danger")))))));
+  }
+
+  // The fields a new user and an edited one share.
+  function accountFields(account) {
+    const name = textField("account-name", "Name", { autocomplete: "off", value: account.name || "", maxlength: "100" });
+    const review = h("input", { type: "checkbox", checked: Boolean(account.review) });
+    const reviewRow = h("label", { class: "check" }, review, "May review modules and publish reviews");
+    const note = h("div", { class: "preset-note" });
+    const seg = h("div", { class: "seg" });
+    let role = account.role || "user";
+    const choose = (which) => {
+      role = which;
+      [...seg.children].forEach((b) => b.classList.toggle("on", b.dataset.role === which));
+      note.textContent = ROLE_NOTES[which];
+      reviewRow.hidden = which !== "user";
+    };
+    append(seg, Object.keys(ROLE_NOTES).map((which) =>
+      h("button", { type: "button", "data-role": which, onclick: () => choose(which) }, which[0].toUpperCase() + which.slice(1))));
+    choose(role);
+    return {
+      root: [name.root, h("div", {}, h("div", { class: "label", text: "Role" }), seg), note, reviewRow],
+      values: () => ({ name: name.input.value.trim(), role, review: role === "user" && review.checked }),
+    };
+  }
+
+  function newAccount() {
+    const login = textField("account-login", "Login", { autocomplete: "off", autocapitalize: "none", placeholder: "e.g. ada" });
+    const fields = accountFields({});
+    const error = h("div", {});
+    dialog({
+      icon: "users", title: "New user", text: "A temporary password is made and shown once; the user changes it at the first sign-in.",
+      body: h("div", { class: "form" }, login.root, fields.root, error),
+      actions: [{ label: "Cancel", kind: "ghost", value: null }, { label: "Create", kind: "primary", run: async () => {
+        if (!login.input.value.trim()) { login.input.focus(); return false; }
+        try {
+          const made = await call("POST", "/admin/api/accounts", { login: login.input.value.trim(), ...fields.values() });
+          setTimeout(() => showPassword(made.account.login, made.password), 0);
+          refresh();
+          return made;
+        } catch (failure) {
+          fill(error, h("div", { class: "notice", text: failure.message }));
+          return false;
+        }
+      } }],
+    });
+    setTimeout(() => login.input.focus(), 30);
+  }
+
+  async function editAccount(account) {
+    const fields = accountFields(account);
+    const done = await dialog({
+      icon: "pencil", title: account.login, text: "The user's tokens follow: without review they only read.",
+      body: h("div", { class: "form" }, fields.root),
+      actions: [{ label: "Cancel", kind: "ghost", value: false }, { label: "Save", kind: "primary", value: true, focus: true }],
+    });
+    if (!done) return;
+    const saved = await act(() => call("POST", `/admin/api/accounts/${account.id}`, fields.values()), "Saved");
+    // One's own role may be what changed.
+    if (saved && account.you) { state.session = null; render(); }
+  }
+
+  async function disableAccount(account) {
+    const sure = await confirmAction({
+      title: `Disable ${account.login}?`, label: "Disable", iconName: "ban",
+      text: "The user is signed out, and every token of theirs is refused until the account is let in again.",
+    });
+    if (sure) await act(() => call("POST", `/admin/api/accounts/${account.id}`, { disabled: true }), `${account.login} disabled`);
+  }
+
+  async function resetPassword(account) {
+    const sure = await confirmAction({
+      title: `Give ${account.login} a temporary password?`, label: "Give", danger: false, iconName: "key",
+      text: "The old password stops working and the user is signed out. Their tokens go on working.",
+    });
+    if (!sure) return;
+    const made = await act(() => call("POST", `/admin/api/accounts/${account.id}/password`));
+    if (made) await showPassword(account.login, made.password);
+  }
+
+  function showPassword(login, password) {
+    return dialog({
+      icon: "key", tone: "ok", title: "Temporary password", text: `For ${login}, to be changed at the next sign-in.`,
+      body: h("div", {},
+        h("div", { class: "secret" }, h("span", { text: password }),
+          iconButton("copy", "Copy the password", () => copy(password, "the password"))),
+        h("div", { class: "notice" }, icon("alert", 16), h("div", { text: "It is shown only now. Pass it on yourself." }))),
+      actions: [{ label: "Done", kind: "primary", value: true, focus: true }],
+    });
+  }
+
+  // ---------- A new token ----------
 
   const PRESET_NOTES = {
     reader: "Reads the analysis store. For a Mac or a script that only looks.",
     app: "Reads and writes the store and drives Ghidra: what ByteRipper on another Mac needs.",
     agent: "The server's MCP over HTTP at /mcp, with every tool the local socket has. No other token gets in, not even an admin one; another machine only once remoteMCP is on.",
-    admin: "Everything, the console included. Keep these few.",
+    admin: "Everything, the console's API included. For an administrator's scripts; keep these few.",
     custom: "Pick the rights one by one. Every token reads the store.",
   };
 
-  function newToken(presets, rights) {
+  function newToken({ presets, rights }) {
     const name = h("input", { class: "field", placeholder: "e.g. studio-mac", autocomplete: "off", spellcheck: "false" });
     const note = h("div", { class: "preset-note" });
     const checks = h("div", { class: "checks" }, rights.map((right) =>
       h("label", { class: "check" }, h("input", { type: "checkbox", value: right, checked: right === "cas.read", disabled: right === "cas.read" }), right)));
-    let preset = "app";
+    let preset = "reader";
     const seg = h("div", { class: "seg" });
     const choose = (which) => {
       preset = which;
@@ -2006,16 +2281,16 @@
         checks.querySelectorAll("input").forEach((box) => { box.checked = granted.includes(box.value) || box.value === "cas.read"; });
       }
     };
-    append(seg, ["reader", "app", "agent", "admin", "custom"].map((which) =>
+    append(seg, [...["reader", "app", "agent", "admin"].filter((which) => which in presets), rights.length > 1 ? "custom" : null].filter(Boolean).map((which) =>
       h("button", { type: "button", "data-preset": which, onclick: () => choose(which) }, which[0].toUpperCase() + which.slice(1))));
-    choose("app");
+    choose("app" in presets ? "app" : "reader");
     const error = h("div", {});
     dialog({
       icon: "key",
       title: "New token",
       text: "Its secret is shown once, when it is made.",
       body: h("div", { class: "form" },
-        h("div", {}, h("label", { class: "label", text: "Name" }), name, h("div", { class: "hint", text: "What the activity and the logs call whoever holds it." })),
+        h("div", {}, h("label", { class: "label", text: "Name" }), name, h("div", { class: "hint", text: `The activity and the logs call it ${state.session.login ? `${state.session.login}/name` : "by this name"}.` })),
         h("div", {}, h("div", { class: "label", text: "Rights" }), seg),
         note, checks, error),
       actions: [
@@ -2092,7 +2367,7 @@
           proposals.filter((p) => p.module === row.module).map((p) => iconButton("proposals",
             `Its proposal to replace shared definitions (${p.state}) — open it`,
             () => openDetail(`proposal:${p.id}`, proposalTitle(p), () => proposalDetail(p, proposalNames(p))))),
-          iconButton("ban", "Close the lease — the holder's unpublished changes are dropped", () => closeLease(row), "danger")))))));
+          can("console.manage") ? iconButton("ban", "Close the lease — the holder's unpublished changes are dropped", () => closeLease(row), "danger") : null))))));
   }
 
   // Which connection works on a module the local MCP holds: every agent on
@@ -2265,12 +2540,12 @@
       memory.set(data.memory !== undefined ? bytes(data.memory) : "—", null, "resident: snapshots, trees and what they decompressed");
       documents.set(String(data.documents.open), data.documents.missing ? `+ ${data.documents.missing} missing` : null,
         `${bytes(data.documents.bytes)} of ${bytes(data.limits.open_bytes)}`, data.documents.bytes / data.limits.open_bytes);
-      sessions.set(String(data.sessions), null, "signed in with an admin token");
+      sessions.set(String(data.sessions), null, "people signed in");
       kv(server, [
         ["Version", mono(data.version)],
         ["Process", mono(`PID ${data.pid}`)],
         ["Started", when(data.started)],
-        ["Tokens", mono(data.tokens_file)],
+        ["Accounts and tokens", mono(data.tokens_file)],
       ]);
       kv(network, [
         ["Listening", h("div", { class: "chips" }, data.addresses.map((a) => h("span", { class: "chip", text: a })))],

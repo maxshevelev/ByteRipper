@@ -3,7 +3,8 @@
 #
 #   /data/store      the analysis store: revisions, reviews, registries, types
 #   /data/projects   the modules' kept Ghidra projects
-#   /data/support    tokens, console sessions, documents.json, Uploads/
+#   /data/support    server.db (accounts, tokens, sessions), documents.json,
+#                    Uploads/
 #   /data/home       the server's home: the EDK2 and type-archive cache, the
 #                    owner's compiled jar, the trash
 #   /data/config.json  optional: the server's settings (limits, idle, …); the
@@ -33,7 +34,7 @@ else
 fi
 
 tokens="$data/support/tokens.json"
-if [ ! -f "$tokens" ]; then
+if [ ! -f "$tokens" ] && [ ! -f "$data/support/server.db" ]; then
     echo "first start: making the admin token in $data/admin-token.txt"
     secret="$("${run[@]}" byteripper-server token add --no-config --name admin --rights admin --tokens "$tokens")"
     ( umask 077; printf '%s\n' "$secret" | head -1 > "$data/admin-token.txt" )

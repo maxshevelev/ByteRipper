@@ -138,7 +138,7 @@ if [ -f "$dir/var/log/server.log" ]; then
     fi
 fi
 note "tokens: $tokens_file"
-if [ -f "$tokens_file" ]; then
+if [ -f "$tokens_file" ] || [ -f "$(dirname "$tokens_file")/server.db" ]; then
     "$dir/bin/byteripper-server" token list --tokens "$tokens_file" 2>&1 | sed 's/^/      /'
 else
     note "no tokens yet ($tokens_file); the first start makes one"

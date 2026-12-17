@@ -75,7 +75,20 @@ public final class AccountStore: Sendable {
     }
 
     public func account(_ id: String) throws -> Account? {
-        try database.rows("SELECT * FROM account WHERE id = ?", [.text(id)]).first.flatMap(Self.account)
+        try Self.account(id, in: database)
+    }
+
+    static func account(_ id: String, in database: Database) throws -> Account? {
+        try database.rows("SELECT * FROM account WHERE id = ?", [.text(id)]).first.flatMap(account)
+    }
+
+    /// What an administrator hands a person: typed once, then changed.
+    public static func makeTemporaryPassword() -> String {
+        let letters = Array("abcdefghjkmnpqrstuvwxyz23456789")
+        var generator = SystemRandomNumberGenerator()
+        return (0..<4).map { _ in
+            String((0..<4).map { _ in letters.randomElement(using: &generator)! })
+        }.joined(separator: "-")
     }
 
     /// Someone who can sign in and manage the server.

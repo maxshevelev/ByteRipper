@@ -8,8 +8,10 @@ import ServerAuth
 /// What `byteripper-server` was asked to do, read from its arguments.
 public enum ServerCommand: Equatable {
     case serve(ServerConfiguration)
-    /// Make, list, rotate or revoke a token of `tokens.json`.
+    /// Make, list, rotate or revoke a token.
     case token(TokenCommand)
+    /// List the console's accounts, or give one a temporary password.
+    case account(AccountCommand)
     /// The stdio↔socket bridge an agent's client launches. No role is
     /// started: the process only copies bytes (`ServerRelay`).
     case relay(path: String)
@@ -26,11 +28,14 @@ public enum ServerCommand: Equatable {
                                  [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>]
                byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|agent|admin>]
                byteripper-server token list | rotate <id|name> | revoke <id|name>
+               byteripper-server account list | password <login>
                byteripper-server relay [--mcp-socket <path>]
                byteripper-server pack-projects [--apply] [--store <dir>] [--projects <dir>]
                                  [--ghidra-home <dir>] [--ghidra-scripts <dir>]
 
         \(TokenCommand.usage)
+
+        \(AccountCommand.usage)
 
           --cas           serve the store alone; the store is served either way,
                           and with neither --cas nor --ghidra both roles are on
@@ -43,9 +48,11 @@ public enum ServerCommand: Equatable {
           --store         the store's directory, Analysis in the server's folder
                           by default — not the app's: the app on this Mac keeps
                           its own, and reaches this one only through the server
-          --tokens        the tokens' file, tokens.json in the server's folder
-                          by default; every address needs a token
-          --support       the server's own folder — tokens.json, sessions,
+          --tokens        where an earlier build kept its tokens, tokens.json in
+                          the server's folder by default: server.db beside it
+                          holds the accounts and tokens, and takes the file's
+                          in once; every address needs a token
+          --support       the server's own folder — server.db,
                           mcp.sock, documents.json and Uploads in one place,
                           as an installed copy keeps them; --tokens and
                           --mcp-socket still win
@@ -199,6 +206,13 @@ public enum ServerCommand: Equatable {
         case "token":
             do {
                 return .token(try TokenCommand.parse(Array(rest), defaultFile: fromFile.tokensFile))
+            } catch let failure as TokenCommand.Failure {
+                throw Failure(description: failure.description)
+            }
+        case "account":
+            do {
+                return .account(try AccountCommand.parse(Array(rest),
+                                                         folder: fromFile.tokensFile.deletingLastPathComponent()))
             } catch let failure as TokenCommand.Failure {
                 throw Failure(description: failure.description)
             }

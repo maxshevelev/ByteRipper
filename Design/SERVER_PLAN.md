@@ -4,7 +4,8 @@
 > order of work and are done. `Design/SERVER_HEADLESS_PLAN.md` extends this
 > one and supersedes its MCP parts: the server holds dumps, serves a local MCP
 > on a Unix socket, keeps `tokens.json` with rights, and has a web console.
-> Read the two together; where they differ, the headless plan wins. macOS
+> Read the two together; where they differ, the headless plan wins, and over
+> both `Design/SERVER_ACCOUNTS.md`, for accounts and tokens. macOS
 > first; the other platforms are a TODO (§9).
 
 ## 1. Decision in one page

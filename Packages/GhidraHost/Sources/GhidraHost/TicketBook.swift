@@ -86,6 +86,9 @@ public actor TicketBook {
         /// The agent that took the module into work last: it may not close
         /// its own ticket or verify a remark on its own review.
         public var reviewer: String?
+        /// The holder that took it, which says whose agent `reviewer` is. For
+        /// the console alone: `Listed` leaves it out.
+        public var reviewerHolder: String?
         public var remarks: [Remark]
         public var closed: Closing?
 
@@ -100,7 +103,7 @@ public actor TicketBook {
         public var openRemarks: Int { remarks.filter { $0.status.blocksClosing }.count }
 
         enum CodingKeys: String, CodingKey {
-            case module, name, opened, reviewer, remarks, closed
+            case module, name, opened, reviewer, remarks, closed, reviewerHolder = "reviewer_holder"
         }
     }
 
@@ -110,7 +113,9 @@ public actor TicketBook {
         public let ticket: Ticket
         public init(_ ticket: Ticket) { self.ticket = ticket }
         public func encode(to encoder: Encoder) throws {
-            try ticket.encode(to: encoder)
+            var shown = ticket
+            shown.reviewerHolder = nil
+            try shown.encode(to: encoder)
             var more = encoder.container(keyedBy: Extra.self)
             try more.encode(ticket.state, forKey: .state)
             try more.encode(ticket.openRemarks, forKey: .openRemarks)
@@ -222,6 +227,14 @@ public actor TicketBook {
         }.sorted { Self.lastActivity($0) > Self.lastActivity($1) }
     }
 
+    /// The tickets any of `holders` wrote in or reviews the module of.
+    public func list(of holders: Set<String>) -> [Ticket] {
+        list().filter { ticket in
+            ticket.reviewerHolder.map(holders.contains) ?? false
+                || ticket.remarks.contains { holders.contains($0.holder) || $0.thread.contains { holders.contains($0.holder) } }
+        }
+    }
+
     public func ticket(_ module: String) -> Ticket? {
         tickets[module.lowercased()]
     }
@@ -230,11 +243,13 @@ public actor TicketBook {
 
     /// Notes which agent took the module into work, so it is not the one to
     /// close the ticket; a module with no ticket gets an empty one to keep it.
-    public func noteReviewer(_ module: String, name: String?, author: String, now: Date = Date()) throws {
+    public func noteReviewer(_ module: String, name: String?, author: String, holder: String? = nil,
+                             now: Date = Date()) throws {
         let key = try Self.module(module)
         var ticket = tickets[key] ?? Ticket(module: key, name: name, opened: Self.second(now), reviewer: nil,
                                             remarks: [], closed: nil)
         ticket.reviewer = String(author.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLimit))
+        ticket.reviewerHolder = holder
         if let name { ticket.name = name }
         tickets[key] = ticket
         try save()

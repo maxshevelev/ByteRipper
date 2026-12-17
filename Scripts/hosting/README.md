@@ -8,7 +8,7 @@ JDK. Everything the server keeps lives in one folder of the host, mounted at
 |---|---|
 | `store/` | the analysis store: published revisions, reviews, descriptions, the function and GUID registries, the shared types |
 | `projects/` | the modules' kept Ghidra projects, with their leases |
-| `support/` | tokens, console sessions, `documents.json`, `Uploads/` with the uploaded dumps, `Logs/` with the server's log |
+| `support/` | `server.db` with the accounts, tokens and console sessions, `documents.json`, `Uploads/` with the uploaded dumps, `Logs/` with the server's log |
 | `home/` | the server's cache: EDK2 at the pinned tag, the type archives, the owner's compiled jar. Rebuilt when lost, at the cost of a download and a few minutes |
 | `config.json` | optional: the server's settings — `idle`, `maxDocuments`, `maxOpenBytes`, `maxUploadBytes` (`INSTALL.md`). The folders, the address and `/mcp` are the container's |
 | `admin-token.txt` | the first admin token, written on the first start |
@@ -57,10 +57,23 @@ BYTERIPPER_DOMAIN=analysis.example.org BYTERIPPER_DATA=/srv/byteripper docker co
 sudo cat /srv/byteripper/admin-token.txt
 ```
 
-Open `https://analysis.example.org/admin`, sign in with the token, and make
-the other tokens there: `app` for a Mac's ByteRipper, `agent` for an agent's
-MCP at `https://analysis.example.org/mcp`. Delete `admin-token.txt` once the
-token is kept somewhere safe.
+Open `https://analysis.example.org/admin`, and make the first
+administrator's account with the token: the console asks for it once, and from
+then on is opened by login and password. Delete `admin-token.txt` once the token
+is kept somewhere safe.
+
+Under **Users** an administrator makes the other accounts, each with a temporary
+password. Under **My tokens** everybody makes the tokens of their own clients:
+`app` for a Mac's ByteRipper, `agent` for an agent's MCP at
+`https://analysis.example.org/mcp`. Both need an account that may review; without
+it an account makes tokens that only read the store.
+
+A lost administrator's password is set again on the host:
+
+```bash
+docker compose exec -u byteripper byteripper \
+    byteripper-server account password <login> --no-config --support /data/support
+```
 
 Keep the two variables in `/opt/byteripper/.env` instead of the command line:
 
@@ -126,5 +139,5 @@ only.
 
 Only the proxy: ports 80 and 443. Every path the server answers asks for a
 token — the console's sign-in page and its assets alone do not — and `/mcp`
-takes only a token with the `agent` right. The admin console is reachable
-from the internet: keep admin tokens few.
+takes only a token with the `agent` right. The console is reachable from
+the internet: keep administrators and admin tokens few.

@@ -25,14 +25,15 @@ public enum TokenCommand: Equatable, Sendable {
 
           add             make a token and print its secret, once; every token
                           carries cas.read
-          list            what the file holds, never a secret or a hash
+          list            the tokens, never a secret or a hash
           rotate          replace a token's secret; the old one stops working
           revoke          refuse a token from then on
 
           --rights        cas.read, cas.write, ghidra.use, agent, admin
           --preset        reader (cas.read), app (cas.read, cas.write,
                           ghidra.use), agent (cas.read, agent), admin (all)
-          --tokens        the file, this server's own by default
+          --tokens        a file in the server's folder, tokens.json by default: the
+                          tokens are in server.db beside it
         """
 
     /// `arguments` follows the `token` verb.
@@ -108,14 +109,14 @@ public enum TokenCommand: Equatable, Sendable {
             return """
                 \(secret)
 
-                token \(token.id) "\(token.name)", rights \(Self.names(token.rights)), in \(file.path)
+                token \(token.id) "\(token.name)", rights \(Self.names(token.rights))
                 The secret is shown once and kept nowhere. Paste it into the app's
                 Settings ▸ Code Analysis: the app writes it to the file the skill's
                 scripts read on that Mac.
                 """
         case .list(let file):
             let tokens = try TokenStore.open(at: file).all()
-            guard !tokens.isEmpty else { return "no tokens in \(file.path)" }
+            guard !tokens.isEmpty else { return "no tokens yet" }
             return Self.table(tokens)
         case .rotate(let id, let file):
             let store = try TokenStore.open(at: file)

@@ -92,7 +92,7 @@ if [ -z "$port" ]; then
 fi
 echo "$port" > "$dir/var/port"
 
-if [ ! -f "$tokens_file" ]; then
+if [ ! -f "$tokens_file" ] && [ ! -f "$(dirname "$tokens_file")/server.db" ]; then
     echo "first start: making this install's admin token in $tokens_file"
     secret="$("$server" token add --name admin --rights admin --tokens "$tokens_file")"
     ( umask 077; printf '%s\n' "$secret" | head -1 > "$dir/var/admin-token.txt" )

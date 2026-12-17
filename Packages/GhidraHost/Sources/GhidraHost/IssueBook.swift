@@ -196,6 +196,11 @@ public actor IssueBook {
         issues.filter { all || !$0.status.isClosed }.reversed()
     }
 
+    /// The reports of any of `reporters`, closed ones too, newest first.
+    public func list(of reporters: Set<String>) -> [Issue] {
+        issues.filter { reporters.contains($0.reporter) }.reversed()
+    }
+
     /// One reporter's reports, open and resolved, newest first: what an
     /// agent reads to learn which of its reports were answered, and how.
     public func mine(_ reporter: String, limit: Int = 50) -> [Issue] {

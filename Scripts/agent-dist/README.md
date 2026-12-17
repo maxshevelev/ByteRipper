@@ -36,13 +36,13 @@ Or, by hand:
 ./scripts/doctor.sh         # what is there, what is missing
 ```
 
-On the first start the admin token is made in the tokens file the
-configuration names — or in `var/support/tokens.json` when it names none — and
-the secret is written to `var/admin-token.txt`.
+On the first start the server's admin token is made and its secret written to
+`var/admin-token.txt`.
 
 The console is at `http://127.0.0.1:<port>/admin` — the first free port from
-8765, written to `var/port`, or `BYTERIPPER_PORT`; the token is in
-`var/admin-token.txt`. Upload a dump there — choose the file or drop it on
+8765, written to `var/port`, or `BYTERIPPER_PORT`. The
+first time it asks for the token in `var/admin-token.txt` and makes your account
+with it; from then on you sign in with your login and password. Upload a dump there — choose the file or drop it on
 Documents ▸ Add a dump — and the agent's tools see it.
 
 ## With a server elsewhere
@@ -56,7 +56,8 @@ BYTERIPPER_SERVER_URL=http://analysis-host:8780
 BYTERIPPER_AGENT_TOKEN_FILE=~/ByteRipperDocker/agent-token.txt
 ```
 
-The token is one with the `agent` right, made in that server's console.
+The token is one with the `agent` right, made in that server's console by a
+user who may review.
 `scripts/agent.sh` then checks the server answers and opens the session on its
 `/mcp`; the token goes into the session's environment, never into
 `.mcp.json`. `start-server.sh` refuses to start this copy's own server while

@@ -88,7 +88,9 @@ extension GhidraHost {
         case .reviewer:
             let module = try await held()
             let name = request.agent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !name.isEmpty { try await tickets.noteReviewer(module, name: known(module).name, author: name) }
+            if !name.isEmpty {
+                try await tickets.noteReviewer(module, name: known(module).name, author: name, holder: caller.holder)
+            }
             guard let ticket = await tickets.ticket(module) else {
                 return try TicketBook.encoder.encode(["module": module, "state": "none"])
             }

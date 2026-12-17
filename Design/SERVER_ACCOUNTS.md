@@ -1,5 +1,7 @@
 # Accounts of the analysis server
 
+> Status: accepted on 2026-12-17. Stage 1 (§7) is built; stage 2 is not.
+
 People sign in to the console with a login and a password, and make the tokens
 of their own clients there. This replaces the sign-in by admin token
 (`SERVER_HEADLESS_PLAN.md` §5). Up to 50 accounts are expected.
@@ -32,7 +34,7 @@ permissions; `review` is given to an account by itself.
 | `console.read`: documents, activity, status, every issue and ticket | yes | yes | no |
 | `console.manage`: every change the console makes | yes | no | no |
 | `accounts.manage`: accounts, and everybody's tokens | yes | no | no |
-| `tokens.own`: the account's own tokens and the page on connecting a client | yes | yes | yes |
+| `tokens.own`: the account's own tokens | yes | yes | yes |
 | `records.own`: the issues and tickets of the account's agents, read only | yes | yes | yes |
 | `review`: take modules into work and publish reviews | yes | no | when an administrator gives it; off at first |
 

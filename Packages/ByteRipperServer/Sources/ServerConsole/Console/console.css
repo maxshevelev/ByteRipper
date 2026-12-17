@@ -1168,3 +1168,6 @@ tr.opens.selected td { background: var(--accent-soft); }
 .sheet-status .grow { flex: 1; }
 .btn.decided[disabled] { opacity: 1; background: var(--ok-soft); border-color: transparent; color: var(--ok); }
 .btn.danger.decided[disabled] { background: var(--danger-soft); color: var(--danger); }
+
+/* A right its account has lost: the token was made with it and does not have it now. */
+.right.withheld { text-decoration: line-through; opacity: 0.55; }
