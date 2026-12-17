@@ -37,11 +37,11 @@ public struct RecordShelf<Record: Codable & Sendable>: Sendable {
         try database.run("DELETE FROM record WHERE book = ? AND id = ?", [.text(book), .text(id)])
     }
 
-    /// Takes in, once, the JSON file an earlier build kept this book in. The
-    /// file stays where it is and is not read again. One that does not read is
-    /// an error, not an empty book.
+    /// Takes in, once, the JSON file an earlier build kept this book in, and
+    /// deletes it. One that does not read is an error, not an empty book, and
+    /// stays.
     public func takeOver(_ file: URL, id: (Record) -> String) throws {
-        try database.once("\(book) from its file") {
+        try database.once("\(book) from its file", from: [file]) {
             guard FileManager.default.fileExists(atPath: file.path) else { return }
             let records: [Record]
             do {
@@ -89,12 +89,15 @@ extension Database {
         );
         """
 
-    /// Does `body` and notes it, unless `what` was noted before.
-    public func once(_ what: String, _ body: () throws -> Void) throws {
+    /// Does `body` and notes it, unless `what` was noted before. `files` are
+    /// what it takes in: deleted once the database holds it, so nothing is left
+    /// that nobody reads. One a stopped server left goes at the next start.
+    public func once(_ what: String, from files: [URL], _ body: () throws -> Void) throws {
         try transaction {
             guard try rows("SELECT what FROM done WHERE what = ?", [.text(what)]).isEmpty else { return }
             try body()
             try run("INSERT INTO done (what, at) VALUES (?, ?)", [.text(what), .real(Date().timeIntervalSince1970)])
         }
+        for file in files { try? FileManager.default.removeItem(at: file) }
     }
 }

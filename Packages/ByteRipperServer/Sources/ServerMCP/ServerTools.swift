@@ -41,6 +41,30 @@ public enum ServerTools {
         return tools
     }
 
+    /// What an agent gets whose account may not review: the base of published
+    /// analyses, read, and reports about the tools with the answers to them.
+    /// The dumps and Ghidra's programs, which hold unpublished work, are a
+    /// review's. Named one by one: a new tool is a reader's only when it is
+    /// put here.
+    nonisolated static let readingNames: Set<String> = [
+        "code_query", "library_registry", "guid_registry", "register_registry", "ghidra_modules",
+        "ghidra_report_issue", "ghidra_issues", "ghidra_issue_confirm"
+    ]
+
+    public static func reading(of tools: [AgentTool]) -> [AgentTool] {
+        tools.filter { readingNames.contains($0.name) }
+    }
+
+    public static let readingInstructions = """
+        This server keeps the published code analyses of firmware modules, and this connection reads them: its \
+        account has no review permission. `ghidra_modules` lists the modules by name and SHA-256, `code_query` with \
+        a `module` reads one — functions, C, references, strings, usages — and `library_registry`, \
+        `guid_registry` and `register_registry` read what the modules share. Addresses and sizes are hex \
+        strings ("0x7F3000") both ways. A list comes in pages: pass `next` back as `after` until it is null. A tool that \
+        answers wrong or fails is reported with `ghidra_report_issue`; `ghidra_issues` reads the answer, and \
+        `ghidra_issue_confirm` says whether the fix works.
+        """
+
     /// The UEFI Structure's queries the server serves, in the module's words
     /// (`ServerToolText` rewords some). `region_scan` is not among them: it is
     /// the next stage (`Design/SERVER_HEADLESS_PLAN.md` decision 15).

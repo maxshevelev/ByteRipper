@@ -80,6 +80,7 @@ final class ActivityLogTests: XCTestCase {
             """.utf8).write(to: file)
         let log = try ActivityLog(database: testDatabase(in: directory), earlier: file)
         XCTAssertEqual(log.events().map(\.seq), [7, 8])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the file is deleted")
         XCTAssertEqual(log.append(.init(kind: ActivityLog.Kind.serverStop)).seq, 9)
         let again = try ActivityLog(database: testDatabase(in: directory), earlier: file)
         XCTAssertEqual(again.events().map(\.seq), [7, 8, 9])
@@ -93,5 +94,6 @@ final class ActivityLogTests: XCTestCase {
         let log = try ActivityLog(database: testDatabase(in: directory), earlier: directory.appendingPathComponent("events.jsonl"))
         XCTAssertEqual(log.events(), [])
         XCTAssertEqual(log.append(.init(kind: ActivityLog.Kind.serverStart)).seq, 42)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("events.pruned").path))
     }
 }

@@ -44,9 +44,14 @@ permissions; `review` is given to an account by itself.
 
 - A token belongs to one account. Its rights at a request are the rights it was
   made with, cut to what the account may have at that moment.
-- `review` allows `cas.read`, `cas.write`, `ghidra.use` and `agent`. Without it
-  an account has `cas.read` alone: it reads the artifacts. `/mcp` serves every
-  tool, the writing ones included, so `agent` needs `review`.
+- Every account may have `cas.read` and `agent`; `review` adds `cas.write` and
+  `ghidra.use`.
+- `/mcp` serves an agent whose account has `review` every tool. One without it
+  reads: `code_query`, the registries and the list of modules, and it may report
+  a problem with a tool and follow the answer, which are its account's issues.
+  Dumps and Ghidra's programs, with their unpublished work, are a review's. The
+  list is named in code (`ServerTools.readingNames`). A change of the permission
+  ends the agent's session; its next one has the other tools.
 - Taking `review` away leaves the account's tokens reading. Disabling the
   account refuses them.
 - The `admin` right is for an administrator's token only.
@@ -82,7 +87,7 @@ The server filters; a record that is not the account's is answered as not found.
 
 - At the first start the tokens of `tokens.json` go into the database with their
   secrets' hashes, names and rights unchanged, so no client is set up again.
-  The file stays where it is and is no longer read.
+  The file is then deleted, with the sessions and the lock beside it.
 - While there is no administrator's account, the console accepts an admin token
   and asks for nothing but the first administrator's login and password. After
   that it accepts accounts only. An admin token still opens `/admin/api` as a
@@ -91,10 +96,11 @@ The server filters; a record that is not the account's is answered as not found.
   gives each to an account; its older issues and tickets go with it.
 
 - The tickets, issues, type proposals and events go into the database at the
-  first start from the files in the store's `private/`, once. The files stay
-  where they are. One that does not read stops the start with its name.
-- An earlier build started again on the same folder goes on with the old files,
-  and does not see what was written since.
+  first start from the files in the store's `private/`, once, and the
+  files are deleted. One that does not read stops the start with its name and
+  stays.
+- An earlier build cannot go on with the folder: the way back is the copy of
+  the data made before the installation.
 
 ## 7. Order
 

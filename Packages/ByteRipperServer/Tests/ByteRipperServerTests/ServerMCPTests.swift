@@ -88,6 +88,18 @@ final class ServerMCPTests: XCTestCase {
         XCTAssertEqual(names.count, Set(names).count)
     }
 
+    /// A reader's tools are all there, and none of them changes an artifact:
+    /// what it may write is a report about a tool.
+    @MainActor
+    func testAReadersToolsChangeNoArtifact() throws {
+        let all = tools(ghidra: NoGhidra())
+        let reading = ServerTools.reading(of: all)
+        XCTAssertEqual(Set(reading.map(\.name)), ServerTools.readingNames)
+        XCTAssertEqual(reading.filter { !$0.annotations.readOnly }.map(\.name).sorted(),
+                       ["ghidra_issue_confirm", "ghidra_report_issue"])
+        for name in reading.map(\.name) { XCTAssertTrue(ServerTools.readingInstructions.contains(name), name) }
+    }
+
     /// Every owner call a Ghidra tool makes is a route of the bridge: the app
     /// relays a tool to the server by its call name, and a name the server's
     /// lists lack is refused there — `ghidra_flow_override`,

@@ -68,13 +68,13 @@ final class AccountStoreTests: XCTestCase {
     func testReviewIsGivenToAUserAndToNobodyElse() throws {
         let ada = try accounts.add(login: "ada", name: "", role: .user, temporaryPassword: password)
         XCTAssertEqual(ada.permissions, [.tokensOwn, .recordsOwn])
-        XCTAssertEqual(ada.permissions.tokenRights, [.casRead])
+        XCTAssertEqual(ada.permissions.tokenRights, [.casRead, .agent])
         let reviewing = try accounts.update(ada.id, review: true)
         XCTAssertEqual(reviewing.permissions, [.tokensOwn, .recordsOwn, .review])
         XCTAssertEqual(reviewing.permissions.tokenRights, [.casRead, .casWrite, .ghidraUse, .agent])
         let observing = try accounts.update(ada.id, role: .observer, review: true)
         XCTAssertEqual(observing.permissions, [.consoleRead, .tokensOwn, .recordsOwn])
-        XCTAssertEqual(observing.permissions.tokenRights, [.casRead])
+        XCTAssertEqual(observing.permissions.tokenRights, [.casRead, .agent])
         // Not brought back by the role alone.
         XCTAssertFalse(try accounts.update(ada.id, role: .user).review)
         XCTAssertEqual(try accounts.update(ada.id, disabled: true).permissions, [])

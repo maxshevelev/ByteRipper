@@ -165,19 +165,20 @@ public final class ActivityLog: @unchecked Sendable {
     }
 
     private func takeOver(_ file: URL) throws {
-        try database.once("event from its file") {
+        // Beside it, the last number at the last pruning: one that dropped
+        // every event must not have them numbered again.
+        let pruned = file.deletingPathExtension().appendingPathExtension("pruned")
+        try database.once("event from its file", from: [file, pruned]) {
             let decoder = JSONDecoder()
+            let data = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : Data()
             // A line cut short by a server that died is skipped.
-            let earlier = ((try? Data(contentsOf: file)) ?? Data()).split(separator: UInt8(ascii: "\n"))
+            let earlier = data.split(separator: UInt8(ascii: "\n"))
                 .compactMap { try? decoder.decode(Event.self, from: Data($0)) }
             var last = 0
             for event in earlier where event.seq > last {
                 try insert(event, seq: event.seq)
                 last = event.seq
             }
-            // Beside it, the last number at the last pruning: one that dropped
-            // every event must not have them numbered again.
-            let pruned = file.deletingPathExtension().appendingPathExtension("pruned")
             let given = ((try? String(contentsOf: pruned, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline)
                 .dropFirst().first.flatMap { Int($0) } ?? 0
             if given > last {

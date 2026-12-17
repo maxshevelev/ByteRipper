@@ -377,14 +377,14 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(ended, 401)
         let ada = try signed(by: changed.response)
 
-        // Without review: a token that reads, and no other.
+        // Without review: tokens that read, for a Mac and for an agent.
         let presets = try await call("GET", "/admin/api/tokens", signed: ada)
-        XCTAssertEqual(presets.body?["presets"]?.objectValue?.keys.sorted(), ["reader"])
-        for preset in ["app", "agent", "admin"] {
+        XCTAssertEqual(presets.body?["presets"]?.objectValue?.keys.sorted(), ["agent", "reader"])
+        for preset in ["app", "admin"] {
             let refused = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": preset, "preset": preset])
             XCTAssertEqual(refused.status, 403, preset)
         }
-        // With it: the app and an agent, never admin. Taken away, the token
+        // With it: the app too, never admin. Taken away, the token
         // it made only reads.
         _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["review": true])
         let mac = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": "mac", "preset": "app"])

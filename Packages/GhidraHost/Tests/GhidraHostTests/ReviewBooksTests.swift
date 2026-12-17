@@ -44,12 +44,18 @@ final class ReviewBooksTests: XCTestCase {
         XCTAssertEqual(tickets, earlier.1)
         let proposals = await books.typeProposals.list()
         XCTAssertEqual(proposals, earlier.2)
-        // Taken off the board, it does not come back from the file.
+        for name in ["issues.json", "tickets.json", "type-proposals.json"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path), "\(name) is left")
+        }
+        // Taken off the board, it does not come back, not even from a file a
+        // server stopped before it was deleted has left.
+        try TicketBook.encoder.encode(earlier.1).write(to: folder.appendingPathComponent("tickets.json"))
         _ = try await books.tickets.remove(module: module)
         _ = try await books.issues.resolve(issues[0].id, by: "console", note: "done")
         let again = try ReviewBooks(database: testDatabase(in: folder), earlier: folder)
         let left = await again.tickets.list()
         XCTAssertEqual(left, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("tickets.json").path))
         let moved = await again.issues.list(all: true)
         XCTAssertEqual(moved.map(\.id), issues.map(\.id), "in the order they were reported")
         XCTAssertEqual(moved.first?.status, .awaitingConfirmation)
@@ -65,6 +71,7 @@ final class ReviewBooksTests: XCTestCase {
         XCTAssertThrowsError(try ReviewBooks(database: testDatabase(in: folder), earlier: folder)) {
             XCTAssertTrue("\($0)".contains("tickets.json"), "\($0)")
         }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "what did not read stays")
         try whole.write(to: file)
         let tickets = try await ReviewBooks(database: testDatabase(in: folder), earlier: folder).tickets.list()
         XCTAssertEqual(tickets, earlier.1)

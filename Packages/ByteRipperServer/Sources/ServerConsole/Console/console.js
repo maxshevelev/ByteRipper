@@ -2022,7 +2022,7 @@
     const revoked = h("div", {});
     const root = h("div", { class: "stack" },
       can("review") ? null : h("div", { class: "notice" }, icon("alert", 16),
-        h("div", { text: "Your account reads the analysis store. To review modules and publish, ask an administrator for the review permission." })),
+        h("div", { text: "Your account and its agents read the published analyses. To review modules and publish, ask an administrator for the review permission." })),
       live.root, revoked);
 
     function update(data) {
@@ -2117,7 +2117,7 @@
 
   const ROLE_NOTES = {
     admin: "Full control: users, tokens, documents, every issue and ticket. Reviews and publishes.",
-    observer: "Sees the whole console and changes nothing in it. Makes tokens that read the store.",
+    observer: "Sees the whole console and changes nothing in it. Their tokens and agents read the published analyses.",
     user: "Makes tokens for their own clients and follows the issues and tickets of their own agents.",
   };
 
@@ -2264,6 +2264,9 @@
     custom: "Pick the rights one by one. Every token reads the store.",
   };
 
+  // What an agent's token is for an account that may not review.
+  const AGENT_READS = "The server's MCP over HTTP at /mcp, read only: the published analyses and the registries. An agent that reviews needs the review permission.";
+
   function newToken({ presets, rights }) {
     const name = h("input", { class: "field", placeholder: "e.g. studio-mac", autocomplete: "off", spellcheck: "false" });
     const note = h("div", { class: "preset-note" });
@@ -2274,7 +2277,7 @@
     const choose = (which) => {
       preset = which;
       [...seg.children].forEach((b) => b.classList.toggle("on", b.dataset.preset === which));
-      note.textContent = PRESET_NOTES[which];
+      note.textContent = which === "agent" && !can("review") ? AGENT_READS : PRESET_NOTES[which];
       checks.hidden = which !== "custom";
       if (which !== "custom") {
         const granted = presets[which] || [];

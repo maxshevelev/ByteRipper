@@ -10,7 +10,7 @@ public struct ReviewBooks: Sendable {
     public let typeProposals: TypeProposalBook
 
     /// `earlier` is the store's private folder, where earlier builds kept each
-    /// book as a JSON file: taken in once, and left there.
+    /// book as a JSON file: taken in once, and deleted.
     public init(database: Database, earlier: URL? = nil) throws {
         func file(_ name: String) -> URL? { earlier?.appendingPathComponent(name, isDirectory: false) }
         issues = try IssueBook(database: database, earlier: file("issues.json"))

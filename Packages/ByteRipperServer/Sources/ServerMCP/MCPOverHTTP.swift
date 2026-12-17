@@ -21,6 +21,8 @@ import HTTPService
 /// modern request without one is served on a connection of its own.
 public actor MCPOverHTTP {
     public let server: AgentServer
+    /// What a client whose account may not review is served from.
+    public let reading: AgentServer
     private let activity: ServerActivity
     /// A session nobody used for this long is closed.
     public let idleLimit: TimeInterval
@@ -35,12 +37,15 @@ public actor MCPOverHTTP {
         /// The token the session was opened with: another token's request
         /// names a session it cannot use.
         let principal: String
+        /// Whether it was opened for reading alone.
+        let readOnly: Bool
         let number: Int
         var lastUsed: Date
     }
 
-    public init(server: AgentServer, activity: ServerActivity, remote: Bool = false, idleLimit: TimeInterval = 3600) {
+    public init(server: AgentServer, reading: AgentServer, activity: ServerActivity, remote: Bool = false, idleLimit: TimeInterval = 3600) {
         self.server = server
+        self.reading = reading
         self.activity = activity
         self.remote = remote
         self.idleLimit = idleLimit
@@ -91,7 +96,9 @@ public actor MCPOverHTTP {
         var sessionID = request.headers[Self.sessionHeader]
         let session: Session
         if let given = sessionID {
-            guard let found = sessions[given], found.principal == principal.id else {
+            guard let found = sessions[given], found.principal == principal.id,
+                  // Review given or taken away since: the tools are others.
+                  found.readOnly == principal.readOnly else {
                 throw HTTPError(.notFound, "no such MCP session: start again with initialize")
             }
             session = found
@@ -155,7 +162,7 @@ public actor MCPOverHTTP {
             return number
         }
         let connection = AgentConnection(
-            server: server,
+            server: principal.readOnly ? reading : server,
             connection: AgentConnectionTag(number: number, about: about),
             send: { mailbox.deliver($0) },
             observer: { record in
@@ -167,7 +174,8 @@ public actor MCPOverHTTP {
             onCallStarted: { record in
                 Task { @MainActor in activity.started(record, connection: number) }
             })
-        return Session(connection: connection, mailbox: mailbox, principal: principal.id, number: number,
+        return Session(connection: connection, mailbox: mailbox, principal: principal.id,
+                       readOnly: principal.readOnly, number: number,
                        lastUsed: Date())
     }
 

@@ -37,10 +37,11 @@ public enum Role: String, CaseIterable, Codable, Sendable {
 
 public extension Set where Element == Permission {
     /// The rights a token may have under these permissions (§3). Reading the
-    /// artifacts needs none of them: it is what an account is for.
+    /// artifacts needs none of them, for an agent as for an app: it is what an
+    /// account is for. What an agent may do beyond reading is `review`'s.
     var tokenRights: Set<HTTPRight> {
-        var rights: Set<HTTPRight> = [.casRead]
-        if contains(.review) { rights.formUnion([.casWrite, .ghidraUse, .agent]) }
+        var rights: Set<HTTPRight> = [.casRead, .agent]
+        if contains(.review) { rights.formUnion([.casWrite, .ghidraUse]) }
         if contains(.consoleManage), contains(.accountsManage) { rights.insert(.admin) }
         return rights
     }

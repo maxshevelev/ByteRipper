@@ -120,15 +120,17 @@ public final class TokenStore: @unchecked Sendable {
     public func principal(for secret: String) throws -> HTTPPrincipal? {
         guard !secret.isEmpty, let token = try live(Self.hash(secret)) else { return nil }
         var rights = token.granted
+        var readOnly = false
         if let id = token.account {
             guard let account = try AccountStore.account(id, in: database), !account.disabled else { return nil }
             rights.formIntersection(account.permissions.tokenRights)
+            readOnly = !account.permissions.contains(.review)
         }
         noteUse(of: token.id)
         // An administrator's token drives the console's API from a script.
         let permissions: Set<Permission> = rights.contains(.admin) ? Set(Permission.allCases) : []
         return HTTPPrincipal(id: token.id, name: token.name, rights: rights, account: token.account,
-                             permissions: Set(permissions.map(\.rawValue)))
+                             permissions: Set(permissions.map(\.rawValue)), readOnly: readOnly)
     }
 
     /// Whether a live token has this secret — a check, not a use.
@@ -305,8 +307,8 @@ public final class TokenStore: @unchecked Sendable {
     }
 
     /// Takes the tokens of `tokens.json` while the database has none: their
-    /// secrets go on working. The file is left where it is and not read again
-    /// — a token is never deleted, so the database is not empty after it.
+    /// secrets go on working. Once the database holds every one of them the
+    /// file is deleted, with the lock and the sessions kept beside it.
     public func takeOver(_ url: URL) throws {
         try database.transaction {
             guard try database.rows("SELECT id FROM token LIMIT 1").isEmpty,
@@ -322,6 +324,22 @@ public final class TokenStore: @unchecked Sendable {
                 try insert(Token(id: token.id, name: token.name, hash: token.hash, rights: Self.sorted(Set(token.rights)),
                                  created: token.created, lastUsed: token.lastUsed, revoked: token.revoked, account: nil))
             }
+        }
+        // Also a file a stopped server left; one with a token the database has
+        // not got is somebody's and stays.
+        let files = FileManager.default
+        if let data = try? Data(contentsOf: url) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let held = Set(try all().map(\.id))
+            guard let earlier = try? decoder.decode(Earlier.self, from: data),
+                  earlier.tokens.allSatisfy({ held.contains($0.id) }) else { return }
+            try? files.removeItem(at: url)
+        }
+        guard !files.fileExists(atPath: url.path) else { return }
+        for left in [url.appendingPathExtension("lock"),
+                     url.deletingLastPathComponent().appendingPathComponent("sessions.json")] {
+            try? files.removeItem(at: left)
         }
     }
 

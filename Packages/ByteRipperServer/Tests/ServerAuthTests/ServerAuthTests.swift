@@ -106,10 +106,17 @@ final class TokenStoreTests: XCTestCase {
 
         let reading = try accounts.update(ada.id, review: false)
         XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead])
+        // Its agent goes on reading, and the server knows it only reads.
+        let (_, agent) = try store.add(name: "agent", rights: TokenPreset.agent.rights, account: reading)
+        XCTAssertEqual(try store.principal(for: agent)?.rights, [.casRead, .agent])
+        XCTAssertEqual(try store.principal(for: agent)?.readOnly, true)
+        let (_, nobodys) = try store.add(name: "old agent", rights: TokenPreset.agent.rights)
+        XCTAssertEqual(try store.principal(for: nobodys)?.readOnly, false, "one from before accounts keeps its rights")
         assertFails(.rightsBeyondAccount([.casWrite, .ghidraUse]),
                     try store.add(name: "b", rights: TokenPreset.app.rights, account: reading))
         _ = try accounts.update(ada.id, review: true)
         XCTAssertEqual(try store.principal(for: secret)?.rights, TokenPreset.app.rights)
+        XCTAssertEqual(try store.principal(for: agent)?.readOnly, false)
 
         _ = try accounts.update(ada.id, disabled: true)
         XCTAssertNil(try store.principal(for: secret))
@@ -221,9 +228,25 @@ final class TokenStoreTests: XCTestCase {
         XCTAssertEqual(principal?.rights, TokenPreset.app.rights)
         XCTAssertNotNil(try opened.all().first?.lastUsed)
 
-        // Once: what is revoked since does not come back with the file.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.tokens.path), "taken in, it is deleted")
+
+        // Once: what is revoked since does not come back with a file a server
+        // stopped before it was deleted has left. What lay beside it goes too.
         try opened.revoke("t1")
+        try writeEarlier(secret: "an earlier secret")
+        let beside = [scratch.tokens.appendingPathExtension("lock"), scratch.url.appendingPathComponent("sessions.json")]
+        for file in beside { try Data().write(to: file) }
         XCTAssertNil(try TokenStore.open(at: scratch.tokens).principal(for: "an earlier secret"))
+        for file in [scratch.tokens] + beside {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent)
+        }
+    }
+
+    /// A file with a token the database has not got is not deleted.
+    func testAFileOfOtherTokensStays() throws {
+        _ = try TokenStore.open(at: scratch.tokens).add(name: "app", rights: [])
+        try writeEarlier(secret: "s")
+        XCTAssertEqual(try TokenStore.open(at: scratch.tokens).all().count, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.tokens.path))
     }
 

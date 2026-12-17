@@ -8,7 +8,8 @@ public enum HTTPRight: String, CaseIterable, Codable, Sendable, Hashable {
     case casWrite = "cas.write"
     case ghidraUse = "ghidra.use"
     /// The server's MCP over HTTP: an agent on another machine, with every
-    /// tool the local socket serves. Given only by name: `admin` does not
+    /// tool the local socket serves, or the reading ones where its account may
+    /// not review (`HTTPPrincipal.readOnly`). Given only by name: `admin` does not
     /// carry it, so no token reaches the MCP until one is made for it.
     case agent = "agent"
     case admin = "admin"
@@ -24,14 +25,18 @@ public struct HTTPPrincipal: Equatable, Hashable, Sendable {
     public var account: String?
     /// What it may do on the server's console, in the console's own words.
     public var permissions: Set<String>
+    /// Its account may read and not review: the MCP gives it the reading tools
+    /// alone (`Design/SERVER_ACCOUNTS.md` §3).
+    public var readOnly: Bool
 
     public init(id: String, name: String, rights: Set<HTTPRight>, account: String? = nil,
-                permissions: Set<String> = []) {
+                permissions: Set<String> = [], readOnly: Bool = false) {
         self.id = id
         self.name = name
         self.rights = rights
         self.account = account
         self.permissions = permissions
+        self.readOnly = readOnly
     }
 
     /// `admin` carries every other right with it but `agent`: it is the

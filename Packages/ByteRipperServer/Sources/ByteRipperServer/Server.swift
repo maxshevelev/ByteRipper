@@ -171,7 +171,10 @@ public final class Server {
         // The same tools over HTTP, for an agent on another machine: behind a
         // token with the `agent` right, its calls made by that token's name.
         // The console lists its connections beside the socket's.
-        router.merge(MCPOverHTTP(server: agentServer, activity: socket.activity,
+        // One whose account may not review is given the reading tools.
+        let readingServer = AgentServer(info: agentServer.info, instructions: ServerTools.readingInstructions,
+                                        tools: ServerTools.reading(of: tools), limits: agentServer.limits)
+        router.merge(MCPOverHTTP(server: agentServer, reading: readingServer, activity: socket.activity,
                                  remote: configuration.remoteMCP).routes())
 
         // The console, on every address behind the admin token, and only

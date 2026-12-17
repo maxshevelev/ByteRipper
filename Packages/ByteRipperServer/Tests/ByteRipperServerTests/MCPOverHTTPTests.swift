@@ -17,6 +17,11 @@ final class MCPOverHTTPTests: XCTestCase {
         AgentServer(info: AgentServerInfo(name: "byteripper-server", version: "1"), tools: [whoTool])
     }
 
+    static func reading() -> AgentServer {
+        AgentServer(info: AgentServerInfo(name: "byteripper-server", version: "1"),
+                    tools: [AgentTool(name: "look", description: "Reads.") { _ in .text("read") }])
+    }
+
     let agent = HTTPPrincipal(id: "t1", name: "ec-manager", rights: [.casRead, .agent])
     let other = HTTPPrincipal(id: "t2", name: "studio-mac", rights: [.casRead, .agent])
 
@@ -29,7 +34,7 @@ final class MCPOverHTTPTests: XCTestCase {
     }
 
     func testASessionCallsAToolAsTheTokensName() async throws {
-        let mcp = MCPOverHTTP(server: Self.server(), activity: await MainActor.run { ServerActivity() })
+        let mcp = MCPOverHTTP(server: Self.server(), reading: Self.reading(), activity: await MainActor.run { ServerActivity() })
         let router = mcp.routes()
         let opening = await router.handle(request(["jsonrpc": "2.0", "id": 1, "method": "initialize",
                                                    "params": ["protocolVersion": "2025-06-18",
@@ -72,7 +77,7 @@ final class MCPOverHTTPTests: XCTestCase {
     /// A request without a session — the modern era's — is served on a
     /// connection of its own, and leaves no session behind.
     func testARequestWithoutASessionIsAnsweredAlone() async throws {
-        let mcp = MCPOverHTTP(server: Self.server(), activity: await MainActor.run { ServerActivity() })
+        let mcp = MCPOverHTTP(server: Self.server(), reading: Self.reading(), activity: await MainActor.run { ServerActivity() })
         let answer = await mcp.routes().handle(request(
             ["jsonrpc": "2.0", "id": 7, "method": "tools/call",
              "params": ["name": "who", "arguments": [:],
@@ -87,10 +92,39 @@ final class MCPOverHTTPTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    /// An account that may not review reads, with or without a session; a
+    /// tool that writes is not there for it. Given review, its session ends.
+    func testAReadingAccountGetsTheReadingToolsAlone() async throws {
+        let mcp = MCPOverHTTP(server: Self.server(), reading: Self.reading(), activity: await MainActor.run { ServerActivity() })
+        let router = mcp.routes()
+        var reader = HTTPPrincipal(id: "t3", name: "ada/agent", rights: [.casRead, .agent], account: "a", readOnly: true)
+        let meta: JSONValue = ["io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                               "io.modelcontextprotocol/clientInfo": ["name": "probe", "version": "1"]]
+        func call(_ tool: String, session: String? = nil) async throws -> JSONValue {
+            let answer = await router.handle(request(
+                ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                 "params": ["name": .string(tool), "arguments": [:], "_meta": meta]], by: reader, session: session))
+            return try JSONValue.parse(answer.body)
+        }
+        let looked = try await call("look")
+        XCTAssertEqual(looked["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue, "read")
+        let refused = try await call("who")
+        XCTAssertNotNil(refused["error"], "\(refused)")
+
+        let opening = await router.handle(request(["jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                                   "params": ["protocolVersion": "2025-06-18",
+                                                              "clientInfo": ["name": "claude-code"]]], by: reader))
+        let session = try XCTUnwrap(opening.headers["mcp-session-id"])
+        reader.readOnly = false
+        let after = await router.handle(request(["jsonrpc": "2.0", "id": 2, "method": "tools/list"],
+                                                by: reader, session: session))
+        XCTAssertEqual(after.status.code, 404)
+    }
+
     /// Only a token with the `agent` right reaches the route.
     @MainActor
     func testTheRouteAsksForTheAgentRight() {
-        let mcp = MCPOverHTTP(server: Self.server(), activity: ServerActivity())
+        let mcp = MCPOverHTTP(server: Self.server(), reading: Self.reading(), activity: ServerActivity())
         let access = mcp.routes().route(method: "POST", path: "/mcp")?.access
         XCTAssertEqual(access, .rights([.agent]))
         let app = HTTPPrincipal(id: "a", name: "app", rights: [.casRead, .casWrite, .ghidraUse])
@@ -104,7 +138,7 @@ final class MCPOverHTTPTests: XCTestCase {
     /// a request with no known address is not this machine's.
     func testTheMCPIsThisMachinesUnlessOpened() async throws {
         let hello: JSONValue = ["jsonrpc": "2.0", "id": 1, "method": "tools/list"]
-        let local = MCPOverHTTP(server: Self.server(), activity: await MainActor.run { ServerActivity() })
+        let local = MCPOverHTTP(server: Self.server(), reading: Self.reading(), activity: await MainActor.run { ServerActivity() })
         for peer in ["127.0.0.1:52000", "::1:52000", "[::1]:52000", "::ffff:127.0.0.1:52000"] {
             let answer = await local.routes().handle(request(hello, by: agent, peer: peer))
             XCTAssertEqual(answer.status.code, 200, peer)
@@ -119,7 +153,7 @@ final class MCPOverHTTPTests: XCTestCase {
         let unknownStatus = await local.routes().handle(unknown).status.code
         XCTAssertEqual(unknownStatus, 403)
 
-        let open = MCPOverHTTP(server: Self.server(), activity: await MainActor.run { ServerActivity() }, remote: true)
+        let open = MCPOverHTTP(server: Self.server(), reading: Self.reading(), activity: await MainActor.run { ServerActivity() }, remote: true)
         let remoteStatus = await open.routes().handle(request(hello, by: agent, peer: "192.168.1.20:52000")).status.code
         XCTAssertEqual(remoteStatus, 200)
     }
