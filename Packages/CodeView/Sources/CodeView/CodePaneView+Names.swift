@@ -371,10 +371,14 @@ extension CodePaneView {
                 guard let self, let (rect, view) = place(), view.window != nil else { return }
                 self.explanationPopover?.close()
                 self.functionPopover?.close()
-                let popover = CodeFunctionPopover(function: self.artifact.functions[index],
+                let function = self.artifact.functions[index]
+                let popover = CodeFunctionPopover(function: function,
                                                   mark: self.reviewMark(of: index),
                                                   signatureTokens: self.model.signatureTokens(ofFunction: index),
-                                                  onGo: go)
+                                                  onGo: go,
+                                                  onShowUsages: { [weak self] in
+                                                      self?.showUsages(of: .function(function.entry), name: function.name)
+                                                  })
                 popover.show(relativeTo: rect, of: view)
                 self.functionPopover = popover
             }
@@ -573,7 +577,9 @@ extension CodePaneView {
         if read == nil, let pin = explained.pin, recordPanel.hasRow("gpio", key: pin) {
             popover.onPin = { [weak self] pin in self?.recordPanel.open("gpio", key: pin) }
         }
-        if read == nil, let subject = Self.usageSubject(of: explained.subject) {
+        // A name of an earlier revision has them while this one still uses it.
+        if let subject = Self.usageSubject(of: explained.subject),
+           read == nil || !usageIndex().usages(of: subject).isEmpty {
             let name = explained.name
             popover.onShowUsages = { [weak self] in self?.showUsages(of: subject, name: name) }
             if let definition = definition(of: subject, from: nil, at: -1) {

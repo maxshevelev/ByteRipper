@@ -3383,6 +3383,7 @@ final class CodePaneViewTests: XCTestCase {
                       "Return goes, and the button wears the accent colour")
         popover.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(popover.view.frame.width, ToolPanelPopover.width)
+        XCTAssertTrue(all(popover.view).contains { ($0 as? NSButton)?.title == "Show Usages" })
         let box = popover.view.convert(go.alignmentRect(forFrame: go.frame), from: go.superview)
         XCTAssertEqual(box.minX, ToolPanelPopover.margin, accuracy: 0.5)
         popover.pressGo()

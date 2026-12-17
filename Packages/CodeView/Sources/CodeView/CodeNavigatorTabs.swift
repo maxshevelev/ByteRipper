@@ -43,7 +43,13 @@ public enum CodeNavigatorTab: Equatable, Sendable {
     /// profiles do not cover, read as today.
     public static func tabs(for profile: AnalysisProfile?) -> [CodeNavigatorTab] {
         guard let profile else { return builtInTabs }
-        let shown = builtInTabs.filter { tab in tab.builtIn.map(profile.shows) ?? true }
+        // The method is called, never passed as a value: Swift 6.2.4 built
+        // `tab.builtIn.map(profile.shows) ?? true` wrong when optimising, and
+        // a release showed the tabs the profile hides.
+        let shown = builtInTabs.filter { tab in
+            guard let section = tab.builtIn else { return true }
+            return profile.shows(section)
+        }
         let added = profile.addedPanelRecords.compactMap { record -> CodeNavigatorTab? in
             guard let panel = record.panel else { return nil }
             return .record(id: record.id, title: record.title, symbol: panel.symbol)

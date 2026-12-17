@@ -73,13 +73,19 @@ extension CodePaneView: NSMenuDelegate {
     public func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let tableView = menu === functionTable.menu ? functionTable : table
-        guard let place = clickedPlace(in: tableView) else { return }
+        guard let place = clickedPlace(in: tableView) else {
+            // A type's or a table's row is no place in the code: its name,
+            // and where it is used.
+            if tableView === functionTable { addNodeItems(to: menu, row: tableView.clickedRow) }
+            return
+        }
         if tableView === functionTable {
             // help: panel.code.copy-name
             let copy = menu.addItem(withTitle: L("Copy Name"), action: #selector(copyNameChosen(_:)),
                                     keyEquivalent: "")
             copy.target = self
             copy.representedObject = place.name
+            addShowUsages(to: menu, ofRow: tableView.clickedRow)
             if state.functionOrder == .calls, state.searchText.isEmpty {
                 // help: panel.code.function-view
                 let only = state.showsOnlyOpenWay
@@ -102,6 +108,43 @@ extension CodePaneView: NSMenuDelegate {
                                keyEquivalent: "")
         add.target = self
         add.representedObject = CodePlaceBox(location: place.location, name: place.name)
+    }
+
+    /// The menu of a type's or a table's row in the list.
+    func addNodeItems(to menu: NSMenu, row: Int) {
+        guard state.list == .functions, let index = state.functionRow(at: row)?.node,
+              state.nodes.nodes.indices.contains(index) else { return }
+        let copy = menu.addItem(withTitle: L("Copy Name"), action: #selector(copyNameChosen(_:)), keyEquivalent: "")
+        copy.target = self
+        copy.representedObject = Self.shownName(of: state.nodes.nodes[index])
+        addShowUsages(to: menu, ofRow: row)
+    }
+
+    // help: panel.code.usages
+    /// Show Usages of what a row of the list stands for, when it is one
+    /// thing with usages.
+    func addShowUsages(to menu: NSMenu, ofRow row: Int) {
+        guard let (subject, name) = usageTarget(ofRow: row) else { return }
+        let item = menu.addItem(withTitle: L("Show Usages"), action: #selector(showUsagesChosen(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = CodeUsageBox(subject: subject, name: name)
+    }
+
+    /// What a row of the list stands for, as the usages know it: a function,
+    /// a type or a table. Nil for a heading, and for a list of variables or a
+    /// peripheral, which are many things.
+    func usageTarget(ofRow row: Int) -> (CodeUsages.Subject, String)? {
+        guard state.list == .functions, let item = state.functionRow(at: row) else { return nil }
+        if let index = item.function, model.functions.indices.contains(index) {
+            return (.function(model.functions[index].entry), model.functions[index].name)
+        }
+        guard let index = item.node, state.nodes.nodes.indices.contains(index) else { return nil }
+        let node = state.nodes.nodes[index]
+        switch node.kind {
+        case .type: return (.type(node.name), node.name)
+        case .constant: return node.address.map { (.global($0), node.name) }
+        case .variable, .peripheral: return nil
+        }
     }
 
     /// The menu of a function's name — in the header, in the C: Show Usages.

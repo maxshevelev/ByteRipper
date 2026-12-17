@@ -14,16 +14,19 @@ import ToolModuleKit
     let mark: (glyph: CodeNavigatorIcon.Glyph, color: NSColor)
     private let signatureTokens: [CodeToken]
     private let onGo: () -> Void
+    private let onShowUsages: () -> Void
     private let popover = NSPopover()
 
     private static var size: CGFloat { ToolPanelPopover.size }
 
     init(function: CodeArtifact.Function, mark: (glyph: CodeNavigatorIcon.Glyph, color: NSColor),
-         signatureTokens: [CodeToken], onGo: @escaping () -> Void) {
+         signatureTokens: [CodeToken], onGo: @escaping () -> Void,
+         onShowUsages: @escaping () -> Void) {
         self.function = function
         self.mark = mark
         self.signatureTokens = signatureTokens
         self.onGo = onGo
+        self.onShowUsages = onShowUsages
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -107,13 +110,29 @@ import ToolModuleKit
 
         let go = ToolPanelPopover.action(L("Go to Function"), target: self, action: #selector(goChosen))
         ControlHelp.describe(go, L("Go to Function"))
-        stack.addArrangedSubview(go)
+        // help: panel.code.usages
+        let usages = NSButton(title: L("Show Usages"), target: self, action: #selector(usagesChosen))
+        usages.isBordered = false
+        usages.font = .systemFont(ofSize: size)
+        usages.contentTintColor = .linkColor
+        ControlHelp.describe(usages, name: L("Show Usages"),
+                             tooltip: L("Lists where this is defined, read, written or used, in the Search tab"))
+        let foot = NSStackView(views: [go, usages])
+        foot.orientation = .horizontal
+        foot.alignment = .centerY
+        foot.spacing = size * 1.5
+        stack.addArrangedSubview(foot)
 
         view = ToolPanelPopover.content(stack)
     }
 
     /// Presses the button as the reader would, for a test.
     func pressGo() { goChosen() }
+
+    @objc private func usagesChosen() {
+        close()
+        onShowUsages()
+    }
 
     @objc private func goChosen() {
         close()

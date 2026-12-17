@@ -483,6 +483,28 @@ final class CodeNodeNavigationTests: XCTestCase {
         XCTAssertEqual(popover.footButtons, ["Jump to Definition", "Show Usages"])
         try XCTUnwrap(popover.onGoToDefinition)()
         XCTAssertEqual(view.state.node, table, "the table's node, where its first line defines it")
+
+        // A type's popover lists its usages too.
+        let ofType = try XCTUnwrap(view.currentModelForTest.explanation(ofName: "PWR_STEP", kind: .type, link: nil))
+        view.showExplanation(ofType, relativeTo: NSRect(x: 10, y: 10, width: 10, height: 10), of: view)
+        XCTAssertTrue(try XCTUnwrap(view.explanationPopover).footButtons.contains("Show Usages"))
+
+        // So does the menu of each row of the list: a function, a type, a table.
+        func row(_ matches: (CodeReaderState.FunctionRow) -> Bool) throws -> Int {
+            try XCTUnwrap((0..<view.state.rowCount).first { view.state.functionRow(at: $0).map(matches) == true })
+        }
+        view.state.show(.address)
+        XCTAssertEqual(view.usageTarget(ofRow: try row { $0.function == 0 })?.0, .function(CodeAddress(0x220)))
+        view.state.show(.groups)
+        for (node, subject) in [(typeNode, CodeUsages.Subject.type("PWR_STEP")), (table, .global(CodeAddress(0x800)))] {
+            if !(0..<view.state.rowCount).contains(where: { view.state.functionRow(at: $0)?.node == node }) {
+                view.state.toggleKindExpanded(nodes[node].kind)
+            }
+            let menu = NSMenu()
+            view.addNodeItems(to: menu, row: try row { $0.node == node })
+            XCTAssertEqual(menu.items.map(\.title), ["Copy Name", "Show Usages"])
+            XCTAssertEqual(view.usageTarget(ofRow: try row { $0.node == node })?.0, subject)
+        }
     }
 }
 
