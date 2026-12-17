@@ -51,16 +51,6 @@ scp byteripper-server.tar.gz Scripts/hosting/compose.yaml Scripts/hosting/Caddyf
 ssh host 'gunzip -c /opt/byteripper/byteripper-server.tar.gz | docker load'
 ```
 
-To put a build on a host that already runs one, `install-image.sh` does the
-rest — carries the image over, waits until nobody is working, stops the server,
-checks that every open project is saved, copies the data, starts the new
-version:
-
-```bash
-Scripts/hosting/install-image.sh --host me@server --check v0.12.4   # only looks
-Scripts/hosting/install-image.sh --host me@server v0.12.4
-```
-
 ## First start
 
 ```bash
