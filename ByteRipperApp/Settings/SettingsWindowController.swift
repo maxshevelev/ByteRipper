@@ -628,6 +628,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     /// The Agent tab, for the tests that drive it.
     var agent: AgentSettingsViewController { agentController }
 
+    /// Opens the window on the Code Analysis tab — where a click on the
+    /// analysis server's cloud in a toolbar leads: the server is chosen there.
+    func showCodeAnalysis(_ sender: Any?) {
+        select(Self.codeAnalysisItemID)
+        showWindow(sender)
+    }
+
     /// Opens the window on the Shortcuts tab, for the tests that drive it.
     func showShortcuts(_ sender: Any?) {
         select(Self.shortcutsItemID, animate: false)

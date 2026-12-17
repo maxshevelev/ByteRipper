@@ -10,7 +10,9 @@ import Symbols
 /// report a failed read come only when something was asked of the server; this
 /// is its state at any moment. With the analyses kept on this Mac there is no
 /// server to speak of, and the toolbar has no such item
-/// (`NSToolbar.syncAnalysisServerItem`).
+/// (`NSToolbar.syncAnalysisServerItem`). A click opens Settings on the Code
+/// Analysis tab, where the server is chosen: the cloud looks like a button,
+/// so it is one.
 // help: toolbar.server
 final class CodeServerIndicator: NSImageView {
     /// The size at which a symbol in a view of its own is as large as those
@@ -38,6 +40,30 @@ final class CodeServerIndicator: NSImageView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// What a click asks for: the app delegate's, found along the responder
+    /// chain, so a test can stand in.
+    static let clickAction = #selector(AppDelegate.showCodeAnalysisSettings(_:))
+
+    // An image view takes no click of its own: the cloud does, on the way
+    // up, as a button does.
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        press()
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityPerformPress() -> Bool {
+        press()
+        return true
+    }
+
+    private func press() {
+        NSApp.sendAction(Self.clickAction, to: nil, from: self)
+    }
 
     @objc private func locationChanged() {
         show(location.state)

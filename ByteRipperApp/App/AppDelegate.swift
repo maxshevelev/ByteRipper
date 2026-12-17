@@ -692,6 +692,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         settingsWindowController.showAgent(sender)
     }
 
+    /// A click on the analysis server's cloud in a toolbar.
+    @objc func showCodeAnalysisSettings(_ sender: Any?) {
+        settingsWindowController.showCodeAnalysis(sender)
+    }
+
     /// Every item of the Help menu, and the ⌘? that opens the first of them.
     ///
     /// The page to open travels in the item's `representedObject`; an item
