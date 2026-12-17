@@ -478,7 +478,8 @@ public struct Console: Sendable {
 
     private static func refusal(_ error: Error) -> Error {
         switch error {
-        case TokenStore.Failure.duplicateName, AccountStore.Failure.loginTaken, AccountStore.Failure.lastAdministrator,
+        case TokenStore.Failure.duplicateName, TokenStore.Failure.nameOfAnother, TokenStore.Failure.lastAdminToken,
+             AccountStore.Failure.loginTaken, AccountStore.Failure.lastAdministrator,
              AccountStore.Failure.hasAdministrator: return HTTPError(.conflict, "\(error)")
         case TokenStore.Failure.rightsBeyondAccount: return HTTPError(.forbidden, "\(error)")
         case TokenStore.Failure.unknownToken, AccountStore.Failure.unknownAccount: return HTTPError(.notFound, "\(error)")

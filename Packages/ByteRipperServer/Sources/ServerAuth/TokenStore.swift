@@ -39,6 +39,8 @@ public final class TokenStore: @unchecked Sendable {
         case emptyName
         case slashInName
         case rightsBeyondAccount([HTTPRight])
+        case nameOfAnother(String)
+        case lastAdminToken(String)
 
         public var description: String {
             switch self {
@@ -61,6 +63,12 @@ public final class TokenStore: @unchecked Sendable {
                 return "a token's name has no slash: what stands before one is its account's login"
             case .rightsBeyondAccount(let rights):
                 return "this account may not have a token with \(rights.map(\.rawValue).joined(separator: ", "))"
+            case .nameOfAnother(let name):
+                return "another account has had a token named \(name), and its reports and tickets go by that name: "
+                    + "take another name"
+            case .lastAdminToken(let name):
+                return "\(name) is the last admin token and there is no administrator: make the administrator's "
+                    + "account first, or nobody could open the console"
             }
         }
     }
@@ -151,7 +159,10 @@ public final class TokenStore: @unchecked Sendable {
                           rights: Self.sorted(rights), created: Date(), lastUsed: nil, revoked: false,
                           account: account?.id)
         do {
-            try insert(token)
+            try database.transaction {
+                guard try !isAnothers(full, than: account?.id) else { throw Failure.nameOfAnother(full) }
+                try insert(token)
+            }
         } catch let failure as Database.Failure where failure.isConstraint {
             throw Failure.duplicateName(full)
         }
@@ -178,14 +189,20 @@ public final class TokenStore: @unchecked Sendable {
 
     /// Gives a token of nobody's, or another account's, to `account`; its
     /// reports and tickets go with it. The name stays: leases and records
-    /// hold it.
+    /// hold it, which is why one name is never two accounts'. Refused where it
+    /// would leave the server with nobody to administer it.
     public func give(_ id: String, to account: String) throws {
         try database.transaction {
             let token = try find(id)
             guard try AccountStore.account(account, in: database) != nil else {
                 throw AccountStore.Failure.unknownAccount
             }
+            guard try !isAnothers(token.name, than: account, besides: token.id) else {
+                throw Failure.nameOfAnother(token.name)
+            }
+            let had = try hasAdmin()
             try database.run("UPDATE token SET account = ? WHERE id = ?", [.text(account), .text(token.id)])
+            guard try !had || hasAdmin() else { throw Failure.lastAdminToken(token.name) }
         }
     }
 
@@ -213,6 +230,13 @@ public final class TokenStore: @unchecked Sendable {
     }
 
     // MARK: - Inside
+
+    /// Whether an account other than `account` has, or had, a token so named.
+    private func isAnothers(_ name: String, than account: String?, besides id: String = "") throws -> Bool {
+        try !database.rows("""
+            SELECT id FROM token WHERE name = ? AND id <> ? AND account IS NOT NULL AND account IS NOT ? LIMIT 1
+            """, [.text(name), .text(id), account.map { .text($0) } ?? .null]).isEmpty
+    }
 
     private func noteUse(of id: String) {
         lock.lock()

@@ -137,6 +137,53 @@ final class TokenStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.give(token.id, to: "nobody"))
     }
 
+    /// Cut to a user's rights, the last admin token would leave nobody who can
+    /// open the console, and a server that does not start.
+    func testTheLastAdminTokenIsNotGivenToOneWhoIsNoAdministrator() throws {
+        let scratch = try ScratchDirectory("TokenStoreTests")
+        let database = try ServerSchema.open(in: scratch.url)
+        let store = TokenStore(database: database), accounts = try AccountStore(database: database)
+        let admin = try store.add(name: "admin", rights: TokenPreset.admin.rights).token
+        let bob = try accounts.add(login: "bob", name: "", role: .user, temporaryPassword: "correct horse")
+        XCTAssertThrowsError(try store.give(admin.id, to: bob.id)) {
+            XCTAssertEqual($0 as? TokenStore.Failure, .lastAdminToken("admin"))
+        }
+        XCTAssertNil(try store.all().first?.account, "nothing is changed")
+        XCTAssertTrue(try store.hasAdmin())
+        // With another left, or an administrator to give it to, it may go.
+        let spare = try store.add(name: "spare", rights: TokenPreset.admin.rights).token
+        try store.give(admin.id, to: bob.id)
+        let max = try accounts.add(login: "max", name: "", role: .admin, temporaryPassword: "correct horse")
+        try store.give(spare.id, to: max.id)
+        XCTAssertTrue(try store.hasAdmin())
+    }
+
+    /// Records go by the token's name, so one name is never two accounts'.
+    func testANameAnAccountHadIsNotAnothers() throws {
+        let scratch = try ScratchDirectory("TokenStoreTests")
+        let database = try ServerSchema.open(in: scratch.url)
+        let store = TokenStore(database: database), accounts = try AccountStore(database: database)
+        let ada = try accounts.add(login: "ada", name: "", role: .admin, temporaryPassword: "correct horse")
+        let bob = try accounts.add(login: "bob", name: "", role: .user, temporaryPassword: "correct horse")
+        // A nobody's token replaced by one of the same name, both one person's.
+        let first = try store.add(name: "agent1", rights: []).token
+        try store.revoke(first.id)
+        let second = try store.add(name: "agent1", rights: []).token
+        try store.give(first.id, to: ada.id)
+        XCTAssertThrowsError(try store.give(second.id, to: bob.id)) {
+            XCTAssertEqual($0 as? TokenStore.Failure, .nameOfAnother("agent1"))
+        }
+        try store.give(second.id, to: ada.id)
+        try store.revoke(second.id)
+        XCTAssertThrowsError(try store.add(name: "agent1", rights: [])) {
+            XCTAssertEqual($0 as? TokenStore.Failure, .nameOfAnother("agent1"))
+        }
+        // An account's own name is free again once revoked.
+        let own = try store.add(name: "mac", rights: [], account: bob).token
+        try store.revoke(own.id)
+        XCTAssertNoThrow(try store.add(name: "mac", rights: [], account: bob))
+    }
+
     func testTheServerNeedsAnAdministratorOrAnAdminToken() throws {
         XCTAssertFalse(try store.hasAdmin())
         _ = try store.add(name: "app", rights: TokenPreset.app.rights)
