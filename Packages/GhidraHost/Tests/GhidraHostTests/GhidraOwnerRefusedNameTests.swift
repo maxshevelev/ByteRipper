@@ -35,7 +35,7 @@ final class GhidraOwnerRefusedNameTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: URL(fileURLWithPath: projects),
                                                    idle: 300, holder: "GhidraOwnerRefusedNameTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = SHA256Digest(data: image)

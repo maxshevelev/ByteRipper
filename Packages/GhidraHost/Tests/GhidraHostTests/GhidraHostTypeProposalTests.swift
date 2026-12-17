@@ -24,7 +24,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let holder = "GhidraHostTypeProposalTests"
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
                                                    holder: holder,
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let first = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
         let second = try Data(contentsOf: URL(fileURLWithPath: String(paths[1])))
@@ -113,7 +113,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let holder = "GhidraHostMixedProposalTests"
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
                                                    holder: holder,
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let first = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
         let second = try Data(contentsOf: URL(fileURLWithPath: String(paths[1])))

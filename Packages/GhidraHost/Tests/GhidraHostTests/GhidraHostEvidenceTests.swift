@@ -88,7 +88,7 @@ final class GhidraHostProposalViewTests: XCTestCase {
     func testAnAgentReadsAProposalOfLargeEntriesASummaryAndOneEntryAtATime() async throws {
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    holder: "GhidraHostProposalViewTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json"),
+                                                   books: try ReviewBooks(in: directory),
                                                    edk2Sources: nil),
                               writer: try ContentStore(root: directory.appendingPathComponent("store")))
         let book = try XCTUnwrap(host.typeProposals)

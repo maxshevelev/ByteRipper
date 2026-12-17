@@ -6,6 +6,7 @@ import Foundation
 import GhidraHost
 import HTTPService
 import ServerAuth
+import ServerDatabase
 import ServerConsole
 import ServerMCP
 
@@ -32,6 +33,7 @@ public final class Server {
     /// Publishes, leases, and this server's starts and stops, for the
     /// console's Activity page: kept with the store, nil without the CAS role.
     public private(set) var events: ActivityLog?
+    private var backups: Task<Void, Never>?
     /// The build this run started as, once its start is written down, so its
     /// stop is too, under the same version: an install replaced while it ran
     /// is the next run's, not this one's.
@@ -66,7 +68,7 @@ public final class Server {
             let cas = try CASService(store: store)
             router.merge(cas.routes())
             self.cas = cas
-            events = ActivityLog(file: store.root.appendingPathComponent("private/events.jsonl"))
+            events = try ActivityLog(database: database, earlier: store.root.appendingPathComponent("private/events.jsonl"))
             // A write by something else on this machine — byteripper-cas, the
             // skill — lands in the directory, not through a route.
             let feed = cas.feed
@@ -97,10 +99,9 @@ public final class Server {
                                                        holder: GhidraRoutes.localHolder,
                                                        leasesFile: cas.store.root
                                                            .appendingPathComponent("private/leases.json"),
-                                                       issuesFile: cas.store.root
-                                                           .appendingPathComponent("private/issues.json"),
-                                                       ticketsFile: cas.store.root
-                                                           .appendingPathComponent("private/tickets.json"),
+                                                       books: try ReviewBooks(
+                                                           database: database,
+                                                           earlier: cas.store.root.appendingPathComponent("private")),
                                                        events: events, log: log),
                                   writer: writer)
             // An owner a server stopped while it started outlives it with no
@@ -224,6 +225,7 @@ public final class Server {
         }
         log("console at http://\(Self.hostForURL(configuration.listens[0].host)):\(first)/admin")
         noteStart()
+        keepBackup(of: tokens.database)
         if !registry.rows.isEmpty { log("documents: opening \(registry.rows.count)") }
         opening = Task { [log] in
             do {
@@ -266,6 +268,23 @@ public final class Server {
         return GhidraHost.typeArchives(store: ContentStore.typeArchiveBits.filter {
             (try? cas?.store.typeArchive(bits: $0)?.current) != nil
         }).map { .init(name: $0.name, present: $0.present, absence: $0.absence) }
+    }
+
+    /// `server-backup.db` beside the database, made anew at the start and every
+    /// hour: whole at any moment, for whoever copies the server's folder while
+    /// it runs. The database itself may be caught in the middle of a write.
+    private func keepBackup(of database: Database) {
+        let copy = database.url.deletingLastPathComponent().appendingPathComponent("server-backup.db", isDirectory: false)
+        backups = Task.detached(priority: .utility) { [log] in
+            while !Task.isCancelled {
+                do {
+                    try database.renewBackup(at: copy)
+                } catch {
+                    log("no copy of the database: \(error)")
+                }
+                try? await Task.sleep(nanoseconds: 3_600 * 1_000_000_000)
+            }
+        }
     }
 
     /// This run written down once it listens: the version it was built as,
@@ -359,6 +378,8 @@ public final class Server {
     }
 
     public func stop() {
+        backups?.cancel()
+        backups = nil
         if let build = ranAs, let events {
             events.append(.init(kind: ActivityLog.Kind.serverStop, version: build.version, commit: build.commit,
                                 pid: getpid()))

@@ -7,31 +7,30 @@ import XCTest
 /// Agents' reports about the tools: kept across a restart, cut and not
 /// refused when long, resolved with a note, and reachable as a tool.
 final class IssueBookTests: XCTestCase {
-    private var file: URL!
+    private var folder: URL!
 
     override func setUp() {
-        file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("IssueBookTests-\(UUID().uuidString)/private/issues.json")
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("IssueBookTests-\(UUID().uuidString)")
     }
 
     override func tearDown() {
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent().deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: folder)
     }
 
     func testAReportIsKeptWithItsReporterAndOutlivesTheBook() async throws {
-        let book = IssueBook(file: file)
+        let book = try IssueBook(database: testDatabase(in: folder))
         let kept = try await book.report(.init(tool: "ghidra_rename_variable", arguments: #"{"name":"Idtr"}"#,
                                                answer: "ok, stale: true", expected: "no stale flag",
                                                module: "a4cc4a55", note: "read back right"), by: "token bench-mac")
         XCTAssertEqual(kept.reporter, "token bench-mac")
         XCTAssertEqual(kept.id.count, 8)
-        let again = IssueBook(file: file)
+        let again = try IssueBook(database: testDatabase(in: folder))
         let listed = await again.list()
         XCTAssertEqual(listed, [kept])
     }
 
-    func testAReportNamesTheToolAndWhatWasExpected() async {
-        let book = IssueBook(file: file)
+    func testAReportNamesTheToolAndWhatWasExpected() async throws {
+        let book = try IssueBook(database: testDatabase(in: folder))
         for report in [IssueBook.Report(tool: " ", expected: "x"), IssueBook.Report(tool: "ghidra_type", expected: "")] {
             do {
                 _ = try await book.report(report, by: "x")
@@ -45,7 +44,7 @@ final class IssueBookTests: XCTestCase {
     }
 
     func testALongAnswerIsCutNotRefused() async throws {
-        let book = IssueBook(file: file)
+        let book = try IssueBook(database: testDatabase(in: folder))
         let long = String(repeating: "ж", count: IssueBook.textLimit)
         let kept = try await book.report(.init(tool: "ghidra_function", answer: long, expected: "C"), by: "x")
         let answer = try XCTUnwrap(kept.answer)
@@ -56,7 +55,7 @@ final class IssueBookTests: XCTestCase {
     /// An answered report waits on its reporter: still open, carrying the
     /// answer. Confirmed, it is resolved and leaves the open list.
     func testAnAnsweredReportWaitsOnItsReporterUntilConfirmed() async throws {
-        let book = IssueBook(file: file)
+        let book = try IssueBook(database: testDatabase(in: folder))
         let first = try await book.report(.init(tool: "a", expected: "b"), by: "x")
         let second = try await book.report(.init(tool: "c", expected: "d"), by: "x")
         let answered = try await book.resolve(first.id, by: "admin", note: "fixed in 476")
@@ -89,7 +88,7 @@ final class IssueBookTests: XCTestCase {
     /// the steps the reporter reads need a note, and going back takes the
     /// answer back.
     func testEveryStatusStepIsKeptAndTheReporterFacingOnesNeedANote() async throws {
-        let book = IssueBook(file: file)
+        let book = try IssueBook(database: testDatabase(in: folder))
         let issue = try await book.report(.init(tool: "ghidra_type", expected: "named members"), by: "token bench")
         XCTAssertEqual(issue.status, .new)
         _ = try await book.setStatus(issue.id, .investigating, by: "admin", note: nil)
@@ -110,14 +109,14 @@ final class IssueBookTests: XCTestCase {
         XCTAssertEqual(answered.resolved?.note, "fixed in 705")
         let back = try await book.setStatus(issue.id, .fixing, by: "admin", note: "not yet")
         XCTAssertNil(back.resolved, "taken up again, the answer is taken back")
-        let reread = await IssueBook(file: file).list(all: true)
+        let reread = try await IssueBook(database: testDatabase(in: folder)).list(all: true)
         XCTAssertEqual(reread.first?.history.count, 5, "kept across a restart")
     }
 
     /// Only the reporter confirms, and only a report waiting on it; a fix
     /// that does not work goes back to the maintainers with why.
     func testOnlyTheReporterConfirmsAndAFailedFixGoesBack() async throws {
-        let book = IssueBook(file: file)
+        let book = try IssueBook(database: testDatabase(in: folder))
         let issue = try await book.report(.init(tool: "ghidra_publish", expected: "no conflict"), by: "token bench")
         func refused(_ status: Int, _ run: () async throws -> Void) async {
             do {
@@ -148,17 +147,18 @@ final class IssueBookTests: XCTestCase {
              {"at":"2026-11-17T23:43:23Z","expected":"y","id":"aaaa0002","reporter":"local MCP","tool":"t",
               "resolved":{"at":"2026-11-18T00:00:00Z","by":"console","note":"fixed"}}]
             """
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("issues.json")
         try Data(old.utf8).write(to: file)
-        let all = await IssueBook(file: file).list(all: true)
+        let all = try await IssueBook(database: testDatabase(in: folder), earlier: file).list(all: true)
         XCTAssertEqual(all.map(\.status), [.resolved, .new])
         XCTAssertEqual(all.map(\.history.count), [0, 0])
-        let open = await IssueBook(file: file).list()
+        let open = try await IssueBook(database: testDatabase(in: folder)).list()
         XCTAssertEqual(open.map(\.id), ["aaaa0001"])
     }
 
     func testAReporterReadsItsOwnReportsWithTheirAnswers() async throws {
-        let book = IssueBook(file: file)
+        let book = try IssueBook(database: testDatabase(in: folder))
         let mine = try await book.report(.init(tool: "a", expected: "b"), by: "token bench")
         _ = try await book.report(.init(tool: "c", expected: "d"), by: "token other")
         let later = try await book.report(.init(tool: "e", expected: "f"), by: "token bench")
@@ -171,9 +171,9 @@ final class IssueBookTests: XCTestCase {
     }
 
     func testTheToolReportsThroughItsBackendAndSaysWhenThereIsNoServer() async throws {
-        let host = GhidraHost(configuration: .init(projectsRoot: file.deletingLastPathComponent(), holder: "local MCP",
-                                                   issuesFile: file),
-                              writer: try ContentStore(root: file.deletingLastPathComponent().appendingPathComponent("store")))
+        let host = GhidraHost(configuration: .init(projectsRoot: folder!, holder: "local MCP",
+                                                   books: try ReviewBooks(in: folder)),
+                              writer: try ContentStore(root: folder!.appendingPathComponent("store")))
         let tool = try XCTUnwrap(GhidraTools.tools(backend: host).first { $0.name == "ghidra_report_issue" })
         let answer = try await tool.run(AgentCall(tool: tool.name, arguments: AgentArguments([
             "tool": "ghidra_equate", "expected": "the name in the C", "module": "a4cc4a55"])))
@@ -182,8 +182,8 @@ final class IssueBookTests: XCTestCase {
         let listed = await host.issues?.list()
         XCTAssertEqual(listed?.first?.tool, "ghidra_equate")
 
-        let none = GhidraHost(configuration: .init(projectsRoot: file.deletingLastPathComponent()),
-                              writer: try ContentStore(root: file.deletingLastPathComponent().appendingPathComponent("store2")))
+        let none = GhidraHost(configuration: .init(projectsRoot: folder!),
+                              writer: try ContentStore(root: folder!.appendingPathComponent("store2")))
         let refusing = try XCTUnwrap(GhidraTools.tools(backend: none).first { $0.name == "ghidra_report_issue" })
         do {
             _ = try await refusing.run(AgentCall(tool: refusing.name, arguments: AgentArguments([
@@ -196,9 +196,9 @@ final class IssueBookTests: XCTestCase {
 
     /// The reporter confirms through the tool, as the host's own holder.
     func testTheConfirmToolConfirmsAsItsHolder() async throws {
-        let host = GhidraHost(configuration: .init(projectsRoot: file.deletingLastPathComponent(), holder: "local MCP",
-                                                   issuesFile: file),
-                              writer: try ContentStore(root: file.deletingLastPathComponent().appendingPathComponent("store")))
+        let host = GhidraHost(configuration: .init(projectsRoot: folder!, holder: "local MCP",
+                                                   books: try ReviewBooks(in: folder)),
+                              writer: try ContentStore(root: folder!.appendingPathComponent("store")))
         let book = try XCTUnwrap(host.issues)
         let issue = try await book.report(.init(tool: "ghidra_publish", expected: "no conflict"), by: "local MCP")
         _ = try await book.resolve(issue.id, by: "console", note: "fixed in 705")

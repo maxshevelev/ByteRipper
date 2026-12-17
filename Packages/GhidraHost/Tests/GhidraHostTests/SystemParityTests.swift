@@ -100,7 +100,7 @@ final class SystemParityTests: XCTestCase {
             let store = try ContentStore(root: directory.appendingPathComponent("store"))
             let host = GhidraHost(configuration: .init(
                 projectsRoot: root, idle: 300, holder: "SystemParityTests",
-                ticketsFile: directory.appendingPathComponent("private/tickets.json")), writer: store)
+                books: try ReviewBooks(in: directory)), writer: store)
             let module = try await prepare(item, host, root)
             let artifact: Data
             do {

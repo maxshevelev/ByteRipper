@@ -7,7 +7,7 @@ import XCTest
 /// votes again; one live proposal per module and per type; the author
 /// withdraws; an administrator decides whatever the votes.
 final class TypeProposalBookTests: XCTestCase {
-    private var file: URL!
+    private var folder: URL!
     private let module = String(repeating: "ab", count: 32)
     private let other = String(repeating: "cd", count: 32)
     private let author = TicketBook.Caller(author: "Reviewer · bench-mac", holder: "token bench-mac")
@@ -15,12 +15,11 @@ final class TypeProposalBookTests: XCTestCase {
     private let second = TicketBook.Caller(author: "Review Manager", holder: "local MCP")
 
     override func setUp() {
-        file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TypeProposalBookTests-\(UUID().uuidString)/private/type-proposals.json")
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("TypeProposalBookTests-\(UUID().uuidString)")
     }
 
     override func tearDown() {
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent().deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: folder)
     }
 
     private func draft(_ module: String, _ names: [String] = ["CUT_PPI", "_CUT_PPI"]) -> TypeProposalBook.Draft {
@@ -43,7 +42,7 @@ final class TypeProposalBookTests: XCTestCase {
     }
 
     func testTwoOtherAgentsAgreeingWithNoObjectionAgreeIt() async throws {
-        let book = TypeProposalBook(file: file)
+        let book = try TypeProposalBook(database: testDatabase(in: folder))
         let proposal = try await book.propose(draft(module), reason: "Function1C is read at +0x20", by: author)
         XCTAssertEqual(proposal.state, .open)
         await refused({ _ = try await book.vote(proposal.id, choice: .agree, text: nil, by: self.author) }, "other agents vote")
@@ -59,7 +58,7 @@ final class TypeProposalBookTests: XCTestCase {
         let agreed = await book.agreed(module: module.uppercased())
         XCTAssertEqual(agreed.map(\.id), [proposal.id])
         // It outlives the book.
-        let again = TypeProposalBook(file: file)
+        let again = try TypeProposalBook(database: testDatabase(in: folder))
         let read = await again.proposal(proposal.id)
         XCTAssertEqual(read?.state, .agreed)
         try await again.markApplied([proposal.id], revision: 7, version: 3)
@@ -69,7 +68,7 @@ final class TypeProposalBookTests: XCTestCase {
     }
 
     func testAnObjectionHoldsItUntilItsAuthorVotesAgain() async throws {
-        let book = TypeProposalBook(file: file)
+        let book = try TypeProposalBook(database: testDatabase(in: folder))
         let proposal = try await book.propose(draft(module), reason: "the layout the code reads", by: author)
         _ = try await book.vote(proposal.id, choice: .agree, text: nil, by: first)
         await refused({ _ = try await book.vote(proposal.id, choice: .object, text: " ", by: self.second) }, "say why",
@@ -88,7 +87,7 @@ final class TypeProposalBookTests: XCTestCase {
     }
 
     func testOneLiveProposalPerModuleAndPerTypeAndOnlyTheAuthorWithdraws() async throws {
-        let book = TypeProposalBook(file: file)
+        let book = try TypeProposalBook(database: testDatabase(in: folder))
         await refused({ _ = try await book.propose(self.draft(self.module), reason: "", by: self.author) }, "say why",
                       status: 400)
         await refused({ _ = try await book.propose(self.draft(self.module, []), reason: "x", by: self.author) },
@@ -107,7 +106,7 @@ final class TypeProposalBookTests: XCTestCase {
     }
 
     func testAnAdministratorDecidesWhateverTheVotes() async throws {
-        let book = TypeProposalBook(file: file)
+        let book = try TypeProposalBook(database: testDatabase(in: folder))
         let proposal = try await book.propose(draft(module), reason: "evidence", by: author)
         let agreed = try await book.force(proposal.id, agree: true, note: "read it myself", by: "admin")
         XCTAssertEqual(agreed.state, .agreed)

@@ -1,4 +1,5 @@
 import Foundation
+import ServerDatabase
 
 /// What happened to the store's modules and to the server that keeps it, as
 /// the console's Activity page shows it live: revisions published, publishes
@@ -6,11 +7,8 @@ import Foundation
 /// closed — each with its holder — documents uploaded and deleted, and the
 /// server's starts and stops with its version. A start with no stop before it is a server that died.
 ///
-/// One JSON object per line, in the store's private part beside the leases
-/// (`private/events.jsonl`): it is no object of the CAS, no mirror takes it,
-/// and it goes with the store. What is older than `keep` goes, at most once
-/// per `pruneEvery` — the time of the last pruning is kept beside the file, so
-/// a server restarted often does not rewrite it at each start.
+/// Rows of the server's database: no object of the CAS, and no mirror takes
+/// them. What is older than `keep` goes, at most once per `pruneEvery`.
 public final class ActivityLog: @unchecked Sendable {
     public struct Event: Codable, Equatable, Sendable {
         /// Numbered by the log, from 1, so a reader asks for what came after
@@ -72,13 +70,11 @@ public final class ActivityLog: @unchecked Sendable {
         public static let documentDelete = "document_delete"
     }
 
-    public let file: URL
+    public let database: Database
     public let keep: TimeInterval
     public let pruneEvery: TimeInterval
     private let now: @Sendable () -> Date
     private let lock = NSLock()
-    private var events: [Event] = []
-    private var last = 0
     private var prunedAt: Date?
 
     private static let stamp: ISO8601DateFormatter = {
@@ -87,49 +83,31 @@ public final class ActivityLog: @unchecked Sendable {
         return formatter
     }()
 
-    /// The last pruning's time and the last number then, beside the file.
-    var prunedFile: URL { file.deletingPathExtension().appendingPathExtension("pruned") }
-
-    public init(file: URL, keep: TimeInterval = 14 * 86_400, pruneEvery: TimeInterval = 86_400,
-                now: @escaping @Sendable () -> Date = { Date() }) {
-        self.file = file
+    /// `earlier` is the file of JSON lines an earlier build kept the log in:
+    /// taken in once, numbers and all, and left there.
+    public init(database: Database, earlier: URL? = nil, keep: TimeInterval = 14 * 86_400,
+                pruneEvery: TimeInterval = 86_400, now: @escaping @Sendable () -> Date = { Date() }) throws {
+        self.database = database
         self.keep = keep
         self.pruneEvery = pruneEvery
         self.now = now
-        lock.lock()
-        defer { lock.unlock() }
-        events = Self.read(file)
-        last = events.last?.seq ?? 0
-        // The sidecar: the last pruning's time, and the last number then — a
-        // pruning that dropped every event must not number them again from 1.
-        let sidecar = ((try? String(contentsOf: prunedFile, encoding: .utf8)) ?? "")
-            .split(whereSeparator: \.isNewline).map(String.init)
-        prunedAt = sidecar.first.flatMap { Self.stamp.date(from: $0) }
-        last = max(last, sidecar.dropFirst().first.flatMap { Int($0) } ?? 0)
+        if let earlier { try takeOver(earlier) }
         pruneIfDue()
     }
 
-    /// The event written down, numbered and stamped now. A failure to write
-    /// keeps it in memory: the page shows it, the next start does not.
+    /// The event written down, numbered and stamped now. One that cannot be
+    /// written is lost, with the number 0: what it tells of goes on.
     @discardableResult
     public func append(_ event: Event) -> Event {
-        lock.lock()
-        defer { lock.unlock() }
         var event = event
-        last += 1
-        event.seq = last
         event.at = Self.stamp.string(from: now())
-        events.append(event)
-        if let line = try? Self.encoder.encode(event) {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                     withIntermediateDirectories: true)
-            if let handle = try? FileHandle(forWritingTo: file) {
-                defer { try? handle.close() }
-                _ = try? handle.seekToEnd()
-                try? handle.write(contentsOf: line + Data("\n".utf8))
-            } else {
-                try? (line + Data("\n".utf8)).write(to: file, options: .atomic)
+        do {
+            event.seq = try database.transaction {
+                try insert(event, seq: nil)
+                return try lastGiven()
             }
+        } catch {
+            event.seq = 0
         }
         pruneIfDue()
         return event
@@ -138,43 +116,75 @@ public final class ActivityLog: @unchecked Sendable {
     /// The events after `seq`, oldest first, at most `limit` — the newest
     /// ones when there are more.
     public func events(after seq: Int = 0, limit: Int = 500) -> [Event] {
-        lock.lock()
-        defer { lock.unlock() }
-        let newer = events.filter { $0.seq > seq }
-        return Array(newer.suffix(max(0, limit)))
+        read("WHERE seq > ? ORDER BY seq DESC LIMIT ?", [.int(Int64(seq)), .int(Int64(max(0, limit)))]).reversed()
     }
 
     /// The last number given; the next event gets the one after it.
-    public var lastNumber: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return last
-    }
+    public var lastNumber: Int { (try? lastGiven()) ?? 0 }
 
     /// The last event of these kinds.
     public func last(of kinds: Set<String>) -> Event? {
-        lock.lock()
-        defer { lock.unlock() }
-        return events.last { kinds.contains($0.kind) }
+        let places = Array(repeating: "?", count: kinds.count).joined(separator: ", ")
+        return read("WHERE kind IN (\(places)) ORDER BY seq DESC LIMIT 1", kinds.map { .text($0) }).first
     }
 
-    /// Under the lock: what is older than `keep` goes, when the last pruning
-    /// was `pruneEvery` ago or more.
+    // MARK: -
+
+    private func insert(_ event: Event, seq: Int?) throws {
+        let body = String(decoding: try Self.encoder.encode(event), as: UTF8.self)
+        try database.run("INSERT INTO event (seq, at, kind, body) VALUES (?, ?, ?, ?)",
+                         [seq.map { .int(Int64($0)) } ?? .null, .text(event.at), .text(event.kind), .text(body)])
+    }
+
+    /// SQLite's own count of the numbers given, which a pruning leaves.
+    private func lastGiven() throws -> Int {
+        Int(try database.rows("SELECT seq FROM sqlite_sequence WHERE name = 'event'").first?.int("seq") ?? 0)
+    }
+
+    /// The row's number is the event's; a row that does not read is skipped.
+    private func read(_ which: String, _ values: [Database.Value]) -> [Event] {
+        let decoder = JSONDecoder()
+        return ((try? database.rows("SELECT seq, body FROM event \(which)", values)) ?? []).compactMap { row in
+            guard let body = row.text("body"),
+                  var event = try? decoder.decode(Event.self, from: Data(body.utf8)) else { return nil }
+            event.seq = Int(row.int("seq") ?? 0)
+            return event
+        }
+    }
+
+    /// What is older than `keep` goes, when the last pruning was `pruneEvery`
+    /// ago or more. A stamp sorts as its text does.
     private func pruneIfDue() {
+        lock.lock()
+        defer { lock.unlock() }
         let moment = now()
         if let then = prunedAt, moment.timeIntervalSince(then) < pruneEvery { return }
-        let cutoff = moment.addingTimeInterval(-keep)
-        let kept = events.filter { (Self.stamp.date(from: $0.at) ?? moment) >= cutoff }
-        if kept.count != events.count {
-            let lines = kept.compactMap { try? Self.encoder.encode($0) }
-            var data = Data()
-            for line in lines { data += line + Data("\n".utf8) }
-            guard (try? data.write(to: file, options: .atomic)) != nil else { return }
-            events = kept
-        }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? (Self.stamp.string(from: moment) + "\n\(last)\n").write(to: prunedFile, atomically: true, encoding: .utf8)
+        let cutoff = Self.stamp.string(from: moment.addingTimeInterval(-keep))
+        guard (try? database.run("DELETE FROM event WHERE at < ?", [.text(cutoff)])) != nil else { return }
         prunedAt = moment
+    }
+
+    private func takeOver(_ file: URL) throws {
+        try database.once("event from its file") {
+            let decoder = JSONDecoder()
+            // A line cut short by a server that died is skipped.
+            let earlier = ((try? Data(contentsOf: file)) ?? Data()).split(separator: UInt8(ascii: "\n"))
+                .compactMap { try? decoder.decode(Event.self, from: Data($0)) }
+            var last = 0
+            for event in earlier where event.seq > last {
+                try insert(event, seq: event.seq)
+                last = event.seq
+            }
+            // Beside it, the last number at the last pruning: one that dropped
+            // every event must not have them numbered again.
+            let pruned = file.deletingPathExtension().appendingPathExtension("pruned")
+            let given = ((try? String(contentsOf: pruned, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline)
+                .dropFirst().first.flatMap { Int($0) } ?? 0
+            if given > last {
+                try insert(Event(kind: "none"), seq: given)
+                try database.run("DELETE FROM event WHERE seq = ?", [.int(Int64(given))])
+            }
+        }
     }
 
     private static let encoder: JSONEncoder = {
@@ -182,11 +192,4 @@ public final class ActivityLog: @unchecked Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return encoder
     }()
-
-    /// The file's events; a line that does not read is skipped.
-    private static func read(_ file: URL) -> [Event] {
-        guard let data = try? Data(contentsOf: file) else { return [] }
-        let decoder = JSONDecoder()
-        return data.split(separator: UInt8(ascii: "\n")).compactMap { try? decoder.decode(Event.self, from: Data($0)) }
-    }
 }

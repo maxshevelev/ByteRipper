@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import ServerDatabase
 
 /// Agents agreeing a change to a shared definition without the person: a
 /// shared type, or an entry of the library registry.
@@ -27,8 +28,8 @@ import Foundation
 /// way. It carries no module's text, so nothing waits for a publish: the
 /// server applies it the moment it is agreed.
 ///
-/// One file in the store's private part, `private/type-proposals.json`: it
-/// goes to no client and no mirror.
+/// Kept in the server's database, a record per proposal: it goes to no client
+/// and no mirror.
 public actor TypeProposalBook {
     public enum State: String, Codable, CaseIterable, Sendable {
         /// Waiting for votes, or held by an objection.
@@ -324,13 +325,14 @@ public actor TypeProposalBook {
     /// How many agents other than the author agree before it applies.
     public static let agreesNeeded = 2
 
-    private let file: URL
+    private let shelf: RecordShelf<Proposal>
     private var proposals: [String: Proposal]
 
-    public init(file: URL) {
-        self.file = file
-        let read = (try? Data(contentsOf: file)).flatMap { try? TicketBook.decoder.decode([Proposal].self, from: $0) } ?? []
-        proposals = Dictionary(read.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+    /// `earlier` is the file an earlier build kept the proposals in.
+    public init(database: Database, earlier: URL? = nil) throws {
+        shelf = RecordShelf(database: database, book: "type_proposal")
+        if let earlier { try shelf.takeOver(earlier) { $0.id } }
+        proposals = Dictionary(try shelf.all().map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     }
 
     // MARK: Reading
@@ -394,8 +396,7 @@ public actor TypeProposalBook {
             sharedC: draft.sharedC, origins: draft.origins,
             entries: draft.entries.isEmpty ? nil : draft.entries, change: nil, author: author, holder: caller.holder,
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)
-        proposals[proposal.id] = proposal
-        try save()
+        try keep(proposal)
         return proposal
     }
 
@@ -415,8 +416,7 @@ public actor TypeProposalBook {
             name: draft.name, bits: draft.bits, names: [], moduleC: [:], sharedC: [:], origins: [:],
             entries: nil, change: change, author: author, holder: caller.holder,
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)
-        proposals[proposal.id] = proposal
-        try save()
+        try keep(proposal)
         return proposal
     }
 
@@ -426,8 +426,7 @@ public actor TypeProposalBook {
         proposal.state = .rejected
         proposal.decided = Decision(by: "byteripper-server", at: Self.second(now),
                                     note: Self.cut("not applied: " + note), forced: nil)
-        proposals[proposal.id] = proposal
-        try save()
+        try keep(proposal)
         return proposal
     }
 
@@ -450,8 +449,7 @@ public actor TypeProposalBook {
         proposal.votes.append(Vote(agent: agent, holder: caller.holder, choice: choice, text: Self.cut(text),
                                    at: Self.second(now)))
         proposal.state = proposal.agrees.count >= Self.agreesNeeded && proposal.objections.isEmpty ? .agreed : .open
-        proposals[proposal.id] = proposal
-        try save()
+        try keep(proposal)
         return proposal
     }
 
@@ -467,8 +465,7 @@ public actor TypeProposalBook {
         }
         proposal.state = .withdrawn
         proposal.decided = Decision(by: agent, at: Self.second(now), note: Self.cut(note), forced: nil)
-        proposals[proposal.id] = proposal
-        try save()
+        try keep(proposal)
         return proposal
     }
 
@@ -481,22 +478,18 @@ public actor TypeProposalBook {
         }
         proposal.state = agree ? .agreed : .rejected
         proposal.decided = Decision(by: by, at: Self.second(now), note: Self.cut(note), forced: true)
-        proposals[proposal.id] = proposal
-        try save()
+        try keep(proposal)
         return proposal
     }
 
     /// Applied by the module's publish.
     public func markApplied(_ ids: [String], revision: Int?, version: Int?, now: Date = Date()) throws {
-        var changed = false
         for id in ids {
             guard var proposal = proposals[id], proposal.state == .agreed else { continue }
             proposal.state = .applied
             proposal.applied = Applied(revision: revision, version: version, at: Self.second(now))
-            proposals[id] = proposal
-            changed = true
+            try keep(proposal)
         }
-        if changed { try save() }
     }
 
     // MARK: -
@@ -540,8 +533,9 @@ public actor TypeProposalBook {
         return cut + " … (cut)"
     }
 
-    private func save() throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try TicketBook.encoder.encode(proposals.values.sorted { $0.id < $1.id }).write(to: file, options: .atomic)
+    /// Written first: what the board shows is what is kept.
+    private func keep(_ proposal: Proposal) throws {
+        try shelf.put(proposal, id: proposal.id)
+        proposals[proposal.id] = proposal
     }
 }

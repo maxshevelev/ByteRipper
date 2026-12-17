@@ -488,7 +488,7 @@ the seam without AppKit, so nothing the server links brings AppKit in.
   install's `VERSION` file. A start whose run before it has no stop is marked:
   the server died. The card shows the five newest; **Full log** opens the
   two weeks in the detail sheet tickets and issues open in, which goes on
-  filling while it is open. `ActivityLog` keeps it in `<store>/private/events.jsonl`,
+  filling while it is open. `ActivityLog` keeps it in the server's database,
   one JSON line per event, numbered so the page reads on with
   `GET /admin/api/events?after=<n>`. It keeps two weeks; what is older goes at
   most once a day (`events.pruned` holds that time and the last number, so a

@@ -68,7 +68,7 @@ public final class TokenStore: @unchecked Sendable {
     /// How often `last_used` may reach the file while the server runs.
     public static let lastUsedInterval: TimeInterval = 60
 
-    private let database: Database
+    public let database: Database
     private let lock = NSLock()
     private var flushQueued = false
     private let flushQueue = DispatchQueue(label: "TokenStore.flush", qos: .utility)

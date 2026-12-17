@@ -40,7 +40,8 @@ public enum ServerSchema {
             seen REAL NOT NULL
         );
         CREATE INDEX session_account ON session (account);
-        """
+        """,
+        Database.booksStep
     ]
 
     public static func open(in folder: URL) throws -> Database {

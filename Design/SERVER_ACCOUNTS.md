@@ -1,6 +1,6 @@
 # Accounts of the analysis server
 
-> Status: accepted on 2026-12-17. Stage 1 (§7) is built; stage 2 is not.
+> Status: accepted on 2026-12-17. Both stages (§7) are built.
 
 People sign in to the console with a login and a password, and make the tokens
 of their own clients there. This replaces the sign-in by admin token
@@ -16,13 +16,15 @@ system's library, on macOS and in the image; no server process of its own.
 
 | Data | Where |
 |---|---|
-| Accounts, tokens, console sessions | the database, stage 1 |
-| Tickets, issues, type proposals, the event log | the database, stage 2: each book is one JSON file written whole at every change |
+| Accounts, tokens, console sessions | the database |
+| Tickets, issues, type proposals, the event log | the database, a row per record, its body JSON: a few hundred records, read whole at the start |
 | GUID registry, library index | files: the change feed tells a change by the file |
 | Objects, revisions, code indexes | files: they never change and are named by their hash |
 
-The database is copied with SQLite's own backup, never as a file under a
-running server.
+The database is never copied as a file under a running server: it may be caught
+in the middle of a write. The server keeps a whole copy beside it,
+`server-backup.db`, made anew at each start and every hour; a backup of the
+folder takes that one.
 
 ## 2. Permissions and roles
 
@@ -87,6 +89,12 @@ The server filters; a record that is not the account's is answered as not found.
   bearer, for scripts.
 - The old tokens have no owner and keep their rights until an administrator
   gives each to an account; its older issues and tickets go with it.
+
+- The tickets, issues, type proposals and events go into the database at the
+  first start from the files in the store's `private/`, once. The files stay
+  where they are. One that does not read stops the start with its name.
+- An earlier build started again on the same folder goes on with the old files,
+  and does not see what was written since.
 
 ## 7. Order
 

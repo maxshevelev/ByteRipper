@@ -1,12 +1,13 @@
 import Foundation
+import ServerDatabase
 
 /// What agents report about the tools: a call that answered wrong, refused
 /// what it should take, or failed — kept on the server, so that a review pair
 /// on a Mac with nobody to fix the tools can still say what went wrong, and
 /// whoever does fix them reads it with the call that showed it.
 ///
-/// One file in the store's private part, `private/issues.json`: it goes to no
-/// client and no mirror. What the reporter wrote is never changed after it is
+/// Kept in the server's database, a record per report: it goes to no client
+/// and no mirror. What the reporter wrote is never changed after it is
 /// made; an administrator moves the report through its statuses, each step
 /// kept with who took it and when, and the reporter confirms the fix or
 /// sends it back.
@@ -158,12 +159,14 @@ public actor IssueBook {
     /// How many reports are kept; the oldest resolved go first.
     public static let capacity = 2000
 
-    private let file: URL
+    private let shelf: RecordShelf<Issue>
     private var issues: [Issue]
 
-    public init(file: URL) {
-        self.file = file
-        issues = (try? Data(contentsOf: file)).flatMap { try? Self.decoder.decode([Issue].self, from: $0) } ?? []
+    /// `earlier` is the file an earlier build kept the reports in.
+    public init(database: Database, earlier: URL? = nil) throws {
+        shelf = RecordShelf(database: database, book: "issue")
+        if let earlier { try shelf.takeOver(earlier) { $0.id } }
+        issues = try shelf.all()
     }
 
     /// The report kept, with its id and time.
@@ -178,15 +181,13 @@ public actor IssueBook {
                           tool: String(tool.prefix(200)), arguments: Self.cut(report.arguments),
                           answer: Self.cut(report.answer), expected: Self.cut(expected) ?? expected,
                           module: report.module.map { String($0.prefix(64)) }, note: Self.cut(report.note))
+        try shelf.put(issue, id: issue.id)
         issues.append(issue)
         while issues.count > Self.capacity {
-            if let oldest = issues.firstIndex(where: { $0.status.isClosed }) {
-                issues.remove(at: oldest)
-            } else {
-                issues.removeFirst()
-            }
+            let oldest = issues.firstIndex { $0.status.isClosed } ?? 0
+            try shelf.remove(issues[oldest].id)
+            issues.remove(at: oldest)
         }
-        try save()
         return issue
     }
 
@@ -220,6 +221,7 @@ public actor IssueBook {
     public func setStatus(_ id: String, _ status: Status, by: String, note: String?, build: String? = nil,
                           now: Date = Date()) throws -> Issue {
         let index = try position(id)
+        var issue = issues[index]
         let note = note?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         if status.needsNote, note == nil {
             throw GhidraHostError(.refused, status == .waitingForData
@@ -229,19 +231,20 @@ public actor IssueBook {
         let at = Self.second(now)
         switch status {
         case .awaitingConfirmation, .noChange:
-            issues[index].resolved = Resolution(by: by, at: at, note: Self.cut(note))
+            issue.resolved = Resolution(by: by, at: at, note: Self.cut(note))
         case .resolved:
-            if issues[index].resolved == nil {
-                issues[index].resolved = Resolution(by: by, at: at, note: Self.cut(note))
+            if issue.resolved == nil {
+                issue.resolved = Resolution(by: by, at: at, note: Self.cut(note))
             }
         default:
-            issues[index].resolved = nil
+            issue.resolved = nil
         }
-        issues[index].status = status
-        issues[index].history.append(StatusChange(status: status, by: by, at: at, note: Self.cut(note),
+        issue.status = status
+        issue.history.append(StatusChange(status: status, by: by, at: at, note: Self.cut(note),
                                                   build: build?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty))
-        try save()
-        return issues[index]
+        try shelf.put(issue, id: issue.id)
+        issues[index] = issue
+        return issue
     }
 
     /// The reporter's answer to a fix: it works, and the report is resolved;
@@ -250,12 +253,13 @@ public actor IssueBook {
     public func confirm(_ id: String, by reporter: String, works: Bool, note: String?,
                         now: Date = Date()) throws -> Issue {
         let index = try position(id)
-        guard issues[index].reporter == reporter else {
-            throw GhidraHostError(.refused, "only its reporter, \(issues[index].reporter), confirms report \(id)",
+        var issue = issues[index]
+        guard issue.reporter == reporter else {
+            throw GhidraHostError(.refused, "only its reporter, \(issue.reporter), confirms report \(id)",
                                   status: 403)
         }
-        guard issues[index].status == .awaitingConfirmation else {
-            throw GhidraHostError(.refused, "report \(id) is \(issues[index].status.rawValue), not waiting on "
+        guard issue.status == .awaitingConfirmation else {
+            throw GhidraHostError(.refused, "report \(id) is \(issue.status.rawValue), not waiting on "
                 + "your confirmation: confirm it once ghidra_issues says awaiting_confirmation", status: 409)
         }
         let note = note?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
@@ -264,12 +268,13 @@ public actor IssueBook {
                                   status: 400)
         }
         let status: Status = works ? .resolved : .investigating
-        if !works { issues[index].resolved = nil }
-        issues[index].status = status
-        issues[index].history.append(StatusChange(status: status, by: reporter, at: Self.second(now),
+        if !works { issue.resolved = nil }
+        issue.status = status
+        issue.history.append(StatusChange(status: status, by: reporter, at: Self.second(now),
                                                   note: Self.cut(note), build: nil))
-        try save()
-        return issues[index]
+        try shelf.put(issue, id: issue.id)
+        issues[index] = issue
+        return issue
     }
 
     private func position(_ id: String) throws -> Int {
@@ -292,22 +297,11 @@ public actor IssueBook {
         return cut + " … (cut at \(textLimit) bytes)"
     }
 
-    private func save() throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Self.encoder.encode(issues).write(to: file, options: .atomic)
-    }
-
     public static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return encoder
-    }()
-
-    static let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
     }()
 }
 

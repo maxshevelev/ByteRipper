@@ -1,4 +1,5 @@
 import Foundation
+import ServerDatabase
 
 /// The review board: what a verifying agent finds wrong in a module's review,
 /// kept on the server so the agent that reviews the module reads it, wherever
@@ -16,8 +17,8 @@ import Foundation
 /// devex-macbook" — beside the holder that carried the call (a token's name,
 /// or the server's local MCP), since several agents share one holder.
 ///
-/// One file in the store's private part, `private/tickets.json`: it goes to
-/// no client and no mirror.
+/// Kept in the server's database, a record per ticket: it goes to no client
+/// and no mirror.
 public actor TicketBook {
     public enum Severity: String, Codable, CaseIterable, Sendable {
         /// The review says something the code does not do.
@@ -199,13 +200,14 @@ public actor TicketBook {
     public static let textLimit = 16 << 10
     public static let nameLimit = 120
 
-    private let file: URL
+    private let shelf: RecordShelf<Ticket>
     private var tickets: [String: Ticket]
 
-    public init(file: URL) {
-        self.file = file
-        let read = (try? Data(contentsOf: file)).flatMap { try? Self.decoder.decode([Ticket].self, from: $0) } ?? []
-        tickets = Dictionary(read.map { ($0.module, $0) }, uniquingKeysWith: { _, last in last })
+    /// `earlier` is the file an earlier build kept the tickets in.
+    public init(database: Database, earlier: URL? = nil) throws {
+        shelf = RecordShelf(database: database, book: "ticket")
+        if let earlier { try shelf.takeOver(earlier) { $0.module } }
+        tickets = Dictionary(try shelf.all().map { ($0.module, $0) }, uniquingKeysWith: { _, last in last })
     }
 
     // MARK: Reading
@@ -251,8 +253,7 @@ public actor TicketBook {
         ticket.reviewer = String(author.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.nameLimit))
         ticket.reviewerHolder = holder
         if let name { ticket.name = name }
-        tickets[key] = ticket
-        try save()
+        try keep(ticket)
     }
 
     /// A remark added to the module's ticket, the ticket made if there is
@@ -273,8 +274,7 @@ public actor TicketBook {
             address: Self.cut(remark.address, 40), severity: remark.severity, text: Self.cut(text) ?? text,
             status: .open, thread: []))
         ticket.closed = nil
-        tickets[key] = ticket
-        try save()
+        try keep(ticket)
         return ticket
     }
 
@@ -308,8 +308,7 @@ public actor TicketBook {
                                                   text: Self.cut(text), status: status, revision: revision))
         if let status { ticket.remarks[index].status = status }
         if ticket.remarks[index].status.blocksClosing { ticket.closed = nil }
-        tickets[key] = ticket
-        try save()
+        try keep(ticket)
         return ticket
     }
 
@@ -335,8 +334,7 @@ public actor TicketBook {
         if let name { ticket.name = name }
         ticket.closed = Closing(by: author, holder: caller.holder, at: Self.second(now),
                                 note: Self.cut(note?.trimmingCharacters(in: .whitespacesAndNewlines)), forced: nil)
-        tickets[key] = ticket
-        try save()
+        try keep(ticket)
         return ticket
     }
 
@@ -363,8 +361,7 @@ public actor TicketBook {
                 : nil
         }
         guard id != nil || close != nil else { throw refused("give a remark's status, or close or open the ticket") }
-        tickets[key] = ticket
-        try save()
+        try keep(ticket)
         return ticket
     }
 
@@ -373,8 +370,8 @@ public actor TicketBook {
     public func remove(module: String) throws -> Ticket {
         let key = try Self.module(module)
         guard let ticket = tickets[key] else { throw notFound("no ticket for module \(key)") }
+        try shelf.remove(key)
         tickets[key] = nil
-        try save()
         return ticket
     }
 
@@ -427,9 +424,10 @@ public actor TicketBook {
         return cut + " … (cut at \(limit) bytes)"
     }
 
-    private func save() throws {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Self.encoder.encode(tickets.values.sorted { $0.module < $1.module }).write(to: file, options: .atomic)
+    /// Written first: what the board shows is what is kept.
+    private func keep(_ ticket: Ticket) throws {
+        try shelf.put(ticket, id: ticket.module)
+        tickets[ticket.module] = ticket
     }
 
     public static let encoder: JSONEncoder = {
@@ -437,11 +435,5 @@ public actor TicketBook {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return encoder
-    }()
-
-    static let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
     }()
 }

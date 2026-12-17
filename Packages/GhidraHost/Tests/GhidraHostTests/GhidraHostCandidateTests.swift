@@ -21,7 +21,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         _ = try await host.createCached(module: image, name: "Module")
@@ -224,7 +224,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
         let reviewed = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
@@ -334,7 +334,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
         let reviewed = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
@@ -460,7 +460,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let original = try Data(contentsOf: URL(fileURLWithPath: path))
         let bytes = [UInt8](original)
@@ -576,7 +576,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = SHA256Digest(data: image)
@@ -612,7 +612,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = SHA256Digest(data: image)
@@ -646,7 +646,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = SHA256Digest(data: image)
@@ -696,7 +696,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
         let reviewed = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
@@ -757,7 +757,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostCandidateTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
         let reviewed = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
@@ -872,7 +872,7 @@ final class GhidraHostCandidateTests: XCTestCase {
             let store = try ContentStore(root: directory.appendingPathComponent("store"))
             let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                        idle: 300, holder: "GhidraHostCandidateTests",
-                                                       ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                       books: try ReviewBooks(in: directory)),
                                   writer: store)
             try await host.take(reviewed)
             guard let stop else {

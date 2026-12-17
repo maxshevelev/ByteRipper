@@ -170,6 +170,16 @@ public final class Database: @unchecked Sendable {
         }
     }
 
+    /// The copy at `copy` made anew. The one there stands until the new one is
+    /// whole.
+    public func renewBackup(at copy: URL) throws {
+        let half = copy.appendingPathExtension("half")
+        // What a copy cut off by the server's end left.
+        if FileManager.default.fileExists(atPath: half.path) { try FileManager.default.removeItem(at: half) }
+        try backup(to: half)
+        guard rename(half.path, copy.path) == 0 else { throw Failure("cannot write \(copy.path)") }
+    }
+
     // MARK: - Inside
 
     private func migrate(_ steps: [String]) throws {

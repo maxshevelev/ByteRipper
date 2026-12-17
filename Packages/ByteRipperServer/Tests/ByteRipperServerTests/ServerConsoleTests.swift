@@ -2,6 +2,8 @@ import AgentKit
 import CodeAnalysis
 import DumpHost
 import Foundation
+import GhidraHost
+import ServerDatabase
 import HTTPService
 import PlatformKit
 import ServerAuth
@@ -280,7 +282,7 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(list.body?["documents"]?.arrayValue?.count, 0)
 
         // Who uploaded and who deleted each is kept with the event log.
-        let kept = ActivityLog(file: directory.appendingPathComponent("store/private/events.jsonl")).events()
+        let kept = try ActivityLog(database: ServerSchema.open(in: directory)).events()
             .filter { $0.kind.hasPrefix("document_") }
         XCTAssertEqual(kept.map(\.kind), ["document_add", "document_add", "document_delete", "document_delete"])
         XCTAssertEqual(kept.map(\.name), ["a.bin", "board one", "board one", "Getac V110 EC"])
@@ -519,6 +521,14 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(started.first?["pid"], .count(Int(getpid())))
         XCTAssertNil(started.first?["unclean"], "the first run has nothing before it")
 
+        // A whole copy of the database stands beside it, made after the start.
+        let copy = directory.appendingPathComponent("server-backup.db")
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: copy.path) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let copied = try Database(url: copy, steps: ServerSchema.steps)
+        XCTAssertEqual(try ActivityLog(database: copied).events().map(\.kind), ["server_start"])
+
         // A second server on the same store while this one never stopped: as
         // after a crash, its start says the run before ended without a stop.
         var configuration = server.configuration
@@ -526,15 +536,15 @@ final class ServerConsoleTests: XCTestCase {
         let second = Server(configuration: configuration, log: { _ in })
         try await second.start()
         second.stop()
-        // One server keeps a store; the second's lines are read from the file
-        // the store keeps, as the next start reads them.
-        let kept = ActivityLog(file: directory.appendingPathComponent("store/private/events.jsonl")).events()
+        // Read from the database, as the next start reads them.
+        let kept = try ActivityLog(database: ServerSchema.open(in: directory)).events()
         XCTAssertEqual(kept.map(\.kind), ["server_start", "server_start", "server_stop"])
         XCTAssertEqual(kept.map(\.seq), [1, 2, 3])
         XCTAssertEqual(kept[1].unclean, true)
         XCTAssertNil(kept[2].unclean)
-        let after = try await call("GET", "/admin/api/events?after=1", signed: signed)
-        XCTAssertEqual(after.body?["events"], .array([]), "read on from a number: nothing after it here")
+        let after = try await call("GET", "/admin/api/events?after=2", signed: signed)
+        XCTAssertEqual((after.body?["events"]?.arrayValue ?? []).compactMap { $0["kind"]?.stringValue }, ["server_stop"],
+                       "read on from a number")
     }
 
     /// The version a start writes down is the install's, from `VERSION`

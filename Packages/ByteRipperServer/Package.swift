@@ -85,6 +85,7 @@ let package = Package(
             .product(name: "AgentKit", package: "AgentKit")
         ]),
         .target(name: "ByteRipperServer", dependencies: [
+            .product(name: "ServerDatabase", package: "ServerDatabase"),
             "ServerAuth",
             "ServerMCP",
             "ServerConsole",
@@ -110,6 +111,7 @@ let package = Package(
             .product(name: "ServerDatabase", package: "ServerDatabase")
         ]),
         .testTarget(name: "ByteRipperServerTests", dependencies: [
+            .product(name: "ServerDatabase", package: "ServerDatabase"),
             "ByteRipperServer",
             "DumpHost",
             "ServerMCP",

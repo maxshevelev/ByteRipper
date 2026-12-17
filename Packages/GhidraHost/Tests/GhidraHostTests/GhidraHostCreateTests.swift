@@ -528,7 +528,7 @@ final class GhidraHostLibraryTests: XCTestCase {
         let holder = "GhidraHostLibraryTests"
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: holder,
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
         let source = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
@@ -1124,7 +1124,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostTakeTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = SHA256Digest(data: image)
@@ -1350,7 +1350,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         let projects = directory.appendingPathComponent("projects")
         let host = GhidraHost(configuration: .init(projectsRoot: projects, idle: 300,
                                                    holder: "GhidraHostTypeVersionTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let image = try Data(contentsOf: URL(fileURLWithPath: path))
         let module = SHA256Digest(data: image)

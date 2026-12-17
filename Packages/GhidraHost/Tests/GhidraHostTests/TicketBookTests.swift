@@ -7,23 +7,22 @@ import XCTest
 /// closed only by a verifier other than the reviewer and only with nothing
 /// left open, opened again by a new remark, and overruled by an administrator.
 final class TicketBookTests: XCTestCase {
-    private var file: URL!
+    private var folder: URL!
     private let module = String(repeating: "ab", count: 32)
     private let reviewer = TicketBook.Caller(author: "Reviewer · devex-macbook", holder: "token devex-macbook")
     private let verifier = TicketBook.Caller(author: "Verifier · devex-macbook", holder: "token devex-macbook")
     private let reviewManager = TicketBook.Caller(author: "Review Manager", holder: "local MCP")
 
     override func setUp() {
-        file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TicketBookTests-\(UUID().uuidString)/private/tickets.json")
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("TicketBookTests-\(UUID().uuidString)")
     }
 
     override func tearDown() {
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent().deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: folder)
     }
 
     func testRemarksFromTwoAuthorsShareTheModulesOneTicketAndOutliveTheBook() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         _ = try await book.add(.init(severity: .wrong, text: "the plate says EFI_NOT_FOUND, the code returns 0x0E",
                                      function: "ReadPolicy", address: "0x9A01234", revision: 3),
                                module: module, name: "TcgPei", reviewer: reviewer.author, by: verifier)
@@ -32,14 +31,14 @@ final class TicketBookTests: XCTestCase {
         XCTAssertEqual(ticket.remarks.map(\.author), ["Verifier · devex-macbook", "Review Manager"])
         XCTAssertEqual(ticket.name, "TcgPei")
         XCTAssertEqual(ticket.state, "open")
-        let again = await TicketBook(file: file).ticket(module)
+        let again = try await TicketBook(database: testDatabase(in: folder)).ticket(module)
         XCTAssertEqual(again, ticket)
     }
 
     /// A person's tickets are those their agents wrote in, and those of the
     /// modules their agents review, whoever raised the remark.
     func testTicketsAreFoundByTheHoldersThatHadAPartInThem() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         let answered = String(repeating: "cd", count: 32), other = String(repeating: "ef", count: 32)
         try await book.noteReviewer(module, name: "TcgPei", author: "Reviewer", holder: "token ada/mac")
         _ = try await book.add(.init(severity: .wrong, text: "x"), module: module, name: nil, reviewer: nil, by: reviewManager)
@@ -49,7 +48,7 @@ final class TicketBookTests: XCTestCase {
                                  by: .init(author: "Reviewer", holder: "token ada/mac"))
         _ = try await book.add(.init(severity: .wrong, text: "x"), module: other, name: nil, reviewer: nil, by: verifier)
 
-        let again = TicketBook(file: file)
+        let again = try TicketBook(database: testDatabase(in: folder))
         let adas = await again.list(of: ["token ada/mac"])
         XCTAssertEqual(Set(adas.map(\.module)), [module, answered])
         let verifiers = await again.list(of: [verifier.holder])
@@ -62,7 +61,7 @@ final class TicketBookTests: XCTestCase {
     }
 
     func testTheTicketClosesOnlyWithNothingLeftOpenAndNotByTheReviewer() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         var ticket = try await book.add(.init(severity: .wrong, text: "wrong offset"), module: module, name: "TcgPei",
                                         reviewer: reviewer.author, by: verifier)
         let id = try XCTUnwrap(ticket.remarks.first?.id)
@@ -89,7 +88,7 @@ final class TicketBookTests: XCTestCase {
     }
 
     func testANewRemarkOpensAClosedModuleAgain() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         var ticket = try await book.close(module: module, name: "DebugMaskPei", reviewer: reviewer.author,
                                           note: "checked, nothing found", by: reviewManager)
         XCTAssertEqual(ticket.state, "closed")
@@ -102,7 +101,7 @@ final class TicketBookTests: XCTestCase {
     }
 
     func testADeclineOrAnAnswerSaysWhyAndEveryCallNamesItsAgent() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         let ticket = try await book.add(.init(severity: .cosmetic, text: "x"), module: module, name: nil,
                                         reviewer: reviewer.author, by: verifier)
         let id = ticket.remarks[0].id
@@ -122,7 +121,7 @@ final class TicketBookTests: XCTestCase {
     }
 
     func testTheReviewerTakingTheModuleIsWhoCannotClose() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         _ = try await book.add(.init(severity: .cosmetic, text: "x"), module: module, name: nil, reviewer: nil, by: reviewManager)
         try await book.noteReviewer(module, name: "TcgPei", author: "Analyzis")
         let ticket = try await book.ticket(module).map { $0 }
@@ -144,7 +143,7 @@ final class TicketBookTests: XCTestCase {
     }
 
     func testAnAdministratorSetsAnyStatusAndClosesWhateverTheRemarksHold() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         let ticket = try await book.add(.init(severity: .wrong, text: "x"), module: module, name: nil,
                                         reviewer: reviewer.author, by: verifier)
         var forced = try await book.force(module: module, remark: nil, status: nil, close: true, note: "out of scope", by: "admin")
@@ -162,7 +161,7 @@ final class TicketBookTests: XCTestCase {
     /// A write on the board answers with the remark it wrote or moved and
     /// the ticket's counts, not every remark again.
     func testABoardWriteAnswersWithItsRemarkNotTheWholeTicket() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         _ = try await book.add(.init(severity: .wrong, text: String(repeating: "first ", count: 100)), module: module,
                                name: "TcgPei", reviewer: reviewer.author, by: verifier)
         let ticket = try await book.add(.init(severity: .cosmetic, text: "second"), module: module, name: nil,
@@ -193,7 +192,7 @@ final class TicketBookTests: XCTestCase {
     /// text cut at 200 characters, its thread counted — and `verbose` the
     /// ticket whole.
     func testAModuleTicketReadsAsRemarkLinesUnlessVerbose() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         let ticket = try await book.add(.init(severity: .wrong, text: String(repeating: "first ", count: 100)),
                                         module: module, name: "TcgPei", reviewer: reviewer.author, by: verifier)
         let first = ticket.remarks[0].id
@@ -224,7 +223,7 @@ final class TicketBookTests: XCTestCase {
     /// The board's list is a row per ticket — no remarks — paged by `limit`
     /// and `after`; `verbose` pages the tickets whole.
     func testTheBoardListsATicketPerRowInPages() async throws {
-        let book = TicketBook(file: file)
+        let book = try TicketBook(database: testDatabase(in: folder))
         var modules: [String] = []
         for index in 0..<5 {
             let module = String(repeating: String(index), count: 64)

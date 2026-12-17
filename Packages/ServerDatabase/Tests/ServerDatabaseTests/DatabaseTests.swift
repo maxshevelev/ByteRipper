@@ -101,5 +101,11 @@ final class DatabaseTests: XCTestCase {
         try database.backup(to: copy)
         XCTAssertEqual(try names(try Database(url: copy, steps: steps)), ["ada"])
         XCTAssertThrowsError(try database.backup(to: copy))
+        // Renewed, over what a copy cut off half way left.
+        try Data("half".utf8).write(to: copy.appendingPathExtension("half"))
+        try database.run("INSERT INTO person (name) VALUES ('max')")
+        try database.renewBackup(at: copy)
+        XCTAssertEqual(try names(try Database(url: copy, steps: steps)), ["ada", "max"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.appendingPathExtension("half").path))
     }
 }

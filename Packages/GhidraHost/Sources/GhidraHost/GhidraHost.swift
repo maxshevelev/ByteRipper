@@ -26,12 +26,9 @@ public actor GhidraHost {
         /// Where the modules in work are kept across restarts; nil keeps them
         /// in memory only.
         public var leasesFile: URL?
-        /// Where agents' reports about the tools are kept (`IssueBook`); nil
-        /// takes none.
-        public var issuesFile: URL?
-        /// Where the review board's tickets are kept (`TicketBook`); nil
-        /// keeps none.
-        public var ticketsFile: URL?
+        /// Agents' reports about the tools, the review board and the type
+        /// proposals; nil keeps none.
+        public var books: ReviewBooks?
         /// The pinned tag's library sources an EDK2 plate's `Evidence:` line is
         /// checked against at publish; fetched there once when missing. Nil
         /// checks nothing.
@@ -49,8 +46,7 @@ public actor GhidraHost {
         public init(projectsRoot: URL = GhidraHost.defaultProjectsRoot, ghidraHome: URL? = nil,
                     sources: OwnerSources = .checkout, idle: Int = 1800,
                     holder: String = "\(NSUserName()) via byteripper-server",
-                    startTimeout: TimeInterval = 300, leasesFile: URL? = nil, issuesFile: URL? = nil,
-                    ticketsFile: URL? = nil,
+                    startTimeout: TimeInterval = 300, leasesFile: URL? = nil, books: ReviewBooks? = nil,
                     edk2Sources: URL? = UEFITypes.Paths(root: UEFITypes.cacheRoot).edk2Library,
                     events: ActivityLog? = nil,
                     log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
@@ -61,8 +57,7 @@ public actor GhidraHost {
             self.holder = holder
             self.startTimeout = startTimeout
             self.leasesFile = leasesFile
-            self.issuesFile = issuesFile
-            self.ticketsFile = ticketsFile
+            self.books = books
             self.edk2Sources = edk2Sources
             self.events = events
             self.log = log
@@ -300,11 +295,9 @@ public actor GhidraHost {
         self.configuration = configuration
         self.store = writer
         self.leaseBook = Self.loadLeaseBook(configuration.leasesFile)
-        self.issues = configuration.issuesFile.map { IssueBook(file: $0) }
-        self.tickets = configuration.ticketsFile.map { TicketBook(file: $0) }
-        self.typeProposals = configuration.ticketsFile.map {
-            TypeProposalBook(file: $0.deletingLastPathComponent().appendingPathComponent("type-proposals.json"))
-        }
+        self.issues = configuration.books?.issues
+        self.tickets = configuration.books?.tickets
+        self.typeProposals = configuration.books?.typeProposals
     }
 
     /// Agents' proposals to replace shared types, kept beside the review board.

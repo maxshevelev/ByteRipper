@@ -23,7 +23,7 @@ final class RegistryChangeProposalTests: XCTestCase {
         let holder = "RegistryChangeProposalTests"
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    holder: holder,
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         let body = LibraryBody(size: 0x15, full: "00112233445566aa", specific: "0123456789abcdef")
         let entry = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": "SetMem", "kind": "edk2"],

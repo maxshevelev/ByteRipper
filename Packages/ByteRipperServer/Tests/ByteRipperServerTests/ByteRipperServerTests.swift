@@ -430,7 +430,7 @@ final class ServerTests: XCTestCase {
         // module in work whose publish would replace a shared type, which is
         // GhidraHostTypeProposalTests' — here, the votes and the console.
         let seeded = String(repeating: "ef", count: 32)
-        let proposalID = try await TypeProposalBook(file: configuration.store.appendingPathComponent("private/type-proposals.json"))
+        let proposalID = try await TypeProposalBook(database: ServerSchema.open(in: directory))
             .propose(.init(module: seeded, name: "Proposer", bits: "Ia32", names: ["VOTE_PPI"],
                            moduleC: ["VOTE_PPI": "ours"], sharedC: ["VOTE_PPI": "theirs"], origins: [:]),
                      reason: "Run is called through +0x08", by: .init(author: "Reviewer", holder: "local MCP")).id

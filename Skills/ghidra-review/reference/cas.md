@@ -213,8 +213,7 @@ other agents agree with no objection open — or an administrator agrees it on t
 console's Review Tickets page — and the module's next publish
 replaces the types the proposal names — while the module and the shared copy
 still hold the texts the voters read. The proposals are kept in
-`private/type-proposals.json` beside the review board's `private/tickets.json`;
-each records the module, both texts of every type, the votes, and the
+the server's database beside the review board's tickets; each records the module, both texts of every type, the votes, and the
 revision and version that applied it. The same proposal carries the library
 registry entries the publish would replace — each changed field as the entry
 holds it and as the module offers it — and an agreed one makes each entry's
@@ -445,7 +444,7 @@ administrator closes one with `DELETE /ghidra/v1/leases/<module>` or from the
 console's Activity page, which shows each module in work with what its holder
 has done under the lease, and under it the server log: every take, give-back,
 close and publish (refused ones too) with its holder, and the server's
-restarts with its version, two weeks long (`<store>/private/events.jsonl`).
+restarts with its version, two weeks long (in the server's database).
 Every agent on the socket is the one holder
 `local MCP`, so a lease of it also names the connection that took the module
 and the one that last named it, and a connection's card names the Claude Code

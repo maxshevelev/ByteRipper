@@ -29,7 +29,7 @@ final class GhidraHostSharedGlobalTests: XCTestCase {
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
                                                    idle: 300, holder: "GhidraHostSharedGlobalTests",
-                                                   ticketsFile: directory.appendingPathComponent("private/tickets.json")),
+                                                   books: try ReviewBooks(in: directory)),
                               writer: store)
         var modules: [SHA256Digest] = []
         for (index, path) in paths.enumerated() {

@@ -22,6 +22,8 @@ let package = Package(
         .package(path: "../PlatformKit"),
         .package(path: "../CodeAnalysis"),
         .package(path: "../AnalysisProfiles"),
+        // The review board, the reports about the tools and the event log.
+        .package(path: "../ServerDatabase"),
         .package(path: "../AgentKit"),
         // An EC firmware image opened as a module: its identity, extent and
         // the layout the EC pass names.
@@ -30,6 +32,7 @@ let package = Package(
     targets: [
         .target(name: "GhidraHost", dependencies: [
             .product(name: "PlatformKit", package: "PlatformKit"),
+            .product(name: "ServerDatabase", package: "ServerDatabase"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "AnalysisProfiles", package: "AnalysisProfiles"),
             .product(name: "AgentKit", package: "AgentKit"),
@@ -37,6 +40,7 @@ let package = Package(
         ]),
         .testTarget(name: "GhidraHostTests", dependencies: [
             .product(name: "PlatformKit", package: "PlatformKit"),
+            .product(name: "ServerDatabase", package: "ServerDatabase"),
             "GhidraHost",
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "AgentKit", package: "AgentKit"),
