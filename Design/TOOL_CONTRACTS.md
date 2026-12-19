@@ -597,10 +597,12 @@ takes part. One module at a time, in the order given, under the holder `Republis
 functions and the review levels that follow from it. Anything else is listed with what it
 is, and nothing of the module is stored or written: a function's name, signature or any
 other field of the artifact; a type (its text compared without white space); a plate or a
-comment; the description; a library link to apply, move or release; a registry entry to
-add, update or take from this module, or a registry conflict; the shared types; a type
-conflict. The settlement with the registry is not applied to the program: a link it would
-make lists the module. What the registry learns mechanically of entries the module already
+comment; the description; a registry entry to add, update or take from this module, or a
+registry conflict; the shared types; a type conflict. The settlement with the registry is
+made as at any publish — a library function becomes the link to its entry — but decided
+first, on a draft, before anything is written: a function the module reviewed more fully
+than its entry (fewer review gaps) keeps the module as it is, and so does any other change.
+A failure after the links were written stops the job and says so. What the registry learns mechanically of entries the module already
 holds — the bytes a body reads — changes no text and does not list it. Nor does a part of
 the artifact its last revision has nowhere — a field no function of it carries, a section it
 lacks, a type it names — in a type, a function's C or signature, a datum — or one such a type names, but does not define: its exporter did not write it yet. A publish the registry or the shared types refuse

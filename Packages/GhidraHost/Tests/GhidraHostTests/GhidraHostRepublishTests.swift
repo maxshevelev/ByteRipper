@@ -40,6 +40,14 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [])
     }
 
+    func testAFunctionReviewedFullerThanItsEntryStaysTheModules() {
+        XCTAssertTrue(GhidraHost.fullerThanEntry(own: [], entry: ["comments"]))
+        XCTAssertTrue(GhidraHost.fullerThanEntry(own: ["locals"], entry: ["plate", "locals"]))
+        XCTAssertFalse(GhidraHost.fullerThanEntry(own: ["plate", "locals"], entry: ["locals"]))
+        XCTAssertFalse(GhidraHost.fullerThanEntry(own: ["plate"], entry: []), "a full entry is never thinner")
+        XCTAssertFalse(GhidraHost.fullerThanEntry(own: nil, entry: ["plate"]), "a function never graded")
+    }
+
     func testWhatAnOlderExporterDidNotWriteIsNoDifference() {
         var old = artifact([function("0x100", "Entry", c: "a")])
         old["types"] = nil
@@ -173,10 +181,10 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(after, before, "no revision")
     }
 
-    /// Coder2's review of 8d0dab3c: the registry gains an entry for a body of a
-    /// reviewed module after its last publish. The job's publish would link it
-    /// in the program first; it lists the module and writes nothing (P13).
-    func testALinkTheRegistryGainedListsTheModuleAndWritesNothing() async throws {
+    /// The registry gains an entry for a body of a reviewed module after its
+    /// last publish: the job links it, as any publish does, and publishes (P13;
+    /// the person's decision of 2026-12-19, after PeiCore stayed as it was).
+    func testALinkTheRegistryGainedIsMadeAndPublished() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count == 2 else {
             throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set")
@@ -203,8 +211,9 @@ final class GhidraHostRepublishTests: XCTestCase {
         // The other module reviewed and published while the registry is empty.
         _ = try await host.createCached(module: images[1], name: "Other")
         try await host.take(other)
+        let theirs = try await copyGuid(in: other)
         _ = try await host.write(other, "/v1/set/comment", body: body([
-            "address": try await copyGuid(in: other), "kind": "eol", "text": "the other review's"]))
+            "address": theirs, "kind": "eol", "text": "the other review's"]))
         _ = try await host.release(other, by: "agent")
         let before = try await host.writer.latestRevision(module: other)?.rev
 
@@ -222,12 +231,15 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(offered?.library?.added.map(\.name), ["CopyGuid"])
 
         let rows = await host.republish([other], by: "test")
-        XCTAssertEqual(rows.map(\.outcome), ["listed"], "\(rows)")
-        XCTAssertTrue(rows.first?.reasons.contains { $0.hasPrefix("library links would be applied") } == true, "\(rows)")
+        XCTAssertEqual(rows.map(\.outcome), ["published"], "\(rows)")
         let unpublished = await host.holdsUnpublishedWrites(other)
-        XCTAssertFalse(unpublished, "the job wrote nothing to the program")
+        XCTAssertFalse(unpublished, "the links are published with the C")
         let after = try await host.writer.latestRevision(module: other)?.rev
-        XCTAssertEqual(after, before, "no revision")
+        XCTAssertEqual(after, (before ?? 0) + 1, "one revision")
+        let manifest = try XCTUnwrap(try store.analysis(module: other))
+        let code = try JSONSerialization.jsonObject(with: try store.object(manifest.artifact.sha256)) as? [String: Any]
+        let row = (code?["functions"] as? [[String: Any]])?.first { ($0["entry"] as? String)?.lowercased() == theirs.lowercased() }
+        XCTAssertNotNil(row?["registry"], "the function is a link now: \(String(describing: row))")
         let lease = await host.workLease(other)
         XCTAssertNil(lease, "given back")
     }

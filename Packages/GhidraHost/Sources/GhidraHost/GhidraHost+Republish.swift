@@ -49,6 +49,15 @@ extension GhidraHost {
     /// Asked of a publish before it commits: set by the job, nil otherwise.
     @TaskLocal static var publishVet: (@Sendable (PublishPlan) async throws -> Void)?
 
+    /// The functions the job's publish links or releases, which the vet takes
+    /// for no change, and whether the links were written to the program. Only
+    /// the host's actor touches it.
+    final class RepublishLinks: @unchecked Sendable {
+        var addresses: Set<String> = []
+        var written = false
+    }
+    @TaskLocal static var republishLinks: RepublishLinks?
+
     public func republishProgress() -> RepublishProgress {
         RepublishProgress(running: republishRunning, total: republishTotal, rows: republishRows,
                           counts: Dictionary(republishRows.map { ($0.outcome, 1) }, uniquingKeysWith: +))
@@ -125,28 +134,33 @@ extension GhidraHost {
             return done("skipped", ["not taken: \(Self.said(error))"])
         }
         defer { if !wasRunning { Task { await self.stop(module) } } }
+        let links = RepublishLinks()
         do {
             // The publish settles nothing with the registry under the job: a
             // link to make lists the module instead (`settledUnapplied`).
-            let publication = try await Self.$publishVet.withValue({ plan in try await self.vetRepublish(plan) }) {
-                try await publish(module, by: by, holder: Self.republishHolder)
+            let publication = try await Self.$republishLinks.withValue(links) {
+                try await Self.$publishVet.withValue({ plan in try await self.vetRepublish(plan) }) {
+                    try await publish(module, by: by, holder: Self.republishHolder)
+                }
             }
             var revision = publication.manifest.reading?.rev
             if revision == nil { revision = (try? await writer.latestRevision(module: module))?.rev }
             row.revision = revision
             await giveBack(module, revision: revision, reason: nil)
             return done("published")
-        } catch let held as RepublishHeld {
+        } catch let held as RepublishHeld where !links.written {
             await giveBack(module, revision: nil, reason: "not republished")
             return held.unchanged ? done("unchanged") : done("listed", held.reasons)
-        } catch let refused as GhidraHostError where refused.status == 409 {
+        } catch let refused as GhidraHostError where refused.status == 409 && !links.written {
             // The registry or the shared types refuse what the module holds: a
             // difference of the module's, not a failure of the job.
             await giveBack(module, revision: nil, reason: "not republished")
             return done("listed", [refused.message])
         } catch {
             await giveBack(module, revision: nil, reason: "republish failed")
-            return done("failed", [Self.said(error)])
+            // Links made and then no publish: the program holds them unpublished.
+            let note = links.written ? ["its library links were made and not published: the project holds them"] : []
+            return done("failed", [Self.said(error)] + note)
         }
     }
 
@@ -223,13 +237,16 @@ extension GhidraHost {
         }
         let description = plan.snapshot.description.isEmpty ? nil : SHA256Digest(data: plan.snapshot.description)
         if description != last.description { said.append("the module description differs") }
+        let linked = Self.republishLinks?.addresses ?? []
+        let oldArtifact = try await Self.object(writer.readObject(lastArtifact))
         if review != last.review {
             said += Self.reviewDifferences(old: try await Self.object(writer.readObject(last.review)),
-                                           new: try await Self.object(writer.readObject(review)))
+                                           new: try await Self.object(writer.readObject(review)),
+                                           within: Self.ranges(of: linked, in: oldArtifact))
         }
         if artifact == lastArtifact { return said.isEmpty && review == last.review ? [] : said }
-        said += Self.artifactDifferences(old: try await Self.object(writer.readObject(lastArtifact)),
-                                         new: try await Self.object(writer.readObject(artifact)))
+        said += Self.artifactDifferences(old: oldArtifact, new: try await Self.object(writer.readObject(artifact)),
+                                         linked: linked)
         return said.isEmpty ? nil : Self.capped(said)
     }
 
@@ -254,7 +271,7 @@ extension GhidraHost {
     /// part the old artifact has nowhere — a field no function of it carries,
     /// a section it lacks — is one its exporter did not write yet: what the
     /// current one writes there is no change of the review.
-    static func artifactDifferences(old: [String: Any], new: [String: Any]) -> [String] {
+    static func artifactDifferences(old: [String: Any], new: [String: Any], linked: Set<String> = []) -> [String] {
         var said: [String] = []
         let keys = Set(old.keys).subtracting(republishRecipeFields).subtracting(["functions", "types"])
         for key in keys.sorted() where !same(old[key], new[key]) { said.append("`\(key)` differs") }
@@ -271,7 +288,7 @@ extension GhidraHost {
         }
         let before = byEntry(old), after = byEntry(new)
         func name(_ function: [String: Any]?, _ entry: String) -> String { function?["name"] as? String ?? entry }
-        for entry in Set(before.keys).union(after.keys).sorted() {
+        for entry in Set(before.keys).union(after.keys).sorted() where !linked.contains(entry.lowercased()) {
             guard let was = before[entry] else { said.append("function \(name(after[entry], entry)) is new"); continue }
             guard let now = after[entry] else { said.append("function \(name(was, entry)) is gone"); continue }
             let fields = Set(was.keys).union(now.keys).filter { !same(was[$0], now[$0]) }.sorted()
@@ -339,17 +356,22 @@ extension GhidraHost {
 
     /// What differs between two review documents: names and plates by
     /// function, comments by address.
-    static func reviewDifferences(old: [String: Any], new: [String: Any]) -> [String] {
+    static func reviewDifferences(old: [String: Any], new: [String: Any], within linked: [Range<UInt64>] = []) -> [String] {
+        func isLinked(_ address: String) -> Bool {
+            guard let at = CodeAddress(hex: address)?.value else { return false }
+            return linked.contains { $0.contains(at) }
+        }
         var said: [String] = []
         let was = old["functions"] as? [String: Any] ?? [:], now = new["functions"] as? [String: Any] ?? [:]
-        for entry in Set(was.keys).union(now.keys).sorted() where !same(was[entry], now[entry]) {
+        for entry in Set(was.keys).union(now.keys).sorted() where !isLinked(entry) && !same(was[entry], now[entry]) {
             said.append("the review of the function at \(entry) differs")
         }
         func comments(_ document: [String: Any]) -> [String: [[String: Any]]] {
             Dictionary(grouping: document["comments"] as? [[String: Any]] ?? []) { $0["address"] as? String ?? "" }
         }
         let before = comments(old), after = comments(new)
-        for address in Set(before.keys).union(after.keys).sorted() where !same(before[address], after[address]) {
+        for address in Set(before.keys).union(after.keys).sorted()
+            where !isLinked(address) && !same(before[address], after[address]) {
             said.append("comments at \(address) differ")
         }
         let rest = Set(old.keys).union(new.keys).subtracting(["functions", "comments"])
@@ -369,6 +391,15 @@ extension GhidraHost {
             from = found.upperBound
         }
         return false
+    }
+
+    /// The bodies of the functions at `entries`, as the artifact sizes them.
+    static func ranges(of entries: Set<String>, in artifact: [String: Any]) -> [Range<UInt64>] {
+        (artifact["functions"] as? [[String: Any]] ?? []).compactMap { function in
+            guard let entry = function["entry"] as? String, entries.contains(entry.lowercased()),
+                  let start = CodeAddress(hex: entry)?.value else { return nil }
+            return start..<(start + UInt64(max(1, function["size"] as? Int ?? 1)))
+        }
     }
 
     /// The same JSON value, whatever order its keys came in.
