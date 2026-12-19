@@ -126,11 +126,8 @@ extension GhidraHost {
         }
         defer { if !wasRunning { Task { await self.stop(module) } } }
         do {
-            let record = try await owner(of: module)
-            if state.reviewed == true {
-                let settled = try await settlement(module, port: record.port).settlement
-                if !settled.isEmpty { throw RepublishHeld(reasons: Self.reasons(of: settled)) }
-            }
+            // The publish settles nothing with the registry under the job: a
+            // link to make lists the module instead (`settledUnapplied`).
             let publication = try await Self.$publishVet.withValue({ plan in try await self.vetRepublish(plan) }) {
                 try await publish(module, by: by, holder: Self.republishHolder)
             }
@@ -159,7 +156,7 @@ extension GhidraHost {
 
     private static func said(_ error: Error) -> String { (error as? GhidraHostError)?.message ?? "\(error)" }
 
-    private static func reasons(of settled: LibrarySettlement) -> [String] {
+    static func reasons(of settled: LibrarySettlement) -> [String] {
         var said: [String] = []
         if !settled.link.isEmpty {
             said.append("library links would be applied: " + settled.link.map { "\($0.address) \($0.entryName)" }

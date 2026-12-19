@@ -123,4 +123,63 @@ final class GhidraHostRepublishTests: XCTestCase {
         let after = try await host.writer.latestRevision(module: module)?.rev
         XCTAssertEqual(after, before, "no revision")
     }
+
+    /// Coder2's review of 8d0dab3c: the registry gains an entry for a body of a
+    /// reviewed module after its last publish. The job's publish would link it
+    /// in the program first; it lists the module and writes nothing (P13).
+    func testALinkTheRegistryGainedListsTheModuleAndWritesNothing() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
+              paths.count == 2 else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostRepublishTests-\(UUID().uuidString)", isDirectory: true)
+        self.directory = directory
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: "agent",
+                                                   leasesFile: directory.appendingPathComponent("store/private/leases.json")),
+                              writer: store)
+        self.host = host
+        let images = try paths.map { try Data(contentsOf: URL(fileURLWithPath: String($0))) }
+        let first = SHA256Digest(data: images[0]), other = SHA256Digest(data: images[1])
+        defer { Task { await host.stop(first); await host.stop(other) } }
+        func body(_ object: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: object) }
+        func copyGuid(in module: SHA256Digest) async throws -> String {
+            let list = try JSONSerialization.jsonObject(with: await host.read(module, "/v1/functions")) as? [String: Any]
+            let functions = list?["functions"] as? [[String: Any]] ?? []
+            return try XCTUnwrap(functions.first { $0["size"] as? Int == 25 }?["entry"] as? String)
+        }
+
+        // The other module reviewed and published while the registry is empty.
+        _ = try await host.createCached(module: images[1], name: "Other")
+        try await host.take(other)
+        _ = try await host.write(other, "/v1/set/comment", body: body([
+            "address": try await copyGuid(in: other), "kind": "eol", "text": "the other review's"]))
+        _ = try await host.release(other, by: "agent")
+        let before = try await host.writer.latestRevision(module: other)?.rev
+
+        // Then the first module gives the registry CopyGuid.
+        _ = try await host.createCached(module: images[0], name: "Reviewed")
+        try await host.take(first)
+        let entry = try await copyGuid(in: first)
+        _ = try await host.write(first, "/v1/set/signature", body: body([
+            "address": entry, "signature": "EFI_GUID * CopyGuid(EFI_GUID * DestinationGuid, EFI_GUID * SourceGuid)",
+            "storage": ["ECX:4", "EDX:4"], "by": "agent", "reason": "EDK2 BaseLib CopyGuid"]))
+        _ = try await host.write(first, "/v1/set/comment", body: body([
+            "address": entry, "kind": "plate", "text": "EDK2 BaseLib CopyGuid: four dword moves."]))
+        _ = try await host.library(first, .init(action: .candidate, candidates: [.init(address: entry, kind: "edk2")]))
+        let offered = try await host.release(first, by: "agent")
+        XCTAssertEqual(offered?.library?.added.map(\.name), ["CopyGuid"])
+
+        let rows = await host.republish([other], by: "test")
+        XCTAssertEqual(rows.map(\.outcome), ["listed"], "\(rows)")
+        XCTAssertTrue(rows.first?.reasons.contains { $0.hasPrefix("library links would be applied") } == true, "\(rows)")
+        let unpublished = await host.holdsUnpublishedWrites(other)
+        XCTAssertFalse(unpublished, "the job wrote nothing to the program")
+        let after = try await host.writer.latestRevision(module: other)?.rev
+        XCTAssertEqual(after, before, "no revision")
+        let lease = await host.workLease(other)
+        XCTAssertNil(lease, "given back")
+    }
 }

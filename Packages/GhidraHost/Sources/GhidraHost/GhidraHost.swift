@@ -301,6 +301,8 @@ public actor GhidraHost {
         self.configuration = configuration
         self.store = writer
         self.leaseBook = Self.loadLeaseBook(configuration.leasesFile)
+        // No republish job outlives its process: a module it held is free (§8.5 P15).
+        self.leaseBook.leases = self.leaseBook.leases.filter { $0.value.holder != Self.republishHolder }
         self.issues = configuration.books?.issues
         self.tickets = configuration.books?.tickets
         self.typeProposals = configuration.books?.typeProposals

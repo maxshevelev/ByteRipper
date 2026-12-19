@@ -372,6 +372,21 @@ extension GhidraHost {
         return settled
     }
 
+    /// A republish's settlement (§8.5 P13): nothing applied to the program. A
+    /// link to make, move or release, or a registry that does not answer,
+    /// keeps the module from being published.
+    private func settledUnapplied(_ module: SHA256Digest, port: Int) async throws -> Settled {
+        guard (try? project(module).state())?.reviewed == true else { return Settled() }
+        let found: LibrarySettlement
+        do {
+            found = try await settlement(module, port: port).settlement
+        } catch {
+            throw RepublishHeld(reasons: ["not settled with the registry: \(error)"])
+        }
+        if !found.isEmpty { throw RepublishHeld(reasons: Self.reasons(of: found)) }
+        return Settled()
+    }
+
     private struct Settled: Sendable {
         var plan = LibrarySettlement()
         var linked: [LibraryLinked] = []
@@ -384,7 +399,8 @@ extension GhidraHost {
     private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, by: String?, options: PublishOptions,
                                holder: String?, byHost: Bool) async throws -> Publication {
         try refuseUnlessFollowed(module)
-        let settled = await settleFirst(module, port: record.port)
+        let settled = Self.publishVet == nil ? await settleFirst(module, port: record.port)
+            : try await settledUnapplied(module, port: record.port)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.

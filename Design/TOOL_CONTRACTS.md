@@ -599,7 +599,10 @@ is, and nothing of the module is stored or written: a function's name, signature
 other field of the artifact; a type (its text compared without white space); a plate or a
 comment; the description; a library link to apply, move or release; a registry entry to
 add, update or take from this module, or a registry conflict; the shared types; a type
-conflict. An export the store already has makes no revision.
+conflict. The settlement with the registry is not applied to the program: a link it would
+make lists the module. What the registry learns mechanically of entries the module already
+holds — the bytes a body reads — changes no text and does not list it. An export the store
+already has makes no revision.
 
 **P14.** A module is skipped, with the reason, when another holder has it in work, when its
 project holds writes not yet published, when a publish of it is unfinished, and when it was
@@ -608,7 +611,8 @@ never published. The job takes no module it skipped.
 **P15.** The module is given back without a publish of its levels: a listed module stays at
 its last revision. The job stops after the first failure that is not a listed difference —
 an owner that does not answer, a store error, a refused publish — and after a stop asked
-for; the rows so far say which modules were done.
+for; the rows so far say which modules were done. A module the job held when the server
+stopped is free again when it starts.
 
 ## 9. The other tools of this part
 
