@@ -603,7 +603,7 @@ conflict. The settlement with the registry is not applied to the program: a link
 make lists the module. What the registry learns mechanically of entries the module already
 holds — the bytes a body reads — changes no text and does not list it. Nor does a part of
 the artifact its last revision has nowhere — a field no function of it carries, a section it
-lacks, a type its types name but do not define: its exporter did not write it yet. A publish the registry or the shared types refuse
+lacks, a type it names — in a type, a function's C or signature — but does not define: its exporter did not write it yet. A publish the registry or the shared types refuse
 lists the module with the refusal. An export the store already has makes no revision.
 
 **P14.** A module is skipped, with the reason, when another holder has it in work, when its

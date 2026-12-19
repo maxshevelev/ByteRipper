@@ -259,7 +259,7 @@ extension GhidraHost {
         let keys = Set(old.keys).subtracting(republishRecipeFields).subtracting(["functions", "types"])
         for key in keys.sorted() where !same(old[key], new[key]) { said.append("`\(key)` differs") }
         if let types = old["types"] as? [[String: Any]] {
-            said += typeDifferences(old: types, new: new["types"] as? [[String: Any]] ?? [])
+            said += typeDifferences(old: types, new: new["types"] as? [[String: Any]] ?? [], namedIn: usedText(old))
         }
         let written = Set((old["functions"] as? [[String: Any]] ?? []).flatMap(\.keys))
         func byEntry(_ artifact: [String: Any]) -> [String: [String: Any]] {
@@ -285,12 +285,22 @@ extension GhidraHost {
         return said
     }
 
+    /// The text an artifact names its types in: the types' own, the functions'
+    /// C and signatures.
+    static func usedText(_ artifact: [String: Any]) -> String {
+        let types = (artifact["types"] as? [[String: Any]] ?? []).compactMap { $0["c"] as? String }
+        let functions = (artifact["functions"] as? [[String: Any]] ?? []).flatMap { function in
+            [function["c"] as? String, function["signature"] as? String].compactMap { $0 }
+        }
+        return (types + functions).joined(separator: "\n")
+    }
+
     /// Types by name; a definition's text compared without its white space,
-    /// which is where a brace moved. A new type the old types already name in
-    /// their text — a field's type — is one an older exporter did not write
+    /// which is where a brace moved. A new type the old artifact already names
+    /// — a field's type, a parameter's — is one an older exporter did not write
     /// out: no change.
-    static func typeDifferences(old: [[String: Any]], new: [[String: Any]]) -> [String] {
-        let named = old.compactMap { $0["c"] as? String }.joined(separator: "\n")
+    static func typeDifferences(old: [[String: Any]], new: [[String: Any]], namedIn used: String? = nil) -> [String] {
+        let named = used ?? old.compactMap { $0["c"] as? String }.joined(separator: "\n")
         func key(_ type: [String: Any]) -> String { (type["path"] as? String) ?? (type["name"] as? String ?? "") }
         func plain(_ type: [String: Any]) -> [String: Any] {
             var type = type

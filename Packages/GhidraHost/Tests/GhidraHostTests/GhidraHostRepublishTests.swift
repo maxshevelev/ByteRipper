@@ -68,6 +68,16 @@ final class GhidraHostRepublishTests: XCTestCase {
                        "named only as part of another identifier")
     }
 
+    func testATypeTheFunctionsAlreadyUsedWrittenOutNowIsNoDifference() {
+        let old = artifact([function("0x100", "Entry", c: "BOOLEAN Found = FALSE;", signature: "EFI_STATUS Entry(EFI_GUID *Guid)")])
+        let guid: [String: Any] = ["name": "EFI_GUID", "path": "/UefiBaseType.h/EFI_GUID", "kind": "struct", "c": "struct EFI_GUID { };"]
+        let boolean: [String: Any] = ["name": "BOOLEAN", "path": "/ProcessorBind.h/BOOLEAN", "kind": "typedef", "c": "typedef UINT8 BOOLEAN;"]
+        let other: [String: Any] = ["name": "EFI_TIME", "path": "/EFI_TIME", "kind": "struct", "c": "struct EFI_TIME { };"]
+        let new = artifact([function("0x100", "Entry", c: "BOOLEAN Found = FALSE;", signature: "EFI_STATUS Entry(EFI_GUID *Guid)")],
+                           types: [guid, boolean, other])
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), ["type /EFI_TIME is new"])
+    }
+
     func testANameASignatureOrAFunctionIsADifference() {
         let old = artifact([function("0x100", "Entry", c: "a"), function("0x200", "Helper", c: "b")])
         let new = artifact([function("0x100", "EntryPoint", c: "a", signature: "int f(void)"),
