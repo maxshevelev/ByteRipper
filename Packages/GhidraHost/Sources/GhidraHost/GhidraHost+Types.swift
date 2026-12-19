@@ -347,7 +347,10 @@ extension GhidraHost {
         let listed = names.map { name -> String in
             let origin = origins[name] ?? ""
             guard let digest = SHA256Digest(hex: origin) else { return name }
-            return "\(name) (written by \(modules[digest.hex] ?? origin))"
+            // The name and the start of the digest: two modules of one name —
+            // the same driver from two boards — are told apart.
+            let writer = modules[digest.hex].map { "\($0) \(digest.hex.prefix(8))" } ?? origin
+            return "\(name) (written by \(writer))"
         }
         return "the shared \(bits) types" + (version.map { " (version \($0))" } ?? "")
             + " hold these differently, and this publish would replace them: " + listed.joined(separator: ", ")

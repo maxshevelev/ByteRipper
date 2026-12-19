@@ -18,6 +18,16 @@ final class GhidraHostRepublishTests: XCTestCase {
         if let directory { try? FileManager.default.removeItem(at: directory) }
     }
 
+    /// A refusal names the writer of a shared type with the start of its
+    /// digest: "written by PeiCore" read as the module refusing itself when it
+    /// was another board's PeiCore.
+    func testATypeRefusalTellsTwoModulesOfOneNameApart() {
+        let other = String(repeating: "95bbc806", count: 8)
+        let said = GhidraHost.typeRefusal(["PEI_CORE_INSTANCE"], origins: ["PEI_CORE_INSTANCE": other],
+                                          names: [other: "PeiCore"], version: 235, bits: "Ia32")
+        XCTAssertTrue(said.contains("PEI_CORE_INSTANCE (written by PeiCore 95bbc806)"), said)
+    }
+
     // MARK: - P13–P15, with Ghidra
 
     private func reviewedModule() async throws -> (GhidraHost, SHA256Digest) {
