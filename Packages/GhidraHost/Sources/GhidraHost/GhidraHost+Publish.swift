@@ -372,58 +372,6 @@ extension GhidraHost {
         return settled
     }
 
-    /// A republish's settlement (§8.5 P13), as any publish settles, but decided
-    /// before anything is written: a link whose function the module reviewed
-    /// more fully than its entry, or a publish that would change more than the
-    /// C and these links, keeps the module as it is. Then the links are made.
-    private func settledForRepublish(_ module: SHA256Digest, record: OwnerRecord, by: String?,
-                                     options: PublishOptions) async throws -> Settled {
-        guard (try? project(module).state())?.reviewed == true else { return Settled() }
-        let found: (settlement: LibrarySettlement, index: LibraryIndex)
-        do {
-            found = try await settlement(module, port: record.port)
-        } catch {
-            throw RepublishHeld(reasons: ["not settled with the registry: \(error)"])
-        }
-        guard !found.settlement.isEmpty else { return Settled() }
-        let own = (try? await writer.reviewGaps(module: module)) ?? nil
-        var fuller: [String] = []
-        for step in found.settlement.link + found.settlement.move {
-            guard let held = found.index.entries[step.id], let data = try? await writer.readObject(held.entry) else { continue }
-            let mine = own?[step.address.lowercased()], theirs = LibraryEntryReview.gaps(of: data)
-            if Self.fullerThanEntry(name: step.name, own: mine, entry: theirs) {
-                fuller.append("the module's review of \(step.name) at \(step.address) is fuller than the registry's "
-                              + "\(step.entryName): it lacks [\((mine ?? []).joined(separator: ", "))], "
-                              + "the entry [\(theirs.joined(separator: ", "))]")
-            }
-        }
-        if !fuller.isEmpty { throw RepublishHeld(reasons: fuller) }
-        let settledHere = found.settlement.link + found.settlement.move
-        Self.republishLinks?.addresses = Set(settledHere.map { $0.address.lowercased() }
-                                             + found.settlement.leave.map { $0.address.lowercased() })
-        let dry = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons,
-                                        settled: found.settlement, holding: true)
-        if let refusal = dry.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
-        if let vet = Self.publishVet { try await vet(dry) }
-        var settled = Settled()
-        settled.plan = found.settlement
-        Self.republishLinks?.written = true
-        (settled.linked, settled.unlinked, settled.error) = await settle(found.settlement, in: module, index: found.index)
-        return settled
-    }
-
-    /// Whether a function's own review is fuller than its entry's: it lacks
-    /// nothing the entry has, and has something the entry lacks. Linked, the
-    /// module would show the thinner text. Gaps of different kinds — an
-    /// unnamed function against an entry without a plate — are not weighed.
-    /// A function the review never named was never reviewed, whatever its
-    /// stored gaps say: an older analysis wrote none.
-    static func fullerThanEntry(name: String, own: [String]?, entry: [String]) -> Bool {
-        guard let own, !LibraryEntryReview.isPlaceholder(name) else { return false }
-        let mine = Set(own), theirs = Set(entry)
-        return mine.isSubset(of: theirs) && mine != theirs
-    }
-
     private struct Settled: Sendable {
         var plan = LibrarySettlement()
         var linked: [LibraryLinked] = []
@@ -436,8 +384,7 @@ extension GhidraHost {
     private func publishInTurn(_ module: SHA256Digest, record: OwnerRecord, by: String?, options: PublishOptions,
                                holder: String?, byHost: Bool) async throws -> Publication {
         try refuseUnlessFollowed(module)
-        let settled = Self.publishVet == nil ? await settleFirst(module, port: record.port)
-            : try await settledForRepublish(module, record: record, by: by, options: options)
+        let settled = await settleFirst(module, port: record.port)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
@@ -445,7 +392,6 @@ extension GhidraHost {
             var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons,
                                              settled: settled.plan, holding: true)
             if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
-            if let vet = Self.publishVet { try await vet(plan) }
             try await planned?()
             if try await commit(&plan) {
                 made = plan

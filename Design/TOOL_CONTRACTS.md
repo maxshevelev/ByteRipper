@@ -593,27 +593,19 @@ what this server's Ghidra and its patches print (`POST /ghidra/v1/republish`, by
 or by the `document` they were made from; the person's decision of 2026-12-19). No agent
 takes part. One module at a time, in the order given, under the holder `Republish job`.
 
-**P13.** A module is published only when the publish would change nothing but the C of its
-functions and the review levels that follow from it. Anything else is listed with what it
-is, and nothing of the module is stored or written: a function's name, signature or any
-other field of the artifact; a type (its text compared without white space); a plate or a
-comment; the description; a registry entry to add, update or take from this module, or a
-registry conflict; the shared types; a type conflict. The settlement with the registry is
-made as at any publish — a library function becomes the link to its entry — but decided
-first, on a draft, before anything is written: a function the module reviewed more fully
-than its entry (it lacks nothing the entry has, and has something the entry lacks) keeps the module as it is, and so does any other change.
-A failure after the links were written stops the job and says so. What the registry learns mechanically of entries the module already
-holds — the bytes a body reads — changes no text and does not list it. Nor does a part of
-the artifact its last revision has nowhere — a field no function of it carries, a section it
-lacks, a type it names — in a type, a function's C or signature, a datum — or one such a type names, but does not define: its exporter did not write it yet. A publish the registry or the shared types refuse
-lists the module with the refusal. An export the store already has makes no revision.
+**P13.** Each module is published exactly as an agent's `ghidra_publish` would publish it
+(the person's decision of 2026-12-19: the job is the agent's republish, done without an
+agent): the settlement with the registry, the registry entries and shared types it offers,
+and the new C, in one revision. What would refuse an agent's publish — a type conflict, a
+registry refusal — lists the module with the refusal, and nothing of it is stored. An
+export the store already has makes no revision.
 
 **P14.** A module is skipped, with the reason, when another holder has it in work, when its
 project holds writes not yet published, when a publish of it is unfinished, and when it was
 never published. The job takes no module it skipped.
 
-**P15.** The module is given back without a publish of its levels: a listed module stays at
-its last revision. The job stops after the first failure that is not a listed difference —
+**P15.** The module is given back without a further publish: a listed module stays at its
+last revision. The job stops after the first failure that is not a refusal —
 an owner that does not answer, a store error — and after a stop asked for; the rows so far say which modules were done. A module the job held when the server
 stopped is free again when it starts.
 
