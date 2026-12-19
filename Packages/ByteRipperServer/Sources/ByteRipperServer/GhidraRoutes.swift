@@ -365,6 +365,35 @@ enum GhidraRoutes {
             .json(await host.retypeProgress())
         }
 
+        // Modules published again so their C is what this server prints, with
+        // nothing else of them changed (`Design/TOOL_CONTRACTS.md` §8.5): any
+        // set an administrator names, by `modules` or by the `document` they
+        // were made from, as each module recorded its name. The GET reads the
+        // table so far; `stop` ends the job after the module in hand.
+        router.add("POST", "\(prefix)/republish", maxBodyBytes: 1 << 20, access: .rights([.admin])) { request in
+            struct Start: Decodable { var modules: [String]?; var document: String? }
+            let start = try request.json(Start.self)
+            var modules = try (start.modules ?? []).map { try digest($0) }
+            if let document = start.document {
+                let made = await host.moduleSources().filter { $0.document == document }
+                    .sorted { ($0.name, $0.module) < ($1.name, $1.module) }
+                guard !made.isEmpty else { throw HTTPError(.notFound, "no module here was made from \(document)") }
+                modules += made.compactMap { SHA256Digest(hex: $0.module) }
+            }
+            var seen = Set<SHA256Digest>()
+            modules = modules.filter { seen.insert($0).inserted }
+            let by = request.principal?.name ?? "an administrator"
+            try await answer { try await host.startRepublish(modules, by: "republish run by \(by)") }
+            return .json(await host.republishProgress())
+        }
+        router.add("GET", "\(prefix)/republish", access: .rights([.admin])) { _ in
+            .json(await host.republishProgress())
+        }
+        router.add("POST", "\(prefix)/republish/stop", access: .rights([.admin])) { _ in
+            await host.stopRepublish()
+            return .json(await host.republishProgress())
+        }
+
         // Every module in work, and the leases closed and not yet taken again.
         router.add("GET", "\(prefix)/leases", access: .rights([.ghidraUse])) { _ in
             .json(await host.leaseRows())

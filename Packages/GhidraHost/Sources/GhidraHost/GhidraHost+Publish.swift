@@ -392,6 +392,7 @@ extension GhidraHost {
             var plan = try await publishPlan(module, record: record, by: by, entryReasons: options.entryReasons,
                                              settled: settled.plan, holding: true)
             if let refusal = plan.refusal { throw GhidraHostError(.refused, refusal, status: 409) }
+            if let vet = Self.publishVet { try await vet(plan) }
             try await planned?()
             if try await commit(&plan) {
                 made = plan

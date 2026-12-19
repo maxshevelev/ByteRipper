@@ -224,7 +224,7 @@ public actor GhidraHost {
     private var install: GhidraInstall?
     /// The owners' own lease tokens: the host writes to an owner under one.
     /// Who may write at all is the work lease (`leaseBook`).
-    private var leases: [SHA256Digest: String] = [:]
+    var leases: [SHA256Digest: String] = [:]
     /// The modules in work and the leases closed (`GhidraHost+Leases.swift`).
     var leaseBook: LeaseBook
     /// The document each module was made from, read once: it never changes
@@ -240,6 +240,12 @@ public actor GhidraHost {
     /// is still going.
     var retypeRows: [RetypeRow] = []
     var retypeRunning = false
+    /// The republish job (`GhidraHost+Republish`): its rows so far, whether
+    /// it is going, and whether it was asked to stop after the module in hand.
+    var republishRows: [RepublishRow] = []
+    var republishRunning = false
+    var republishStopAsked = false
+    var republishTotal = 0
     /// A test's: EC modules are made as a build before 866 made them — no
     /// flash references past the extent, no `refs_past_extent` in the facts,
     /// the register and IRQ maps without their IT8227E overlays —

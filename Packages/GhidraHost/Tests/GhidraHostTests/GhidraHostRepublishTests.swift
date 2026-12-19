@@ -1,0 +1,126 @@
+import CodeAnalysis
+import Foundation
+import XCTest
+@testable import GhidraHost
+
+/// The server's republish (`Design/TOOL_CONTRACTS.md` §8.5): what counts as
+/// a change besides the C (P13), in memory; and with Ghidra and
+/// `GHIDRA_TYPE_MODULE`, a module the job leaves alone (P14) and one whose
+/// export the store already has, which makes no revision and is given back
+/// (P13, P15). That a module whose C alone moved is published is shown on a
+/// copy of the server's data: a test cannot make this Ghidra print other C.
+final class GhidraHostRepublishTests: XCTestCase {
+    private var directory: URL?
+    private var host: GhidraHost?
+    private var module: SHA256Digest?
+
+    override func tearDown() async throws {
+        if let host, let module { await host.stop(module) }
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    private func function(_ entry: String, _ name: String, c: String, level: String = "full",
+                          signature: String = "void f(void)") -> [String: Any] {
+        ["entry": entry, "name": name, "c": c, "c_spans": [[0, 4, "keyword"]], "review_level": level,
+         "review_gaps": [], "signature": signature, "callers": [], "callees": []]
+    }
+
+    private func artifact(_ functions: [[String: Any]], types: [[String: Any]] = [],
+                          decompiler: String = "stack-params-1") -> [String: Any] {
+        ["script_version": 14, "ghidra": "12.2", "decompiler_patch": decompiler, "functions": functions,
+         "types": types, "strings": [["address": "0x10", "value": "Hello"]]]
+    }
+
+    // MARK: - P13, in memory
+
+    func testOnlyTheCAndItsLevelsMovedIsNoDifference() {
+        let old = artifact([function("0x100", "Entry", c: "if (a) {\n}\nelse {\n}", level: "partial")])
+        let new = artifact([function("0x100", "Entry", c: "if (a) {\n} else {\n}", level: "full")],
+                           decompiler: "stack-params-1+brace-else-1")
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [])
+    }
+
+    func testANameASignatureOrAFunctionIsADifference() {
+        let old = artifact([function("0x100", "Entry", c: "a"), function("0x200", "Helper", c: "b")])
+        let new = artifact([function("0x100", "EntryPoint", c: "a", signature: "int f(void)"),
+                            function("0x300", "Other", c: "c")])
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [
+            "function Entry is named EntryPoint",
+            "function EntryPoint: signature differ",
+            "function Helper is gone",
+            "function Other is new"])
+    }
+
+    func testATypeMovedOnlyInItsWhiteSpaceIsNoDifference() {
+        let type: (String) -> [String: Any] = { c in ["name": "HEADER", "kind": "struct", "size": 8, "c": c] }
+        let old = artifact([], types: [type("struct HEADER {\n  int A;\n};")])
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: artifact([], types: [type("struct HEADER\n{\n    int A;\n};")])), [])
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: artifact([], types: [type("struct HEADER {\n  long A;\n};")])),
+                       ["type HEADER differs"])
+    }
+
+    func testAnyOtherPartOfTheArtifactIsADifference() {
+        var new = artifact([])
+        new["strings"] = [["address": "0x10", "value": "Hello!"]]
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: artifact([]), new: new), ["`strings` differs"])
+    }
+
+    func testAPlateOrACommentIsADifference() {
+        let old: [String: Any] = ["functions": ["0x100": ["plate": "Starts it."]],
+                                  "comments": [["address": "0x104", "kind": "eol", "text": "port 0x80"]]]
+        let new: [String: Any] = ["functions": ["0x100": ["plate": "Starts the module."]],
+                                  "comments": [["address": "0x104", "kind": "eol", "text": "POST code"]]]
+        XCTAssertEqual(GhidraHost.reviewDifferences(old: old, new: old), [])
+        XCTAssertEqual(GhidraHost.reviewDifferences(old: old, new: new), [
+            "the review of the function at 0x100 differs", "comments at 0x104 differ"])
+    }
+
+    // MARK: - P13–P15, with Ghidra
+
+    private func reviewedModule() async throws -> (GhidraHost, SHA256Digest) {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_TYPE_MODULE"] else {
+            throw XCTSkip("GHIDRA_TYPE_MODULE is not set")
+        }
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostRepublishTests-\(UUID().uuidString)", isDirectory: true)
+        self.directory = directory
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: "agent",
+                                                   leasesFile: directory.appendingPathComponent("store/private/leases.json")),
+                              writer: store)
+        let module = SHA256Digest(data: image)
+        self.host = host
+        self.module = module
+        _ = try await host.createCached(module: image, name: "Module")
+        try await host.take(module)
+        let functions = try JSONSerialization.jsonObject(with: await host.read(module, "/v1/functions?limit=1"))
+        let entry = try XCTUnwrap(((functions as? [String: Any])?["functions"] as? [[String: Any]])?.first?["entry"] as? String)
+        _ = try await host.write(module, "/v1/set/comment", body: try JSONSerialization.data(withJSONObject: [
+            "address": entry, "kind": "plate", "text": "What the review wrote."]))
+        let published = try await host.release(module, by: "agent")
+        XCTAssertNotNil(published?.manifest.reading?.rev, "the review is published")
+        return (host, module)
+    }
+
+    func testAModuleInWorkIsSkippedAndAnExportTheStoreHasMakesNoRevision() async throws {
+        let (host, module) = try await reviewedModule()
+        let before = try await host.writer.latestRevision(module: module)?.rev
+
+        try await host.take(module)
+        let held = await host.republish([module], by: "test")
+        XCTAssertEqual(held.map(\.outcome), ["skipped"])
+        XCTAssertEqual(held.first?.reasons, ["in work by agent"])
+        let kept = await host.workLease(module)
+        XCTAssertEqual(kept?.holder, "agent", "the holder keeps it")
+        _ = try await host.release(module, by: "agent")
+
+        let rows = await host.republish([module], by: "test")
+        XCTAssertEqual(rows.map(\.outcome), ["unchanged"], "\(rows)")
+        let lease = await host.workLease(module)
+        XCTAssertNil(lease, "given back")
+        let after = try await host.writer.latestRevision(module: module)?.rev
+        XCTAssertEqual(after, before, "no revision")
+    }
+}

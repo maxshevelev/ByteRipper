@@ -586,6 +586,30 @@ revision is stored. All of them are kept, none takes another's place.
 version, and by nothing else: the links of the stored revision and the project's marks are
 made from that answer. The write finds the entry by the body and by what the body calls.
 
+### 8.5 A republish by the server
+
+An administrator can have the server publish any set of modules again, so that their C is
+what this server's Ghidra and its patches print (`POST /ghidra/v1/republish`, by `modules`
+or by the `document` they were made from; the person's decision of 2026-12-19). No agent
+takes part. One module at a time, in the order given, under the holder `Republish job`.
+
+**P13.** A module is published only when the publish would change nothing but the C of its
+functions and the review levels that follow from it. Anything else is listed with what it
+is, and nothing of the module is stored or written: a function's name, signature or any
+other field of the artifact; a type (its text compared without white space); a plate or a
+comment; the description; a library link to apply, move or release; a registry entry to
+add, update or take from this module, or a registry conflict; the shared types; a type
+conflict. An export the store already has makes no revision.
+
+**P14.** A module is skipped, with the reason, when another holder has it in work, when its
+project holds writes not yet published, when a publish of it is unfinished, and when it was
+never published. The job takes no module it skipped.
+
+**P15.** The module is given back without a publish of its levels: a listed module stays at
+its last revision. The job stops after the first failure that is not a listed difference —
+an owner that does not answer, a store error, a refused publish — and after a stop asked
+for; the rows so far say which modules were done.
+
 ## 9. The other tools of this part
 
 ### 9.1 `ghidra_done`

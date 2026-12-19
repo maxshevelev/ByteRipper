@@ -1,0 +1,329 @@
+import CodeAnalysis
+import Foundation
+
+/// Modules published again by the server, so that their C is what this
+/// server's Ghidra and its patches print — braces in their places, a patch
+/// added since — without an agent per module (the person's decision of
+/// 2026-12-19, `Design/TOOL_CONTRACTS.md` §8.5). Any set of modules: an
+/// administrator names them, or a document they were made from.
+///
+/// A module is published only when nothing but its C and the levels that
+/// follow from it would change. Anything else the publish would carry — a
+/// name, a signature, a plate or a comment, a library link, a registry entry,
+/// a shared type or a conflict of one, the description — puts the module on
+/// the list with what it is, and nothing of it is stored.
+extension GhidraHost {
+    /// One module's line of the job.
+    public struct RepublishRow: Codable, Equatable, Sendable {
+        public var module: String
+        public var name: String
+        /// `published`; `unchanged` (the export is what the store has);
+        /// `listed` (something besides the C would change: `reasons`);
+        /// `skipped` (in work, unpublished writes, never published: `reasons`);
+        /// `failed` (an owner, the store or a refused publish: the job stopped).
+        public var outcome: String
+        public var revision: Int?
+        public var reasons: [String]
+        public var seconds: Double
+    }
+
+    /// The holder the job takes each module as.
+    public static let republishHolder = "Republish job"
+
+    /// What `GET …/republish` answers.
+    public struct RepublishProgress: Codable, Sendable {
+        public var running: Bool
+        /// Modules the job was given, and those it has answered for.
+        public var total: Int
+        public var rows: [RepublishRow]
+        public var counts: [String: Int]
+    }
+
+    /// Why the job does not publish a module: what besides the C would change,
+    /// or nothing at all.
+    struct RepublishHeld: Error {
+        var reasons: [String]
+        var unchanged: Bool { reasons.isEmpty }
+    }
+
+    /// Asked of a publish before it commits: set by the job, nil otherwise.
+    @TaskLocal static var publishVet: (@Sendable (PublishPlan) async throws -> Void)?
+
+    public func republishProgress() -> RepublishProgress {
+        RepublishProgress(running: republishRunning, total: republishTotal, rows: republishRows,
+                          counts: Dictionary(republishRows.map { ($0.outcome, 1) }, uniquingKeysWith: +))
+    }
+
+    /// Starts the job over `modules` in the background, one module at a time,
+    /// in the order given; refused while one is going. Each row is also written
+    /// to `republish-<date>.json` beside the projects, so the table outlives
+    /// the process.
+    public func startRepublish(_ modules: [SHA256Digest], by: String) throws {
+        guard !republishRunning else { throw GhidraHostError(.refused, "a republish job is going", status: 409) }
+        guard !modules.isEmpty else { throw GhidraHostError(.refused, "no modules to republish", status: 400) }
+        republishRunning = true
+        republishStopAsked = false
+        republishRows = []
+        republishTotal = modules.count
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let file = configuration.projectsRoot.appendingPathComponent("republish-\(stamp).json")
+        Task {
+            _ = await self.republish(modules, by: by) { row in await self.noteRepublish(row, file: file) }
+            await self.finishRepublish()
+        }
+    }
+
+    /// The job stops after the module in hand.
+    public func stopRepublish() { republishStopAsked = true }
+
+    /// Each module in turn until one fails or a stop is asked: the rows.
+    public func republish(_ modules: [SHA256Digest], by: String,
+                          progress: @escaping @Sendable (RepublishRow) async -> Void = { _ in }) async -> [RepublishRow] {
+        var rows: [RepublishRow] = []
+        for module in modules {
+            if republishStopAsked { break }
+            let row = await republishOne(module, by: by)
+            rows.append(row)
+            await progress(row)
+            if row.outcome == "failed" { break }
+        }
+        return rows
+    }
+
+    private func noteRepublish(_ row: RepublishRow, file: URL) {
+        republishRows.append(row)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(republishRows).write(to: file, options: .atomic)
+    }
+
+    private func finishRepublish() { republishRunning = false }
+
+    private func republishOne(_ module: SHA256Digest, by: String) async -> RepublishRow {
+        let begun = Date()
+        let project = self.project(module)
+        let state = try? project.state()
+        var row = RepublishRow(module: module.hex, name: state?.module.name ?? module.hex, outcome: "skipped",
+                               revision: nil, reasons: [], seconds: 0)
+        func done(_ outcome: String, _ reasons: [String] = []) -> RepublishRow {
+            row.outcome = outcome
+            row.reasons = reasons
+            row.seconds = (Date().timeIntervalSince(begun) * 10).rounded() / 10
+            return row
+        }
+        guard project.exists, let state else { return done("skipped", ["no project of it on this server"]) }
+        guard state.published != nil else { return done("skipped", ["never published: nothing to compare with"]) }
+        if let held = leaseBook.leases[module.hex] { return done("skipped", ["in work by \(held.holder)"]) }
+        if unfinished[module] != nil { return done("skipped", ["a publish of it is unfinished"]) }
+        if await holdsUnpublishedWrites(module) {
+            return done("skipped", ["its project holds writes not yet published"])
+        }
+        let wasRunning = await runningOwner(project) != nil
+        do {
+            try await take(module, holder: Self.republishHolder)
+        } catch {
+            return done("skipped", ["not taken: \(Self.said(error))"])
+        }
+        defer { if !wasRunning { Task { await self.stop(module) } } }
+        do {
+            let record = try await owner(of: module)
+            if state.reviewed == true {
+                let settled = try await settlement(module, port: record.port).settlement
+                if !settled.isEmpty { throw RepublishHeld(reasons: Self.reasons(of: settled)) }
+            }
+            let publication = try await Self.$publishVet.withValue({ plan in try await self.vetRepublish(plan) }) {
+                try await publish(module, by: by, holder: Self.republishHolder)
+            }
+            var revision = publication.manifest.reading?.rev
+            if revision == nil { revision = (try? await writer.latestRevision(module: module))?.rev }
+            row.revision = revision
+            await giveBack(module, revision: revision, reason: nil)
+            return done("published")
+        } catch let held as RepublishHeld {
+            await giveBack(module, revision: nil, reason: "not republished")
+            return held.unchanged ? done("unchanged") : done("listed", held.reasons)
+        } catch {
+            await giveBack(module, revision: nil, reason: "republish failed")
+            return done("failed", [Self.said(error)])
+        }
+    }
+
+    /// The lease given back with nothing more published, whatever the levels
+    /// of the store say: `release` would publish for those.
+    private func giveBack(_ module: SHA256Digest, revision: Int?, reason: String?) async {
+        if let token = leases.removeValue(forKey: module), let record = await runningOwner(project(module)) {
+            _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
+        }
+        try? dropLease(module, reason: reason, revision: revision)
+    }
+
+    private static func said(_ error: Error) -> String { (error as? GhidraHostError)?.message ?? "\(error)" }
+
+    private static func reasons(of settled: LibrarySettlement) -> [String] {
+        var said: [String] = []
+        if !settled.link.isEmpty {
+            said.append("library links would be applied: " + settled.link.map { "\($0.address) \($0.entryName)" }
+                .joined(separator: ", "))
+        }
+        if !settled.move.isEmpty {
+            said.append("library links would move: " + settled.move.map { "\($0.address) \($0.entryName)" }
+                .joined(separator: ", "))
+        }
+        if !settled.leave.isEmpty {
+            said.append("library links would be released: " + settled.leave.map(\.address).joined(separator: ", "))
+        }
+        return said
+    }
+
+    /// Throws `RepublishHeld` unless the plan changes nothing but the C.
+    private func vetRepublish(_ plan: PublishPlan) async throws {
+        let reasons = try await Self.$draft.withValue(plan.draft) { try await republishReasons(plan) }
+        if let reasons { throw RepublishHeld(reasons: reasons) }
+    }
+
+    /// What besides the C the plan would change; empty when it would change
+    /// nothing at all; nil when only the C would.
+    private func republishReasons(_ plan: PublishPlan) async throws -> [String]? {
+        let journal = plan.journal
+        var said: [String] = []
+        if !plan.libraryAgreed.isEmpty {
+            said.append("registry entries agreed by vote would be applied: " + plan.libraryAgreed.joined(separator: ", "))
+        }
+        if !plan.libraryTakenAsOrigin.isEmpty {
+            said.append("registry entries this module is the source of would change: "
+                        + plan.libraryTakenAsOrigin.joined(separator: ", "))
+        }
+        if let library = plan.library {
+            let changes = library.added + library.updated + (library.variants ?? [])
+            if !changes.isEmpty {
+                said.append("registry entries would change: "
+                            + changes.map { "\($0.name) to version \($0.version)" }.joined(separator: ", "))
+            }
+            if !library.conflicts.isEmpty {
+                said.append("registry conflicts: " + library.conflicts.map(\.name).joined(separator: ", "))
+            }
+            if let names = library.nameConflicts, !names.isEmpty { said.append("registry name conflicts: \(names.count)") }
+        }
+        if let types = plan.snapshot.types {
+            if let version = types.version { said.append("shared types would change, to version \(version.version)") }
+            if !types.proposals.isEmpty {
+                said.append("type proposals would be applied: " + types.proposals.joined(separator: ", "))
+            }
+        }
+        if !journal.typeConflicts.isEmpty {
+            said.append("type conflicts: " + journal.typeConflicts.joined(separator: ", "))
+        }
+        guard let last = plan.last, let lastArtifact = last.artifact else {
+            return said + ["the last revision kept no code to compare with"]
+        }
+        guard let artifact = journal.stored, let review = journal.review else {
+            return said + ["the publish worked out no artifact"]
+        }
+        let description = plan.snapshot.description.isEmpty ? nil : SHA256Digest(data: plan.snapshot.description)
+        if description != last.description { said.append("the module description differs") }
+        if review != last.review {
+            said += Self.reviewDifferences(old: try await Self.object(writer.readObject(last.review)),
+                                           new: try await Self.object(writer.readObject(review)))
+        }
+        if artifact == lastArtifact { return said.isEmpty && review == last.review ? [] : said }
+        said += Self.artifactDifferences(old: try await Self.object(writer.readObject(lastArtifact)),
+                                         new: try await Self.object(writer.readObject(artifact)))
+        return said.isEmpty ? nil : Self.capped(said)
+    }
+
+    private static func object(_ data: Data) throws -> [String: Any] {
+        (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    private static func capped(_ said: [String], at most: Int = 25) -> [String] {
+        said.count <= most ? said : Array(said.prefix(most)) + ["and \(said.count - most) more"]
+    }
+
+    // MARK: - The comparison
+
+    /// A function's fields that its C makes: the text and what is read off it,
+    /// and the levels a review reaches by it.
+    static let republishCFields: Set<String> = [
+        "c", "c_spans", "c_sites", "c_fields", "c_unreachable", "review_level", "review_gaps", "fingerprint"]
+    /// The artifact's fields that say what made it.
+    static let republishRecipeFields: Set<String> = ["script_version", "ghidra", "language_patch", "decompiler_patch"]
+
+    /// What differs between two stored artifacts besides the C, by place.
+    static func artifactDifferences(old: [String: Any], new: [String: Any]) -> [String] {
+        var said: [String] = []
+        let keys = Set(old.keys).union(new.keys).subtracting(republishRecipeFields).subtracting(["functions", "types"])
+        for key in keys.sorted() where !same(old[key], new[key]) { said.append("`\(key)` differs") }
+        said += typeDifferences(old: old["types"] as? [[String: Any]] ?? [], new: new["types"] as? [[String: Any]] ?? [])
+        func byEntry(_ artifact: [String: Any]) -> [String: [String: Any]] {
+            Dictionary((artifact["functions"] as? [[String: Any]] ?? []).compactMap { function in
+                (function["entry"] as? String).map { ($0, function.filter { !republishCFields.contains($0.key) }) }
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        let before = byEntry(old), after = byEntry(new)
+        func name(_ function: [String: Any]?, _ entry: String) -> String { function?["name"] as? String ?? entry }
+        for entry in Set(before.keys).union(after.keys).sorted() {
+            guard let was = before[entry] else { said.append("function \(name(after[entry], entry)) is new"); continue }
+            guard let now = after[entry] else { said.append("function \(name(was, entry)) is gone"); continue }
+            let fields = Set(was.keys).union(now.keys).filter { !same(was[$0], now[$0]) }.sorted()
+            guard !fields.isEmpty else { continue }
+            if fields.contains("name") {
+                said.append("function \(name(was, entry)) is named \(name(now, entry))")
+            }
+            let rest = fields.filter { $0 != "name" }
+            if !rest.isEmpty { said.append("function \(name(now, entry)): " + rest.joined(separator: ", ") + " differ") }
+        }
+        return said
+    }
+
+    /// Types by name; a definition's text compared without its white space,
+    /// which is where a brace moved.
+    static func typeDifferences(old: [[String: Any]], new: [[String: Any]]) -> [String] {
+        func key(_ type: [String: Any]) -> String { (type["path"] as? String) ?? (type["name"] as? String ?? "") }
+        func plain(_ type: [String: Any]) -> [String: Any] {
+            var type = type
+            if let c = type["c"] as? String { type["c"] = String(c.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }.map(Character.init)) }
+            return type
+        }
+        let before = Dictionary(old.map { (key($0), plain($0)) }, uniquingKeysWith: { first, _ in first })
+        let after = Dictionary(new.map { (key($0), plain($0)) }, uniquingKeysWith: { first, _ in first })
+        var said: [String] = []
+        for name in Set(before.keys).union(after.keys).sorted() {
+            switch (before[name], after[name]) {
+            case (nil, _): said.append("type \(name) is new")
+            case (_, nil): said.append("type \(name) is gone")
+            case let (was?, now?) where !same(was, now): said.append("type \(name) differs")
+            default: break
+            }
+        }
+        return said
+    }
+
+    /// What differs between two review documents: names and plates by
+    /// function, comments by address.
+    static func reviewDifferences(old: [String: Any], new: [String: Any]) -> [String] {
+        var said: [String] = []
+        let was = old["functions"] as? [String: Any] ?? [:], now = new["functions"] as? [String: Any] ?? [:]
+        for entry in Set(was.keys).union(now.keys).sorted() where !same(was[entry], now[entry]) {
+            said.append("the review of the function at \(entry) differs")
+        }
+        func comments(_ document: [String: Any]) -> [String: [[String: Any]]] {
+            Dictionary(grouping: document["comments"] as? [[String: Any]] ?? []) { $0["address"] as? String ?? "" }
+        }
+        let before = comments(old), after = comments(new)
+        for address in Set(before.keys).union(after.keys).sorted() where !same(before[address], after[address]) {
+            said.append("comments at \(address) differ")
+        }
+        let rest = Set(old.keys).union(new.keys).subtracting(["functions", "comments"])
+        for key in rest.sorted() where !same(old[key], new[key]) { said.append("the review's `\(key)` differs") }
+        return said
+    }
+
+    /// The same JSON value, whatever order its keys came in.
+    static func same(_ a: Any?, _ b: Any?) -> Bool {
+        func text(_ value: Any?) -> Data? {
+            guard let value else { return nil }
+            return try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])
+        }
+        return text(a) == text(b)
+    }
+}
