@@ -139,6 +139,11 @@ extension GhidraHost {
         } catch let held as RepublishHeld {
             await giveBack(module, revision: nil, reason: "not republished")
             return held.unchanged ? done("unchanged") : done("listed", held.reasons)
+        } catch let refused as GhidraHostError where refused.status == 409 {
+            // The registry or the shared types refuse what the module holds: a
+            // difference of the module's, not a failure of the job.
+            await giveBack(module, revision: nil, reason: "not republished")
+            return done("listed", [refused.message])
         } catch {
             await giveBack(module, revision: nil, reason: "republish failed")
             return done("failed", [Self.said(error)])
@@ -245,15 +250,23 @@ extension GhidraHost {
     /// The artifact's fields that say what made it.
     static let republishRecipeFields: Set<String> = ["script_version", "ghidra", "language_patch", "decompiler_patch"]
 
-    /// What differs between two stored artifacts besides the C, by place.
+    /// What differs between two stored artifacts besides the C, by place. A
+    /// part the old artifact has nowhere — a field no function of it carries,
+    /// a section it lacks — is one its exporter did not write yet: what the
+    /// current one writes there is no change of the review.
     static func artifactDifferences(old: [String: Any], new: [String: Any]) -> [String] {
         var said: [String] = []
-        let keys = Set(old.keys).union(new.keys).subtracting(republishRecipeFields).subtracting(["functions", "types"])
+        let keys = Set(old.keys).subtracting(republishRecipeFields).subtracting(["functions", "types"])
         for key in keys.sorted() where !same(old[key], new[key]) { said.append("`\(key)` differs") }
-        said += typeDifferences(old: old["types"] as? [[String: Any]] ?? [], new: new["types"] as? [[String: Any]] ?? [])
+        if let types = old["types"] as? [[String: Any]] {
+            said += typeDifferences(old: types, new: new["types"] as? [[String: Any]] ?? [])
+        }
+        let written = Set((old["functions"] as? [[String: Any]] ?? []).flatMap(\.keys))
         func byEntry(_ artifact: [String: Any]) -> [String: [String: Any]] {
             Dictionary((artifact["functions"] as? [[String: Any]] ?? []).compactMap { function in
-                (function["entry"] as? String).map { ($0, function.filter { !republishCFields.contains($0.key) }) }
+                (function["entry"] as? String).map { entry in
+                    (entry, function.filter { !republishCFields.contains($0.key) && written.contains($0.key) })
+                }
             }, uniquingKeysWith: { first, _ in first })
         }
         let before = byEntry(old), after = byEntry(new)

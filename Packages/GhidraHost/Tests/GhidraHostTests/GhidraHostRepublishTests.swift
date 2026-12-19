@@ -40,6 +40,23 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [])
     }
 
+    func testWhatAnOlderExporterDidNotWriteIsNoDifference() {
+        var old = artifact([function("0x100", "Entry", c: "a")])
+        old["types"] = nil
+        var new = artifact([function("0x100", "Entry", c: "a")], types: [["name": "HEADER", "kind": "struct", "c": "x"]])
+        var functions = new["functions"] as? [[String: Any]] ?? []
+        functions[0]["globals"] = [["address": "0x500", "type": "UINT32"]]
+        new["functions"] = functions
+        new["port_writes"] = [["address": "0x104", "port": "0x80"]]
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [])
+        // Written before and changed since: a difference.
+        var both = old
+        var had = both["functions"] as? [[String: Any]] ?? []
+        had[0]["globals"] = [["address": "0x500", "type": "UINT8"]]
+        both["functions"] = had
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: both, new: new), ["function Entry: globals differ"])
+    }
+
     func testANameASignatureOrAFunctionIsADifference() {
         let old = artifact([function("0x100", "Entry", c: "a"), function("0x200", "Helper", c: "b")])
         let new = artifact([function("0x100", "EntryPoint", c: "a", signature: "int f(void)"),

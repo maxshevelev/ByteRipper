@@ -1,7 +1,10 @@
 #!/bin/bash
 # Builds the analysis server's packages for Linux, in Docker, and tests them.
 #
-#   Scripts/linux/build.sh <work folder> [<package> …]
+#   Scripts/linux/build.sh <work folder> [--filter <regex>] [<package> …]
+#
+# `--filter` runs only the tests whose `Class.test` names match, in each package
+# named: what a change reaches, without the whole suite.
 #
 # The work folder may be on any disk. It holds `toolchain` — a Swift release
 # for Ubuntu 24.04 from swift.org, unpacked — and gets `src`, a copy of the
@@ -16,6 +19,11 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:?usage: $0 <work folder> [<package> …]}"
 shift
+filter=()
+if [ "${1:-}" = "--filter" ]; then
+    filter=(--filter "${2:?--filter needs a regex}")
+    shift 2
+fi
 if [ ! -x "$work/toolchain/usr/bin/swift" ]; then
     echo "$work/toolchain holds no Swift: unpack swift-<version>-RELEASE-ubuntu24.04.tar.gz there," >&2
     echo "with its signature checked (https://www.swift.org/install/linux/tarball/)" >&2
@@ -56,7 +64,7 @@ for package in "$@"; do
     # to reap it, as a system's first process does.
     docker run --rm --init ${told[@]+"${told[@]}"} --mount "type=bind,source=$work,target=/work" "$compiler" \
         stdbuf -oL swift test --package-path "$package" --scratch-path "/work/build/$(basename "$package")" \
-        || failed=1
+        ${filter[@]+"${filter[@]}"} || failed=1
 done
 
 # The translations and the help's pages are the app's. Asked of the packages the
