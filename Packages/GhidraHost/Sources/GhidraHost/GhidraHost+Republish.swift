@@ -239,14 +239,16 @@ extension GhidraHost {
         if description != last.description { said.append("the module description differs") }
         let linked = Self.republishLinks?.addresses ?? []
         let oldArtifact = try await Self.object(writer.readObject(lastArtifact))
+        let newArtifact = artifact == lastArtifact ? oldArtifact : try await Self.object(writer.readObject(artifact))
         if review != last.review {
+            // The body from both: an older exporter may not have written it.
             said += Self.reviewDifferences(old: try await Self.object(writer.readObject(last.review)),
                                            new: try await Self.object(writer.readObject(review)),
-                                           within: Self.body(of: linked, in: oldArtifact))
+                                           within: Self.body(of: linked, in: oldArtifact)
+                                               .union(Self.body(of: linked, in: newArtifact)))
         }
         if artifact == lastArtifact { return said.isEmpty && review == last.review ? [] : said }
-        said += Self.artifactDifferences(old: oldArtifact, new: try await Self.object(writer.readObject(artifact)),
-                                         linked: linked)
+        said += Self.artifactDifferences(old: oldArtifact, new: newArtifact, linked: linked)
         return said.isEmpty ? nil : Self.capped(said)
     }
 
