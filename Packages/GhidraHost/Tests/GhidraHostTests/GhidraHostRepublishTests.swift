@@ -40,12 +40,42 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [])
     }
 
+    /// Coder2's review of 13c35425: a link gives the function its entry's
+    /// signature, and a type that signature names enters the program with it.
+    func testATypeALinkedSignatureBringsIsNoDifference() {
+        let old: [String: Any] = ["types": [["path": "/A.h/OLD", "name": "OLD", "c": "typedef int OLD;"]],
+                                  "functions": [["entry": "0x100", "name": "FUN_00000100", "signature": "void FUN_00000100(void)"]]]
+        let new: [String: Any] = ["types": [["path": "/A.h/OLD", "name": "OLD", "c": "typedef int OLD;"],
+                                            ["path": "/Hob.h/EFI_HOB_HANDOFF", "name": "EFI_HOB_HANDOFF", "c": "typedef struct {int a;} EFI_HOB_HANDOFF;"]],
+                                  "functions": [["entry": "0x100", "name": "GetHobList", "signature": "EFI_HOB_HANDOFF * GetHobList(void)"]]]
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new, linked: ["0x100"]), [])
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new),
+                       ["type /Hob.h/EFI_HOB_HANDOFF is new", "function FUN_00000100 is named GetHobList",
+                        "function GetHobList: signature differ"])
+    }
+
+    /// Coder2's review of 13c35425: a linked function's comments are its whole
+    /// body's, a second piece of it included, not entry plus size.
+    func testCommentsAnywhereInALinkedBodyAreNoDifference() {
+        let artifact: [String: Any] = ["functions": [["entry": "0x100", "size": 4, "instructions": [
+            ["address": "0x100"], ["address": "0x102"], ["address": "0x900"]]]]]
+        let body = GhidraHost.body(of: ["0x100"], in: artifact)
+        let old: [String: Any] = ["functions": [:], "comments": [["address": "0x900", "kind": "eol", "text": "own"]]]
+        let new: [String: Any] = ["functions": [:], "comments": [["address": "0x900", "kind": "eol", "text": "entry's"]]]
+        XCTAssertEqual(GhidraHost.reviewDifferences(old: old, new: new, within: body), [])
+        XCTAssertEqual(GhidraHost.reviewDifferences(old: old, new: new), ["comments at 0x900 differ"])
+    }
+
     func testAFunctionReviewedFullerThanItsEntryStaysTheModules() {
-        XCTAssertTrue(GhidraHost.fullerThanEntry(own: [], entry: ["comments"]))
-        XCTAssertTrue(GhidraHost.fullerThanEntry(own: ["locals"], entry: ["plate", "locals"]))
-        XCTAssertFalse(GhidraHost.fullerThanEntry(own: ["plate", "locals"], entry: ["locals"]))
-        XCTAssertFalse(GhidraHost.fullerThanEntry(own: ["plate"], entry: []), "a full entry is never thinner")
-        XCTAssertFalse(GhidraHost.fullerThanEntry(own: nil, entry: ["plate"]), "a function never graded")
+        XCTAssertTrue(GhidraHost.fullerThanEntry(name: "Reviewed", own: [], entry: ["comments"]))
+        XCTAssertTrue(GhidraHost.fullerThanEntry(name: "Reviewed", own: ["locals"], entry: ["plate", "locals"]))
+        XCTAssertFalse(GhidraHost.fullerThanEntry(name: "Reviewed", own: ["plate", "locals"], entry: ["locals"]))
+        XCTAssertFalse(GhidraHost.fullerThanEntry(name: "Reviewed", own: ["plate"], entry: []), "a full entry is never thinner")
+        XCTAssertFalse(GhidraHost.fullerThanEntry(name: "Reviewed", own: nil, entry: ["plate"]), "a function never graded")
+        XCTAssertFalse(GhidraHost.fullerThanEntry(name: "Reviewed", own: ["name"], entry: ["plate", "comments"]),
+                       "an unnamed function is not fuller than an entry without a plate")
+        XCTAssertFalse(GhidraHost.fullerThanEntry(name: "FUN_09a869bf", own: [], entry: ["comments"]),
+                       "a function never named was never reviewed, even when an older analysis wrote no gaps")
     }
 
     func testWhatAnOlderExporterDidNotWriteIsNoDifference() {

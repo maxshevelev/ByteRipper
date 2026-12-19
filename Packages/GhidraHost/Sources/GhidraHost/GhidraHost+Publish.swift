@@ -390,8 +390,11 @@ extension GhidraHost {
         var fuller: [String] = []
         for step in found.settlement.link + found.settlement.move {
             guard let held = found.index.entries[step.id], let data = try? await writer.readObject(held.entry) else { continue }
-            if Self.fullerThanEntry(own: own?[step.address.lowercased()], entry: LibraryEntryReview.gaps(of: data)) {
-                fuller.append("the module's review of \(step.name) at \(step.address) is fuller than the registry's \(step.entryName)")
+            let mine = own?[step.address.lowercased()], theirs = LibraryEntryReview.gaps(of: data)
+            if Self.fullerThanEntry(name: step.name, own: mine, entry: theirs) {
+                fuller.append("the module's review of \(step.name) at \(step.address) is fuller than the registry's "
+                              + "\(step.entryName): it lacks [\((mine ?? []).joined(separator: ", "))], "
+                              + "the entry [\(theirs.joined(separator: ", "))]")
             }
         }
         if !fuller.isEmpty { throw RepublishHeld(reasons: fuller) }
@@ -409,11 +412,16 @@ extension GhidraHost {
         return settled
     }
 
-    /// Whether a function's own review lacks less than its entry's: linked, the
-    /// module would show the thinner text.
-    static func fullerThanEntry(own: [String]?, entry: [String]) -> Bool {
-        guard let own, !entry.isEmpty else { return false }
-        return own.count < entry.count
+    /// Whether a function's own review is fuller than its entry's: it lacks
+    /// nothing the entry has, and has something the entry lacks. Linked, the
+    /// module would show the thinner text. Gaps of different kinds — an
+    /// unnamed function against an entry without a plate — are not weighed.
+    /// A function the review never named was never reviewed, whatever its
+    /// stored gaps say: an older analysis wrote none.
+    static func fullerThanEntry(name: String, own: [String]?, entry: [String]) -> Bool {
+        guard let own, !LibraryEntryReview.isPlaceholder(name) else { return false }
+        let mine = Set(own), theirs = Set(entry)
+        return mine.isSubset(of: theirs) && mine != theirs
     }
 
     private struct Settled: Sendable {

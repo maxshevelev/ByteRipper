@@ -601,7 +601,7 @@ comment; the description; a registry entry to add, update or take from this modu
 registry conflict; the shared types; a type conflict. The settlement with the registry is
 made as at any publish — a library function becomes the link to its entry — but decided
 first, on a draft, before anything is written: a function the module reviewed more fully
-than its entry (fewer review gaps) keeps the module as it is, and so does any other change.
+than its entry (it lacks nothing the entry has, and has something the entry lacks) keeps the module as it is, and so does any other change.
 A failure after the links were written stops the job and says so. What the registry learns mechanically of entries the module already
 holds — the bytes a body reads — changes no text and does not list it. Nor does a part of
 the artifact its last revision has nowhere — a field no function of it carries, a section it

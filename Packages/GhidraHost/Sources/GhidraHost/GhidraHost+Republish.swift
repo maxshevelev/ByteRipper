@@ -242,7 +242,7 @@ extension GhidraHost {
         if review != last.review {
             said += Self.reviewDifferences(old: try await Self.object(writer.readObject(last.review)),
                                            new: try await Self.object(writer.readObject(review)),
-                                           within: Self.ranges(of: linked, in: oldArtifact))
+                                           within: Self.body(of: linked, in: oldArtifact))
         }
         if artifact == lastArtifact { return said.isEmpty && review == last.review ? [] : said }
         said += Self.artifactDifferences(old: oldArtifact, new: try await Self.object(writer.readObject(artifact)),
@@ -276,7 +276,14 @@ extension GhidraHost {
         let keys = Set(old.keys).subtracting(republishRecipeFields).subtracting(["functions", "types"])
         for key in keys.sorted() where !same(old[key], new[key]) { said.append("`\(key)` differs") }
         if let types = old["types"] as? [[String: Any]] {
-            said += typeDifferences(old: types, new: new["types"] as? [[String: Any]] ?? [], namedIn: usedText(old))
+            // A linked function takes its entry's signature, and the types it
+            // names come into the program with it.
+            let linkedSignatures = (new["functions"] as? [[String: Any]] ?? []).compactMap { function -> String? in
+                guard let entry = function["entry"] as? String, linked.contains(entry.lowercased()) else { return nil }
+                return function["signature"] as? String
+            }.joined(separator: "\n")
+            said += typeDifferences(old: types, new: new["types"] as? [[String: Any]] ?? [],
+                                    namedIn: usedText(old) + "\n" + linkedSignatures, broughtBy: linkedSignatures)
         }
         let written = Set((old["functions"] as? [[String: Any]] ?? []).flatMap(\.keys))
         func byEntry(_ artifact: [String: Any]) -> [String: [String: Any]] {
@@ -317,7 +324,8 @@ extension GhidraHost {
     /// which is where a brace moved. A new type the old artifact already names
     /// — a field's type, a parameter's — is one an older exporter did not write
     /// out: no change.
-    static func typeDifferences(old: [[String: Any]], new: [[String: Any]], namedIn used: String? = nil) -> [String] {
+    static func typeDifferences(old: [[String: Any]], new: [[String: Any]], namedIn used: String? = nil,
+                                broughtBy linked: String = "") -> [String] {
         let named = used ?? old.compactMap { $0["c"] as? String }.joined(separator: "\n")
         func key(_ type: [String: Any]) -> String { (type["path"] as? String) ?? (type["name"] as? String ?? "") }
         func plain(_ type: [String: Any]) -> [String: Any] {
@@ -347,7 +355,9 @@ extension GhidraHost {
             case (nil, _?):
                 if !writtenOut.contains(name) { said.append("type \(name) is new") }
             case (_, nil): said.append("type \(name) is gone")
-            case let (was?, now?) where !same(was, now): said.append("type \(name) differs")
+            case let (was?, now?) where !same(was, now):
+                let bare = (now["name"] as? String) ?? String(name.split(separator: "/").last ?? "")
+                if !names(linked, contain: bare) { said.append("type \(name) differs") }
             default: break
             }
         }
@@ -356,10 +366,10 @@ extension GhidraHost {
 
     /// What differs between two review documents: names and plates by
     /// function, comments by address.
-    static func reviewDifferences(old: [String: Any], new: [String: Any], within linked: [Range<UInt64>] = []) -> [String] {
+    static func reviewDifferences(old: [String: Any], new: [String: Any], within linked: Set<UInt64> = []) -> [String] {
         func isLinked(_ address: String) -> Bool {
             guard let at = CodeAddress(hex: address)?.value else { return false }
-            return linked.contains { $0.contains(at) }
+            return linked.contains(at)
         }
         var said: [String] = []
         let was = old["functions"] as? [String: Any] ?? [:], now = new["functions"] as? [String: Any] ?? [:]
@@ -393,13 +403,18 @@ extension GhidraHost {
         return false
     }
 
-    /// The bodies of the functions at `entries`, as the artifact sizes them.
-    static func ranges(of entries: Set<String>, in artifact: [String: Any]) -> [Range<UInt64>] {
-        (artifact["functions"] as? [[String: Any]] ?? []).compactMap { function in
-            guard let entry = function["entry"] as? String, entries.contains(entry.lowercased()),
-                  let start = CodeAddress(hex: entry)?.value else { return nil }
-            return start..<(start + UInt64(max(1, function["size"] as? Int ?? 1)))
+    /// Every instruction of the functions at `entries`, their entries
+    /// included: a body in pieces is still the function's.
+    static func body(of entries: Set<String>, in artifact: [String: Any]) -> Set<UInt64> {
+        var addresses = Set<UInt64>()
+        for function in artifact["functions"] as? [[String: Any]] ?? [] {
+            guard let entry = function["entry"] as? String, entries.contains(entry.lowercased()) else { continue }
+            if let at = CodeAddress(hex: entry)?.value { addresses.insert(at) }
+            for instruction in function["instructions"] as? [[String: Any]] ?? [] {
+                if let at = (instruction["address"] as? String).flatMap({ CodeAddress(hex: $0)?.value }) { addresses.insert(at) }
+            }
         }
+        return addresses
     }
 
     /// The same JSON value, whatever order its keys came in.
