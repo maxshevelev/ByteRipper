@@ -78,6 +78,17 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), ["type /EFI_TIME is new"])
     }
 
+    func testATypeTheDataUsedAndTheTypesItNamesAreNoDifference() {
+        var old = artifact([])
+        old["symbols"] = [["address": "0x500", "name": "mDescriptor", "type": "EFI_PEI_PPI_DESCRIPTOR"]]
+        let descriptor: [String: Any] = ["name": "EFI_PEI_PPI_DESCRIPTOR", "path": "/PiPeiCis.h/EFI_PEI_PPI_DESCRIPTOR",
+                                         "kind": "struct", "c": "struct EFI_PEI_PPI_DESCRIPTOR { EFI_GUID *Guid; };"]
+        let guid: [String: Any] = ["name": "EFI_GUID", "path": "/UefiBaseType.h/EFI_GUID", "kind": "struct", "c": "struct EFI_GUID { };"]
+        var new = artifact([], types: [guid, descriptor])
+        new["symbols"] = old["symbols"]
+        XCTAssertEqual(GhidraHost.artifactDifferences(old: old, new: new), [])
+    }
+
     func testANameASignatureOrAFunctionIsADifference() {
         let old = artifact([function("0x100", "Entry", c: "a"), function("0x200", "Helper", c: "b")])
         let new = artifact([function("0x100", "EntryPoint", c: "a", signature: "int f(void)"),

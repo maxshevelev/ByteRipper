@@ -286,13 +286,14 @@ extension GhidraHost {
     }
 
     /// The text an artifact names its types in: the types' own, the functions'
-    /// C and signatures.
+    /// C and signatures, the data's types.
     static func usedText(_ artifact: [String: Any]) -> String {
         let types = (artifact["types"] as? [[String: Any]] ?? []).compactMap { $0["c"] as? String }
         let functions = (artifact["functions"] as? [[String: Any]] ?? []).flatMap { function in
             [function["c"] as? String, function["signature"] as? String].compactMap { $0 }
         }
-        return (types + functions).joined(separator: "\n")
+        let data = (artifact["symbols"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String }
+        return (types + functions + data).joined(separator: "\n")
     }
 
     /// Types by name; a definition's text compared without its white space,
@@ -309,12 +310,25 @@ extension GhidraHost {
         }
         let before = Dictionary(old.map { (key($0), plain($0)) }, uniquingKeysWith: { first, _ in first })
         let after = Dictionary(new.map { (key($0), plain($0)) }, uniquingKeysWith: { first, _ in first })
+        // Written out now: named by the old artifact, or by a type that is.
+        var text = named
+        var writtenOut = Set<String>()
+        var grew = true
+        while grew {
+            grew = false
+            for type in new where before[key(type)] == nil && !writtenOut.contains(key(type)) {
+                let bare = (type["name"] as? String) ?? String(key(type).split(separator: "/").last ?? "")
+                guard names(text, contain: bare) else { continue }
+                writtenOut.insert(key(type))
+                text += "\n" + (type["c"] as? String ?? "")
+                grew = true
+            }
+        }
         var said: [String] = []
         for name in Set(before.keys).union(after.keys).sorted() {
             switch (before[name], after[name]) {
-            case (nil, let now?):
-                let bare = (now["name"] as? String) ?? String(name.split(separator: "/").last ?? "")
-                if !names(named, contain: bare) { said.append("type \(name) is new") }
+            case (nil, _?):
+                if !writtenOut.contains(name) { said.append("type \(name) is new") }
             case (_, nil): said.append("type \(name) is gone")
             case let (was?, now?) where !same(was, now): said.append("type \(name) differs")
             default: break
