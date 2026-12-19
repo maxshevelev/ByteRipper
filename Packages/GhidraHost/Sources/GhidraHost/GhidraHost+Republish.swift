@@ -286,8 +286,11 @@ extension GhidraHost {
     }
 
     /// Types by name; a definition's text compared without its white space,
-    /// which is where a brace moved.
+    /// which is where a brace moved. A new type the old types already name in
+    /// their text — a field's type — is one an older exporter did not write
+    /// out: no change.
     static func typeDifferences(old: [[String: Any]], new: [[String: Any]]) -> [String] {
+        let named = old.compactMap { $0["c"] as? String }.joined(separator: "\n")
         func key(_ type: [String: Any]) -> String { (type["path"] as? String) ?? (type["name"] as? String ?? "") }
         func plain(_ type: [String: Any]) -> [String: Any] {
             var type = type
@@ -299,7 +302,9 @@ extension GhidraHost {
         var said: [String] = []
         for name in Set(before.keys).union(after.keys).sorted() {
             switch (before[name], after[name]) {
-            case (nil, _): said.append("type \(name) is new")
+            case (nil, let now?):
+                let bare = (now["name"] as? String) ?? String(name.split(separator: "/").last ?? "")
+                if !names(named, contain: bare) { said.append("type \(name) is new") }
             case (_, nil): said.append("type \(name) is gone")
             case let (was?, now?) where !same(was, now): said.append("type \(name) differs")
             default: break
@@ -326,6 +331,20 @@ extension GhidraHost {
         let rest = Set(old.keys).union(new.keys).subtracting(["functions", "comments"])
         for key in rest.sorted() where !same(old[key], new[key]) { said.append("the review's `\(key)` differs") }
         return said
+    }
+
+    /// Whether `text` holds `name` as a whole identifier.
+    static func names(_ text: String, contain name: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        func part(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber || $0 == "_" } ?? false }
+        var from = text.startIndex
+        while let found = text.range(of: name, range: from..<text.endIndex) {
+            let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
+            let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
+            if !part(before) && !part(after) { return true }
+            from = found.upperBound
+        }
+        return false
     }
 
     /// The same JSON value, whatever order its keys came in.

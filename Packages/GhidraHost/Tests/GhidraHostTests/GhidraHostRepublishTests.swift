@@ -57,6 +57,17 @@ final class GhidraHostRepublishTests: XCTestCase {
         XCTAssertEqual(GhidraHost.artifactDifferences(old: both, new: new), ["function Entry: globals differ"])
     }
 
+    func testAFieldsTypeWrittenOutNowIsNoDifference() {
+        let services: [String: Any] = ["name": "EFI_PEI_SERVICES", "path": "/PiPeiCis.h/EFI_PEI_SERVICES", "kind": "struct",
+                                       "c": "struct EFI_PEI_SERVICES { EFI_TABLE_HEADER Hdr; };"]
+        let header: [String: Any] = ["name": "EFI_TABLE_HEADER", "path": "/UefiMultiPhase.h/EFI_TABLE_HEADER",
+                                     "kind": "struct", "c": "struct EFI_TABLE_HEADER { UINT64 Signature; };"]
+        let other: [String: Any] = ["name": "EFI_TABLE", "path": "/EFI_TABLE", "kind": "struct", "c": "struct EFI_TABLE { };"]
+        XCTAssertEqual(GhidraHost.typeDifferences(old: [services], new: [services, header]), [])
+        XCTAssertEqual(GhidraHost.typeDifferences(old: [services], new: [services, other]), ["type /EFI_TABLE is new"],
+                       "named only as part of another identifier")
+    }
+
     func testANameASignatureOrAFunctionIsADifference() {
         let old = artifact([function("0x100", "Entry", c: "a"), function("0x200", "Helper", c: "b")])
         let new = artifact([function("0x100", "EntryPoint", c: "a", signature: "int f(void)"),
