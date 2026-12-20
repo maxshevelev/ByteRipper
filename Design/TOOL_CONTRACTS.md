@@ -1137,7 +1137,10 @@ Review Manager hands out.
 **L5. Before L2, nothing is lost.** Where a module's own list holds a type that the archive holds
 with another text — 139 names on 2026-12-20 — the module's version is filed as a type proposal
 for that type (§7.5) before the module stops offering it, so a reviewer decides which is right.
-The archive's version is what the program takes until one is accepted.
+The archive's version is what the program takes until one is accepted. Each such proposal says
+so ("L5 migration, the version <module> held at revision <rev>"), and none is decided by a vote
+cast automatically or by the rule that lets a type's sole origin replace it: each waits for a
+reviewer's reading.
 
 ## 17. Cases of part 3
 
