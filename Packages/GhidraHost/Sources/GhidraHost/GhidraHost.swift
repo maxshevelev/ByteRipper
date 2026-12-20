@@ -253,6 +253,9 @@ public actor GhidraHost {
     var retypeRunning = false
     /// The republish job (`GhidraHost+Republish`): its rows so far, whether
     /// it is going, and whether it was asked to stop after the module in hand.
+    /// What the last publish of each module did for L5 (TOOL_CONTRACTS §16.1),
+    /// for the republish job's line, refused or not.
+    var lastTakenRefresh: [SHA256Digest: (adopted: [String], migration: String?)] = [:]
     var republishRows: [RepublishRow] = []
     var republishRunning = false
     var republishStopAsked = false

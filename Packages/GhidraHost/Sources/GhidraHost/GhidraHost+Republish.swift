@@ -24,6 +24,16 @@ extension GhidraHost {
         public var revision: Int?
         public var reasons: [String]
         public var seconds: Double
+        /// TOOL_CONTRACTS §16.1 L5, done by the publish even when it was then
+        /// refused: own copies taken, and the proposal that kept differing ones.
+        public var typesAdopted: [String]?
+        public var typeMigration: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case module, name, outcome, revision, reasons, seconds
+            case typesAdopted = "types_adopted"
+            case typeMigration = "type_migration"
+        }
     }
 
     /// The holder the job takes each module as.
@@ -98,6 +108,10 @@ extension GhidraHost {
             row.outcome = outcome
             row.reasons = reasons
             row.seconds = (Date().timeIntervalSince(begun) * 10).rounded() / 10
+            if let migrated = lastTakenRefresh.removeValue(forKey: module) {
+                row.typesAdopted = migrated.adopted.isEmpty ? nil : migrated.adopted
+                row.typeMigration = migrated.migration
+            }
             return row
         }
         guard project.exists, let state else { return done("skipped", ["no project of it on this server"]) }

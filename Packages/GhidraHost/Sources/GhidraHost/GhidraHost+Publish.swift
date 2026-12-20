@@ -386,6 +386,7 @@ extension GhidraHost {
         try refuseUnlessFollowed(module)
         let settled = await settleFirst(module, port: record.port)
         let refreshed = await refreshTaken(module)
+        lastTakenRefresh[module] = (refreshed.adopted, refreshed.migration)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
