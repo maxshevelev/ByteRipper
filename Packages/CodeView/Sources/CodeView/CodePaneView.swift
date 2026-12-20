@@ -456,6 +456,9 @@ import ToolModuleKit
     /// A function's whole stored range, shown as the dump's main zone rather
     /// than as a selection: the reader keeps the selection for reading bytes.
     public var onFocusRange: ((Range<UInt64>) -> Void)?
+    /// The function's zone taken away: a type, a table, a constant or a group
+    /// of variables shown is not the function whose bytes the zone marks.
+    public var onClearFocus: (() -> Void)?
     /// Add Annotation… on a function or an instruction: the place, and the
     /// name the form suggests as the title. The app asks for the note.
     public var onAnnotate: ((CodeLocation, String) -> Void)?

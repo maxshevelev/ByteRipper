@@ -125,6 +125,7 @@ extension CodePaneView {
         if let previous, previous != index { leaveNode(previous) }
         noteNodeSeen(index)
         syncModeToSelection()
+        onClearFocus?()
         refreshDiffVisibility()
         updateC()
         updateReferences()

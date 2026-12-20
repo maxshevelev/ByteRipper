@@ -58,6 +58,7 @@ func wireCodeScreen(_ codePane: CodePaneView, to pane: PaneViewModel, owner: Mai
         pane.focusCodeRange(range, named: codePane?.selectedFunction?.name ?? "")
         reveal(range)
     }
+    codePane.onClearFocus = { [weak pane] in pane?.clearCodeRange() }
     // The hex view's own selection callback stays its own; the code screen
     // observes the selection through a second channel, so this join can be
     // made again for a screen that moved container without stacking copies.
