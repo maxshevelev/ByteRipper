@@ -396,7 +396,9 @@ because Ghidra decompiles from the program's own types.
   the chip vendor — `ite`, `nuvoton`, `ene`, `microchip`, `realtek`; or
   `board:<board>` (`board:NM-D562`) for what only one board's images share.
   Name only what the source or the uses show; a type no other image could
-  share is the board's.
+  share is the board's. When neither the source nor the uses show whose a
+  type is, it is the board's: `board:<board>`. Never guess a vendor to get a
+  publish through.
 - **`type_library`** refuses a publish that would share a type with no
   library, naming each one. Name their libraries and publish again: every
   type the module defines enters the shared archive, so there is no keeping
