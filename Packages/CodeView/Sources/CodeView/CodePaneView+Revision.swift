@@ -244,6 +244,7 @@ extension CodePaneView {
         // show Functions, with the filter cleared, before selecting it.
         revealInNavigator(index)
         state.selectFunction(index)
+        syncModeToSelection()
         redrawCallTree(leaving: previous)
         noteSeen(index)
         // Arriving at a function a revision changed does not take its New

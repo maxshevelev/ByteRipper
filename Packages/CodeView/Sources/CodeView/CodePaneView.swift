@@ -1354,6 +1354,7 @@ import ToolModuleKit
         }
         jump {
             state.selectLine(line)
+            syncModeToSelection()
             drawSelection()
         }
         selectSiteInC(address)
@@ -1378,6 +1379,7 @@ import ToolModuleKit
         revealInNavigator(model.lines[line].function)
         let previous = state.function
         state.selectLine(line)
+        syncModeToSelection()
         redrawCallTree(leaving: previous)
         drawSelection()
     }
@@ -2682,6 +2684,7 @@ import ToolModuleKit
         if !showsDecompiledC { showDecompiledC(true) }
         jump {
             state.selectLine(line)
+            syncModeToSelection()
             drawSelection()
         }
         // A comparison on screen in place of the C: the statement is
@@ -3820,6 +3823,29 @@ import ToolModuleKit
         opensOnDescription = false
         mode = modeControl.selectedSegment
         applyMode()
+    }
+
+    /// The listing the reader chose, kept while a node is shown.
+    private var modeBeforeNode: Int?
+
+    // help: panel.code.nodes
+    /// A type, a table, a constant or a group of variables has only C: while
+    /// one is shown there is no ASM/C switch, and the C is on screen. Back on
+    /// a function, the listing the reader had chosen returns.
+    func syncModeToSelection() {
+        let onNode = state.node != nil
+        modeControl.isHidden = onNode
+        if onNode, mode == 0 {
+            modeBeforeNode = 0
+            mode = 1
+            applyMode()
+        } else if !onNode, let before = modeBeforeNode {
+            modeBeforeNode = nil
+            if mode == 1 {
+                mode = before
+                applyMode()
+            }
+        }
     }
 
     // help: panel.code.description

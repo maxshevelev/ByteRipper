@@ -124,6 +124,7 @@ extension CodePaneView {
         // comparison makes way for the node's C.
         if let previous, previous != index { leaveNode(previous) }
         noteNodeSeen(index)
+        syncModeToSelection()
         refreshDiffVisibility()
         updateC()
         updateReferences()
