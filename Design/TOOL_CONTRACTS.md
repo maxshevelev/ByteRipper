@@ -1094,6 +1094,35 @@ Refusals by name: `invalid` (the text does not parse or declares no type, a type
 width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,
 `no_such_memory`.
 
+### 16.1 A shared type is a library's
+
+The person's decision of 2026-12-20: a type in the shared review archive is a library type, as a
+registry entry is a library function. A module holds a copy of it only because Ghidra decompiles
+from the program's own types; the copy is not the module's.
+
+**L1. One library.** Every type of the shared archive belongs to exactly one library, which an
+agent names: the same words as a library function's kind (`edk2`, `amd`, `intel`, `ite`, and the
+others §7 lists). A type of an EDK2 header is `edk2` without being named. A publish that would
+put a type into the archive without its library is refused (`type_library`), naming the types
+and how to say it (`ghidra_type` with `library`). The library is part of the type in the
+archive: a later version keeps it unless an agent names another, and the change is recorded.
+
+**L2. A taken type is not the module's.** A type the program takes from the archive — by
+`take_shared`, or resolved from it by name — is not on the module's own list, and no publish of
+the module offers it. Only a type the module defines (`c`) is its own.
+
+**L3. A publish takes the archive's version.** Where the archive holds a newer version of a type
+the module holds as taken, the publish puts it into the program before the export. Where the size
+or a field's offset or size differs, it still takes it, and its answer lists the type with the
+functions whose C changed through it, and a remark is written on the module's board for its
+verifier.
+
+**L4. Where it is shown.** The code panel lists a module's library types with its library
+functions, under their library (§ the panel's "Shared Libraries"), types first; the module's own
+types stay its own. A type of the archive without a library — one shared before L1 — is shown
+among the module's own types marked as lacking it, and keeps the module from full until an agent
+names it.
+
 ## 17. Cases of part 3
 
 | Set | Cases |
