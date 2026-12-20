@@ -19,6 +19,12 @@ public struct Workspace: Codable, Equatable, Sendable {
     public var version: Int
     /// Front to back, as `NSApp.orderedWindows` lists them.
     public var windows: [WindowState]
+    /// What a restore could not open — whole tabs, or the panes and panels
+    /// of a tab that did not come back, as they were saved — kept so the
+    /// next launch tries again, until the person forgets them. A part here
+    /// names its parent by an id of this list, or of a pane in `windows`.
+    /// Nil when everything opened.
+    public var unopened: [TabState]?
 
     public init(windows: [WindowState]) {
         self.version = Self.currentVersion
@@ -29,6 +35,7 @@ public struct Workspace: Codable, Equatable, Sendable {
     /// and the Annotations, Agent and Intel CPUID Lookup tabs were closed.
     public var isEmpty: Bool {
         windows.allSatisfy { $0.notes == nil && ($0.appTabs ?? []).isEmpty && $0.tabs.allSatisfy(\.isEmpty) }
+            && (unopened ?? []).allSatisfy { $0.isEmpty && $0.fragments.isEmpty }
     }
 }
 
@@ -205,6 +212,22 @@ public struct TabState: Codable, Equatable, Sendable {
     /// A tab with no file in it: an empty window, worth a tab only if it was
     /// the last thing open.
     public var isEmpty: Bool { panes.allSatisfy { $0 == nil } }
+
+    /// Every pane the tab writes down: its own, then its panels'.
+    public var allPanes: [PaneState] { panes.compactMap { $0 } + fragments.map(\.pane) }
+
+    /// The files in `Kept/` the tab's documents are read from.
+    public var keptFiles: [String] {
+        allPanes.flatMap { pane -> [String] in
+            var files = pane.kept?.files ?? []
+            switch pane.document {
+            case .file: break
+            case let .untitled(stamp): files += stamp.content.files
+            case let .part(origin): files += origin.edits?.content.files ?? []
+            }
+            return files
+        }
+    }
 }
 
 /// One pane: the document in it, and where the reader was in it.

@@ -266,6 +266,28 @@ import Workspace
     /// sheet would be.
     static var progressThreshold: UInt64 = 256 << 20
 
+    /// What did not open, after `openParts`, as it was saved: a tab nothing
+    /// of which opened whole, and of a tab that opened, the panes and panels
+    /// that did not. A panel of a file is not restored at all, so not here.
+    var unopened: [TabState] {
+        tabs.compactMap { tab in
+            let slots = tab.state.panes.indices.filter { tab.state.panes[$0] != nil && tab.opened[$0] == nil }
+            let fragments = tab.state.fragments.indices.filter { index in
+                if case .file = tab.state.fragments[index].pane.document { return false }
+                return tab.fragments[index] == nil
+            }
+            guard !slots.isEmpty || !fragments.isEmpty else { return nil }
+            if tab.opened.isEmpty && tab.fragments.isEmpty { return tab.state }
+            var left = TabState(panes: tab.state.panes.indices.map { slots.contains($0) ? tab.state.panes[$0] : nil },
+                                activePane: slots.first ?? 0, fragments: fragments.map { tab.state.fragments[$0] })
+            left.code = slots.contains(0) ? tab.state.code : nil
+            return left
+        }
+    }
+
+    /// The pane each saved id came back as.
+    var restoredPanes: [String: PaneViewModel] { panes.mapValues(\.pane) }
+
     /// The tabs in which nothing at all could be opened.
     var emptyTabs: [MainViewController] {
         tabs.filter { $0.opened.isEmpty && $0.fragments.isEmpty }.map(\.controller)

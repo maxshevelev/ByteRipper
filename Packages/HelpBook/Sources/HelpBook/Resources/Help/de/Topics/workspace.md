@@ -1,4 +1,4 @@
-@source-sha 124d86f72e0f92bd400e4504a533106c8f4dd73acaca8ea8df708791f6dcedc7
+@source-sha 85c366e261115b43c9b7c06a58b2c42019dd744e5dd25a189fcaed4ceb8588bb
 # Der Arbeitsbereich
 
 > Bei eingeschalteter Einstellung öffnet ByteRipper beim Start, was beim Beenden geöffnet war.
@@ -40,6 +40,8 @@ Beim Start wird jede Datei mit der Größe und dem Änderungsdatum verglichen, d
 - Eine geänderte Datei wird geöffnet. Ist sie kürzer geworden, gehen Cursor und Bildschirm auf ihre letzte Adresse, und Lesezeichen hinter ihrem Ende werden entfernt. Ihre ungesicherten Änderungen, ihre Segmente, ihre Teile und der Zustand ihres Werkzeugbereichs werden nicht wiederhergestellt: Sie beziehen sich auf andere Bytes und würden auf falsche Stellen zeigen.
 
 In beiden Fällen nennt eine Meldung nach der Wiederherstellung die betroffenen Dateien.
+
+Was sich nicht öffnen ließ – eine Datei, die nicht mehr unter ihrem Pfad liegt, und ein Teil, aus dem nichts zu entnehmen war –, bleibt im gespeicherten Arbeitsbereich, und beim nächsten Start wird es erneut versucht: Eine Datei, die wieder an ihrem Pfad liegt, öffnet sich dann. **Nicht Geöffnetes vergessen** in der Meldung entfernt es. Vor jeder Wiederherstellung wird die Datei des Arbeitsbereichs in den Ordner `Before restore` daneben kopiert; die Kopie einer Wiederherstellung, bei der sich nicht alles öffnen ließ, bleibt erhalten, bis eine Wiederherstellung alles öffnet.
 
 Ebenso werden die Änderungen geprüft, die ByteRipper neben dem Arbeitsbereich aufbewahrt. Änderungen, die sich nicht genau so zurücklesen lassen, wie sie geschrieben wurden – die Dateien neben dem Arbeitsbereich sind beschädigt –, werden nicht angewendet: Die Datei öffnet sich so, wie sie auf dem Datenträger liegt, ein Teil so, wie seine Datei ihn enthält, und ein Dokument ohne Datei wird nicht geöffnet. Die Meldung nach der Wiederherstellung nennt sie. Führt der aufbewahrte Verlauf nicht mehr bis zu seinem Anfang zurück, kehrt der Inhalt so zurück, wie er war, jedoch ohne die Schritte, ihn zu widerrufen, und auch darauf weist die Meldung hin.
 

@@ -31,6 +31,41 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertFalse(try folder.write(workspace), "nothing changed, nothing to write")
     }
 
+    /// What a restore did not open is kept in the file, an added optional
+    /// field: written, read back, and enough to call the workspace not empty.
+    func testWhatDidNotOpenIsKeptAndReadBack() throws {
+        let folder = WorkspaceFolder(url: temporaryFolder())
+        var workspace = Workspace(windows: [])
+        XCTAssertTrue(workspace.isEmpty)
+        workspace.unopened = [TabState(panes: [pane("/dumps/gone.bin"), nil], activePane: 0)]
+        XCTAssertFalse(workspace.isEmpty, "the next launch tries it again")
+        try folder.write(workspace)
+        XCTAssertEqual(WorkspaceFolder(url: folder.url).read(), workspace)
+        let earlier = try JSONSerialization.data(withJSONObject: ["version": Workspace.currentVersion, "windows": []])
+        try earlier.write(to: folder.fileURL)
+        XCTAssertNil(WorkspaceFolder(url: folder.url).read()?.unopened, "a file without it reads as before")
+    }
+
+    /// The workspace file is copied before a restore; a copy of a restore that
+    /// did not open everything stays until one does.
+    func testTheCopyBeforeARestoreThatFailedStays() throws {
+        let folder = WorkspaceFolder(url: temporaryFolder())
+        XCTAssertNil(folder.copyBeforeRestoreURL)
+        try folder.write(Workspace(windows: [WindowState(frame: Rect(x: 0, y: 0, width: 1, height: 1),
+                                                         tabs: [TabState(panes: [pane("/dumps/first.bin")], activePane: 0)],
+                                                         selectedTab: 0)]))
+        folder.copyBeforeRestore()
+        let copy = try XCTUnwrap(folder.copyBeforeRestoreURL)
+        XCTAssertTrue(try String(contentsOf: copy).contains("first.bin"))
+        folder.noteRestore(openedEverything: false)
+        try folder.write(Workspace(windows: []))
+        folder.copyBeforeRestore()
+        XCTAssertTrue(try String(contentsOf: copy).contains("first.bin"), "the failed restore's copy stays")
+        folder.noteRestore(openedEverything: true)
+        folder.copyBeforeRestore()
+        XCTAssertFalse(try String(contentsOf: copy).contains("first.bin"), "after one that opened everything, the next copy")
+    }
+
     func testAnotherVersionIsIgnored() throws {
         let folder = WorkspaceFolder(url: temporaryFolder())
         var workspace = Workspace(windows: [])

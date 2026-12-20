@@ -963,8 +963,8 @@ final class WorkspaceRestoreTests: XCTestCase {
     /// A part torn off into a tab, in a window of its own, whose parent is a
     /// file in another window — written before that window, so the restore
     /// meets the part before its parent.
-    private func tornOffPart() throws -> (parent: MainViewController, part: MainViewController,
-                                          bytes: [UInt8], tabs: [TabState]) {
+    private func tornOffPart(ids: WorkspacePaneIDs = WorkspacePaneIDs()) throws
+        -> (parent: MainViewController, part: MainViewController, bytes: [UInt8], tabs: [TabState]) {
         let bytes: [UInt8] = (0..<0x1000).map { UInt8(($0 * 13) & 0xFF) }
         let a = try tempFile(bytes, "torn")
         let parent = shownWindow().mainViewController
@@ -977,7 +977,6 @@ final class WorkspaceRestoreTests: XCTestCase {
         part.windowModel.pane1.openBytes(content, named: "zone", origin: origin)
         part.refreshMode()
         part.windowModel.pane1.select(range: 0x30..<0x30)
-        let ids = WorkspacePaneIDs()
         let tabs = [part.workspaceTab(ids: ids), parent.workspaceTab(ids: ids)]
         return (parent, part, bytes, tabs)
     }
@@ -1060,6 +1059,46 @@ final class WorkspaceRestoreTests: XCTestCase {
 
         XCTAssertEqual(restorer.issues, [.missing(path: "zone")])
         XCTAssertTrue(restorer.emptyTabs.contains { $0 === partTab }, "its window is closed, not left empty")
+    }
+
+    /// What did not open stays in the saved workspace: the missing file of a
+    /// tab whose other file opened, and a part with nothing to come out of,
+    /// whose parent is then named by no pane. Forgotten, it is not written.
+    func testWhatDidNotOpenIsKeptInTheWorkspaceUntilForgotten() async throws {
+        let a = try dump(0x100, 0xAA)
+        let b = try dump(0x100, 0xBB)
+        let source = shownWindow().mainViewController
+        source.openFiles([a, b])
+        // One naming, as one workspace has it.
+        let ids = WorkspacePaneIDs()
+        let tab = source.workspaceTab(ids: ids)
+        source.windowModel.pane1.close()
+        try FileManager.default.removeItem(at: a)
+        let (_, _, _, torn) = try tornOffPart(ids: ids)
+
+        let target = shownWindow()
+        let partTab = shownWindow().mainViewController
+        let restorer = WorkspaceRestorer(keeper: nil)
+        restorer.openFiles(of: tab, in: target.mainViewController)
+        restorer.openFiles(of: torn[0], in: partTab)
+        await restorer.openParts()
+
+        let unopened = restorer.unopened
+        XCTAssertEqual(unopened.count, 2)
+        XCTAssertEqual(unopened[0].panes.compactMap { $0 }, [try XCTUnwrap(tab.panes[0])], "only the file that is gone")
+        XCTAssertEqual(unopened[1], torn[0], "a tab nothing of which opened, whole")
+
+        let (recorder, _) = recorder([target])
+        recorder.carry = WorkspaceCarry(unopened: unopened, restored: restorer.restoredPanes)
+        let written = try XCTUnwrap(recorder.snapshot().unopened)
+        XCTAssertEqual(written.count, 2)
+        guard case let .part(origin)? = written[1].panes[0]?.document else { return XCTFail("\(written)") }
+        XCTAssertEqual(origin.parent, WorkspaceCarry.gone, "its parent is no pane of the snapshot")
+        XCTAssertEqual(recorder.snapshot().windows.first?.tabs.first?.panes.first??.document,
+                       tab.panes[1]?.document, "the file that opened is written as ever")
+
+        recorder.carry = nil
+        XCTAssertNil(recorder.snapshot().unopened)
     }
 
     // MARK: - Tools

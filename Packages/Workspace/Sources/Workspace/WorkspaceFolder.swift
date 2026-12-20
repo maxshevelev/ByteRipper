@@ -87,6 +87,43 @@ public final class WorkspaceFolder {
         return true
     }
 
+    // MARK: - The copy before a restore
+
+    /// Where the workspace file is copied before a restore reads it: what a
+    /// person — or a fix — looks at when the restore went wrong.
+    public var beforeRestoreFolder: URL { url.appendingPathComponent("Before restore", isDirectory: true) }
+
+    /// A restore that did not open everything left its copy: the next one does
+    /// not write over it until a restore opens everything.
+    private var failedRestoreMark: URL { beforeRestoreFolder.appendingPathComponent("Restore did not open everything") }
+
+    /// Copies the workspace file into `beforeRestoreFolder`, unless the copy
+    /// there is of a restore that did not open everything.
+    public func copyBeforeRestore() {
+        guard !fileManager.fileExists(atPath: failedRestoreMark.path),
+              fileManager.fileExists(atPath: fileURL.path) else { return }
+        let copy = beforeRestoreFolder.appendingPathComponent(fileName)
+        try? fileManager.createDirectory(at: beforeRestoreFolder, withIntermediateDirectories: true)
+        try? fileManager.removeItem(at: copy)
+        try? fileManager.copyItem(at: fileURL, to: copy)
+    }
+
+    /// Says how the restore went: a copy of one that did not open everything
+    /// is kept until one does.
+    public func noteRestore(openedEverything: Bool) {
+        if openedEverything {
+            try? fileManager.removeItem(at: failedRestoreMark)
+        } else if fileManager.fileExists(atPath: beforeRestoreFolder.appendingPathComponent(fileName).path) {
+            fileManager.createFile(atPath: failedRestoreMark.path, contents: Data())
+        }
+    }
+
+    /// The copy before the restore, when there is one.
+    public var copyBeforeRestoreURL: URL? {
+        let copy = beforeRestoreFolder.appendingPathComponent(fileName)
+        return fileManager.fileExists(atPath: copy.path) ? copy : nil
+    }
+
     // MARK: - Kept content
 
     /// Where documents' kept content lives: bases and logs, each under a name

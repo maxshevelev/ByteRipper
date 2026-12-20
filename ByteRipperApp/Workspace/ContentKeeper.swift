@@ -469,6 +469,12 @@ final class ContentKeeper {
         }
     }
 
+    /// Kept files the snapshot names though no open document does: what the
+    /// last restore could not open still reads them.
+    func hold(_ files: Set<String>) {
+        named.formUnion(files)
+    }
+
     /// The snapshot is taken: hands it to the writer, which writes what it
     /// decided, then `workspace`, then removes the kept files it no longer
     /// names. `wait` for a snapshot that may be the last.

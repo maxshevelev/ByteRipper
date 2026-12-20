@@ -284,6 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func restoreWorkspace() -> Bool {
         guard let recorder = workspaceRecorder, let workspace = recorder.savedWorkspace(),
               !workspace.isEmpty else { return false }
+        // A copy to look at if the restore goes wrong: what is written after
+        // it is what came back.
+        recorder.currentFolder.copyBeforeRestore()
         return rebuild(workspace, with: recorder)
     }
 
@@ -309,8 +312,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         recorder.isPaused = true
         let restorer = WorkspaceRestorer(keeper: recorder.keeper)
         var windows: [(saved: WindowState, group: [MainWindowController], selected: MainWindowController?)] = []
+        // What an earlier restore could not open is tried again, in a window
+        // of its own behind the others.
+        var saving = workspace.windows
+        if let unopened = workspace.unopened, !unopened.isEmpty {
+            let frame = saving.first?.frame ?? Rect(x: 120, y: 120, width: 1100, height: 760)
+            saving.append(WindowState(frame: frame, tabs: unopened, selectedTab: 0))
+        }
         // Back to front, so the window made last — the front one — is key.
-        for saved in workspace.windows.reversed() {
+        for saved in saving.reversed() {
             var group: [MainWindowController] = []
             var selected: MainWindowController?
             let frame = NSRect(x: saved.frame.x, y: saved.frame.y,
@@ -367,9 +377,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             }
             if self?.windowControllers.isEmpty == true, self?.openAppTabWindows.isEmpty == true { self?.makeWindow() }
+            let carry = WorkspaceCarry(unopened: restorer.unopened, restored: restorer.restoredPanes)
+            recorder.carry = carry.isEmpty ? nil : carry
+            recorder.currentFolder.noteRestore(openedEverything: carry.isEmpty)
             recorder.isPaused = false
             self?.lastRestoreIssues = restorer.issues
-            self?.reportRestoreIssues(restorer.issues)
+            self?.reportRestoreIssues(restorer.issues, carried: !carry.isEmpty,
+                                      copy: carry.isEmpty ? nil : recorder.currentFolder.copyBeforeRestoreURL)
         }
         return !windowControllers.isEmpty
             || workspace.windows.contains { $0.notes != nil || !($0.appTabs ?? []).isEmpty }
@@ -440,7 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// on the window in front, once every panel is back
     /// (`Design/WORKSPACE_PLAN.md`, "Restoring"). Nothing to say, no sheet.
     // help: workspace.restore-warning
-    private func reportRestoreIssues(_ issues: [RestoreIssue]) {
+    private func reportRestoreIssues(_ issues: [RestoreIssue], carried: Bool = false, copy: URL? = nil) {
         guard !issues.isEmpty else { return }
         func list(_ paths: [String]) -> String {
             paths.map { "• " + ($0 as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
@@ -472,14 +486,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             sections.append(L("Opened without their code panel. It stays saved, and the next launch tries again:")
                             + "\n" + list(code))
         }
+        if carried {
+            sections.append(L("What did not open stays in the saved workspace, and the next launch tries again."))
+        }
+        if let copy {
+            sections.append(L("The workspace as it was saved before this launch is copied to:") + "\n"
+                            + (copy.path as NSString).abbreviatingWithTildeInPath)
+        }
         let alert = NSAlert()
         alert.messageText = L("The workspace was not restored in full")
         alert.informativeText = sections.joined(separator: "\n\n")
         alert.addButton(withTitle: L("OK"))
+        if carried { alert.addButton(withTitle: L("Forget What Did Not Open")) }
+        let forget: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .alertSecondButtonReturn else { return }
+            self?.workspaceRecorder?.carry = nil
+        }
         if let window = frontmostWindowController()?.window {
-            alert.beginSheetModal(for: window)
+            alert.beginSheetModal(for: window, completionHandler: forget)
         } else {
-            alert.runModal()
+            forget(alert.runModal())
         }
     }
 

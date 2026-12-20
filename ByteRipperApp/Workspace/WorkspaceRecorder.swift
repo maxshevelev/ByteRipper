@@ -90,6 +90,7 @@ final class WorkspaceRecorder {
         // What the keeper being left still writes goes on in its own queue,
         // into its own folder.
         self.project = project
+        carry = nil
         keeper = project.map { ContentKeeper(folder: $0, isProject: true) }
             ?? ContentKeeper(folder: folder, writer: sessionWriter)
         removedWhileOff = false
@@ -152,6 +153,13 @@ final class WorkspaceRecorder {
     /// True while a restore is still putting panels back: a snapshot then
     /// would write the workspace with them missing.
     var isPaused = false
+
+    /// What the last restore could not open, written with every snapshot
+    /// until the person forgets it (`WorkspaceCarry`).
+    var carry: WorkspaceCarry?
+
+    /// The folder of what is recorded now: the project's, or the session's.
+    var currentFolder: WorkspaceFolder { project ?? folder }
 
     /// Writes the workspace as it stands, if the switch is on — untitled
     /// documents, the parts' changes and the files' unsaved changes included,
@@ -316,6 +324,11 @@ final class WorkspaceRecorder {
                 tabs: tabs, selectedTab: selectedTab, notes: notesState,
                 appTabs: appTabStates.isEmpty ? nil : appTabStates))
         }
-        return Workspace(windows: windows)
+        var workspace = Workspace(windows: windows)
+        if let carry, !carry.isEmpty {
+            workspace.unopened = carry.states(ids: ids)
+            keeper.hold(carry.keptFiles)
+        }
+        return workspace
     }
 }
