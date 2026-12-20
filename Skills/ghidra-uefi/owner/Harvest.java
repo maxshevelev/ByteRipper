@@ -49,6 +49,10 @@ final class Harvest {
     static final String BY = "ByteRipper.nameBy";
     static final String OPTIONS = "ByteRipper";
     static final String TYPES = "reviewTypes";
+    /** The types the program took from the shared archive: a library's, not the review's (TOOL_CONTRACTS §16.1 L2). */
+    static final String TAKEN = "reviewTakenTypes";
+    /** The library a review named for each of its own types: `{type: library}` (§16.1 L1). */
+    static final String LIBRARIES = "reviewTypeLibraries";
     /** How a review says a field's value is shown: `{type: {field: display}}`. */
     static final String DISPLAYS = "reviewDisplays";
     static final String DESCRIPTION = "description";
@@ -586,6 +590,54 @@ final class Harvest {
         JsonObject stored = JsonParser.parseString(text).getAsJsonObject();
         for (String name : stored.keySet()) types.put(name, stored.get(name).getAsString());
         return types;
+    }
+
+    /** The names of the types the program took from the shared archive. */
+    static java.util.TreeSet<String> takenTypes(Program program) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        String text = program.getOptions(OPTIONS).getString(TAKEN, null);
+        if (text == null || text.isEmpty()) return names;
+        for (JsonElement name : JsonParser.parseString(text).getAsJsonArray()) names.add(name.getAsString());
+        return names;
+    }
+
+    /** A type taken from the shared archive: on the taken list, and off the review's own. */
+    static void recordTaken(Program program, String name) {
+        forgetType(program, name);
+        java.util.TreeSet<String> names = takenTypes(program);
+        if (!names.add(name)) return;
+        writeTaken(program, names);
+    }
+
+    /** A taken type that is the review's again: the archive no longer holds it. */
+    static void forgetTaken(Program program, String name) {
+        java.util.TreeSet<String> names = takenTypes(program);
+        if (!names.remove(name)) return;
+        writeTaken(program, names);
+    }
+
+    private static void writeTaken(Program program, java.util.TreeSet<String> names) {
+        JsonArray stored = new JsonArray();
+        for (String each : names) stored.add(each);
+        program.getOptions(OPTIONS).setString(TAKEN, stored.toString());
+    }
+
+    /** The library the review named for each of its types. */
+    static TreeMap<String, String> typeLibraries(Program program) {
+        TreeMap<String, String> all = new TreeMap<>();
+        String text = program.getOptions(OPTIONS).getString(LIBRARIES, null);
+        if (text == null || text.isEmpty()) return all;
+        JsonObject stored = JsonParser.parseString(text).getAsJsonObject();
+        for (String name : stored.keySet()) all.put(name, stored.get(name).getAsString());
+        return all;
+    }
+
+    static void recordLibrary(Program program, String name, String library) {
+        TreeMap<String, String> all = typeLibraries(program);
+        if (library.equals(all.put(name, library))) return;
+        JsonObject stored = new JsonObject();
+        all.forEach(stored::addProperty);
+        program.getOptions(OPTIONS).setString(LIBRARIES, stored.toString());
     }
 
     /** Every type's field displays, as the review set them. */

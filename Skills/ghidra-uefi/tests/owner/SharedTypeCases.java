@@ -1,0 +1,102 @@
+import com.google.gson.JsonObject;
+
+import java.io.File;
+
+/**
+ * A shared type is a library's (`Design/TOOL_CONTRACTS.md` §16.1): L1–L3
+ * between two owners and one shared archive. The writer is another module,
+ * whose program the cases leave as they find it by using a name of their own.
+ */
+final class SharedTypeCases {
+    private SharedTypeCases() { }
+
+    private static final String WRITER = "aa".repeat(32), MODULE = "bb".repeat(32);
+
+    static Bench x64(File types) throws Exception {
+        Bench writer = new Bench("x86:LE:64:default", 0x1000, new byte[0x1000], types);
+        writer.module(WRITER);
+        Bench bench = new Bench("x86:LE:64:default", 0x1000, new byte[0x1000], types);
+        bench.module(MODULE);
+
+        bench.test("L1 a type without a library is not shared", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.define("typedef struct _LA { int A; } LA;");
+            Object merge = b.mergeTypes(false);
+            Bench.same(Bench.list(merge, "unlabelled"), "[LA, _LA]");
+            Bench.same(Bench.list(merge, "added"), "[]");
+        });
+        bench.test("L1 a type shared with its library keeps it", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _LB { int A; } LB;\", \"library\": \"amd\"}");
+            Object merge = b.mergeTypes(false);
+            Bench.same(Bench.list(merge, "unlabelled"), "[]");
+            Bench.has(Bench.list(merge, "added"), "LB");
+            Bench.same(Bench.library(archive, "LB"), "amd");
+        });
+        bench.test("L1 a library is one of the list or a board", b -> {
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"acme\"}"));
+            b.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"board:NM-D562\"}");
+        });
+        bench.test("L2 a taken type is not the module's", b -> {
+            File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
+            JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));
+            Bench.check(took.has("taken_from_shared"), took);
+            Bench.hasNot(b.own(), "LD");
+            Bench.has(b.taken(), "LD");
+            Object merge = b.mergeTypes(false);
+            Bench.same(Bench.list(merge, "conflicts"), "[]");
+            Bench.same(Bench.list(merge, "amended"), "[]");
+            Bench.same(Bench.library(archive, "LD"), "intel");
+        });
+        bench.test("L2 a taken type is changed through a proposal, not here", b -> {
+            shared(writer, b, "typedef struct _LE { int A; } LE;");
+            b.type(Bench.body("name", "LE", "take_shared", true));
+            Bench.has(b.refused("taken_type", x -> x.define("typedef struct _LE { int A; int B; } LE;")), "ghidra_type_propose");
+            b.refused("taken_type", x -> x.type("{\"name\": \"LE\", \"comments\": {\"A\": \"of A\"}}"));
+        });
+        bench.test("L3 a publish takes the archive's newer version and says what moved", b -> {
+            File archive = shared(writer, b, "typedef struct _LF { int A; } LF;");
+            b.type(Bench.body("name", "LF", "take_shared", true));
+            writer.define("typedef struct _LF { int A; int B; } LF;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            JsonObject row = Bench.row(refreshed, "updated", "LF");
+            Bench.check(row != null && row.get("layout_changed").getAsBoolean(), refreshed);
+            Bench.has(b.c("LF"), "B;");
+            Bench.has(b.taken(), "LF");
+        });
+        bench.test("L3 the same version is no write", b -> {
+            shared(writer, b, "typedef struct _LG { int A; } LG;");
+            b.type(Bench.body("name", "LG", "take_shared", true));
+            long before = b.writes();
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("updated"), refreshed);
+            Bench.same(b.writes(), before);
+        });
+        bench.test("L3 a taken type the archive no longer holds is the module's again", b -> {
+            shared(writer, b, "typedef struct _LH { int A; } LH;");
+            b.type(Bench.body("name", "LH", "take_shared", true));
+            b.shareIn(b.emptyArchive());
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(String.valueOf(refreshed.get("returned")), "LH");
+            Bench.has(b.own(), "LH");
+            Bench.hasNot(b.taken(), "LH");
+        });
+        return bench;
+    }
+
+    /** A new archive holding `c` as the writer's, of the library intel, that `bench` reads. */
+    private static File shared(Bench writer, Bench bench, String c) throws Exception {
+        File archive = bench.newArchive();
+        writer.shareIn(archive);
+        JsonObject body = Bench.body("c", c, "library", "intel");
+        writer.type(body);
+        Object merge = writer.mergeTypes(false);
+        Bench.check(Bench.list(merge, "unlabelled").equals("[]"), "the writer's type has no library");
+        bench.shareIn(archive);
+        return archive;
+    }
+}

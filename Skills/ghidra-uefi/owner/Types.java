@@ -81,6 +81,14 @@ final class Types {
             throw new Owner.Failure(400, "invalid", "one call defines (`c`), takes a shared type (`take_shared`) or deletes "
                 + "(`delete`), not two of these");
         }
+        String library = says(body, "library") ? body.get("library").getAsString().trim() : null;
+        if (library != null && !Owner.typeLibrary(library)) {
+            throw new Owner.Failure(400, "invalid", "`library` is one of " + String.join(", ", Owner.TYPE_LIBRARIES)
+                + ", or board:<board> for a type only one board's images share; nothing was changed");
+        }
+        if (library != null && (delete || take)) {
+            throw new Owner.Failure(400, "invalid", "`library` is said of a type this review defines or describes");
+        }
         if (says(body, "size") && !c) {
             throw new Owner.Failure(400, "invalid", "`size` is the width of an enum this call defines with `c`");
         }
@@ -124,25 +132,52 @@ final class Types {
     /** What a type the program holds, or takes from the shared ones, is said to be. */
     private JsonObject describe(JsonObject body, boolean take) throws Exception {
         String name = Owner.required(body, "name").trim();
+        boolean edits = false;
+        for (String key : List.of("description", "comments", "display", "library")) {
+            edits |= body.has(key) && !body.get(key).isJsonNull();
+        }
+        if (edits && (take || Harvest.takenTypes(program).contains(name))) throw takenType(name);
         JsonObject answer = owner.identity();
         DataType type;
+        boolean shared = take;
         if (take) {
             Resized resized = new Resized(Set.of(name));
             type = takeShared(name);
             resized.settle(answer);
         } else {
+            boolean held = Owner.find(manager, name) != null;
             owner.importTypes(name);
             type = Owner.find(manager, name);
             if (type == null) throw new Owner.Failure(404, "no type " + name + " in the program or its archives");
+            // Taken from the shared archive by its name: the library's, as a
+            // take is (§16.1 L2).
+            shared = !held && owner.reviewImports() != null && Owner.find(owner.reviewImports(), name) != null
+                && !Harvest.reviewTypes(program).containsKey(name);
+            if (shared && edits) throw takenType(name);
+        }
+        if (shared) {
+            Owner.efiApiFunctionTypes(program);
+            Harvest.recordTaken(program, type.getName());
+            if (Harvest.reviewTypes(program).containsKey("_" + type.getName())) Harvest.forgetType(program, "_" + type.getName());
+            told(type, answer);
+            if (take) answer.addProperty("taken_from_shared", true);
+            return answer;
         }
         say(type, body, null);
         nameMembers(type);
         Owner.efiApiFunctionTypes(program);
         record(type);
+        if (says(body, "library")) Harvest.recordLibrary(program, type.getName(), body.get("library").getAsString().trim());
         display(type, body, answer);
         told(type, answer);
-        if (take) answer.addProperty("taken_from_shared", true);
         return answer;
+    }
+
+    /** An edit of a type the program took from the shared archive (§16.1 L2). */
+    private static Owner.Failure takenType(String name) {
+        return new Owner.Failure(409, "taken_type", name + " is a shared type this module took from the archive, "
+            + "not this review's: its copy here is put back to the archive's at every publish. Propose the change "
+            + "with `ghidra_type_propose`, where the modules that use it agree on it; nothing was changed");
     }
 
     /**
@@ -165,6 +200,10 @@ final class Types {
         JsonObject answer = owner.identity();
         try (Text text = new Text(body.get("c").getAsString())) {
             text.read();
+            java.util.Set<String> taken = Harvest.takenTypes(program);
+            for (Definition each : text.defined) {
+                if (!each.inline && taken.contains(each.type.getName())) throw takenType(each.type.getName());
+            }
             DataType last = text.last;
             text.finish(size, last);
             // The call's own words last, over the kept ones and over those in the C.
@@ -175,10 +214,12 @@ final class Types {
             if (!changed.isEmpty()) put(text, changed, answer);
 
             DataType type = standing(last);
+            String library = says(body, "library") ? body.get("library").getAsString().trim() : null;
             for (Definition each : text.defined) {
                 if (each.inline || each.named) continue;
                 DataType now = standing(each.type);
                 if (!each.unchanged) record(now);
+                if (library != null && now != null) Harvest.recordLibrary(program, now.getName(), library);
             }
             display(type, body, answer);
             told(type, answer);
@@ -1523,7 +1564,7 @@ final class Types {
      * program that holds a type never takes the shared one by name. The
      * typedef and the type it names go together.
      */
-    private DataType takeShared(String name) throws Exception {
+    DataType takeShared(String name) throws Exception {
         if (owner.reviewArchive() == null) throw new Owner.Failure(409, "this owner has no shared review types");
         DataType theirs = Owner.find(owner.reviewArchive(), name);
         if (theirs == null) throw new Owner.Failure(404, "the shared review types hold no " + name);

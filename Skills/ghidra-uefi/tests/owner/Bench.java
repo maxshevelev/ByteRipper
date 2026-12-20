@@ -127,6 +127,63 @@ final class Bench {
     }
 
     String c(String name) throws Exception { return text(held(name), "c"); }
+
+    // MARK: - The shared review types
+
+    private int archives;
+
+    /** The module this owner publishes as: the origin it leaves on a shared type. */
+    @SuppressWarnings("unchecked")
+    void module(String module) throws Exception { ((Map<String, String>) get("options")).put("module", module); }
+
+    /** A file for a case's own shared archive, not made yet. */
+    File newArchive() { return new File(folder, "review-types-" + (++archives) + ".gdt"); }
+
+    /** A new shared archive that holds no type: one every type was withdrawn from. */
+    File emptyArchive() throws Exception {
+        File file = newArchive();
+        FileDataTypeManager archive = FileDataTypeManager.createFileArchive(file, program.getLanguageID(),
+            program.getCompilerSpec().getCompilerSpecID());
+        archive.save();
+        archive.close();
+        return file;
+    }
+
+    /** The shared archive this owner reads and merges into. */
+    void shareIn(File archive) throws Exception {
+        set("reviewTypes", archive);
+        set("reviewArchive", null);
+        if (archive.isFile()) call("refreshReviewArchive");
+    }
+
+    /** A publish's merge of the review's types, `take` as an agreed replacement. */
+    Object mergeTypes(boolean take) throws Exception {
+        Object merge = call("mergeReviewTypes", true, take);
+        call("refreshReviewArchive");
+        return merge;
+    }
+
+    /** A list of a merge by its field: `added`, `conflicts`, `unlabelled`. */
+    static String list(Object merge, String field) throws Exception {
+        Field held = merge.getClass().getDeclaredField(field);
+        held.setAccessible(true);
+        return String.valueOf(held.get(merge));
+    }
+
+    /** The library the archive's sidecar records for `name`, or "". */
+    static String library(File archive, String name) throws Exception {
+        File origins = new File(archive.getPath() + ".origin.json");
+        if (!origins.isFile()) return "";
+        JsonObject all = JsonParser.parseString(Files.readString(origins.toPath())).getAsJsonObject();
+        JsonElement entry = all.get(name);
+        return entry != null && entry.isJsonObject() ? text(entry.getAsJsonObject(), "library") : "";
+    }
+
+    /** The review's own types, as a publish offers them. */
+    String own() throws Exception { return String.valueOf(Harvest.reviewTypes(program).keySet()); }
+
+    /** The types the program took from the shared archive. */
+    String taken() throws Exception { return String.valueOf(Harvest.takenTypes(program)); }
     long writes() throws Exception { return (Long) call("writes"); }
 
     // MARK: - JSON
@@ -233,6 +290,7 @@ final class Bench {
         TypeCases.x64(types).run(only);
         TypeCases.keil().run(only);
         WriterCases.x64().run(only);
+        SharedTypeCases.x64(types).run(only);
         System.out.printf("%d passed, %d failed in %.1f s%n", passed, failures.size(), (System.nanoTime() - began) / 1e9);
         for (String name : failures) System.out.println("FAILED " + name);
         System.exit(failures.isEmpty() && passed > 0 ? 0 : 1);

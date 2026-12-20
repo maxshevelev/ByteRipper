@@ -459,6 +459,7 @@ public class Owner {
                     case "/v1/library/candidate" -> write(exchange, this::libraryCandidate);
                     case "/v1/library/decline" -> write(exchange, this::libraryDecline);
                     case "/v1/type" -> write(exchange, grouped(types::write, "types"));
+                    case "/v1/types/refresh" -> write(exchange, this::refreshTaken);
                     case "/v1/save" -> write(exchange, body -> {
                         if (program.isChanged()) saveProgram("save");
                         JsonObject answer = identity();
@@ -2233,6 +2234,9 @@ public class Owner {
         answer.add("conflicts", conflicts);
         answer.add("taken", taken);
         answer.add("origins", origins);
+        JsonArray unlabelled = new JsonArray();
+        for (String name : merge.unlabelled) unlabelled.add(name);
+        answer.add("unlabelled", unlabelled);
         return answer;
     }
 
@@ -2575,6 +2579,8 @@ public class Owner {
     private static final class Merge {
         /** The names a publish would leave in this module only. */
         final java.util.List<String> conflicts = new java.util.ArrayList<>();
+        /** The types new to the archive that the review named no library for (§16.1 L1): not shared. */
+        final java.util.List<String> unlabelled = new java.util.ArrayList<>();
         /** The names this publish replaced in the shared archive — or would, in a preview. */
         final java.util.List<String> taken = new java.util.ArrayList<>();
         /** For each conflict, the module that wrote the shared version, when the sidecar knows it. */
@@ -2589,6 +2595,8 @@ public class Owner {
         boolean changed;
         /** Types new to the archive, and types this publish amended. */
         final java.util.List<String> added = new java.util.ArrayList<>();
+        /** The library each of the review's types goes into the archive with (§16.1 L1). */
+        final java.util.Map<String, String> libraries = new java.util.HashMap<>();
         final java.util.List<String> amended = new java.util.ArrayList<>();
     }
 
@@ -2603,6 +2611,67 @@ public class Owner {
      * structure that kept the old layout would lay out wrong.
      * The lock is held for the length of the merge, a second or so.
      */
+    /**
+     * The types the program took from the shared archive brought to the
+     * archive's version, before a publish exports (TOOL_CONTRACTS §16.1 L3).
+     * One whose size or field boundaries moved is listed with its old and new
+     * layout and what uses it; one the archive no longer holds is the
+     * review's own again, as it stands.
+     */
+    private JsonObject refreshTaken(JsonObject body) throws Exception {
+        refreshReviewArchive();
+        JsonObject answer = identity();
+        if (reviewArchive == null) return answer;
+        ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
+        JsonArray updated = new JsonArray(), returned = new JsonArray();
+        for (String name : Harvest.takenTypes(program)) {
+            DataType own = find(manager, name);
+            if (own == null) {
+                Harvest.forgetTaken(program, name);
+                continue;
+            }
+            DataType theirs = find(reviewArchive, name);
+            if (theirs == null) {
+                Harvest.forgetTaken(program, name);
+                Harvest.recordType(program, own.getName(), ExportCode.typeC(own));
+                returned.add(name);
+                continue;
+            }
+            if (Types.same(own, theirs)) continue;
+            String before = layoutOf(own);
+            DataType now = types.takeShared(name);
+            String after = layoutOf(now);
+            JsonObject row = new JsonObject();
+            row.addProperty("name", name);
+            row.addProperty("layout_changed", !before.equals(after));
+            if (!before.equals(after)) {
+                row.addProperty("old_layout", before);
+                row.addProperty("new_layout", after);
+                JsonArray uses = new JsonArray();
+                for (String use : typeUsedBy(now, 40)) uses.add(use);
+                row.add("uses", uses);
+            }
+            updated.add(row);
+        }
+        if (updated.size() > 0) answer.add("updated", updated);
+        if (returned.size() > 0) answer.add("returned", returned);
+        return answer;
+    }
+
+    /** A type's size and its fields' places, `16 0+4 4+8`: what a layout change moves. */
+    static String layoutOf(DataType type) {
+        DataType base = type;
+        while (base instanceof ghidra.program.model.data.TypeDef def && def.getBaseDataType() != null
+               && def.getBaseDataType() != base) base = def.getBaseDataType();
+        StringBuilder out = new StringBuilder(Integer.toString(base.getLength()));
+        if (base instanceof ghidra.program.model.data.Composite composite) {
+            for (ghidra.program.model.data.DataTypeComponent member : composite.getDefinedComponents()) {
+                out.append(' ').append(member.getOffset()).append('+').append(member.getLength());
+            }
+        }
+        return out.toString();
+    }
+
     private Merge mergeReviewTypes(boolean apply, boolean take) throws Exception {
         return mergeReviewTypes(apply, take, reviewTypes, java.util.Set.of());
     }
@@ -2688,6 +2757,7 @@ public class Owner {
                 }
             }
         }
+        merge.libraries.putAll(effectiveLibraries(ours));
         if (boardTypes()) {
             if (mergeBoard(shared, ours, merge, origins, module)) changed = true;
             if (repairConflictNames(shared)) changed = true;
@@ -2700,6 +2770,55 @@ public class Owner {
             if (mergeDeepestFirst(shared, name, here, ours, merge, take, origins, module, seen)) changed = true;
         }
         if (repairConflictNames(shared)) changed = true;
+        if (renameLibraries(shared, merge, origins, module)) changed = true;
+        return changed;
+    }
+
+    /**
+     * The library each of the review's types goes into the shared archive
+     * with: the one the review named for it (`ghidra_type` with `library`), or
+     * for a structure under a typedef the typedef's; a type it is made of that
+     * has none of its own enters with it and takes its library.
+     */
+    private java.util.Map<String, String> effectiveLibraries(java.util.TreeMap<String, DataType> ours) {
+        java.util.Map<String, String> named = Harvest.typeLibraries(program);
+        java.util.Map<String, String> found = new java.util.HashMap<>();
+        for (String name : ours.keySet()) {
+            String library = named.get(name);
+            if (library == null && name.startsWith("_")) library = named.get(name.substring(1));
+            if (library != null) found.put(name, library);
+        }
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (java.util.Map.Entry<String, DataType> entry : ours.entrySet()) {
+                String library = found.get(entry.getKey());
+                if (library == null) continue;
+                for (DataType part : membersOf(entry.getValue(), ours)) {
+                    if (part.getName() == null || found.containsKey(part.getName())) continue;
+                    found.put(part.getName(), library);
+                    more = true;
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * A type this module wrote into the archive, and now names another
+     * library for: the archive's entry says the new one (§16.1 L1).
+     */
+    private boolean renameLibraries(FileDataTypeManager shared, Merge merge, JsonObject origins, String module) {
+        boolean changed = false;
+        for (java.util.Map.Entry<String, String> each : merge.libraries.entrySet()) {
+            String name = each.getKey();
+            if (!module.equals(originOf(origins, name)) || each.getValue().equals(libraryOf(origins, name))) continue;
+            if (sharedNamed(shared, name) == null) continue;
+            origins.getAsJsonObject(name).addProperty("library", each.getValue());
+            merge.written = true;
+            if (!merge.added.contains(name) && !merge.amended.contains(name)) merge.amended.add(name);
+            changed = true;
+        }
         return changed;
     }
 
@@ -2742,6 +2861,12 @@ public class Owner {
         }
         java.util.List<DataType> there = new java.util.ArrayList<>();
         shared.findDataTypes(name, there);
+        String library = merge.libraries.get(name);
+        if (there.isEmpty() && library == null) {
+            // Not shared without its library (§16.1 L1): the publish says so.
+            if (!merge.unlabelled.contains(name)) merge.unlabelled.add(name);
+            return false;
+        }
         if (there.isEmpty()) {
             // Resolving a type brings what it is made of along: a slot's
             // function type carries in the protocol its `This` points to,
@@ -2753,13 +2878,16 @@ public class Owner {
             shared.resolve(here, DataTypeConflictHandler.KEEP_HANDLER);
             merge.written = true;
             if (!merge.added.contains(name)) merge.added.add(name);
-            recordOrigin(origins, name, module);
+            recordOrigin(origins, name, module, library);
             for (String part : broughtIn) {
                 java.util.List<DataType> now = new java.util.ArrayList<>();
                 shared.findDataTypes(part, now);
                 if (now.isEmpty()) continue;
                 if (!merge.added.contains(part)) merge.added.add(part);
-                if (originOf(origins, part).isEmpty()) recordOrigin(origins, part, module);
+                merge.unlabelled.remove(part);
+                if (originOf(origins, part).isEmpty()) {
+                    recordOrigin(origins, part, module, merge.libraries.getOrDefault(part, library));
+                }
             }
             return true;
         }
@@ -2776,7 +2904,7 @@ public class Owner {
                 if (!merge.taken.contains(name)) merge.taken.add(name);
                 merge.origins.put(name, originOf(origins, name));
                 merge.written = true;
-                recordOrigin(origins, name, module);
+                recordOrigin(origins, name, module, merge.libraries.get(name));
                 return true;
             }
             if (merged < 0) { recordConflict(merge, origins, name); return false; }
@@ -2799,7 +2927,7 @@ public class Owner {
                 if (!merge.amended.contains(name)) merge.amended.add(name);
                 amendShared(shared, theirs, here);
                 merge.written = true;
-                recordOrigin(origins, name, module);
+                recordOrigin(origins, name, module, merge.libraries.get(name));
                 return true;
             }
             if (take && replaceable(here, theirs)) {
@@ -2807,7 +2935,7 @@ public class Owner {
                 merge.origins.put(name, originOf(origins, name));
                 replaceShared(shared, theirs, here);
                 merge.written = true;
-                recordOrigin(origins, name, module);
+                recordOrigin(origins, name, module, merge.libraries.get(name));
                 return true;
             }
             recordConflict(merge, origins, name);
@@ -3659,13 +3787,19 @@ public class Owner {
             merge.taken.add(name);
             merge.origins.put(name, originOf(origins, name));
             if (!wholeText(all.get(name)).equals(wholeText(sharedNamed(shared, name)))) takeWhole(shared, name, all.get(name));
-            recordOrigin(origins, name, module);
+            recordOrigin(origins, name, module, merge.libraries.get(name));
+        }
+        for (String name : new java.util.ArrayList<>(missing)) {
+            if (merge.libraries.containsKey(name)) continue;
+            // Not shared without its library (§16.1 L1): the publish says so.
+            merge.unlabelled.add(name);
+            missing.remove(name);
         }
         for (String name : missing) {
             // A type brings what it is made of along: it may be there by now.
             if (sharedNamed(shared, name) == null) shared.resolve(all.get(name), DataTypeConflictHandler.KEEP_HANDLER);
             merge.added.add(name);
-            recordOrigin(origins, name, module);
+            recordOrigin(origins, name, module, merge.libraries.get(name));
         }
         if (missing.isEmpty() && taken.isEmpty()) return false;
         merge.written = true;
@@ -4124,11 +4258,30 @@ public class Owner {
     }
 
     private static void recordOrigin(JsonObject origins, String name, String module) {
+        recordOrigin(origins, name, module, null);
+    }
+
+    /**
+     * The module that wrote a shared type, and its library: the one named,
+     * or, named none, the one the archive held for it — a later version keeps
+     * its library (§16.1 L1).
+     */
+    private static void recordOrigin(JsonObject origins, String name, String module, String library) {
         if (module == null || module.isEmpty()) return;
+        String held = libraryOf(origins, name);
         JsonObject entry = new JsonObject();
         entry.addProperty("module", module);
         entry.addProperty("at", java.time.Instant.now().toString());
+        String kept = library != null ? library : held;
+        if (!kept.isEmpty()) entry.addProperty("library", kept);
         origins.add(name, entry);
+    }
+
+    /** The library the archive's sidecar holds for a type; "" for none. */
+    static String libraryOf(JsonObject origins, String name) {
+        if (!origins.has(name) || !origins.get(name).isJsonObject()) return "";
+        JsonObject entry = origins.getAsJsonObject(name);
+        return entry.has("library") ? entry.get("library").getAsString() : "";
     }
 
     private static String originOf(JsonObject origins, String name) {
@@ -4635,6 +4788,23 @@ public class Owner {
     Memories memories;
     /** Whose library a registry entry can say it is. */
     static final java.util.List<String> LIBRARY_KINDS = java.util.List.of("edk2", "amd", "intel", "ite", "toolchain");
+    /**
+     * The libraries a shared type can belong to (TOOL_CONTRACTS §16.1 L1):
+     * the specifications and reference code, the firmware vendors, the laptop
+     * makers, the ODMs and the chip vendors; `board:<board>` beside them.
+     */
+    static final java.util.List<String> TYPE_LIBRARIES = java.util.List.of(
+        "edk2", "amd", "intel", "toolchain",
+        "insyde", "ami", "phoenix", "byosoft",
+        "lenovo", "dell", "hp", "asus", "acer", "msi", "getac", "panasonic", "toshiba", "fujitsu", "samsung",
+        "gigabyte", "microsoft",
+        "compal", "quanta", "wistron", "inventec", "pegatron", "clevo", "foxconn",
+        "ite", "nuvoton", "ene", "microchip", "realtek");
+
+    /** Whether `library` is one a shared type can belong to: of the list, or `board:` and the board's name. */
+    static boolean typeLibrary(String library) {
+        return TYPE_LIBRARIES.contains(library) || library.matches("board:[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+    }
     /** The tag of an assert routine: the codes it is called with make variants, not functions. */
     static final String ASSERT_TAG = "assert_routine";
     private static final Gson COMPACT = new GsonBuilder().disableHtmlEscaping().create();
@@ -7170,7 +7340,8 @@ public class Owner {
             || path.equals("/v1/save") || path.equals("/v1/stop") || path.startsWith("/v1/preview/")
             || path.equals("/v1/export") || path.equals("/v1/settle")
             // A publish's own last steps: no review wrote them.
-            || path.equals("/v1/library/mark") || path.equals("/v1/library/release") || path.equals("/v1/types/merge")) return null;
+            || path.equals("/v1/library/mark") || path.equals("/v1/library/release") || path.equals("/v1/types/merge")
+            || path.equals("/v1/types/refresh")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 
