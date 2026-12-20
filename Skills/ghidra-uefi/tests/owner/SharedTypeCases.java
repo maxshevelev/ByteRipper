@@ -39,6 +39,20 @@ final class SharedTypeCases {
             b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"acme\"}"));
             b.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"board:NM-D562\"}");
         });
+        bench.test("L1 a type the archive holds with no record takes the library a publish names", b -> {
+            File archive = shared(writer, b, "typedef struct _LM { int A; } LM;");
+            File origins = new File(archive.getPath() + ".origin.json");
+            JsonObject all = com.google.gson.JsonParser.parseString(
+                java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
+            all.remove("LM");
+            all.remove("_LM");
+            java.nio.file.Files.writeString(origins.toPath(), all.toString());
+            b.define("typedef struct _LM { int A; } LM;");
+            b.type(Bench.body("name", "LM", "library", "edk2"));
+            Object merge = b.mergeTypes(false);
+            Bench.same(Bench.list(merge, "conflicts"), "[]");
+            Bench.same(Bench.library(archive, "LM"), "edk2");
+        });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
             JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));

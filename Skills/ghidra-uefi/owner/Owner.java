@@ -2928,8 +2928,22 @@ public class Owner {
         boolean changed = false;
         for (java.util.Map.Entry<String, String> each : merge.libraries.entrySet()) {
             String name = each.getKey();
-            if (!module.equals(originOf(origins, name)) || each.getValue().equals(libraryOf(origins, name))) continue;
-            if (sharedNamed(shared, name) == null) continue;
+            if (each.getValue().equals(libraryOf(origins, name))) continue;
+            if (sharedNamed(shared, name) == null || merge.conflicts.contains(name)) continue;
+            if (!origins.has(name) || !origins.get(name).isJsonObject()) {
+                // Shared before the archive recorded its writer: no one's to
+                // rename, so the first module that holds it and names its
+                // library says it; the writer stays unknown.
+                JsonObject entry = new JsonObject();
+                entry.addProperty("library", each.getValue());
+                entry.addProperty("at", java.time.Instant.now().toString());
+                origins.add(name, entry);
+                merge.written = true;
+                if (!merge.added.contains(name) && !merge.amended.contains(name)) merge.amended.add(name);
+                changed = true;
+                continue;
+            }
+            if (!module.equals(originOf(origins, name))) continue;
             origins.getAsJsonObject(name).addProperty("library", each.getValue());
             merge.written = true;
             if (!merge.added.contains(name) && !merge.amended.contains(name)) merge.amended.add(name);

@@ -1126,6 +1126,10 @@ alone it lists the archive's types that have none. A publish that would
 put a type into the archive without its library is refused (`type_library`), naming the types
 and how to say it (`ghidra_type` with `library`). The library is part of the type in the
 archive: a later version keeps it unless an agent names another, and the change is recorded.
+A type the archive holds with no record at all — shared before the archive recorded who wrote
+a type, so `ghidra_type_library` knows no such name — takes its library from the publish of any
+module that holds the same type and names one (`ghidra_type` with `name` and `library`); who
+wrote it stays unrecorded (PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21).
 
 **L2. A taken type is not the module's.** A type the program takes from the archive — by
 `take_shared`, or resolved from it by name — is not on the module's own list, and no publish of
