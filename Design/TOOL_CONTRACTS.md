@@ -1144,7 +1144,13 @@ publish says so.
 
 **L4. Where it is shown.** The code panel lists a module's library types with its library
 functions, under their library (§ the panel's "Shared Libraries"), types first; the module's own
-types stay its own. A type of the archive without a library — one shared before L1 — is shown
+types stay its own. Only the types the module's program holds are listed — those its code and
+its types name, with what they are built of — never the rest of an archive. A scalar — a base
+typedef (`typedef uint UINT32;`), or any type of EDK2's ProcessorBind.h, `BOOLEAN` too — is nobody's
+to read and is left out (the person's word, 2026-12-20); `EFI_STATUS`, whose members are the status
+codes, is shown; Ghidra's name for an anonymous inner
+structure of a header (`_struct_1336` in `EFI_FFS_INTEGRITY_CHECK`) is listed with that header's
+library, since its parent's C names it. A type of the archive without a library — one shared before L1 — is shown
 among the module's own types marked as lacking it. It counts against the archive, not the module:
 the module's level does not change, and the archive's types without a library are a list the
 Review Manager hands out.

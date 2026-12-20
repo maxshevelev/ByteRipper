@@ -204,6 +204,10 @@ public struct CodeNodes: Codable, Equatable, Sendable {
             // A library's type: a shared one with its library named, or one
             // of EDK2's headers. Listed under its library, not reviewed here.
             if let library = Self.library(of: type) {
+                // A scalar of a header — a base typedef (`UINT32`), or any type of
+                // ProcessorBind.h, `BOOLEAN` too — is nobody's to read.
+                if !type.shared, type.path?.hasPrefix("/ProcessorBind.h/") == true
+                    || (!constant && !type.c.contains("{") && !type.c.contains("(")) { continue }
                 var node = Node(kind: constant ? .constant : .type, name: type.name, c: type.c,
                                 level: .library, gaps: [], address: nil)
                 node.library = library
