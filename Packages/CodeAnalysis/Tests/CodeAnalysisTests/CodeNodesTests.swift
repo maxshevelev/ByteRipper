@@ -34,7 +34,7 @@ final class CodeNodesTests: XCTestCase {
         """#
         let base = #"{"name": "UINT8", "path": "/ProcessorBind.h/UINT8", "kind": "typedef", "size": 1, "c": "typedef uchar UINT8;"}"#
         let all = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(gpdrb), \(gpdrbTag), \(enumType), \(base)]"))
-        XCTAssertEqual(all.nodes.filter { $0.library != nil }.map(\.name), [], "a header's base typedef is no node")
+        XCTAssertEqual(all.nodes.filter { $0.library != nil }.map(\.name), [], "a ProcessorBind.h type is no node")
         let nodes = all.nodes.filter { $0.library == nil }
         XCTAssertEqual(nodes.map(\.name), ["GPDRB_X", "PWR_STATE"], "a base type is not the module's own")
         XCTAssertEqual(nodes.map(\.kind), [.type, .constant])
@@ -73,8 +73,12 @@ final class CodeNodesTests: XCTestCase {
         {"name": "BOOLEAN", "path": "/ProcessorBind.h/BOOLEAN", "kind": "enum", "size": 1,
          "c": "enum BOOLEAN {\n    FALSE = 0x0,\n    TRUE = 0x1\n};"}
         """#
+        let alias = #"""
+        {"name": "EFI_PHYSICAL_ADDRESS", "path": "/UefiBaseType.h/EFI_PHYSICAL_ADDRESS", "kind": "typedef", "size": 8,
+         "c": "typedef UINT64 EFI_PHYSICAL_ADDRESS;"}
+        """#
         let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types:
-            "[\(shared), \(unnamed), \(header), \(gpdrb), \(inner), \(status), \(base), \(boolean)]"))
+            "[\(shared), \(unnamed), \(header), \(gpdrb), \(inner), \(status), \(base), \(boolean), \(alias)]"))
         func node(_ name: String) throws -> CodeNodes.Node { try XCTUnwrap(nodes.nodes.first { $0.name == name }) }
         XCTAssertEqual(try node("AMD_CPM_TABLE").library, "amd")
         XCTAssertEqual(try node("AMD_CPM_TABLE").level, .library)
@@ -89,6 +93,7 @@ final class CodeNodesTests: XCTestCase {
         XCTAssertEqual(try node("EFI_STATUS").kind, .constant)
         XCTAssertNil(nodes.nodes.first { $0.name == "UINT32" }, "a base typedef is nobody's to read")
         XCTAssertNil(nodes.nodes.first { $0.name == "BOOLEAN" }, "a scalar, an enum or not")
+        XCTAssertEqual(try node("EFI_PHYSICAL_ADDRESS").library, "edk2", "a header's alias is a name the C uses")
     }
 
     func testAFieldWithAPlaceholderNameAndNoCommentKeepsAStructPartial() throws {

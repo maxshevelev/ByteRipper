@@ -36,7 +36,8 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// 2: a single structure datum prints a field on each line.
     /// 3: a library's types are nodes of their library (TOOL_CONTRACTS §16.1 L4).
     /// 4: a header's scalar (`UINT32`, `BOOLEAN`) is no node.
-    public static let currentNodesText = 4
+    /// 5: a header's alias of a scalar (`EFI_PHYSICAL_ADDRESS`) is one again.
+    public static let currentNodesText = 5
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.
