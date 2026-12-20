@@ -25,7 +25,7 @@ public enum ServerCommand: Equatable {
                                  [--server-name <name>] [--store <dir>] [--tokens <file>]
                                  [--support <dir>] [--max-documents <n>] [--remote-mcp]
                                  [--max-open-bytes <n>] [--max-upload-bytes <n>] [--mcp-socket <path>]
-                                 [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>]
+                                 [--ghidra-home <dir>] [--ghidra-scripts <dir>] [--projects <dir>] [--idle <s>] [--max-owners <n>]
                byteripper-server token add --name <name> [--rights <right,…> | --preset <reader|app|agent|admin>]
                byteripper-server token list | rotate <id|name> | revoke <id|name>
                byteripper-server account list | password <login>
@@ -65,6 +65,8 @@ public enum ServerCommand: Equatable {
                           server's folder by default
           --idle          seconds an owner waits for a call before it saves and
                           exits, 1800 by default
+          --max-owners    the most owners that run at once, 4 by default: a
+                          module that needs one stops the idlest unheld owner
           --server-name   a name the console answers under besides the listen
                           addresses — a LAN or tailnet name; repeat it for
                           several. A browser that reached the server under any
@@ -261,6 +263,11 @@ public enum ServerCommand: Equatable {
                     let text = try value(flag)
                     guard let idle = Int(text), idle >= 0 else { throw Failure(description: "--idle takes seconds") }
                     configuration.idle = idle
+                case "--max-owners":
+                    guard let most = Int(try value(flag)), most > 0 else {
+                        throw Failure(description: "--max-owners takes a count, 1 or more")
+                    }
+                    configuration.maxOwners = most
                 case "--listen":
                     listens.append(try Self.listen(try value(flag)))
                 case "--store":
@@ -370,6 +377,8 @@ public struct ServerConfiguration: Equatable, Sendable {
     /// projects, and reaches the server's only through the server.
     public var projects = ServerPaths.projects
     public var idle = 1800
+    /// The most Ghidra owners that run at once (TOOL_CONTRACTS M10).
+    public var maxOwners = 4
     public var store = ServerPaths.store
     /// The folder the server keeps its own files in (`--support`): the
     /// tokens, the console's sessions, the local MCP's socket, the documents
@@ -584,6 +593,12 @@ public struct ServerConfiguration: Equatable, Sendable {
                 throw ServerCommand.Failure(description: "\(file.path): idle is seconds, 0 or more")
             }
             configuration.idle = idle
+        }
+        if let most = try number("maxOwners") {
+            guard most > 0 else {
+                throw ServerCommand.Failure(description: "\(file.path): maxOwners is a count, 1 or more")
+            }
+            configuration.maxOwners = most
         }
         if let documents = try number("maxDocuments") {
             guard documents > 0 else {

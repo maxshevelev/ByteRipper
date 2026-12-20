@@ -20,6 +20,8 @@ public actor GhidraHost {
         public var sources: OwnerSources
         /// Seconds without a call before an owner saves and exits; 0 never.
         public var idle: Int
+        /// The most owners that run at once (TOOL_CONTRACTS M10).
+        public var maxOwners: Int = 4
         /// Who holds the leases the host takes, as the owner logs them.
         public var holder: String
         public var startTimeout: TimeInterval
@@ -256,6 +258,10 @@ public actor GhidraHost {
     /// What the last publish of each module did for L5 (TOOL_CONTRACTS §16.1),
     /// for the republish job's line, refused or not.
     var lastTakenRefresh: [SHA256Digest: (adopted: [String], migration: String?)] = [:]
+    /// When each owner this host started was last asked for (M10).
+    var ownerUsed: [SHA256Digest: Date] = [:]
+    /// The most owners that run at once; `Configuration.maxOwners` until the server sets it.
+    lazy var maxOwners: Int = configuration.maxOwners
     var republishRows: [RepublishRow] = []
     var republishRunning = false
     var republishStopAsked = false
@@ -290,7 +296,7 @@ public actor GhidraHost {
     var planned: (@Sendable () async throws -> Void)?
     func setPlanned(_ step: (@Sendable () async throws -> Void)?) { planned = step }
     func setReleaseStep(_ step: (@Sendable (ReleaseStep) async -> Void)?) { releaseStep = step }
-    private var starting: [SHA256Digest: Task<OwnerRecord, Error>] = [:]
+    var starting: [SHA256Digest: Task<OwnerRecord, Error>] = [:]
     /// The modules whose revision is stored and whose project has not followed
     /// yet, with the step it stands at: finished at the module's next call.
     var unfinished: [SHA256Digest: UnfinishedPublish] = [:]
@@ -1051,6 +1057,7 @@ public actor GhidraHost {
             throw GhidraHostError(.project, "no project for \(module.hex): open the module first", status: 404)
         }
         if let running = await runningOwner(project, replacingStale: true) {
+            ownerUsed[module] = Date()
             await finishPublishes(module, record: running)
             return running
         }
@@ -1063,10 +1070,12 @@ public actor GhidraHost {
             throw GhidraHostError(.owner, "the module's owner is busy — a publish of a large module can take a "
                                   + "while; try again shortly", status: 503)
         }
+        try await makeRoomForOwner(module)
         let task = Task { try await self.start(project) }
         starting[module] = task
         defer { starting[module] = nil }
         let record = try await task.value
+        ownerUsed[module] = Date()
         await finishPublishes(module, record: record)
         // Not inside a plan, whose draft they would write into.
         if Self.draft == nil {

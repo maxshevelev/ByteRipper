@@ -260,6 +260,15 @@ searching the owner's message for the words "untaken entry text at".
 **M9. An unexpected error is `failed`**, with the exception's name in the log and
 not presented as a refusal. An agent can then tell "you may not" from "we broke".
 
+**M10. A loop of reads cannot exhaust the server.** Any read or write of a module
+runs its owner, a Ghidra process, until it has been idle for half an hour. The
+server runs at most a fixed number of owners at once (`maxOwners`). When a module
+needs an owner and that many run, the one idle longest that no holder has in work
+and that is not publishing is stopped first — it saves and exits, nothing is lost.
+When every running owner is in work, the call is `busy` and is repeated later. On
+2026-12-20 a loop over 246 modules' type lists started one owner each until the
+server was killed for memory.
+
 ## 5. One schema between the parts
 
 Today the host reads the owner's answers with 363 unchecked casts, and the owner

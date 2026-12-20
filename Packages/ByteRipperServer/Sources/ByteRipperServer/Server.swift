@@ -104,6 +104,7 @@ public final class Server {
                                                            earlier: cas.store.root.appendingPathComponent("private")),
                                                        events: events, log: log),
                                   writer: writer)
+            await host.setMaxOwners(configuration.maxOwners)
             // An owner a server stopped while it started outlives it with no
             // record, and holds its project's lock: stopped before any route
             // opens.
