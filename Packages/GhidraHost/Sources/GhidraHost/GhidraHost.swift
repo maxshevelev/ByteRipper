@@ -260,6 +260,12 @@ public actor GhidraHost {
     var lastTakenRefresh: [SHA256Digest: (adopted: [String], migration: String?)] = [:]
     /// When each owner this host started was last asked for (M10).
     var ownerUsed: [SHA256Digest: Date] = [:]
+    /// Calls going through each module's owner now (M10).
+    var inFlight: [SHA256Digest: Int] = [:]
+    /// Owners being stopped to make room: a call for one waits, then starts anew.
+    var stopping: Set<SHA256Digest> = []
+    /// Owners given room that are still starting: the next decision counts them.
+    var roomTaken: Set<SHA256Digest> = []
     /// The most owners that run at once; `Configuration.maxOwners` until the server sets it.
     lazy var maxOwners: Int = configuration.maxOwners
     var republishRows: [RepublishRow] = []
@@ -425,6 +431,8 @@ public actor GhidraHost {
     /// A read call of the bridge (`/v1/hello`, `/v1/function/0x…`), starting
     /// the module's owner when none runs.
     public func read(_ module: SHA256Digest, _ path: String, holder: String? = nil) async throws -> Data {
+        beginCall(module)
+        defer { endCall(module) }
         try tellClosed(module, holder: holder)
         // The module's analysis profile is the host's to answer, not the owner's.
         if path == "/v1/profile" {
@@ -529,6 +537,8 @@ public actor GhidraHost {
     /// registry's mark — made inside a call that has been allowed already.
     public func write(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil,
                       byHost: Bool = false) async throws -> Data {
+        beginCall(module)
+        defer { endCall(module) }
         // The EC step works out its body itself, from the module's image.
         if path == Self.ecReapplyPath, !byHost { return try await ecReapply(module, holder: holder) }
         if path == Self.siblingTransferPath, !byHost { return try await siblingTransfer(module, body: body, holder: holder) }
@@ -1051,6 +1061,7 @@ public actor GhidraHost {
 
     /// The module's running owner, or a new one.
     func owner(of module: SHA256Digest) async throws -> OwnerRecord {
+        while stopping.contains(module) { try await Task.sleep(nanoseconds: 100_000_000) }
         let project = self.project(module)
         if !project.exists { try await restoreProject(module) }
         guard project.exists else {
@@ -1070,10 +1081,17 @@ public actor GhidraHost {
             throw GhidraHostError(.owner, "the module's owner is busy — a publish of a large module can take a "
                                   + "while; try again shortly", status: 503)
         }
-        try await makeRoomForOwner(module)
-        let task = Task { try await self.start(project) }
+        // Room is made inside the start task: `starting[module]` is set before
+        // anything suspends, so a second call for the module waits for it.
+        let task = Task {
+            try await self.makeRoomForOwner(module)
+            return try await self.start(project)
+        }
         starting[module] = task
-        defer { starting[module] = nil }
+        defer {
+            starting[module] = nil
+            roomTaken.remove(module)
+        }
         let record = try await task.value
         ownerUsed[module] = Date()
         await finishPublishes(module, record: record)

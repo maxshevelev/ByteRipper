@@ -169,7 +169,10 @@ module follows a function from its C alone. Every review applies eight rules.
 6. **Findings are reported, not hidden.** A defect in the code goes in a
    comment at its place and in the report; it never shapes a name. A defect of
    a tool goes to `ghidra_report_issue` once (read `ghidra_issues` first): the
-   call, its arguments, what came back, what was expected.
+   call, its arguments, what came back, what was expected. A `busy` (503)
+   answer is not a defect: the server runs only a few modules' Ghidra at
+   once, and all of them are held; wait a few minutes and repeat the same
+   call, do not report it and do not retry in a tight loop.
 7. **The module is described.** The description is an article for a service
    technician who does not program, in the fixed structure of
    `reference/description.md`: `# Name`, a summary, `What it is`, `What it

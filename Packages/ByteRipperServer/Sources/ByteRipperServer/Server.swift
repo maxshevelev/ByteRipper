@@ -109,6 +109,7 @@ public final class Server {
             // record, and holds its project's lock: stopped before any route
             // opens.
             for line in await host.stopOrphanOwners() { log(line) }
+            await host.countRunningOwners()
             // A publish this server stopped in the middle is finished before
             // any route opens: its store steps now, its owner's at the
             // module's next open.

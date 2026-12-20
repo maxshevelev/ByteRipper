@@ -18,6 +18,9 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         XCTAssertEqual(GhidraHost.ownerRoom([a, b, c], max: 3), .close(digest(2)),
                        "the idlest one held by nobody, not the held one idle longer")
         XCTAssertEqual(GhidraHost.ownerRoom([a], max: 1), .busy)
+        let text = GhidraHost.busyText(["PeiCore by agent-2", "BdsDxe by agent-1"], max: 2)
+        XCTAssertTrue(text.contains("BdsDxe by agent-1; PeiCore by agent-2"), text)
+        XCTAssertTrue(text.contains("not a defect to report"), text)
     }
 
     func testAReadOfASecondModuleStopsTheFirstsOwnerWhenOneMayRun() async throws {
@@ -38,7 +41,11 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         _ = try await host.createCached(module: first, name: "One")
         _ = try await host.createCached(module: second, name: "Two")
         defer { Task { await host.stop(one); await host.stop(two) } }
-        _ = try await host.read(one, "/v1/hello")
+        // Two first calls for one module at once start one owner, not two
+        // that fight over Ghidra's project lock.
+        async let first1 = host.read(one, "/v1/hello")
+        async let first2 = host.read(one, "/v1/hello")
+        _ = try await (first1, first2)
         _ = try await host.read(two, "/v1/hello")
         let oneRuns = await host.runningOwner(host.project(one)) != nil
         let twoRuns = await host.runningOwner(host.project(two)) != nil
@@ -55,5 +62,59 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         }
         let stillRuns = await host.runningOwner(host.project(two)) != nil
         XCTAssertTrue(stillRuns)
+    }
+
+    /// A lease that ended without a publish (expired, or a holder gone) leaves
+    /// its writes in the project. Such an owner is never stopped to make room:
+    /// the other module's read is busy, and the answer names who holds the
+    /// owners and says to wait. Stopped on purpose, it saves first: the write
+    /// is there when the module opens again.
+    func testAnOwnerWithUnpublishedWritesIsNotStoppedAndAStopSavesThem() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
+              paths.count >= 2 else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set to two modules")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostOwnerRoomWrites-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: "GhidraHostOwnerRoomTests"), writer: store)
+        await host.setMaxOwners(1)
+        let first = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
+        let second = try Data(contentsOf: URL(fileURLWithPath: String(paths[1])))
+        let one = SHA256Digest(data: first), two = SHA256Digest(data: second)
+        _ = try await host.createCached(module: first, name: "One")
+        _ = try await host.createCached(module: second, name: "Two")
+        defer { Task { await host.stop(one); await host.stop(two) } }
+
+        _ = try await host.take(one)
+        let functions = try await host.read(one, "/v1/functions")
+        let listed = try XCTUnwrap(JSONSerialization.jsonObject(with: functions) as? [String: Any])
+        let entry = try XCTUnwrap((listed["functions"] as? [[String: Any]])?.first?["entry"] as? String)
+        _ = try await host.write(one, "/v1/rename/function", body: JSONSerialization.data(
+            withJSONObject: ["address": entry, "name": "OwnerRoomKeptName", "by": "agent"]))
+        // The lease ends without a publish.
+        try await host.dropLease(one, reason: "expired")
+        await host.forgetHostLease(one)
+        let holds = await host.holdsUnpublishedWrites(one)
+        XCTAssertTrue(holds)
+
+        do {
+            _ = try await host.read(two, "/v1/hello")
+            XCTFail("an owner holding unpublished writes was stopped to make room")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.status, 503, "\(error)")
+            XCTAssertTrue("\(error)".contains("One with unpublished writes"), "\(error)")
+            XCTAssertTrue("\(error)".contains("repeat the same call"), "\(error)")
+        }
+        let oneRuns = await host.runningOwner(host.project(one)) != nil
+        XCTAssertTrue(oneRuns)
+
+        let stopped = await host.stop(one)
+        XCTAssertTrue(stopped)
+        let read = try await host.read(one, "/v1/function/\(entry)")
+        let again = try XCTUnwrap(JSONSerialization.jsonObject(with: read) as? [String: Any])
+        XCTAssertEqual(again["name"] as? String, "OwnerRoomKeptName", "the stop saved the write")
     }
 }
