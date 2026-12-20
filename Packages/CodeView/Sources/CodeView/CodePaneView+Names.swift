@@ -423,6 +423,17 @@ extension CodePaneView {
                   let explained = model.explanation(ofName: text.substring(with: range), kind: token.kind,
                                                     link: token.link),
                   let rect = cRect(range) else { return }
+            // A variable of the group clicked: its bytes become the dump's
+            // focused zone, the group's others staying marked.
+            if case let .global(address) = explained.subject, let node = state.node,
+               state.nodes.nodes.indices.contains(node) {
+                let name = model.artifact.symbols.first { $0.address == address }?.name
+                var ranges = byteRanges(ofNode: state.nodes.nodes[node])
+                if let at = ranges.firstIndex(where: { $0.name == name }) {
+                    ranges.insert(ranges.remove(at: at), at: 0)
+                    onFocusRanges?(ranges)
+                }
+            }
             afterClick(inC: true) { [weak self] in
                 guard let self else { return }
                 self.showExplanation(explained, relativeTo: rect, of: self.cTextView)
