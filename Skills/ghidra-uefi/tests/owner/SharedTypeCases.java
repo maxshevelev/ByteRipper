@@ -53,6 +53,22 @@ final class SharedTypeCases {
             Bench.same(Bench.list(merge, "conflicts"), "[]");
             Bench.same(Bench.library(archive, "LM"), "edk2");
         });
+        bench.test("L1 an unrecorded type is named only by a copy the same as the archive's, and recorded", b -> {
+            File archive = shared(writer, b, "typedef struct _LN { int A; } LN;");
+            File origins = new File(archive.getPath() + ".origin.json");
+            JsonObject all = com.google.gson.JsonParser.parseString(
+                java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
+            all.remove("LN");
+            all.remove("_LN");
+            java.nio.file.Files.writeString(origins.toPath(), all.toString());
+            b.define("typedef struct _LN { int A; } LN;");
+            b.type("{\"name\": \"LN\", \"library\": \"edk2\", \"comments\": {\"A\": \"another text\"}}");
+            b.mergeTypes(false);
+            Bench.same(Bench.library(archive, "LN"), "");
+            all = com.google.gson.JsonParser.parseString(
+                java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
+            Bench.check(all.has("_LN") && !all.getAsJsonObject("_LN").has("module"), all);
+        });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
             JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));

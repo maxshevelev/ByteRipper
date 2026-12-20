@@ -236,9 +236,13 @@ extension GhidraHost {
         func library(_ name: String) -> String { (origins[name] as? [String: Any])?["library"] as? String ?? "" }
         guard !request.names.isEmpty else {
             let none = origins.keys.filter { library($0).isEmpty }.sorted()
+            // Shared before writers were recorded: who wrote it is unknown,
+            // and any module holding it as it is may name its library.
+            let unrecorded = none.filter { (origins[$0] as? [String: Any])?["module"] == nil }
             return try JSONSerialization.data(withJSONObject: [
                 "bits": bits, "version": current?.version ?? 0,
-                "without_library": Self.untaggedNames(none), "count": Self.untaggedNames(none).count] as [String: Any],
+                "without_library": Self.untaggedNames(none), "count": Self.untaggedNames(none).count,
+                "unrecorded": Self.untaggedNames(unrecorded)] as [String: Any],
                 options: [.sortedKeys])
         }
         guard let named = request.library?.trimmingCharacters(in: .whitespaces), Self.isTypeLibrary(named) else {

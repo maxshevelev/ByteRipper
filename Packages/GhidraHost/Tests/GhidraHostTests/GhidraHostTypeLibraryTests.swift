@@ -47,6 +47,18 @@ final class GhidraHostTypeLibraryTests: XCTestCase {
                                                  "AMD_CPM_TABLE": ["module": module, "library": "amd"]])
         let answer = try await call(host, .init(bits: "X64"))
         XCTAssertEqual(answer["without_library"] as? [String], ["PEI_CORE_INSTANCE"], "the tag goes with its typedef")
+        XCTAssertEqual(answer["unrecorded"] as? [String], [])
+    }
+
+    func testATypeWithNoWriterIsListedAsUnrecordedAndCanBeNamed() async throws {
+        let (host, store) = try await host(origins: ["PEI_DEFERRED_FV_INFO": ["at": "2026-12-21T10:00:00Z"],
+                                                     "_PEI_DEFERRED_FV_INFO": ["at": "2026-12-21T10:00:00Z"]])
+        let answer = try await call(host, .init(bits: "X64"))
+        XCTAssertEqual(answer["unrecorded"] as? [String], ["PEI_DEFERRED_FV_INFO"])
+        XCTAssertEqual(answer["without_library"] as? [String], ["PEI_DEFERRED_FV_INFO"])
+        _ = try await call(host, .init(bits: "X64", names: ["PEI_DEFERRED_FV_INFO"], library: "edk2"))
+        let after = try await origins(store)
+        XCTAssertEqual(after["PEI_DEFERRED_FV_INFO"]?["library"], "edk2")
     }
 
     func testALibraryNamedIsTheArchivesNextVersionWithTheTag() async throws {

@@ -1128,8 +1128,12 @@ and how to say it (`ghidra_type` with `library`). The library is part of the typ
 archive: a later version keeps it unless an agent names another, and the change is recorded.
 A type the archive holds with no record at all — shared before the archive recorded who wrote
 a type, so `ghidra_type_library` knows no such name — takes its library from the publish of any
-module that holds the same type and names one (`ghidra_type` with `name` and `library`); who
-wrote it stays unrecorded (PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21).
+module whose copy is the archive's to the letter (`same`) and names one (`ghidra_type` with
+`name` and `library`); a copy that differs names nothing. Who wrote it stays unrecorded
+(PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21). A publish into the archive gives every type it
+holds a record, one with no writer where none was kept, so `ghidra_type_library` with `bits`
+alone lists those among the types without a library and again under `unrecorded`, and can name
+them.
 
 **L2. A taken type is not the module's.** A type the program takes from the archive — by
 `take_shared`, or resolved from it by name — is not on the module's own list, and no publish of

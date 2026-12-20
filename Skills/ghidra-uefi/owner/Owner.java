@@ -2879,6 +2879,16 @@ public class Owner {
             if (repairConflictNames(shared)) changed = true;
             return changed;
         }
+        // Read before the merge, which can settle comments into the archive:
+        // an unrecorded type is named only by a module whose copy was the
+        // archive's to the letter.
+        java.util.Set<String> sameUnrecorded = new java.util.HashSet<>();
+        for (String name : merge.libraries.keySet()) {
+            if (!originOf(origins, name).isEmpty() || !libraryOf(origins, name).isEmpty()) continue;
+            DataType here = ours.get(name), theirs = sharedNamed(shared, name);
+            if (here != null && theirs != null && sameShape(here, theirs, new java.util.HashSet<>())
+                && sameTexts(here, theirs) && !memberTypesRenamed(here, theirs)) sameUnrecorded.add(name);
+        }
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, DataType> entry : ours.entrySet()) {
             String name = entry.getKey();
@@ -2886,7 +2896,8 @@ public class Owner {
             if (mergeDeepestFirst(shared, name, here, ours, merge, take, origins, module, seen)) changed = true;
         }
         if (repairConflictNames(shared)) changed = true;
-        if (renameLibraries(shared, merge, origins, module)) changed = true;
+        if (renameLibraries(shared, merge, origins, module, sameUnrecorded)) changed = true;
+        if (recordUnrecorded(shared, origins, merge)) changed = true;
         return changed;
     }
 
@@ -2924,16 +2935,18 @@ public class Owner {
      * A type this module wrote into the archive, and now names another
      * library for: the archive's entry says the new one (§16.1 L1).
      */
-    private boolean renameLibraries(FileDataTypeManager shared, Merge merge, JsonObject origins, String module) {
+    private boolean renameLibraries(FileDataTypeManager shared, Merge merge, JsonObject origins, String module,
+                                    java.util.Set<String> sameUnrecorded) {
         boolean changed = false;
         for (java.util.Map.Entry<String, String> each : merge.libraries.entrySet()) {
             String name = each.getKey();
             if (each.getValue().equals(libraryOf(origins, name))) continue;
             if (sharedNamed(shared, name) == null || merge.conflicts.contains(name)) continue;
-            if (!origins.has(name) || !origins.get(name).isJsonObject()) {
+            if (originOf(origins, name).isEmpty()) {
                 // Shared before the archive recorded its writer: no one's to
-                // rename, so the first module that holds it and names its
-                // library says it; the writer stays unknown.
+                // rename, so the first module that holds it as it is and names
+                // its library says it; the writer stays unknown.
+                if (!libraryOf(origins, name).isEmpty() || !sameUnrecorded.contains(name)) continue;
                 JsonObject entry = new JsonObject();
                 entry.addProperty("library", each.getValue());
                 entry.addProperty("at", java.time.Instant.now().toString());
@@ -2947,6 +2960,30 @@ public class Owner {
             origins.getAsJsonObject(name).addProperty("library", each.getValue());
             merge.written = true;
             if (!merge.added.contains(name) && !merge.amended.contains(name)) merge.amended.add(name);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Every type the archive holds gets a record, the ones shared before
+     * records were kept too: one with no writer, so `ghidra_type_library`
+     * lists it among the types with no library (§16.1 L1).
+     */
+    private static boolean recordUnrecorded(FileDataTypeManager shared, JsonObject origins, Merge merge) {
+        boolean changed = false;
+        java.util.Iterator<DataType> all = shared.getAllDataTypes();
+        while (all.hasNext()) {
+            DataType type = all.next();
+            if (!(type instanceof ghidra.program.model.data.Composite || type instanceof ghidra.program.model.data.Enum
+                  || type instanceof ghidra.program.model.data.TypeDef
+                  || type instanceof ghidra.program.model.data.FunctionDefinition)) continue;
+            String name = type.getName();
+            if (name == null || name.isEmpty() || origins.has(name)) continue;
+            JsonObject entry = new JsonObject();
+            entry.addProperty("at", java.time.Instant.now().toString());
+            origins.add(name, entry);
+            merge.written = true;
             changed = true;
         }
         return changed;
