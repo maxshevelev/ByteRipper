@@ -1581,7 +1581,7 @@ import ToolModuleKit
         case .partial: "function.partial"
         case .decompiled: "function.decompiled"
         case .noBody, .stub: "function.noBody"
-        case .library: "library.\(library ?? .unrecorded).entry"
+        case .library: "function"
         default: "function"
         }
     }
@@ -1597,28 +1597,43 @@ import ToolModuleKit
         return line
     }
 
-    /// A library kind's heading inside Library functions.
+    /// A library's heading under Shared Libraries.
     static func title(of section: LibrarySection) -> String {
         switch section {
-        case .edk2: L("EDK2")
-        case .amd: L("AMD AGESA")
-        case .intel: L("Intel FSP/RC")
-        case .ite: L("ITE EC library")
-        case .toolchain: L("Compiler runtime")
-        case .unrecorded: L("Kind not recorded")
+        case .edk2: return L("EDK2")
+        case .amd: return L("AMD AGESA")
+        case .intel: return L("Intel FSP/RC")
+        case .ite: return L("ITE EC library")
+        case .toolchain: return L("Compiler runtime")
+        case .unrecorded: return L("Kind not recorded")
+        default:
+            if let board = boardName(section) { return L("Board %1$@", board) }
+            return vendorName(section.name)
         }
     }
 
-    /// The short name on a library function's badge.
+    /// The short name on a library's badge.
     static func badge(of section: LibrarySection) -> String {
         switch section {
-        case .edk2: L("EDK2")
-        case .amd: L("AMD")
-        case .intel: L("Intel")
-        case .ite: L("ITE")
-        case .toolchain: L("RT")
-        case .unrecorded: L("LIB")
+        case .edk2: return L("EDK2")
+        case .amd: return L("AMD")
+        case .intel: return L("Intel")
+        case .ite: return L("ITE")
+        case .toolchain: return L("RT")
+        case .unrecorded: return L("LIB")
+        default: return boardName(section) ?? vendorName(section.name)
         }
+    }
+
+    /// The board a `board:` library is named by; nil for any other.
+    private static func boardName(_ section: LibrarySection) -> String? {
+        section.name.hasPrefix("board:") ? String(section.name.dropFirst("board:".count)) : nil
+    }
+
+    /// A vendor as it writes its own name: `insyde` is Insyde, `ami` AMI.
+    private static func vendorName(_ name: String) -> String {
+        let spelled = ["ami": "AMI", "hp": "HP", "msi": "MSI", "ene": "ENE", "asus": "ASUS"]
+        return spelled[name] ?? name.prefix(1).uppercased() + name.dropFirst()
     }
 
     /// A heading of the grouped order.
@@ -1627,7 +1642,7 @@ import ToolModuleKit
         case .full: L("Fully reviewed")
         case .partial: L("Partly reviewed")
         case .decompiled: L("Decompiler only")
-        case .library: L("Library functions")
+        case .library: L("Shared Libraries")
         case .noBody: L("No body")
         case .stub: L("Stubs")
         case .unknown: L("Review level not recorded")
@@ -1644,15 +1659,7 @@ import ToolModuleKit
         case .partial: level = L("partly reviewed")
         case .decompiled: level = L("decompiler only")
         case .library:
-            let section: LibrarySection = switch function.libraryKind {
-            case .edk2: .edk2
-            case .amd: .amd
-            case .intel: .intel
-            case .ite: .ite
-            case .toolchain: .toolchain
-            case nil: .unrecorded
-            }
-            level = L("library function: %1$@", title(of: section))
+            level = L("library function: %1$@", title(of: LibrarySection(function.libraryKind?.rawValue ?? "")))
         case .noBody: level = L("no body")
         case .stub: level = function.unused == true ? L("stub, unused") : L("stub")
         case nil: level = L("review level not recorded")
@@ -2940,9 +2947,15 @@ import ToolModuleKit
         // A node wears its kind's sign, as its row in the list does.
         if let node = state.node {
             let shown = state.nodes.nodes[node]
-            let mark = CodeNavigatorIcon.node(shown.kind, level: shown.level)
             let side = CodeNavigatorIcon.side(forFontSize: ToolPanelFont.title().pointSize)
-            functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
+            if let library = shown.library {
+                let mark = CodeNavigatorIcon.node(shown.kind, level: .full)
+                functionMark.image = CodeNavigatorIcon.pair(CodeNavigatorIcon.library(Self.badge(of: LibrarySection(library))),
+                                                            mark, side: side)
+            } else {
+                let mark = CodeNavigatorIcon.node(shown.kind, level: shown.level)
+                functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
+            }
             functionMark.lineFont = ToolPanelFont.title()
             functionMark.isHidden = false
             ControlHelp.describe(functionMark, Self.nodeDetail(shown))
@@ -2954,18 +2967,18 @@ import ToolModuleKit
             return
         }
         let function = model.functions[index]
-        let mark: (glyph: CodeNavigatorIcon.Glyph, color: NSColor)
+        let side = CodeNavigatorIcon.side(forFontSize: ToolPanelFont.title().pointSize)
         let detail: String
         if state.group(of: index) == .library {
             let section = state.librarySection(of: index) ?? .unrecorded
-            mark = CodeNavigatorIcon.library(Self.badge(of: section))
+            functionMark.image = CodeNavigatorIcon.pair(CodeNavigatorIcon.library(Self.badge(of: section)),
+                                                        CodeNavigatorIcon.function, side: side)
             detail = Self.registryDetail(function) ?? Self.title(of: section)
         } else {
-            mark = reviewMark(of: index)
+            let mark = reviewMark(of: index)
+            functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
             detail = Self.reviewDetail(function)
         }
-        let side = CodeNavigatorIcon.side(forFontSize: ToolPanelFont.title().pointSize)
-        functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
         functionMark.lineFont = ToolPanelFont.title()
         functionMark.isHidden = false
         ControlHelp.describe(functionMark, detail)

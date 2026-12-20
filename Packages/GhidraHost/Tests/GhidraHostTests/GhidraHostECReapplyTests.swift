@@ -220,7 +220,7 @@ final class GhidraHostECReapplyTests: XCTestCase {
         XCTAssertFalse(state.module.ec?.refsPastExtent?.contains { $0.address == 0x249F0 } ?? true)
 
         // The flash data area takes a type and a plate now.
-        _ = try await post("/v1/type", ["c": "typedef struct { unsigned char Kind; unsigned char Data[31]; } EFLASH_EVENT_LOG_RECORD;"])
+        _ = try await post("/v1/type", ["library": "ite", "c": "typedef struct { unsigned char Kind; unsigned char Data[31]; } EFLASH_EVENT_LOG_RECORD;"])
         _ = try await post("/v1/set/data", ["address": "0x2B800", "name": "EflashEventLog", "type": "EFLASH_EVENT_LOG_RECORD[32]"])
         _ = try await post("/v1/set/comment", ["address": "0x2B800", "kind": "plate", "text": "The event log."])
         let log = try await read("/v1/data?limit=5000")

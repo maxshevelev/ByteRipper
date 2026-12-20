@@ -41,7 +41,7 @@ final class GhidraOwnerSharedTypesTests: XCTestCase {
         try await host.take(writer)
         _ = try await host.write(writer, "/v1/type", body: body([
             "c": "typedef struct _PROBE_SHARED_RECORD { UINT32 Signature; UINT32 Length; } PROBE_SHARED_RECORD;",
-            "description": "A record only this test defines."]))
+            "description": "A record only this test defines.", "library": "amd"]))
         _ = try await host.publish(writer, by: "agent")
 
         // Still the same owner: the shared side is the version just made.
@@ -81,7 +81,7 @@ final class GhidraOwnerSharedTypesTests: XCTestCase {
         _ = try await host.read(reader, "/v1/hello")
         try await host.take(writer)
         func define(_ c: String) async throws {
-            _ = try await host.write(writer, "/v1/type", body: body(["c": c, "description": "Only this test's."]))
+            _ = try await host.write(writer, "/v1/type", body: body(["library": "amd", "c": c, "description": "Only this test's."]))
         }
         try await define("typedef struct _PROBE_OWN { UINT32 First; UINT32 Second; } PROBE_OWN;")
         _ = try await host.publish(writer, by: "agent")
@@ -127,7 +127,7 @@ final class GhidraOwnerSharedTypesTests: XCTestCase {
         defer { Task { await host.stop(writer) } }
         try await host.take(writer)
         func define(_ c: String) async throws {
-            _ = try await host.write(writer, "/v1/type", body: body(["c": c, "description": "Only this test's."]))
+            _ = try await host.write(writer, "/v1/type", body: body(["library": "amd", "c": c, "description": "Only this test's."]))
         }
         try await define("typedef enum _PROBE_OFFSET { ProbeLength = 0x1, ProbeTable = 0x20 } PROBE_OFFSET;")
         _ = try await host.publish(writer, by: "agent")
@@ -164,7 +164,7 @@ final class GhidraOwnerSharedTypesTests: XCTestCase {
         defer { Task { await host.stop(writer) } }
         try await host.take(writer)
         func define(_ c: String) async throws {
-            _ = try await host.write(writer, "/v1/type", body: body(["c": c, "description": "Only this test's."]))
+            _ = try await host.write(writer, "/v1/type", body: body(["library": "amd", "c": c, "description": "Only this test's."]))
         }
         try await define("""
             typedef struct _PROBE_SLOT_PROTOCOL PROBE_SLOT_PROTOCOL;

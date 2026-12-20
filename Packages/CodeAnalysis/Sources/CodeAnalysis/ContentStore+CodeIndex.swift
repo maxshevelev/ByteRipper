@@ -33,7 +33,9 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// same node otherwise: a store that makes indexes makes them again, and
     /// a reader of any build shows what it is given.
     /// 1: an array in a constant is its elements, not one number.
-    public static let currentNodesText = 2
+    /// 2: a single structure datum prints a field on each line.
+    /// 3: a library's types are nodes of their library (TOOL_CONTRACTS §16.1 L4).
+    public static let currentNodesText = 3
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.

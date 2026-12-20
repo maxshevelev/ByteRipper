@@ -47,7 +47,7 @@ final class GhidraTypesTests: XCTestCase {
     }
 
     private func define(_ c: String, _ more: [String: Any] = [:]) async throws -> [String: Any] {
-        try await post("/v1/type", ["c": c].merging(more) { $1 })
+        try await post("/v1/type", ["library": "amd", "c": c].merging(more) { $1 })
     }
 
     /// The type as the program holds it.

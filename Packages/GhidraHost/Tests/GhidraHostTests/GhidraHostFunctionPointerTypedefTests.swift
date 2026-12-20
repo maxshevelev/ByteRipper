@@ -28,7 +28,8 @@ final class GhidraHostFunctionPointerTypedefTests: XCTestCase {
         defer { Task { await host.stop(module) } }
         func type(_ body: [String: Any]) async throws -> [String: Any] {
             try await host.take(module)
-            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject:
+                body["c"] == nil ? body : body.merging(["library": "amd"]) { given, _ in given })))
         }
         func program(_ name: String) async throws -> [String: Any] {
             let read = try json(await host.read(module, "/v1/type?name=\(name)"))

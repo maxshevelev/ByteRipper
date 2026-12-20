@@ -1132,7 +1132,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         try await host.take(SHA256Digest(data: image))
         defer { Task { await host.stop(module) } }
         func define(_ c: String) async throws {
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "amd"]))
         }
         try await define("typedef struct _TAKE_ITEM { int A; } TAKE_ITEM;")
         try await define("typedef struct _TAKE_HOLDER { TAKE_ITEM *Item; } TAKE_HOLDER;")
@@ -1167,11 +1167,11 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         func define(_ object: [String: Any]) async throws {
             _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: object))
         }
-        try await define(["c": "typedef struct _TC_C { int Leaf; } TC_C;"])
-        try await define(["c": "typedef struct _TC_B { TC_C *Inner; } TC_B;"])
-        try await define(["c": "typedef struct _TC_A { TC_B *Middle; } TC_A;"])
+        try await define(["library": "amd", "c": "typedef struct _TC_C { int Leaf; } TC_C;"])
+        try await define(["library": "amd", "c": "typedef struct _TC_B { TC_C *Inner; } TC_B;"])
+        try await define(["library": "amd", "c": "typedef struct _TC_A { TC_B *Middle; } TC_A;"])
         _ = try await host.publish(module, by: nil)
-        try await define(["c": "typedef struct _TC_C { int Leaf; } TC_C;", "comments": ["Leaf": "Now explained."]])
+        try await define(["library": "amd", "c": "typedef struct _TC_C { int Leaf; } TC_C;", "comments": ["Leaf": "Now explained."]])
         let published = try await host.publish(module, by: nil)
         XCTAssertEqual(published.typeConflicts, [])
         let shown = String(decoding: try await host.read(module, "/v1/type?name=TC_C"), as: UTF8.self)
@@ -1179,7 +1179,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         // A layout that differs is still a conflict, and refuses the publish
         // once another module holds the type.
         try await heldByAReader(["TC_C"], like: module, host: host, store: store)
-        try await define(["c": "typedef struct _TC_C { int Leaf; int More; } TC_C;"])
+        try await define(["library": "amd", "c": "typedef struct _TC_C { int Leaf; int More; } TC_C;"])
         do {
             _ = try await host.publish(module, by: nil)
             XCTFail("a type the archive holds differently refuses the publish")
@@ -1236,7 +1236,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
             let label = seed == nil ? "a fresh archive" : "the 468 archive"
 
             _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
-                "c": "typedef UINT32 \(function)(UINT32 HookId, UINT32 Reserved0, UINT32 Reserved1);"
+                "library": "amd", "c": "typedef UINT32 \(function)(UINT32 HookId, UINT32 Reserved0, UINT32 Reserved1);"
                     + " typedef struct _\(entry) { UINT32 HookId; \(function) *Hook; } \(entry);"]))
             let before = try versions()
             // The dry run names the version the publish will make, and makes none.
@@ -1287,7 +1287,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         defer { Task { await host.stop(module) } }
         let bits = GhidraHost.archiveBits(language: try json(await host.read(module, "/v1/hello"))["language"] as? String ?? "")
         func define(_ c: String) async throws {
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "amd"]))
         }
         func versions() throws -> [TypeArchiveVersion] { try store.typeArchive(bits: bits)?.versions ?? [] }
 
@@ -1360,7 +1360,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         let language = try json(await host.read(module, "/v1/hello"))["language"] as? String ?? ""
         let bits = GhidraHost.archiveBits(language: language)
         func define(_ c: String) async throws {
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "amd"]))
         }
         func versions() throws -> [TypeArchiveVersion] { try store.typeArchive(bits: bits)?.versions ?? [] }
         func copyIsCurrent() throws {
@@ -1497,7 +1497,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
         let address = try XCTUnwrap(applied.first?["address"] as? String)
         _ = try await post(["address": address, "value": value, "name": ""])
         _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
-            "c": "typedef enum _BATCH_KIND { BATCH_OTHER_KIND = 999999 } BATCH_KIND;"]))
+            "library": "amd", "c": "typedef enum _BATCH_KIND { BATCH_OTHER_KIND = 999999 } BATCH_KIND;"]))
         let typed = try await post(["address": address, "value": value, "name": "BATCH_TYPED", "enum": "BATCH_KIND"])
         XCTAssertEqual(typed["address"] as? String, address, "\(typed)")
     }
@@ -1752,7 +1752,7 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
                                               "type": "EFI_HOB_HANDOFF_INFO_TABLE *"]
                 if let first = local["first_use"] as? String { request["first_use"] = first }
                 guard (try? await post("/v1/rename/variable", request)) != nil else { continue }
-                _ = try await post("/v1/type", ["c": "typedef struct _EFI_HOB_HANDOFF_INFO_TABLE { int Other; } EFI_HOB_HANDOFF_INFO_TABLE;"])
+                _ = try await post("/v1/type", ["library": "amd", "c": "typedef struct _EFI_HOB_HANDOFF_INFO_TABLE { int Other; } EFI_HOB_HANDOFF_INFO_TABLE;"])
                 typed = try json(try await post("/v1/rename/variable", ["function": entry, "storage": storage,
                                                                         "type": "EFI_HOB_HANDOFF_INFO_TABLE *"]))
                 break outer

@@ -440,14 +440,13 @@ live proposal beside its lease and opens it. The author
 
 ### After a proposal is applied
 
-- **T1.** After a proposal is applied, open each module that uses the type (`ghidra_type_uses`) and run `ghidra_type_definition` on the type there. Send a remark by hand to any that reads `same: false`, including modules whose C never prints the type.
-  Why: nothing re-exports the modules that use the type. Each keeps its old copy, its next publish then conflicts, and the server's automatic remark misses modules whose stored C does not name the type.
-- **T2.** Take a changed shared type only on an owner that started after the change was applied. If `take_shared` brings back the old layout while answering `taken_from_shared: true`, publish or give the module back and take it again.
-  Why: a running owner reads the shared types from its start-time copy and never reloads it.
+- **T1.** After a proposal is applied, a module that took the type gets the new version at its own next publish (`types_refreshed`), and one whose layout moved gets a remark on its ticket. A module that holds the type as its own — defined with `c`, never taken — keeps its old copy: open each module that uses the type (`ghidra_type_uses`), run `ghidra_type_definition` on the type there, and send a remark by hand to any that reads `same: false` and does not list it as taken.
+  Why: nothing re-exports the modules that use the type. Its own copy is offered at its next publish, which then conflicts, and the server's automatic remark misses modules whose stored C does not name the type.
+- **T2.** `take_shared` reads the archive as it is now; an owner started before the change reads it again first.
 - **T3.** Take shared types in this order: member function typedefs whose arguments do not name the struct, then the struct, then members that take `This *`. Take every `STRUCT_Member` typedef the proposal names, not only the struct, and check `same: true` after each take.
   Why: a struct take leaves the program's own member prototypes, so calls keep the old arguments. A member taken before its struct gets `This` typed `X.conflict *`.
-- **T4.** When a take still reads `same: false`, redefine the program's copy in place: one `ghidra_type` with `c` (no `/* 0xNN */` offset markers, packed as the shared text), `description` and the shared `comments`. Never delete the copy, and read back the C of every use.
-  Why: a delete can strip the type from signatures, locals and data. Pasting the shared C as it is folds the offset markers into member comments, and `same` stays false.
+- **T4.** When a take still reads `same: false`, report it (`ghidra_report_issue`) with both definitions. Never delete the copy, and never define a taken type again: it is refused (`taken_type`).
+  Why: a delete can strip the type from signatures, locals and data, and the next publish puts the archive's version back over any copy of a taken type.
 - **T5.** Before proposing, gather every change to the shared types and entries the module needs, since a module has one live proposal, and send each type complete the first time.
   Why: piecemeal extensions mean withdrawn proposals and extra vote rounds.
 - **T6.** For an agreed library proposal, read its `state` with `ghidra_type_proposals`, then publish the module unchanged. A dry run may still list the agreed entries under `library.conflicts`; the real publish applies them.

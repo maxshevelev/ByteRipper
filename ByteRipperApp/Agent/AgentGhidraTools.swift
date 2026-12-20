@@ -126,4 +126,8 @@ struct CurrentGhidraBackend: GhidraBackend {
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         try await resolve().typeProposals(request)
     }
+
+    func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data {
+        try await resolve().typeLibrary(request)
+    }
 }

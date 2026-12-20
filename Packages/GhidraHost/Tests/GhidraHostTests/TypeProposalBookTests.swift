@@ -129,4 +129,32 @@ final class TypeProposalBookTests: XCTestCase {
         XCTAssertTrue(GhidraHost.sameLayout(nil, nil))
         XCTAssertFalse(GhidraHost.sameLayout(voted, nil))
     }
+
+    /// TOOL_CONTRACTS §16.1 L5: a migration proposal keeps a module's own
+    /// version, tagged with where it came from. It waits for a reviewer: the
+    /// one-live rules neither stop it nor are stopped by it, a name a live
+    /// one keeps is not filed again, and only agreed ones are restored.
+    func testAMigrationProposalKeepsTheModulesVersionAndWaitsForAReviewer() async throws {
+        let book = try TypeProposalBook(database: testDatabase(in: folder))
+        let agents = try await book.propose(draft(module), reason: "the archive's is short", by: author)
+        let kept = try await book.fileMigration(draft(module, ["CUT_PPI", "_CUT_PPI", "OTHER_T"]), revision: 7)
+        let migration = try XCTUnwrap(kept, "an agent's proposal for the same names does not stop it")
+        XCTAssertEqual(migration.migration?.revision, 7)
+        XCTAssertTrue(migration.reason.hasPrefix("L5 migration, the version Module held at revision 7"), migration.reason)
+        XCTAssertEqual(migration.state, .open)
+        XCTAssertEqual(migration.author, "byteripper-server")
+        let again = try await book.fileMigration(draft(module, ["CUT_PPI", "OTHER_T"]), revision: 8)
+        XCTAssertNil(again, "what a live migration proposal keeps is not filed twice")
+        let more = try await book.fileMigration(draft(other, ["CUT_PPI"]), revision: nil)
+        XCTAssertNotNil(more, "another module's own version of the same name is kept too")
+        _ = try await book.withdraw(agents.id, note: nil, by: author)
+        _ = try await book.propose(draft(module, ["NEW_T"]), reason: "another", by: author)
+        let none = await book.agreedMigrations(module: module)
+        XCTAssertTrue(none.isEmpty, "nothing is restored before a reviewer agrees")
+        _ = try await book.vote(migration.id, choice: .agree, text: nil, by: first)
+        _ = try await book.vote(migration.id, choice: .agree, text: nil, by: second)
+        let agreed = await book.agreedMigrations(module: module)
+        XCTAssertEqual(agreed.map(\.id), [migration.id])
+        XCTAssertEqual(agreed.first?.moduleC["OTHER_T"], "ours OTHER_T")
+    }
 }

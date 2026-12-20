@@ -176,7 +176,7 @@ final class GhidraOwnerSilentWritesTests: XCTestCase {
                 SILENT_LAST = \(value + 2)
             } SILENT_KIND;
             """
-        let answer = try await post("/v1/type", ["c": c])
+        let answer = try await post("/v1/type", ["library": "amd", "c": c])
         XCTAssertEqual(answer["path"] as? String, "/ByteRipper/SILENT_KIND", "\(answer)")
         XCTAssertEqual(answer["comments_from_c"] as? Int, 2, "\(answer)")
         XCTAssertNil(answer["comments_not_placed"], "\(answer)")
@@ -197,7 +197,7 @@ final class GhidraOwnerSilentWritesTests: XCTestCase {
                 UINT16 Count;
             } SILENT_RECORD;
             """
-        _ = try await post("/v1/type", ["c": c])
+        _ = try await post("/v1/type", ["library": "amd", "c": c])
         func fields() async throws -> [[String: Any]] {
             let program = try await read("/v1/type?name=SILENT_RECORD")["program"] as? [String: Any]
             return try XCTUnwrap(program?["fields"] as? [[String: Any]])
@@ -208,7 +208,7 @@ final class GhidraOwnerSilentWritesTests: XCTestCase {
         let shown = try await read("/v1/type?name=SILENT_RECORD")
         let printed = try XCTUnwrap((shown["program"] as? [String: Any])?["c"] as? String)
         XCTAssertTrue(printed.contains("/* 0x04 */"), printed)
-        let answer = try await post("/v1/type", ["c": printed])
+        let answer = try await post("/v1/type", ["library": "amd", "c": printed])
         XCTAssertNil(answer["comments_not_placed"], "\(answer)")
         let after = try await fields()
         XCTAssertEqual(after.map { $0["comment"] as? String }, before.map { $0["comment"] as? String },
@@ -235,8 +235,8 @@ final class GhidraOwnerSilentWritesTests: XCTestCase {
     }
 
     func testATypeStillUsedIsNotDeleted() async throws {
-        _ = try await post("/v1/type", ["c": "typedef struct _SILENT_INNER { unsigned int A; } SILENT_INNER;"])
-        _ = try await post("/v1/type", ["c": "typedef struct _SILENT_OUTER { SILENT_INNER Inner; unsigned int B; } SILENT_OUTER;"])
+        _ = try await post("/v1/type", ["library": "amd", "c": "typedef struct _SILENT_INNER { unsigned int A; } SILENT_INNER;"])
+        _ = try await post("/v1/type", ["library": "amd", "c": "typedef struct _SILENT_OUTER { SILENT_INNER Inner; unsigned int B; } SILENT_OUTER;"])
         await refused("/v1/type", ["delete": true, "name": "SILENT_INNER"], saying: "SILENT_OUTER")
         let deleted = try await post("/v1/type", ["delete": true, "name": "SILENT_OUTER"])
         XCTAssertNotNil(deleted, "a type nothing uses goes")

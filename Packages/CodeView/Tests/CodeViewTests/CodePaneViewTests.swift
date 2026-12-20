@@ -1273,7 +1273,7 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertEqual(CodePaneView.title(of: .full), "Fully reviewed")
         XCTAssertEqual(CodePaneView.title(of: .partial), "Partly reviewed")
         XCTAssertEqual(CodePaneView.title(of: .decompiled), "Decompiler only")
-        XCTAssertEqual(CodePaneView.title(of: .library), "Library functions")
+        XCTAssertEqual(CodePaneView.title(of: .library), "Shared Libraries")
         XCTAssertEqual(CodePaneView.title(of: .noBody), "No body")
         XCTAssertEqual(CodePaneView.title(of: .unknown), "Review level not recorded")
 
@@ -1614,16 +1614,15 @@ final class CodePaneViewTests: XCTestCase {
 
     /// A function's mark says how far its review has got: the filled `f` for
     /// full and for a level without a mark of its own, the framed `f` for
-    /// partial in orange and for decompiler only in red, the badge of whose
-    /// library it is for a library routine.
+    /// partial in orange and for decompiler only in red; a library routine
+    /// the plain `f`, its library's badge on the heading it stands under
+    /// (TOOL_CONTRACTS §16.1 L4).
     func testAFunctionsMarkFollowsItsReviewLevel() {
         XCTAssertEqual(CodePaneView.functionMark(.full), "function")
         XCTAssertEqual(CodePaneView.functionMark(.partial), "function.partial")
         XCTAssertEqual(CodePaneView.functionMark(.decompiled), "function.decompiled")
-        XCTAssertEqual(CodePaneView.functionMark(.library, library: .edk2), "library.edk2.entry")
-        XCTAssertEqual(CodePaneView.functionMark(.library, library: .amd), "library.amd.entry")
-        XCTAssertEqual(CodePaneView.functionMark(.library, library: .intel), "library.intel.entry")
-        XCTAssertEqual(CodePaneView.functionMark(.library), "library.unrecorded.entry")
+        XCTAssertEqual(CodePaneView.functionMark(.library, library: .edk2), "function")
+        XCTAssertEqual(CodePaneView.functionMark(.library), "function")
         XCTAssertEqual(CodePaneView.functionMark(.noBody), "function.noBody")
         XCTAssertEqual(CodePaneView.functionMark(.unknown), "function")
 
@@ -1776,9 +1775,10 @@ final class CodePaneViewTests: XCTestCase {
         // then AMD — at the end.
         XCTAssertEqual(try cell(0).textField?.stringValue, "OwnWork")
         XCTAssertEqual(try cell(2).textField?.stringValue, "EDK2 (2)")
-        XCTAssertEqual(try cell(2).iconName, "library.edk2.entry")
-        XCTAssertEqual(try cell(3).iconName, "library.edk2.entry")
-        XCTAssertEqual(try cell(4).iconName, "library.edk2.entry")
+        XCTAssertEqual(try cell(1).textField?.stringValue, "Shared Libraries (3)")
+        XCTAssertEqual(try cell(2).iconName, "library.edk2.entry", "the library's heading wears its badge")
+        XCTAssertEqual(try cell(3).iconName, "function", "a library function the plain mark")
+        XCTAssertEqual(try cell(4).iconName, "function")
         XCTAssertEqual(try cell(5).textField?.stringValue, "AMD AGESA (1)")
         let shared = "Shared library function. Stored in the library registry, entry version 1"
         XCTAssertTrue(try cell(3).toolTip?.contains(shared) == true)

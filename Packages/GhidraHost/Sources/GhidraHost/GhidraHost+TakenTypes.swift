@@ -1,0 +1,267 @@
+import CodeAnalysis
+import Foundation
+
+/// The types a module took from the shared archive are a library's, not the
+/// module's (TOOL_CONTRACTS §16.1): a publish brings them to the archive's
+/// version before it exports, and a layout that moved is told to the module's
+/// verifier on its ticket.
+extension GhidraHost {
+    /// One taken type a publish brought to the archive's version.
+    public struct TakenRefreshed: Codable, Equatable, Sendable {
+        public var name: String
+        /// The size or a field's offset or size changed.
+        public var layoutChanged: Bool
+        /// `16 0+4 4+8`: the size, then each field's offset and size.
+        public var oldLayout: String?
+        public var newLayout: String?
+        /// What uses the type: functions, their locals, data.
+        public var uses: [String]?
+
+        public init(name: String, layoutChanged: Bool, oldLayout: String? = nil, newLayout: String? = nil,
+                    uses: [String]? = nil) {
+            self.name = name
+            self.layoutChanged = layoutChanged
+            self.oldLayout = oldLayout
+            self.newLayout = newLayout
+            self.uses = uses
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name
+            case layoutChanged = "layout_changed"
+            case oldLayout = "old_layout"
+            case newLayout = "new_layout"
+            case uses
+        }
+    }
+
+    struct TakenRefresh: Sendable {
+        var updated: [TakenRefreshed] = []
+        var returned: [String] = []
+        /// L5: own types the archive holds as another module's, now taken.
+        var adopted: [String] = []
+        /// L5: the migration proposal that kept the module's own versions.
+        var migration: String?
+        var warnings: [PublishWarning] = []
+    }
+
+    /// An own type the archive holds, as another module's, with another text.
+    struct DivergedType: Decodable, Sendable {
+        var name: String
+        var origin: String
+        var moduleC: String
+        var sharedC: String
+
+        private enum CodingKeys: String, CodingKey {
+            case name, origin
+            case moduleC = "module_c"
+            case sharedC = "shared_c"
+        }
+    }
+
+    /// The owner's `/v1/types/refresh`, in the publish's turn, with the L5
+    /// migration (TOOL_CONTRACTS §16.1): an agreed migration proposal's text
+    /// is the module's own again first, so this publish applies it; an own
+    /// type the archive holds as another module's is taken — at once when
+    /// the texts agree, after its own text is kept as a proposal when they do
+    /// not. A failure is a warning: what it left is done at the next publish.
+    func refreshTaken(_ module: SHA256Digest) async -> TakenRefresh {
+        var done = TakenRefresh()
+        do {
+            var restored: Set<String> = []
+            if let book = typeProposals {
+                var texts: [String: String] = [:]
+                for proposal in await book.agreedMigrations(module: module.hex) {
+                    for name in proposal.names { texts[name] = proposal.moduleC[name] }
+                }
+                if !texts.isEmpty {
+                    _ = try await typesCall(module, "/v1/types/restore",
+                                            body: try JSONSerialization.data(withJSONObject: ["types": texts]))
+                    restored = Set(texts.keys)
+                }
+            }
+            let data = try await typesCall(module, "/v1/types/refresh", body: Data("{}".utf8))
+            struct Answer: Decodable {
+                var updated: [TakenRefreshed]?
+                var returned: [String]?
+                var adopted: [String]?
+                var diverged: [DivergedType]?
+            }
+            let answer = try JSONDecoder().decode(Answer.self, from: data)
+            done.updated = answer.updated ?? []
+            done.returned = answer.returned ?? []
+            done.adopted = answer.adopted ?? []
+            let diverged = (answer.diverged ?? []).filter { !restored.contains($0.name) }
+            if !diverged.isEmpty {
+                done.migration = try await fileMigration(module, diverged)
+                let adopted = try await typesCall(module, "/v1/types/adopt", body: try JSONSerialization.data(
+                    withJSONObject: ["names": diverged.map(\.name)]))
+                struct Adopted: Decodable { var updated: [TakenRefreshed]? }
+                done.updated += try JSONDecoder().decode(Adopted.self, from: adopted).updated ?? []
+                done.adopted += diverged.map(\.name)
+            }
+        } catch {
+            done.warnings = [PublishWarning(.typesRefresh, "the types taken from the shared archive were not "
+                                            + "brought to its version: \(error)")]
+        }
+        return done
+    }
+
+    /// The module's own versions of `diverged`, kept as an L5 migration
+    /// proposal; nil when a live one of the module keeps them all already.
+    /// Without a proposal book nothing could keep them: refused, so the
+    /// module goes on holding its own.
+    private func fileMigration(_ module: SHA256Digest, _ diverged: [DivergedType]) async throws -> String? {
+        guard let book = typeProposals else {
+            throw GhidraHostError(.refused, "no type proposals to keep the module's own versions in", status: 409)
+        }
+        let state = try? project(module).state()
+        let draft = TypeProposalBook.Draft(
+            module: module.hex, name: state?.module.name, bits: moduleGroup(module) ?? "X64",
+            names: diverged.map(\.name),
+            moduleC: Dictionary(diverged.map { ($0.name, $0.moduleC) }, uniquingKeysWith: { first, _ in first }),
+            sharedC: Dictionary(diverged.map { ($0.name, $0.sharedC) }, uniquingKeysWith: { first, _ in first }),
+            origins: Dictionary(diverged.map { ($0.name, $0.origin) }, uniquingKeysWith: { first, _ in first }))
+        return try await book.fileMigration(draft, revision: state?.published?.rev)?.id
+    }
+
+    /// A remark on the module's ticket for each taken type whose layout moved.
+    func noteLayoutsMoved(_ updated: [TakenRefreshed], module: SHA256Digest, revision: Int?) {
+        let moved = updated.filter(\.layoutChanged)
+        guard let tickets, !moved.isEmpty else { return }
+        let name = try? project(module).state().module.name
+        Task.detached {
+            let server = TicketBook.Caller(author: "byteripper-server", holder: "server")
+            for each in moved {
+                _ = try? await tickets.add(
+                    TicketBook.NewRemark(severity: .misleading, text: Self.layoutRemark(each), revision: revision),
+                    module: module.hex, name: name, reviewer: nil, by: server)
+            }
+        }
+    }
+
+    static func layoutRemark(_ type: TakenRefreshed) -> String {
+        var text = "The shared type \(type.name) changed its layout in the shared archive, and this revision's publish took "
+            + "the new version: was \(type.oldLayout ?? "?"), is \(type.newLayout ?? "?") (size, then each field's "
+            + "offset+size). Read again what uses it"
+        if let uses = type.uses, !uses.isEmpty { text += ": " + uses.joined(separator: "; ") }
+        return text + "."
+    }
+}
+
+// MARK: - A shared type's library, named in the archive
+
+extension GhidraHost {
+    /// The libraries a shared type can belong to: `Owner.TYPE_LIBRARIES`,
+    /// which the merge checks, word for word, and `board:<board>`.
+    public static let typeLibraries = [
+        "edk2", "amd", "intel", "toolchain",
+        "insyde", "ami", "phoenix", "byosoft",
+        "lenovo", "dell", "hp", "asus", "acer", "msi", "getac", "panasonic", "toshiba", "fujitsu", "samsung",
+        "gigabyte", "microsoft",
+        "compal", "quanta", "wistron", "inventec", "pegatron", "clevo", "foxconn",
+        "ite", "nuvoton", "ene", "microchip", "realtek"]
+
+    public static func isTypeLibrary(_ library: String) -> Bool {
+        typeLibraries.contains(library)
+            || library.range(of: #"^board:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"#, options: .regularExpression) != nil
+    }
+
+    /// `ghidra_type_library`: the library of types the shared archive holds,
+    /// named — or, with no names, the types it holds with none.
+    public struct TypeLibraryRequest: Codable, Equatable, Sendable {
+        public var bits: String
+        public var names: [String]
+        public var library: String?
+        public var reason: String?
+
+        public init(bits: String, names: [String] = [], library: String? = nil, reason: String? = nil) {
+            self.bits = bits
+            self.names = names
+            self.library = library
+            self.reason = reason
+        }
+    }
+
+    /// Names the library of types the archive holds, as its next version
+    /// (TOOL_CONTRACTS §16.1 L1): a type shared before the rule, or one whose
+    /// library was wrong. No module is taken: it is the archive's, not a
+    /// program's. With no names: the archive's types without a library.
+    public func typeLibraryCall(_ request: TypeLibraryRequest, holder: String) async throws -> Data {
+        let bits = request.bits
+        guard ContentStore.typeArchiveBits.contains(bits) else {
+            throw GhidraHostError(.refused, "`bits` is one of " + ContentStore.typeArchiveBits.joined(separator: ", "),
+                                  status: 400)
+        }
+        let (folder, current) = try await archiveWorkingCopy(bits: bits)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let originURL = folder.appendingPathComponent(Self.archiveFileNames(bits: bits)["origin.json"]!)
+        var origins = (try? JSONSerialization.jsonObject(with: Data(contentsOf: originURL)) as? [String: Any]) ?? [:]
+        func library(_ name: String) -> String { (origins[name] as? [String: Any])?["library"] as? String ?? "" }
+        guard !request.names.isEmpty else {
+            let none = origins.keys.filter { library($0).isEmpty }.sorted()
+            return try JSONSerialization.data(withJSONObject: [
+                "bits": bits, "version": current?.version ?? 0,
+                "without_library": Self.untaggedNames(none), "count": Self.untaggedNames(none).count] as [String: Any],
+                options: [.sortedKeys])
+        }
+        guard let named = request.library?.trimmingCharacters(in: .whitespaces), Self.isTypeLibrary(named) else {
+            throw GhidraHostError(.refused, "`library` is one of " + Self.typeLibraries.joined(separator: ", ")
+                                  + ", or board:<board> for what only one board's images share", status: 400)
+        }
+        // A structure and its typedef are one type: both are named.
+        var names: [String] = []
+        for name in request.names {
+            for each in [name, name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name]
+            where origins[each] != nil && !names.contains(each) { names.append(each) }
+        }
+        let unknown = request.names.filter { name in
+            let tag = "_" + name
+            let bare = String(name.dropFirst())
+            return !names.contains(name) && !names.contains(tag) && !names.contains(bare)
+        }
+        guard unknown.isEmpty else {
+            throw GhidraHostError(.refused, "the shared \(bits) types record no " + unknown.joined(separator: ", ")
+                                  + "; nothing was changed. `ghidra_type_library` with `bits` alone lists the "
+                                  + "types that have no library", status: 404)
+        }
+        var was: [String] = []
+        var changed: [String] = []
+        for name in names {
+            let before = library(name)
+            if before == named { continue }
+            if !before.isEmpty { was.append("\(name) was \(before)") }
+            var entry = origins[name] as? [String: Any] ?? [:]
+            entry["library"] = named
+            origins[name] = entry
+            changed.append(name)
+        }
+        var answer: [String: Any] = ["bits": bits, "library": named, "names": Self.untaggedNames(names)]
+        guard !changed.isEmpty else {
+            answer["unchanged"] = true
+            return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+        }
+        try JSONSerialization.data(withJSONObject: origins, options: [.sortedKeys]).write(to: originURL)
+        var files: [String: SHA256Digest] = [:]
+        for (stored, local) in Self.archiveFileNames(bits: bits) {
+            let url = folder.appendingPathComponent(local)
+            files[stored] = try await writer.writeObject(
+                FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : Data("{}".utf8))
+        }
+        var reason = "library of \(Self.untaggedNames(changed).joined(separator: ", ")) named \(named)"
+        if !was.isEmpty { reason += " (\(was.joined(separator: "; ")))" }
+        if let why = request.reason { reason += ": \(why)" }
+        let version = TypeArchiveVersion(version: (current?.version ?? 0) + 1, files: files, at: Self.now(),
+                                         by: holderName(holder), module: nil, rev: nil, amended: changed,
+                                         reason: reason)
+        do {
+            _ = try await writer.writeTypeArchive(bits: bits, version: version)
+        } catch CodeAnalysisError.analysisMismatch(let why) {
+            throw GhidraHostError(.refused, "a publish changed the shared types while this was worked out, and "
+                                  + "they are as it left them (\(why)). Send the same call again", status: 503)
+        }
+        try await refreshArchiveCopy(bits: bits)
+        answer["version"] = version.version
+        return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+    }
+}

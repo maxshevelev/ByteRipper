@@ -129,6 +129,9 @@ extension GhidraHost {
         var withdrawn: [String] = []
         var conflicts: [String]
         var origins: [String: String]
+        /// Types new to the archive the review named no library for: not
+        /// shared, and the publish is refused (TOOL_CONTRACTS §16.1 L1).
+        var unlabelled: [String]
 
         init(_ data: Data) {
             let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
@@ -138,6 +141,7 @@ extension GhidraHost {
             taken = answer["taken"] as? [String] ?? []
             conflicts = answer["conflicts"] as? [String] ?? []
             origins = answer["origins"] as? [String: String] ?? [:]
+            unlabelled = answer["unlabelled"] as? [String] ?? []
         }
 
         /// The conflicts that are a type the archive holds differently: a
@@ -171,6 +175,9 @@ extension GhidraHost {
         defer { try? FileManager.default.removeItem(at: folder) }
         var merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
             withJSONObject: ["archive": folder.path])))
+        if !merged.unlabelled.isEmpty {
+            return TypesDecision(merged: merged, bits: bits, refusal: Self.libraryRefusal(merged.unlabelled, bits: bits))
+        }
         var proposals: [String] = []
         var takenAsOrigin: [String] = []
         var blocking: [String: [String]] = [:]
@@ -233,6 +240,9 @@ extension GhidraHost {
         defer { try? FileManager.default.removeItem(at: folder) }
         var merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
             withJSONObject: ["archive": folder.path])))
+        if !merged.unlabelled.isEmpty {
+            return TypesDecision(merged: merged, bits: bits, refusal: Self.libraryRefusal(merged.unlabelled, bits: bits))
+        }
         let differing = merged.replacements
         let own = differing.filter { Self.ownTypes([$0], origins: merged.origins, module: module) }
         let held = own.isEmpty ? [:] : await otherTypeHolders(own, module: module, bits: bits)
@@ -358,6 +368,16 @@ extension GhidraHost {
             + "or, when the shared one is wrong, propose this module's definitions with the evidence "
             + "(`ghidra_type_propose`): two other agents agreeing and none objecting, this module's next publish "
             + "replaces them. The person may also decide it in the server's console."
+    }
+
+    /// A publish whose new types have no library (TOOL_CONTRACTS §16.1 L1).
+    static func libraryRefusal(_ names: [String], bits: String) -> String {
+        "type_library: these types would enter the shared \(bits) types with no library: "
+            + untaggedNames(names).joined(separator: ", ")
+            + ". Nothing was written. Name each one's library with `ghidra_type` — `name` and `library`, or `library` "
+            + "beside the `c` that defines it: the specification or reference code (edk2, amd, intel), the firmware "
+            + "vendor (insyde, ami, phoenix), the laptop maker, the ODM, the chip vendor, or board:<board> for what only "
+            + "one board's images share. Name only what you know; then publish again."
     }
 
     /// A type taken out of the shared archive, as a version of its own.

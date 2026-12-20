@@ -53,6 +53,8 @@ public protocol GhidraBackend: Sendable {
     func tickets(_ request: TicketBook.Request) async throws -> Data
     /// A call on the shared types' proposals (`TypeProposalBook`).
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data
+    /// The library of shared types named, or the types that have none (TOOL_CONTRACTS §16.1).
+    func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data
     /// A review's name for a GUID, offered to the GUID registry.
     func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data
 }
@@ -95,6 +97,9 @@ public extension GhidraBackendWithoutServer {
     func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no type proposals: there is no analysis server to keep them.")
     }
+    func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data {
+        throw GhidraHostError(.install, "this backend keeps no shared types: there is no analysis server to keep them.")
+    }
     func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no GUID registry: there is no analysis server to keep it.")
     }
@@ -136,6 +141,12 @@ public struct PublishAnswer: Codable, Sendable {
     public var typesVersion: Int?
     /// The shared types the publish replaced without a vote, as their author.
     public var typesTakenAsOrigin: [String]?
+    /// Taken types brought to the shared archive's version before the export.
+    public var typesRefreshed: [GhidraHost.TakenRefreshed]?
+    /// Taken types the archive no longer holds: the review's own again.
+    public var typesReturned: [String]?
+    public var typesAdopted: [String]?
+    public var typeMigration: String?
     /// The registry entries the publish replaced without a vote, as their author.
     public var libraryTakenAsOrigin: [String]?
     /// Registry entries this module's edit of a temporary did not change,
@@ -175,6 +186,10 @@ public struct PublishAnswer: Codable, Sendable {
         unfinished = publication?.unfinished
         typesVersion = publication?.typesVersion
         typesTakenAsOrigin = publication.flatMap { $0.typesTakenAsOrigin.isEmpty ? nil : $0.typesTakenAsOrigin }
+        typesRefreshed = publication.flatMap { $0.typesRefreshed.isEmpty ? nil : $0.typesRefreshed }
+        typesReturned = publication.flatMap { $0.typesReturned.isEmpty ? nil : $0.typesReturned }
+        typesAdopted = publication.flatMap { $0.typesAdopted.isEmpty ? nil : $0.typesAdopted }
+        typeMigration = publication?.typeMigration
         libraryTakenAsOrigin = publication.flatMap { $0.libraryTakenAsOrigin.isEmpty ? nil : $0.libraryTakenAsOrigin }
         libraryKeptInModule = publication.flatMap { $0.libraryKeptInModule.isEmpty ? nil : $0.libraryKeptInModule }
         libraryLinked = publication.flatMap { $0.libraryLinked.isEmpty ? nil : $0.libraryLinked }
@@ -197,6 +212,10 @@ public struct PublishAnswer: Codable, Sendable {
         case unfinished
         case typesVersion = "types_version"
         case typesTakenAsOrigin = "types_taken_as_origin"
+        case typesRefreshed = "types_refreshed"
+        case typesReturned = "types_returned"
+        case typesAdopted = "types_adopted"
+        case typeMigration = "type_migration"
         case libraryTakenAsOrigin = "library_taken_as_origin"
         case libraryKeptInModule = "library_kept_in_module"
         case libraryLinked = "library_linked"
@@ -300,6 +319,10 @@ extension GhidraHost: GhidraBackend {
 
     public func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         try await typeProposalCall(request, holder: callerHolder)
+    }
+
+    public func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data {
+        try await typeLibraryCall(request, holder: callerHolder)
     }
 
     public nonisolated func myIssues(by reporter: String, limit: Int) async throws -> Data {
@@ -417,6 +440,10 @@ public struct GhidraRemote: GhidraBackend {
     /// A proposal reads the module's publish first: as long as a dry run.
     public func typeProposals(_ request: TypeProposalBook.Request) async throws -> Data {
         try await call("POST", "type-proposals", body: try JSONEncoder().encode(request), timeout: 3600)
+    }
+
+    public func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data {
+        try await call("POST", "type-library", body: try JSONEncoder().encode(request), timeout: 120)
     }
 
     /// The server's answer: nil when no owner has the module open. A server

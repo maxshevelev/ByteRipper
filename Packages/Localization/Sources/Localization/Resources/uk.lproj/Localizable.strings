@@ -216,7 +216,10 @@
 "Fully reviewed" = "Розібрано повністю";
 "Partly reviewed" = "Розібрано частково";
 "Decompiler only" = "Лише декомпілятор";
-"Library functions" = "Бібліотечні функції";
+"Shared Libraries" = "Спільні бібліотеки";
+"Board %1$@" = "Плата %1$@";
+"library type: %1$@" = "бібліотечний тип: %1$@";
+"A shared type: its library is not named yet" = "Спільний тип: його бібліотеку ще не названо";
 "No body" = "Без тіла";
 "Review level not recorded" = "Рівень розбору не записано";
 "Review: %1$@" = "Розбір: %1$@";
@@ -2430,3 +2433,6 @@
 /* Anonymous usage statistics: Settings ▸ General (Design/ANALYTICS.md) */
 "Send anonymous usage statistics" = "Надсилати анонімну статистику використання";
 "Which commands and tools are used, the approximate size of opened files, the country, and crash reports. File names, contents, addresses and anything typed are never sent." = "Використані команди та інструменти, приблизний розмір відкритих файлів, країна та звіти про збої. Імена файлів, їхній вміст, адреси та введений текст ніколи не надсилаються.";
+"What did not open stays in the saved workspace, and the next launch tries again." = "Те, що не відкрилося, залишається в збереженій робочій сесії, і під час наступного запуску спроба повторюється.";
+"The workspace as it was saved before this launch is copied to:" = "Робочу сесію в тому вигляді, у якому її було збережено до цього запуску, скопійовано сюди:";
+"Forget What Did Not Open" = "Забути невідкрите";

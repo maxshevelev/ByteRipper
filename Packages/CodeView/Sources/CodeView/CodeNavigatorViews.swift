@@ -301,14 +301,14 @@ class CodeNavigatorCell: NSTableCellView {
         case "function.noBody"?: CodeNavigatorIcon.bodylessFunction
         case "reviewGroup"?: CodeNavigatorIcon.reviewGroup
         case "other"?: CodeNavigatorIcon.other
-        case let name? where name.hasPrefix("library."):
-            CodeReaderState.LibrarySection.allCases.lazy.compactMap { section -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor)? in
-                let badge = CodePaneView.badge(of: section)
-                switch name {
-                case "library.\(section).entry": return CodeNavigatorIcon.library(badge)
-                default: return nil
-                }
-            }.first
+        case let name? where name.hasPrefix("library.") && name.hasSuffix(".entry"):
+            // A library's heading: `library.<name>.entry`, the name as the
+            // section describes itself.
+            { () -> (glyph: CodeNavigatorIcon.Glyph, color: NSColor) in
+                let library = String(name.dropFirst("library.".count).dropLast(".entry".count))
+                let section = CodeReaderState.LibrarySection(library == "unrecorded" ? "" : library)
+                return CodeNavigatorIcon.library(CodePaneView.badge(of: section))
+            }()
         case let name? where name.hasPrefix("node."):
             CodeNodes.Kind.allCases.lazy.flatMap { kind in
                 CodeNodes.Level.allCases.map { (kind, $0) }

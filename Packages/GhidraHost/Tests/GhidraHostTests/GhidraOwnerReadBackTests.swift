@@ -383,9 +383,9 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// definition. No second, self-naming typedef at the root shadows it.
     func testAFunctionTypedefRedefinesTheDefinitionItNames() async throws {
         try await open(try image())
-        let made = try await post("/v1/type", ["c": "typedef struct _PROBE_PPI { EFI_STATUS (*Run)(void *Arg0); } PROBE_PPI;"])
+        let made = try await post("/v1/type", ["library": "amd", "c": "typedef struct _PROBE_PPI { EFI_STATUS (*Run)(void *Arg0); } PROBE_PPI;"])
         XCTAssertTrue((made["c"] as? String ?? "").contains("PROBE_PPI_Run * Run"), "\(made)")
-        let redefined = try await post("/v1/type", ["c": "typedef EFI_STATUS PROBE_PPI_Run(void *Arg0, void *Arg1);"])
+        let redefined = try await post("/v1/type", ["library": "amd", "c": "typedef EFI_STATUS PROBE_PPI_Run(void *Arg0, void *Arg1);"])
         let said = redefined["c"] as? String ?? ""
         XCTAssertFalse(said.contains("typedef PROBE_PPI_Run PROBE_PPI_Run"), "\(redefined)")
         XCTAssertTrue(said.contains("Arg1"), "the definition itself, with its new parameters: \(redefined)")
@@ -395,7 +395,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertFalse((program["c"] as? String ?? "").contains("typedef PROBE_PPI_Run PROBE_PPI_Run"), "\(definition)")
         // A structure defined afterwards binds its field to the definition —
         // the new signature, under the field's own name — not to a shadow.
-        let again = try await post("/v1/type", ["c": "typedef struct _PROBE2_PPI { PROBE_PPI_Run *Run; } PROBE2_PPI;"])
+        let again = try await post("/v1/type", ["library": "amd", "c": "typedef struct _PROBE2_PPI { PROBE_PPI_Run *Run; } PROBE2_PPI;"])
         XCTAssertTrue((again["c"] as? String ?? "").contains("PROBE2_PPI_Run * Run"), "\(again)")
         let bound = try await read("/v1/type?name=PROBE2_PPI_Run")
         XCTAssertTrue(((bound["program"] as? [String: Any])?["c"] as? String ?? "").contains("Arg1"), "\(bound)")
@@ -409,13 +409,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// replaced by the empty one the parser makes of the reference.
     func testAStructureAPrototypeOnlyPointsAtKeepsItsFields() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_LOG_PPI { EFI_STATUS (*AddLog)(struct _PROBE_LOG_PPI *This, UINT32 Event); \
             UINT32 Count; UINT32 Mode; UINT32 Last; } PROBE_LOG_PPI;
             """])
         let before = try await read("/v1/type?name=PROBE_LOG_PPI")
         XCTAssertEqual((before["program"] as? [String: Any])?["size"] as? Int, 0x10, "\(before)")
-        let redefined = try await post("/v1/type", ["c": """
+        let redefined = try await post("/v1/type", ["library": "amd", "c": """
             typedef EFI_STATUS PROBE_LOG_PPI_AddLog(struct _PROBE_LOG_PPI *This, UINT32 Event, UINT32 Data);
             """])
         XCTAssertTrue((redefined["c"] as? String ?? "").contains("Data"), "\(redefined)")
@@ -439,13 +439,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
             return (listed["types"] as? [[String: Any]] ?? []).filter { ($0["source"] as? String) == "program" }.count
         }
         let before = try await parserTypes()
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_ERR_PPI { void (*AddLog)(struct _PROBE_ERR_PPI *This, UINT32 Event); \
             UINT32 Count; } PROBE_ERR_PPI;
             """])
         let first = try await read("/v1/type?name=PROBE_ERR_PPI_AddLog")
         XCTAssertTrue(((first["program"] as? [String: Any])?["c"] as? String ?? "").contains("void"), "\(first)")
-        let again = try await post("/v1/type", ["c": """
+        let again = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_ERR_PPI { EFI_STATUS (*AddLog)(struct _PROBE_ERR_PPI *This, UINT32 Event); \
             UINT32 Count; } PROBE_ERR_PPI;
             """])
@@ -466,11 +466,11 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// structure's typedef, as it is when the typedef is what the C defines.
     func testAStructureDefinedByItsTagKeepsTheMemberTypesItNames() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef EFI_STATUS (PROBE_SMU_PPI_SmnRead)(UINT32 Address, UINT32 *Value);
             typedef struct _PROBE_SMU_PPI { PROBE_SMU_PPI_SmnRead *SmnRead; UINT32 Revision; } PROBE_SMU_PPI;
             """])
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             struct _PROBE_SMU_PPI { PROBE_SMU_PPI_SmnRead *SmnRead; \
             EFI_STATUS (*SmnWrite)(UINT32 Address, UINT32 Value); UINT32 Revision; };
             """])
@@ -503,7 +503,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// shared archive, where another module's `_func_1` has another signature.
     func testOneTextNamesTheFunctionMembersOfEveryStructureItDefines() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             #pragma pack(1)
             typedef struct {
               EFI_GUID HashGuid;
@@ -531,8 +531,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// the shared archive has it, not rename its member's type back.
     func testANamedFunctionTypeInAMemberKeepsItsName() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": "typedef UINT32 (EFIAPI PROBE_HOOK_FUNCTION)(UINT32 HookId, UINT32 Reserved0, UINT32 Reserved1);"])
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": "typedef UINT32 (EFIAPI PROBE_HOOK_FUNCTION)(UINT32 HookId, UINT32 Reserved0, UINT32 Reserved1);"])
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_HOOK_ENTRY {
               UINT32 HookId;
               PROBE_HOOK_FUNCTION *Hook;
@@ -552,7 +552,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// member then points at, which prints every call with a cast.
     func testAFunctionTypedefBesideItsStructureIsTheDefinition() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef UINT32 PROBE_SAME_TEXT_FUNCTION(UINT32 HookId, UINT32 Reserved0);
             typedef struct _PROBE_SAME_TEXT_ENTRY {
               UINT32 HookId;
@@ -572,7 +572,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// with an inline function member are placed, not a NullPointerException.
     func testCommentsInTheFirstDefinitionOfAStructureWithAFunctionMember() async throws {
         try await open(try image())
-        let made = try await post("/v1/type", ["c": """
+        let made = try await post("/v1/type", ["library": "amd", "c": """
             #pragma pack(1)
             typedef struct _PROBE_ARI_SCAN_DATA {
               UINT32 (*Callback)(UINT32 Device, void *ScanData);
@@ -597,7 +597,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// other's or left unplaced.
     func testInlineCommentsStayWithTheStructureThatWritesThem() async throws {
         try await open(try image())
-        let made = try await post("/v1/type", ["c": """
+        let made = try await post("/v1/type", ["library": "amd", "c": """
             #pragma pack(1)
             typedef struct _PROBE_OUTER_RECORD {
               UINT32 Signature; /* outer signature */
@@ -770,7 +770,7 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// the words as they were written.
     func testAMemberPrototypeTakesEDK2Spelling() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             #pragma pack(1)
             typedef struct _PROBE_BLOCK_WRITE_PPI {
               EFI_STATUS (EFIAPI *WriteBlocks)(IN EFI_PEI_SERVICES **PeiServices, IN VOID *This,
@@ -793,13 +793,13 @@ final class GhidraOwnerReadBackTests: XCTestCase {
     /// rewrote the type of a third structure's member.
     func testATextOfTwoStructuresNamesBothAndLeavesAnotherTypesFuncAlone() async throws {
         try await open(try image())
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_THIRD { EFI_STATUS (**Decode)(UINTN Format, UINTN Image); } PROBE_THIRD;
             """])
         let before = try await read("/v1/type?name=PROBE_THIRD_Decode")
         let held = (before["program"] as? [String: Any])?["c"] as? String ?? ""
         XCTAssertTrue(held.contains("Image"), "\(before)")
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_CONSOLE { EFI_STATUS (*SetMode)(void *This, UINT32 Mode); } PROBE_CONSOLE;
             typedef struct _PROBE_DECODER { EFI_STATUS (*DecodeImage)(UINTN Size); } PROBE_DECODER;
             """])

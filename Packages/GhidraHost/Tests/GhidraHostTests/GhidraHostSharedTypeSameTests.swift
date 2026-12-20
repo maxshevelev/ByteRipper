@@ -12,7 +12,10 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    func testACopyTakenByNameAndLaidOutAgainIsNotTheSame() async throws {
+    /// Since TOOL_CONTRACTS §16.1 L2 a copy taken by name is the library's:
+    /// laying it out again here is refused, pointing at a proposal, and the
+    /// copy stays the shared one.
+    func testACopyTakenByNameIsNotLaidOutAgainHere() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count >= 2 else {
             throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set to two modules")
@@ -32,7 +35,8 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
         defer { Task { await host.stop(writer); await host.stop(reader) } }
         func type(_ module: SHA256Digest, _ body: [String: Any]) async throws -> [String: Any] {
             try await host.take(module)
-            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject:
+                body["c"] == nil ? body : body.merging(["library": "amd"]) { given, _ in given })))
         }
 
         _ = try await type(writer, ["c": "typedef struct _SAME_PPI { unsigned int Size; void *Run; } SAME_PPI;"])
@@ -42,25 +46,13 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
         let read = try json(await host.read(reader, "/v1/type?name=SAME_PPI"))
         XCTAssertEqual(read["same"] as? Bool, true, "taken by name, it is the shared one: \(read)")
 
-        _ = try await type(reader, ["c": "typedef struct _SAME_PPI { unsigned int Size; unsigned int Flags; void *Run; } SAME_PPI;"])
-        let again = try json(await host.read(reader, "/v1/type?name=SAME_PPI"))
-        let program = (again["program"] as? [String: Any])?["c"] as? String ?? ""
-        let shared = (again["shared"] as? [String: Any])?["c"] as? String ?? ""
-        XCTAssertNotEqual(program, shared)
-        XCTAssertEqual(again["same"] as? Bool, false, "\(again)")
         do {
-            _ = try await host.publish(reader, by: "agent")
-            XCTFail("the old copy replaces the shared type")
+            _ = try await type(reader, ["c": "typedef struct _SAME_PPI { unsigned int Size; unsigned int Flags; void *Run; } SAME_PPI;"])
+            XCTFail("a taken type is laid out again here")
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.status, 409, "\(error)")
+            XCTAssertTrue("\(error)".contains("ghidra_type_propose"), "\(error)")
         }
-
-        // `name` alone answers the program's own copy; `take_shared` puts the shared one in its place.
-        let own = try await type(reader, ["name": "SAME_PPI"])
-        XCTAssertEqual(own["size"] as? Int, 12, "\(own)")
-        let shared2 = try await type(reader, ["name": "SAME_PPI", "take_shared": true])
-        XCTAssertEqual(shared2["taken_from_shared"] as? Bool, true, "\(shared2)")
-        XCTAssertEqual(shared2["size"] as? Int, 8, "\(shared2)")
         let after = try json(await host.read(reader, "/v1/type?name=SAME_PPI"))
         XCTAssertEqual(after["same"] as? Bool, true, "\(after)")
         _ = try await host.publish(reader, by: "agent")
@@ -91,7 +83,8 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
         defer { Task { await host.stop(writer); await host.stop(reader) } }
         func type(_ module: SHA256Digest, _ body: [String: Any]) async throws -> [String: Any] {
             try await host.take(module)
-            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject:
+                body["c"] == nil ? body : body.merging(["library": "amd"]) { given, _ in given })))
         }
 
         // The function type in a call of its own, as a review defines one: a
@@ -118,11 +111,11 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
 
     /// Issue 764c15b7: the shared archive holds a structure's function members
     /// under its tag, `_TAG_PPI_Get`, as an older owner named them; a module
-    /// that takes it and names the typedef has them renamed after the typedef
-    /// at its publish. That is the archive's names normalised, not a conflict:
-    /// the publish goes through, and the archive then reads the typedef's names
-    /// with no `.conflict` copy.
-    func testTakenMembersNamedAfterTheTagPublishUnderTheTypedefsNames() async throws {
+    /// that takes it and names the typedef publishes with no conflict and no
+    /// `.conflict` copy. Since TOOL_CONTRACTS §16.1 L2 the taken structure is
+    /// the library's: the typedef leaves its members' names as the archive
+    /// holds them, and a change of them is a proposal.
+    func testATakenStructureNamedByATypedefKeepsItsMembersNames() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count >= 2 else {
             throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set to two modules")
@@ -142,7 +135,8 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
         defer { Task { await host.stop(writer); await host.stop(reader) } }
         func type(_ module: SHA256Digest, _ body: [String: Any]) async throws -> [String: Any] {
             try await host.take(module)
-            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject:
+                body["c"] == nil ? body : body.merging(["library": "amd"]) { given, _ in given })))
         }
 
         // No typedef names the structure: its members are named after the tag.
@@ -157,11 +151,13 @@ final class GhidraHostSharedTypeSameTests: XCTestCase {
         _ = try await type(reader, ["c": "typedef struct _TAGSTEM_PPI TAGSTEM_PPI;"])
         _ = try await host.publish(reader, by: "agent")
 
+        // TOOL_CONTRACTS §16.1 L2: the taken structure is the library's; the
+        // reader's typedef names it, and its members keep the writer's names.
         let after = try json(await host.read(reader, "/v1/type?name=_TAGSTEM_PPI"))
         let program = (after["program"] as? [String: Any])?["c"] as? String ?? ""
         let shared = (after["shared"] as? [String: Any])?["c"] as? String ?? ""
-        XCTAssertTrue(program.contains("TAGSTEM_PPI_Get") && !program.contains("_TAGSTEM_PPI_Get"), "\(after)")
-        XCTAssertTrue(shared.contains("TAGSTEM_PPI_Get") && !shared.contains("_TAGSTEM_PPI_Get"), "\(after)")
+        XCTAssertTrue(program.contains("_TAGSTEM_PPI_Get"), "\(after)")
+        XCTAssertTrue(shared.contains("_TAGSTEM_PPI_Get"), "\(after)")
         XCTAssertFalse(shared.contains("conflict"), "\(after)")
         XCTAssertEqual(after["same"] as? Bool, true, "\(after)")
     }

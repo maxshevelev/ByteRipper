@@ -85,6 +85,46 @@ final class SharedTypeCases {
             Bench.has(b.own(), "LH");
             Bench.hasNot(b.taken(), "LH");
         });
+        bench.test("L5 an own type the archive holds as another's, the same, is taken", b -> {
+            shared(writer, b, "typedef struct _LI { int A; } LI;");
+            b.define("typedef struct _LI { int A; } LI;");
+            Bench.has(b.own(), "LI");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(String.valueOf(refreshed.get("adopted")), "LI");
+            Bench.check(!refreshed.has("diverged"), refreshed);
+            Bench.hasNot(b.own(), "LI");
+            Bench.has(b.taken(), "LI");
+        });
+        bench.test("L5 another text is answered unchanged, taken by adopt, the module's again by restore", b -> {
+            shared(writer, b, "typedef struct _LJ { int A; } LJ;");
+            b.define("typedef struct _LJ { int A; int B; } LJ;");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            JsonObject row = Bench.row(refreshed, "diverged", "LJ");
+            Bench.check(row != null && row.get("origin").getAsString().equals(WRITER), refreshed);
+            Bench.has(row.get("module_c").getAsString(), "B;");
+            Bench.hasNot(row.get("shared_c").getAsString(), "B;");
+            Bench.has(b.own(), "LJ");
+            Bench.has(b.c("LJ"), "B;");
+
+            JsonObject names = new JsonObject();
+            com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+            list.add("LJ");
+            list.add("_LJ");
+            names.add("names", list);
+            b.owner("/v1/types/adopt", "adoptShared", names);
+            Bench.has(b.taken(), "LJ");
+            Bench.hasNot(b.own(), "LJ");
+            Bench.hasNot(b.c("LJ"), "B;");
+
+            JsonObject texts = new JsonObject();
+            texts.addProperty("LJ", row.get("module_c").getAsString());
+            JsonObject restore = new JsonObject();
+            restore.add("types", texts);
+            b.owner("/v1/types/restore", "restoreOwn", restore);
+            Bench.hasNot(b.taken(), "LJ");
+            Bench.has(b.own(), "LJ");
+            Bench.has(b.c("LJ"), "B;");
+        });
         return bench;
     }
 

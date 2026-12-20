@@ -64,6 +64,13 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         /// there, a table it listed, a group's variables. Nil outside every
         /// group, and for a peripheral.
         public var group: String? = nil
+        /// The library a library type belongs to — a shared type's, as the
+        /// archive names it, or `edk2` for one of EDK2's headers (TOOL_CONTRACTS
+        /// §16.1 L4). Nil for the module's own nodes.
+        public var library: String? = nil
+        /// A shared type no agent has named the library of yet: listed with
+        /// the module's own types, marked. Its level is the module's own reading.
+        public var unnamedLibrary: Bool? = nil
 
         /// What the node is known by across revisions: its kind and name.
         public var key: String { "\(kind):\(name)" }
@@ -194,11 +201,20 @@ public struct CodeNodes: Codable, Equatable, Sendable {
             let constant = Self.isEnum(type)
             let (level, gaps) = constant ? Self.enumLevel(type) : Self.typeLevel(type)
             typeLevels[type.name] = level
-            // Only the module's own types: a base type (`UINT32`, `BOOLEAN`)
-            // and a shared archive's are not the module's to review.
-            guard level != .library else { continue }
+            // A library's type: a shared one with its library named, or one
+            // of EDK2's headers. Listed under its library, not reviewed here.
+            if let library = Self.library(of: type) {
+                var node = Node(kind: constant ? .constant : .type, name: type.name, c: type.c,
+                                level: .library, gaps: [], address: nil)
+                node.library = library
+                nodes.append(node)
+                continue
+            }
+            // A base type (`UINT32`, `BOOLEAN`) is nobody's to review.
+            guard level != .library || type.shared else { continue }
             var node = Node(kind: constant ? .constant : .type, name: type.name, c: type.c,
                             level: level, gaps: gaps, address: nil)
+            if type.shared { node.unnamedLibrary = true }
             // Ghidra names an enum by its tag (`_EFLASH_DATA_ADDR`), and the
             // typedef that names it stands for it here.
             node.group = typeGroups[type.name] ?? Self.tag(of: type.c).flatMap { typeGroups[$0] }
@@ -353,6 +369,14 @@ public struct CodeNodes: Codable, Equatable, Sendable {
     static func isUndefined(_ type: String?) -> Bool {
         guard let type else { return true }
         return type.hasPrefix("undefined")
+    }
+
+    /// The library a type is listed under: a shared type's as the archive
+    /// names it, `edk2` for one of EDK2's headers; nil for the module's own and
+    /// for a shared type no agent named the library of.
+    static func library(of type: CodeArtifact.TypeDefinition) -> String? {
+        if type.shared { return type.library }
+        return type.path?.contains(".h/") == true ? "edk2" : nil
     }
 
     static func typeLevel(_ type: CodeArtifact.TypeDefinition) -> (Level, [Gap]) {

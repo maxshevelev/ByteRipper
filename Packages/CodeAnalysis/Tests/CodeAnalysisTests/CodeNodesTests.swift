@@ -33,13 +33,43 @@ final class CodeNodesTests: XCTestCase {
          "c": "typedef enum _PWR_STATE {\n    PwrBoot = 0x0, // after a cold start\n    PwrS0 = 0x1\n} PWR_STATE;"}
         """#
         let base = #"{"name": "UINT8", "path": "/ProcessorBind.h/UINT8", "kind": "typedef", "size": 1, "c": "typedef uchar UINT8;"}"#
-        let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(gpdrb), \(gpdrbTag), \(enumType), \(base)]"))
-        XCTAssertEqual(nodes.nodes.map(\.name), ["GPDRB_X", "PWR_STATE"], "a base type is not the module's own")
-        XCTAssertEqual(nodes.nodes.map(\.kind), [.type, .constant])
+        let all = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(gpdrb), \(gpdrbTag), \(enumType), \(base)]"))
+        XCTAssertEqual(all.nodes.filter { $0.library != nil }.map(\.name), ["UINT8"], "an EDK2 header's type is EDK2's")
+        let nodes = all.nodes.filter { $0.library == nil }
+        XCTAssertEqual(nodes.map(\.name), ["GPDRB_X", "PWR_STATE"], "a base type is not the module's own")
+        XCTAssertEqual(nodes.map(\.kind), [.type, .constant])
         // A named bit, a placeholder with a comment, a named bit with none: full.
-        XCTAssertEqual(nodes.nodes[0].level, .full)
-        XCTAssertEqual(nodes.nodes[1].level, .partial, "one member has no comment")
-        XCTAssertEqual(nodes.nodes[1].gaps, [.memberComments])
+        XCTAssertEqual(nodes[0].level, .full)
+        XCTAssertEqual(nodes[1].level, .partial, "one member has no comment")
+        XCTAssertEqual(nodes[1].gaps, [.memberComments])
+    }
+
+    /// TOOL_CONTRACTS §16.1 L4: a shared type is its library's, an EDK2
+    /// header's type EDK2's; a shared type with no library named yet stays
+    /// with the module's own, marked, at the module's own reading.
+    func testALibrarysTypesAreItsAndAnUnnamedSharedTypeIsMarked() throws {
+        let shared = #"""
+        {"name": "AMD_CPM_TABLE", "path": "/ByteRipper/AMD_CPM_TABLE", "kind": "typedef", "size": 4, "shared": true,
+         "library": "amd", "c": "typedef struct _AMD_CPM_TABLE {\n    UINT32 Signature; // 'CPM'\n} AMD_CPM_TABLE;"}
+        """#
+        let unnamed = #"""
+        {"name": "PEI_CORE_INSTANCE", "path": "/ByteRipper/PEI_CORE_INSTANCE", "kind": "typedef", "size": 4,
+         "shared": true, "c": "typedef struct _PEI_CORE_INSTANCE {\n    UINT32 Unknown00;\n} PEI_CORE_INSTANCE;"}
+        """#
+        let header = #"""
+        {"name": "EFI_PEI_SERVICES", "path": "/PiPeiCis.h/EFI_PEI_SERVICES", "kind": "typedef", "size": 4,
+         "c": "typedef struct _EFI_PEI_SERVICES {\n    UINT64 Hdr;\n} EFI_PEI_SERVICES;"}
+        """#
+        let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(shared), \(unnamed), \(header), \(gpdrb)]"))
+        func node(_ name: String) throws -> CodeNodes.Node { try XCTUnwrap(nodes.nodes.first { $0.name == name }) }
+        XCTAssertEqual(try node("AMD_CPM_TABLE").library, "amd")
+        XCTAssertEqual(try node("AMD_CPM_TABLE").level, .library)
+        XCTAssertEqual(try node("EFI_PEI_SERVICES").library, "edk2")
+        XCTAssertNil(try node("PEI_CORE_INSTANCE").library)
+        XCTAssertEqual(try node("PEI_CORE_INSTANCE").unnamedLibrary, true)
+        XCTAssertEqual(try node("PEI_CORE_INSTANCE").level, .decompiled, "the module's own reading")
+        XCTAssertNil(try node("GPDRB_X").library)
+        XCTAssertNil(try node("GPDRB_X").unnamedLibrary)
     }
 
     func testAFieldWithAPlaceholderNameAndNoCommentKeepsAStructPartial() throws {

@@ -115,7 +115,7 @@ final class Ghidra8051MemoriesTests: XCTestCase {
     /// held in another category is not made a second time.
     func testANameThatEndsAlikeIsTheReviewersOwn() async throws {
         let entry = "0x1898D"
-        try await post("/v1/type", ["c": "typedef struct _SENSOR { UINT8 A; UINT8 B; } SENSOR_xdata_ptr;"])
+        try await post("/v1/type", ["library": "ite", "c": "typedef struct _SENSOR { UINT8 A; UINT8 B; } SENSOR_xdata_ptr;"])
         let own = try await post("/v1/set/signature", ["address": entry, "signature": "void Probe(SENSOR_xdata_ptr *P)"])
         XCTAssertEqual(parameters(own).first?["type"] as? String, "SENSOR_xdata_ptr *", "\(own)")
         do {
@@ -142,30 +142,30 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             #pragma pack()
             typedef TRY_NODE xdata *TRY_NODE_AT;
             """
-        let made = try await post("/v1/type", ["c": text])
+        let made = try await post("/v1/type", ["library": "ite", "c": text])
         XCTAssertEqual(made["points_into"] as? String, "xdata", "\(made)")
         let held = try await read("/v1/type?name=TRY_NODE")["program"] as? [String: Any]
         XCTAssertEqual(held?["size"] as? Int, 6, "1 + 2 + 1 + 2: \(String(describing: held))")
         let c = try XCTUnwrap(held?["c"] as? String)
         XCTAssertTrue(c.contains("xdata") && c.contains("idata") && c.contains("not a BYTE xdata *"), c)
-        let again = try await post("/v1/type", ["c": text])
+        let again = try await post("/v1/type", ["library": "ite", "c": text])
         XCTAssertEqual(again["unchanged"] as? Bool, true, "\(again)")
 
         let pointer = try await read("/v1/type?name=UINT8_idata_ptr")["program"] as? [String: Any]
         let printed = try XCTUnwrap(pointer?["c"] as? String, "\(String(describing: pointer))")
-        let back = try await post("/v1/type", ["c": printed])
+        let back = try await post("/v1/type", ["library": "ite", "c": printed])
         XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
-        let structure = try await post("/v1/type", ["c": "#pragma pack(1)\n" + c])
+        let structure = try await post("/v1/type", ["library": "ite", "c": "#pragma pack(1)\n" + c])
         XCTAssertEqual(structure["unchanged"] as? Bool, true, "\(c): \(structure)")
 
         // Bit fields, laid from the least significant bit each time.
         let bits = "typedef struct _TRY_BITS { UINT8 Low:1; UINT8 Mid:3; UINT8 High:4; UINT8 Next; } TRY_BITS;"
-        _ = try await post("/v1/type", ["c": bits])
-        let bitsAgain = try await post("/v1/type", ["c": bits])
+        _ = try await post("/v1/type", ["library": "ite", "c": bits])
+        let bitsAgain = try await post("/v1/type", ["library": "ite", "c": bits])
         XCTAssertEqual(bitsAgain["unchanged"] as? Bool, true, "\(bitsAgain)")
         let bitsHeld = try await read("/v1/type?name=TRY_BITS")["program"] as? [String: Any]
         let bitsPrinted = try XCTUnwrap(bitsHeld?["c"] as? String)
-        let bitsBack = try await post("/v1/type", ["c": bitsPrinted])
+        let bitsBack = try await post("/v1/type", ["library": "ite", "c": bitsPrinted])
         XCTAssertEqual(bitsBack["unchanged"] as? Bool, true, "\(bitsPrinted): \(bitsBack)")
 
         // Fields of two bytes at an odd offset, and two units of one byte. Each
@@ -192,7 +192,7 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             ("TRY_PAIR", "UINT8 A:1; UINT8 B:7; UINT8 C:2; UINT8 D:6;", ["A": (1, 0), "B": (1, 1), "C": (2, 0), "D": (2, 2)]),
         ] {
             let text = "#pragma pack(1)\ntypedef struct _\(name) { \(members) } \(name);"
-            _ = try await post("/v1/type", ["c": text])
+            _ = try await post("/v1/type", ["library": "ite", "c": text])
             let held = try await read("/v1/type?name=\(name)")["program"] as? [String: Any]
             let fields = try XCTUnwrap(held?["fields"] as? [[String: Any]])
             for (field, place) in expected {
@@ -203,20 +203,20 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             }
             let printed = try XCTUnwrap(held?["c"] as? String)
             XCTAssertFalse(printed.contains("field"), "a name made up: \(printed)")
-            let back = try await post("/v1/type", ["c": "#pragma pack(1)\n" + printed])
+            let back = try await post("/v1/type", ["library": "ite", "c": "#pragma pack(1)\n" + printed])
             XCTAssertEqual(back["unchanged"] as? Bool, true, "\(printed): \(back)")
         }
 
         // Many fields and no unit to fit them in: answered, not tried for ever.
         let many = (0..<64).map { "UINT8 M\($0):1;" }.joined(separator: " ")
         for text in ["typedef struct _TRY_MANY { \(many) } TRY_MANY;", "typedef struct _TRY_MANY1 { UINT8 :3; \(many) } TRY_MANY1;"] {
-            _ = try await post("/v1/type", ["c": text])
-            let again = try await post("/v1/type", ["c": text])
+            _ = try await post("/v1/type", ["library": "ite", "c": text])
+            let again = try await post("/v1/type", ["library": "ite", "c": text])
             XCTAssertEqual(again["unchanged"] as? Bool, true, "\(again)")
         }
         // A union's field, and a structure of bits inside one, as registers are written.
         let register = "typedef union _TRY_REG { UINT8 All; struct { UINT8 Low:3; UINT8 :1; UINT8 High:4; } Bits; } TRY_REG;"
-        _ = try await post("/v1/type", ["c": register])
+        _ = try await post("/v1/type", ["library": "ite", "c": register])
         let inner = try await read("/v1/type?name=TRY_REG_Bits")["program"] as? [String: Any]
         let lowest = (inner?["fields"] as? [[String: Any]] ?? []).first { $0["name"] as? String == "Low" }
         XCTAssertEqual(lowest?["bit_offset"] as? Int, 0, "\(String(describing: inner))")
@@ -225,7 +225,7 @@ final class Ghidra8051MemoriesTests: XCTestCase {
             ("typedef struct _TRY_MIX { UINT16 F:3; UINT8 G:2; } TRY_MIX;", "different sizes"),
         ] {
             do {
-                let answer = try await post("/v1/type", ["c": text])
+                let answer = try await post("/v1/type", ["library": "ite", "c": text])
                 XCTFail("taken: \(answer)")
             } catch { XCTAssertTrue("\(error)".contains(said), "\(error)") }
         }
@@ -233,16 +233,16 @@ final class Ghidra8051MemoriesTests: XCTestCase {
         // Packed, the parser runs a field over its unit's end, which Keil does
         // not: refused rather than laid out some other way.
         do {
-            let answer = try await post("/v1/type", ["c": "#pragma pack(1)\ntypedef struct _TRY_ROOM { UINT16 F:9; UINT16 G:9; } TRY_ROOM;"])
+            let answer = try await post("/v1/type", ["library": "ite", "c": "#pragma pack(1)\ntypedef struct _TRY_ROOM { UINT16 F:9; UINT16 G:9; } TRY_ROOM;"])
             XCTFail("taken: \(answer)")
         } catch { XCTAssertTrue("\(error)".contains("crosses its unit"), "\(error)") }
 
-        _ = try await post("/v1/type", ["c": "typedef UINT8 xdata *TRY_AT;"])
-        let code = try await post("/v1/type", ["c": "typedef UINT8 *TRY_AT;"])
+        _ = try await post("/v1/type", ["library": "ite", "c": "typedef UINT8 xdata *TRY_AT;"])
+        let code = try await post("/v1/type", ["library": "ite", "c": "typedef UINT8 *TRY_AT;"])
         XCTAssertEqual(code["unchanged"] as? Bool, false, "\(code)")
         XCTAssertEqual(code["points_into"] as? String, "code", "\(code)")
         do {
-            let answer = try await post("/v1/type", ["c": "typedef struct _TRY_P { UINT8 pdata *P; } TRY_P;"])
+            let answer = try await post("/v1/type", ["library": "ite", "c": "typedef struct _TRY_P { UINT8 pdata *P; } TRY_P;"])
             XCTFail("taken: \(answer)")
         } catch { XCTAssertTrue("\(error)".contains("pdata"), "\(error)") }
     }

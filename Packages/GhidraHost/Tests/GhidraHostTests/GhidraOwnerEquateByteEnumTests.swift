@@ -46,7 +46,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
         }
 
         // One byte wide: the member is 0x80.
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef enum _KBC_KBHISR_VALUE : unsigned char { KbhisrTest01 = 0x01, KbhisrTest40 = 0x40 } KBC_KBHISR_VALUE;
             """])
         let byte = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1,
@@ -80,7 +80,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
         }
 
         // Four bytes wide, every member in a byte: still 0x80.
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef enum _KBC_WIDE_TEST : unsigned int { WideTest01 = 0x01, WideTest40 = 0x40 } KBC_WIDE_TEST;
             """])
         _ = try await post("/v1/set/equate", ["address": "0x1F3EA", "operand": 1,
@@ -128,7 +128,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
             let data = try await host.write(module, call, body: try JSONSerialization.data(withJSONObject: body))
             return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         }
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef enum _GPIO_GPCR_TEST : unsigned char { GpcrTestAlt = 0x00, GpcrTestOutput = 0x40 } GPIO_GPCR_TEST;
             """])
         let answer = try await post("/v1/set/equate", ["enum": "GPIO_GPCR_TEST", "items": [
@@ -195,7 +195,7 @@ final class GhidraOwnerEquateByteEnumTests: XCTestCase {
             let data = try await host.write(module, "/v1/set/equate", body: try JSONSerialization.data(withJSONObject: body))
             return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         }
-        _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": """
+        _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["library": "amd", "c": """
             typedef enum _ADC_TEST_BIT : unsigned char { AdcTestEnable = 0x01 } ADC_TEST_BIT;
             """]))
         let answer = try await post(["enum": "ADC_TEST_BIT", "items": [

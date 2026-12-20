@@ -34,7 +34,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         defer { Task { await host.stop(writer); await host.stop(proposer) } }
         func define(_ module: SHA256Digest, _ c: String) async throws {
             try await host.take(module)
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "amd"]))
         }
         func call(_ request: TypeProposalBook.Request) async throws -> [String: Any] {
             try json(await host.typeProposalCall(request, holder: holder))
@@ -123,7 +123,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         defer { Task { await host.stop(writer); await host.stop(proposer) } }
         func define(_ module: SHA256Digest, _ c: String) async throws {
             try await host.take(module)
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "amd"]))
         }
         func call(_ request: TypeProposalBook.Request) async throws -> [String: Any] {
             try json(await host.typeProposalCall(request, holder: holder))

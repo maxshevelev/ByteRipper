@@ -45,12 +45,36 @@ public struct CodeReaderState: Sendable {
     /// Whose library a library function is, as the grouped list sorts the
     /// Library functions group: the three kinds a review names, then a library
     /// whose kind was not recorded (a bare `library` tag, a v7 artifact).
-    public enum LibrarySection: Int, CaseIterable, Sendable {
-        case edk2, amd, intel, unrecorded
-        /// An EC image's: ITE's chip support code, and the compiler's runtime
-        /// (`LibraryKind.ite`, `.toolchain`). After `unrecorded`, so a kept
-        /// raw value still means what it meant.
-        case ite, toolchain
+    /// A library under Shared Libraries, by the name the registry or the
+    /// shared types give it: `edk2`, `amd`, `insyde`, `board:NM-D562`, …;
+    /// empty for a library function whose kind was never recorded
+    /// (TOOL_CONTRACTS §16.1 L4).
+    public struct LibrarySection: Hashable, Sendable, CustomStringConvertible {
+        public let name: String
+
+        public init(_ name: String) { self.name = name }
+
+        public static let edk2 = LibrarySection("edk2")
+        public static let amd = LibrarySection("amd")
+        public static let intel = LibrarySection("intel")
+        public static let ite = LibrarySection("ite")
+        public static let toolchain = LibrarySection("toolchain")
+        public static let unrecorded = LibrarySection("")
+
+        public var description: String { name.isEmpty ? "unrecorded" : name }
+
+        /// The order Shared Libraries lists them in: the specifications and
+        /// reference code, the vendors by name, the boards, and a kind never
+        /// recorded last.
+        static func ordered(_ a: LibrarySection, _ b: LibrarySection) -> Bool {
+            func rank(_ section: LibrarySection) -> Int {
+                if let known = ["edk2", "amd", "intel", "ite", "toolchain"].firstIndex(of: section.name) { return known }
+                if section.name.isEmpty { return 7 }
+                return section.name.hasPrefix("board:") ? 6 : 5
+            }
+            let (l, r) = (rank(a), rank(b))
+            return l != r ? l < r : a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
     }
 
     /// One row of the Functions list: a heading, a library kind's heading
@@ -392,7 +416,8 @@ public struct CodeReaderState: Sendable {
         let kinds = functionOrder == .groups ? [CodeNodes.Kind.peripheral] : CodeNodes.Kind.allCases
         for kind in kinds {
             let members = nodes.nodes(of: kind).filter {
-                (functionOrder != .groups || nodes.nodes[$0].group == nil) && nodeMatches($0, needle)
+                nodes.nodes[$0].library == nil
+                    && (functionOrder != .groups || nodes.nodes[$0].group == nil) && nodeMatches($0, needle)
             }
             guard !members.isEmpty else { continue }
             kindCounts[kind] = members.count
@@ -400,6 +425,9 @@ public struct CodeReaderState: Sendable {
             guard needle.isEmpty ? !collapsedKinds.contains(kind) : true else { continue }
             rows.append(contentsOf: members.map(FunctionRow.node))
         }
+        // By address and by calls the library types follow the module's
+        // own; by groups they are with the library functions.
+        if functionOrder != .groups { rows += libraryRows(functions: [], needle: needle) }
         guard !rows.isEmpty else { return }
         let shift = rows.count
         functionRows = rows + functionRows
@@ -445,6 +473,14 @@ public struct CodeReaderState: Sendable {
     @discardableResult
     public mutating func selectNode(_ index: Int?) -> Bool {
         node = index.flatMap { nodes.nodes.indices.contains($0) ? $0 : nil }
+        if let node, let library = nodes.nodes[node].library {
+            let section = LibrarySection(library)
+            guard collapsedGroups.contains(.library) || collapsedSections.contains(section) else { return false }
+            collapsedGroups.remove(.library)
+            collapsedSections.remove(section)
+            refilter()
+            return true
+        }
         guard functionOrder == .groups, let node else { return false }
         if let group = nodes.nodes[node].group {
             guard !openReviewGroups.contains(group) else { return false }
@@ -515,27 +551,37 @@ public struct CodeReaderState: Sendable {
         // and the library functions, which are not the module's own work,
         // close the list.
         if !nodes.groups.isEmpty { rows += otherRows(other, needle: needle, searching: searching, kindOrder: kindOrder) }
-        for group in [FunctionGroup.stub, .library] {
-            let members = matching.filter { self.group(of: $0) == group }.sorted(by: byName)
-            guard !members.isEmpty else { continue }
-            groupCounts[group] = members.count
-            rows.append(.group(group))
-            guard !collapsedGroups.contains(group) else { continue }
-            guard group == .library else {
-                rows.append(contentsOf: members.map { FunctionRow.function($0, level: 1) })
-                continue
-            }
-            // The library functions under their kinds, each kind a heading of
-            // its own; a kind with none is not shown.
-            // `unrecorded` last, though its raw value is older than ITE's.
-            for section in LibrarySection.allCases.sorted(by: { ($0 == .unrecorded ? 1 : 0, $0.rawValue) < ($1 == .unrecorded ? 1 : 0, $1.rawValue) }) {
-                let kind = members.filter { librarySection(of: $0) == section }
-                guard !kind.isEmpty else { continue }
-                sectionCounts[section] = kind.count
-                rows.append(.section(section))
-                guard !collapsedSections.contains(section) else { continue }
-                rows.append(contentsOf: kind.map { FunctionRow.function($0, level: 2) })
-            }
+        let stubs = matching.filter { self.group(of: $0) == .stub }.sorted(by: byName)
+        if !stubs.isEmpty {
+            groupCounts[.stub] = stubs.count
+            rows.append(.group(.stub))
+            if !collapsedGroups.contains(.stub) { rows.append(contentsOf: stubs.map { FunctionRow.function($0, level: 1) }) }
+        }
+        rows += libraryRows(functions: matching.filter { self.group(of: $0) == .library }, needle: needle)
+        return rows
+    }
+
+    /// Shared Libraries: each library the module uses, its types first, then
+    /// its functions (TOOL_CONTRACTS §16.1 L4); a library with none the
+    /// search finds is not shown. The other orders list the functions where
+    /// they stand in the code, and only the types here.
+    private mutating func libraryRows(functions: [Int], needle: String) -> [FunctionRow] {
+        let types = nodes.nodes.indices.filter { nodes.nodes[$0].library != nil && nodeMatches($0, needle) }
+            .sorted { byKindAndName($0, $1, [.type, .constant]) }
+        guard !types.isEmpty || !functions.isEmpty else { return [] }
+        groupCounts[.library] = types.count + functions.count
+        var rows: [FunctionRow] = [.group(.library)]
+        guard !collapsedGroups.contains(.library) || !needle.isEmpty else { return rows }
+        var sections = Set(functions.compactMap { librarySection(of: $0) })
+        for index in types { sections.insert(LibrarySection(nodes.nodes[index].library ?? "")) }
+        for section in sections.sorted(by: LibrarySection.ordered) {
+            let own = types.filter { nodes.nodes[$0].library == section.name }
+            let calls = functions.filter { librarySection(of: $0) == section }.sorted(by: byName)
+            sectionCounts[section] = own.count + calls.count
+            rows.append(.section(section))
+            guard !collapsedSections.contains(section) || !needle.isEmpty else { continue }
+            rows.append(contentsOf: own.map(FunctionRow.node))
+            rows.append(contentsOf: calls.map { FunctionRow.function($0, level: 2) })
         }
         return rows
     }
@@ -552,7 +598,7 @@ public struct CodeReaderState: Sendable {
     /// functions, as one group lists them, under no heading.
     private func oneGroupRows(_ functions: [Int], needle: String, kindOrder: [CodeNodes.Kind]) -> [FunctionRow] {
         let members = nodes.nodes.indices.filter {
-            nodes.nodes[$0].kind != .peripheral && nodeMatches($0, needle)
+            nodes.nodes[$0].kind != .peripheral && nodes.nodes[$0].library == nil && nodeMatches($0, needle)
         }.sorted { byKindAndName($0, $1, kindOrder) }
         return members.map(FunctionRow.node) + functions.sorted(by: byName).map { FunctionRow.function($0, level: 0) }
     }
@@ -567,7 +613,8 @@ public struct CodeReaderState: Sendable {
     private mutating func otherRows(_ functions: [Int], needle: String, searching: Bool,
                                     kindOrder: [CodeNodes.Kind]) -> [FunctionRow] {
         let members = nodes.nodes.indices.filter {
-            nodes.nodes[$0].group == nil && nodes.nodes[$0].kind != .peripheral && nodeMatches($0, needle)
+            nodes.nodes[$0].group == nil && nodes.nodes[$0].library == nil && nodes.nodes[$0].kind != .peripheral
+                && nodeMatches($0, needle)
         }.sorted { byKindAndName($0, $1, kindOrder) }
         let count = members.count + functions.count
         guard count > 0 else { return [] }
@@ -582,14 +629,7 @@ public struct CodeReaderState: Sendable {
     public func librarySection(of index: Int) -> LibrarySection? {
         let function = model.functions[index]
         guard function.reviewLevel == .library else { return nil }
-        switch function.libraryKind {
-        case .edk2: return .edk2
-        case .amd: return .amd
-        case .intel: return .intel
-        case .ite: return .ite
-        case .toolchain: return .toolchain
-        case nil: return .unrecorded
-        }
+        return LibrarySection(function.libraryKind?.rawValue ?? "")
     }
 
     /// Whether a library kind shows its functions. Open until the reader

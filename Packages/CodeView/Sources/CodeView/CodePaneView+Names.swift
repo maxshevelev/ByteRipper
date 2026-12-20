@@ -394,16 +394,7 @@ extension CodePaneView {
         case .partial: return CodeNavigatorIcon.partialFunction
         case .decompiled: return CodeNavigatorIcon.decompiledFunction
         case .noBody, .stub: return CodeNavigatorIcon.bodylessFunction
-        case .library:
-            let section: LibrarySection = switch function.libraryKind {
-            case .edk2: .edk2
-            case .amd: .amd
-            case .intel: .intel
-            case .ite: .ite
-            case .toolchain: .toolchain
-            case nil: .unrecorded
-            }
-            return CodeNavigatorIcon.library(Self.badge(of: section))
+        case .library: return CodeNavigatorIcon.function
         default: return CodeNavigatorIcon.function
         }
     }

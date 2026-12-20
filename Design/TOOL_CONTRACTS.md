@@ -1107,7 +1107,11 @@ agent names, and the same list is a library function's: the specifications and r
 `nuvoton`, `ene`, …), and `board:<board>` for what only one board's images share (an EC RAM
 layout of NM-D562 is `board:NM-D562`). The name is definite: an agent that does not know the
 library does not name one, and there is no "inferred" library. A type of an EDK2 header is
-`edk2` without being named. A publish that would
+`edk2` without being named. The types a type is made of that enter the archive with it, and have
+no library named of their own, take its library. A type the archive holds without one — shared
+before this rule — or with a wrong one is named with `ghidra_type_library` (`bits`, `names`,
+`library`, `reason`), which writes the archive's next version and takes no module; with `bits`
+alone it lists the archive's types that have none. A publish that would
 put a type into the archive without its library is refused (`type_library`), naming the types
 and how to say it (`ghidra_type` with `library`). The library is part of the type in the
 archive: a later version keeps it unless an agent names another, and the change is recorded.
@@ -1122,8 +1126,8 @@ archive's version back over it and the fix would be lost without a trace.
 **L3. A publish takes the archive's version.** Where the archive holds a newer version of a type
 the module holds as taken, the publish puts it into the program before the export. Where the size
 or a field's offset or size differs, it still takes it, and its answer lists the type with the
-functions whose C changed through it and the locals and data typed with it, and a remark with the
-old and the new layout is written on the module's ticket for its verifier. A taken type the archive
+functions, locals and data that use it (`types_refreshed`), and a remark with the old and the new
+layout is written on the module's ticket for its verifier. A taken type the archive
 no longer holds — withdrawn, or renamed — returns to the module's own list as it is, and the
 publish says so.
 
@@ -1140,7 +1144,10 @@ for that type (§7.5) before the module stops offering it, so a reviewer decides
 The archive's version is what the program takes until one is accepted. Each such proposal says
 so ("L5 migration, the version <module> held at revision <rev>"), and none is decided by a vote
 cast automatically or by the rule that lets a type's sole origin replace it: each waits for a
-reviewer's reading.
+reviewer's reading. It happens at the module's next publish (`types_adopted`, `type_migration`): a
+copy the same as the archive's is taken at once, another is kept as the proposal first. One agreed
+makes its text the module's own again at the module's next publish, which applies it as any agreed
+proposal.
 
 ## 17. Cases of part 3
 

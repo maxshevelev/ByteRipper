@@ -39,7 +39,7 @@ final class GhidraHostIte8051Tests: XCTestCase {
 
         // Its types go into the 8051's own archive, never into an x86 one.
         _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(
-            withJSONObject: ["c": "typedef enum _TT_BANK { TtBank0 = 0, TtBank1 = 1 } TT_BANK;"]))
+            withJSONObject: ["library": "ite", "c": "typedef enum _TT_BANK { TtBank0 = 0, TtBank1 = 1 } TT_BANK;"]))
         let published = try await host.publish(module, by: "agent")
         XCTAssertEqual(try store.typeArchive(bits: "I8051")?.versions.count, 1)
         XCTAssertNil(try store.typeArchive(bits: "Ia32"))
@@ -199,7 +199,7 @@ final class GhidraHostIte8051Tests: XCTestCase {
         // Bit fields go from the least significant bit, as Keil lays them
         // out: PSW declared P first reads CY as bit 7.
         let psw = "typedef struct _TEST_PSW { UINT8 P:1; UINT8 F1:1; UINT8 OV:1; UINT8 RS:2; UINT8 F0:1; UINT8 AC:1; UINT8 CY:1; } TEST_PSW;"
-        let typed = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": psw]))
+        let typed = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["library": "ite", "c": psw]))
         let typedAnswer = try XCTUnwrap(try JSONSerialization.jsonObject(with: typed) as? [String: Any])
         XCTAssertEqual(typedAnswer["bit_fields_from_lsb"] as? [String], ["_TEST_PSW"], "\(typedAnswer)")
         let read = try await host.read(module, "/v1/type?name=TEST_PSW", holder: "a reader")

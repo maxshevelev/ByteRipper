@@ -8,7 +8,41 @@ import Foundation
 /// an agreed proposal (`TypeProposalBook`).
 extension GhidraTools {
     static func typeProposalTools(_ backend: GhidraBackend) -> [AgentTool] {
-        [typeProposalsTool(backend), typeProposeTool(backend), typeVoteTool(backend)]
+        [typeProposalsTool(backend), typeProposeTool(backend), typeVoteTool(backend), typeLibraryTool(backend)]
+    }
+
+    static func typeLibraryTool(_ backend: GhidraBackend) -> AgentTool {
+        AgentTool(
+            name: "ghidra_type_library",
+            title: "Name a shared type's library",
+            description: """
+                A shared type belongs to one library, as a library function does: the specification or reference \
+                code (edk2, amd, intel), the firmware vendor (insyde, ami, phoenix, byosoft), the laptop maker, \
+                the ODM, the chip vendor (ite, nuvoton, ene, …), or board:<board> for what only one board's \
+                images share. With `bits` alone: the types of that shared archive — Ia32, X64, Nds32 or I8051 — \
+                that have no library yet (`without_library`). With `names` and `library`: their library named, as \
+                the archive's next version; the typedef and its structure go together, and a library named \
+                before is replaced and recorded. No module is taken. Name only a library the type's source or \
+                its uses show; a type you cannot place stays without one. A module's own new type gets its \
+                library from `ghidra_type`, beside its `c`.
+                """,
+            inputSchema: AgentSchema.object([
+                "bits": AgentSchema.choice(ContentStore.typeArchiveBits, "The shared archive: Ia32, X64, Nds32 or I8051."),
+                "names": AgentSchema.strings("The types to name the library of."),
+                "library": AgentSchema.string("Their library."),
+                "reason": AgentSchema.string("What shows it: a header, a GUID, the modules that use it.")
+            ], required: ["bits"])
+        ) { call in
+            let arguments = call.arguments
+            let names = try arguments.strings("names")
+            let library = try arguments.optionalString("library")
+            if names.isEmpty != (library == nil) {
+                throw AgentToolError("`names` and `library` go together; `bits` alone lists the types with no library.")
+            }
+            let request = GhidraHost.TypeLibraryRequest(bits: try arguments.string("bits"), names: names,
+                                                        library: library, reason: try arguments.optionalString("reason"))
+            return try await answer { try await backend.typeLibrary(request) }
+        }
     }
 
     static func typeProposalsTool(_ backend: GhidraBackend) -> AgentTool {

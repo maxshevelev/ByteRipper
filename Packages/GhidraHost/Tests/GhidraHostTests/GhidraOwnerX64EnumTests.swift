@@ -90,7 +90,7 @@ final class GhidraOwnerX64EnumTests: XCTestCase {
         XCTAssertEqual(program["size"] as? Int, 8, "\(type)")
 
         // A four-byte enum is refused plainly, not with Ghidra's exception.
-        try await post("/v1/type", ["c": "typedef enum _SMALL_STATUS { SMALL_ONE = 1 } SMALL_STATUS;"])
+        try await post("/v1/type", ["library": "amd", "c": "typedef enum _SMALL_STATUS { SMALL_ONE = 1 } SMALL_STATUS;"])
         do {
             try await post("/v1/set/equate", [
                 "address": at, "value": "0xA000000000000002", "name": "SMALL_TOO_BIG", "enum": "SMALL_STATUS"])
@@ -102,7 +102,7 @@ final class GhidraOwnerX64EnumTests: XCTestCase {
     }
 
     func testAFourByteEnumKeepsTheValueAsWritten() async throws {
-        let defined = try await post("/v1/type", ["c": """
+        let defined = try await post("/v1/type", ["library": "amd", "c": """
             typedef enum _AMD_PSTATE_MSR {
                 MSR_PSTATE_STATUS = 0xC0010063,
                 MSR_PSTATE_DEF_0 = 0xC0010064
@@ -145,7 +145,7 @@ final class GhidraOwnerX64EnumTests: XCTestCase {
         let (at, value) = try XCTUnwrap(hit, "no sign-extended negative immediate in the first functions")
         let narrow = UInt32(truncatingIfNeeded: value)
         let given = String(format: "0x%X", narrow)
-        try await post("/v1/type", ["c": "typedef enum _PROBE_SMALL { PROBE_ONE = 1 } PROBE_SMALL;"])
+        try await post("/v1/type", ["library": "amd", "c": "typedef enum _PROBE_SMALL { PROBE_ONE = 1 } PROBE_SMALL;"])
         let named = try await post("/v1/set/equate", [
             "address": at, "value": given, "name": "PROBE_NEGATIVE", "enum": "PROBE_SMALL"])
         XCTAssertEqual((named["enum"] as? String)?.hasSuffix("PROBE_SMALL"), true, "\(named)")
@@ -273,7 +273,7 @@ final class GhidraOwnerX64EnumTests: XCTestCase {
     /// it, though DxeCore's own function sits at 0x121C: the C prints
     /// `Sd->mPTLen[...]`, not that function indexed (ReadPTLen, 2026-11-14).
     func testADisplacementEqualToAModuleAddressPrintsAsTheField() async throws {
-        _ = try await post("/v1/type", ["c": """
+        _ = try await post("/v1/type", ["library": "amd", "c": """
             typedef struct _PROBE_SCRATCH { UINT8 Head[50]; UINT16 mLeft; UINT8 Gap[4584]; \
             UINT8 mPTLen[19]; UINT8 Tail[205]; } PROBE_SCRATCH;
             """])

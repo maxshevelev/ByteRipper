@@ -562,6 +562,15 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.showsDisclosure(false)
         cell.onToggle = nil
         cell.showsBadge(false)
+        // A library's type wears its kind's plain sign: its library's badge
+        // is on the heading it stands under, a step in as the functions are.
+        if node.library != nil {
+            cell.showsIcon("node.\(node.kind).\(CodeNodes.Level.full)")
+            cell.indent = CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent * 2
+            cell.toolTip = Self.nodeDetail(node)
+            mark(cell, with: notesByRecord[node.key] ?? [])
+            return cell
+        }
         cell.showsIcon("node.\(node.kind).\(node.level)")
         // By groups a node stands where the functions beside it do: under its
         // group, under Other, or a peripheral under its kind's heading, past
@@ -657,7 +666,8 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         case .full: L("fully reviewed")
         case .partial: L("partly reviewed")
         case .decompiled: L("decompiler only")
-        case .library: L("library type")
+        case .library: node.library.map { L("library type: %1$@", title(of: CodeReaderState.LibrarySection($0))) }
+            ?? L("library type")
         }
         let gaps = node.gaps.map { gap -> String in
             switch gap {
@@ -669,8 +679,11 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             case .registerTypes: L("a register's bits are not all named")
             }
         }
-        let review = gaps.isEmpty ? L("Review: %1$@", level)
+        var review = gaps.isEmpty ? L("Review: %1$@", level)
             : L("Review: %1$@ — %2$@", level, gaps.joined(separator: ", "))
+        // A shared type no agent has named the library of is listed with the
+        // module's own until one does (TOOL_CONTRACTS §16.1 L4).
+        if node.unnamedLibrary == true { review += "\n" + L("A shared type: its library is not named yet") }
         guard let grouping = groupingDetail(node) else { return review }
         return grouping + "\n" + review
     }

@@ -2175,10 +2175,18 @@ public enum GhidraTools {
                   + "origin says `withdrawn`, and no proposal overrides that. Owners already "
                   + "running hold their copy of the archive until they restart. `ghidra_type_uses` lists what "
                   + "still names it, to walk and correct. A program that holds a type keeps its own copy: `name` "
-                  + "alone answers that one, never the shared one. After a shared type was replaced — an applied "
-                  + "proposal, said on the ticket — `take_shared: true` with `name` puts the shared types' copy "
-                  + "in place of the program's own wherever it is used (`taken_from_shared`); do that before the "
-                  + "module's next publish, which otherwise reads the old copy as a replacement and is refused.",
+                  + "alone answers that one, never the shared one. "
+                  + "A shared type is a library's, not a module's: `library` names it — the specification or reference "
+                  + "code (edk2, amd, intel), the firmware vendor (insyde, ami, phoenix, byosoft), the laptop maker "
+                  + "(lenovo, dell, hp, asus, acer, msi, getac, …), the ODM (compal, quanta, wistron, …), the chip "
+                  + "vendor (ite, nuvoton, ene, …), or board:<board> for what only one board's images share — beside "
+                  + "the `c` that defines it, or with `name`. A publish shares no type without one (`type_library`); "
+                  + "name only what you know. `take_shared: true` with `name` takes the shared type into the module "
+                  + "— in place of the program's own copy wherever it is used (`taken_from_shared`) — as the "
+                  + "library's: it is not this module's to offer back, each publish first brings it to the archive's "
+                  + "version (`types_refreshed`), and an edit of it here is refused (`taken_type`): change it with "
+                  + "`ghidra_type_propose`. A type taken by its name is the same. Take a type another module wrote "
+                  + "instead of defining it again; after an applied proposal, said on the ticket, nothing is to do.",
                   ["c": AgentSchema.string("The C text."),
                    "name": AgentSchema.string("Without `c`: the type to describe, comment or delete."),
                    "description": AgentSchema.string("What the type is, and its source."),
@@ -2187,12 +2195,13 @@ public enum GhidraTools {
                    "delete": AgentSchema.boolean("Remove the type `name` from the program. No `c` with it."),
                    "shared": AgentSchema.boolean("With `delete`: from the shared review archive, not the program."),
                    "take_shared": AgentSchema.boolean("With `name` alone: the shared review types' copy replaces the program's own wherever it is used."),
+                   "library": AgentSchema.string("The library the type belongs to, with `c` or `name`: edk2, amd, intel, insyde, ami, phoenix, a laptop maker, an ODM, a chip vendor, or board:<board>. Required before a new type is shared."),
                    "reason": AgentSchema.string("With `shared`: why the name is withdrawn. Required, and recorded."),
                    "comments": ["type": "object", "additionalProperties": ["type": "string"],
                                 "description": "A comment per field or enum member, by its name."],
                    "display": ["type": "object", "description": .string(GhidraTools.displayWords)]],
                   required: []) { arguments in
-                var body = try optional(arguments, ["c", "name", "description"])
+                var body = try optional(arguments, ["c", "name", "description", "library"])
                 if try arguments.bool("take_shared", default: false) {
                     guard body["c"] == nil, body["name"] != nil, !(try arguments.bool("delete", default: false)),
                           !(try arguments.bool("shared", default: false)) else {

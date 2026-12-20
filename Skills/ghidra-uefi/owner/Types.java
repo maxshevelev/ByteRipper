@@ -187,8 +187,11 @@ final class Types {
      */
     private void nameMembers(DataType type) {
         List<DataType> left = new ArrayList<>();
-        for (DataType nested : Owner.programTypesWithin(type)) Owner.nameFunctionPointerMembers(nested, left);
-        Owner.nameFunctionPointerMembers(type, left);
+        java.util.Set<String> taken = Harvest.takenTypes(program);
+        for (DataType nested : Owner.programTypesWithin(type)) {
+            if (!taken.contains(nested.getName())) Owner.nameFunctionPointerMembers(nested, left);
+        }
+        if (!Owner.ofTaken(type, taken)) Owner.nameFunctionPointerMembers(type, left);
         owner.removeUnusedParserTypes(left);
     }
 
@@ -263,6 +266,8 @@ final class Types {
             if (!Owner.madeHere(put)) manager.disassociate(put);
             sayAlike(each.type, put);
             if (put instanceof FunctionDefinition function) dropWrappers(function);
+            // A taken structure is the library's (TOOL_CONTRACTS §16.1 L2): a
+            // typedef this module gives it leaves its members as they are.
             if (put instanceof TypeDef def && def.getDataType() instanceof Composite) nameMembers(put);
         }
         if (replaced.size() > 0) answer.add("edk2_replaced", replaced);
@@ -1565,8 +1570,9 @@ final class Types {
      * typedef and the type it names go together.
      */
     DataType takeShared(String name) throws Exception {
-        if (owner.reviewArchive() == null) throw new Owner.Failure(409, "this owner has no shared review types");
-        DataType theirs = Owner.find(owner.reviewArchive(), name);
+        ghidra.program.model.data.FileDataTypeManager archive = owner.currentReviewArchive();
+        if (archive == null) throw new Owner.Failure(409, "this owner has no shared review types");
+        DataType theirs = Owner.find(archive, name);
         if (theirs == null) throw new Owner.Failure(404, "the shared review types hold no " + name);
         DataType own = ownCopy(theirs.getName());
         if (own == null) return manager.resolve(theirs, STANDS);

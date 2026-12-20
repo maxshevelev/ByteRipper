@@ -138,6 +138,10 @@ public actor TypeProposalBook {
         public var state: State
         public var decided: Decision?
         public var applied: Applied?
+        /// TOOL_CONTRACTS §16.1 L5: the version the module held of types the
+        /// archive holds as another module's, kept before the module took
+        /// the archive's. Nil for an agent's proposal.
+        public var migration: Migration? = nil
 
         /// The vote that counts for each agent, by lowercased name.
         public var current: [Vote] {
@@ -150,10 +154,18 @@ public actor TypeProposalBook {
 
         enum CodingKeys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
-            case decided, applied
+            case decided, applied, migration
             case moduleC = "module_c"
             case sharedC = "shared_c"
         }
+    }
+
+    /// Where an L5 migration proposal's text came from.
+    public struct Migration: Codable, Equatable, Sendable {
+        /// The module's revision that held it; nil before its first.
+        public var revision: Int?
+
+        public init(revision: Int?) { self.revision = revision }
     }
 
     /// A proposal as a reader gets it: the proposal and its counts.
@@ -372,13 +384,14 @@ public actor TypeProposalBook {
             throw refused("this module's publish replaces no shared type and no registry entry: there is nothing to "
                 + "propose", status: 409)
         }
-        if let live = proposals.values.first(where: { $0.module == module && $0.state.isLive && $0.change == nil }) {
+        if let live = proposals.values.first(where: { $0.module == module && $0.state.isLive && $0.change == nil
+            && $0.migration == nil }) {
             throw refused("proposal \(live.id) for this module is still \(live.state.rawValue): withdraw it first, "
                 + "or let it be decided", status: 409)
         }
         let wanted = Set(draft.names)
         if let other = proposals.values.first(where: { $0.state.isLive && $0.bits == draft.bits
-            && !wanted.isDisjoint(with: $0.names) }) {
+            && $0.migration == nil && !wanted.isDisjoint(with: $0.names) }) {
             let shared = wanted.intersection(other.names).sorted().joined(separator: ", ")
             throw refused("proposal \(other.id) of \(other.name ?? other.module) already proposes \(shared): "
                 + "vote on it, or wait until it is decided", status: 409)
@@ -398,6 +411,40 @@ public actor TypeProposalBook {
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)
         try keep(proposal)
         return proposal
+    }
+
+    /// TOOL_CONTRACTS §16.1 L5: the module's own version of types the archive
+    /// holds as another module's, kept as a proposal before the module takes
+    /// the archive's. It waits for a reviewer: no rule of one live proposal
+    /// per module or per type stops it, and none stops another for it. A name
+    /// a live migration proposal of the module already keeps is not filed
+    /// again; nil when none is left.
+    public func fileMigration(_ draft: Draft, revision: Int?, now: Date = Date()) throws -> Proposal? {
+        let module = draft.module.lowercased()
+        let kept = Set(proposals.values.filter { $0.module == module && $0.state.isLive && $0.migration != nil }
+            .flatMap(\.names))
+        let names = draft.names.filter { !kept.contains($0) }.sorted()
+        guard !names.isEmpty else { return nil }
+        let held = draft.name ?? module
+        var proposal = Proposal(
+            id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), module: module,
+            name: draft.name, bits: draft.bits, names: names,
+            moduleC: draft.moduleC.filter { names.contains($0.key) }, sharedC: draft.sharedC.filter { names.contains($0.key) },
+            origins: draft.origins.filter { names.contains($0.key) }, entries: nil, change: nil,
+            author: "byteripper-server", holder: "server",
+            reason: "L5 migration, the version \(held) held at revision \(revision.map(String.init) ?? "none"): the shared "
+                + "archive holds these types as another module's, and this module now takes the archive's. Read both "
+                + "and agree if the module's version is the right one.",
+            votes: [], state: .open, decided: nil, applied: nil)
+        proposal.migration = Migration(revision: revision)
+        try keep(proposal)
+        return proposal
+    }
+
+    /// The module's agreed migration proposals: their text is the module's
+    /// own again at its next publish, which then applies them.
+    public func agreedMigrations(module: String) -> [Proposal] {
+        agreed(module: module).filter { $0.migration != nil }
     }
 
     /// A change of the registry proposed: one live proposal per entry or body.

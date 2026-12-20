@@ -52,7 +52,7 @@ final class GhidraOwnerUnpublishedTests: XCTestCase {
         try await post("/v1/rename/function", ["address": first, "name": "UnpublishedProbeOne"])
         try await post("/v1/set/comment", ["address": first, "kind": "plate", "text": "probe"])
         try await post("/v1/set/comment", ["address": second, "kind": "plate", "text": "probe"])
-        try await post("/v1/type", ["c": "typedef struct _UNPUBLISHED_PROBE { unsigned int Size; } UNPUBLISHED_PROBE;"])
+        try await post("/v1/type", ["library": "amd", "c": "typedef struct _UNPUBLISHED_PROBE { unsigned int Size; } UNPUBLISHED_PROBE;"])
 
         func check() async throws {
             let listed = try await groups()

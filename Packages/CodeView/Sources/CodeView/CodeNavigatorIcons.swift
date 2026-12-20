@@ -160,6 +160,21 @@ enum CodeNavigatorIcon {
         (fontSize + 3).rounded()
     }
 
+    /// Two marks side by side, a gap between them: a library's badge and the
+    /// sign of what it holds, as the listing's header shows a library
+    /// function or type.
+    static func pair(_ first: (glyph: Glyph, color: NSColor), _ second: (glyph: Glyph, color: NSColor),
+                     side: CGFloat) -> NSImage {
+        let left = image(first.glyph, color: first.color, side: side)
+        let right = image(second.glyph, color: second.color, side: side)
+        let gap = (side * 0.25).rounded()
+        return NSImage(size: NSSize(width: left.size.width + gap + right.size.width, height: side), flipped: false) { _ in
+            left.draw(in: NSRect(origin: .zero, size: left.size))
+            right.draw(in: NSRect(origin: NSPoint(x: left.size.width + gap, y: 0), size: right.size))
+            return true
+        }
+    }
+
     /// The mark at `side` points. `inverted` is the mark on a selected row:
     /// every mark keeps its own colours there, on a light plate — a filled
     /// one with the plate showing as a frame around its square, as a library

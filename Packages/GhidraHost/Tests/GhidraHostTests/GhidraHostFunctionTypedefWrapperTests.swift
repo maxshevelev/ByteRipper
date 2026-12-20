@@ -31,7 +31,8 @@ final class GhidraHostFunctionTypedefWrapperTests: XCTestCase {
         defer { Task { await host.stop(writer); await host.stop(reader) } }
         func type(_ module: SHA256Digest, _ body: [String: Any]) async throws -> [String: Any] {
             try await host.take(module)
-            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject:
+                body["c"] == nil ? body : body.merging(["library": "amd"]) { given, _ in given })))
         }
         func definition(_ module: SHA256Digest) async throws -> [String: Any] {
             try json(await host.read(module, "/v1/type?name=WRAP_GET_SIZE"))

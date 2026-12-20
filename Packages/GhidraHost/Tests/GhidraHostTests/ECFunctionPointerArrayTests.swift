@@ -37,7 +37,7 @@ final class ECFunctionPointerArrayTests: XCTestCase {
         defer { Task { await host.stop(module) } }
 
         _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
-            "c": "typedef void (*INTC_ISR_HANDLER)(void);"]))
+            "library": "ite", "c": "typedef void (*INTC_ISR_HANDLER)(void);"]))
         func setData(_ address: String, _ name: String, _ type: String) async throws -> String {
             let body = try JSONSerialization.data(withJSONObject: ["address": address, "name": name, "type": type])
             return "\(try json(try await host.write(module, "/v1/set/data", body: body)))"

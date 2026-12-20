@@ -97,6 +97,8 @@ public actor GhidraHost {
             case libraryMarks = "library_marks"
             /// The review's types could not be merged into the shared archive.
             case typesMerge = "types_merge"
+            /// The types taken from the shared archive could not be brought to its version.
+            case typesRefresh = "types_refresh"
             /// The kept project could not be packed into the store.
             case projectKept = "project_kept"
         }
@@ -126,6 +128,15 @@ public actor GhidraHost {
         /// The shared types this publish replaced without a vote: its module
         /// wrote them and no other module of its size holds them.
         public var typesTakenAsOrigin: [String] = []
+        /// The types the module took from the shared archive that this publish
+        /// brought to the archive's version first (TOOL_CONTRACTS §16.1 L3).
+        public var typesRefreshed: [TakenRefreshed] = []
+        /// Taken types the archive no longer holds: the review's own again.
+        public var typesReturned: [String] = []
+        /// L5: own types the archive holds as another module's, taken.
+        public var typesAdopted: [String] = []
+        /// L5: the migration proposal that kept the module's own versions.
+        public var typeMigration: String?
         /// The registry entries this publish replaced without a vote: its
         /// module wrote them and no other module of its size holds them.
         public var libraryTakenAsOrigin: [String] = []

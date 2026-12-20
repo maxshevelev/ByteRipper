@@ -460,6 +460,8 @@ public class Owner {
                     case "/v1/library/decline" -> write(exchange, this::libraryDecline);
                     case "/v1/type" -> write(exchange, grouped(types::write, "types"));
                     case "/v1/types/refresh" -> write(exchange, this::refreshTaken);
+                    case "/v1/types/adopt" -> write(exchange, this::adoptShared);
+                    case "/v1/types/restore" -> write(exchange, this::restoreOwn);
                     case "/v1/save" -> write(exchange, body -> {
                         if (program.isChanged()) saveProgram("save");
                         JsonObject answer = identity();
@@ -2455,6 +2457,15 @@ public class Owner {
         try {
             ExportCode export = new ExportCode();
             export.setScriptArgs(new String[] {out.getPath()});
+            // The types the program took from the shared archive, each with
+            // its library there: the panel lists them under it (§16.1 L4).
+            java.util.Map<String, String> shared = new java.util.TreeMap<>();
+            JsonObject origins = isArchive(reviewTypes) ? readOrigins() : new JsonObject();
+            for (String name : Harvest.takenTypes(program)) {
+                shared.put(name, libraryOf(origins, name));
+                if (origins.has("_" + name)) shared.put("_" + name, libraryOf(origins, "_" + name));
+            }
+            ExportCode.sharedTypes = shared;
             PrintWriter log = new PrintWriter(System.out, true);
             export.execute(new GhidraState(null, project.getProject(), program, null, null, null),
                            new ScriptControls(log, log, TaskMonitor.DUMMY));
@@ -2638,23 +2649,98 @@ public class Owner {
                 continue;
             }
             if (Types.same(own, theirs)) continue;
-            String before = layoutOf(own);
-            DataType now = types.takeShared(name);
-            String after = layoutOf(now);
+            updated.add(takeSharedRow(name, own));
+        }
+        // TOOL_CONTRACTS §16.1 L5: an own type the archive holds as another
+        // module's is that module's. The same text is taken at once; another
+        // text is answered as `diverged`, unchanged, for the server to file as
+        // a proposal before `/v1/types/adopt` takes the archive's.
+        JsonObject origins = readOrigins();
+        String self = options.get("module");
+        JsonArray diverged = new JsonArray(), adopted = new JsonArray();
+        for (String name : Harvest.reviewTypes(program).keySet()) {
+            String origin = originOf(origins, name);
+            if (origin.isEmpty() || origin.equalsIgnoreCase(self)) continue;
+            DataType own = find(manager, name), theirs = find(reviewArchive, name);
+            if (own == null || theirs == null) continue;
+            if (Types.same(own, theirs)) {
+                Harvest.recordTaken(program, name);
+                adopted.add(name);
+                continue;
+            }
             JsonObject row = new JsonObject();
             row.addProperty("name", name);
-            row.addProperty("layout_changed", !before.equals(after));
-            if (!before.equals(after)) {
-                row.addProperty("old_layout", before);
-                row.addProperty("new_layout", after);
-                JsonArray uses = new JsonArray();
-                for (String use : typeUsedBy(now, 40)) uses.add(use);
-                row.add("uses", uses);
-            }
-            updated.add(row);
+            row.addProperty("origin", origin);
+            row.addProperty("module_c", ExportCode.typeC(own));
+            row.addProperty("shared_c", ExportCode.typeC(theirs));
+            diverged.add(row);
         }
         if (updated.size() > 0) answer.add("updated", updated);
         if (returned.size() > 0) answer.add("returned", returned);
+        if (adopted.size() > 0) answer.add("adopted", adopted);
+        if (diverged.size() > 0) answer.add("diverged", diverged);
+        return answer;
+    }
+
+    /** A taken type brought to the archive's version, as `updated` lists it. */
+    private JsonObject takeSharedRow(String name, DataType own) throws Exception {
+        String before = layoutOf(own);
+        DataType now = types.takeShared(name);
+        String after = layoutOf(now);
+        JsonObject row = new JsonObject();
+        row.addProperty("name", name);
+        row.addProperty("layout_changed", !before.equals(after));
+        if (!before.equals(after)) {
+            row.addProperty("old_layout", before);
+            row.addProperty("new_layout", after);
+            JsonArray uses = new JsonArray();
+            for (String use : typeUsedBy(now, 40)) uses.add(use);
+            row.add("uses", uses);
+        }
+        return row;
+    }
+
+    /**
+     * TOOL_CONTRACTS §16.1 L5: the own types `names` the archive holds as
+     * another module's, taken — once the server has kept their own text as a
+     * proposal. A name no longer on the own list is passed over.
+     */
+    private JsonObject adoptShared(JsonObject body) throws Exception {
+        refreshReviewArchive();
+        if (reviewArchive == null) throw new Failure(409, "this owner has no shared review types");
+        JsonObject answer = identity();
+        java.util.Set<String> own = Harvest.reviewTypes(program).keySet();
+        JsonArray updated = new JsonArray();
+        for (JsonElement element : body.getAsJsonArray("names")) {
+            String name = element.getAsString();
+            DataType mine = find(program.getDataTypeManager(), name);
+            if (!own.contains(name) || mine == null || find(reviewArchive, name) == null) continue;
+            Harvest.recordTaken(program, name);
+            updated.add(takeSharedRow(name, mine));
+        }
+        answer.add("updated", updated);
+        return answer;
+    }
+
+    /**
+     * TOOL_CONTRACTS §16.1 L5: an agreed migration proposal's text, the
+     * module's own again: off the taken list and defined, so the publish
+     * offers it under the proposal that agreed it.
+     */
+    private JsonObject restoreOwn(JsonObject body) throws Exception {
+        JsonObject types = body.getAsJsonObject("types");
+        JsonObject answer = identity();
+        JsonArray restored = new JsonArray();
+        for (String name : types.keySet()) Harvest.forgetTaken(program, name);
+        for (String name : types.keySet()) {
+            JsonObject define = new JsonObject();
+            define.addProperty("c", types.get(name).getAsString());
+            String library = libraryOf(readOrigins(), name);
+            if (!library.isEmpty()) define.addProperty("library", library);
+            this.types.write(define);
+            restored.add(name);
+        }
+        answer.add("restored", restored);
         return answer;
     }
 
@@ -3156,13 +3242,17 @@ public class Owner {
     private boolean nameFunctionPointerMembers() {
         boolean changed = false;
         java.util.List<DataType> left = new java.util.ArrayList<>();
+        // A taken type is the library's (TOOL_CONTRACTS §16.1 L2): an own
+        // type built of it leaves its members as the archive names them.
+        java.util.Set<String> taken = Harvest.takenTypes(program);
         for (String name : new java.util.ArrayList<>(Harvest.reviewTypes(program).keySet())) {
             DataType type = find(program.getDataTypeManager(), name);
             if (type == null || type.getDataTypeManager() != program.getDataTypeManager()) continue;
             for (DataType nested : programTypesWithin(type)) {
+                if (taken.contains(nested.getName())) continue;
                 if (nameFunctionPointerMembers(nested, left)) changed = true;
             }
-            if (!nameFunctionPointerMembers(type, left)) continue;
+            if (ofTaken(type, taken) || !nameFunctionPointerMembers(type, left)) continue;
             changed = true;
             Harvest.recordType(program, type.getName(), ExportCode.typeC(type));
         }
@@ -3243,6 +3333,12 @@ public class Owner {
      * `STRUCT_field` stays as it is. `left` gets the definitions the members
      * no longer use. What a text defines is named by `Types` before it is put.
      */
+    /** Whether `type` is, or is a typedef of, a type the program took. */
+    static boolean ofTaken(DataType type, java.util.Set<String> taken) {
+        DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
+        return taken.contains(type.getName()) || (base != null && taken.contains(base.getName()));
+    }
+
     static boolean nameFunctionPointerMembers(DataType type, java.util.List<DataType> left) {
         DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
         if (!(base instanceof ghidra.program.model.data.Composite composite)) return false;
@@ -9975,6 +10071,12 @@ public class Owner {
 
     /** The shared review types, also those of another board; null where this owner has none. */
     FileDataTypeManager reviewArchive() { return reviewArchive; }
+
+    /** The shared review types as the file beside the projects holds them now: a take reads no older copy. */
+    FileDataTypeManager currentReviewArchive() throws Exception {
+        refreshReviewArchive();
+        return reviewArchive;
+    }
 
     /** EDK2's types for this module's processor; null where there are none. */
     FileDataTypeManager edk2Types() { return archive; }

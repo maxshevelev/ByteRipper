@@ -28,14 +28,15 @@ final class GhidraHostWithdrawSetTests: XCTestCase {
         let bits = GhidraHost.archiveBits(language: language)
         func versions() throws -> [TypeArchiveVersion] { try store.typeArchive(bits: bits)?.versions ?? [] }
         func define(_ c: String) async throws {
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "amd"]))
         }
         func withdraw(_ arguments: [String: Any]) async throws -> [String: Any] {
             var body = arguments
             body["delete"] = true
             body["shared"] = true
             body["reason"] = "a test set"
-            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
+            return try json(await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject:
+                body["c"] == nil ? body : body.merging(["library": "amd"]) { given, _ in given })))
         }
 
         try await define("typedef struct _WS_MAP { int Start; int Size; } WS_MAP;")

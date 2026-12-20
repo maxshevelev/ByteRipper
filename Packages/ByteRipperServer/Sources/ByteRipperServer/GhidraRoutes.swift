@@ -146,6 +146,13 @@ enum GhidraRoutes {
             let data = try await answer { try await host.typeProposalCall(call, holder: holder(request)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
+        // A shared type's library (TOOL_CONTRACTS §16.1): named in the
+        // archive's next version, or the types that have none.
+        router.add("POST", "\(prefix)/type-library", maxBodyBytes: 64 << 10, access: .rights([.ghidraUse])) { request in
+            let call = try request.json(GhidraHost.TypeLibraryRequest.self)
+            let data = try await answer { try await host.typeLibraryCall(call, holder: holder(request)) }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
         router.add("GET", "\(prefix)/issues", access: .rights([.admin])) { request in
             guard let book = host.issues else { throw HTTPError(.notFound, "this server keeps no reports") }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"],

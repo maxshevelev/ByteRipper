@@ -231,7 +231,7 @@ final class GhidraHostSharedGlobalTests: XCTestCase {
         defer { Task { for module in pair.modules { await pair.host.stop(module) } } }
         let found = try await reader(pair)
         _ = try await pair.host.write(pair.modules[0], "/v1/type", body: body([
-            "c": "typedef struct { UINT32 ProbeOnlyHere; } PROBE_MODULE_ONLY;"]))
+            "library": "amd", "c": "typedef struct { UINT32 ProbeOnlyHere; } PROBE_MODULE_ONLY;"]))
         try await type(pair, pair.modules[0], found.globals[0], "PROBE_MODULE_ONLY *")
         try await review(pair, pair.modules[0], found.functions[0])
         let offered = try await library(pair, pair.modules[0], found.functions[0])

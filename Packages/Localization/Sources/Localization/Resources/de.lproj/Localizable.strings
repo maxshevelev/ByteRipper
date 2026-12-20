@@ -216,7 +216,10 @@
 "Fully reviewed" = "Vollständig analysiert";
 "Partly reviewed" = "Teilweise analysiert";
 "Decompiler only" = "Nur Dekompiler";
-"Library functions" = "Bibliotheksfunktionen";
+"Shared Libraries" = "Gemeinsame Bibliotheken";
+"Board %1$@" = "Platine %1$@";
+"library type: %1$@" = "Bibliothekstyp: %1$@";
+"A shared type: its library is not named yet" = "Gemeinsamer Typ: Seine Bibliothek ist noch nicht benannt";
 "No body" = "Ohne Rumpf";
 "Review level not recorded" = "Analysestand nicht erfasst";
 "Review: %1$@" = "Analyse: %1$@";
@@ -2430,3 +2433,6 @@
 /* Anonymous usage statistics: Settings ▸ General (Design/ANALYTICS.md) */
 "Send anonymous usage statistics" = "Anonyme Nutzungsstatistik senden";
 "Which commands and tools are used, the approximate size of opened files, the country, and crash reports. File names, contents, addresses and anything typed are never sent." = "Welche Befehle und Werkzeuge verwendet werden, die ungefähre Größe geöffneter Dateien, das Land und Absturzberichte. Dateinamen, Inhalte, Adressen und Eingaben werden nie gesendet.";
+"What did not open stays in the saved workspace, and the next launch tries again." = "Was sich nicht öffnen ließ, bleibt im gespeicherten Arbeitsbereich, und beim nächsten Start wird es erneut versucht.";
+"The workspace as it was saved before this launch is copied to:" = "Der Arbeitsbereich, wie er vor diesem Start gespeichert war, ist kopiert nach:";
+"Forget What Did Not Open" = "Nicht Geöffnetes vergessen";

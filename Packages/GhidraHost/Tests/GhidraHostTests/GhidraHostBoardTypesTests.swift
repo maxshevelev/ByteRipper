@@ -44,7 +44,7 @@ final class GhidraHostBoardTypesTests: XCTestCase {
             return module
         }
         func define(_ module: SHA256Digest, _ c: String, comments: [String: String] = [:], description: String? = nil) async throws {
-            var body: [String: Any] = ["c": c]
+            var body: [String: Any] = ["c": c, "library": "ite"]
             if !comments.isEmpty { body["comments"] = comments }
             if let description { body["description"] = description }
             _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body))
@@ -177,7 +177,7 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         for c in ["typedef enum _TT_BOARD { TtBoard = 1 } TT_BOARD;", "typedef enum _TT_PART { TtPart = 1 } TT_PART;",
                   "typedef struct _TT_TAGGED { int Value; } TT_TAGGED;", "typedef struct _TT_X86 { TT_PART Part; } TT_X86;",
                   "typedef enum _TT_HELD { TtHeld = 1 } TT_HELD;", "typedef signed char INT8;"] {
-            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "ite"]))
         }
         _ = try await host.publish(module, by: "agent")
         // Shared still, and no longer in the program: what it holds stays. A tag goes with its typedef.

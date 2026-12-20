@@ -858,7 +858,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         try await propose(made, reviewed, source)
         // A type of the review's own, so the shared types get a version.
         _ = try await made.write(reviewed, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
-            "c": "typedef struct _STOP_TYPE { int Count; } STOP_TYPE;"]))
+            "library": "amd", "c": "typedef struct _STOP_TYPE { int Count; } STOP_TYPE;"]))
         _ = await made.stop(reviewed)
         _ = await made.stop(other)
 

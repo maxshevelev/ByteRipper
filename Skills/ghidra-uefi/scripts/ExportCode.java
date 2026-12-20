@@ -1604,6 +1604,10 @@ public class ExportCode extends GhidraScript {
                 + ", \"kind\": " + quote(typeKind(type))
                 + ", \"size\": " + Math.max(type.getLength(), 0)
                 + ", \"description\": " + quote(description == null || description.isEmpty() ? null : description)
+                + (sharedTypes.containsKey(type.getName())
+                    ? ", \"shared\": true, \"library\": " + quote(sharedTypes.get(type.getName()).isEmpty()
+                        ? null : sharedTypes.get(type.getName()))
+                    : "")
                 + ", \"c\": " + quote(typeC(type)) + "}");
         }
         json.append("  \"types\": [").append(String.join(", ", entries)).append("],\n");
@@ -2090,6 +2094,13 @@ public class ExportCode extends GhidraScript {
 
     /** The map of the program this run, or the owner, works on. */
     public static AddressMap addressMap = AddressMap.IDENTITY;
+    /**
+     * The types the program took from the shared review archive, each with
+     * its library there ("" for none named yet): a library's types, not the
+     * module's (TOOL_CONTRACTS §16.1). Set by the owner before it exports;
+     * empty for an export of its own.
+     */
+    public static java.util.Map<String, String> sharedTypes = java.util.Map.of();
 
     /** An address's linear number: what `hex` writes. */
     public static long linear(Address address) {

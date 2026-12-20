@@ -141,7 +141,7 @@ final class GhidraOwnerGroupTests: XCTestCase {
         XCTAssertEqual(written["description"] as? String, "Kept reads.")
 
         // A type joins as it is defined, a function as it is named, a datum as it is set.
-        let typed = try await post("/v1/type", ["c": "typedef enum _TEST_GROUP_MODE { TestGroupOff = 0, TestGroupOn = 1 } TEST_GROUP_MODE;",
+        let typed = try await post("/v1/type", ["library": "amd", "c": "typedef enum _TEST_GROUP_MODE { TestGroupOff = 0, TestGroupOn = 1 } TEST_GROUP_MODE;",
                                                 "group": "Cache"])
         XCTAssertEqual(typed["group"] as? String, "Cache")
         let renamed = try await post("/v1/rename/function", ["address": function, "name": "TestGroupedFunction",
@@ -189,7 +189,7 @@ final class GhidraOwnerGroupTests: XCTestCase {
         let store = try await open()
         let first = try await published(store)
         let global = try await globals(first)[0]
-        _ = try await post("/v1/type", ["c": "typedef enum _TEST_GLOBAL_CAUSE { TestCauseA = 0xEC, TestCauseB = 0xFD } TEST_GLOBAL_CAUSE;"])
+        _ = try await post("/v1/type", ["library": "amd", "c": "typedef enum _TEST_GLOBAL_CAUSE { TestCauseA = 0xEC, TestCauseB = 0xFD } TEST_GLOBAL_CAUSE;"])
         _ = try await post("/v1/set/data", ["address": global, "name": "gTestGlobalCause", "type": "TEST_GLOBAL_CAUSE"])
         let artifact = try await published(store)
         XCTAssertTrue(artifact.types.contains { $0.name == "TEST_GLOBAL_CAUSE" }, "exported for the global")

@@ -76,7 +76,7 @@ final class GhidraHostECSysregTests: XCTestCase {
 
         // a79c591d: the reporter's state, then the equate.
         try await host.take(module)
-        _ = try await post("/v1/type", ["c": "typedef unsigned char UINT8;"])
+        _ = try await post("/v1/type", ["library": "ite", "c": "typedef unsigned char UINT8;"])
         _ = try await post("/v1/set/data", ["address": "0x80000", "name": "TaskEventPending", "type": "UINT8[32]"])
         let before = "\(try await read("/v1/function/0x3800"))"
         XCTAssertTrue(before.contains("TaskEventPending + 1"), "the state the issue was filed on: \(before)")

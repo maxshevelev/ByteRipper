@@ -86,9 +86,9 @@ final class GhidraHostSiblingTests: XCTestCase {
         _ = try await post(source, "/v1/rename/function", ["address": ownSource, "name": "TheTargetNamesIt"])
         // A one-byte enum, and a structure over it with a function-pointer
         // field: its function type is Ghidra's, not the review's.
-        _ = try await post(source, "/v1/type", ["c": "typedef enum _T_CODE {\n    TA = 0x1\n} T_CODE;", "size": 1,
+        _ = try await post(source, "/v1/type", ["library": "amd", "c": "typedef enum _T_CODE {\n    TA = 0x1\n} T_CODE;", "size": 1,
                                                 "description": "A code."])
-        _ = try await post(source, "/v1/type", ["c": "typedef struct _T_REC {\n    UINT8 Slot;\n    T_CODE Code;\n"
+        _ = try await post(source, "/v1/type", ["library": "amd", "c": "typedef struct _T_REC {\n    UINT8 Slot;\n    T_CODE Code;\n"
                                                 + "    UINT8 Spare[2];\n    UINT32 (*Step)(void);\n} T_REC;"])
         _ = try await post(source, "/v1/set/description", ["text": "# A\n\nSee [CarriedRelocated](\(relocatedSource)).\n"])
         _ = try await host.publish(source, by: "agent")

@@ -696,10 +696,18 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         public let size: Int
         public let description: String?
         public let c: String
+        /// Taken from the shared review types: a library's type, not the
+        /// module's (TOOL_CONTRACTS §16.1). False in an artifact from before.
+        public let shared: Bool
+        /// The shared type's library (`edk2`, `amd`, `board:NM-D562`, …); nil
+        /// for one shared before every type had one.
+        public let library: String?
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             name = try container.decode(String.self, forKey: .name)
+            shared = try container.decodeIfPresent(Bool.self, forKey: .shared) ?? false
+            library = try container.decodeIfPresent(String.self, forKey: .library)
             path = try container.decodeIfPresent(String.self, forKey: .path)
             kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "builtin"
             size = try container.decodeIfPresent(Int.self, forKey: .size) ?? 0
@@ -708,7 +716,7 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case name, path, kind, size, description, c
+            case name, path, kind, size, description, c, shared, library
         }
     }
 

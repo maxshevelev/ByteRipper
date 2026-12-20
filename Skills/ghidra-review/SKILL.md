@@ -382,6 +382,24 @@ strings, take-out, split, votes — is in `reference/library.md`.
 
 ## 6. Shared definitions
 
+A shared type is a library's, as a registry entry is a library function: it
+belongs to exactly one library, and the module that uses it holds a copy only
+because Ghidra decompiles from the program's own types.
+
+- **Name the library** of every type you define with `library` beside its
+  `c` (`ghidra_type`): `edk2`, `amd`, `intel`, the firmware vendor (`insyde`,
+  `ami`, `phoenix`, `byosoft`), the laptop maker, the ODM, the chip vendor
+  (`ite`, `nuvoton`, `ene`, …), or `board:<board>` for what only one board's
+  images share. A publish shares no type without one (`type_library`). Name
+  only what the source or the uses show.
+- **Take, do not define again.** A type the shared archive already holds is
+  taken (`take_shared`), not written again: a taken type is not the module's,
+  its publish never offers it back, and each publish first brings it to the
+  archive's version (`types_refreshed`). An edit of a taken type is refused
+  (`taken_type`); a correction goes through a proposal.
+- **A type shared without a library** — before this rule — is named with
+  `ghidra_type_library`, when you know it; `bits` alone lists them.
+
 A shared type or registry entry is changed by additions freely; a replacement
 needs a proposal (`ghidra_type_propose`) with the instructions that prove it,
 agreed by two other agents (`ghidra_type_vote`) or by the person on the

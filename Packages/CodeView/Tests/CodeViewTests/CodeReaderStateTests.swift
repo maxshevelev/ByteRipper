@@ -260,6 +260,50 @@ final class CodeReaderStateTests: XCTestCase {
         XCTAssertTrue(state.isSectionExpanded(.edk2), "revealing a hidden function opens its kind")
     }
 
+    /// TOOL_CONTRACTS §16.1 L4: Shared Libraries holds a library per node,
+    /// its types first and then its functions; a vendor follows the known
+    /// libraries and a board follows the vendors. By address only the types
+    /// are there, after the module's own; choosing one opens its library.
+    func testALibrarysTypesComeBeforeItsFunctions() throws {
+        let artifact = try throughARegistry("""
+        {"script_version":8,
+         "functions":[
+          {"entry":"0x100","name":"IoWrite","review_level":"library","library_kind":"amd","instructions":[]},
+          {"entry":"0x500","name":"Mine","review_level":"full","instructions":[]}]}
+        """)
+        var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil))
+        func node(_ name: String, library: String?) -> CodeNodes.Node {
+            var node = CodeNodes.Node(kind: .type, name: name, c: "typedef int \(name);",
+                                      level: library == nil ? .full : .library, gaps: [], address: nil)
+            node.library = library
+            return node
+        }
+        state.setNodes(CodeNodes(nodes: [node("OWN_T", library: nil), node("AMD_CPM", library: "amd"),
+                                         node("EC_RAM", library: "board:NM-D562"), node("INSYDE_T", library: "insyde")],
+                                 registerNames: []))
+        state.show(.groups)
+        XCTAssertEqual(state.functionRows, [
+            .node(0), .function(1, level: 0),
+            .group(.library),
+            .section(.amd), .node(1), .function(0, level: 2),
+            .section(CodeReaderState.LibrarySection("insyde")), .node(3),
+            .section(CodeReaderState.LibrarySection("board:NM-D562")), .node(2)
+        ])
+        XCTAssertEqual(state.groupCount(at: 2), 4)
+        XCTAssertEqual(state.groupCount(at: 3), 2, "a library counts its types and its functions")
+
+        state.show(.address)
+        XCTAssertEqual(Array(state.functionRows.prefix(4)), [
+            .nodeKind(.type), .group(.library), .section(.amd), .node(1)
+        ], "by address the library types follow the module's own, closed, without the functions")
+        XCTAssertTrue(state.functionRows.contains(.function(0, level: 0)), "the function stays in its place")
+
+        state.toggleSectionExpanded(.amd)
+        XCTAssertFalse(state.functionRows.contains(.node(1)))
+        XCTAssertTrue(state.selectNode(1), "choosing a library type opens its library")
+        XCTAssertTrue(state.functionRows.contains(.node(1)))
+    }
+
     /// The call tree holds the ways down to the selected function and what it
     /// calls, and no other function: each way starts at what nothing calls.
     func testTheTreeHoldsTheWaysDownToTheSelectedFunction() throws {

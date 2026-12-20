@@ -87,7 +87,7 @@ final class ECStubAndEnumEquateTests: XCTestCase {
                                               "name": "RenamedMember", "enum": "TEST_EQUATE_ENUM"])
         XCTAssertEqual(first["name"] as? String, "KeptMember")
         let again = "enum TEST_EQUATE_ENUM { KeptMember = \(places[0].2), OtherName = \(places[1].2) };"
-        let answer = try await post("/v1/type", ["c": again])
+        let answer = try await post("/v1/type", ["library": "ite", "c": again])
         XCTAssertEqual(answer["equates_kept"] as? Int, 1, "\(answer)")
         let orphaned = answer["equates_orphaned"] as? [[String: Any]] ?? []
         XCTAssertEqual(orphaned.first?["member"] as? String, "RenamedMember", "\(answer)")
@@ -129,21 +129,21 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         }
         let places = try await immediates(host, module)
         let c = "enum TEST_WIDE_ENUM { FirstMember = \(places[0].2), SecondMember = \(places[1].2) };"
-        _ = try await post("/v1/type", ["c": c])
+        _ = try await post("/v1/type", ["library": "ite", "c": c])
         for (index, name) in ["FirstMember", "SecondMember"].enumerated() {
             _ = try await post("/v1/set/equate", ["address": places[index].0, "operand": places[index].1,
                                                   "name": name, "enum": "TEST_WIDE_ENUM"])
         }
 
         let packed = c.replacingOccurrences(of: "enum TEST_WIDE_ENUM", with: "enum __attribute__((packed)) TEST_WIDE_ENUM")
-        let attributed = try await post("/v1/type", ["c": packed])
+        let attributed = try await post("/v1/type", ["library": "ite", "c": packed])
         XCTAssertEqual(attributed["unchanged"] as? Bool, true, "the same enum, and its equates untouched: \(attributed)")
 
-        let resized = try await post("/v1/type", ["c": c, "size": 3])
+        let resized = try await post("/v1/type", ["library": "ite", "c": c, "size": 3])
         XCTAssertEqual(resized["size"] as? Int, 3, "\(resized)")
         XCTAssertEqual(resized["unchanged"] as? Bool, false)
         XCTAssertEqual(resized["equates_kept"] as? Int, 2, "\(resized)")
-        let again = try await post("/v1/type", ["c": c])
+        let again = try await post("/v1/type", ["library": "ite", "c": c])
         XCTAssertEqual(again["size"] as? Int, 3, "a definition without `size` keeps the width: \(again)")
         XCTAssertEqual(again["unchanged"] as? Bool, true, "the same C, the same width: \(again)")
         for (index, name) in ["FirstMember", "SecondMember"].enumerated() {
@@ -152,16 +152,16 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         }
 
         // A value above two bytes still fits three (issue fb5e2dd7, 0x2BC00).
-        let flash = try await post("/v1/type", ["c": "enum TEST_FLASH_ADDR { Low = 0x80, High = 0x2BC00 };", "size": 3])
+        let flash = try await post("/v1/type", ["library": "ite", "c": "enum TEST_FLASH_ADDR { Low = 0x80, High = 0x2BC00 };", "size": 3])
         XCTAssertEqual(flash["size"] as? Int, 3, "\(flash)")
 
         var refusal = ""
-        do { _ = try await post("/v1/type", ["c": "enum TEST_NARROW_ENUM { Big = 0x123456 };", "size": 2]) } catch { refusal = "\(error)" }
+        do { _ = try await post("/v1/type", ["library": "ite", "c": "enum TEST_NARROW_ENUM { Big = 0x123456 };", "size": 2]) } catch { refusal = "\(error)" }
         XCTAssertTrue(refusal.contains("does not fit 2 byte(s)"), "a member wider than `size` is refused: \(refusal)")
 
         var widened = ""
         do {
-            _ = try await post("/v1/type", ["c": "enum TEST_WIDE_ENUM { FirstMember = \(places[0].2), SecondMember = \(places[1].2), Huge = 0x12345678 };"])
+            _ = try await post("/v1/type", ["library": "ite", "c": "enum TEST_WIDE_ENUM { FirstMember = \(places[0].2), SecondMember = \(places[1].2), Huge = 0x12345678 };"])
         } catch { widened = "\(error)" }
         XCTAssertTrue(widened.contains("with `size` for its new width"), "a kept width a member no longer fits is refused: \(widened)")
     }
@@ -174,7 +174,7 @@ final class ECStubAndEnumEquateTests: XCTestCase {
             try json(try await host.write(module, path, body: try JSONSerialization.data(withJSONObject: body)))
         }
         let places = try await immediates(host, module)
-        _ = try await post("/v1/type", ["c": "typedef enum _TEST_GROUPED_ENUM { GroupedFirst = \(places[0].2), "
+        _ = try await post("/v1/type", ["library": "ite", "c": "typedef enum _TEST_GROUPED_ENUM { GroupedFirst = \(places[0].2), "
                                             + "GroupedSecond = \(places[1].2) } TEST_GROUPED_ENUM;"])
         let answer = try await post("/v1/set/equate", ["address": places[0].0, "operand": places[0].1,
                                                        "name": "GroupedFirst", "enum": "TEST_GROUPED_ENUM",
@@ -207,7 +207,7 @@ final class ECStubAndEnumEquateTests: XCTestCase {
         // The EC's flash read: the address in a0 (high), a1, a2, a byte it
         // ignores in a3, a 16-bit count in a4 and the destination in a5.
         let entry = "0x1E596"
-        _ = try await post("/v1/type", ["c": "enum TEST_FLASH_ADDR { TestAddrLow = 0x80, TestAddrHigh = 0x2BC00 };", "size": 3])
+        _ = try await post("/v1/type", ["library": "ite", "c": "enum TEST_FLASH_ADDR { TestAddrLow = 0x80, TestAddrHigh = 0x2BC00 };", "size": 3])
         _ = try await post("/v1/set/signature", [
             "address": entry,
             "signature": "void FlashRead(TEST_FLASH_ADDR Address, UINT8 Unused, UINT16 Count, UINT8 *Dest)",
@@ -252,7 +252,7 @@ final class ECStubAndEnumEquateTests: XCTestCase {
             try json(try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body)))
         }
         let c = "typedef struct _PROBE_RECORD { unsigned char Code; unsigned char TempCpu; } PROBE_RECORD;"
-        _ = try await post(["c": c])
+        _ = try await post(["c": c, "library": "ite"])
         do {
             _ = try await post(["name": "PROBE_RECORD", "display": ["TempCpu": ["kind": "number", "colour": "red"]]])
             XCTFail("an unknown key is refused")
@@ -283,7 +283,7 @@ final class ECStubAndEnumEquateTests: XCTestCase {
             XCTAssertTrue("\(error)".contains("10 or 16"), "\(error)")
         }
         // Defined again, it keeps its display.
-        _ = try await post(["c": c])
+        _ = try await post(["c": c, "library": "ite"])
         _ = try await host.publish(module, by: "agent")
         let manifest = try XCTUnwrap(try store.analysis(module: module))
         let digest = try XCTUnwrap(manifest.reading?.review)

@@ -385,6 +385,7 @@ extension GhidraHost {
                                holder: String?, byHost: Bool) async throws -> Publication {
         try refuseUnlessFollowed(module)
         let settled = await settleFirst(module, port: record.port)
+        let refreshed = await refreshTaken(module)
         var made: PublishPlan?
         // Each round reads the program again: the writes it let in are in it,
         // and the types' decision is about the program it came from.
@@ -414,7 +415,12 @@ extension GhidraHost {
                                       typeConflictsTaken: journal.typeConflictsTaken,
                                       typeConflictOrigins: journal.typeConflictOrigins, library: journal.library,
                                       staleLinks: await staleLinks(port: record.port))
-        publication.warnings = settled.warnings + (journal.warnings ?? [])
+        publication.warnings = settled.warnings + refreshed.warnings + (journal.warnings ?? [])
+        publication.typesRefreshed = refreshed.updated
+        publication.typesReturned = refreshed.returned
+        publication.typesAdopted = refreshed.adopted
+        publication.typeMigration = refreshed.migration
+        noteLayoutsMoved(refreshed.updated, module: module, revision: journal.rev)
         publication.typesVersion = journal.typesVersion?.version
         publication.typesTakenAsOrigin = plan.snapshot.types?.takenAsOrigin ?? []
         publication.libraryTakenAsOrigin = plan.libraryTakenAsOrigin

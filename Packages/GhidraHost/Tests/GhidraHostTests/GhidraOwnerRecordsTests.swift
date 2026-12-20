@@ -407,7 +407,7 @@ final class GhidraOwnerRecordsTests: XCTestCase {
     /// `program`, the same key as the identity the compact answer drops.
     func testTheCompactTypeDefinitionKeepsTheProgramsFields() async throws {
         try await open()
-        _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": """
+        _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["library": "amd", "c": """
             typedef struct _EC_RAM_PROBE {
                 UINT8 State; /* power state */
                 UINT8 Pad;
