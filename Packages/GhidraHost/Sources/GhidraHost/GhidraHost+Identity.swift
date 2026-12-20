@@ -29,6 +29,8 @@ extension GhidraHost {
     typealias Comparisons = [String: [String: LibraryComparison]]
 
     func identity(_ module: SHA256Digest, index: LibraryIndex) async throws -> IdentifiedModule {
+        beginCall(module)
+        defer { endCall(module) }
         let port = try await owner(of: module).port
         let shapes = Set(index.entries.values.flatMap { $0.variants.map(\.body) }.filter { !$0.isShort }.map(\.shape))
         let facts = try await Self.ask(port, OwnerCalls.facts, .init(constantsOf: shapes.sorted()))

@@ -347,6 +347,8 @@ extension GhidraHost {
     func publishBody(_ module: SHA256Digest, by: String?, options: PublishOptions, holder: String?,
                      byHost: Bool) async throws -> Publication {
         if !byHost { try requireLease(module, holder: holder) }
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         return try await takingTurn(module) {
             publishingOwners[module] = record.pid
@@ -468,6 +470,8 @@ extension GhidraHost {
 
     func previewBody(_ module: SHA256Digest, entryReasons: [String: String], holder: String?) async throws -> Data {
         try tellClosed(module, holder: holder)
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         try refuseUnlessFollowed(module)
         let holding = (try? requireLease(module, holder: holder)) != nil

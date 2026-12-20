@@ -453,6 +453,8 @@ public actor GhidraHost {
         if path == Self.similarMatchPath || path.hasPrefix(Self.similarMatchPath + "?") {
             return try await similarMatch(module, query: String(path.dropFirst(Self.similarMatchPath.count + 1)), holder: holder)
         }
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         // A review's records: the owner's rows, with what the profile says of them.
         if path == Self.recordsPath || path.hasPrefix(Self.recordsPath + "?") {
@@ -496,6 +498,8 @@ public actor GhidraHost {
     /// lease is taken.
     public func preview(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil) async throws -> Data {
         try tellClosed(module, holder: holder)
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         return try await Self.call(record.port, "POST", path, body: body).data
     }
@@ -504,6 +508,8 @@ public actor GhidraHost {
     /// it takes and gives back when it held none, and counted as no write of
     /// the review — it changes an archive, not the program.
     func typesCall(_ module: SHA256Digest, _ path: String, body: Data) async throws -> Data {
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         let held = leases[module] != nil
         var token = try await lease(module, record)
@@ -556,6 +562,8 @@ public actor GhidraHost {
         // The owner first: opening one may finish the module's last publish,
         // which keeps the writes out and waits for those that run.
         let project = self.project(module)
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         try await waitForHold(module)
         writesBegun[module, default: 0] += 1

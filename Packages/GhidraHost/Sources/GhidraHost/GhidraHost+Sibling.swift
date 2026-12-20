@@ -59,6 +59,8 @@ extension GhidraHost {
         guard let targetBytes = try await programModuleBytes(target) else {
             throw GhidraHostError(.project, "\(targetState.module.name)'s program does not read back as the module", status: 409)
         }
+        beginCall(target)
+        defer { endCall(target) }
         let record = try await owner(of: target)
         let listed = try await Self.call(record.port, "GET", "/v1/functions?limit=5000").data
         let rows = ((try JSONSerialization.jsonObject(with: listed)) as? [String: Any])?["functions"] as? [[String: Any]] ?? []
@@ -164,6 +166,8 @@ extension GhidraHost {
         }
 
         // The target's review as its program holds it now.
+        beginCall(target)
+        defer { endCall(target) }
         let record = try await owner(of: target)
         _ = try await Self.call(record.port, "POST", "/v1/publish?dry_run=1", timeout: 3600)
         let targetDocument = (try JSONSerialization.jsonObject(with: try await Self.call(record.port, "GET", "/v1/review").data))
@@ -213,6 +217,8 @@ extension GhidraHost {
         // target's operand holds the same number: read each from the live
         // program, one instruction at a time.
         if pairList != nil {
+            beginCall(target)
+            defer { endCall(target) }
             let record = try await owner(of: target)
             var texts: [Int: String] = [:]
             for write in plan.writes where write.path == "set/equate" {
@@ -321,6 +327,8 @@ extension GhidraHost {
             return (name, c)
         }
         guard !reviewed.isEmpty else { return [:] }
+        beginCall(source)
+        defer { endCall(source) }
         let sourcePort = try await owner(of: source).port
         func definition(_ port: Int, _ name: String) async throws -> [String: Any]? {
             var allowed = CharacterSet.urlQueryAllowed
@@ -411,6 +419,8 @@ extension GhidraHost {
         }
         // The target's bodies, measured as the artifact measures the
         // source's: Ghidra's body, every address in it. A page at a time.
+        beginCall(target)
+        defer { endCall(target) }
         let record = try await owner(of: target)
         var targetSizes: [Int: Int] = [:], targetEntries = Set<Int>()
         var offset: Int? = 0

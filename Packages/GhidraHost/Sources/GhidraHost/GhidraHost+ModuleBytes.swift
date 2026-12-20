@@ -24,6 +24,8 @@ extension GhidraHost {
         let project = self.project(module)
         guard project.exists else { return nil }
         let state = try project.state()
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         // An 8051 program holds its banks as overlays, not the image in one
         // block: its bytes are the ones the store keeps from the create.

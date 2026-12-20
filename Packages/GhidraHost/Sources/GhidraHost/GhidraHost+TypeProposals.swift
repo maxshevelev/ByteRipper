@@ -118,6 +118,8 @@ extension GhidraHost {
         }
         // One dry export answers both: the type conflicts in its headers, the
         // registry's offer in the artifact.
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         let (raw, headers) = try await Self.call(record.port, "POST", "/v1/publish?dry_run=1", timeout: 3600)
         let origins = Self.typeOrigins(headers["x-owner-type-origins"])
@@ -284,6 +286,8 @@ extension GhidraHost {
     /// A type as the module's program and the shared archive's copy beside
     /// the projects hold it, as C; empty where one holds none.
     func typeDefinition(_ module: SHA256Digest, name: String) async throws -> (program: String, shared: String) {
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         let data = try await Self.call(record.port, "GET", "/v1/type?" + FormQuery.encode(["name": name])).data
         let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]

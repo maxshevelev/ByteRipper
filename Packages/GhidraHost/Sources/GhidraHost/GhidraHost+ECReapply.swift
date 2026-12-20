@@ -40,6 +40,8 @@ extension GhidraHost {
         if Self.ecFamily(state)?.architecture == .i8051 {
             // An 8051 module: the Keil switches its creation reads after the
             // analysis (ApplyIte8051.keilCases); nothing else.
+            beginCall(module)
+            defer { endCall(module) }
             _ = try await owner(of: module)
             let answered = try await write(module, Self.ecReapplyPath, body: Data("{}".utf8), holder: holder, byHost: true)
             noteActivity(module, holder: holder, call: Self.callName(Self.ecReapplyPath), kind: .write)
@@ -48,6 +50,8 @@ extension GhidraHost {
             try project.write(after)
             return answered
         }
+        beginCall(module)
+        defer { endCall(module) }
         let record = try await owner(of: module)
         let read = try await Self.call(record.port, "GET", "/v1/ec/image").data
         guard let object = try JSONSerialization.jsonObject(with: read) as? [String: Any],

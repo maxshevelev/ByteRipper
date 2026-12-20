@@ -23,6 +23,28 @@ final class GhidraHostOwnerRoomTests: XCTestCase {
         XCTAssertTrue(text.contains("not a defect to report"), text)
     }
 
+    /// Any call that goes through a module's owner — a sibling transfer's
+    /// source, a preview by a non-holder — holds it until the call ends.
+    func testACallInFlightHoldsItsOwner() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostOwnerRoomCalls-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects")),
+                              writer: store)
+        let module = digest(7)
+        await host.beginCall(module)
+        await host.beginCall(module)
+        var held = await host.heldNow(module)
+        XCTAssertTrue(held)
+        await host.endCall(module)
+        held = await host.heldNow(module)
+        XCTAssertTrue(held, "one call still runs")
+        await host.endCall(module)
+        held = await host.heldNow(module)
+        XCTAssertFalse(held)
+    }
+
     func testAReadOfASecondModuleStopsTheFirstsOwnerWhenOneMayRun() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count >= 2 else {
