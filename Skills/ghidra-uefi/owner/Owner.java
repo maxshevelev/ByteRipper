@@ -2658,7 +2658,7 @@ public class Owner {
         for (String name : Harvest.takenTypes(program)) {
             DataType own = find(manager, name);
             if (own == null) {
-                Harvest.forgetTaken(program, name);
+                if (!dry) Harvest.forgetTaken(program, name);
                 continue;
             }
             DataType theirs = find(reviewArchive, name);
