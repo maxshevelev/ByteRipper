@@ -455,6 +455,29 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         }
     }
 
+    /// How many bytes a datum of `type` takes — `T`, `T[N]` or a pointer —
+    /// by the sizes the artifact's types give, as a table node reads them;
+    /// nil for a type it does not size.
+    public static func byteCount(ofType type: String, in artifact: CodeArtifact) -> Int? {
+        var element = type.trimmingCharacters(in: .whitespaces)
+        var count = 1
+        if let bracket = element.firstIndex(of: "["), element.hasSuffix("]") {
+            guard let n = Int(element[element.index(after: bracket)..<element.index(before: element.endIndex)]),
+                  n > 0 else { return nil }
+            count = n
+            element = String(element[..<bracket]).trimmingCharacters(in: .whitespaces)
+        }
+        let context = TableContext(artifact: artifact)
+        let width: Int?
+        if element.hasSuffix("*") || element == "pointer" {
+            width = context.pointerWidth
+        } else {
+            width = ECFlashDataDecoder.width(of: element, types: context.types) ?? context.sizes[element]
+        }
+        guard let width, width > 0 else { return nil }
+        return width * count
+    }
+
     /// The most elements a table spells out; the rest are counted.
     static let tableRows = 512
     /// The most elements of an array field one line spells out.

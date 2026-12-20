@@ -110,6 +110,34 @@ extension CodePaneView {
         if seenLoaded { onSeenChanged?(seen) }
     }
 
+    /// The module's bytes a node stands for: a table's, or each variable's of
+    /// a group, as wide as its type says — one byte where it does not. A
+    /// type, an enumeration or a peripheral has none in the module.
+    func byteRanges(ofNode node: CodeNodes.Node) -> [(range: Range<UInt64>, name: String)] {
+        guard node.kind == .constant || node.kind == .variable else { return [] }
+        let symbols = Dictionary(artifact.symbols.map { ($0.address, $0) }, uniquingKeysWith: { first, _ in first })
+        var addresses: [CodeAddress] = []
+        if node.kind == .constant {
+            // A table is one datum; an enumeration has no address.
+            guard let address = node.address else { return [] }
+            addresses = [address]
+        } else {
+            // Each variable of the group is declared with `/* at 0x… */`.
+            var rest = node.c[...]
+            while let at = rest.range(of: "/* at 0x") {
+                let digits = rest[at.upperBound...].prefix { $0.isHexDigit }
+                if let value = UInt64(digits, radix: 16) { addresses.append(CodeAddress(value)) }
+                rest = rest[at.upperBound...]
+            }
+        }
+        return addresses.compactMap { address in
+            guard let symbol = symbols[address] else { return nil }
+            let count = symbol.type.flatMap { CodeNodes.byteCount(ofType: $0, in: artifact) } ?? 1
+            guard let range = model.moduleRange(of: address, count: count) else { return nil }
+            return (range, symbol.name)
+        }
+    }
+
     // help: panel.code.nodes
     /// Shows a node's C in place of the function's. The listing stays on
     /// the function: a node has no instructions of its own.
@@ -125,7 +153,8 @@ extension CodePaneView {
         if let previous, previous != index { leaveNode(previous) }
         noteNodeSeen(index)
         syncModeToSelection()
-        onClearFocus?()
+        let ranges = byteRanges(ofNode: state.nodes.nodes[index])
+        if ranges.isEmpty { onClearFocus?() } else { onFocusRanges?(ranges) }
         refreshDiffVisibility()
         updateC()
         updateReferences()

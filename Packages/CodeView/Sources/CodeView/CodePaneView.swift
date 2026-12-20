@@ -459,6 +459,9 @@ import ToolModuleKit
     /// The function's zone taken away: a type, a table, a constant or a group
     /// of variables shown is not the function whose bytes the zone marks.
     public var onClearFocus: (() -> Void)?
+    /// A table or a group of variables shown: its bytes, each datum with its
+    /// name, become the dump's zones in the function's place.
+    public var onFocusRanges: (([(range: Range<UInt64>, name: String)]) -> Void)?
     /// Add Annotation… on a function or an instruction: the place, and the
     /// name the form suggests as the title. The app asks for the note.
     public var onAnnotate: ((CodeLocation, String) -> Void)?

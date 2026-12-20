@@ -1356,6 +1356,17 @@ final class PaneViewModel: HexViewDataSource {
         setZones(ZoneMap(zones: [zone], focus: zone.id))
     }
 
+    /// A table's or a group of variables' bytes as the zones, each datum by
+    /// its name; the first is the focused one.
+    func focusCodeRanges(_ ranges: [(range: Range<UInt64>, name: String)]) {
+        let zones = ranges.enumerated().filter { !$0.element.range.isEmpty }.map { index, each in
+            Zone(id: index == 0 ? Self.codeRangeZoneID : "\(Self.codeRangeZoneID).\(index)",
+                 name: each.name, range: each.range)
+        }
+        guard !zones.isEmpty else { return }
+        setZones(ZoneMap(zones: zones, focus: zones[0].id))
+    }
+
     /// Takes the code screen's zone away when the screen is no longer showing
     /// these bytes. A tool-module's map is left alone.
     func clearCodeRange() {

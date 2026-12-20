@@ -27,6 +27,20 @@ final class CodeNodesTests: XCTestCase {
      "c": "struct _GPDRB_X {\n    UINT8 ACIN : 1;\n};"}
     """#
 
+    /// What the dump marks for a table or a variable: as many bytes as its
+    /// type takes, a structure's by its size, a table's by its count.
+    func testADatumIsAsWideAsItsTypeAndATableAsItsCount() throws {
+        let entry = #"""
+        {"name": "PWR_SEQ", "path": "/PWR_SEQ", "kind": "struct", "size": 6,
+         "c": "typedef struct _PWR_SEQ {\n    UINT32 Gpio;\n    UINT16 Delay;\n} PWR_SEQ;"}
+        """#
+        let artifact = try artifact(symbols: "[]", types: "[\(entry)]")
+        XCTAssertEqual(CodeNodes.byteCount(ofType: "PWR_SEQ[12]", in: artifact), 72)
+        XCTAssertEqual(CodeNodes.byteCount(ofType: "UINT16", in: artifact), 2)
+        XCTAssertEqual(CodeNodes.byteCount(ofType: "UINT8[0x10]", in: artifact), nil, "a count it cannot read")
+        XCTAssertNil(CodeNodes.byteCount(ofType: "MYSTERY", in: artifact))
+    }
+
     func testATypedefStandsForItsStructAndAnEnumIsAConstant() throws {
         let enumType = #"""
         {"name": "PWR_STATE", "path": "/PWR_STATE", "kind": "typedef", "size": 4,
