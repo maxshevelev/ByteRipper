@@ -1147,7 +1147,8 @@ cast automatically or by the rule that lets a type's sole origin replace it: eac
 reviewer's reading. It happens at the module's next publish (`types_adopted`, `type_migration`): a
 copy the same as the archive's is taken at once, another is kept as the proposal first. One agreed
 makes its text the module's own again at the module's next publish, which applies it as any agreed
-proposal.
+proposal. A type the review defined since the module's last publish is no such copy: it is a change
+of the shared type, refused and proposed as §7.5 says, and L5 leaves it alone.
 
 ## 17. Cases of part 3
 

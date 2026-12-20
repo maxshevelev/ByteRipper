@@ -142,6 +142,15 @@ public class Owner {
      * on every change, so an owner restart keeps it; a publish clears it.
      */
     private File journalFile;
+    /**
+     * The types the review defined since its last publish, kept beside the
+     * journal and cleared as it is. TOOL_CONTRACTS §16.1 L5 migrates the copies
+     * a module held before L2, never one an agent has just written: that one
+     * is a change of a shared type, refused and proposed (§7.5).
+     */
+    private File typesWrittenFile;
+    private final java.util.TreeSet<String> typesWritten = new java.util.TreeSet<>();
+    private java.util.TreeSet<String> typesWrittenExported;
     private final java.util.TreeMap<String, java.util.TreeMap<String, Long>> journal = new java.util.TreeMap<>();
     /** `journal` as the last export held it, until the host says that export is stored. */
     private java.util.TreeMap<String, java.util.TreeMap<String, Long>> journalExported;
@@ -262,6 +271,8 @@ public class Owner {
         settleWrites();
         journalFile = new File(options.get("project-dir"), "writes-journal");
         readJournal();
+        typesWrittenFile = new File(options.get("project-dir"), "types-written");
+        readTypesWritten();
 
         int port = Integer.parseInt(options.getOrDefault("port", "0"));
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
@@ -2166,9 +2177,13 @@ public class Owner {
             // writes are unpublished (issue a79e4989).
             if (!dryRun) {
                 if (mergeTypes) clearJournal();
-                else journalExported = copyOf(journal);
+                else {
+                    journalExported = copyOf(journal);
+                    typesWrittenExported = new java.util.TreeSet<>(typesWritten);
+                }
             } else if (forPublish) {
                 journalExported = copyOf(journal);
+                typesWrittenExported = new java.util.TreeSet<>(typesWritten);
             }
         } finally {
             if (dryRun) endTransaction(transaction, false, before);
@@ -2660,7 +2675,7 @@ public class Owner {
         JsonArray diverged = new JsonArray(), adopted = new JsonArray();
         for (String name : Harvest.reviewTypes(program).keySet()) {
             String origin = originOf(origins, name);
-            if (origin.isEmpty() || origin.equalsIgnoreCase(self)) continue;
+            if (origin.isEmpty() || origin.equalsIgnoreCase(self) || typesWritten.contains(name)) continue;
             DataType own = find(manager, name), theirs = find(reviewArchive, name);
             if (own == null || theirs == null) continue;
             if (Types.same(own, theirs)) {
@@ -7437,7 +7452,8 @@ public class Owner {
             || path.equals("/v1/export") || path.equals("/v1/settle")
             // A publish's own last steps: no review wrote them.
             || path.equals("/v1/library/mark") || path.equals("/v1/library/release") || path.equals("/v1/types/merge")
-            || path.equals("/v1/types/refresh")) return null;
+            || path.equals("/v1/types/refresh") || path.equals("/v1/types/adopt")
+            || path.equals("/v1/types/restore")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 
@@ -7494,12 +7510,18 @@ public class Owner {
             journalExported = null;
         }
         keepJournal();
+        if (typesWrittenExported == null) typesWritten.clear();
+        else typesWritten.removeAll(typesWrittenExported);
+        typesWrittenExported = null;
+        keepTypesWritten();
         return identity();
     }
 
     private void clearJournal() {
         journal.clear();
         keepJournal();
+        typesWritten.clear();
+        keepTypesWritten();
     }
 
     private void keepJournal() {
@@ -7511,6 +7533,37 @@ public class Owner {
                        StandardCopyOption.ATOMIC_MOVE);
         } catch (Exception error) {
             System.err.println("OWNER journal: " + error);
+        }
+    }
+
+    /** A type the review defined: L5 leaves it to the conflict and the proposal. */
+    void noteTypeWritten(String name) {
+        if (journalKind == null || !typesWritten.add(name)) return;
+        keepTypesWritten();
+    }
+
+    private void readTypesWritten() {
+        try {
+            if (typesWrittenFile == null || !typesWrittenFile.isFile()) return;
+            for (JsonElement name : JsonParser.parseString(Files.readString(typesWrittenFile.toPath())).getAsJsonArray()) {
+                typesWritten.add(name.getAsString());
+            }
+        } catch (Exception error) {
+            System.err.println("OWNER types written: " + error);
+        }
+    }
+
+    private void keepTypesWritten() {
+        if (typesWrittenFile == null) return;
+        try {
+            JsonArray names = new JsonArray();
+            for (String name : typesWritten) names.add(name);
+            File next = new File(typesWrittenFile.getPath() + ".new");
+            Files.writeString(next.toPath(), names.toString());
+            Files.move(next.toPath(), typesWrittenFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                       StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception error) {
+            System.err.println("OWNER types written: " + error);
         }
     }
 

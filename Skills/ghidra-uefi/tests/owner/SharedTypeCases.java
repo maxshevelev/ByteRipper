@@ -88,6 +88,7 @@ final class SharedTypeCases {
         bench.test("L5 an own type the archive holds as another's, the same, is taken", b -> {
             shared(writer, b, "typedef struct _LI { int A; } LI;");
             b.define("typedef struct _LI { int A; } LI;");
+            b.call("published");  // held before L2: published since
             Bench.has(b.own(), "LI");
             JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             Bench.has(String.valueOf(refreshed.get("adopted")), "LI");
@@ -95,9 +96,21 @@ final class SharedTypeCases {
             Bench.hasNot(b.own(), "LI");
             Bench.has(b.taken(), "LI");
         });
+        bench.test("L5 a type the review defined since its last publish is not migrated", b -> {
+            shared(writer, b, "typedef struct _LK { int A; } LK;");
+            b.define("typedef struct _LK { int A; int B; } LK;");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("diverged") && !refreshed.has("adopted"), refreshed);
+            Bench.has(b.own(), "LK");
+            Bench.has(b.c("LK"), "B;");
+            b.call("published");
+            refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "diverged", "LK") != null, refreshed);
+        });
         bench.test("L5 another text is answered unchanged, taken by adopt, the module's again by restore", b -> {
             shared(writer, b, "typedef struct _LJ { int A; } LJ;");
             b.define("typedef struct _LJ { int A; int B; } LJ;");
+            b.call("published");
             JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             JsonObject row = Bench.row(refreshed, "diverged", "LJ");
             Bench.check(row != null && row.get("origin").getAsString().equals(WRITER), refreshed);
@@ -111,7 +124,11 @@ final class SharedTypeCases {
             list.add("LJ");
             list.add("_LJ");
             names.add("names", list);
+            // A publish's own steps: a publish refused after them leaves no
+            // write the review did not make (Coder2's review, MEDIUM-1).
+            long before = b.writes();
             b.owner("/v1/types/adopt", "adoptShared", names);
+            Bench.same(b.writes(), before);
             Bench.has(b.taken(), "LJ");
             Bench.hasNot(b.own(), "LJ");
             Bench.hasNot(b.c("LJ"), "B;");
@@ -121,6 +138,7 @@ final class SharedTypeCases {
             JsonObject restore = new JsonObject();
             restore.add("types", texts);
             b.owner("/v1/types/restore", "restoreOwn", restore);
+            Bench.same(b.writes(), before);
             Bench.hasNot(b.taken(), "LJ");
             Bench.has(b.own(), "LJ");
             Bench.has(b.c("LJ"), "B;");

@@ -67,19 +67,26 @@ extension GhidraHost {
     /// not. A failure is a warning: what it left is done at the next publish.
     func refreshTaken(_ module: SHA256Digest) async -> TakenRefresh {
         var done = TakenRefresh()
-        do {
-            var restored: Set<String> = []
-            if let book = typeProposals {
-                var texts: [String: String] = [:]
-                for proposal in await book.agreedMigrations(module: module.hex) {
-                    for name in proposal.names { texts[name] = proposal.moduleC[name] }
-                }
-                if !texts.isEmpty {
+        // An agreed migration made the module's own again — apart from the
+        // refresh, so a text that cannot be restored never stops L3.
+        var restored: Set<String> = []
+        if let book = typeProposals {
+            var texts: [String: String] = [:]
+            for proposal in await book.agreedMigrations(module: module.hex) {
+                for name in proposal.names { texts[name] = proposal.moduleC[name] }
+            }
+            if !texts.isEmpty {
+                do {
                     _ = try await typesCall(module, "/v1/types/restore",
                                             body: try JSONSerialization.data(withJSONObject: ["types": texts]))
                     restored = Set(texts.keys)
+                } catch {
+                    done.warnings.append(PublishWarning(.typesRefresh, "the agreed migration proposals of "
+                        + texts.keys.sorted().joined(separator: ", ") + " were not made the module's own again: \(error)"))
                 }
             }
+        }
+        do {
             let data = try await typesCall(module, "/v1/types/refresh", body: Data("{}".utf8))
             struct Answer: Decodable {
                 var updated: [TakenRefreshed]?
@@ -94,6 +101,9 @@ extension GhidraHost {
             let diverged = (answer.diverged ?? []).filter { !restored.contains($0.name) }
             if !diverged.isEmpty {
                 done.migration = try await fileMigration(module, diverged)
+                if done.migration == nil, let book = typeProposals, let first = diverged.first {
+                    done.migration = await book.migrationKeeping(first.name, module: module.hex, text: first.moduleC)
+                }
                 let adopted = try await typesCall(module, "/v1/types/adopt", body: try JSONSerialization.data(
                     withJSONObject: ["names": diverged.map(\.name)]))
                 struct Adopted: Decodable { var updated: [TakenRefreshed]? }
@@ -101,9 +111,13 @@ extension GhidraHost {
                 done.adopted += diverged.map(\.name)
             }
         } catch {
-            done.warnings = [PublishWarning(.typesRefresh, "the types taken from the shared archive were not "
-                                            + "brought to its version: \(error)")]
+            done.warnings.append(PublishWarning(.typesRefresh, "the types taken from the shared archive were not "
+                                                + "brought to its version: \(error)"))
         }
+        // L3: the verifier is told when the program takes the new layout, not
+        // when a publish commits — a refused one would leave no remark, and the
+        // next refresh finds nothing changed.
+        noteLayoutsMoved(done.updated, module: module, revision: nil)
         return done
     }
 
@@ -141,8 +155,8 @@ extension GhidraHost {
     }
 
     static func layoutRemark(_ type: TakenRefreshed) -> String {
-        var text = "The shared type \(type.name) changed its layout in the shared archive, and this revision's publish took "
-            + "the new version: was \(type.oldLayout ?? "?"), is \(type.newLayout ?? "?") (size, then each field's "
+        var text = "The shared type \(type.name) changed its layout in the shared archive, and this module took the new "
+            + "version at its publish: was \(type.oldLayout ?? "?"), is \(type.newLayout ?? "?") (size, then each field's "
             + "offset+size). Read again what uses it"
         if let uses = type.uses, !uses.isEmpty { text += ": " + uses.joined(separator: "; ") }
         return text + "."

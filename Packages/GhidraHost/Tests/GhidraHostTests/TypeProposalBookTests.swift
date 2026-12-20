@@ -145,6 +145,14 @@ final class TypeProposalBookTests: XCTestCase {
         XCTAssertEqual(migration.author, "byteripper-server")
         let again = try await book.fileMigration(draft(module, ["CUT_PPI", "OTHER_T"]), revision: 8)
         XCTAssertNil(again, "what a live migration proposal keeps is not filed twice")
+        let keeping = await book.migrationKeeping("OTHER_T", module: module, text: "ours OTHER_T")
+        XCTAssertEqual(keeping, migration.id, "the answer still names the proposal that keeps it")
+        let edited = TypeProposalBook.Draft(module: module, name: "Module", bits: "Ia32", names: ["OTHER_T"],
+                                            moduleC: ["OTHER_T": "ours OTHER_T, edited since"],
+                                            sharedC: ["OTHER_T": "theirs OTHER_T"], origins: [:])
+        let refiled = try await book.fileMigration(edited, revision: 8)
+        XCTAssertEqual(refiled?.names, ["OTHER_T"], "an edit made since is kept in a proposal of its own")
+        XCTAssertEqual(refiled?.moduleC["OTHER_T"], "ours OTHER_T, edited since")
         let more = try await book.fileMigration(draft(other, ["CUT_PPI"]), revision: nil)
         XCTAssertNotNil(more, "another module's own version of the same name is kept too")
         _ = try await book.withdraw(agents.id, note: nil, by: author)

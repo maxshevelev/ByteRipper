@@ -421,9 +421,13 @@ public actor TypeProposalBook {
     /// again; nil when none is left.
     public func fileMigration(_ draft: Draft, revision: Int?, now: Date = Date()) throws -> Proposal? {
         let module = draft.module.lowercased()
-        let kept = Set(proposals.values.filter { $0.module == module && $0.state.isLive && $0.migration != nil }
-            .flatMap(\.names))
-        let names = draft.names.filter { !kept.contains($0) }.sorted()
+        // A name a live migration proposal keeps with this very text is kept
+        // already; another text of it — an edit made since — is filed again,
+        // so nothing the module held is lost.
+        let live = proposals.values.filter { $0.module == module && $0.state.isLive && $0.migration != nil }
+        let names = draft.names.filter { name in
+            !live.contains { $0.names.contains(name) && $0.moduleC[name] == draft.moduleC[name] }
+        }.sorted()
         guard !names.isEmpty else { return nil }
         let held = draft.name ?? module
         var proposal = Proposal(
@@ -439,6 +443,12 @@ public actor TypeProposalBook {
         proposal.migration = Migration(revision: revision)
         try keep(proposal)
         return proposal
+    }
+
+    /// The live migration proposal that keeps `name` of `module` with `text`.
+    public func migrationKeeping(_ name: String, module: String, text: String) -> String? {
+        proposals.values.first { $0.module == module.lowercased() && $0.state.isLive && $0.migration != nil
+            && $0.moduleC[name] == text }?.id
     }
 
     /// The module's agreed migration proposals: their text is the module's

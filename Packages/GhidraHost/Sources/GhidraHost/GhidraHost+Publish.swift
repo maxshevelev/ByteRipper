@@ -421,7 +421,6 @@ extension GhidraHost {
         publication.typesReturned = refreshed.returned
         publication.typesAdopted = refreshed.adopted
         publication.typeMigration = refreshed.migration
-        noteLayoutsMoved(refreshed.updated, module: module, revision: journal.rev)
         publication.typesVersion = journal.typesVersion?.version
         publication.typesTakenAsOrigin = plan.snapshot.types?.takenAsOrigin ?? []
         publication.libraryTakenAsOrigin = plan.libraryTakenAsOrigin

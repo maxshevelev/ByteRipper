@@ -113,7 +113,13 @@ final class Bench {
 
     /** A writer of `Owner` by its method's name. */
     JsonObject owner(String path, String method, JsonObject body) throws Exception {
-        return write(path, given -> (JsonObject) call(method, given), body);
+        // Counted, or not, under the kind the router gives the path.
+        set("journalKind", call("journalKindOf", path, Map.of()));
+        try {
+            return write(path, given -> (JsonObject) call(method, given), body);
+        } finally {
+            set("journalKind", "case");
+        }
     }
 
     JsonObject type(String json) throws Exception { return type(object(json)); }

@@ -872,6 +872,7 @@ final class Types {
     /** The type in the review's list, in its C as the program holds it now: two equal definitions leave one text. */
     private void record(DataType type) {
         Harvest.recordType(program, type.getName(), ExportCode.typeC(type));
+        owner.noteTypeWritten(type.getName());
         owner.recordOtherName(type);
     }
 
