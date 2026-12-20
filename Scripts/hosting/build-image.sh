@@ -108,6 +108,10 @@ for old in $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^byt
     case "$old" in "$base"|"$compiler"|byteripper-linux-build:latest) continue ;; esac
     docker image rm "$old" >/dev/null 2>&1 && echo "deleted the old $old" || true
 done
+# Docker's build cache: a copy of the server for every version built, 17 GB
+# after a month. What a next build needs is kept as images above — the base,
+# the compiler, this server — so the cache goes whole.
+docker builder prune --all --force >/dev/null && echo "deleted the build cache"
 # A base cut off half way.
 for half in "$work/ghidra"/making-*; do
     if [ -d "$half" ]; then rm -rf "$half"; fi
