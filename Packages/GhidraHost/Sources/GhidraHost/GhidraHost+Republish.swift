@@ -115,6 +115,8 @@ extension GhidraHost {
             return row
         }
         guard project.exists, let state else { return done("skipped", ["no project of it on this server"]) }
+        // Each EC revision is the person's to approve: the job never publishes one.
+        if state.module.kind == "EC" { return done("skipped", ["an EC module: its revisions are approved one by one"]) }
         guard state.published != nil else { return done("skipped", ["never published: nothing to compare with"]) }
         if let held = leaseBook.leases[module.hex] { return done("skipped", ["in work by \(held.holder)"]) }
         if unfinished[module] != nil { return done("skipped", ["a publish of it is unfinished"]) }

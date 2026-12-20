@@ -1148,7 +1148,12 @@ reviewer's reading. It happens at the module's next publish (`types_adopted`, `t
 copy the same as the archive's is taken at once, another is kept as the proposal first. One agreed
 makes its text the module's own again at the module's next publish, which applies it as any agreed
 proposal. A type the review defined since the module's last publish is no such copy: it is a change
-of the shared type, refused and proposed as §7.5 says, and L5 leaves it alone.
+of the shared type, refused and proposed as §7.5 says, and L5 leaves it alone. An EC module's own
+copies are not migrated at all: two boards can hold different types under one name, and the archive
+of a group holds one, so a board's type stays the module's until that is decided. The publish
+preview (`types_refresh`) lists what the publish would do first — taken types brought to the
+archive's version and own copies taken or kept as a proposal, each with both texts — and writes
+nothing.
 
 ## 17. Cases of part 3
 

@@ -87,7 +87,8 @@ extension GhidraHost {
             }
         }
         do {
-            let data = try await typesCall(module, "/v1/types/refresh", body: Data("{}".utf8))
+            let data = try await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(
+                withJSONObject: ["migrate": migrates(module)]))
             struct Answer: Decodable {
                 var updated: [TakenRefreshed]?
                 var returned: [String]?
@@ -119,6 +120,27 @@ extension GhidraHost {
         // next refresh finds nothing changed.
         noteLayoutsMoved(done.updated, module: module, revision: nil)
         return done
+    }
+
+    /// Whether L5 migrates the module's own copies: not an EC module's, whose
+    /// board types stay its own until two boards can hold one name apart.
+    func migrates(_ module: SHA256Digest) -> Bool {
+        (try? project(module).state())?.module.kind != "EC"
+    }
+
+    /// What `refreshTaken` would do, nothing written: the publish preview's
+    /// `types_refresh` — taken types the archive changed (`updated`, both
+    /// texts), taken types it no longer holds (`returned`), own copies L5
+    /// would take (`adopted`) or keep as a proposal first (`diverged`, both
+    /// texts). Nil when the owner could not say.
+    func takenPreview(_ module: SHA256Digest) async -> [String: Any]? {
+        guard let data = try? await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(
+            withJSONObject: ["dry_run": true, "migrate": migrates(module)])),
+              let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var preview: [String: Any] = [:]
+        for key in ["updated", "returned", "adopted", "diverged"] { if let value = answer[key] { preview[key] = value } }
+        if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
+        return preview
     }
 
     /// The module's own versions of `diverged`, kept as an L5 migration

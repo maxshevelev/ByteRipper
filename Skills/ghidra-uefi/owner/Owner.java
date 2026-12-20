@@ -2645,6 +2645,11 @@ public class Owner {
      * review's own again, as it stands.
      */
     private JsonObject refreshTaken(JsonObject body) throws Exception {
+        // `dry_run`: what a publish would do, nothing written (the preview).
+        // `migrate: false`: no L5 — an EC module's board types are its own
+        // until two boards can hold one name apart.
+        boolean dry = body.has("dry_run") && body.get("dry_run").getAsBoolean();
+        boolean migrate = !body.has("migrate") || body.get("migrate").getAsBoolean();
         refreshReviewArchive();
         JsonObject answer = identity();
         if (reviewArchive == null) return answer;
@@ -2658,13 +2663,23 @@ public class Owner {
             }
             DataType theirs = find(reviewArchive, name);
             if (theirs == null) {
-                Harvest.forgetTaken(program, name);
-                Harvest.recordType(program, own.getName(), ExportCode.typeC(own));
+                if (!dry) {
+                    Harvest.forgetTaken(program, name);
+                    Harvest.recordType(program, own.getName(), ExportCode.typeC(own));
+                }
                 returned.add(name);
                 continue;
             }
             if (Types.same(own, theirs)) continue;
-            updated.add(takeSharedRow(name, own));
+            if (dry) {
+                JsonObject row = new JsonObject();
+                row.addProperty("name", name);
+                row.addProperty("module_c", ExportCode.typeC(own));
+                row.addProperty("shared_c", ExportCode.typeC(theirs));
+                updated.add(row);
+            } else {
+                updated.add(takeSharedRow(name, own));
+            }
         }
         // TOOL_CONTRACTS §16.1 L5: an own type the archive holds as another
         // module's is that module's. The same text is taken at once; another
@@ -2673,13 +2688,13 @@ public class Owner {
         JsonObject origins = readOrigins();
         String self = options.get("module");
         JsonArray diverged = new JsonArray(), adopted = new JsonArray();
-        for (String name : Harvest.reviewTypes(program).keySet()) {
+        for (String name : migrate ? Harvest.reviewTypes(program).keySet() : java.util.Set.<String>of()) {
             String origin = originOf(origins, name);
             if (origin.isEmpty() || origin.equalsIgnoreCase(self) || typesWritten.contains(name)) continue;
             DataType own = find(manager, name), theirs = find(reviewArchive, name);
             if (own == null || theirs == null) continue;
             if (Types.same(own, theirs)) {
-                Harvest.recordTaken(program, name);
+                if (!dry) Harvest.recordTaken(program, name);
                 adopted.add(name);
                 continue;
             }

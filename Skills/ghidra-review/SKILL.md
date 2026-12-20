@@ -418,6 +418,11 @@ because Ghidra decompiles from the program's own types.
 - **A type shared without a library** — before this rule — is named with
   `ghidra_type_library` (`bits`, `names`, `library`, `reason`), when you know
   it; `bits` alone lists them.
+- **Before a publish, read `types_refresh`** in `ghidra_publish {dry_run: true}`:
+  the types the publish would bring to the archive's version, and the own
+  copies it would take or keep as a proposal, each with both texts. Nothing
+  is written. An EC module's own copies are not taken: a board's type stays
+  the module's.
 - **An L5 migration proposal** ("L5 migration, the version … held at
   revision …") keeps a module's own copy of a type another module wrote
   first. It waits for a reviewer who reads both versions against the

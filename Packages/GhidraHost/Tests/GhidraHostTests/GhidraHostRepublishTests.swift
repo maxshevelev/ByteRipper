@@ -57,6 +57,34 @@ final class GhidraHostRepublishTests: XCTestCase {
         return (host, module)
     }
 
+    /// Each EC revision is the person's to approve (2026-12-20): the job
+    /// skips an EC module, published or not, and makes no revision of it.
+    func testAnECModuleIsSkipped() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_MODULE"], !path.isEmpty else {
+            throw XCTSkip("GHIDRA_EC_MODULE names no EC image")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostRepublishEC-\(UUID().uuidString)", isDirectory: true)
+        self.directory = directory
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                   idle: 300, holder: "GhidraHostRepublishTests"), writer: store)
+        let module = GhidraHost.moduleDigest(of: image)
+        self.host = host
+        self.module = module
+        _ = try await host.createCached(module: image, name: "ItEcNmD562", source: .init(document: "dump", node: "0.0.3"))
+        try await host.take(module)
+        _ = try await host.release(module, by: "agent")
+        let before = try await store.latestRevision(module: module)?.rev
+        let rows = await host.republish([module], by: "test")
+        XCTAssertEqual(rows.map(\.outcome), ["skipped"], "\(rows)")
+        XCTAssertEqual(rows.first?.reasons, ["an EC module: its revisions are approved one by one"])
+        let after = try await store.latestRevision(module: module)?.rev
+        XCTAssertEqual(after, before)
+    }
+
     func testAModuleInWorkIsSkippedAndAnExportTheStoreHasMakesNoRevision() async throws {
         let (host, module) = try await reviewedModule()
         let before = try await host.writer.latestRevision(module: module)?.rev

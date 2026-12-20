@@ -96,6 +96,23 @@ final class SharedTypeCases {
             Bench.hasNot(b.own(), "LI");
             Bench.has(b.taken(), "LI");
         });
+        bench.test("L5 a dry run says what the refresh would do and writes nothing; migrate false leaves own copies", b -> {
+            shared(writer, b, "typedef struct _LL { int A; } LL;");
+            b.define("typedef struct _LL { int A; int B; } LL;");
+            b.call("published");
+            long before = b.writes();
+            JsonObject dry = Bench.body("dry_run", true);
+            JsonObject seen = b.owner("/v1/types/refresh", "refreshTaken", dry);
+            JsonObject row = Bench.row(seen, "diverged", "LL");
+            Bench.check(row != null, seen);
+            Bench.has(row.get("module_c").getAsString(), "B;");
+            Bench.has(b.own(), "LL");
+            Bench.hasNot(b.taken(), "LL");
+            Bench.same(b.writes(), before);
+            JsonObject kept = b.owner("/v1/types/refresh", "refreshTaken", Bench.body("migrate", false));
+            Bench.check(!kept.has("diverged") && !kept.has("adopted"), kept);
+            Bench.has(b.own(), "LL");
+        });
         bench.test("L5 a type the review defined since its last publish is not migrated", b -> {
             shared(writer, b, "typedef struct _LK { int A; } LK;");
             b.define("typedef struct _LK { int A; int B; } LK;");

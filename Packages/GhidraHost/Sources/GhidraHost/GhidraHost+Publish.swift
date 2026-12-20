@@ -481,12 +481,16 @@ extension GhidraHost {
             plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
                                          holding: holding)
         }
-        let answer = try await Self.$draft.withValue(plan.draft) { try await previewAnswer(plan, settled: settled) }
+        let taken = await takenPreview(module)
+        let answer = try await Self.$draft.withValue(plan.draft) {
+            try await previewAnswer(plan, settled: settled, taken: taken)
+        }
         await Self.readings?.ended("answer")
         return answer
     }
 
-    private func previewAnswer(_ plan: PublishPlan, settled: LibrarySettlement) async throws -> Data {
+    private func previewAnswer(_ plan: PublishPlan, settled: LibrarySettlement,
+                               taken: [String: Any]?) async throws -> Data {
         let seen = plan.snapshot, journal = plan.journal
         // Refused, the plan stops before the artifact: the answer then says
         // what the program would be stored as with the registry as it is.
@@ -528,6 +532,8 @@ extension GhidraHost {
             preview["types_version"] = types.version?.version
         }
         preview["types_refused"] = plan.typesRefusal
+        // TOOL_CONTRACTS §16.1 L3 and L5, as the publish would do them first.
+        if let taken { preview["types_refresh"] = taken }
         if let descriptionDigest {
             preview["description"] = ["sha256": descriptionDigest, "size": seen.description.count]
         }
