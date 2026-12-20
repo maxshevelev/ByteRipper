@@ -1101,27 +1101,43 @@ registry entry is a library function. A module holds a copy of it only because G
 from the program's own types; the copy is not the module's.
 
 **L1. One library.** Every type of the shared archive belongs to exactly one library, which an
-agent names: the same words as a library function's kind (`edk2`, `amd`, `intel`, `ite`, and the
-others §7 lists). A type of an EDK2 header is `edk2` without being named. A publish that would
+agent names, and the same list is a library function's: the specifications and reference code
+(`edk2`, `amd`, `intel`), the firmware vendors (`insyde`, `ami`, `phoenix`), the laptop makers
+(`lenovo`, `dell`, `getac`, …), the ODMs (`compal`, `quanta`, …), the chip vendors (`ite`,
+`nuvoton`, `ene`, …), and `board:<board>` for what only one board's images share (an EC RAM
+layout of NM-D562 is `board:NM-D562`). The name is definite: an agent that does not know the
+library does not name one, and there is no "inferred" library. A type of an EDK2 header is
+`edk2` without being named. A publish that would
 put a type into the archive without its library is refused (`type_library`), naming the types
 and how to say it (`ghidra_type` with `library`). The library is part of the type in the
 archive: a later version keeps it unless an agent names another, and the change is recorded.
 
 **L2. A taken type is not the module's.** A type the program takes from the archive — by
 `take_shared`, or resolved from it by name — is not on the module's own list, and no publish of
-the module offers it. Only a type the module defines (`c`) is its own.
+the module offers it. Only a type the module defines (`c`) is its own. A module that finds a
+taken type wrong or incomplete changes it through `ghidra_type_propose` (§7.5), never by editing
+its copy: an edit of a taken type is refused with that said, since the next publish would put the
+archive's version back over it and the fix would be lost without a trace.
 
 **L3. A publish takes the archive's version.** Where the archive holds a newer version of a type
 the module holds as taken, the publish puts it into the program before the export. Where the size
 or a field's offset or size differs, it still takes it, and its answer lists the type with the
-functions whose C changed through it, and a remark is written on the module's board for its
-verifier.
+functions whose C changed through it and the locals and data typed with it, and a remark with the
+old and the new layout is written on the module's ticket for its verifier. A taken type the archive
+no longer holds — withdrawn, or renamed — returns to the module's own list as it is, and the
+publish says so.
 
 **L4. Where it is shown.** The code panel lists a module's library types with its library
 functions, under their library (§ the panel's "Shared Libraries"), types first; the module's own
 types stay its own. A type of the archive without a library — one shared before L1 — is shown
-among the module's own types marked as lacking it, and keeps the module from full until an agent
-names it.
+among the module's own types marked as lacking it. It counts against the archive, not the module:
+the module's level does not change, and the archive's types without a library are a list the
+Review Manager hands out.
+
+**L5. Before L2, nothing is lost.** Where a module's own list holds a type that the archive holds
+with another text — 139 names on 2026-12-20 — the module's version is filed as a type proposal
+for that type (§7.5) before the module stops offering it, so a reviewer decides which is right.
+The archive's version is what the program takes until one is accepted.
 
 ## 17. Cases of part 3
 
