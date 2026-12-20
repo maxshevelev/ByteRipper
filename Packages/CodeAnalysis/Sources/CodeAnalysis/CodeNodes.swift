@@ -457,6 +457,9 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         let pointer = isPointer(element)
         let width: Int
         var format: ([UInt8]) -> String
+        // A structure's fields, each as `.Field = value`: a single datum puts
+        // each on a line of its own, a table's row keeps them on one.
+        var fieldsOf: (([UInt8]) -> [String])?
         func number(_ bytes: [UInt8]) -> UInt64 { bytes.reversed().reduce(0) { $0 << 8 | UInt64($1) } }
         func hex(_ value: UInt64) -> String { value < 10 ? String(value) : String(format: "0x%llX", value) }
         /// A signed field's value as the number it is: `-1`, not `0xFF`.
@@ -521,16 +524,17 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                 }
                 return nil
             }, uniquingKeysWith: { a, _ in a })
-            format = { raw in
-                let fields = ECFlashDataDecoder.fields(of: parsed, raw: raw, types: byName)
-                return "{ " + fields.map { field in
+            let fields: ([UInt8]) -> [String] = { raw in
+                ECFlashDataDecoder.fields(of: parsed, raw: raw, types: byName).map { field in
                     if let value = whole[field.name]?(raw) { return ".\(field.name) = \(value)" }
                     let value = pointers.contains(field.name) ? pointed(field.value)
                         : field.member ?? (Self.isSigned(field.type) && field.bits == nil
                                            ? signed(field.value, bytes: widths[field.name] ?? 0) : hex(field.value))
                     return ".\(field.name) = \(value)"
-                }.joined(separator: ", ") + " }"
+                }
             }
+            fieldsOf = fields
+            format = { "{ " + fields($0).joined(separator: ", ") + " }" }
         } else if let c = byName[element], let values = ECFlashDataDecoder.parseEnum(c, size: sizes[element] ?? 4) {
             width = max(sizes[element] ?? 4, 1)
             format = { raw in
@@ -564,6 +568,11 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                 lines.append("    [\(index)] = \(format(slice)),")
             }
             if count > tableRows { lines.append("    /* … \(count - tableRows) more */") }
+            lines.append("};")
+        } else if let fieldsOf {
+            let fields = fieldsOf(bytes)
+            lines.append("\(declared) = { /* at \(address) */")
+            lines += fields.enumerated().map { "    \($1)" + ($0 < fields.count - 1 ? "," : "") }
             lines.append("};")
         } else {
             lines.append("\(declared) = \(format(bytes)); /* at \(address) */")

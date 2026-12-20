@@ -296,10 +296,23 @@ final class CodeNodesTableTests: XCTestCase {
             address.value == 0x200 ? guid : guid + [0xFF, 0xFF, 2, 0, 0x10, 0, 0, 0]
         }
         func c(_ name: String) -> String { nodes.nodes.first { $0.name == name }?.c ?? "" }
-        XCTAssertEqual(c("gBoardGuid"), "const EFI_GUID gBoardGuid = { .Data1 = 0xC4700DAB, .Data2 = 0x41B6, .Data3 = 0x4FDF, "
-                       + ".Data4 = { 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC } }; /* at 0x200 */")
-        XCTAssertEqual(c("Entry"), "const ENTRY Entry = { .Name = { 0xC4700DAB, 0x41B6, 0x4FDF, "
-                       + "{ 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC } }, .Steps = { -1, 2 }, .Size = 0x10 }; /* at 0x300 */")
+        // A single structure: a field on each line (the person's wish of
+        // 2026-12-20, after a GUID's one line ran past the code's width).
+        XCTAssertEqual(c("gBoardGuid"), """
+            const EFI_GUID gBoardGuid = { /* at 0x200 */
+                .Data1 = 0xC4700DAB,
+                .Data2 = 0x41B6,
+                .Data3 = 0x4FDF,
+                .Data4 = { 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC }
+            };
+            """)
+        XCTAssertEqual(c("Entry"), """
+            const ENTRY Entry = { /* at 0x300 */
+                .Name = { 0xC4700DAB, 0x41B6, 0x4FDF, { 0xBA, 0xF2, 0xFF, 0x36, 0x97, 0xE3, 0xAA, 0xCC } },
+                .Steps = { -1, 2 },
+                .Size = 0x10
+            };
+            """)
     }
 
     /// On x64 a pointer is eight bytes; a field typed with a typedef of a

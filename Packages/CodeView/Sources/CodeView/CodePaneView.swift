@@ -3900,6 +3900,10 @@ import ToolModuleKit
             // Every line starts where the first line's text does: the code's
             // indent, then `/* ` in the comments' font.
             let line = string.lineRange(for: NSRange(location: comment.range.location, length: 0))
+            // A comment after a long line — a GUID's definition and its
+            // `/* at … */` — would wrap into a column a character wide: it
+            // wraps as the line does instead.
+            guard Self.hangsComment(atColumn: comment.range.location - line.location) else { continue }
             let indent = CGFloat(comment.range.location - line.location) * column
                 + (string.substring(with: NSRange(location: comment.range.location,
                                                   length: comment.textStart - comment.range.location)) as NSString)
@@ -3915,6 +3919,15 @@ import ToolModuleKit
             text.addAttribute(.paragraphStyle, value: later,
                               range: NSRange(location: first, length: NSMaxRange(comment.range) - first))
         }
+    }
+
+    /// The fewest columns a reflowed comment keeps for its words.
+    static let commentColumns = 30
+
+    /// Whether a `/* … */` comment starting at `column` wraps under its own
+    /// first word: only when that leaves it `commentColumns` of the code's width.
+    static func hangsComment(atColumn column: Int) -> Bool {
+        column + commentColumns <= longestCodeLine
     }
 
     /// The annotations as comments over the C, an empty line after them;

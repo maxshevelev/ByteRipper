@@ -74,4 +74,13 @@ final class CodeCommentReflowShownTests: XCTestCase {
         let shown = CodeCommentReflow.shown(text, range: NSRange(location: 0, length: text.length), plan: plan)
         XCTAssertEqual(shown, "\n/* First line of a plate goes on here.\n\nSecond paragraph ends. */\n\nvoid F(void)")
     }
+
+    /// A comment after a definition longer than the code's width wrapped into
+    /// a column one character wide (gEfiPeiStatusCodePpiGuid, 2026-12-20).
+    func testACommentFarRightWrapsAsItsLineDoes() {
+        XCTAssertTrue(CodePaneView.hangsComment(atColumn: 0))
+        XCTAssertTrue(CodePaneView.hangsComment(atColumn: 70))
+        XCTAssertFalse(CodePaneView.hangsComment(atColumn: 71))
+        XCTAssertFalse(CodePaneView.hangsComment(atColumn: 140))
+    }
 }

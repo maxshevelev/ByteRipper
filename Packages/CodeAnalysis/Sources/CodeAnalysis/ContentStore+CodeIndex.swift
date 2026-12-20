@@ -33,7 +33,7 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// same node otherwise: a store that makes indexes makes them again, and
     /// a reader of any build shows what it is given.
     /// 1: an array in a constant is its elements, not one number.
-    public static let currentNodesText = 1
+    public static let currentNodesText = 2
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.
