@@ -1228,10 +1228,15 @@ which reaches the level as a withdrawal naming the type it is (L3) or a remark o
 ticket. It counts for or against no other module that holds it. An applied proposal, an L5 migration too,
 makes its proposing module the writer of the new version, and what that version leaves open
 counts against its review from then on. A type of the archive
-whose library no agent has named yet (L5), or whose writer is unknown, counts against the archive,
-and the module's level does not change for it. One with no library named is listed in Shared
-Libraries itself, above the named libraries and under none of them, marked as lacking its library;
-it is never among the module's own types (the person's word, 2026-12-21).
+whose library no agent has named yet (L5), even when its writer is known, or whose writer is
+unknown, counts against the archive, and the module's level does not change for it. One the module
+holds (L2) with no library named — a structure, an enum or a function type alike — is listed in
+Shared Libraries itself, above the named libraries and under none of them, marked as lacking its
+library; it is never among the module's own types (the person's word, 2026-12-21). One whose
+library is named and whose writer is unknown is listed under its library. An EC module's own type
+under a name the archive holds — a different text, or the same one not taken (L5) — stays among
+its own; and an EC type stays in the module's groups (ghidra-ec rule 9) as well, whether its
+library is named or not.
 
 **L5. What was shared before these rules.** The archive and the modules held types before L1 and
 L2; nothing of it is lost on the way.
