@@ -165,4 +165,24 @@ final class TypeProposalBookTests: XCTestCase {
         XCTAssertEqual(agreed.map(\.id), [migration.id])
         XCTAssertEqual(agreed.first?.moduleC["OTHER_T"], "ours OTHER_T")
     }
+
+    /// TOOL_CONTRACTS §16.1 L2: a change of taken types, written as C, is
+    /// voted like any proposal and, agreed, made the module's own at its next
+    /// publish, as an agreed migration is; it survives a reload.
+    func testAChangeOfTakenTypesIsMadeTheModulesOwnOnceAgreed() async throws {
+        let database = try testDatabase(in: folder)
+        let book = try TypeProposalBook(database: database)
+        var change = draft(module, ["PEI_CORE_INSTANCE"])
+        change.taken = true
+        let proposal = try await book.propose(change, reason: "EDK2's field names, every offset the same", by: author)
+        XCTAssertEqual(proposal.taken, true)
+        let before = await book.agreedMigrations(module: module)
+        XCTAssertTrue(before.isEmpty, "nothing is made the module's own before two agree")
+        _ = try await book.vote(proposal.id, choice: .agree, text: nil, by: first)
+        _ = try await book.vote(proposal.id, choice: .agree, text: nil, by: second)
+        let reloaded = try TypeProposalBook(database: database)
+        let agreed = await reloaded.agreedMigrations(module: module)
+        XCTAssertEqual(agreed.map(\.id), [proposal.id])
+        XCTAssertEqual(agreed.first?.moduleC["PEI_CORE_INSTANCE"], "ours PEI_CORE_INSTANCE")
+    }
 }

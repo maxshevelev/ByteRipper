@@ -134,6 +134,9 @@ final class Bench {
 
     String c(String name) throws Exception { return text(held(name), "c"); }
 
+    /** The type three ways, as `ghidra_type_definition` answers. */
+    JsonObject definition(String name) throws Exception { return (JsonObject) call("readType", Map.of("name", name)); }
+
     // MARK: - The shared review types
 
     private int archives;

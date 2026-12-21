@@ -103,7 +103,8 @@ extension GhidraTools {
                 replaces them — the types as the shared types' next version, each entry as its next version \
                 with the reason and the voters in its history — provided the module still defines them as \
                 proposed and nobody changed the shared ones meanwhile; otherwise it is refused as before, and \
-                you propose again. The modules that wrote the replaced definitions, and every other module \
+                you propose again. With `c`, the proposal is a change of types this module took from the shared \
+                types instead — the way a taken type is changed, since its copy cannot be edited. The modules that wrote the replaced definitions, and every other module \
                 whose review uses them, then get a remark on their tickets. One live proposal per module, and per type: a refusal names the one in the way. \
                 The person can agree or reject any proposal in the server's console. \
                 With `change`, the proposal is a change of the registry itself instead, the only way one is \
@@ -126,7 +127,11 @@ extension GhidraTools {
                                              "A change of the registry itself, instead of this module's definitions."),
                 "id": AgentSchema.string("With `change`: the entry, for `take_out` and `split`."),
                 "body": AgentSchema.string("With `change`: one body key — the one taken out, restored or split off."),
-                "name": AgentSchema.string("With `split`: the new entry's name. With `restore`: the name the entry comes back under, when its old one is taken.")
+                "name": AgentSchema.string("With `split`: the new entry's name. With `restore`: the name the entry comes back under, when its old one is taken."),
+                "c": AgentSchema.string("Instead of what a publish would replace: the C of types this module took from "
+                    + "the shared types (`take_shared`), as they should be — EDK2's field names, a corrected layout. "
+                    + "Checked like a `ghidra_type` definition and kept as the owner prints it, nothing written; "
+                    + "agreed, this module's next publish makes it the shared types' next version.")
             ], required: ["agent", "module", "reason"]),
             annotations: .edit
         ) { call in
@@ -142,10 +147,13 @@ extension GhidraTools {
             } else if arguments.has("id") || arguments.has("body") || arguments.has("name") {
                 throw AgentToolError("`id`, `body` and `name` go with `change`.")
             }
-            let request = TypeProposalBook.Request(action: .propose, agent: try arguments.string("agent"),
+            let c = try arguments.optionalString("c")
+            if c != nil, change != nil { throw AgentToolError("`c` and `change` are two kinds of proposal: give one.") }
+            var request = TypeProposalBook.Request(action: .propose, agent: try arguments.string("agent"),
                                                    module: try arguments.string("module"),
                                                    reason: try arguments.string("reason"), view: .summary,
                                                    change: change)
+            request.c = c
             return try await answer { try await backend.typeProposals(request) }
         }
     }

@@ -1135,8 +1135,8 @@ module whose copy is the archive's to the letter (`same`) and names one (`ghidra
 **L2. A taken type is not the module's.** A type the program takes from the archive — by
 `take_shared`, or resolved from it by name — is not on the module's own list, and no publish of
 the module offers it. Only a type the module defines (`c`) is its own. A module that finds a
-taken type wrong or incomplete changes it through `ghidra_type_propose` (§7.5), never by editing
-its copy: an edit of a taken type is refused with that said, since the next publish would put the
+taken type wrong or incomplete changes it through `ghidra_type_propose` (§7.5) with the type's C as
+it should be (`c`, checked as a definition and nothing written), never by editing its copy: an edit of a taken type is refused with that said, since the next publish would put the
 archive's version back over it and the fix would be lost without a trace.
 
 **L3. A publish takes the archive's version.** Where the archive holds a newer version of a type

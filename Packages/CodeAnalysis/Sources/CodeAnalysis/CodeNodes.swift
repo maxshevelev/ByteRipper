@@ -208,7 +208,9 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                 // too — is nobody's to read. A header's alias of one
                 // (`EFI_PHYSICAL_ADDRESS`) is a name the C uses, and stays.
                 if !type.shared, type.path?.hasPrefix("/ProcessorBind.h/") == true { continue }
-                var node = Node(kind: constant ? .constant : .type, name: type.name, c: type.c,
+                // A library's older revision says which, above its C (§16.1 L6).
+                let c = Self.revision(of: type).map { "/* \(library), revision \($0) */\n" + type.c } ?? type.c
+                var node = Node(kind: constant ? .constant : .type, name: type.name, c: c,
                                 level: .library, gaps: [], address: nil)
                 node.library = library
                 nodes.append(node)
@@ -379,8 +381,21 @@ public struct CodeNodes: Codable, Equatable, Sendable {
     /// names it, `edk2` for one of EDK2's headers; nil for the module's own and
     /// for a shared type no agent named the library of.
     static func library(of type: CodeArtifact.TypeDefinition) -> String? {
+        // A library's older revision, kept under `/revisions/<library> <revision>/`.
+        if let path = type.path, path.hasPrefix("/revisions/") {
+            let category = path.dropFirst("/revisions/".count).prefix { $0 != "/" }
+            if let library = category.split(separator: " ").first { return String(library) }
+        }
         if type.shared { return type.library }
         return type.path?.contains(".h/") == true ? "edk2" : nil
+    }
+
+    /// The revision of a library's type kept as an older one; nil for any other.
+    static func revision(of type: CodeArtifact.TypeDefinition) -> String? {
+        guard let path = type.path, path.hasPrefix("/revisions/") else { return nil }
+        let category = path.dropFirst("/revisions/".count).prefix { $0 != "/" }
+        let parts = category.split(separator: " ", maxSplits: 1)
+        return parts.count == 2 ? String(parts[1]) : nil
     }
 
     static func typeLevel(_ type: CodeArtifact.TypeDefinition) -> (Level, [Gap]) {

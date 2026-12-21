@@ -89,6 +89,11 @@ final class Types {
         if (library != null && (delete || take)) {
             throw new Owner.Failure(400, "invalid", "`library` is said of a type this review defines or describes");
         }
+        String revision = says(body, "revision") ? body.get("revision").getAsString().trim() : null;
+        if (revision != null && (revision.isEmpty() || delete || !c && !take || c && library == null)) {
+            throw new Owner.Failure(400, "invalid", "`revision` goes with `c` and `library` — a library's type as an "
+                + "older revision of the library has it — or with `take_shared` and `name`; nothing was changed");
+        }
         if (says(body, "size") && !c) {
             throw new Owner.Failure(400, "invalid", "`size` is the width of an enum this call defines with `c`");
         }
@@ -142,7 +147,7 @@ final class Types {
         boolean shared = take;
         if (take) {
             Resized resized = new Resized(Set.of(name));
-            type = takeShared(name);
+            type = says(body, "revision") ? takeShared(name, body.get("revision").getAsString().trim()) : takeShared(name);
             resized.settle(answer);
         } else {
             boolean held = Owner.find(manager, name) != null;
@@ -197,6 +202,35 @@ final class Types {
 
     // MARK: - Defining
 
+    /**
+     * A change of types as `c` would make it, taken types too, read back and
+     * never kept: the texts a proposal of a taken type keeps (§16.1 L2). The
+     * caller rolls the transaction back.
+     */
+    JsonObject check(JsonObject body) throws Exception {
+        if (!says(body, "c")) throw new Owner.Failure(400, "invalid", "give the types' C as `c`");
+        checking = true;
+        try {
+            checked.clear();
+            define(body);
+            JsonObject texts = new JsonObject();
+            for (String name : checked) {
+                DataType type = Owner.find(manager, name);
+                if (type != null) texts.addProperty(name, TypeText.c(type));
+            }
+            JsonObject answer = owner.identity();
+            answer.add("texts", texts);
+            return answer;
+        } finally {
+            checking = false;
+        }
+    }
+
+    /** True while `check` runs: a taken type may be defined, and nothing is kept. */
+    private boolean checking;
+    /** The types the checked C defines, by name. */
+    private final List<String> checked = new ArrayList<>();
+
     private JsonObject define(JsonObject body) throws Exception {
         int size = enumSize(body);
         owner.ecBaseTypes();
@@ -205,7 +239,8 @@ final class Types {
             text.read();
             java.util.Set<String> taken = Harvest.takenTypes(program);
             for (Definition each : text.defined) {
-                if (!each.inline && taken.contains(each.type.getName())) throw takenType(each.type.getName());
+                if (!each.inline && !checking && taken.contains(each.type.getName())) throw takenType(each.type.getName());
+                if (checking && !each.inline && !each.named) checked.add(each.type.getName());
             }
             DataType last = text.last;
             text.finish(size, last);
@@ -216,8 +251,28 @@ final class Types {
             for (Definition each : text.defined) if (!each.unchanged) changed.add(each);
             if (!changed.isEmpty()) put(text, changed, answer);
 
-            DataType type = standing(last);
             String library = says(body, "library") ? body.get("library").getAsString().trim() : null;
+            String revision = says(body, "revision") ? body.get("revision").getAsString().trim() : null;
+            if (revision != null) {
+                // A library's older revision: kept in its revision's
+                // category, so what is made of it points there and the
+                // archive keeps it beside the current type (§16.1 L6).
+                ghidra.program.model.data.CategoryPath category = Owner.revisionCategory(library, revision);
+                for (Definition each : text.defined) {
+                    if (each.inline || each.named) continue;
+                    DataType now = standing(each.type);
+                    if (now == null) continue;
+                    if (!now.getCategoryPath().equals(category)) now.setCategoryPath(category);
+                    // The typedef's tag goes with it: `_NAME` beside `NAME`.
+                    if (now instanceof TypeDef def && def.getDataType() != null
+                        && def.getDataType().getDataTypeManager() == manager
+                        && !def.getDataType().getCategoryPath().equals(category)) {
+                        def.getDataType().setCategoryPath(category);
+                    }
+                }
+                answer.addProperty("revision", revision);
+            }
+            DataType type = standing(last);
             for (Definition each : text.defined) {
                 if (each.inline || each.named) continue;
                 DataType now = standing(each.type);
@@ -308,7 +363,7 @@ final class Types {
 
     private DataType standing(String name, boolean function) {
         List<DataType> found = new ArrayList<>();
-        manager.findDataTypes(name, found);
+        Owner.findNamed(manager, name, found);
         DataType first = null;
         for (DataType each : found) {
             if (!each.getName().equals(name) || each instanceof BuiltInDataType
@@ -327,7 +382,7 @@ final class Types {
      */
     private void dropWrappers(FunctionDefinition function) throws Exception {
         List<DataType> named = new ArrayList<>();
-        manager.findDataTypes(function.getName(), named);
+        Owner.findNamed(manager, function.getName(), named);
         for (DataType type : named) {
             if (is(type, function) || !(type instanceof TypeDef def)
                 || !(def.getBaseDataType() instanceof FunctionDefinition)
@@ -670,7 +725,7 @@ final class Types {
          */
         private void adoptPlace(Definition each) throws Exception {
             List<DataType> copies = new ArrayList<>();
-            lone.findDataTypes(each.type.getName(), copies);
+            Owner.findNamed(lone, each.type.getName(), copies);
             for (DataType copy : copies) {
                 if (is(copy, each.type) || !copy.getName().equals(each.type.getName())
                     || copy instanceof FunctionDefinition != each.type instanceof FunctionDefinition) continue;
@@ -689,7 +744,7 @@ final class Types {
             if (!(empty instanceof Composite composite) || composite.getNumComponents() > 0) return;
             for (DataTypeManager each : lookups) {
                 List<DataType> found = new ArrayList<>();
-                each.findDataTypes(name, found);
+                Owner.findNamed(each, name, found);
                 for (DataType type : found) {
                     if (!(type instanceof Composite) || !type.getName().equals(name)) continue;
                     DataType copy = type.getCategoryPath().equals(CategoryPath.ROOT) && each == manager
@@ -1571,10 +1626,19 @@ final class Types {
      * typedef and the type it names go together.
      */
     DataType takeShared(String name) throws Exception {
+        return takeShared(name, null);
+    }
+
+    /** With `revision` (`<library> <revision>`): that revision of the type, not the current one (§16.1 L6). */
+    DataType takeShared(String name, String revision) throws Exception {
         ghidra.program.model.data.FileDataTypeManager archive = owner.currentReviewArchive();
         if (archive == null) throw new Owner.Failure(409, "this owner has no shared review types");
-        DataType theirs = Owner.find(archive, name);
-        if (theirs == null) throw new Owner.Failure(404, "the shared review types hold no " + name);
+        DataType theirs = revision == null ? Owner.find(archive, name)
+            : archive.getDataType(new ghidra.program.model.data.CategoryPath(Owner.REVISIONS + "/" + revision.replace('/', '-')), name);
+        if (theirs == null) {
+            throw new Owner.Failure(404, "the shared review types hold no " + name
+                + (revision == null ? "" : " of the revision " + revision + " (`ghidra_type_definition` lists its revisions)"));
+        }
         DataType own = ownCopy(theirs.getName());
         if (own == null) return manager.resolve(theirs, STANDS);
         if (theirs instanceof FunctionDefinition
@@ -1646,7 +1710,7 @@ final class Types {
     /** The program's own type of that name, in any category; null when it holds none. */
     private DataType ownCopy(String name) {
         List<DataType> held = new ArrayList<>();
-        manager.findDataTypes(name, held);
+        Owner.findNamed(manager, name, held);
         return held.isEmpty() ? null : held.get(0);
     }
 }

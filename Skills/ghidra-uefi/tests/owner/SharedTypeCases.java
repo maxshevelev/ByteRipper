@@ -88,6 +88,46 @@ final class SharedTypeCases {
                 java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
             Bench.check(!all.has("UINT32"), all);
         });
+        bench.test("L6 a revision needs its library", b -> {
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LQ { int A; } LQ;\", \"revision\": \"r1\"}"));
+        });
+        bench.test("L6 a library's older revision is kept beside the current one; a name alone never finds it", b -> {
+            File archive = shared(writer, b, "typedef struct _LR { int A; int B; } LR;");
+            JsonObject old = b.type("{\"c\": \"typedef struct _LR { int A; } LR;\", \"library\": \"intel\", "
+                + "\"revision\": \"before B\"}");
+            Bench.same(old.get("revision").getAsString(), "before B");
+            Bench.has(old.get("path").getAsString(), "/revisions/intel before B/");
+            Object merge = b.mergeTypes(false);
+            Bench.same(Bench.list(merge, "conflicts"), "[]");
+            Bench.has(Bench.list(merge, "added"), "LR @intel before B");
+            Bench.same(Bench.library(archive, "LR @intel before B"), "intel");
+            writer.shareIn(archive);
+            JsonObject seen = writer.definition("LR");
+            Bench.has(seen.get("shared").toString(), "\"B\"");
+            Bench.has(seen.get("revisions").toString(), "intel before B");
+        });
+        bench.test("L6 a revision is taken only by asking for it", b -> {
+            File archive = shared(writer, b, "typedef struct _LS { int A; int B; } LS;");
+            Bench bench2 = b;
+            bench2.type("{\"c\": \"typedef struct _LS { int A; } LS;\", \"library\": \"intel\", \"revision\": \"r1\"}");
+            bench2.mergeTypes(false);
+            writer.shareIn(archive);
+            writer.type(Bench.body("name", "LS", "take_shared", true));
+            Bench.has(writer.c("LS"), "B;");
+            writer.type(Bench.body("name", "LS", "take_shared", true, "revision", "intel r1"));
+            Bench.hasNot(writer.c("LS"), "B;");
+        });
+        bench.test("L2 a change of a taken type is checked and its text answered, and the program is left as it was", b -> {
+            shared(writer, b, "typedef struct _LT { int A; } LT;");
+            b.type(Bench.body("name", "LT", "take_shared", true));
+            String before = b.c("LT");
+            JsonObject checked = b.owner("/v1/type/check", "checkType",
+                Bench.body("c", "typedef struct _LT { int Count; // how many entries follow\n} LT;"));
+            Bench.has(checked.getAsJsonObject("texts").get("LT").getAsString(), "Count; // how many entries follow");
+            Bench.same(b.c("LT"), before);
+            b.refused("unknown_type", x -> b.owner("/v1/type/check", "checkType",
+                Bench.body("c", "typedef struct _LT { NO_SUCH_TYPE A; } LT;")));
+        });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
             JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));

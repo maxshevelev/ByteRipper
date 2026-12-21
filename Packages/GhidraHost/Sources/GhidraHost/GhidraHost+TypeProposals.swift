@@ -54,6 +54,8 @@ extension GhidraHost {
             let draft: TypeProposalBook.Draft
             if let change = request.change {
                 draft = try await changeDraft(change, module: module)
+            } else if let c = request.c?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty {
+                draft = try await takenDraft(module, c: c, holder: holder)
             } else {
                 draft = try await proposalDraft(module, holder: holder)
             }
@@ -141,6 +143,46 @@ extension GhidraHost {
                                       bits: Self.archiveBits(language: language), names: names, moduleC: moduleC,
                                       sharedC: sharedC, origins: origins.filter { names.contains($0.key) },
                                       entries: entries)
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: a change of types the module took from the
+    /// archive, as C. The owner defines the C in a transaction it rolls
+    /// back, so the text is checked as a definition and kept as the owner
+    /// prints it; each type it defines must be one the archive holds, and
+    /// differ from it.
+    func takenDraft(_ module: SHA256Digest, c: String, holder: String) async throws -> TypeProposalBook.Draft {
+        guard let held = workLease(module), held.holder == holderName(holder) else {
+            throw GhidraHostError(.refused, "take the module into work first (`ghidra_take`): only its holder proposes a "
+                + "change of the types it took", status: 409)
+        }
+        let data = try await typesCall(module, "/v1/type/check", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+        struct Checked: Decodable { var texts: [String: String] }
+        let texts = try JSONDecoder().decode(Checked.self, from: data).texts
+        guard !texts.isEmpty else {
+            throw GhidraHostError(.refused, "the C defines no type: give the taken types as they should be", status: 400)
+        }
+        var moduleC: [String: String] = [:]
+        var sharedC: [String: String] = [:]
+        for (name, text) in texts.sorted(by: { $0.key < $1.key }) {
+            let shared = try await typeDefinition(module, name: name).shared
+            guard !shared.isEmpty else {
+                throw GhidraHostError(.refused, "the shared types hold no \(name): a type of this module's own is defined "
+                    + "with `ghidra_type`, not proposed", status: 409)
+            }
+            guard shared != text else { continue }
+            moduleC[name] = text
+            sharedC[name] = shared
+        }
+        guard !moduleC.isEmpty else {
+            throw GhidraHostError(.refused, "the C says what the shared types already hold: there is nothing to propose",
+                                  status: 409)
+        }
+        let language = try await ownerLanguage(module) ?? ""
+        var draft = TypeProposalBook.Draft(module: module.hex, name: try? project(module).state().module.name,
+                                           bits: Self.archiveBits(language: language), names: moduleC.keys.sorted(),
+                                           moduleC: moduleC, sharedC: sharedC, origins: [:])
+        draft.taken = true
+        return draft
     }
 
     /// The registry entries the module's publish would replace, each with

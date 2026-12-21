@@ -165,7 +165,7 @@ final class Memories {
     /** The program's type of that very name, in whatever category a review or an archive put it. */
     private DataType held(String name) {
         java.util.List<DataType> found = new java.util.ArrayList<>();
-        program.getDataTypeManager().findDataTypes(name, found);
+        Owner.findNamed(program.getDataTypeManager(), name, found);
         for (DataType each : found) if (each.getName().equals(name)) return each;
         return null;
     }

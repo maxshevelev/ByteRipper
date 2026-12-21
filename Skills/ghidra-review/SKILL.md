@@ -418,7 +418,19 @@ because Ghidra decompiles from the program's own types.
   the module reads differently from the source's description is a comment
   on that field, not a reason for another type. A module built from an older
   revision of the library keeps the type as that revision has it, under the
-  library's name, with `revision` beside `library` (TOOL_CONTRACTS §16.1 L6).
+  library's name, with `revision` beside `library` (TOOL_CONTRACTS §16.1 L6);
+  `take_shared` with `revision` takes that revision, and a name alone always
+  gives the current one.
+- **A replaced type keeps what is still true of the old one.** When a type
+  is replaced — renamed to the library's, changed by a proposal, or a use
+  retyped to another type — carry its field comments to the fields they
+  describe, and keep its description where it still holds, adding the source
+  file. A comment is lost only when what it says is no longer true. A field
+  renamed to the library's name keeps its comment: write it after the field
+  in the C (`UINT32 PeimCount; // …`). A taken type is changed with
+  `ghidra_type_propose` and `c`, the whole type as it should be, comments
+  included; its description stays as it is until the change is applied, and
+  is then the module's to correct with `ghidra_type`.
 - **`type_library`** refuses a publish that would share a type with no
   library, naming each one. Name their libraries and publish again: every
   type the module defines enters the shared archive, so there is no keeping

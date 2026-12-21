@@ -2196,12 +2196,16 @@ public enum GhidraTools {
                    "shared": AgentSchema.boolean("With `delete`: from the shared review archive, not the program."),
                    "take_shared": AgentSchema.boolean("With `name` alone: the shared review types' copy replaces the program's own wherever it is used."),
                    "library": AgentSchema.string("The library the type belongs to, with `c` or `name`: edk2, amd, intel, insyde, ami, phoenix, a laptop maker, an ODM, a chip vendor, or board:<board>. Required before a new type is shared."),
+                   "revision": AgentSchema.string("With `c` and `library`: the library's older revision this type is "
+                       + "as the module has it — a release tag or the difference (`before DllCharacteristics`); kept "
+                       + "beside the current type under the same name, never found by the name alone. With "
+                       + "`take_shared` and `name`: that revision, as `ghidra_type_definition` lists it in `revisions`."),
                    "reason": AgentSchema.string("With `shared`: why the name is withdrawn. Required, and recorded."),
                    "comments": ["type": "object", "additionalProperties": ["type": "string"],
                                 "description": "A comment per field or enum member, by its name."],
                    "display": ["type": "object", "description": .string(GhidraTools.displayWords)]],
                   required: []) { arguments in
-                var body = try optional(arguments, ["c", "name", "description", "library"])
+                var body = try optional(arguments, ["c", "name", "description", "library", "revision"])
                 if try arguments.bool("take_shared", default: false) {
                     guard body["c"] == nil, body["name"] != nil, !(try arguments.bool("delete", default: false)),
                           !(try arguments.bool("shared", default: false)) else {

@@ -473,6 +473,7 @@ public class Owner {
                     case "/v1/types/refresh" -> write(exchange, this::refreshTaken);
                     case "/v1/types/adopt" -> write(exchange, this::adoptShared);
                     case "/v1/types/restore" -> write(exchange, this::restoreOwn);
+                    case "/v1/type/check" -> checked(exchange);
                     case "/v1/save" -> write(exchange, body -> {
                         if (program.isChanged()) saveProgram("save");
                         JsonObject answer = identity();
@@ -1664,7 +1665,7 @@ public class Owner {
                 if (!type.getName().toLowerCase(java.util.Locale.ROOT).contains(wanted)) continue;
                 if (!seen.add(type.getName())) continue;
                 java.util.List<DataType> held = new java.util.ArrayList<>();
-                manager.findDataTypes(type.getName(), held);
+                Owner.findNamed(manager, type.getName(), held);
                 if (!held.isEmpty()) continue;
                 JsonObject item = new JsonObject();
                 item.addProperty("name", type.getName());
@@ -2310,7 +2311,7 @@ public class Owner {
         for (String name : BYTE_SCALARS) {
             if (skip.contains(name)) continue;
             java.util.List<DataType> sources = new java.util.ArrayList<>();
-            edk2.findDataTypes(name, sources);
+            Owner.findNamed(edk2, name, sources);
             for (DataType source : sources) {
                 if (source.getLength() != 1) continue;
                 DataType held = manager.getDataType(source.getCategoryPath(), name);
@@ -2339,7 +2340,7 @@ public class Owner {
     static int hexUint8(Program program) {
         int changed = 0;
         java.util.List<DataType> found = new java.util.ArrayList<>();
-        program.getDataTypeManager().findDataTypes("UINT8", found);
+        Owner.findNamed(program.getDataTypeManager(), "UINT8", found);
         ghidra.docking.settings.FormatSettingsDefinition format = ghidra.docking.settings.FormatSettingsDefinition.DEF;
         for (DataType type : found) {
             if (!(type instanceof ghidra.program.model.data.TypeDef def) || def.getLength() != 1
@@ -2979,7 +2980,7 @@ public class Owner {
                   || type instanceof ghidra.program.model.data.TypeDef
                   || type instanceof ghidra.program.model.data.FunctionDefinition)) continue;
             String name = type.getName();
-            if (name == null || name.isEmpty()) continue;
+            if (name == null || name.isEmpty() || isRevision(type)) continue;
             boolean held = origins.has(name) && origins.get(name).isJsonObject();
             // Only a record nobody wrote is settled here: one with a writer or
             // a library is a review's word.
@@ -3006,6 +3007,32 @@ public class Owner {
             changed = true;
         }
         return changed;
+    }
+
+    /**
+     * A library's older revision (§16.1 L6): kept beside the current type,
+     * in its revision's category, and merged only with the same revision. Its
+     * record is keyed `NAME @<library> <revision>`, and its library is the
+     * category's.
+     */
+    private boolean mergeRevision(FileDataTypeManager shared, String name, DataType here, Merge merge,
+                                  JsonObject origins, String module) {
+        String revision = revisionOf(here);
+        String key = name + " @" + revision;
+        DataType theirs = shared.getDataType(here.getCategoryPath(), name);
+        if (theirs == null) {
+            shared.resolve(here, DataTypeConflictHandler.KEEP_HANDLER);
+            merge.written = true;
+            if (!merge.added.contains(key)) merge.added.add(key);
+            recordOrigin(origins, key, module, revision.split(" ", 2)[0]);
+            origins.getAsJsonObject(key).addProperty("revision", revision.contains(" ") ? revision.split(" ", 2)[1] : "");
+            return true;
+        }
+        if (sameShape(here, theirs, new java.util.HashSet<>()) && sameTexts(here, theirs)
+            && !memberTypesRenamed(here, theirs)) return false;
+        if (!merge.conflicts.contains(key)) merge.conflicts.add(key);
+        merge.origins.put(key, originOf(origins, key));
+        return false;
     }
 
     /** A typedef of a plain number or character: nothing of it to review. */
@@ -3057,8 +3084,9 @@ public class Owner {
             merge.origins.put(name, "withdrawn " + carried);
             return false;
         }
+        if (isRevision(here)) return mergeRevision(shared, name, here, merge, origins, module);
         java.util.List<DataType> there = new java.util.ArrayList<>();
-        shared.findDataTypes(name, there);
+        Owner.findNamed(shared, name, there);
         String library = merge.libraries.get(name);
         if (there.isEmpty() && library == null) {
             // Not shared without its library (§16.1 L1): the publish says so.
@@ -3079,7 +3107,7 @@ public class Owner {
             recordOrigin(origins, name, module, library);
             for (String part : broughtIn) {
                 java.util.List<DataType> now = new java.util.ArrayList<>();
-                shared.findDataTypes(part, now);
+                Owner.findNamed(shared, part, now);
                 if (now.isEmpty()) continue;
                 if (!merge.added.contains(part)) merge.added.add(part);
                 merge.unlabelled.remove(part);
@@ -3533,7 +3561,7 @@ public class Owner {
         ghidra.program.model.data.DataTypeManager manager = type.getDataTypeManager();
         if (manager == null) return name;
         java.util.List<DataType> held = new java.util.ArrayList<>();
-        manager.findDataTypes(name.substring(1), held);
+        Owner.findNamed(manager, name.substring(1), held);
         long id = manager.getID(type);
         for (DataType candidate : held) {
             if (candidate.getDataTypeManager() == manager
@@ -3740,7 +3768,7 @@ public class Owner {
             String name = copy.getName();
             String canonical = name.substring(0, name.length() - ".conflict".length());
             java.util.List<DataType> found = new java.util.ArrayList<>();
-            shared.findDataTypes(canonical, found);
+            Owner.findNamed(shared, canonical, found);
             DataType twin = exactly(found, canonical, copy);
             if (twin == null) continue;
             // The same type, or a typedef that only renames the twin function:
@@ -3788,7 +3816,7 @@ public class Owner {
             if (wrapper.isDeleted()) continue;
             String name = wrapper.getName();
             java.util.List<DataType> found = new java.util.ArrayList<>();
-            shared.findDataTypes(name, found);
+            Owner.findNamed(shared, name, found);
             DataType definition = null;
             for (DataType type : found) {
                 if (name.equals(type.getName()) && type instanceof ghidra.program.model.data.FunctionDefinition) definition = type;
@@ -4028,7 +4056,7 @@ public class Owner {
 
     private static DataType sharedNamed(FileDataTypeManager shared, String name) {
         java.util.List<DataType> found = new java.util.ArrayList<>();
-        shared.findDataTypes(name, found);
+        Owner.findNamed(shared, name, found);
         return exactly(found, name);
     }
 
@@ -4245,7 +4273,7 @@ public class Owner {
             ghidra.program.model.data.SourceArchive source = at.getSourceArchive();
             if (source != null && local != null && !source.getSourceArchiveID().equals(local.getSourceArchiveID())) continue;
             java.util.List<DataType> there = new java.util.ArrayList<>();
-            shared.findDataTypes(name, there);
+            Owner.findNamed(shared, name, there);
             if (there.isEmpty()) names.add(name);
         }
         return names;
@@ -4765,7 +4793,7 @@ public class Owner {
         for (FileDataTypeManager source : new FileDataTypeManager[] {archive, reviewArchive}) {
             if (source == null) continue;
             java.util.List<DataType> there = new java.util.ArrayList<>();
-            source.findDataTypes(type.getName(), there);
+            Owner.findNamed(source, type.getName(), there);
             for (DataType held : there) {
                 if (held.isEquivalent(type)) return true;
             }
@@ -7754,6 +7782,21 @@ public class Owner {
         for (StackTraceElement frame : error.getStackTrace()) System.out.println("    at " + frame);
     }
 
+    /** `/v1/type/check`: under the lease, in a transaction always rolled back — nothing is written or counted. */
+    private JsonObject checked(HttpExchange exchange) throws Exception {
+        requireLease(exchange);
+        return checkType(body(exchange));
+    }
+
+    JsonObject checkType(JsonObject body) throws Exception {
+        int transaction = program.startTransaction("check a type");
+        try {
+            return types.check(body);
+        } finally {
+            program.endTransaction(transaction, false);
+        }
+    }
+
     private JsonObject write(HttpExchange exchange, Change change) throws Exception {
         requireLease(exchange);
         JsonObject body = body(exchange);
@@ -10130,6 +10173,23 @@ public class Owner {
                 try {
                     inShared = findAny(shared, name, alternate);
                     answer.add("shared", TypeText.describe(inShared));
+                    // A library's older revisions of the type, each beside
+                    // the current one (§16.1 L6).
+                    ghidra.program.model.data.Category kept = shared.getCategory(
+                        new ghidra.program.model.data.CategoryPath(REVISIONS));
+                    if (kept != null) {
+                        JsonArray revisions = new JsonArray();
+                        for (ghidra.program.model.data.Category each : kept.getCategories()) {
+                            DataType held = each.getDataType(name);
+                            if (held == null) held = each.getDataType(alternate);
+                            if (held == null) continue;
+                            JsonObject revision = new JsonObject();
+                            revision.addProperty("revision", each.getName());
+                            revision.add("definition", TypeText.describe(held));
+                            revisions.add(revision);
+                        }
+                        if (revisions.size() > 0) answer.add("revisions", revisions);
+                    }
                     if (here != null && inShared != null) {
                         // The same as the publish's merge reads it — a typedef
                         // that only renames its function is that function, a
@@ -10200,9 +10260,41 @@ public class Owner {
      * back as its base (issue 0d3b3e59): the exact name wins, and a
      * `.conflict` name nobody holds is nothing.
      */
+    /** Where an archive keeps a library's older revisions of a type (§16.1 L6). */
+    static final String REVISIONS = "/revisions";
+
+    /** A type kept as a library's older revision: under `/revisions/<library> <revision>/`. */
+    static boolean isRevision(DataType type) {
+        String path = type.getCategoryPath().getPath();
+        return path.equals(REVISIONS) || path.startsWith(REVISIONS + "/");
+    }
+
+    /** `<library> <revision>` of a type kept as a revision; null for any other. */
+    static String revisionOf(DataType type) {
+        if (!isRevision(type) || type.getCategoryPath().getPath().length() <= REVISIONS.length()) return null;
+        String rest = type.getCategoryPath().getPath().substring(REVISIONS.length() + 1);
+        int slash = rest.indexOf('/');
+        return slash < 0 ? rest : rest.substring(0, slash);
+    }
+
+    /** The category a library's revision is kept in. */
+    static ghidra.program.model.data.CategoryPath revisionCategory(String library, String revision) {
+        return new ghidra.program.model.data.CategoryPath(REVISIONS + "/" + library + " " + revision.replace('/', '-'));
+    }
+
+    /**
+     * The types of a name, as `findDataTypes` answers — except that in an
+     * archive a library's older revision is never found by its name alone:
+     * a module that only names the type gets the current one (§16.1 L6).
+     */
+    static void findNamed(ghidra.program.model.data.DataTypeManager manager, String name, java.util.List<DataType> found) {
+        manager.findDataTypes(name, found);
+        if (manager instanceof FileDataTypeManager) found.removeIf(Owner::isRevision);
+    }
+
     static DataType find(ghidra.program.model.data.DataTypeManager manager, String name) {
         java.util.List<DataType> found = new java.util.ArrayList<>();
-        manager.findDataTypes(name, found);
+        Owner.findNamed(manager, name, found);
         for (DataType type : found) {
             if (type.getName().equals(name)) return type;
         }
@@ -10251,13 +10343,13 @@ public class Owner {
         while (words.find()) {
             String word = words.group();
             java.util.List<DataType> here = new java.util.ArrayList<>();
-            program.getDataTypeManager().findDataTypes(word, here);
+            Owner.findNamed(program.getDataTypeManager(), word, here);
             if (!here.isEmpty()) continue;
             // Another review's type first, then EDK2's.
             for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
                 if (source == null) continue;
                 java.util.List<DataType> there = new java.util.ArrayList<>();
-                source.findDataTypes(word, there);
+                Owner.findNamed(source, word, there);
                 if (!there.isEmpty()) {
                     program.getDataTypeManager().resolve(there.get(0), Types.STANDS);
                     break;
@@ -10465,7 +10557,7 @@ public class Owner {
             .compile("^([A-Za-z_][A-Za-z0-9_]*)(\\s*(?:\\*\\s*)*(?:\\[\\s*[0-9A-Fa-fxX]+\\s*\\]\\s*)*)$").matcher(text);
         if (!parts.matches()) return null;
         java.util.List<DataType> held = new java.util.ArrayList<>();
-        program.getDataTypeManager().findDataTypes(parts.group(1), held);
+        Owner.findNamed(program.getDataTypeManager(), parts.group(1), held);
         if (held.size() != 2) return null;
         for (int at = 0; at < 2; at++) {
             DataType one = held.get(at), other = held.get(1 - at);
@@ -10489,7 +10581,7 @@ public class Owner {
         java.util.regex.Matcher words = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(text);
         while (words.find()) {
             java.util.List<DataType> held = new java.util.ArrayList<>();
-            program.getDataTypeManager().findDataTypes(words.group(), held);
+            Owner.findNamed(program.getDataTypeManager(), words.group(), held);
             if (held.size() < 2) continue;
             java.util.List<String> paths = new java.util.ArrayList<>();
             for (DataType type : held) paths.add(type.getPathName());

@@ -27,6 +27,19 @@ final class CodeNodesTests: XCTestCase {
      "c": "struct _GPDRB_X {\n    UINT8 ACIN : 1;\n};"}
     """#
 
+    /// A library's older revision is listed under its library, its revision
+    /// said above its C (TOOL_CONTRACTS §16.1 L6).
+    func testALibrarysOlderRevisionIsListedUnderItsLibraryWithItsRevision() throws {
+        let old = #"""
+        {"name": "PE_COFF_LOADER_IMAGE_CONTEXT", "path": "/revisions/edk2 before DllCharacteristics/PE_COFF_LOADER_IMAGE_CONTEXT",
+         "kind": "typedef", "size": 8, "c": "typedef struct _PE_COFF_LOADER_IMAGE_CONTEXT {\n    UINT32 ImageAddress;\n} PE_COFF_LOADER_IMAGE_CONTEXT;"}
+        """#
+        let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(old)]")).nodes
+        let node = try XCTUnwrap(nodes.first { $0.name == "PE_COFF_LOADER_IMAGE_CONTEXT" })
+        XCTAssertEqual(node.library, "edk2")
+        XCTAssertTrue(node.c.hasPrefix("/* edk2, revision before DllCharacteristics */\n"), node.c)
+    }
+
     /// What the dump marks for a table or a variable: as many bytes as its
     /// type takes, a structure's by its size, a table's by its count.
     func testADatumIsAsWideAsItsTypeAndATableAsItsCount() throws {

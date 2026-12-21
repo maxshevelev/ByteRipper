@@ -142,6 +142,10 @@ public actor TypeProposalBook {
         /// archive holds as another module's, kept before the module took
         /// the archive's. Nil for an agent's proposal.
         public var migration: Migration? = nil
+        /// TOOL_CONTRACTS §16.1 L2: a change of types the module took from
+        /// the archive, written by an agent as C. Agreed, the module's next
+        /// publish makes the text its own and replaces the archive's with it.
+        public var taken: Bool? = nil
 
         /// The vote that counts for each agent, by lowercased name.
         public var current: [Vote] {
@@ -154,7 +158,7 @@ public actor TypeProposalBook {
 
         enum CodingKeys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
-            case decided, applied, migration
+            case decided, applied, migration, taken
             case moduleC = "module_c"
             case sharedC = "shared_c"
         }
@@ -289,6 +293,9 @@ public actor TypeProposalBook {
         public var entry: String?
         /// With `propose`: an entry taken out, a body restored or split off.
         public var change: LibraryChange?
+        /// With `propose`: the C of types the module took from the archive,
+        /// as they should be (§16.1 L2).
+        public var c: String?
 
         public init(action: Action, agent: String? = nil, module: String? = nil, id: String? = nil,
                     state: String? = nil, choice: Choice? = nil, text: String? = nil, reason: String? = nil,
@@ -318,6 +325,8 @@ public actor TypeProposalBook {
         public var origins: [String: String]
         public var entries: [String: Entry]
         public var change: LibraryChange?
+        /// A change of taken types, written as C (§16.1 L2).
+        public var taken = false
 
         public init(module: String, name: String?, bits: String, names: [String], moduleC: [String: String],
                     sharedC: [String: String], origins: [String: String], entries: [String: Entry] = [:],
@@ -403,12 +412,13 @@ public actor TypeProposalBook {
             throw refused("proposal \(other.id) of \(other.name ?? other.module) already proposes the registry "
                 + "entries \(shared): vote on it, or wait until it is decided", status: 409)
         }
-        let proposal = Proposal(
+        var proposal = Proposal(
             id: String(UUID().uuidString.prefix(8)).lowercased(), at: Self.second(now), module: module,
             name: draft.name, bits: draft.bits, names: draft.names.sorted(), moduleC: draft.moduleC,
             sharedC: draft.sharedC, origins: draft.origins,
             entries: draft.entries.isEmpty ? nil : draft.entries, change: nil, author: author, holder: caller.holder,
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)
+        if draft.taken { proposal.taken = true }
         try keep(proposal)
         return proposal
     }
@@ -454,7 +464,7 @@ public actor TypeProposalBook {
     /// The module's agreed migration proposals: their text is the module's
     /// own again at its next publish, which then applies them.
     public func agreedMigrations(module: String) -> [Proposal] {
-        agreed(module: module).filter { $0.migration != nil }
+        agreed(module: module).filter { $0.migration != nil || $0.taken == true }
     }
 
     /// A change of the registry proposed: one live proposal per entry or body.
