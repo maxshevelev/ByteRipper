@@ -148,8 +148,8 @@ extension GhidraHost {
     /// TOOL_CONTRACTS §16.1 L2: why an EC module may not propose its own
     /// `name` over the archive's, or nil when it may. The archive's type must
     /// have a library; a board's (`board:<board>`) only when the module is that
-    /// board's image — its name, which the person gave it, names the board, or
-    /// it wrote or holds (`held`) a type of that board; any other library only
+    /// board's image — its name, which the person gave it, names the board, or,
+    /// when the name names none, it wrote or holds (`held`) a type of that board; any other library only
     /// when the text names no board the archive knows.
     nonisolated static func ecProposalRefusal(name: String, origins: [String: Any], module: String,
                                               moduleName: String = "", held: [String] = [],
@@ -179,7 +179,10 @@ extension GhidraHost {
                 ownBoards.insert(board)
             }
         }
-        for board in boards where names(board, in: moduleName) { ownBoards.insert(board) }
+        // The name the person gave decides when it names a board: a type of
+        // another board taken by mistake does not make the module its image.
+        let byName = boards.filter { names($0, in: moduleName) }
+        if !byName.isEmpty { ownBoards = byName }
         if library.hasPrefix("board:") {
             let board = String(library.dropFirst("board:".count))
             if ownBoards.contains(board) { return nil }

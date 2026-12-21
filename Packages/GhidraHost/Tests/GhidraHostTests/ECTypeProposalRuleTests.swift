@@ -59,6 +59,11 @@ final class ECTypeProposalRuleTests: XCTestCase {
                                                   moduleName: "IT8227E EC (Legion 5 Pro NM-D711, chip read 2026-12-01)", text: text))
         XCTAssertNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
                                                   moduleName: "chip read", held: ["EC_FLAGS_NM_D711"], text: text))
+        // A name that names another board decides: a held type of this one, taken by mistake, does not.
+        let both = sidecar(["EC_EVENT": (other, "board:NM-D711"), "EC_FLAGS_NM_D711": (other, "board:NM-D711"),
+                            "EC_FLAGS_NM_D562": (other, "board:NM-D562")])
+        XCTAssertNotNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: both, module: module,
+                                                     moduleName: "IT8227E EC (Legion 5 NM-D562)", held: ["EC_FLAGS_NM_D711"], text: text))
         // A board's name inside another word names no board.
         XCTAssertNotNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
                                                      moduleName: "XNM-D711", text: text))

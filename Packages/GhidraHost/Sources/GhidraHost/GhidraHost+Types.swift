@@ -317,23 +317,59 @@ extension GhidraHost {
         guard let index = try? store.typeArchive(bits: bits), index.versions.count > 1,
               let record = try? await owner(of: module) else { return texts }
         let wanted = Set(names).union(names.map(twin))
+        // A version from no module's publish — the first, or one the host made —
+        // is read only for names no earlier version gave a text yet.
+        var seen: Set<String> = []
         for version in index.versions.dropLast() {
             let touched = Set(version.added + version.amended + version.taken).intersection(wanted)
-            guard version.module == nil || !touched.isEmpty, let gdt = version.files["archive.gdt"],
-                  let data = try? await writer.readObject(gdt), data != Self.noArchive else { continue }
+            let asked = version.module == nil ? names.filter { !seen.contains($0) }
+                : names.filter { touched.contains($0) || touched.contains(twin($0)) }
+            guard !asked.isEmpty, let gdt = version.files["archive.gdt"] else { continue }
+            // Versions never change: a text read once is kept, by the archive's SHA-256.
+            var known: [String: String] = [:]
+            var missing: [String] = []
+            for name in asked {
+                if let memo = Self.versionTexts.get(gdt, name) { if let text = memo { known[name] = text } } else { missing.append(name) }
+            }
+            if missing.isEmpty {
+                for (name, text) in known where !(texts[name]?.contains(text) ?? false) { texts[name, default: []].append(text) }
+                seen.formUnion(known.keys)
+                continue
+            }
+            guard let data = try? await writer.readObject(gdt), data != Self.noArchive else { continue }
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("review-types-texts-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
                   (try? data.write(to: folder.appendingPathComponent("review-types-\(bits).gdt"))) != nil else { continue }
-            let asked = version.module == nil ? names : names.filter { touched.contains($0) || touched.contains(twin($0)) }
-            let query = "/v1/types/texts?" + FormQuery.encode(["archive": folder.path, "names": asked.joined(separator: ",")])
+            let query = "/v1/types/texts?" + FormQuery.encode(["archive": folder.path, "names": missing.joined(separator: ",")])
             guard let answer = try? await Self.call(record.port, "GET", query, timeout: 120).data,
                   let object = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any],
                   let found = object["texts"] as? [String: String] else { continue }
-            for (name, text) in found where !(texts[name]?.contains(text) ?? false) { texts[name, default: []].append(text) }
+            for name in missing { Self.versionTexts.put(gdt, name, found[name]) }
+            known.merge(found) { first, _ in first }
+            for (name, text) in known where !(texts[name]?.contains(text) ?? false) { texts[name, default: []].append(text) }
+            seen.formUnion(known.keys)
         }
         return texts
+    }
+
+    /// The texts earlier archive versions gave, by the version's archive and
+    /// name; nil inside for a name that version lacks.
+    static let versionTexts = VersionTexts()
+
+    final class VersionTexts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var texts: [String: String?] = [:]
+        func get(_ archive: SHA256Digest, _ name: String) -> String?? {
+            lock.lock(); defer { lock.unlock() }
+            return texts[archive.hex + " " + name]
+        }
+        func put(_ archive: SHA256Digest, _ name: String, _ text: String?) {
+            lock.lock(); defer { lock.unlock() }
+            if texts.count > 20_000 { texts.removeAll() }
+            texts[archive.hex + " " + name] = .some(text)
+        }
     }
 
     /// The other modules of width `bits` that hold each of `names` for the
