@@ -271,12 +271,25 @@ final class Types {
                     }
                 }
                 answer.addProperty("revision", revision);
+            } else {
+                // Defined without a revision: the current type, out of any
+                // revision's category it held (one type of a name, §16.1 L6).
+                for (Definition each : text.defined) {
+                    if (each.inline || each.named) continue;
+                    DataType now = standing(each.type);
+                    if (now == null || !Owner.isRevision(now)) continue;
+                    now.setCategoryPath(CategoryPath.ROOT);
+                    if (now instanceof TypeDef def && def.getDataType() != null
+                        && def.getDataType().getDataTypeManager() == manager && Owner.isRevision(def.getDataType())) {
+                        def.getDataType().setCategoryPath(CategoryPath.ROOT);
+                    }
+                }
             }
             DataType type = standing(last);
             for (Definition each : text.defined) {
                 if (each.inline || each.named) continue;
                 DataType now = standing(each.type);
-                if (!each.unchanged) record(now);
+                if (!each.unchanged && !checking) record(now);
                 if (library != null && now != null) Harvest.recordLibrary(program, now.getName(), library);
             }
             display(type, body, answer);
@@ -1663,6 +1676,16 @@ final class Types {
                 + " and the shared one a " + TypeText.kind(target) + "; nothing was changed");
         }
         ownTarget.setDescription(target.getDescription());
+        // A program holds one type of a name, and its category says which
+        // revision it is (§16.1 L6): taking a revision puts it there, taking
+        // the current type takes it out again.
+        boolean wantRevision = Owner.isRevision(theirs);
+        if (wantRevision || Owner.isRevision(own)) {
+            CategoryPath category = wantRevision ? theirs.getCategoryPath() : CategoryPath.ROOT;
+            if (!own.getCategoryPath().equals(category)) own.setCategoryPath(category);
+            if (ownTarget != own && ownTarget.getDataTypeManager() == manager
+                && !ownTarget.getCategoryPath().equals(category)) ownTarget.setCategoryPath(category);
+        }
         return own;
     }
 

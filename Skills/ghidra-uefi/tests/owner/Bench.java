@@ -199,6 +199,12 @@ final class Bench {
 
     static JsonObject object(String json) { return JsonParser.parseString(json).getAsJsonObject(); }
 
+    static JsonArray array(String... values) {
+        JsonArray out = new JsonArray();
+        for (String value : values) out.add(value);
+        return out;
+    }
+
     static JsonObject body(Object... pairs) {
         JsonObject body = new JsonObject();
         for (int i = 0; i < pairs.length; i += 2) {

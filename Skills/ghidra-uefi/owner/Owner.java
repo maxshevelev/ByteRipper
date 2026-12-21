@@ -2662,7 +2662,7 @@ public class Owner {
                 if (!dry) Harvest.forgetTaken(program, name);
                 continue;
             }
-            DataType theirs = find(reviewArchive, name);
+            DataType theirs = sharedOf(own, name);
             if (theirs == null) {
                 if (!dry) {
                     Harvest.forgetTaken(program, name);
@@ -2692,7 +2692,8 @@ public class Owner {
         for (String name : migrate ? Harvest.reviewTypes(program).keySet() : java.util.Set.<String>of()) {
             String origin = originOf(origins, name);
             if (origin.isEmpty() || origin.equalsIgnoreCase(self) || typesWritten.contains(name)) continue;
-            DataType own = find(manager, name), theirs = find(reviewArchive, name);
+            DataType own = find(manager, name);
+            DataType theirs = own == null ? null : sharedOf(own, name);
             if (own == null || theirs == null) continue;
             if (Types.same(own, theirs)) {
                 if (!dry) Harvest.recordTaken(program, name);
@@ -2706,6 +2707,22 @@ public class Owner {
             row.addProperty("shared_c", ExportCode.typeC(theirs));
             diverged.add(row);
         }
+        // TOOL_CONTRACTS §16.1 L2: a type an applied change of a taken type
+        // made this module's own for its publish is taken again, as the
+        // archive now holds it — it stays the library's, not the module's.
+        JsonArray retaken = new JsonArray();
+        if (body.has("retake")) {
+            java.util.Set<String> ownNow = Harvest.reviewTypes(program).keySet();
+            for (JsonElement element : body.getAsJsonArray("retake")) {
+                String name = element.getAsString();
+                DataType own = find(manager, name);
+                DataType theirs = own == null ? null : sharedOf(own, name);
+                if (!ownNow.contains(name) || theirs == null || !Types.same(own, theirs)) continue;
+                if (!dry) Harvest.recordTaken(program, name);
+                retaken.add(name);
+            }
+        }
+        if (retaken.size() > 0) answer.add("retaken", retaken);
         if (updated.size() > 0) answer.add("updated", updated);
         if (returned.size() > 0) answer.add("returned", returned);
         if (adopted.size() > 0) answer.add("adopted", adopted);
@@ -2713,10 +2730,21 @@ public class Owner {
         return answer;
     }
 
+    /**
+     * The archive's type a program's type is a copy of: of its revision, when
+     * the program holds the type as a library's older revision (§16.1 L6) —
+     * a program holds one type of a name, and its category says which.
+     */
+    private DataType sharedOf(DataType own, String name) {
+        if (reviewArchive == null) return null;
+        if (isRevision(own)) return reviewArchive.getDataType(own.getCategoryPath(), name);
+        return find(reviewArchive, name);
+    }
+
     /** A taken type brought to the archive's version, as `updated` lists it. */
     private JsonObject takeSharedRow(String name, DataType own) throws Exception {
         String before = layoutOf(own);
-        DataType now = types.takeShared(name);
+        DataType now = types.takeShared(name, revisionOf(own));
         String after = layoutOf(now);
         JsonObject row = new JsonObject();
         row.addProperty("name", name);
@@ -2745,7 +2773,7 @@ public class Owner {
         for (JsonElement element : body.getAsJsonArray("names")) {
             String name = element.getAsString();
             DataType mine = find(program.getDataTypeManager(), name);
-            if (!own.contains(name) || mine == null || find(reviewArchive, name) == null) continue;
+            if (!own.contains(name) || mine == null || sharedOf(mine, name) == null) continue;
             Harvest.recordTaken(program, name);
             updated.add(takeSharedRow(name, mine));
         }
@@ -7578,7 +7606,9 @@ public class Owner {
             // A publish's own last steps: no review wrote them.
             || path.equals("/v1/library/mark") || path.equals("/v1/library/release") || path.equals("/v1/types/merge")
             || path.equals("/v1/types/refresh") || path.equals("/v1/types/adopt")
-            || path.equals("/v1/types/restore")) return null;
+            || path.equals("/v1/types/restore")
+            // A check, always rolled back: nothing of it is a write.
+            || path.equals("/v1/type/check")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 

@@ -128,6 +128,30 @@ final class SharedTypeCases {
             b.refused("unknown_type", x -> b.owner("/v1/type/check", "checkType",
                 Bench.body("c", "typedef struct _LT { NO_SUCH_TYPE A; } LT;")));
         });
+        bench.test("L6 a type taken at a revision stays that revision when the module refreshes its taken types", b -> {
+            File archive = shared(writer, b, "typedef struct _LU { int A; int B; } LU;");
+            writer.type("{\"c\": \"typedef struct _LU { int A; } LU;\", \"library\": \"intel\", \"revision\": \"r1\"}");
+            writer.mergeTypes(false);
+            b.shareIn(archive);
+            b.type(Bench.body("name", "LU", "take_shared", true));
+            Bench.has(b.c("LU"), "B;");
+            b.type(Bench.body("name", "LU", "take_shared", true, "revision", "intel r1"));
+            Bench.hasNot(b.c("LU"), "B;");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("updated"), "the revision is not put back to the current type: " + refreshed);
+            Bench.hasNot(b.c("LU"), "B;");
+            b.type(Bench.body("name", "LU", "take_shared", true));
+            Bench.has(b.c("LU"), "B;");
+            refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("updated"), "the current type taken back stays current: " + refreshed);
+        });
+        bench.test("L2 a type an applied change of a taken type made the module's is taken again", b -> {
+            shared(writer, b, "typedef struct _LV { int A; } LV;");
+            b.define("typedef struct _LV { int A; } LV;");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", Bench.body("retake", Bench.array("LV")));
+            Bench.check(refreshed.has("retaken") && refreshed.get("retaken").toString().contains("LV"), "taken again: " + refreshed);
+            b.refused("taken_type", x -> x.define("typedef struct _LV { int Other; } LV;"));
+        });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
             JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));

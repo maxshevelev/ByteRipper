@@ -87,8 +87,12 @@ extension GhidraHost {
             }
         }
         do {
-            let data = try await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(
-                withJSONObject: ["migrate": migrates(module)]))
+            var body: [String: Any] = ["migrate": migrates(module)]
+            if let book = typeProposals {
+                let retake = await book.appliedTaken(module: module.hex)
+                if !retake.isEmpty { body["retake"] = retake }
+            }
+            let data = try await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(withJSONObject: body))
             struct Answer: Decodable {
                 var updated: [TakenRefreshed]?
                 var returned: [String]?

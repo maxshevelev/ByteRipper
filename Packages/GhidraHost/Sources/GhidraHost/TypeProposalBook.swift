@@ -455,6 +455,13 @@ public actor TypeProposalBook {
         return proposal
     }
 
+    /// The names of the module's applied changes of taken types: its publish
+    /// made them its own to apply them, and they are taken again (§16.1 L2).
+    public func appliedTaken(module: String) -> [String] {
+        proposals.values.filter { $0.module == module.lowercased() && $0.taken == true && $0.state == .applied }
+            .flatMap(\.names).sorted()
+    }
+
     /// The live migration proposal that keeps `name` of `module` with `text`.
     public func migrationKeeping(_ name: String, module: String, text: String) -> String? {
         proposals.values.first { $0.module == module.lowercased() && $0.state.isLive && $0.migration != nil

@@ -184,5 +184,10 @@ final class TypeProposalBookTests: XCTestCase {
         let agreed = await reloaded.agreedMigrations(module: module)
         XCTAssertEqual(agreed.map(\.id), [proposal.id])
         XCTAssertEqual(agreed.first?.moduleC["PEI_CORE_INSTANCE"], "ours PEI_CORE_INSTANCE")
+        let none = await reloaded.appliedTaken(module: module)
+        XCTAssertTrue(none.isEmpty, "nothing is taken again before the change is applied")
+        try await reloaded.markApplied([proposal.id], revision: 4, version: 9)
+        let retake = await reloaded.appliedTaken(module: module)
+        XCTAssertEqual(retake, ["PEI_CORE_INSTANCE"], "an applied change's types are taken again at the next publish")
     }
 }
