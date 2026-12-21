@@ -187,15 +187,6 @@ final class Types {
     }
 
     /**
-     * An edit of a type the program holds from the shared archive: refused in
-     * a UEFI module (§16.1 L2); in an EC module the type is the module's own
-     * from now on, off the held types at once so no refresh puts the
-     * archive's version back over the edit, and the answer says so (L5).
-     * `writer_edit` is the server's word that this module wrote the
-     * archive's version and no other module of its width holds it: the edit
-     * is its writer's change, which its next publish offers (L2).
-     */
-    /**
      * Whether a call may edit `held`, the types it takes from the archive: an
      * EC module's edit makes them its own (§16.1 L5); a UEFI module's only
      * those the server named in `writer_edit` after checking each (L2).
@@ -216,6 +207,15 @@ final class Types {
         return names;
     }
 
+    /**
+     * An edit of a type the program holds from the shared archive: refused in
+     * a UEFI module (§16.1 L2); in an EC module the type is the module's own
+     * from now on, off the held types at once so no refresh puts the
+     * archive's version back over the edit, and the answer says so (L5).
+     * A name on `writer_edit` is the server's word that this module wrote
+     * the archive's version and no other module of its width holds it: the edit
+     * is its writer's change, which its next publish offers (L2).
+     */
     private void heldEdited(String name, JsonObject answer, JsonObject body) throws Owner.Failure {
         if (!owner.boardTypes() && writerEdit(body).contains(name)) {
             Harvest.forgetTaken(program, name);
