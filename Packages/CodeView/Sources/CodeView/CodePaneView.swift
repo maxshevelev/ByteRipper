@@ -2962,9 +2962,10 @@ import ToolModuleKit
                 functionMark.image = CodeNavigatorIcon.pair(CodeNavigatorIcon.library(Self.badge(of: LibrarySection(library))),
                                                             mark, side: side)
             } else if shown.unnamedLibrary == true {
-                // No library to badge: the kind's plain sign, as its row wears.
+                // No library to badge: Shared Libraries' own mark, where it
+                // stands, before the kind's plain sign its row wears.
                 let mark = CodeNavigatorIcon.node(shown.kind, level: .full)
-                functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
+                functionMark.image = CodeNavigatorIcon.pair(CodeNavigatorIcon.group(.library), mark, side: side)
             } else {
                 let mark = CodeNavigatorIcon.node(shown.kind, level: shown.level)
                 functionMark.image = CodeNavigatorIcon.image(mark.glyph, color: mark.color, side: side)
