@@ -326,7 +326,13 @@ final class CodeReadingsTests: XCTestCase {
             "blocks": [["name": "text", "start": "0x1000", "end": "0x3000", "executable": true, "initialized": true],
                        ["name": "ram", "start": "0x8000", "end": "0x9000", "executable": false, "initialized": false]],
             "symbols": [["address": "0x8000", "name": "gCount", "type": "UINT32", "source": "USER_DEFINED"]],
-            "strings": [], "post_codes": [], "status_code_calls": []]
+            "strings": [], "post_codes": [], "status_code_calls": [],
+            // A library's type the module wrote, and one it only holds (§16.1 L4).
+            "types": [["name": "CORE_RECORD", "path": "/CORE_RECORD", "kind": "struct", "size": 4, "shared": true,
+                       "library": "edk2", "written": true,
+                       "c": "typedef struct _CORE_RECORD {\n    UINT32 Size; // bytes\n} CORE_RECORD;"],
+                      ["name": "HELD_RECORD", "path": "/HELD_RECORD", "kind": "struct", "size": 4, "shared": true,
+                       "library": "edk2", "c": "typedef struct _HELD_RECORD {\n    UINT32 Size;\n} HELD_RECORD;"]]]
         try ContentStore(root: directory).putAnalysis(module: module, recipe: recipe,
                                                       artifact: try JSONSerialization.data(withJSONObject: document))
         let tool = try query(readings())
@@ -359,6 +365,16 @@ final class CodeReadingsTests: XCTestCase {
         let named = try XCTUnwrap(variable["name"]?.stringValue)
         let one = try await ask(["what": "nodes", "name": .string(named)])
         XCTAssertTrue(one["c"]?.stringValue?.contains("gCount") == true, "\(one)")
+        // A library's type says whose it is; the one its module wrote keeps
+        // the level it counts for, the other is the library's.
+        let types = nodes["nodes"]?.arrayValue ?? []
+        let written = try XCTUnwrap(types.first { $0["name"]?.stringValue == "CORE_RECORD" }, "\(nodes)")
+        XCTAssertEqual(written["library"]?.stringValue, "edk2")
+        XCTAssertEqual(written["written"], .bool(true))
+        let held = try XCTUnwrap(types.first { $0["name"]?.stringValue == "HELD_RECORD" }, "\(nodes)")
+        XCTAssertEqual(held["library"]?.stringValue, "edk2")
+        XCTAssertEqual(held["level"]?.stringValue, "library")
+        XCTAssertNil(held["written"])
 
         do {
             _ = try await ask(["what": "usages", "name": "Nobody"])

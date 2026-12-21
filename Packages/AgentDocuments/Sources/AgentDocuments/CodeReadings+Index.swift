@@ -226,6 +226,16 @@ extension CodeReadings {
         ]
         if let address = node.address { item["address"] = .string(address.description) }
         if let grouping = node.grouping { item["grouping"] = .string(grouping.rawValue) }
+        // Whose a type is (TOOL_CONTRACTS §16.1 L4): a library's, listed under
+        // it — `written` when this module wrote it and its level counts for
+        // this review; one the archive holds with no library named; or an own
+        // type withdrawn as the library's type it is.
+        if let library = node.library {
+            item["library"] = .string(library)
+            if node.level != .library { item["written"] = .bool(true) }
+        }
+        if node.unnamedLibrary == true { item["library_unnamed"] = .bool(true) }
+        if let real = node.libraryType { item["library_type"] = .string(real) }
         return .object(item)
     }
 }

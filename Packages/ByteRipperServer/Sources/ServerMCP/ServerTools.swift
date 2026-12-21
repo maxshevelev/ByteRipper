@@ -119,7 +119,9 @@ public enum ServerTools {
             "usages" of a `name` (a function, a global, a type, a constant, `Type.field` or `Function:local`), \
             each place a function or a node with its line and text, by kind — defined, called_by, written_by, \
             read_by, used_by — with `counts`; its "definition"; and "nodes", the module's types, tables, groups \
-            of variables and peripherals as C, listed, or one node's C by `name`. A function's `name_source` says where its name came from: DEFAULT is \
+            of variables and peripherals as C, listed, or one node's C by `name`; a library's type names its \
+            `library` (`written` when this module wrote it: its level counts for this review), `library_unnamed` \
+            marks a shared type with no library named yet, `library_type` an own type withdrawn as that library's. A function's `name_source` says where its name came from: DEFAULT is \
             Ghidra's FUN_ placeholder, ANALYSIS a name the UEFI pass read from the module (`name_reason` \
             says from what), IMPORTED the image's own. `review_level` is how far the review has got — full, partial, \
             decompiled, library or no_body; null in an analysis made before it was recorded — and \
