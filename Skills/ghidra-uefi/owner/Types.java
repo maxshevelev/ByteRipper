@@ -124,10 +124,13 @@ final class Types {
         String deleted = found.getName();
         if (!manager.remove(found)) throw new Owner.Failure(409, deleted + " is still used and cannot be deleted");
         Harvest.forgetType(program, deleted);
+        // A module that deletes a type no longer holds it, its own or taken (§16.1).
+        Harvest.forgetTaken(program, deleted);
         if (tagged != null && tagged.getDataTypeManager() == manager && tagged.getName().equals("_" + deleted)
                 && !Harvest.reviewTypes(program).containsKey("_" + deleted)
                 && owner.typeUsedBy(tagged, 1).isEmpty() && manager.remove(tagged)) {
             Harvest.forgetType(program, "_" + deleted);
+            Harvest.forgetTaken(program, "_" + deleted);
         }
         JsonObject answer = owner.identity();
         answer.addProperty("deleted", deleted);
@@ -143,7 +146,7 @@ final class Types {
         }
         JsonObject answer = owner.identity();
         if (edits && take) throw takenType(name);
-        if (edits && Harvest.takenTypes(program).contains(name)) heldEdited(name, answer);
+        if (edits && Harvest.takenTypes(program).contains(name)) heldEdited(name, answer, body);
         DataType type;
         boolean shared = take;
         if (take) {
@@ -184,8 +187,20 @@ final class Types {
      * a UEFI module (§16.1 L2); in an EC module the type is the module's own
      * from now on, off the held types at once so no refresh puts the
      * archive's version back over the edit, and the answer says so (L5).
+     * `writer_edit` is the server's word that this module wrote the
+     * archive's version and no other module of its width holds it: the edit
+     * is its writer's change, which its next publish offers (L2).
      */
-    private void heldEdited(String name, JsonObject answer) throws Owner.Failure {
+    private void heldEdited(String name, JsonObject answer, JsonObject body) throws Owner.Failure {
+        if (body.has("writer_edit") && body.get("writer_edit").getAsBoolean()) {
+            Harvest.forgetTaken(program, name);
+            JsonArray names = answer.has("writer_edit") ? answer.getAsJsonArray("writer_edit") : new JsonArray();
+            names.add(name);
+            answer.add("writer_edit", names);
+            answer.addProperty("writer_edit_note", "this module wrote the shared archive's version and no other module "
+                + "of its width holds it: the change is its writer's, offered by the next publish (TOOL_CONTRACTS §16.1 L2)");
+            return;
+        }
         if (!owner.boardTypes()) throw takenType(name);
         Harvest.forgetTaken(program, name);
         JsonArray names = answer.has("no_longer_shared") ? answer.getAsJsonArray("no_longer_shared") : new JsonArray();
@@ -257,7 +272,7 @@ final class Types {
             text.read();
             java.util.Set<String> taken = Harvest.takenTypes(program);
             for (Definition each : text.defined) {
-                if (!each.inline && !checking && taken.contains(each.type.getName())) heldEdited(each.type.getName(), answer);
+                if (!each.inline && !checking && taken.contains(each.type.getName())) heldEdited(each.type.getName(), answer, body);
                 if (checking && !each.inline && !each.named) checked.add(each.type.getName());
             }
             DataType last = text.last;

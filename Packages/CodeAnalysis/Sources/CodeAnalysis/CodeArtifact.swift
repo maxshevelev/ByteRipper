@@ -702,12 +702,20 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         /// The shared type's library (`edk2`, `amd`, `board:NM-D562`, …); nil
         /// for one shared before every type had one.
         public let library: String?
+        /// A shared type this module wrote the archive's version of: it
+        /// counts against this review until complete (§16.1 L4).
+        public let written: Bool
+        /// The library's type an own type was withdrawn as (§16.1 L3): this
+        /// review's unfinished work until what uses it is retyped.
+        public let isLibraryType: String?
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             name = try container.decode(String.self, forKey: .name)
             shared = try container.decodeIfPresent(Bool.self, forKey: .shared) ?? false
             library = try container.decodeIfPresent(String.self, forKey: .library)
+            written = try container.decodeIfPresent(Bool.self, forKey: .written) ?? false
+            isLibraryType = try container.decodeIfPresent(String.self, forKey: .isLibraryType)
             path = try container.decodeIfPresent(String.self, forKey: .path)
             kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "builtin"
             size = try container.decodeIfPresent(Int.self, forKey: .size) ?? 0
@@ -716,7 +724,8 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case name, path, kind, size, description, c, shared, library
+            case name, path, kind, size, description, c, shared, library, written
+            case isLibraryType = "is"
         }
     }
 

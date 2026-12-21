@@ -200,6 +200,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         var request = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex,
                                                reason: "Flags is read at +0x04")
         request.c = "typedef struct _TAKEN_PPI { unsigned int Size; unsigned int Flags; void *Run; } TAKEN_PPI;"
+        request.description = "The PPI the taker reads Flags of, at +0x04."
         let proposal = try await call(request)
         let id = try XCTUnwrap(proposal["id"] as? String, "\(proposal)")
         XCTAssertEqual(proposal["names"] as? [String], ["TAKEN_PPI"], "\(proposal)")
@@ -211,7 +212,77 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         _ = try await host.publish(taker, by: "agent")
         let shared = try json(await host.read(writer, "/v1/type?name=TAKEN_PPI"))["shared"] as? [String: Any]
         XCTAssertTrue((shared?["c"] as? String ?? "").contains("Flags"), "\(String(describing: shared))")
+        XCTAssertEqual(shared?["description"] as? String, "The PPI the taker reads Flags of, at +0x04.",
+                       "the agreed description goes with the text: \(String(describing: shared))")
         let applied = try await call(.init(action: .read, id: id))
         XCTAssertEqual(applied["state"] as? String, "applied", "\(applied)")
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: a type the module wrote is held once the archive
+    /// has it as written; its writer changes it alone while no other module of
+    /// its width holds it, and is refused, with the holder named, once one does.
+    func testTheWriterOfAHeldTypeChangesItAloneUntilAnotherModuleHoldsIt() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
+              paths.count >= 2 else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set to two modules")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostWritersWayTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let holder = "GhidraHostWritersWayTests"
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: holder,
+                                                   books: try ReviewBooks(in: directory)),
+                              writer: store)
+        let first = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
+        let second = try Data(contentsOf: URL(fileURLWithPath: String(paths[1])))
+        let writer = SHA256Digest(data: first), taker = SHA256Digest(data: second)
+        _ = try await host.createCached(module: first, name: "Writer")
+        _ = try await host.createCached(module: second, name: "Taker")
+        defer { Task { await host.stop(writer); await host.stop(taker) } }
+
+        try await host.take(writer)
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _WRITTEN_PPI { unsigned int Size; void *Run; } WRITTEN_PPI;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        let held = try await host.publish(writer, by: "agent")
+        XCTAssertTrue(held.typesHeld.contains("WRITTEN_PPI"), "\(held.typesHeld)")
+
+        // The writer alone: its change is taken by its next publish.
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _WRITTEN_PPI { unsigned int Size; unsigned int Flags; void *Run; } WRITTEN_PPI;"]))
+        _ = try await host.publish(writer, by: "agent")
+        var shared = try json(await host.read(writer, "/v1/type?name=WRITTEN_PPI"))["shared"] as? [String: Any]
+        XCTAssertTrue((shared?["c"] as? String ?? "").contains("Flags"), "\(String(describing: shared))")
+        _ = try await host.publish(writer, by: "agent")
+
+        // Another module holds it: the writer is refused, and told who holds it.
+        try await host.take(taker)
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "WRITTEN_PPI", "take_shared": true]))
+        let definition = try json(await host.read(writer, "/v1/type?name=WRITTEN_PPI&holders=true"))
+        XCTAssertEqual(definition["shared_writer"] as? String, writer.hex, "\(definition)")
+        XCTAssertEqual(definition["shared_writer_name"] as? String, "Writer", "\(definition)")
+        XCTAssertEqual(definition["held"] as? Bool, true, "\(definition)")
+        XCTAssertEqual(definition["holders"] as? [String], ["Taker"], "\(definition)")
+        do {
+            _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+                "c": "typedef struct _WRITTEN_PPI { unsigned int Size; unsigned int Flags; unsigned int Mode; void *Run; } WRITTEN_PPI;"]))
+            XCTFail("the writer changed a type another module holds")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.code, "taken_type", error.message)
+            XCTAssertTrue(error.message.contains("Taker"), error.message)
+        }
+        // A call cannot say `writer_edit` itself.
+        do {
+            _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+                "c": "typedef struct _WRITTEN_PPI { unsigned int Size; void *Run; } WRITTEN_PPI;", "writer_edit": true]))
+            XCTFail("writer_edit from a call was taken")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.code, "taken_type", error.message)
+        }
+        shared = try json(await host.read(writer, "/v1/type?name=WRITTEN_PPI"))["shared"] as? [String: Any]
+        XCTAssertFalse((shared?["c"] as? String ?? "").contains("Mode"), "\(String(describing: shared))")
     }
 }

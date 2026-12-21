@@ -55,7 +55,7 @@ extension GhidraHost {
             if let change = request.change {
                 draft = try await changeDraft(change, module: module)
             } else if let c = request.c?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty {
-                draft = try await takenDraft(module, c: c, holder: holder)
+                draft = try await takenDraft(module, c: c, description: request.description, holder: holder)
             } else {
                 draft = try await proposalDraft(module, holder: holder)
             }
@@ -150,7 +150,8 @@ extension GhidraHost {
     /// back, so the text is checked as a definition and kept as the owner
     /// prints it; each type it defines must be one the archive holds, and
     /// differ from it.
-    func takenDraft(_ module: SHA256Digest, c: String, holder: String) async throws -> TypeProposalBook.Draft {
+    func takenDraft(_ module: SHA256Digest, c: String, description: String? = nil,
+                    holder: String) async throws -> TypeProposalBook.Draft {
         guard let held = workLease(module), held.holder == holderName(holder) else {
             throw GhidraHostError(.refused, "take the module into work first (`ghidra_take`): only its holder proposes a "
                 + "change of the types it took", status: 409)
@@ -173,6 +174,21 @@ extension GhidraHost {
             moduleC[name] = text
             sharedC[name] = shared
         }
+        // A description is one type's: the typedef the C names, or its only
+        // type; a change of it alone is a change too (§16.1 L2).
+        var described: (name: String, words: String)?
+        if let words = description?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
+            let named = texts.keys.filter { !$0.hasPrefix("_") }
+            guard let one = named.count == 1 ? named.first : (texts.count == 1 ? texts.keys.first : nil) else {
+                throw GhidraHostError(.refused, "`description` is one type's: propose the types it describes one at a time",
+                                      status: 400)
+            }
+            described = (one, words)
+            if moduleC[one] == nil {
+                moduleC[one] = texts[one]
+                sharedC[one] = try await typeDefinition(module, name: one).shared
+            }
+        }
         guard !moduleC.isEmpty else {
             throw GhidraHostError(.refused, "the C says what the shared types already hold: there is nothing to propose",
                                   status: 409)
@@ -183,6 +199,7 @@ extension GhidraHost {
                                            bits: bits, names: moduleC.keys.sorted(), moduleC: moduleC, sharedC: sharedC,
                                            origins: try await archiveWriters(moduleC.keys.sorted(), bits: bits))
         draft.taken = true
+        if let described { draft.descriptions = [described.name: described.words] }
         return draft
     }
 

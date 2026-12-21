@@ -191,6 +191,22 @@ final class TypeProposalBookTests: XCTestCase {
         XCTAssertEqual(retake, ["PEI_CORE_INSTANCE"], "an applied change's types are taken again at the next publish")
     }
 
+    /// TOOL_CONTRACTS §16.1 L5: an applied migration's types are held again,
+    /// as an applied change of a taken type's are.
+    func testAnAppliedMigrationsTypesAreTakenAgain() async throws {
+        let database = try testDatabase(in: folder)
+        let book = try TypeProposalBook(database: database)
+        let filed = try await book.fileMigration(draft(module, ["PEI_CORE_INSTANCE"]), revision: 3)
+        let proposal = try XCTUnwrap(filed)
+        _ = try await book.vote(proposal.id, choice: .agree, text: nil, by: first)
+        _ = try await book.vote(proposal.id, choice: .agree, text: nil, by: second)
+        let before = await book.appliedTaken(module: module)
+        XCTAssertTrue(before.isEmpty, "nothing is taken again before the migration is applied")
+        try await book.markApplied([proposal.id], revision: 4, version: 9)
+        let retake = await book.appliedTaken(module: module)
+        XCTAssertEqual(retake, ["PEI_CORE_INSTANCE"])
+    }
+
     /// Issue 070f6c79: a proposal that lists a typedef covers the tag its C
     /// is written over, and nothing else of that name.
     func testATypedefCoversOnlyTheTagItsCIsWrittenOver() {

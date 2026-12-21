@@ -146,6 +146,9 @@ public actor TypeProposalBook {
         /// the archive, written by an agent as C. Agreed, the module's next
         /// publish makes the text its own and replaces the archive's with it.
         public var taken: Bool? = nil
+        /// With a change of a taken type: the type's description as it should
+        /// be, applied with its text (§16.1 L2). Nil keeps the archive's.
+        public var descriptions: [String: String]? = nil
 
         /// The vote that counts for each agent, by lowercased name.
         public var current: [Vote] {
@@ -158,7 +161,7 @@ public actor TypeProposalBook {
 
         enum CodingKeys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
-            case decided, applied, migration, taken
+            case decided, applied, migration, taken, descriptions
             case moduleC = "module_c"
             case sharedC = "shared_c"
         }
@@ -296,6 +299,8 @@ public actor TypeProposalBook {
         /// With `propose`: the C of types the module took from the archive,
         /// as they should be (§16.1 L2).
         public var c: String?
+        /// With `c`: the type's description as it should be.
+        public var description: String?
 
         public init(action: Action, agent: String? = nil, module: String? = nil, id: String? = nil,
                     state: String? = nil, choice: Choice? = nil, text: String? = nil, reason: String? = nil,
@@ -327,6 +332,8 @@ public actor TypeProposalBook {
         public var change: LibraryChange?
         /// A change of taken types, written as C (§16.1 L2).
         public var taken = false
+        /// With `taken`: descriptions as they should be, by type.
+        public var descriptions: [String: String] = [:]
 
         public init(module: String, name: String?, bits: String, names: [String], moduleC: [String: String],
                     sharedC: [String: String], origins: [String: String], entries: [String: Entry] = [:],
@@ -419,6 +426,7 @@ public actor TypeProposalBook {
             entries: draft.entries.isEmpty ? nil : draft.entries, change: nil, author: author, holder: caller.holder,
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)
         if draft.taken { proposal.taken = true }
+        if !draft.descriptions.isEmpty { proposal.descriptions = draft.descriptions }
         try keep(proposal)
         return proposal
     }
@@ -455,10 +463,12 @@ public actor TypeProposalBook {
         return proposal
     }
 
-    /// The names of the module's applied changes of taken types: its publish
-    /// made them its own to apply them, and they are taken again (§16.1 L2).
+    /// The names of the module's applied changes of taken types and applied L5
+    /// migrations: its publish made them its own to apply them, and they are
+    /// taken again (§16.1 L2, L5).
     public func appliedTaken(module: String) -> [String] {
-        proposals.values.filter { $0.module == module.lowercased() && $0.taken == true && $0.state == .applied }
+        proposals.values.filter { $0.module == module.lowercased() && ($0.taken == true || $0.migration != nil)
+            && $0.state == .applied }
             .flatMap(\.names).sorted()
     }
 

@@ -37,7 +37,10 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// 3: a library's types are nodes of their library (TOOL_CONTRACTS §16.1 L4).
     /// 4: a header's scalar (`UINT32`, `BOOLEAN`) is no node.
     /// 5: a header's alias of a scalar (`EFI_PHYSICAL_ADDRESS`) is one again.
-    public static let currentNodesText = 5
+    /// 6: a library type the module wrote counts for its level, one with no
+    ///    library named does not, and an own type withdrawn as a library's
+    ///    says which (TOOL_CONTRACTS §16.1 L3, L4).
+    public static let currentNodesText = 6
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.

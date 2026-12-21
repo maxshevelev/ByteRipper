@@ -146,6 +146,11 @@ public struct PublishAnswer: Codable, Sendable {
     /// Taken types the archive no longer holds: the review's own again.
     public var typesReturned: [String]?
     public var typesAdopted: [String]?
+    /// Types this module wrote, the library's from this publish on (§16.1 L2).
+    public var typesHeld: [String]?
+    /// Types the archive withdrew as a library's, with the library's type each
+    /// is: unfinished work of this review until what uses them is retyped.
+    public var typesReturnedAs: [String: String]?
     public var typeMigration: String?
     /// The registry entries the publish replaced without a vote, as their author.
     public var libraryTakenAsOrigin: [String]?
@@ -189,6 +194,8 @@ public struct PublishAnswer: Codable, Sendable {
         typesRefreshed = publication.flatMap { $0.typesRefreshed.isEmpty ? nil : $0.typesRefreshed }
         typesReturned = publication.flatMap { $0.typesReturned.isEmpty ? nil : $0.typesReturned }
         typesAdopted = publication.flatMap { $0.typesAdopted.isEmpty ? nil : $0.typesAdopted }
+        typesHeld = publication.flatMap { $0.typesHeld.isEmpty ? nil : $0.typesHeld }
+        typesReturnedAs = publication.flatMap { $0.typesReturnedAs.isEmpty ? nil : $0.typesReturnedAs }
         typeMigration = publication?.typeMigration
         libraryTakenAsOrigin = publication.flatMap { $0.libraryTakenAsOrigin.isEmpty ? nil : $0.libraryTakenAsOrigin }
         libraryKeptInModule = publication.flatMap { $0.libraryKeptInModule.isEmpty ? nil : $0.libraryKeptInModule }
@@ -215,6 +222,8 @@ public struct PublishAnswer: Codable, Sendable {
         case typesRefreshed = "types_refreshed"
         case typesReturned = "types_returned"
         case typesAdopted = "types_adopted"
+        case typesHeld = "types_held"
+        case typesReturnedAs = "types_returned_as"
         case typeMigration = "type_migration"
         case libraryTakenAsOrigin = "library_taken_as_origin"
         case libraryKeptInModule = "library_kept_in_module"

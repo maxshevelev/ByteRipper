@@ -142,7 +142,10 @@ final class Harvest {
         JsonArray groups = groups(program);
         boolean reviewed = functions.size() > 0 || comments.size() > 0 || data.size() > 0 || types.size() > 0
             || equates.size() > 0 || description != null || origin != null || interfaces != null || records != null
-            || groups.size() > 0;
+            || groups.size() > 0
+            // Library types the module holds are its review's too (§16.1): a
+            // review whose own types all became held is still published.
+            || !takenTypes(program).isEmpty();
         JsonObject document = new JsonObject();
         document.add("comments", comments);
         document.add("data", data);
@@ -150,6 +153,15 @@ final class Harvest {
         // to the bytes it did before equates were harvested.
         if (equates.size() > 0) document.add("equates", equates);
         document.add("functions", functions);
+        // The library types the module holds (§16.1), whether its code names
+        // them or not: what makes it a holder. Only when there are any — a
+        // review holding none harvests to the bytes it did before.
+        java.util.TreeSet<String> held = takenTypes(program);
+        if (!held.isEmpty()) {
+            JsonArray names = new JsonArray();
+            for (String name : held) names.add(name);
+            document.add("held", names);
+        }
         JsonObject made = new JsonObject();
         made.addProperty("ghidra", Application.getApplicationVersion());
         document.add("made_with", made);

@@ -112,7 +112,8 @@ final class CodeNodesTests: XCTestCase {
         XCTAssertEqual(try node("EFI_PEI_SERVICES").library, "edk2")
         XCTAssertNil(try node("PEI_CORE_INSTANCE").library)
         XCTAssertEqual(try node("PEI_CORE_INSTANCE").unnamedLibrary, true)
-        XCTAssertEqual(try node("PEI_CORE_INSTANCE").level, .decompiled, "the module's own reading")
+        XCTAssertEqual(try node("PEI_CORE_INSTANCE").level, .library,
+                       "a shared type with no library named counts against the archive, not the module (§16.1 L4)")
         XCTAssertNil(try node("GPDRB_X").library)
         XCTAssertNil(try node("GPDRB_X").unnamedLibrary)
         XCTAssertEqual(try node("_struct_1336").library, "edk2", "its parent's C names it")
@@ -121,6 +122,34 @@ final class CodeNodesTests: XCTestCase {
         XCTAssertNil(nodes.nodes.first { $0.name == "UINT32" }, "a base typedef is nobody's to read")
         XCTAssertNil(nodes.nodes.first { $0.name == "BOOLEAN" }, "a scalar, an enum or not")
         XCTAssertEqual(try node("EFI_PHYSICAL_ADDRESS").library, "edk2", "a header's alias is a name the C uses")
+    }
+
+    /// TOOL_CONTRACTS §16.1 L3, L4: a library type the module wrote counts for
+    /// its level until complete; an own type withdrawn as a library's is short
+    /// of full and says which type it is.
+    func testALibraryTypeCountsForItsWriterAndAnInventedOneSaysWhatItIs() throws {
+        let written = #"""
+        {"name": "PEI_CORE_FV_HANDLE", "path": "/ByteRipper/PEI_CORE_FV_HANDLE", "kind": "typedef", "size": 8,
+         "shared": true, "library": "edk2", "written": true,
+         "c": "typedef struct _PEI_CORE_FV_HANDLE {\n    /* 0x00 */ UINT32 FvHeader; // the volume\n    /* 0x04 */ undefined4 field_0x4;\n} PEI_CORE_FV_HANDLE;"}
+        """#
+        let held = #"""
+        {"name": "AMD_CPM_TABLE", "path": "/ByteRipper/AMD_CPM_TABLE", "kind": "typedef", "size": 8, "shared": true,
+         "library": "amd", "c": "typedef struct _AMD_CPM_TABLE {\n    /* 0x00 */ UINT32 Signature; // 'CPM'\n    /* 0x04 */ undefined4 field_0x4;\n} AMD_CPM_TABLE;"}
+        """#
+        let invented = #"""
+        {"name": "PEI_CORE_FV_RECORD", "path": "/ByteRipper/PEI_CORE_FV_RECORD", "kind": "typedef", "size": 4,
+         "is": "PEI_CORE_FV_HANDLE",
+         "c": "typedef struct _PEI_CORE_FV_RECORD {\n    /* 0x00 */ UINT32 FvHeader; // the volume\n} PEI_CORE_FV_RECORD;"}
+        """#
+        let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(written), \(held), \(invented)]"))
+        func node(_ name: String) throws -> CodeNodes.Node { try XCTUnwrap(nodes.nodes.first { $0.name == name }) }
+        XCTAssertEqual(try node("PEI_CORE_FV_HANDLE").library, "edk2")
+        XCTAssertEqual(try node("PEI_CORE_FV_HANDLE").level, .partial, "its writer's review is charged with it")
+        XCTAssertEqual(try node("PEI_CORE_FV_HANDLE").gaps, [.fieldNames])
+        XCTAssertEqual(try node("AMD_CPM_TABLE").level, .library, "a holder is not charged with another's type")
+        XCTAssertEqual(try node("PEI_CORE_FV_RECORD").libraryType, "PEI_CORE_FV_HANDLE")
+        XCTAssertEqual(try node("PEI_CORE_FV_RECORD").level, .partial, "unfinished, whatever its fields say")
     }
 
     func testAFieldWithAPlaceholderNameAndNoCommentKeepsAStructPartial() throws {

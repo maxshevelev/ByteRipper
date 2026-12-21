@@ -16,14 +16,20 @@ extension GhidraHost {
         public var newLayout: String?
         /// What uses the type: functions, their locals, data.
         public var uses: [String]?
+        /// Fields the new version renamed, `Old -> New` (§16.1 L3).
+        public var renamedFields: [String]?
+        /// The functions whose plates, comments or locals still name an old field.
+        public var stillNamedIn: [String]?
 
         public init(name: String, layoutChanged: Bool, oldLayout: String? = nil, newLayout: String? = nil,
-                    uses: [String]? = nil) {
+                    uses: [String]? = nil, renamedFields: [String]? = nil, stillNamedIn: [String]? = nil) {
             self.name = name
             self.layoutChanged = layoutChanged
             self.oldLayout = oldLayout
             self.newLayout = newLayout
             self.uses = uses
+            self.renamedFields = renamedFields
+            self.stillNamedIn = stillNamedIn
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -32,6 +38,8 @@ extension GhidraHost {
             case oldLayout = "old_layout"
             case newLayout = "new_layout"
             case uses
+            case renamedFields = "renamed_fields"
+            case stillNamedIn = "still_named_in"
         }
     }
 
@@ -40,6 +48,11 @@ extension GhidraHost {
         var returned: [String] = []
         /// L5: own types the archive holds as another module's, now taken.
         var adopted: [String] = []
+        /// L2, L5: types this module wrote, whose copy is the archive's
+        /// version, held from this publish on.
+        var held: [String] = []
+        /// L3: returned types withdrawn as a library's, with the type each is.
+        var returnedAs: [String: String] = [:]
         /// L5: the migration proposal that kept the module's own versions.
         var migration: String?
         var warnings: [PublishWarning] = []
@@ -72,13 +85,15 @@ extension GhidraHost {
         var restored: Set<String> = []
         if let book = typeProposals {
             var texts: [String: String] = [:]
+            var descriptions: [String: String] = [:]
             for proposal in await book.agreedMigrations(module: module.hex) {
                 for name in proposal.names { texts[name] = proposal.moduleC[name] }
+                for (name, words) in proposal.descriptions ?? [:] { descriptions[name] = words }
             }
             if !texts.isEmpty {
                 do {
-                    _ = try await typesCall(module, "/v1/types/restore",
-                                            body: try JSONSerialization.data(withJSONObject: ["types": texts]))
+                    _ = try await typesCall(module, "/v1/types/restore", body: try JSONSerialization.data(
+                        withJSONObject: ["types": texts, "descriptions": descriptions] as [String: Any]))
                     restored = Set(texts.keys)
                 } catch {
                     done.warnings.append(PublishWarning(.typesRefresh, "the agreed migration proposals of "
@@ -97,12 +112,20 @@ extension GhidraHost {
                 var updated: [TakenRefreshed]?
                 var returned: [String]?
                 var adopted: [String]?
+                var held: [String]?
+                var returnedAs: [String: String]?
                 var diverged: [DivergedType]?
+                private enum CodingKeys: String, CodingKey {
+                    case updated, returned, adopted, held, diverged
+                    case returnedAs = "returned_as"
+                }
             }
             let answer = try JSONDecoder().decode(Answer.self, from: data)
             done.updated = answer.updated ?? []
             done.returned = answer.returned ?? []
             done.adopted = answer.adopted ?? []
+            done.held = answer.held ?? []
+            done.returnedAs = answer.returnedAs ?? [:]
             let diverged = (answer.diverged ?? []).filter { !restored.contains($0.name) }
             if !diverged.isEmpty {
                 done.migration = try await fileMigration(module, diverged)
@@ -142,7 +165,7 @@ extension GhidraHost {
             withJSONObject: ["dry_run": true, "migrate": migrates(module)])),
               let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var preview: [String: Any] = [:]
-        for key in ["updated", "returned", "adopted", "diverged"] { if let value = answer[key] { preview[key] = value } }
+        for key in ["updated", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
         if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
         return preview
     }
@@ -167,7 +190,7 @@ extension GhidraHost {
 
     /// A remark on the module's ticket for each taken type whose layout moved.
     func noteLayoutsMoved(_ updated: [TakenRefreshed], module: SHA256Digest, revision: Int?) {
-        let moved = updated.filter(\.layoutChanged)
+        let moved = updated.filter { $0.layoutChanged || !($0.renamedFields ?? []).isEmpty }
         guard let tickets, !moved.isEmpty else { return }
         let name = try? project(module).state().module.name
         Task.detached {
@@ -181,11 +204,23 @@ extension GhidraHost {
     }
 
     static func layoutRemark(_ type: TakenRefreshed) -> String {
-        var text = "The shared type \(type.name) changed its layout in the shared archive, and this module took the new "
-            + "version at its publish: was \(type.oldLayout ?? "?"), is \(type.newLayout ?? "?") (size, then each field's "
-            + "offset+size). Read again what uses it"
-        if let uses = type.uses, !uses.isEmpty { text += ": " + uses.joined(separator: "; ") }
-        return text + "."
+        var text = ""
+        if type.layoutChanged {
+            text = "The shared type \(type.name) changed its layout in the shared archive, and this module took the new "
+                + "version at its publish: was \(type.oldLayout ?? "?"), is \(type.newLayout ?? "?") (size, then each "
+                + "field's offset+size). Read again what uses it"
+            if let uses = type.uses, !uses.isEmpty { text += ": " + uses.joined(separator: "; ") }
+            text += "."
+        }
+        if let renamed = type.renamedFields, !renamed.isEmpty {
+            if !text.isEmpty { text += " " }
+            text += "The new version of \(type.name) renames fields: " + renamed.joined(separator: ", ") + "."
+            if let named = type.stillNamedIn, !named.isEmpty {
+                text += " These functions still name an old field in a plate, a comment or a local; correct them: "
+                    + named.joined(separator: ", ") + "."
+            }
+        }
+        return text
     }
 }
 
@@ -308,5 +343,82 @@ extension GhidraHost {
         try await refreshArchiveCopy(bits: bits)
         answer["version"] = version.version
         return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+    }
+}
+
+// MARK: - The writer's way (TOOL_CONTRACTS §16.1 L2)
+
+extension GhidraHost {
+    /// The type a `taken_type` refusal names: its sentence begins with it.
+    nonisolated static func refusedTakenType(_ error: GhidraHostError) -> String? {
+        guard error.code == "taken_type", let end = error.message.range(of: " is a shared type") else { return nil }
+        let name = String(error.message[..<end.lowerBound]).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+
+    nonisolated static func withoutWriterEdit(_ body: Data) -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              object["writer_edit"] != nil else { return body }
+        object["writer_edit"] = nil
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? body
+    }
+
+    nonisolated static func withWriterEdit(_ body: Data) -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return body }
+        object["writer_edit"] = true
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? body
+    }
+
+    /// Returns when the module that asks wrote the archive's current version of
+    /// the refused type and no other module of its width holds it; otherwise
+    /// throws the refusal, saying why the way is closed. One look at the
+    /// archive's record and one pass over the store's modules, per refusal.
+    func openWritersWay(_ module: SHA256Digest, refusal: GhidraHostError) async throws {
+        guard let name = Self.refusedTakenType(refusal) else { throw refusal }
+        let state: ProjectState
+        do { state = try project(module).state() } catch { throw refusal }
+        let bits = Self.typeGroup(state)
+        let writers = (try? await archiveWriters([name], bits: bits)) ?? [:]
+        func closed(_ why: String) -> GhidraHostError {
+            GhidraHostError(.refused, refusal.message + ". Its writer cannot change it alone either: " + why,
+                            status: refusal.status, code: refusal.code)
+        }
+        guard let writer = writers[name], SHA256Digest(hex: writer) == module else {
+            let who: String
+            if let other = writers[name] {
+                who = "the archive's version was written by module " + String(other.prefix(12))
+            } else {
+                who = "who wrote the archive's version is not recorded"
+            }
+            throw closed(who)
+        }
+        let holders = await otherTypeHolders([name], module: module, bits: bits)
+        let held = Set(holders.values.flatMap { $0 })
+        if !held.isEmpty { throw closed("other \(bits) modules hold it: " + held.sorted().joined(separator: ", ")) }
+    }
+}
+
+extension GhidraHost {
+    /// `ghidra_type_definition`'s answer: the owner's, with the writer of the
+    /// archive's version named as the store knows the module, and with
+    /// `holders` the other modules of the width that hold the type.
+    func typeDefinitionAnswer(_ module: SHA256Digest, owner data: Data, holders: Bool, name: String) async -> Data {
+        guard var answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              answer["shared"] is [String: Any] else { return data }
+        if let writer = answer["shared_writer"] as? String, let digest = SHA256Digest(hex: writer) {
+            let names = (try? await writer_names()) ?? [:]
+            if let shown = names[digest] { answer["shared_writer_name"] = shown }
+        }
+        if holders, let state = try? project(module).state() {
+            let resolved = (answer["resolved"] as? String) ?? name
+            let found = await otherTypeHolders([resolved], module: module, bits: Self.typeGroup(state))
+            answer["holders"] = Set(found.values.flatMap { $0 }).sorted()
+        }
+        return (try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])) ?? data
+    }
+
+    private func writer_names() async throws -> [SHA256Digest: String] {
+        Dictionary(try await writer.newestAnalyses().map { ($0.module.sha256, $0.module.name) },
+                   uniquingKeysWith: { first, _ in first })
     }
 }

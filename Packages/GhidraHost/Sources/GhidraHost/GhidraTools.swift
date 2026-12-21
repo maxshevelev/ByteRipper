@@ -1211,16 +1211,23 @@ public enum GhidraTools {
                     none does. For an EC module `shared_from` names the module whose board the shared one \
                     describes, and `shared_note` says to check it against this board. \
                     Read the types `ghidra_publish` reports in `type_conflicts` with it, and \
-                    bring yours in line with `ghidra_type`.
+                    bring yours in line with `ghidra_type`. A shared type names the module that wrote the \
+                    archive's version (`shared_writer`, `shared_writer_name`; `unknown` when not recorded) and \
+                    whether this program holds it (`held`); `holders: true` also lists the other modules of \
+                    its width that hold it — that reads every module of the store, so ask it of one type, \
+                    never of a list.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
-                    "name": AgentSchema.string("The type's name, e.g. \"EFI_PEI_SERVICES\" or \"AMD_APOB_HEADER\".")
+                    "name": AgentSchema.string("The type's name, e.g. \"EFI_PEI_SERVICES\" or \"AMD_APOB_HEADER\"."),
+                    "holders": AgentSchema.boolean("List the other modules that hold the shared type (`holders`).")
                 ], required: ["module", "name"])
             ) { call in
                 let module = try module(call.arguments)
                 let name = try call.arguments.string("name")
-                return try await answer { try await backend.readCall(module, "type", query: ["name": name]) }
+                var query = ["name": name]
+                if (try? call.arguments.bool("holders", default: false)) == true { query["holders"] = "true" }
+                return try await answer { try await backend.readCall(module, "type", query: query) }
             },
             AgentTool(
                 name: "ghidra_types",
@@ -2202,6 +2209,7 @@ public enum GhidraTools {
                        + "beside the current type under the same name, never found by the name alone. With "
                        + "`take_shared` and `name`: that revision, as `ghidra_type_definition` lists it in `revisions`."),
                    "reason": AgentSchema.string("With `shared`: why the name is withdrawn. Required, and recorded."),
+                   "is": AgentSchema.string("With `shared`: the library's type the withdrawn name was invented for (`PEI_CORE_FV_HANDLE`). The name never enters the archive again, and a module holding it keeps it as unfinished work until what uses it is retyped."),
                    "comments": ["type": "object", "additionalProperties": ["type": "string"],
                                 "description": "A comment per field or enum member, by its name."],
                    "display": ["type": "object", "description": .string(GhidraTools.displayWords)]],
@@ -2239,6 +2247,12 @@ public enum GhidraTools {
                     }
                     body["shared"] = .bool(true)
                     body["reason"] = .string(reason)
+                    if let what = try arguments.optionalString("is")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !what.isEmpty {
+                        body["is"] = .string(what)
+                    }
+                } else if arguments["is"] != nil {
+                    throw AgentToolError("`is` goes with `delete` and `shared`: the library's type a withdrawn name is.")
                 }
                 guard body["c"] != nil || body["name"] != nil else {
                     throw AgentToolError("Give the type's `c`, or the `name` of one the module holds.")

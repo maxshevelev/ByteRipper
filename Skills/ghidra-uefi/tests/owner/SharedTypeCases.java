@@ -44,6 +44,15 @@ final class SharedTypeCases {
             b.type("{\"c\": \"typedef struct _LJ { int A; } LJ;\", \"library\": \"standard:i8042\"}");
             b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LH { int A; } LH;\", \"library\": \"standard:\"}"));
         });
+        if (types != null) bench.test("L1 an EDK2 header's name with another layout is not shared as EDK2's", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _EFI_PEI_NOTIFY_DESCRIPTOR { int Wrong; } EFI_PEI_NOTIFY_DESCRIPTOR;\", "
+                + "\"library\": \"amd\"}");
+            Object merge = b.mergeTypes(false);
+            Bench.has(Bench.list(merge, "layoutRefused"), "EFI_PEI_NOTIFY_DESCRIPTOR");
+            Bench.hasNot(Bench.list(merge, "added"), "EFI_PEI_NOTIFY_DESCRIPTOR");
+        });
         bench.test("L1 a type the archive holds with no record takes the library a publish names", b -> {
             File archive = shared(writer, b, "typedef struct _LM { int A; } LM;");
             File origins = new File(archive.getPath() + ".origin.json");
@@ -171,6 +180,43 @@ final class SharedTypeCases {
             Bench.check(refreshed.has("retaken") && refreshed.get("retaken").toString().contains("LV"), "taken again: " + refreshed);
             b.refused("taken_type", x -> x.define("typedef struct _LV { int Other; } LV;"));
         });
+        bench.test("L2 a type the module wrote is held once the archive holds it as written", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _LW { int A; } LW;\", \"library\": \"amd\"}");
+            b.mergeTypes(false);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(refreshed.has("held") && refreshed.get("held").toString().contains("LW"), "held: " + refreshed);
+            Bench.has(b.taken(), "LW");
+            Bench.hasNot(b.own(), "LW");
+            Bench.has(b.refused("taken_type", x -> x.define("typedef struct _LW { int A; int B; } LW;")), "ghidra_type_propose");
+        });
+        bench.test("L2 a type the module wrote and changed since stays its own, for its writer's change", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _LX { int A; } LX;\", \"library\": \"amd\"}");
+            b.mergeTypes(false);
+            b.define("typedef struct _LX { int A; int B; } LX;");
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.toString().contains("\"LX\""), "not held: " + refreshed);
+            Bench.has(b.own(), "LX");
+            Bench.has(b.c("LX"), "B;");
+        });
+        bench.test("L2 a held type's writer changes it alone when the server says the way is open", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _LZ { int A; } LZ;\", \"library\": \"amd\"}");
+            b.mergeTypes(false);
+            b.shareIn(archive);
+            b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(b.taken(), "LZ");
+            JsonObject edited = b.type(Bench.body("c", "typedef struct _LZ { int A; int B; } LZ;", "writer_edit", true));
+            Bench.has(edited.toString(), "writer_edit");
+            Bench.hasNot(b.taken(), "LZ");
+            Bench.has(b.own(), "LZ");
+        });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
             JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));
@@ -199,6 +245,32 @@ final class SharedTypeCases {
             Bench.check(row != null && row.get("layout_changed").getAsBoolean(), refreshed);
             Bench.has(b.c("LF"), "B;");
             Bench.has(b.taken(), "LF");
+        });
+        bench.test("L3 a name withdrawn as a library's type says which, to the module that held it", b -> {
+            File archive = shared(writer, b, "typedef struct _LQ { int A; } LQ;");
+            b.type(Bench.body("name", "LQ", "take_shared", true));
+            writer.shareIn(archive);
+            writer.type(Bench.body("name", "LQ", "delete", true, "shared", true, "reason",
+                "EDK2's PEI_CORE_FV_HANDLE, MdeModulePkg/Core/Pei/PeiMain.h", "is", "PEI_CORE_FV_HANDLE"));
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(refreshed.get("returned").toString(), "LQ");
+            Bench.check(refreshed.has("returned_as")
+                && refreshed.getAsJsonObject("returned_as").get("LQ").getAsString().equals("PEI_CORE_FV_HANDLE"), refreshed);
+            Bench.has(b.own(), "LQ");
+            Object merge = b.mergeTypes(false);
+            Bench.hasNot(Bench.list(merge, "added"), "LQ");
+        });
+        bench.test("L3 a newer version that renames a field says old and new", b -> {
+            File archive = shared(writer, b, "typedef struct _LL { int A; } LL;");
+            b.type(Bench.body("name", "LL", "take_shared", true));
+            writer.define("typedef struct _LL { int Count; } LL;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            JsonObject row = Bench.row(refreshed, "updated", "LL");
+            Bench.check(row != null && row.has("renamed_fields")
+                && row.get("renamed_fields").toString().contains("A -> Count"), refreshed);
         });
         bench.test("L3 the same version is no write", b -> {
             shared(writer, b, "typedef struct _LG { int A; } LG;");

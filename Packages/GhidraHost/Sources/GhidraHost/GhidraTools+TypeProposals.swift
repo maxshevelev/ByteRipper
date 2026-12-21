@@ -123,6 +123,7 @@ extension GhidraTools {
                 "agent": agentProperty,
                 "module": moduleProperty,
                 "reason": AgentSchema.string("Why the shared definitions are wrong and this module's right: the evidence, with addresses."),
+                "description": AgentSchema.string("With `c`: the type's description as it should be — what it is and its source file; applied with the text."),
                 "change": AgentSchema.choice(["take_out", "restore", "split"],
                                              "A change of the registry itself, instead of this module's definitions."),
                 "id": AgentSchema.string("With `change`: the entry, for `take_out` and `split`."),
@@ -154,6 +155,8 @@ extension GhidraTools {
                                                    reason: try arguments.string("reason"), view: .summary,
                                                    change: change)
             request.c = c
+            request.description = try arguments.optionalString("description")
+            if request.description != nil, c == nil { throw AgentToolError("`description` goes with `c`.") }
             return try await answer { try await backend.typeProposals(request) }
         }
     }

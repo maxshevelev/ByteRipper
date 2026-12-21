@@ -220,6 +220,7 @@
 "Board %1$@" = "Platine %1$@";
 "library type: %1$@" = "Bibliothekstyp: %1$@";
 "A shared type: its library is not named yet" = "Gemeinsamer Typ: Seine Bibliothek ist noch nicht benannt";
+"It is the library's %1$@: retype what uses it" = "Entspricht dem Bibliothekstyp %1$@: Alle Verwendungen auf %1$@ umstellen";
 "No body" = "Ohne Rumpf";
 "Review level not recorded" = "Analysestand nicht erfasst";
 "Review: %1$@" = "Analyse: %1$@";

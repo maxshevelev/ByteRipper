@@ -71,6 +71,10 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         /// A shared type no agent has named the library of yet: listed with
         /// the module's own types, marked. Its level is the module's own reading.
         public var unnamedLibrary: Bool? = nil
+        /// The library's type an own type was withdrawn as (§16.1 L3): the
+        /// node is short of full for it. A field, not a `Gap`, so an app
+        /// that does not know it still reads the node.
+        public var libraryType: String? = nil
 
         /// What the node is known by across revisions: its kind and name.
         public var key: String { "\(kind):\(name)" }
@@ -210,17 +214,29 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                 if !type.shared, type.path?.hasPrefix("/ProcessorBind.h/") == true { continue }
                 // A library's older revision says which, above its C (§16.1 L6).
                 let c = Self.revision(of: type).map { "/* \(library), revision \($0) */\n" + type.c } ?? type.c
+                // One this module wrote counts against its review until it is
+                // complete; any other is no module's to review (§16.1 L4).
+                let written = type.shared && type.written && level != .library
                 var node = Node(kind: constant ? .constant : .type, name: type.name, c: c,
-                                level: .library, gaps: [], address: nil)
+                                level: written ? level : .library, gaps: written ? gaps : [], address: nil)
                 node.library = library
                 nodes.append(node)
                 continue
             }
             // A base type (`UINT32`, `BOOLEAN`) is nobody's to review.
             guard level != .library || type.shared else { continue }
+            // A shared type no agent named the library of counts against the
+            // archive, not this module: listed, marked, and not counted (L4).
             var node = Node(kind: constant ? .constant : .type, name: type.name, c: type.c,
-                            level: level, gaps: gaps, address: nil)
+                            level: type.shared ? .library : level, gaps: type.shared ? [] : gaps, address: nil)
             if type.shared { node.unnamedLibrary = true }
+            // An own type withdrawn as a library's is unfinished, whatever its
+            // fields say, until what uses it takes the library's (L3).
+            if let real = type.isLibraryType, !type.shared {
+                node = Node(kind: node.kind, name: node.name, c: node.c, level: level == .full ? .partial : level,
+                            gaps: gaps, address: nil)
+                node.libraryType = real
+            }
             // Ghidra names an enum by its tag (`_EFLASH_DATA_ADDR`), and the
             // typedef that names it stands for it here.
             node.group = typeGroups[type.name] ?? Self.tag(of: type.c).flatMap { typeGroups[$0] }

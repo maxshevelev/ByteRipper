@@ -132,6 +132,9 @@ extension GhidraHost {
         /// Types new to the archive the review named no library for: not
         /// shared, and the publish is refused (TOOL_CONTRACTS §16.1 L1).
         var unlabelled: [String]
+        /// New types with an EDK2 header's name and another layout, no
+        /// revision said: not shared, and the publish is refused (§16.1 L1).
+        var layout: [String]
 
         init(_ data: Data) {
             let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
@@ -142,6 +145,7 @@ extension GhidraHost {
             conflicts = answer["conflicts"] as? [String] ?? []
             origins = answer["origins"] as? [String: String] ?? [:]
             unlabelled = answer["unlabelled"] as? [String] ?? []
+            layout = answer["layout"] as? [String] ?? []
         }
 
         /// The conflicts that are a type the archive holds differently: a
@@ -177,6 +181,9 @@ extension GhidraHost {
             withJSONObject: ["archive": folder.path])))
         if !merged.unlabelled.isEmpty {
             return TypesDecision(merged: merged, bits: bits, refusal: Self.libraryRefusal(merged.unlabelled, bits: bits))
+        }
+        if !merged.layout.isEmpty {
+            return TypesDecision(merged: merged, bits: bits, refusal: Self.layoutRefusal(merged.layout, bits: bits))
         }
         var proposals: [String] = []
         var takenAsOrigin: [String] = []
@@ -242,6 +249,9 @@ extension GhidraHost {
             withJSONObject: ["archive": folder.path])))
         if !merged.unlabelled.isEmpty {
             return TypesDecision(merged: merged, bits: bits, refusal: Self.libraryRefusal(merged.unlabelled, bits: bits))
+        }
+        if !merged.layout.isEmpty {
+            return TypesDecision(merged: merged, bits: bits, refusal: Self.layoutRefusal(merged.layout, bits: bits))
         }
         let differing = merged.replacements
         let own = differing.filter { Self.ownTypes([$0], origins: merged.origins, module: module) }
@@ -330,7 +340,8 @@ extension GhidraHost {
             if let review = manifest.reading?.review, let data = try? await read(review),
                let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                let types = object["types"] as? [[String: Any]] {
-                found = wanted.intersection(types.compactMap { $0["name"] as? String })
+                // The library types it holds count as the ones it defines (§16.1).
+                found = wanted.intersection(types.compactMap { $0["name"] as? String } + (object["held"] as? [String] ?? []))
             }
             if let data = try? await read(manifest.artifact.sha256),
                let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) {
@@ -378,6 +389,16 @@ extension GhidraHost {
             + "beside the `c` that defines it: the specification or reference code (edk2, amd, intel), the firmware "
             + "vendor (insyde, ami, phoenix), the laptop maker, the ODM, the chip vendor, or board:<board> for what only "
             + "one board's images share. Name only what you know; then publish again."
+    }
+
+    /// `type_layout` (§16.1 L1): EDK2's names with another layout, never shared as EDK2's.
+    static func layoutRefusal(_ names: [String], bits: String) -> String {
+        "type_layout: these types have the name of an EDK2 header's structure and another layout, so they would "
+            + "enter the shared \(bits) types as EDK2's when they are not: "
+            + untaggedNames(names).joined(separator: ", ")
+            + ". Nothing was written. Compare each with `ghidra_type_definition` (`edk2`). An older EDK2 revision's "
+            + "layout is defined with `library` and `revision` — the first edk2-stable tag whose source has it; a "
+            + "structure of this module's own gets a name of its own. Then publish again."
     }
 
     /// A type taken out of the shared archive, as a version of its own.

@@ -684,6 +684,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         // A shared type no agent has named the library of is listed with the
         // module's own until one does (TOOL_CONTRACTS §16.1 L4).
         if node.unnamedLibrary == true { review += "\n" + L("A shared type: its library is not named yet") }
+        if let real = node.libraryType { review += "\n" + L("It is the library's %1$@: retype what uses it", real) }
         guard let grouping = groupingDetail(node) else { return review }
         return grouping + "\n" + review
     }

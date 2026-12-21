@@ -187,10 +187,20 @@ extension GhidraHost {
         var holders: [String: String] = [:]
         for manifest in try await writer.newestAnalyses().sorted(by: { $0.module.sha256.hex < $1.module.sha256.hex })
         where Self.archiveBits(language: manifest.module.language ?? "") == bits {
-            guard let review = manifest.reading?.review, let data = try? await writer.readObject(review),
-                  let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-            for type in document["types"] as? [[String: Any]] ?? [] {
-                guard let name = type["name"] as? String, wanted.contains(bare(name)), holders[name] == nil else { continue }
+            var found: [String] = []
+            if let review = manifest.reading?.review, let data = try? await writer.readObject(review),
+               let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                found = (document["types"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+                    + (document["held"] as? [String] ?? [])
+            }
+            // A held library type is no type of the review's own: the code
+            // names it (§16.1), as `typeHolders(_:in:read:)` counts it.
+            if let data = try? await writer.readObject(manifest.artifact.sha256),
+               let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) {
+                let names = Set(names.flatMap { [$0, "_" + bare($0), bare($0)] })
+                found += artifact.typesNamed(of: names)
+            }
+            for name in found where wanted.contains(bare(name)) && holders[name] == nil {
                 holders[name] = manifest.module.sha256.hex
             }
         }

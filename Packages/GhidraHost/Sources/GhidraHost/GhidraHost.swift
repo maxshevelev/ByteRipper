@@ -137,6 +137,10 @@ public actor GhidraHost {
         public var typesReturned: [String] = []
         /// L5: own types the archive holds as another module's, taken.
         public var typesAdopted: [String] = []
+        /// L2, L5: types this module wrote, held from this publish on.
+        public var typesHeld: [String] = []
+        /// L3: returned types withdrawn as a library's, with the type each is.
+        public var typesReturnedAs: [String: String] = [:]
         /// L5: the migration proposal that kept the module's own versions.
         public var typeMigration: String?
         /// The registry entries this publish replaced without a vote: its
@@ -481,6 +485,18 @@ public actor GhidraHost {
             noteActivity(module, holder: holder, call: "records", kind: .read)
             return try recordsAnswer(module, owner: rows, only: only, rows: page)
         }
+        // A type's definition: the archive's writer by name, and, asked for,
+        // the other modules that hold it — one pass over the store (§16.1 L2).
+        if path.hasPrefix("/v1/type?") {
+            let items = URLComponents(string: path)?.queryItems ?? []
+            let holders = items.contains { $0.name == "holders" && $0.value == "true" }
+            var parts = URLComponents()
+            parts.queryItems = items.filter { $0.name != "holders" }
+            let data = try await Self.call(record.port, "GET", "/v1/type" + (parts.string ?? "")).data
+            noteActivity(module, holder: holder, call: "type", kind: .read)
+            return await typeDefinitionAnswer(module, owner: data, holders: holders,
+                                              name: items.first { $0.name == "name" }?.value ?? "")
+        }
         let data = try await Self.call(record.port, "GET", path).data
         noteActivity(module, holder: holder, call: Self.callName(path), kind: .read)
         return data
@@ -559,6 +575,8 @@ public actor GhidraHost {
         if path == "/v1/type", writer.keepsTypeArchives, Self.withdrawsShared(body) {
             return try await withdrawSharedType(module, body: body)
         }
+        // `writer_edit` is the host's word alone (§16.1 L2): one a call brings is dropped.
+        if path == "/v1/type", !byHost { body = Self.withoutWriterEdit(body) }
         // The owner first: opening one may finish the module's last publish,
         // which keeps the writes out and waits for those that run.
         let project = self.project(module)
@@ -578,7 +596,7 @@ public actor GhidraHost {
         var token = try await lease(module, record)
         let answer: Data
         do {
-            var lapsed = false, taken = 0
+            var lapsed = false, taken = 0, writerAsked = false
             while true {
                 do {
                     answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
@@ -588,6 +606,15 @@ public actor GhidraHost {
                     lapsed = true
                     leases[module] = nil
                     token = try await lease(module, record)
+                } catch let error as GhidraHostError where !byHost && !writerAsked && path == "/v1/type"
+                            && error.code == "taken_type" {
+                    // The writer's way (§16.1 L2): the module that wrote the
+                    // archive's version, while no other module of its width
+                    // holds it, changes it alone. Asked once, when the owner
+                    // refuses; a closed way is the refusal with its reason.
+                    writerAsked = true
+                    try await openWritersWay(module, refusal: error)
+                    body = Self.withWriterEdit(body)
                 } catch let error as GhidraHostError where !byHost && taken < 2 && !Self.untakenText(error).isEmpty {
                     // A link reads as its entry's text, which the program does not
                     // hold: the entry's text goes into the program first, so the

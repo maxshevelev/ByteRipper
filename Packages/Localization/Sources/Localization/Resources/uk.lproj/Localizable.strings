@@ -220,6 +220,7 @@
 "Board %1$@" = "Плата %1$@";
 "library type: %1$@" = "бібліотечний тип: %1$@";
 "A shared type: its library is not named yet" = "Спільний тип: його бібліотеку ще не названо";
+"It is the library's %1$@: retype what uses it" = "Збігається з бібліотечним типом %1$@: замініть ним цей тип усюди, де його використано";
 "No body" = "Без тіла";
 "Review level not recorded" = "Рівень розбору не записано";
 "Review: %1$@" = "Розбір: %1$@";

@@ -1608,6 +1608,9 @@ public class ExportCode extends GhidraScript {
                     ? ", \"shared\": true, \"library\": " + quote(sharedTypes.get(type.getName()).isEmpty()
                         ? null : sharedTypes.get(type.getName()))
                     : "")
+                + (writtenTypes.contains(type.getName()) ? ", \"written\": true" : "")
+                + (inventedTypes.containsKey(type.getName())
+                    ? ", \"is\": " + quote(inventedTypes.get(type.getName())) : "")
                 + ", \"c\": " + quote(typeC(type)) + "}");
         }
         json.append("  \"types\": [").append(String.join(", ", entries)).append("],\n");
@@ -2101,6 +2104,10 @@ public class ExportCode extends GhidraScript {
      * empty for an export of its own.
      */
     public static java.util.Map<String, String> sharedTypes = java.util.Map.of();
+    /** Of `sharedTypes`, those this module wrote the archive's version of (§16.1 L4). */
+    public static java.util.Set<String> writtenTypes = java.util.Set.of();
+    /** The module's own types withdrawn as a library's, with the type each is (§16.1 L3). */
+    public static java.util.Map<String, String> inventedTypes = java.util.Map.of();
 
     /** An address's linear number: what `hex` writes. */
     public static long linear(Address address) {

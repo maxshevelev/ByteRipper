@@ -2255,6 +2255,9 @@ public class Owner {
         JsonArray unlabelled = new JsonArray();
         for (String name : merge.unlabelled) unlabelled.add(name);
         answer.add("unlabelled", unlabelled);
+        JsonArray layout = new JsonArray();
+        for (String name : merge.layoutRefused) layout.add(name);
+        if (layout.size() > 0) answer.add("layout", layout);
         return answer;
     }
 
@@ -2482,6 +2485,25 @@ public class Owner {
                 if (origins.has("_" + name)) shared.put("_" + name, libraryOf(origins, "_" + name));
             }
             ExportCode.sharedTypes = shared;
+            // The held types this module wrote, which count against its review
+            // until complete, and its own types withdrawn as a library's,
+            // with the type each is (§16.1 L3, L4).
+            java.util.Set<String> written = new java.util.TreeSet<>();
+            String self = options.get("module");
+            for (String name : shared.keySet()) {
+                String origin = originOf(origins, name);
+                if (origin.isEmpty()) origin = originOf(origins, twin(name));
+                if (!origin.isEmpty() && origin.equalsIgnoreCase(self)) written.add(name);
+            }
+            ExportCode.writtenTypes = written;
+            java.util.Map<String, String> invented = new java.util.TreeMap<>();
+            JsonObject withdrawn = isArchive(reviewTypes) ? readWithdrawn() : new JsonObject();
+            for (String name : Harvest.reviewTypes(program).keySet()) {
+                if (withdrawn.has(name) && withdrawn.get(name).isJsonObject() && withdrawn.getAsJsonObject(name).has("is")) {
+                    invented.put(name, withdrawn.getAsJsonObject(name).get("is").getAsString());
+                }
+            }
+            ExportCode.inventedTypes = invented;
             PrintWriter log = new PrintWriter(System.out, true);
             export.execute(new GhidraState(null, project.getProject(), program, null, null, null),
                            new ScriptControls(log, log, TaskMonitor.DUMMY));
@@ -2608,6 +2630,11 @@ public class Owner {
         final java.util.List<String> conflicts = new java.util.ArrayList<>();
         /** The types new to the archive that the review named no library for (§16.1 L1): not shared. */
         final java.util.List<String> unlabelled = new java.util.ArrayList<>();
+        /**
+         * New types with an EDK2 header's name and another layout, no revision
+         * said (§16.1 L1): not shared, and the publish is refused (`type_layout`).
+         */
+        final java.util.List<String> layoutRefused = new java.util.ArrayList<>();
         /** The names this publish replaced in the shared archive — or would, in a preview. */
         final java.util.List<String> taken = new java.util.ArrayList<>();
         /** For each conflict, the module that wrote the shared version, when the sidecar knows it. */
@@ -2656,6 +2683,10 @@ public class Owner {
         if (reviewArchive == null) return answer;
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         JsonArray updated = new JsonArray(), returned = new JsonArray();
+        // A name withdrawn as a library's type says which (§16.1 L3): the
+        // program keeps the old type as unfinished work of this review.
+        JsonObject withdrawnNow = readWithdrawn();
+        JsonObject returnedAs = new JsonObject();
         for (String name : Harvest.takenTypes(program)) {
             DataType own = find(manager, name);
             if (own == null) {
@@ -2669,6 +2700,10 @@ public class Owner {
                     Harvest.recordType(program, own.getName(), ExportCode.typeC(own));
                 }
                 returned.add(name);
+                if (withdrawnNow.has(name) && withdrawnNow.get(name).isJsonObject()
+                        && withdrawnNow.getAsJsonObject(name).has("is")) {
+                    returnedAs.addProperty(name, withdrawnNow.getAsJsonObject(name).get("is").getAsString());
+                }
                 continue;
             }
             if (Types.same(own, theirs)) continue;
@@ -2707,6 +2742,22 @@ public class Owner {
             row.addProperty("shared_c", ExportCode.typeC(theirs));
             diverged.add(row);
         }
+        // TOOL_CONTRACTS §16.1 L2, L5: a type this module wrote, whose copy is
+        // the archive's current version, is held from now on, as every other
+        // module holds it — the library's, not the module's. One changed
+        // since stays its own: the publish offers it as its writer's change.
+        JsonArray held = new JsonArray();
+        for (String name : new java.util.ArrayList<>(Harvest.reviewTypes(program).keySet())) {
+            String origin = originOf(origins, name);
+            if (origin.isEmpty()) origin = originOf(origins, twin(name));
+            if (!origin.equalsIgnoreCase(self)) continue;
+            DataType own = find(manager, name);
+            DataType theirs = own == null ? null : sharedOf(own, name);
+            if (theirs == null || !Types.same(own, theirs)) continue;
+            if (!dry) Harvest.recordTaken(program, name);
+            held.add(name);
+        }
+        if (held.size() > 0) answer.add("held", held);
         // TOOL_CONTRACTS §16.1 L2: a type an applied change of a taken type
         // made this module's own for its publish is taken again, as the
         // archive now holds it — it stays the library's, not the module's.
@@ -2725,6 +2776,7 @@ public class Owner {
         if (retaken.size() > 0) answer.add("retaken", retaken);
         if (updated.size() > 0) answer.add("updated", updated);
         if (returned.size() > 0) answer.add("returned", returned);
+        if (returnedAs.size() > 0) answer.add("returned_as", returnedAs);
         if (adopted.size() > 0) answer.add("adopted", adopted);
         if (diverged.size() > 0) answer.add("diverged", diverged);
         return answer;
@@ -2744,10 +2796,28 @@ public class Owner {
     /** A taken type brought to the archive's version, as `updated` lists it. */
     private JsonObject takeSharedRow(String name, DataType own) throws Exception {
         String before = layoutOf(own);
+        java.util.Map<Integer, String> fieldsBefore = fieldNames(own);
         DataType now = types.takeShared(name, revisionOf(own));
         String after = layoutOf(now);
         JsonObject row = new JsonObject();
         row.addProperty("name", name);
+        // TOOL_CONTRACTS §16.1 L3: a field the new version renamed, old to new,
+        // and the functions whose plates, comments or locals still name it.
+        java.util.Map<Integer, String> fieldsAfter = fieldNames(now);
+        JsonArray renamed = new JsonArray();
+        java.util.List<String> old = new java.util.ArrayList<>();
+        for (var entry : fieldsBefore.entrySet()) {
+            String then = entry.getValue(), is = fieldsAfter.get(entry.getKey());
+            if (is == null || is.equals(then)) continue;
+            renamed.add(then + " -> " + is);
+            old.add(then);
+        }
+        if (renamed.size() > 0) {
+            row.add("renamed_fields", renamed);
+            JsonArray named = new JsonArray();
+            for (String function : functionsNaming(old, 40)) named.add(function);
+            if (named.size() > 0) row.add("still_named_in", named);
+        }
         row.addProperty("layout_changed", !before.equals(after));
         if (!before.equals(after)) {
             row.addProperty("old_layout", before);
@@ -2757,6 +2827,45 @@ public class Owner {
             row.add("uses", uses);
         }
         return row;
+    }
+
+    /** A structure's or union's field names by offset; empty for any other type. */
+    private static java.util.Map<Integer, String> fieldNames(DataType type) {
+        java.util.Map<Integer, String> names = new java.util.TreeMap<>();
+        DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
+        if (!(base instanceof ghidra.program.model.data.Composite composite)) return names;
+        for (ghidra.program.model.data.DataTypeComponent field : composite.getDefinedComponents()) {
+            if (field.getFieldName() != null) names.putIfAbsent(field.getOffset(), field.getFieldName());
+        }
+        return names;
+    }
+
+    /** The functions whose plate, comments or variables name any of `words`, at most `limit`. */
+    private java.util.List<String> functionsNaming(java.util.List<String> words, int limit) {
+        java.util.List<String> found = new java.util.ArrayList<>();
+        if (words.isEmpty()) return found;
+        java.util.regex.Pattern any = java.util.regex.Pattern.compile("\\b(" + String.join("|",
+            words.stream().map(java.util.regex.Pattern::quote).toList()) + ")\\b");
+        ghidra.program.model.listing.Listing listing = program.getListing();
+        CommentType[] kinds = { CommentType.PLATE, CommentType.PRE, CommentType.EOL, CommentType.POST };
+        for (ghidra.program.model.listing.Function function : program.getFunctionManager().getFunctions(true)) {
+            StringBuilder text = new StringBuilder();
+            if (function.getComment() != null) text.append(function.getComment()).append('\n');
+            var addresses = listing.getCommentAddressIterator(function.getBody(), true);
+            while (addresses.hasNext()) {
+                var at = addresses.next();
+                for (CommentType kind : kinds) {
+                    String comment = listing.getComment(kind, at);
+                    if (comment != null) text.append(comment).append('\n');
+                }
+            }
+            for (ghidra.program.model.listing.Variable variable : function.getAllVariables()) {
+                text.append(variable.getName()).append('\n');
+            }
+            if (any.matcher(text).find()) found.add(function.getName());
+            if (found.size() >= limit) break;
+        }
+        return found;
     }
 
     /**
@@ -2796,6 +2905,10 @@ public class Owner {
             define.addProperty("c", types.get(name).getAsString());
             String library = libraryOf(readOrigins(), name);
             if (!library.isEmpty()) define.addProperty("library", library);
+            // An agreed description goes with the text (§16.1 L2).
+            if (body.has("descriptions") && body.getAsJsonObject("descriptions").has(name)) {
+                define.addProperty("description", body.getAsJsonObject("descriptions").get(name).getAsString());
+            }
             this.types.write(define);
             restored.add(name);
         }
@@ -3116,6 +3229,20 @@ public class Owner {
         java.util.List<DataType> there = new java.util.ArrayList<>();
         Owner.findNamed(shared, name, there);
         String library = merge.libraries.get(name);
+        if (there.isEmpty()) {
+            // §16.1 L1: a structure with an EDK2 header's name is EDK2's when
+            // its layout is the header's, and is refused when it is not: an
+            // older revision says its `revision`, a type of its own another name.
+            DataType edk2 = edk2Structure(name);
+            if (edk2 != null && !sameShape(here, edk2, new java.util.HashSet<>())) {
+                if (!merge.layoutRefused.contains(name)) merge.layoutRefused.add(name);
+                return false;
+            }
+            if (edk2 != null && library == null) {
+                library = "edk2";
+                merge.libraries.put(name, library);
+            }
+        }
         if (there.isEmpty() && library == null) {
             // Not shared without its library (§16.1 L1): the publish says so.
             if (!merge.unlabelled.contains(name)) merge.unlabelled.add(name);
@@ -4349,6 +4476,9 @@ public class Owner {
         String name = names.get(0);
         String reason = string(body, "reason", "").trim();
         if (reason.isEmpty()) throw new Failure(400, "taking a type out of the shared archive needs a reason");
+        // `is`: the library's type the withdrawn name was invented for
+        // (TOOL_CONTRACTS §16.1 L3, L6) — the review retypes what uses it.
+        String is = string(body, "is", "").trim();
         // The archive the server names — its copy of the current version, kept
         // as the next one when this is done — or the one beside the projects.
         File target = archiveNamed(body);
@@ -4419,6 +4549,7 @@ public class Owner {
                         record.addProperty("module", options.get("module"));
                         record.addProperty("at", at);
                         record.addProperty("c", ExportCode.typeC(type));
+                        if (!is.isEmpty()) record.addProperty("is", is);
                         records.put(type.getPathName(), record);
                     }
                     java.util.List<ghidra.program.model.data.DataTypePath> paths = new java.util.ArrayList<>();
@@ -10244,6 +10375,16 @@ public class Owner {
         } else {
             answer.add("shared", com.google.gson.JsonNull.INSTANCE);
         }
+        if (inShared != null) {
+            // Who wrote the archive's version, and whether this program holds
+            // it (TOOL_CONTRACTS §16.1 L2): the writer alone may change it
+            // while no other module holds it.
+            JsonObject origins = readOrigins(reviewTypes);
+            String writer = originOf(origins, inShared.getName());
+            if (writer.isEmpty()) writer = originOf(origins, twin(inShared.getName()));
+            answer.addProperty("shared_writer", writer.isEmpty() ? "unknown" : writer);
+            answer.addProperty("held", Harvest.takenTypes(program).contains(inShared.getName()));
+        }
         if (inShared != null && boardTypes()) {
             JsonObject origins = readOrigins(reviewTypes);
             String writer = originOf(origins, inShared.getName());
@@ -10269,6 +10410,15 @@ public class Owner {
     }
 
     /** A type by its name or its tag; the first found, or null. */
+    /** The EDK2 archive's structure or union of the name or its tag; null for any other type, or none. */
+    private DataType edk2Structure(String name) {
+        if (archive == null) return null;
+        DataType found = findAny(archive, name, twin(name));
+        DataType base = found instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : found;
+        return base instanceof ghidra.program.model.data.Structure || base instanceof ghidra.program.model.data.Union
+            ? found : null;
+    }
+
     private static DataType findAny(ghidra.program.model.data.DataTypeManager manager, String name, String alternate) {
         DataType found = find(manager, name);
         return found != null ? found : find(manager, alternate);
