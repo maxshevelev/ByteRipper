@@ -2979,14 +2979,45 @@ public class Owner {
                   || type instanceof ghidra.program.model.data.TypeDef
                   || type instanceof ghidra.program.model.data.FunctionDefinition)) continue;
             String name = type.getName();
-            if (name == null || name.isEmpty() || origins.has(name)) continue;
+            if (name == null || name.isEmpty()) continue;
+            boolean held = origins.has(name) && origins.get(name).isJsonObject();
+            // Only a record nobody wrote is settled here: one with a writer or
+            // a library is a review's word.
+            if (held && (!originOf(origins, name).isEmpty() || !libraryOf(origins, name).isEmpty())) continue;
+            if (scalar(type)) {
+                // A name for a number — BYTE, a header's UINT32 — is no one's
+                // to review: no record, so no list offers it.
+                if (held) {
+                    origins.remove(name);
+                    merge.written = true;
+                    changed = true;
+                }
+                continue;
+            }
+            // A type of an EDK2 header, carried in as a part of another, is
+            // edk2's without being named (L1); the rest wait for a review.
+            boolean edk2 = type.getCategoryPath().getPath().contains(".h");
+            if (held && !edk2) continue;
             JsonObject entry = new JsonObject();
+            if (edk2) entry.addProperty("library", "edk2");
             entry.addProperty("at", java.time.Instant.now().toString());
             origins.add(name, entry);
             merge.written = true;
             changed = true;
         }
         return changed;
+    }
+
+    /** A typedef of a plain number or character: nothing of it to review. */
+    private static boolean scalar(DataType type) {
+        if (!(type instanceof ghidra.program.model.data.TypeDef def)) return false;
+        DataType base = def.getBaseDataType();
+        return base instanceof ghidra.program.model.data.AbstractIntegerDataType
+            || base instanceof ghidra.program.model.data.CharDataType
+            || base instanceof ghidra.program.model.data.BooleanDataType
+            || base instanceof ghidra.program.model.data.WideCharDataType
+            || base instanceof ghidra.program.model.data.WideChar16DataType
+            || base instanceof ghidra.program.model.data.Undefined;
     }
 
     /**

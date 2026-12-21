@@ -69,6 +69,25 @@ final class SharedTypeCases {
                 java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
             Bench.check(all.has("_LN") && !all.getAsJsonObject("_LN").has("module"), all);
         });
+        bench.test("L6 an unrecorded EDK2 header's type is edk2's, and a scalar gets no record", b -> {
+            File archive = shared(writer, b, "typedef struct _LO { EFI_GUID Guid; UINT32 Count; } LO;");
+            File origins = new File(archive.getPath() + ".origin.json");
+            JsonObject all = com.google.gson.JsonParser.parseString(
+                java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
+            for (String name : new java.util.ArrayList<>(all.keySet())) {
+                if (!name.equals("LO") && !name.equals("_LO")) all.remove(name);
+            }
+            JsonObject stale = new JsonObject();
+            stale.addProperty("at", "2026-12-21T00:00:00Z");
+            all.add("UINT32", stale);
+            java.nio.file.Files.writeString(origins.toPath(), all.toString());
+            b.type("{\"c\": \"typedef struct _LP { int A; } LP;\", \"library\": \"amd\"}");
+            b.mergeTypes(false);
+            Bench.same(Bench.library(archive, "EFI_GUID"), "edk2");
+            all = com.google.gson.JsonParser.parseString(
+                java.nio.file.Files.readString(origins.toPath())).getAsJsonObject();
+            Bench.check(!all.has("UINT32"), all);
+        });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");
             JsonObject took = b.type(Bench.body("name", "LD", "take_shared", true));
