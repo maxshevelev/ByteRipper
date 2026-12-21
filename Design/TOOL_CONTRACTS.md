@@ -1228,9 +1228,10 @@ which reaches the level as a withdrawal naming the type it is (L3) or a remark o
 ticket. It counts for or against no other module that holds it. An applied proposal, an L5 migration too,
 makes its proposing module the writer of the new version, and what that version leaves open
 counts against its review from then on. A type of the archive
-whose library no agent has named yet (L5), or whose writer is unknown, counts against the archive:
-it is listed among the module's types marked as lacking it, for the reader to see, and the module's
-level does not change for it.
+whose library no agent has named yet (L5), or whose writer is unknown, counts against the archive,
+and the module's level does not change for it. One with no library named is listed in Shared
+Libraries itself, above the named libraries and under none of them, marked as lacking its library;
+it is never among the module's own types (the person's word, 2026-12-21).
 
 **L5. What was shared before these rules.** The archive and the modules held types before L1 and
 L2; nothing of it is lost on the way.
