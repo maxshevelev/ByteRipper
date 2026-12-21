@@ -1130,10 +1130,7 @@ A type the archive holds with no record at all — shared before the archive rec
 a type, so `ghidra_type_library` knows no such name — takes its library from the publish of any
 module whose copy is the archive's to the letter (`same`) and names one (`ghidra_type` with
 `name` and `library`); a copy that differs names nothing. Who wrote it stays unrecorded
-(PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21). A publish into the archive gives every type it
-holds a record, one with no writer where none was kept, so `ghidra_type_library` with `bits`
-alone lists those among the types without a library and again under `unrecorded`, and can name
-them.
+(PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21). Every type of the archive has a record (L6).
 
 **L2. A taken type is not the module's.** A type the program takes from the archive — by
 `take_shared`, or resolved from it by name — is not on the module's own list, and no publish of
@@ -1179,6 +1176,37 @@ of a group holds one, so a board's type stays the module's until that is decided
 preview (`types_refresh`) lists what the publish would do first — taken types brought to the
 archive's version and own copies taken or kept as a proposal, each with both texts — and writes
 nothing.
+
+**L6. A library's type lives in the library.** The person's decision of 2026-12-21, as L1 made
+of a type what the registry makes of a function. A type whose layout is a library's — its size,
+its fields' offsets, widths and roles the same as a structure of the library's source (EDK2,
+AGESA, FSP) — is that structure, whatever a review called it. It is held once, in the shared
+archive, under the library's name and field names, with the library and the source file in its
+description; no module holds it under a name of its own. The review brings a type it finds to be
+a library's to that form: it renames the type and its fields as the source has them, names the
+library, and withdraws the name it had invented with the reason (`is EDK2's PEI_CORE_FV_HANDLE,
+MdeModulePkg/Core/Pei/PeiMain.h`). A type invented in place of a library's is unfinished review,
+not the module's own; only a type no library has is the module's or its board's. PeiCore's
+`PEI_CORE_FV_RECORD`, `PEI_DEFERRED_FV_INFO`, `PEI_CORE_MIGRATION_RANGE` and `PEI_FV_PPI_HEADER`
+are EDK2's `PEI_CORE_FV_HANDLE`, `PEI_CORE_UNKNOW_FORMAT_FV_INFO`, `HOLE_MEMORY_DATA` and the head of
+`PEI_FW_VOL_INSTANCE` field for field (2026-12-21).
+
+- *Records.* Every type of the archive has one record: its library, and who wrote it — a module,
+  or unknown for a type shared before writers were recorded. A publish into the archive gives a
+  type without a record one; a type of an EDK2 header gets `edk2` (L1), and a name for a plain
+  number (`BYTE`, `UINT32`) gets none, since it is nobody's to review. `ghidra_type_library` with
+  `bits` alone lists the rest without a library, those with no writer again under `unrecorded`,
+  and names them; a publish whose copy is the archive's to the letter (`same`) and names a library
+  names it too.
+- *A library's older revision.* A module built from an older revision of the library holds the
+  type as that revision has it (`PE_COFF_LOADER_IMAGE_CONTEXT` before `DllCharacteristics`). It is
+  the library's type under the library's name, marked with its revision: `ghidra_type` with `c`,
+  `library` and `revision` (a release tag or a description of the difference). The archive keeps
+  each revision beside the current one under the same name, in a category of its revision, and
+  `ghidra_type_definition` lists them (`revisions`). A name alone never resolves to a revision:
+  a module that only names the type gets the current one, and takes a revision by asking for it
+  (`take_shared` with `revision`). A publish merges a revision only with the same revision. The
+  code panel shows it under its library with the revision beside its name.
 
 ## 17. Cases of part 3
 
