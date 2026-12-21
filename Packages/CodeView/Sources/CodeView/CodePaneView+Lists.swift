@@ -564,9 +564,12 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
         cell.showsBadge(false)
         // A library's type wears its kind's plain sign: its library's badge
         // is on the heading it stands under, a step in as the functions are.
-        if node.library != nil {
+        // One no agent named the library of stands in Shared Libraries itself,
+        // in line with the libraries' headings (§16.1 L4).
+        if node.library != nil || node.unnamedLibrary == true {
             cell.showsIcon("node.\(node.kind).\(CodeNodes.Level.full)")
-            cell.indent = CodeNavigatorCell.disclosureRoom + Self.groupMemberIndent * 2
+            cell.indent = CodeNavigatorCell.disclosureRoom
+                + Self.groupMemberIndent * (node.library != nil ? 2 : 1)
             cell.toolTip = Self.nodeDetail(node)
             mark(cell, with: notesByRecord[node.key] ?? [])
             return cell

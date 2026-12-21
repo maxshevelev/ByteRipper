@@ -312,6 +312,50 @@ final class CodeReaderStateTests: XCTestCase {
         XCTAssertNil(state.row(ofNode: 0), "a node chosen by calls has no row")
     }
 
+    /// TOOL_CONTRACTS §16.1 L4: a shared type with no library named is in
+    /// Shared Libraries itself, above the named libraries and under none of
+    /// them, and never among the module's own types — in any order; choosing
+    /// it opens Shared Libraries.
+    func testASharedTypeWithNoLibraryIsAboveTheLibraries() throws {
+        let artifact = try throughARegistry("""
+        {"script_version":8,
+         "functions":[
+          {"entry":"0x100","name":"IoWrite","review_level":"library","library_kind":"amd","instructions":[]},
+          {"entry":"0x500","name":"Mine","review_level":"full","instructions":[]}]}
+        """)
+        var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil))
+        var own = CodeNodes.Node(kind: .type, name: "OWN_T", c: "typedef int OWN_T;", level: .full, gaps: [], address: nil)
+        own.library = nil
+        var unnamed = CodeNodes.Node(kind: .type, name: "AMD_HEAP_NODE", c: "typedef int AMD_HEAP_NODE;",
+                                     level: .library, gaps: [], address: nil)
+        unnamed.unnamedLibrary = true
+        var amd = CodeNodes.Node(kind: .type, name: "AMD_CPM", c: "typedef int AMD_CPM;", level: .library, gaps: [], address: nil)
+        amd.library = "amd"
+        state.setNodes(CodeNodes(nodes: [own, unnamed, amd], registerNames: []))
+        state.show(.groups)
+        XCTAssertEqual(state.functionRows, [
+            .node(0), .function(1, level: 0),
+            .group(.library), .node(1),
+            .section(.amd), .node(2), .function(0, level: 2)
+        ])
+        XCTAssertEqual(state.groupCount(at: 2), 3, "Shared Libraries counts it")
+
+        state.show(.address)
+        XCTAssertEqual(Array(state.functionRows.prefix(5)), [
+            .nodeKind(.type), .group(.library), .node(1), .section(.amd), .node(2)
+        ], "by address it heads Shared Libraries")
+        state.toggleKindExpanded(.type)
+        XCTAssertEqual(Array(state.functionRows.prefix(3)), [.nodeKind(.type), .node(0), .group(.library)],
+                       "and the module's types do not hold it")
+        XCTAssertEqual(state.functionRows.filter { $0 == .node(1) }.count, 1)
+
+        state.show(.groups)
+        state.toggleGroupExpanded(.library)
+        XCTAssertFalse(state.functionRows.contains(.node(1)))
+        XCTAssertTrue(state.selectNode(1), "choosing it opens Shared Libraries")
+        XCTAssertTrue(state.functionRows.contains(.node(1)))
+    }
+
     /// The call tree holds the ways down to the selected function and what it
     /// calls, and no other function: each way starts at what nothing calls.
     func testTheTreeHoldsTheWaysDownToTheSelectedFunction() throws {

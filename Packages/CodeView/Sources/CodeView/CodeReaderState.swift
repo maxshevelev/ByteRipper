@@ -419,7 +419,7 @@ public struct CodeReaderState: Sendable {
         let kinds = functionOrder == .groups ? [CodeNodes.Kind.peripheral] : CodeNodes.Kind.allCases
         for kind in kinds {
             let members = nodes.nodes(of: kind).filter {
-                nodes.nodes[$0].library == nil
+                !isSharedLibraryNode($0)
                     && (functionOrder != .groups || nodes.nodes[$0].group == nil) && nodeMatches($0, needle)
             }
             guard !members.isEmpty else { continue }
@@ -481,6 +481,12 @@ public struct CodeReaderState: Sendable {
             guard collapsedGroups.contains(.library) || collapsedSections.contains(section) else { return false }
             collapsedGroups.remove(.library)
             collapsedSections.remove(section)
+            refilter()
+            return true
+        }
+        if let node, nodes.nodes[node].unnamedLibrary == true {
+            guard collapsedGroups.contains(.library) else { return false }
+            collapsedGroups.remove(.library)
             refilter()
             return true
         }
@@ -571,10 +577,16 @@ public struct CodeReaderState: Sendable {
     private mutating func libraryRows(functions: [Int], needle: String) -> [FunctionRow] {
         let types = nodes.nodes.indices.filter { nodes.nodes[$0].library != nil && nodeMatches($0, needle) }
             .sorted { byKindAndName($0, $1, [.type, .constant]) }
-        guard !types.isEmpty || !functions.isEmpty else { return [] }
-        groupCounts[.library] = types.count + functions.count
+        // A held type no agent named the library of stands in Shared
+        // Libraries itself, above the named ones (§16.1 L4).
+        let unnamed = nodes.nodes.indices.filter {
+            nodes.nodes[$0].library == nil && nodes.nodes[$0].unnamedLibrary == true && nodeMatches($0, needle)
+        }.sorted { byKindAndName($0, $1, [.type, .constant]) }
+        guard !types.isEmpty || !unnamed.isEmpty || !functions.isEmpty else { return [] }
+        groupCounts[.library] = types.count + unnamed.count + functions.count
         var rows: [FunctionRow] = [.group(.library)]
         guard !collapsedGroups.contains(.library) || !needle.isEmpty else { return rows }
+        rows.append(contentsOf: unnamed.map(FunctionRow.node))
         var sections = Set(functions.compactMap { librarySection(of: $0) })
         for index in types { sections.insert(LibrarySection(nodes.nodes[index].library ?? "")) }
         for section in sections.sorted(by: LibrarySection.ordered) {
@@ -589,6 +601,12 @@ public struct CodeReaderState: Sendable {
         return rows
     }
 
+    /// Whether a node is a library's — its library named or not yet — and so
+    /// listed in Shared Libraries, never among the module's own (§16.1 L4).
+    public func isSharedLibraryNode(_ index: Int) -> Bool {
+        nodes.nodes[index].library != nil || nodes.nodes[index].unnamedLibrary == true
+    }
+
     /// Nodes by their kinds' order, then by name as the functions read.
     private func byKindAndName(_ a: Int, _ b: Int, _ kindOrder: [CodeNodes.Kind]) -> Bool {
         let (left, right) = (nodes.nodes[a], nodes.nodes[b])
@@ -601,7 +619,7 @@ public struct CodeReaderState: Sendable {
     /// functions, as one group lists them, under no heading.
     private func oneGroupRows(_ functions: [Int], needle: String, kindOrder: [CodeNodes.Kind]) -> [FunctionRow] {
         let members = nodes.nodes.indices.filter {
-            nodes.nodes[$0].kind != .peripheral && nodes.nodes[$0].library == nil && nodeMatches($0, needle)
+            nodes.nodes[$0].kind != .peripheral && !isSharedLibraryNode($0) && nodeMatches($0, needle)
         }.sorted { byKindAndName($0, $1, kindOrder) }
         return members.map(FunctionRow.node) + functions.sorted(by: byName).map { FunctionRow.function($0, level: 0) }
     }
@@ -616,7 +634,7 @@ public struct CodeReaderState: Sendable {
     private mutating func otherRows(_ functions: [Int], needle: String, searching: Bool,
                                     kindOrder: [CodeNodes.Kind]) -> [FunctionRow] {
         let members = nodes.nodes.indices.filter {
-            nodes.nodes[$0].group == nil && nodes.nodes[$0].library == nil && nodes.nodes[$0].kind != .peripheral
+            nodes.nodes[$0].group == nil && !isSharedLibraryNode($0) && nodes.nodes[$0].kind != .peripheral
                 && nodeMatches($0, needle)
         }.sorted { byKindAndName($0, $1, kindOrder) }
         let count = members.count + functions.count
