@@ -26,6 +26,12 @@ final class ECTypeProposalRuleTests: XCTestCase {
         let named = GhidraHost.ecProposalRefusal(name: "KBC_CMD", origins: origins, module: module,
                                                  text: "typedef enum _KBC_CMD { KbcRead = 0x20 // NM-D562 reads it\n} KBC_CMD;")
         XCTAssertTrue(named?.contains("NM-D562") == true, named ?? "nil")
+        // A board's name inside another word is no mention of it.
+        let origins2 = sidecar(["KBC_CMD": (other, "standard:i8042"), "EVT": (other, "board:D5")])
+        XCTAssertNil(GhidraHost.ecProposalRefusal(name: "KBC_CMD", origins: origins2, module: module,
+                                                  text: "typedef enum _KBC_CMD { KbcD5Read = 0x20 } KBC_CMD;"))
+        XCTAssertNotNil(GhidraHost.ecProposalRefusal(name: "KBC_CMD", origins: origins2, module: module,
+                                                     text: "typedef enum _KBC_CMD { KbcRead = 0x20 // on D5\n} KBC_CMD;"))
     }
 
     func testAnotherBoardsTypeIsNoProposal() {

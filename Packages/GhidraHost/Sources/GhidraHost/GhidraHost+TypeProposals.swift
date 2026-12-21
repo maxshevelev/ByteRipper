@@ -180,9 +180,11 @@ extension GhidraHost {
                 + "because the boards differ is no proposal but this board's own, under its suffix and `board:<board>` "
                 + "(ghidra-ec rule 2a)"
         }
-        let lowered = text.lowercased()
+        // A mention is the board's name as a word of its own, `-` or `_` between its parts.
         let named = boards.sorted().filter { board in
-            [board, board.replacingOccurrences(of: "-", with: "_")].contains { lowered.contains($0.lowercased()) }
+            let parts = board.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { NSRegularExpression.escapedPattern(for: String($0)) }
+            let pattern = "(?<![A-Za-z0-9])" + parts.joined(separator: "[-_]") + "(?![A-Za-z0-9])"
+            return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }
         guard named.isEmpty else {
             return "\(name) is \(library)'s and the proposed text names a board (\(named.joined(separator: ", "))): a "
@@ -576,6 +578,14 @@ extension GhidraHost {
         try? await book.markApplied(ids, revision: revision, version: version)
         var proposals: [TypeProposalBook.Proposal] = []
         for id in ids { if let proposal = await book.proposal(id) { proposals.append(proposal) } }
+        // The proposing module holds the type once its text is the archive's
+        // (§16.1 L2): taken now, not first at the next publish's refresh.
+        for proposal in proposals where proposal.taken == true && proposal.module == module.hex {
+            for name in Self.untaggedNames(proposal.names) {
+                _ = try? await write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+                    "name": name, "take_shared": true] as [String: Any]), byHost: true)
+            }
+        }
         guard let tickets else { return }
         Task.detached { [self] in
             let server = TicketBook.Caller(author: "byteripper-server", holder: "server")

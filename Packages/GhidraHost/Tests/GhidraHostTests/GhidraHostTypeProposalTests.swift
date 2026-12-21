@@ -165,6 +165,71 @@ final class GhidraHostTypeProposalTests: XCTestCase {
     /// The proposal names the typedef alone, and the publish reads the
     /// structure's tag with it (issue 070f6c79); the archive's writer is the
     /// proposal's origin.
+    /// TOOL_CONTRACTS §16.1 L2: an EC module proposes its own type that
+    /// differs from the archive's chip type; agreed, its next publish puts the
+    /// text into the archive and the module holds the type again.
+    func testAnECModulesAgreedProposalOfItsOwnTypeReachesTheArchive() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_MODULE"], !path.isEmpty else {
+            throw XCTSkip("GHIDRA_EC_MODULE names no module")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostECProposalTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let holder = "GhidraHostECProposalTests"
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: holder, books: try ReviewBooks(in: directory)),
+                              writer: store)
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let board = GhidraHost.moduleDigest(of: image)
+        _ = try await host.createCached(module: image, name: "Board", source: .init(document: "dump", node: "0"))
+        defer { Task { await host.stop(board) } }
+        func call(_ request: TypeProposalBook.Request) async throws -> [String: Any] {
+            try json(await host.typeProposalCall(request, holder: holder))
+        }
+        try await host.take(board)
+        _ = try await host.write(board, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef enum _ECP_CHIP_CMD { EcpRead = 0x80 } ECP_CHIP_CMD;", "library": "ite"]))
+        _ = try await host.publish(board, by: "agent")
+        // The archive's version is another module's, as when another board wrote it.
+        let project = await host.project(board)
+        let bits = GhidraHost.typeGroup(try project.state())
+        let current = try XCTUnwrap(try store.typeArchive(bits: bits)?.current)
+        let sidecar = try await store.readObject(try XCTUnwrap(current.files["origin.json"]))
+        var origins = try XCTUnwrap(JSONSerialization.jsonObject(with: sidecar) as? [String: Any])
+        let other = String(repeating: "c", count: 64)
+        for name in ["ECP_CHIP_CMD", "_ECP_CHIP_CMD"] where origins[name] != nil {
+            origins[name] = ["module": other, "at": "2026-12-21T00:00:00Z", "library": "ite"]
+        }
+        var files = current.files
+        files["origin.json"] = try await store.writeObject(try JSONSerialization.data(withJSONObject: origins))
+        _ = try await store.writeTypeArchive(bits: bits, version: TypeArchiveVersion(
+            version: current.version + 1, files: files, at: "2026-12-21T00:00:00Z", by: nil, module: board, rev: nil, reason: nil))
+        await host.stop(board)
+        try await host.take(board)
+        // The module's own type now differs from the archive's (L5): not refused.
+        _ = try await host.write(board, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef enum _ECP_CHIP_CMD { EcpRead = 0x80, EcpWrite = 0x81 } ECP_CHIP_CMD;"]))
+
+        var request = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: board.hex,
+                                               reason: "the chip takes 0x81 as the write command")
+        request.c = "typedef enum _ECP_CHIP_CMD { EcpRead = 0x80, EcpWrite = 0x81 } ECP_CHIP_CMD;"
+        let proposal = try await call(request)
+        let id = try XCTUnwrap(proposal["id"] as? String, "\(proposal)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: id, choice: .agree))
+        let agreed = try await call(.init(action: .vote, agent: "EC Manager", id: id, choice: .agree))
+        XCTAssertEqual(agreed["state"] as? String, "agreed", "\(agreed)")
+
+        _ = try await host.publish(board, by: "agent")
+        let after = try json(await host.read(board, "/v1/type?name=ECP_CHIP_CMD"))
+        let shared = after["shared"] as? [String: Any]
+        XCTAssertTrue((shared?["c"] as? String ?? "").contains("EcpWrite"), "the archive took it: \(after)")
+        XCTAssertEqual(after["held"] as? Bool, true, "the module holds it again: \(after)")
+        let applied = try await call(.init(action: .read, id: id))
+        XCTAssertEqual(applied["state"] as? String, "applied", "\(applied)")
+    }
+
     func testAnAgreedChangeOfATakenTypeIsAppliedByTheModulesNextPublish() async throws {
         guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
               paths.count >= 2 else {
