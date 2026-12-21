@@ -178,11 +178,39 @@ extension GhidraHost {
                                   status: 409)
         }
         let language = try await ownerLanguage(module) ?? ""
+        let bits = Self.archiveBits(language: language)
         var draft = TypeProposalBook.Draft(module: module.hex, name: try? project(module).state().module.name,
-                                           bits: Self.archiveBits(language: language), names: moduleC.keys.sorted(),
-                                           moduleC: moduleC, sharedC: sharedC, origins: [:])
+                                           bits: bits, names: moduleC.keys.sorted(), moduleC: moduleC, sharedC: sharedC,
+                                           origins: try await archiveWriters(moduleC.keys.sorted(), bits: bits))
         draft.taken = true
         return draft
+    }
+
+    /// The modules that wrote the archive's copies of `names`, as the
+    /// archive records them — a structure's writer is its typedef's — for a
+    /// proposal made without a dry publish (issue 070f6c79). A type shared
+    /// before writers were recorded has none.
+    func archiveWriters(_ names: [String], bits: String) async throws -> [String: String] {
+        guard ContentStore.typeArchiveBits.contains(bits) else { return [:] }
+        let (folder, _) = try await archiveWorkingCopy(bits: bits)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent(Self.archiveFileNames(bits: bits)["origin.json"]!)
+        let origins = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]) ?? [:]
+        var writers: [String: String] = [:]
+        for name in names {
+            for each in [name, Self.typeTwin(name)] {
+                if let writer = (origins[each] as? [String: Any])?["module"] as? String, !writer.isEmpty {
+                    writers[name] = writer
+                    break
+                }
+            }
+        }
+        return writers
+    }
+
+    /// A structure's tag and its typedef: `_NAME` and `NAME`, one type.
+    nonisolated static func typeTwin(_ name: String) -> String {
+        name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
     }
 
     /// The registry entries the module's publish would replace, each with
@@ -361,14 +389,21 @@ extension GhidraHost {
         var ids: Set<String> = []
         var rest: [String] = []
         for name in replacements {
-            guard let proposal = agreed.first(where: { $0.names.contains(name) }) else {
+            // A structure's tag goes with its typedef: a proposal that lists
+            // one covers the other, and what it lists is compared (issue
+            // 070f6c79).
+            let twin = Self.typeTwin(name)
+            let listed = agreed.first(where: { $0.names.contains(name) })
+            guard let proposal = listed ?? agreed.first(where: { $0.names.contains(twin) }) else {
                 rest.append(name)
                 continue
             }
-            let now = try await typeDefinition(module, name: name)
-            guard Self.sameLayout(now.program, proposal.moduleC[name]),
-                  Self.sameLayout(now.shared, proposal.sharedC[name]) else { return nil }
             ids.insert(proposal.id)
+            if listed == nil, replacements.contains(twin) { continue }
+            let compared = listed == nil ? twin : name
+            let now = try await typeDefinition(module, name: compared)
+            guard Self.sameLayout(now.program, proposal.moduleC[compared]),
+                  Self.sameLayout(now.shared, proposal.sharedC[compared]) else { return nil }
         }
         return (ids.sorted(), rest)
     }

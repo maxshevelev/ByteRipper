@@ -145,6 +145,20 @@ final class SharedTypeCases {
             refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             Bench.check(!refreshed.has("updated"), "the current type taken back stays current: " + refreshed);
         });
+        bench.test("L2 an agreed change of a taken type is the module's again, offered with its structure's tag", b -> {
+            shared(writer, b, "typedef struct _LY { int A; } LY;");
+            b.type(Bench.body("name", "LY", "take_shared", true));
+            JsonObject texts = new JsonObject();
+            texts.addProperty("LY", "typedef struct _LY { int Count; } LY;");
+            JsonObject body = new JsonObject();
+            body.add("types", texts);
+            b.owner("/v1/types/restore", "restoreOwn", body);
+            Bench.has(b.c("LY"), "Count");
+            Object merge = b.mergeTypes(false);
+            Bench.same(Bench.list(merge, "conflicts"), "[LY, _LY]");
+            Bench.has(b.own(), "LY");
+            Bench.hasNot(b.taken(), "LY");
+        });
         bench.test("L2 a type an applied change of a taken type made the module's is taken again", b -> {
             shared(writer, b, "typedef struct _LV { int A; } LV;");
             b.define("typedef struct _LV { int A; } LV;");

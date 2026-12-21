@@ -159,4 +159,59 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let applied = try await call(.init(action: .read, id: id))
         XCTAssertEqual(applied["state"] as? String, "applied")
     }
+
+    /// TOOL_CONTRACTS §16.1 L2: a module that took a type changes it by a
+    /// proposal with the type's C; once agreed, its next publish applies it.
+    /// The proposal names the typedef alone, and the publish reads the
+    /// structure's tag with it (issue 070f6c79); the archive's writer is the
+    /// proposal's origin.
+    func testAnAgreedChangeOfATakenTypeIsAppliedByTheModulesNextPublish() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
+              paths.count >= 2 else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set to two modules")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostTakenProposalTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let holder = "GhidraHostTakenProposalTests"
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: holder,
+                                                   books: try ReviewBooks(in: directory)),
+                              writer: store)
+        let first = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
+        let second = try Data(contentsOf: URL(fileURLWithPath: String(paths[1])))
+        let writer = SHA256Digest(data: first), taker = SHA256Digest(data: second)
+        _ = try await host.createCached(module: first, name: "Writer")
+        _ = try await host.createCached(module: second, name: "Taker")
+        defer { Task { await host.stop(writer); await host.stop(taker) } }
+        func call(_ request: TypeProposalBook.Request) async throws -> [String: Any] {
+            try json(await host.typeProposalCall(request, holder: holder))
+        }
+
+        try await host.take(writer)
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _TAKEN_PPI { unsigned int Size; void *Run; } TAKEN_PPI;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        try await host.take(taker)
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "TAKEN_PPI", "take_shared": true]))
+
+        var request = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex,
+                                               reason: "Flags is read at +0x04")
+        request.c = "typedef struct _TAKEN_PPI { unsigned int Size; unsigned int Flags; void *Run; } TAKEN_PPI;"
+        let proposal = try await call(request)
+        let id = try XCTUnwrap(proposal["id"] as? String, "\(proposal)")
+        XCTAssertEqual(proposal["names"] as? [String], ["TAKEN_PPI"], "\(proposal)")
+        XCTAssertEqual((proposal["origins"] as? [String: String])?["TAKEN_PPI"], writer.hex, "\(proposal)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: id, choice: .agree))
+        let agreed = try await call(.init(action: .vote, agent: "Review Manager", id: id, choice: .agree))
+        XCTAssertEqual(agreed["state"] as? String, "agreed")
+
+        _ = try await host.publish(taker, by: "agent")
+        let shared = try json(await host.read(writer, "/v1/type?name=TAKEN_PPI"))["shared"] as? [String: Any]
+        XCTAssertTrue((shared?["c"] as? String ?? "").contains("Flags"), "\(String(describing: shared))")
+        let applied = try await call(.init(action: .read, id: id))
+        XCTAssertEqual(applied["state"] as? String, "applied", "\(applied)")
+    }
 }
