@@ -302,6 +302,14 @@ final class CodeReaderStateTests: XCTestCase {
         XCTAssertFalse(state.functionRows.contains(.node(1)))
         XCTAssertTrue(state.selectNode(1), "choosing a library type opens its library")
         XCTAssertTrue(state.functionRows.contains(.node(1)))
+
+        state.show(.calls)
+        XCTAssertFalse(state.functionRows.contains { if case .node = $0 { return true }; if case .nodeKind = $0 { return true }; return false },
+                       "the call tree lists functions only: \(state.functionRows)")
+        XCTAssertFalse(state.functionRows.contains(.section(.amd)), "no library type heading by calls")
+        state.search("amd")
+        XCTAssertFalse(state.functionRows.contains(.node(1)), "nor with a search")
+        XCTAssertNil(state.row(ofNode: 0), "a node chosen by calls has no row")
     }
 
     /// The call tree holds the ways down to the selected function and what it

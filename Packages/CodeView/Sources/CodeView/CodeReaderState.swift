@@ -410,6 +410,9 @@ public struct CodeReaderState: Sendable {
     /// kind it finds in. By groups only the peripherals; the rest are the
     /// groups' and Other's.
     private mutating func layOutNodes(_ needle: String) {
+        // The call tree lists functions only: no node and no library type,
+        // with or without a search.
+        guard functionOrder != .calls else { return }
         var rows: [FunctionRow] = []
         // By groups only the peripherals head the list: the chip's, never a
         // subsystem's, so no group holds them.
@@ -425,8 +428,8 @@ public struct CodeReaderState: Sendable {
             guard needle.isEmpty ? !collapsedKinds.contains(kind) : true else { continue }
             rows.append(contentsOf: members.map(FunctionRow.node))
         }
-        // By address and by calls the library types follow the module's
-        // own; by groups they are with the library functions.
+        // By address the library types follow the module's own; by groups
+        // they are with the library functions.
         if functionOrder != .groups { rows += libraryRows(functions: [], needle: needle) }
         guard !rows.isEmpty else { return }
         let shift = rows.count
