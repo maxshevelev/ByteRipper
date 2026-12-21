@@ -402,6 +402,23 @@ because Ghidra decompiles from the program's own types.
   share is the board's. When neither the source nor the uses show whose a
   type is, it is the board's: `board:<board>`. Never guess a vendor to get a
   publish through.
+- **A library's type goes by the library's name.** Before defining a
+  structure, compare its layout with the library's source — EDK2's headers,
+  the private ones of its cores too (`MdeModulePkg/Core/Pei/PeiMain.h`),
+  AGESA, FSP. When the size and every field's offset, width and role match a
+  structure there, it is that structure: name the type and its fields as the
+  source does, name the library, and put the source file in its description.
+  A name of your own for it is unfinished work, not this module's type. Where
+  an earlier review invented one, rename it to the library's, retype what
+  uses it, and withdraw the invented name with the reason (`is EDK2's
+  PEI_CORE_FV_HANDLE, MdeModulePkg/Core/Pei/PeiMain.h`). Example: PeiCore's
+  0x20-byte volume record is EDK2's `PEI_CORE_FV_HANDLE` (`FvHeader`,
+  `FvPpi`, `FvHandle`, `PeimCount`, `PeimState`, `FvFileHandles`, `ScanFv`,
+  `AuthenticationStatus`), not a `PEI_CORE_FV_RECORD` of the module. A field
+  the module reads differently from the source's description is a comment
+  on that field, not a reason for another type. A module built from an older
+  revision of the library keeps the type as that revision has it, under the
+  library's name, with `revision` beside `library` (TOOL_CONTRACTS §16.1 L6).
 - **`type_library`** refuses a publish that would share a type with no
   library, naming each one. Name their libraries and publish again: every
   type the module defines enters the shared archive, so there is no keeping
