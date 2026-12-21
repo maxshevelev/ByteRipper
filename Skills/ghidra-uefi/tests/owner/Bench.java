@@ -306,6 +306,7 @@ final class Bench {
         TypeCases.keil().run(only);
         WriterCases.x64().run(only);
         SharedTypeCases.x64(types).run(only);
+        SharedTypeCases.nds32().run(only);
         System.out.printf("%d passed, %d failed in %.1f s%n", passed, failures.size(), (System.nanoTime() - began) / 1e9);
         for (String name : failures) System.out.println("FAILED " + name);
         System.exit(failures.isEmpty() && passed > 0 ? 0 : 1);

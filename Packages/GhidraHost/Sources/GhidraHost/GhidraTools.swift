@@ -2177,15 +2177,16 @@ public enum GhidraTools {
                   + "still names it, to walk and correct. A program that holds a type keeps its own copy: `name` "
                   + "alone answers that one, never the shared one. "
                   + "A shared type is a library's, not a module's: `library` names it — the specification or reference "
-                  + "code (edk2, amd, intel), the firmware vendor (insyde, ami, phoenix, byosoft), the laptop maker "
+                  + "code (edk2, amd, intel, toolchain), a published standard (standard:i8042, standard:smbus), the firmware vendor (insyde, ami, phoenix, byosoft), the laptop maker "
                   + "(lenovo, dell, hp, asus, acer, msi, getac, …), the ODM (compal, quanta, wistron, …), the chip "
-                  + "vendor (ite, nuvoton, ene, …), or board:<board> for what only one board's images share — beside "
+                  + "or core vendor (ite, nuvoton, ene, andes, …), or board:<board> for what only one board's images share — beside "
                   + "the `c` that defines it, or with `name`. A publish shares no type without one (`type_library`); "
                   + "name only what you know. `take_shared: true` with `name` takes the shared type into the module "
                   + "— in place of the program's own copy wherever it is used (`taken_from_shared`) — as the "
                   + "library's: it is not this module's to offer back, each publish first brings it to the archive's "
-                  + "version (`types_refreshed`), and an edit of it here is refused (`taken_type`): change it with "
-                  + "`ghidra_type_propose`. A type taken by its name is the same. Take a type another module wrote "
+                  + "version (`types_refreshed`), and in a UEFI module an edit of it here is refused (`taken_type`): "
+                  + "change it with `ghidra_type_propose`. In an EC module the edit is kept and the type is the "
+                  + "module's own from then on (`no_longer_shared`). A type taken by its name is the same. Take a type another module wrote "
                   + "instead of defining it again; after an applied proposal, said on the ticket, nothing is to do.",
                   ["c": AgentSchema.string("The C text."),
                    "name": AgentSchema.string("Without `c`: the type to describe, comment or delete."),
@@ -2195,9 +2196,9 @@ public enum GhidraTools {
                    "delete": AgentSchema.boolean("Remove the type `name` from the program. No `c` with it."),
                    "shared": AgentSchema.boolean("With `delete`: from the shared review archive, not the program."),
                    "take_shared": AgentSchema.boolean("With `name` alone: the shared review types' copy replaces the program's own wherever it is used."),
-                   "library": AgentSchema.string("The library the type belongs to, with `c` or `name`: edk2, amd, intel, insyde, ami, phoenix, a laptop maker, an ODM, a chip vendor, or board:<board>. Required before a new type is shared."),
+                   "library": AgentSchema.string("The library the type belongs to, with `c` or `name`: edk2, amd, intel, toolchain, standard:<name>, insyde, ami, phoenix, a laptop maker, an ODM, a chip or core vendor (ite, andes, …), or board:<board>. Required before a new type is shared."),
                    "revision": AgentSchema.string("With `c` and `library`: the library's older revision this type is "
-                       + "as the module has it — a release tag or the difference (`before DllCharacteristics`); kept "
+                       + "as the module has it — the first release tag whose source has that layout (`edk2-stable202005`), or the difference where no tag is found (`before DllCharacteristics`); kept "
                        + "beside the current type under the same name, never found by the name alone. With "
                        + "`take_shared` and `name`: that revision, as `ghidra_type_definition` lists it in `revisions`."),
                    "reason": AgentSchema.string("With `shared`: why the name is withdrawn. Required, and recorded."),

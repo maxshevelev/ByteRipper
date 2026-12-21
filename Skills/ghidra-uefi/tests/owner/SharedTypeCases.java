@@ -39,6 +39,11 @@ final class SharedTypeCases {
             b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"acme\"}"));
             b.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"board:NM-D562\"}");
         });
+        bench.test("L1 a standard's and a core vendor's types have libraries of their own", b -> {
+            b.type("{\"c\": \"typedef struct _LK { int A; } LK;\", \"library\": \"andes\"}");
+            b.type("{\"c\": \"typedef struct _LJ { int A; } LJ;\", \"library\": \"standard:i8042\"}");
+            b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LH { int A; } LH;\", \"library\": \"standard:\"}"));
+        });
         bench.test("L1 a type the archive holds with no record takes the library a publish names", b -> {
             File archive = shared(writer, b, "typedef struct _LM { int A; } LM;");
             File origins = new File(archive.getPath() + ".origin.json");
@@ -291,6 +296,42 @@ final class SharedTypeCases {
     }
 
     /** A new archive holding `c` as the writer's, of the library intel, that `bench` reads. */
+    /**
+     * An EC group's archive (§16.1 L5): a board's type that differs is the
+     * module's own, an edit of a held one included, never refused.
+     */
+    static Bench nds32() throws Exception {
+        Bench writer = new Bench("NDS32:LE:32:default", 0x1000, new byte[0x1000], null);
+        writer.module(WRITER);
+        Bench bench = new Bench("NDS32:LE:32:default", 0x1000, new byte[0x1000], null);
+        bench.module(MODULE);
+
+        bench.test("L5 an EC module's edit of a held type makes it its own, and says so", b -> {
+            File archive = shared(writer, b, "typedef struct _EA { int A; } EA;");
+            b.type(Bench.body("name", "EA", "take_shared", true));
+            Bench.has(b.taken(), "EA");
+            JsonObject edited = b.define("typedef struct _EA { int A; int B; } EA;");
+            Bench.has(edited.toString(), "no_longer_shared");
+            Bench.hasNot(b.taken(), "EA");
+            Bench.has(b.own(), "EA");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.toString().contains("\"EA\""), "the edit is not put back: " + refreshed);
+            Bench.has(b.c("EA"), "B;");
+            Object merge = b.mergeTypes(false);
+            Bench.has(Bench.list(merge, "conflicts"), "EA");
+            writer.shareIn(archive);
+            Bench.hasNot(writer.definition("EA").get("shared").toString(), "\"B\"");
+        });
+        bench.test("L5 an EC module's comment on a held type makes it its own", b -> {
+            shared(writer, b, "typedef struct _EB { int A; } EB;");
+            b.type(Bench.body("name", "EB", "take_shared", true));
+            JsonObject edited = b.type("{\"name\": \"EB\", \"comments\": {\"A\": \"the chip's status\"}}");
+            Bench.has(edited.toString(), "no_longer_shared");
+            Bench.hasNot(b.taken(), "EB");
+        });
+        return bench;
+    }
+
     private static File shared(Bench writer, Bench bench, String c) throws Exception {
         File archive = bench.newArchive();
         writer.shareIn(archive);

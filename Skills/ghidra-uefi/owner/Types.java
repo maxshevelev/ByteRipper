@@ -84,7 +84,7 @@ final class Types {
         String library = says(body, "library") ? body.get("library").getAsString().trim() : null;
         if (library != null && !Owner.typeLibrary(library)) {
             throw new Owner.Failure(400, "invalid", "`library` is one of " + String.join(", ", Owner.TYPE_LIBRARIES)
-                + ", or board:<board> for a type only one board's images share; nothing was changed");
+                + ", board:<board> for a type only one board's images share, or standard:<name> for a published standard's (standard:i8042); nothing was changed");
         }
         if (library != null && (delete || take)) {
             throw new Owner.Failure(400, "invalid", "`library` is said of a type this review defines or describes");
@@ -141,8 +141,9 @@ final class Types {
         for (String key : List.of("description", "comments", "display", "library")) {
             edits |= body.has(key) && !body.get(key).isJsonNull();
         }
-        if (edits && (take || Harvest.takenTypes(program).contains(name))) throw takenType(name);
         JsonObject answer = owner.identity();
+        if (edits && take) throw takenType(name);
+        if (edits && Harvest.takenTypes(program).contains(name)) heldEdited(name, answer);
         DataType type;
         boolean shared = take;
         if (take) {
@@ -176,6 +177,23 @@ final class Types {
         display(type, body, answer);
         told(type, answer);
         return answer;
+    }
+
+    /**
+     * An edit of a type the program holds from the shared archive: refused in
+     * a UEFI module (§16.1 L2); in an EC module the type is the module's own
+     * from now on, off the held types at once so no refresh puts the
+     * archive's version back over the edit, and the answer says so (L5).
+     */
+    private void heldEdited(String name, JsonObject answer) throws Owner.Failure {
+        if (!owner.boardTypes()) throw takenType(name);
+        Harvest.forgetTaken(program, name);
+        JsonArray names = answer.has("no_longer_shared") ? answer.getAsJsonArray("no_longer_shared") : new JsonArray();
+        names.add(name);
+        answer.add("no_longer_shared", names);
+        answer.addProperty("no_longer_shared_note", "the edited types are no longer the shared archive's but this "
+            + "module's own (TOOL_CONTRACTS §16.1 L5): the next publish lists the ones that differ in `type_conflicts`, "
+            + "and the archive's version stays as it is");
     }
 
     /** An edit of a type the program took from the shared archive (§16.1 L2). */
@@ -239,7 +257,7 @@ final class Types {
             text.read();
             java.util.Set<String> taken = Harvest.takenTypes(program);
             for (Definition each : text.defined) {
-                if (!each.inline && !checking && taken.contains(each.type.getName())) throw takenType(each.type.getName());
+                if (!each.inline && !checking && taken.contains(each.type.getName())) heldEdited(each.type.getName(), answer);
                 if (checking && !each.inline && !each.named) checked.add(each.type.getName());
             }
             DataType last = text.last;

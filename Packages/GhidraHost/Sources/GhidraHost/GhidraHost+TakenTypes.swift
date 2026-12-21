@@ -193,18 +193,19 @@ extension GhidraHost {
 
 extension GhidraHost {
     /// The libraries a shared type can belong to: `Owner.TYPE_LIBRARIES`,
-    /// which the merge checks, word for word, and `board:<board>`.
+    /// which the merge checks, word for word, `board:<board>` and
+    /// `standard:<name>`.
     public static let typeLibraries = [
         "edk2", "amd", "intel", "toolchain",
         "insyde", "ami", "phoenix", "byosoft",
         "lenovo", "dell", "hp", "asus", "acer", "msi", "getac", "panasonic", "toshiba", "fujitsu", "samsung",
         "gigabyte", "microsoft",
         "compal", "quanta", "wistron", "inventec", "pegatron", "clevo", "foxconn",
-        "ite", "nuvoton", "ene", "microchip", "realtek"]
+        "ite", "nuvoton", "ene", "microchip", "realtek", "andes"]
 
     public static func isTypeLibrary(_ library: String) -> Bool {
         typeLibraries.contains(library)
-            || library.range(of: #"^board:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"#, options: .regularExpression) != nil
+            || library.range(of: #"^(board|standard):[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"#, options: .regularExpression) != nil
     }
 
     /// `ghidra_type_library`: the library of types the shared archive holds,

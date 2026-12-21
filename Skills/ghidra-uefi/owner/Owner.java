@@ -2457,7 +2457,7 @@ public class Owner {
      * module's: an EC's types describe its board, and one name's values and
      * comments differ between boards for a reason.
      */
-    private boolean boardTypes() {
+    boolean boardTypes() {
         String group = typeGroup();
         return group.equals("Nds32") || group.equals("I8051");
     }
@@ -5063,11 +5063,15 @@ public class Owner {
         "lenovo", "dell", "hp", "asus", "acer", "msi", "getac", "panasonic", "toshiba", "fujitsu", "samsung",
         "gigabyte", "microsoft",
         "compal", "quanta", "wistron", "inventec", "pegatron", "clevo", "foxconn",
-        "ite", "nuvoton", "ene", "microchip", "realtek");
+        "ite", "nuvoton", "ene", "microchip", "realtek", "andes");
 
-    /** Whether `library` is one a shared type can belong to: of the list, or `board:` and the board's name. */
+    /**
+     * Whether `library` is one a shared type can belong to: of the list,
+     * `board:` and the board's name, or `standard:` and a published
+     * standard's (`standard:i8042`).
+     */
     static boolean typeLibrary(String library) {
-        return TYPE_LIBRARIES.contains(library) || library.matches("board:[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
+        return TYPE_LIBRARIES.contains(library) || library.matches("(board|standard):[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     }
     /** The tag of an assert routine: the codes it is called with make variants, not functions. */
     static final String ASSERT_TAG = "assert_routine";
