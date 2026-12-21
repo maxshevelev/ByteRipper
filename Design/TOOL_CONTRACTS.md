@@ -738,7 +738,8 @@ differ between boards for a reason.
 - A type that differs in anything, or that is made of one that does or points to one, stays
   its module's. Which these are is settled for all types before any is merged, so neither
   their names' order nor a circle of pointers changes it. The shared type is not changed, the
-  publish is not refused, and `type_conflicts` lists the name.
+  publish is not refused for a type that differs — one without a library is refused as §16.1 L1
+  says (`type_library`) — and `type_conflicts` lists the name.
 - Taking the EC types out of the x86 archives leaves what is not an EC's own: a base type
   (`INT8`, which EDK2's archive for 32-bit modules does not hold), a type a review of a
   module of that archive defined and published, and one a type that stays is made of. A module
@@ -748,7 +749,8 @@ differ between boards for a reason.
   it with `ghidra_type_definition`, which names the module it is from, and takes it with
   `take_shared`. The refusal says so.
 - Only a new or an identical type is shared. A module corrects a shared type it wrote while
-  no other module holds it, each type for itself, whatever else of it differs.
+  no other module of its width holds it (§16.1 L2), each type for itself, whatever else of it
+  differs.
 
 ## 12. Order of the work
 
@@ -1107,106 +1109,203 @@ width its members do not fit, two verbs in one call), `unknown_type`, `overlap`,
 
 ### 16.1 A shared type is a library's
 
-The person's decision of 2026-12-20: a type in the shared review archive is a library type, as a
-registry entry is a library function. A module holds a copy of it only because Ghidra decompiles
-from the program's own types; the copy is not the module's.
+The person's decisions of 2026-12-20 and 2026-12-21: a type in the shared review archive is a
+library type, as a registry entry is a library function, and a library's type lives in the library.
+Every type a module's program holds is one of two:
+
+- **a library's type**: the archive holds it — its library named, or awaiting one (L5). No module
+  owns it, not even the module that wrote it. Each module whose program holds it holds a copy only
+  because Ghidra decompiles from the program's own types. The copy is the archive's: it is brought
+  to the archive's version (L3) and changed only as L2 says.
+- **the module's own type**: no library has it. Only such a type is on the module's own list and
+  is offered by the module's publishes as its own.
+
+An EC module may hold under a name of the archive a type of its own board that differs from the
+archive's (`EC_EVENT_CODE` of NM-D711, one value more than NM-D562's): it is the module's own type,
+as L5 says. What follows is the two kinds applied case by case.
 
 **L1. One library.** Every type of the shared archive belongs to exactly one library, which an
-agent names, and the same list is a library function's: the specifications and reference code
-(`edk2`, `amd`, `intel`), the firmware vendors (`insyde`, `ami`, `phoenix`), the laptop makers
-(`lenovo`, `dell`, `getac`, …), the ODMs (`compal`, `quanta`, …), the chip vendors (`ite`,
-`nuvoton`, `ene`, …), and `board:<board>` for what only one board's images share (an EC RAM
-layout of NM-D562 is `board:NM-D562`). The name is definite: an agent that does not know the
-library does not name one, and there is no "inferred" library. A type of an EDK2 header is
-`edk2` without being named. The types a type is made of that enter the archive with it, and have
-no library named of their own, take its library. A type the archive holds without one — shared
-before this rule — or with a wrong one is named with `ghidra_type_library` (`bits`, `names`,
-`library`, `reason`), which writes the archive's next version and takes no module; with `bits`
-alone it lists the archive's types that have none. A publish that would
-put a type into the archive without its library is refused (`type_library`), naming the types
-and how to say it (`ghidra_type` with `library`). The library is part of the type in the
-archive: a later version keeps it unless an agent names another, and the change is recorded.
-A type the archive holds with no record at all — shared before the archive recorded who wrote
-a type, so `ghidra_type_library` knows no such name — takes its library from the publish of any
-module whose copy is the archive's to the letter (`same`) and names one (`ghidra_type` with
-`name` and `library`); a copy that differs names nothing. Who wrote it stays unrecorded
-(PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21). Every type of the archive has a record (L6).
+agent names, and the same list is a library function's:
 
-**L2. A taken type is not the module's.** A type the program takes from the archive — by
-`take_shared`, or resolved from it by name — is not on the module's own list, and no publish of
-the module offers it. Only a type the module defines (`c`) is its own. A module that finds a
-taken type wrong or incomplete changes it through `ghidra_type_propose` (§7.5) with the type's C as
-it should be (`c`, checked as a definition and nothing written), never by editing its copy: an edit of a taken type is refused with that said, since the next publish would put the
-archive's version back over it and the fix would be lost without a trace.
+- the specifications, reference code and toolchains: `edk2`, `amd`, `intel`, `toolchain`, and `standard:<name>` for a
+  published standard that is no vendor's (`standard:i8042`, `standard:smbus`);
+- the firmware vendors: `insyde`, `ami`, `phoenix`;
+- the laptop makers: `lenovo`, `dell`, `getac`, …; the ODMs: `compal`, `quanta`, …;
+- the chip and core vendors: `ite`, `nuvoton`, `ene`, `andes`, …;
+- `board:<board>` for what only one board's images share (an EC RAM layout of NM-D562 is
+  `board:NM-D562`).
 
-**L3. A publish takes the archive's version.** Where the archive holds a newer version of a type
-the module holds as taken, the publish puts it into the program before the export. Where the size
-or a field's offset or size differs, it still takes it, and its answer lists the type with the
-functions, locals and data that use it (`types_refreshed`), and a remark with the old and the new
-layout is written on the module's ticket for its verifier. A taken type the archive
-no longer holds — withdrawn, or renamed — returns to the module's own list as it is, and the
-publish says so.
+The name is definite: an agent that does not know the library does not name one, and there is no
+"inferred" library. A type whose name and layout are those of an EDK2 header is `edk2` without
+being named; a type that has an EDK2 header's name and another layout is not: it is an older
+revision (L6), given with its `revision`; without one, a publish refuses it — as a replacement
+where the archive holds the name, and otherwise as `type_layout`, naming the header and the fields
+that differ — so `edk2` with another layout never enters the archive. The types a type is
+made of that enter the archive with it, and have no library named of their own, take its library.
+A publish that would put a type into the archive without its library is refused (`type_library`),
+naming the types and how to say it (`ghidra_type` with `library`). The library is part of the type
+in the archive: a later version keeps it unless an agent names another with `ghidra_type_library`
+(`bits`, `names`, `library`, `reason`), which writes the archive's next version, takes no module,
+and is recorded.
 
-**L4. Where it is shown.** The code panel lists a module's library types with its library
-functions, under their library (§ the panel's "Shared Libraries"), types first; the module's own
-types stay its own. Only the types the module's program holds are listed — those its code and
-its types name, with what they are built of — never the rest of an archive. A scalar — any type
-of EDK2's ProcessorBind.h, `UINT32` and `BOOLEAN` too — is nobody's to read and is left out (the
-person's word, 2026-12-20); a header's alias of one (`EFI_PHYSICAL_ADDRESS`, `EFI_BOOT_MODE`) is a
-name the C uses and is shown, and so is `EFI_STATUS`, whose members are the status codes; Ghidra's name for an anonymous inner
-structure of a header (`_struct_1336` in `EFI_FFS_INTEGRITY_CHECK`) is listed with that header's
-library, since its parent's C names it. A type of the archive without a library — one shared before L1 — is shown
-among the module's own types marked as lacking it. It counts against the archive, not the module:
-the module's level does not change, and the archive's types without a library are a list the
-Review Manager hands out.
+**L2. A library's type is held, not owned.** A program holds a library's type by taking it —
+`take_shared`, or resolved from the archive by name — or by writing it: a type the module defines
+with `c` and a library is offered by its next publish, and once that publish has put it into the
+archive the module holds it as every other module does, and no later publish offers it except as
+its writer's change (below). A module *holds* a type it has taken or written, at whatever version of the
+archive's its copy is, until it edits it; L3 brings the archive's version to those types only. For
+the writer's way below, a module whose program has a copy the same as any version of the archive's,
+taken or not, counts as a holder too; a module whose program has a type of its own under that name
+(an EC board's, L5) does not. `ghidra_type_definition` names the writer of the archive's version and
+the modules that hold it.
 
-**L5. Before L2, nothing is lost.** Where a module's own list holds a type that the archive holds
-with another text — 139 names on 2026-12-20 — the module's version is filed as a type proposal
-for that type (§7.5) before the module stops offering it, so a reviewer decides which is right.
-The archive's version is what the program takes until one is accepted. Each such proposal says
-so ("L5 migration, the version <module> held at revision <rev>"), and none is decided by a vote
-cast automatically or by the rule that lets a type's sole origin replace it: each waits for a
-reviewer's reading. It happens at the module's next publish (`types_adopted`, `type_migration`): a
-copy the same as the archive's is taken at once, another is kept as the proposal first. One agreed
-makes its text the module's own again at the module's next publish, which applies it as any agreed
-proposal. A type the review defined since the module's last publish is no such copy: it is a change
-of the shared type, refused and proposed as §7.5 says, and L5 leaves it alone. An EC module's own
-copies are not migrated at all: two boards can hold different types under one name, and the archive
-of a group holds one, so a board's type stays the module's until that is decided. The publish
-preview (`types_refresh`) lists what the publish would do first — taken types brought to the
-archive's version and own copies taken or kept as a proposal, each with both texts — and writes
-nothing.
+A library's type changes in one of two ways, the same as a registry entry (§7.5):
 
-**L6. A library's type lives in the library.** The person's decision of 2026-12-21, as L1 made
-of a type what the registry makes of a function. A type whose layout is a library's — its size,
-its fields' offsets, widths and roles the same as a structure of the library's source (EDK2,
-AGESA, FSP) — is that structure, whatever a review called it. It is held once, in the shared
-archive, under the library's name and field names, with the library and the source file in its
-description; no module holds it under a name of its own. The review brings a type it finds to be
-a library's to that form: it renames the type and its fields as the source has them, names the
-library, and withdraws the name it had invented with the reason (`is EDK2's PEI_CORE_FV_HANDLE,
-MdeModulePkg/Core/Pei/PeiMain.h`). A type invented in place of a library's is unfinished review,
-not the module's own; only a type no library has is the module's or its board's. PeiCore's
+- *By an agreed proposal.* A module that finds a library's type wrong or incomplete proposes the
+  type as it should be: `ghidra_type_propose` with `c`, the whole type with its field comments,
+  checked as a definition and nothing written, and `description` when the type's description
+  changes. A structure and its typedef are one type: the proposal of `typedef struct _NAME { … }
+  NAME;` covers both names. It is agreed by two agents other than its author, or decided by the
+  person in the console. An EC module proposes the same way a type of its own that differs from the
+  archive's (L5) when the archive's type is no other board's: its library is a chip's, a
+  standard's or a vendor's and the proposed text names no board (ghidra-ec rule 2a), or it is
+  `board:<board>` of the module's own board; it holds the type once the proposal is applied. A type
+  of the archive without a library is given one first. A type that differs because the boards
+  differ is no proposal but a type of that board, under the board's suffix and `board:<board>`. The proposing module's next publish puts the text into the archive as its
+  next version, the module holds it as before, and every module that holds the type takes it at its
+  own next publish (L3). A proposal is about the type the module holds, or the module's own type of that name: a type held at a revision
+  (L6) is proposed with that revision and compared with it; a proposal that names no revision for a
+  name the module holds at one is refused.
+- *By its writer alone.* The module that wrote the archive's current version, while no other module
+  of its width holds it, changes it with `ghidra_type`. Its next publish offers the change as a
+  replacement that §7.5 decides by its writer, and does not bring the archive's version back over
+  it first (L3). A `taken_type` refusal says whether this way is open, and why not.
+
+In a UEFI module any other edit of a library's type is refused (`taken_type`), naming
+`ghidra_type_propose` — an EC module's goes as L5 says — since the next publish would put the archive's version back over it and the fix would be lost. A field's
+comment is part of the type's C, after the field (`UINT32 PeimCount; // …`).
+
+**L3. A publish brings the archive's version.** Where the archive holds a newer version of a type
+the module holds, the publish puts it into the program before the export, except a change its
+writer is offering (L2). Where the size or a field's offset or size differs, it still takes it,
+and its answer lists the type with the functions, locals and data that use it (`types_refreshed`),
+and a remark with the old and the new layout is written on the module's ticket for its verifier.
+Where the new version renames the type or a field, the remark also lists each old name with its new
+one and the functions whose plates, comments or locals still name the old one, for the module's
+review to correct. A type the archive no longer holds is the module's again, as it is, and the
+publish says so:
+
+- *Withdrawn as a library's type* — the withdrawal names the type it is (`is`:
+  `PEI_CORE_FV_HANDLE`, with the source file as the reason). The program keeps the old type, listed
+  among its own types with the type it is, and it is unfinished review, counted against the
+  module's level: the review retypes what uses it with the library's type and deletes it. The name
+  never enters the archive again: a publish that offers it lists it in `type_conflicts` as
+  withdrawn and shares nothing of it.
+- *Taken out* for any other reason — the module's own type, as before it was shared. The name
+  stays out of the archive as long as the withdrawal stands; a publish that offers it lists it in
+  `type_conflicts` as withdrawn, as above.
+
+**L4. Where it is shown, and what it counts for.** The code panel lists the library's types a
+module's program holds with its library functions, under their library (§ the panel's "Shared
+Libraries"), types first, the module that wrote one included; a board's library is a node under
+the board's name. The module's own types stay under its own, and an EC type stays in the module's
+groups (ghidra-ec rule 9) as well. Only the types the module's program holds are listed — those its
+code and its types name, with what they are built of — never the rest of an archive. A scalar —
+any type of EDK2's ProcessorBind.h, `UINT32` and `BOOLEAN` too — is nobody's to read and is left
+out (the person's word, 2026-12-20); a header's alias of one (`EFI_PHYSICAL_ADDRESS`,
+`EFI_BOOT_MODE`) is a name the C uses and is shown, and so is `EFI_STATUS`, whose members are the
+status codes; Ghidra's name for an anonymous inner structure of a header (`_struct_1336` in
+`EFI_FFS_INTEGRITY_CHECK`) is listed with that header's library, since its parent's C names it. A
+revision is listed under its library with the revision beside its name.
+
+What a type counts for (the person's decision of 2026-12-21): a library's type counts against the
+review of its writer — the module that last wrote its text into the archive; a library named with
+`ghidra_type_library`, or the console's own changes, do not change who it is; a proposal the person
+agrees in the console makes its author the writer, as any agreed proposal does — until it is complete — every field
+named or commented and, where a library's source has it, the library's structure under the
+library's name (L6). The first is counted from the type; the second is a reviewer's reading,
+which reaches the level as a withdrawal naming the type it is (L3) or a remark on the writer's
+ticket. It counts for or against no other module that holds it. An applied proposal, an L5 migration too,
+makes its proposing module the writer of the new version, and what that version leaves open
+counts against its review from then on. A type of the archive
+whose library no agent has named yet (L5), or whose writer is unknown, counts against the archive:
+it is listed among the module's types marked as lacking it, for the reader to see, and the module's
+level does not change for it.
+
+**L5. What was shared before these rules.** The archive and the modules held types before L1 and
+L2; nothing of it is lost on the way.
+
+- *Types without a library.* `ghidra_type_library` with `bits` alone lists the archive's types that
+  have none, those with no record of their writer again under `unrecorded`; the Review Manager
+  hands the list out — for the `Nds32` and `I8051` archives the EC reviews' manager — and an agent
+  names each with `ghidra_type_library`. A type with no record at
+  all — shared before the archive recorded who wrote a type — also takes its library from the
+  publish of any module whose copy is the archive's to the letter (`same`) and names one
+  (`ghidra_type` with `name` and `library`); a copy that differs names nothing, and who wrote it
+  stays unrecorded (PeiCore's `PEI_DEFERRED_FV_INFO`, 2026-12-21).
+- *Types a module wrote before L2.* A UEFI module's own type that its earlier publishes put into the
+  archive, and whose program's copy is the archive's current version, is held from its next publish on,
+  as L2 says of a type it writes now.
+- *Copies a module still holds as its own.* Where a UEFI module's own list holds a type that the
+  archive holds with another text — 139 names on 2026-12-20 — the module's next publish
+  (`types_adopted`, `type_migration`) takes a copy the same as the archive's at once, and files
+  another as a type proposal for that type before taking the archive's version, so a reviewer
+  decides which is right. Each such proposal says so ("L5 migration, the version <module> held at
+  revision <rev>"), and none is decided by a vote cast automatically or by the writer's way of L2:
+  each waits for a reviewer's reading or the person's decision. Agreed, it is applied as L2 applies
+  any agreed proposal: its text becomes the archive's next version at the module's next publish,
+  and the module holds it.
+- *A type the review defined since the module's last publish* is no such copy. Where the archive
+  holds it differently, the publish refuses it as a replacement (§7.5), naming
+  `ghidra_type_propose`, unless the writer's way of L2 decides it.
+- *EC modules* (agreed with the EC reviews' manager, the person's decision of 2026-12-21). An EC
+  module's own copies are not migrated: two boards can hold different types under one name, and
+  the archive of a group holds one. §11's rule for EC types holds beside L2: a type an EC module
+  writes or edits that differs from the archive's — a held type too — is not refused but is the
+  module's own, listed in `type_conflicts`; only a new or an identical type is shared, a new one
+  with its library (L1). An edit of a held type takes it off the module's held types at once, so L3
+  does not put the archive's version back over it, and the `ghidra_type` answer says that the type
+  is no longer the archive's but the module's own. The writer's way of L2 is the exception: an EC
+  module that wrote the archive's current version, while no other module of its width holds it,
+  changes it as L2 says, and its publish takes the change into the archive. The types an
+  EC module holds are brought to the archive's version as L3 says. A board's type takes the
+  board's suffix and the library `board:<board>` (ghidra-ec rule 2a); the types that exist are not
+  renamed for it all at once. The chip's types an EC module holds as its own and the archive holds
+  the same are taken by its review with `take_shared`; nothing is converted by itself.
+
+The publish preview (`types_refresh`) lists what the publish would do to the types first — the
+archive's versions brought in, copies taken or kept as a proposal, the writer's changes offered,
+own types held from this publish on — each with both texts, and writes nothing.
+
+**L6. A library's type is the library's structure, under its name.** The person's decision of
+2026-12-21, as L1 made of a type what the registry makes of a function. A type whose layout is a
+library's — its size, its fields' offsets, widths and roles the same as a structure of the
+library's source (EDK2, AGESA, FSP) — is that structure, whatever a review called it. It is held
+once, in the archive, under the library's name and field names, with the library and the source
+file in its description. The review brings a type it finds to be a library's to that form: it
+renames the type and its fields as the source has them, names the library, and withdraws the name
+it had invented, naming the type it is (L3). A type invented in place of a library's is unfinished
+review of its writer (L4); only a type no library has is the module's own or its board's. PeiCore's
 `PEI_CORE_FV_RECORD`, `PEI_DEFERRED_FV_INFO`, `PEI_CORE_MIGRATION_RANGE` and `PEI_FV_PPI_HEADER`
-are EDK2's `PEI_CORE_FV_HANDLE`, `PEI_CORE_UNKNOW_FORMAT_FV_INFO`, `HOLE_MEMORY_DATA` and the head of
-`PEI_FW_VOL_INSTANCE` field for field (2026-12-21).
+are EDK2's `PEI_CORE_FV_HANDLE`, `PEI_CORE_UNKNOW_FORMAT_FV_INFO`, `HOLE_MEMORY_DATA` and the head
+of `PEI_FW_VOL_INSTANCE` field for field (2026-12-21).
 
 - *Records.* Every type of the archive has one record: its library, and who wrote it — a module,
   or unknown for a type shared before writers were recorded. A publish into the archive gives a
   type without a record one; a type of an EDK2 header gets `edk2` (L1), and a name for a plain
-  number (`BYTE`, `UINT32`) gets none, since it is nobody's to review. `ghidra_type_library` with
-  `bits` alone lists the rest without a library, those with no writer again under `unrecorded`,
-  and names them; a publish whose copy is the archive's to the letter (`same`) and names a library
-  names it too.
+  number (`BYTE`, `UINT32`) gets none, since it is nobody's to review.
 - *A library's older revision.* A module built from an older revision of the library holds the
   type as that revision has it (`PE_COFF_LOADER_IMAGE_CONTEXT` before `DllCharacteristics`). It is
   the library's type under the library's name, marked with its revision: `ghidra_type` with `c`,
-  `library` and `revision` (a release tag or a description of the difference). The archive keeps
-  each revision beside the current one under the same name, in a category of its revision, and
-  `ghidra_type_definition` lists them (`revisions`). A name alone never resolves to a revision:
-  a module that only names the type gets the current one, and takes a revision by asking for it
-  (`take_shared` with `revision`). A publish merges a revision only with the same revision. The
-  code panel shows it under its library with the revision beside its name.
+  `library` and `revision`. The revision is the first release tag whose source has that layout
+  (`edk2-stable202005`, found from the file's history as ghidra-uefi S13 says), and a description
+  of the difference only where no tag can be found (the person's decision of 2026-12-21; S13's
+  `_STABLEyyyymm` suffix stays for registry functions only). The archive keeps each revision beside
+  the current one under the same name, in a category of its revision, and
+  `ghidra_type_definition` lists them (`revisions`). A name alone never resolves to a revision: a
+  module that only names the type gets the current one, and takes a revision by asking for it
+  (`take_shared` with `revision`). A publish merges a revision only with the same revision, and a
+  revision is held and changed as L2 says of any library's type.
 
 ## 17. Cases of part 3
 

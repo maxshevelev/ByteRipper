@@ -76,7 +76,7 @@ the stack slot `IA32_DESCRIPTOR`.
   Why: a "cannot run" branch must rest on the value in the bytes.
 - **S12.** A protocol's true size and slot count come from its installer's static interface table: read the table as u64 words with `uefi_node_data` (or `read`) at the address the install passes, and type the protocol from that.
   Why: the callers use only some slots; the installer's table is the whole structure.
-- **S13.** A shared type or registry function whose layout depends on the EDK2 version takes the suffix `_STABLEyyyymm` of the first `edk2-stable` tag whose source has that layout. Find it from the per-file history (`gh api repos/tianocore/edk2/commits?path=…`, then `…/compare/<commit>...<tag>`).
+- **S13.** A registry function whose layout depends on the EDK2 version takes the suffix `_STABLEyyyymm` of the first `edk2-stable` tag whose source has that layout. A shared type does not: its older layout is a revision under the library's name (TOOL_CONTRACTS §16.1 L6), named by that same tag (`revision: "edk2-stable202005"`). Find it from the per-file history (`gh api repos/tianocore/edk2/commits?path=…`, then `…/compare/<commit>...<tag>`).
   Why: a tag is a point anyone can open; a year is four releases.
 
 **Rule 3: names that stay.** The convention is EDK2's `CamelCase`.

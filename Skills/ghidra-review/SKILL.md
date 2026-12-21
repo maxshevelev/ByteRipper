@@ -387,16 +387,23 @@ strings, take-out, split, votes — is in `reference/library.md`.
 
 A shared type is a library's, as a registry entry is a library function: it
 belongs to exactly one library, and the module that uses it holds a copy only
-because Ghidra decompiles from the program's own types.
+because Ghidra decompiles from the program's own types (TOOL_CONTRACTS §16.1).
+A type is either a library's — no module's, not even the one that wrote it —
+or the module's own, which no library has. A library type you wrote counts
+against your review until it is complete: every field named or commented, and
+the library's structure under the library's name where its source has it.
 
 - **Name the library** of every type you define with `library` beside its
   `c` (`ghidra_type`), or with `name` for one already defined. The values:
-  the specification or reference code — `edk2`, `amd`, `intel`, `toolchain`;
+  the specification, reference code or toolchain — `edk2`, `amd`, `intel`,
+  `toolchain`, or `standard:<name>` for a published standard that is no
+  vendor's (`standard:i8042`, `standard:smbus`);
   the firmware vendor — `insyde`, `ami`, `phoenix`, `byosoft`; the laptop
   maker — `lenovo`, `dell`, `hp`, `asus`, `acer`, `msi`, `getac`, `panasonic`,
   `toshiba`, `fujitsu`, `samsung`, `gigabyte`, `microsoft`; the ODM —
   `compal`, `quanta`, `wistron`, `inventec`, `pegatron`, `clevo`, `foxconn`;
-  the chip vendor — `ite`, `nuvoton`, `ene`, `microchip`, `realtek`; or
+  the chip or core vendor — `ite`, `nuvoton`, `ene`, `microchip`, `realtek`,
+  `andes`; or
   `board:<board>` (`board:NM-D562`) for what only one board's images share.
   Name only what the source or the uses show; a type no other image could
   share is the board's. When neither the source nor the uses show whose a
@@ -410,15 +417,21 @@ because Ghidra decompiles from the program's own types.
   source does, name the library, and put the source file in its description.
   A name of your own for it is unfinished work, not this module's type. Where
   an earlier review invented one, rename it to the library's, retype what
-  uses it, and withdraw the invented name with the reason (`is EDK2's
-  PEI_CORE_FV_HANDLE, MdeModulePkg/Core/Pei/PeiMain.h`). Example: PeiCore's
+  uses it, and withdraw the invented name naming the type it is (`is`:
+  `PEI_CORE_FV_HANDLE`, the source file as the reason); until then the old
+  type is unfinished work of this module, and the name never enters the
+  archive again. Example: PeiCore's
   0x20-byte volume record is EDK2's `PEI_CORE_FV_HANDLE` (`FvHeader`,
   `FvPpi`, `FvHandle`, `PeimCount`, `PeimState`, `FvFileHandles`, `ScanFv`,
   `AuthenticationStatus`), not a `PEI_CORE_FV_RECORD` of the module. A field
   the module reads differently from the source's description is a comment
   on that field, not a reason for another type. A module built from an older
   revision of the library keeps the type as that revision has it, under the
-  library's name, with `revision` beside `library` (TOOL_CONTRACTS §16.1 L6);
+  library's name, with `revision` beside `library` (TOOL_CONTRACTS §16.1 L6):
+  the first `edk2-stable` tag whose source has that layout (found as
+  ghidra-uefi S13 says), a description of the difference only where no tag
+  exists. A type with an EDK2 header's name and another layout is never
+  published without its revision;
   `take_shared` with `revision` takes that revision, and a name alone always
   gives the current one.
 - **A replaced type keeps what is still true of the old one.** When a type
@@ -429,10 +442,13 @@ because Ghidra decompiles from the program's own types.
   renamed to the library's name keeps its comment: write it after the field
   in the C (`UINT32 PeimCount; // …`). A taken type is changed with
   `ghidra_type_propose` and `c`, the whole type as it should be, comments
-  included; its description stays as it is until the change is applied, and
-  is then the module's to correct with `ghidra_type`. In an EC module the
-  archive does not replace a board's type at publish (TOOL_CONTRACTS §16.1:
-  L5 skips EC). A comment or description carried to a board's type states
+  included, and `description` when the description changes. After it is
+  applied the type stays the library's: the proposer becomes the writer of
+  the new version, and changes it alone only while no other module of its
+  width holds it. In an EC module the archive's versions of the types the
+  module holds are brought in at publish, but a board's own type is not
+  replaced: an edit of a held type makes it the module's own (TOOL_CONTRACTS
+  §16.1 L5). A comment or description carried to a board's type states
   only this board's facts: never another board's nets, addresses or model
   (ghidra-ec rule 2a).
 - **`type_library`** refuses a publish that would share a type with no
@@ -440,24 +456,33 @@ because Ghidra decompiles from the program's own types.
   type the module defines enters the shared archive, so there is no keeping
   one back unnamed.
 - **Take, do not define again.** A type the shared archive already holds is
-  taken (`take_shared`), not written again: a taken type is not the module's,
-  its publish never offers it back, and each publish first brings it to the
+  taken (`take_shared`), not written again. A type the module wrote is held
+  the same way once its publish has shared it. A held type is not the
+  module's, its publish never offers it back (except its writer's change), and each publish first brings it to the
   archive's version (`types_refreshed`; a layout that moved is a remark on the
   module's ticket, with what uses it — read those again).
-- **`taken_type`** refuses an edit of a taken type — its `c`, comments,
-  description, display or library. The type is the archive's: change it only
-  with `ghidra_type_propose`.
+- **`taken_type`** refuses an edit of a held type in a UEFI module — its `c`,
+  comments, description, display or library. The type is the archive's:
+  change it with `ghidra_type_propose`, or, as the writer of its current
+  version while no other module of its width holds it, with `ghidra_type`;
+  the refusal says whether that way is open. An EC module's edit of a held
+  type is not refused: the type becomes the module's own, and the answer
+  says so.
 - **Read what a publish says about types:** `types_refreshed` (taken types
   brought to the archive's version), `types_adopted` (own copies of types the
   archive holds as another module's, now taken), `type_migration` (the
-  proposal that kept this module's differing copies, below).
+  proposal that kept this module's differing copies, below), `type_conflicts`
+  (an EC board's differing types, and a withdrawn name the module still
+  offers). A remark on the ticket lists a held type's renamed fields with the
+  functions that still name the old ones: correct those.
 - **A type shared without a library** — before this rule — is named with
   `ghidra_type_library` (`bits`, `names`, `library`, `reason`), when you know
   it; `bits` alone lists them.
 - **Before a publish, read `types_refresh`** in `ghidra_publish {dry_run: true}`:
   the types the publish would bring to the archive's version, and the own
-  copies it would take or keep as a proposal, each with both texts. Nothing
-  is written. An EC module's own copies are not taken: a board's type stays
+  copies it would take or keep as a proposal, the writer's changes it would
+  offer, and the own types it would hold from this publish on, each with both
+  texts. Nothing is written. An EC module's own copies are not taken: a board's type stays
   the module's.
 - **An L5 migration proposal** ("L5 migration, the version … held at
   revision …") keeps a module's own copy of a type another module wrote
@@ -468,7 +493,8 @@ A shared type or registry entry is changed by additions freely; a replacement
 needs a proposal (`ghidra_type_propose`) with the instructions that prove it,
 agreed by two other agents (`ghidra_type_vote`) or by the person on the
 console, applied at the module's next publish. The module that wrote the
-current version may correct it alone when no other module holds it. One live
+current version may correct it alone when no other module of its width
+holds it. One live
 proposal per module: gather every change first and send each type complete.
 After it applies, check every user with `ghidra_type_uses` and
 `ghidra_type_definition` (`same: true`), and take shared types on an owner
