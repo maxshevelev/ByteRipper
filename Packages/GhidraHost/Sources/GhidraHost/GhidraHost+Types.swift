@@ -318,12 +318,12 @@ extension GhidraHost {
               let record = try? await owner(of: module) else { return texts }
         let wanted = Set(names).union(names.map(twin))
         // A version from no module's publish — the first, or one the host made —
-        // is read only for names no earlier version gave a text yet.
+        // is read for the names it touched and those no earlier version gave a text yet.
         var seen: Set<String> = []
         for version in index.versions.dropLast() {
             let touched = Set(version.added + version.amended + version.taken).intersection(wanted)
-            let asked = version.module == nil ? names.filter { !seen.contains($0) }
-                : names.filter { touched.contains($0) || touched.contains(twin($0)) }
+            let asked = names.filter { touched.contains($0) || touched.contains(twin($0))
+                || (version.module == nil && !seen.contains($0)) }
             guard !asked.isEmpty, let gdt = version.files["archive.gdt"] else { continue }
             // Versions never change: a text read once is kept, by the archive's SHA-256.
             var known: [String: String] = [:]
