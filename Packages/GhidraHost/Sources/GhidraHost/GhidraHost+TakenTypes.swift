@@ -350,12 +350,6 @@ extension GhidraHost {
 
 extension GhidraHost {
     /// The type a `taken_type` refusal names: its sentence begins with it.
-    nonisolated static func refusedTakenType(_ error: GhidraHostError) -> String? {
-        guard error.code == "taken_type", let end = error.message.range(of: " is a shared type") else { return nil }
-        let name = String(error.message[..<end.lowerBound]).trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : name
-    }
-
     nonisolated static func withoutWriterEdit(_ body: Data) -> Data {
         guard var object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               object["writer_edit"] != nil else { return body }
@@ -363,9 +357,9 @@ extension GhidraHost {
         return (try? JSONSerialization.data(withJSONObject: object)) ?? body
     }
 
-    nonisolated static func withWriterEdit(_ body: Data) -> Data {
+    nonisolated static func withWriterEdit(_ body: Data, names: [String]) -> Data {
         guard var object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return body }
-        object["writer_edit"] = true
+        object["writer_edit"] = names
         return (try? JSONSerialization.data(withJSONObject: object)) ?? body
     }
 
@@ -374,27 +368,36 @@ extension GhidraHost {
     /// throws the refusal, saying why the way is closed. One look at the
     /// archive's record and one pass over the store's modules, per refusal.
     func openWritersWay(_ module: SHA256Digest, refusal: GhidraHostError) async throws {
-        guard let name = Self.refusedTakenType(refusal) else { throw refusal }
+        // Every held type the call edits, each checked: the way opens for all
+        // of them or for none (§16.1 L2).
+        let names = refusal.names
+        guard !names.isEmpty else { throw refusal }
         let state: ProjectState
         do { state = try project(module).state() } catch { throw refusal }
         let bits = Self.typeGroup(state)
-        let writers = (try? await archiveWriters([name], bits: bits)) ?? [:]
+        let writers = (try? await archiveWriters(names, bits: bits)) ?? [:]
         func closed(_ why: String) -> GhidraHostError {
             GhidraHostError(.refused, refusal.message + ". Its writer cannot change it alone either: " + why,
                             status: refusal.status, code: refusal.code)
         }
-        guard let writer = writers[name], SHA256Digest(hex: writer) == module else {
-            let who: String
-            if let other = writers[name] {
-                who = "the archive's version was written by module " + String(other.prefix(12))
-            } else {
-                who = "who wrote the archive's version is not recorded"
+        var notWritten: [String] = []
+        for name in names {
+            guard let writer = writers[name], SHA256Digest(hex: writer) == module else {
+                if let other = writers[name] {
+                    notWritten.append("\(name): the archive's version was written by module " + String(other.prefix(12)))
+                } else {
+                    notWritten.append("\(name): who wrote the archive's version is not recorded")
+                }
+                continue
             }
-            throw closed(who)
         }
-        let holders = await otherTypeHolders([name], module: module, bits: bits)
-        let held = Set(holders.values.flatMap { $0 })
-        if !held.isEmpty { throw closed("other \(bits) modules hold it: " + held.sorted().joined(separator: ", ")) }
+        if !notWritten.isEmpty { throw closed(notWritten.joined(separator: "; ")) }
+        let holders = await otherTypeHolders(names, module: module, bits: bits)
+        let held = holders.filter { !$0.value.isEmpty }
+        if !held.isEmpty {
+            throw closed("other \(bits) modules hold it: " + held.keys.sorted()
+                .map { "\($0): " + held[$0]!.sorted().joined(separator: ", ") }.joined(separator: "; "))
+        }
     }
 }
 

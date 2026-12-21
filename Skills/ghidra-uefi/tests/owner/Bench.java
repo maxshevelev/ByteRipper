@@ -217,6 +217,12 @@ final class Bench {
         return body;
     }
 
+    static com.google.gson.JsonArray names(String... names) {
+        com.google.gson.JsonArray array = new com.google.gson.JsonArray();
+        for (String name : names) array.add(name);
+        return array;
+    }
+
     static String text(JsonObject object, String key) {
         return object == null || !object.has(key) || object.get(key).isJsonNull() ? "" : object.get(key).getAsString();
     }

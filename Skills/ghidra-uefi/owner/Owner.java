@@ -377,6 +377,9 @@ public class Owner {
             };
         }
         Failure(int status, String code, String message) { super(message); this.status = status; this.code = code; }
+        /** Fields a caller reads instead of the sentence, sent beside it. */
+        final JsonObject extra = new JsonObject();
+        Failure with(String key, JsonElement value) { extra.add(key, value); return this; }
     }
 
     private void handle(HttpExchange exchange) {
@@ -493,7 +496,7 @@ public class Owner {
             }
             throw new Failure(404, method + " " + path + " is not a call of this bridge");
         } catch (Failure failure) {
-            error(exchange, failure.status, failure.code, failure.getMessage());
+            error(exchange, failure.status, failure.code, failure.getMessage(), failure.extra);
         } catch (Exception error) {
             sayFailed(method + " " + path, error);
             error(exchange, 500, error.toString());
@@ -10956,8 +10959,13 @@ public class Owner {
     private void error(HttpExchange exchange, int status, String message) { error(exchange, status, Failure.classOf(status), message); }
 
     private void error(HttpExchange exchange, int status, String code, String message) {
+        error(exchange, status, code, message, new JsonObject());
+    }
+
+    private void error(HttpExchange exchange, int status, String code, String message, JsonObject extra) {
         try {
             JsonObject answer = new JsonObject();
+            for (String key : extra.keySet()) answer.add(key, extra.get(key));
             if (code != null) answer.addProperty("code", code);
             answer.addProperty("error", message);
             json(exchange, status, answer);

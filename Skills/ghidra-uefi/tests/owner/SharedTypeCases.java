@@ -212,10 +212,31 @@ final class SharedTypeCases {
             b.shareIn(archive);
             b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             Bench.has(b.taken(), "LZ");
-            JsonObject edited = b.type(Bench.body("c", "typedef struct _LZ { int A; int B; } LZ;", "writer_edit", true));
+            JsonObject edited = b.type(Bench.body("c", "typedef struct _LZ { int A; int B; } LZ;", "writer_edit", Bench.names("LZ")));
             Bench.has(edited.toString(), "writer_edit");
             Bench.hasNot(b.taken(), "LZ");
             Bench.has(b.own(), "LZ");
+        });
+        bench.test("L2 the writer's way is open only for the types the server checked", b -> {
+            File archive = shared(writer, b, "typedef struct _LY { int A; } LY;");
+            b.type(Bench.body("name", "LY", "take_shared", true));
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _LX { int A; } LX;\", \"library\": \"amd\"}");
+            b.mergeTypes(false);
+            b.shareIn(archive);
+            b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(b.taken(), "LX");
+            Bench.has(b.taken(), "LY");
+            String c = "typedef struct _LX { int A; int B; } LX; typedef struct _LY { int A; int B; } LY;";
+            // Refused before anything changes, naming every held type the C edits.
+            Owner.Failure first = null;
+            try { b.type(Bench.body("c", c)); } catch (Owner.Failure failure) { first = failure; }
+            Bench.check(first != null && "taken_type".equals(first.code), "the edit was not refused");
+            Bench.same(String.valueOf(first.extra.get("names")), "[\"LX\",\"LY\"]");
+            // The server opened the way for LX only: LY is still another's.
+            Bench.has(b.refused("taken_type", x -> x.type(Bench.body("c", c, "writer_edit", Bench.names("LX")))), "LY");
+            Bench.has(b.taken(), "LX");
+            Bench.has(b.taken(), "LY");
         });
         bench.test("L2 a taken type is not the module's", b -> {
             File archive = shared(writer, b, "typedef struct _LD { int A; } LD;");

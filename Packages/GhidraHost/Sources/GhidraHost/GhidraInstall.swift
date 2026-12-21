@@ -24,6 +24,11 @@ public struct GhidraHostError: Error, Equatable, Sendable, CustomStringConvertib
     /// The refusal by name, from the call's own list (`Design/TOOL_CONTRACTS.md`
     /// §4) — `overlap` — for code to read instead of the sentence.
     public let code: String?
+    /// The names an owner's refusal lists as a field (a `taken_type`'s held
+    /// types), for code to read instead of the sentence.
+    public var names: [String] = []
+    /// A `taken_type` the writer's way may open (§16.1 L2).
+    public var writersWay = false
 
     public init(_ kind: Kind, _ message: String, status: Int = 0, rights: [String] = [], code: String? = nil) {
         self.kind = kind

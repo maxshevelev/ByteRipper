@@ -607,14 +607,14 @@ public actor GhidraHost {
                     leases[module] = nil
                     token = try await lease(module, record)
                 } catch let error as GhidraHostError where !byHost && !writerAsked && path == "/v1/type"
-                            && error.code == "taken_type" {
+                            && error.code == "taken_type" && error.writersWay && !error.names.isEmpty {
                     // The writer's way (§16.1 L2): the module that wrote the
                     // archive's version, while no other module of its width
                     // holds it, changes it alone. Asked once, when the owner
                     // refuses; a closed way is the refusal with its reason.
                     writerAsked = true
                     try await openWritersWay(module, refusal: error)
-                    body = Self.withWriterEdit(body)
+                    body = Self.withWriterEdit(body, names: error.names)
                 } catch let error as GhidraHostError where !byHost && taken < 2 && !Self.untakenText(error).isEmpty {
                     // A link reads as its entry's text, which the program does not
                     // hold: the entry's text goes into the program first, so the
@@ -1289,7 +1289,10 @@ public actor GhidraHost {
             let failure = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let message = failure?["error"] as? String
                 ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-            throw GhidraHostError(.refused, message, status: http.statusCode, code: failure?["code"] as? String)
+            var refusal = GhidraHostError(.refused, message, status: http.statusCode, code: failure?["code"] as? String)
+            refusal.names = failure?["names"] as? [String] ?? []
+            refusal.writersWay = failure?["writers_way"] as? Bool ?? false
+            throw refusal
         }
         return (data, headers)
     }

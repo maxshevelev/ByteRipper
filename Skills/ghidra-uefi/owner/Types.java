@@ -145,8 +145,12 @@ final class Types {
             edits |= body.has(key) && !body.get(key).isJsonNull();
         }
         JsonObject answer = owner.identity();
-        if (edits && take) throw takenType(name);
-        if (edits && Harvest.takenTypes(program).contains(name)) heldEdited(name, answer, body);
+        // A take with edits has no writer's way: the type is not yet held.
+        if (edits && take) throw takenType(List.of(name), false);
+        if (edits && Harvest.takenTypes(program).contains(name)) {
+            mayEditHeld(List.of(name), body);
+            heldEdited(name, answer, body);
+        }
         DataType type;
         boolean shared = take;
         if (take) {
@@ -162,7 +166,7 @@ final class Types {
             // take is (§16.1 L2).
             shared = !held && owner.reviewImports() != null && Owner.find(owner.reviewImports(), name) != null
                 && !Harvest.reviewTypes(program).containsKey(name);
-            if (shared && edits) throw takenType(name);
+            if (shared && edits) throw takenType(List.of(name), false);
         }
         if (shared) {
             Owner.efiApiFunctionTypes(program);
@@ -191,8 +195,29 @@ final class Types {
      * archive's version and no other module of its width holds it: the edit
      * is its writer's change, which its next publish offers (L2).
      */
+    /**
+     * Whether a call may edit `held`, the types it takes from the archive: an
+     * EC module's edit makes them its own (§16.1 L5); a UEFI module's only
+     * those the server named in `writer_edit` after checking each (L2).
+     * Refused otherwise, naming all of them, before anything changes.
+     */
+    private void mayEditHeld(List<String> held, JsonObject body) throws Owner.Failure {
+        if (held.isEmpty() || owner.boardTypes()) return;
+        java.util.Set<String> open = writerEdit(body);
+        if (!open.containsAll(held)) throw takenType(held, true);
+    }
+
+    /** The names the server opened the writer's way for. */
+    private static java.util.Set<String> writerEdit(JsonObject body) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        if (body.has("writer_edit") && body.get("writer_edit").isJsonArray()) {
+            for (JsonElement name : body.getAsJsonArray("writer_edit")) names.add(name.getAsString());
+        }
+        return names;
+    }
+
     private void heldEdited(String name, JsonObject answer, JsonObject body) throws Owner.Failure {
-        if (body.has("writer_edit") && body.get("writer_edit").getAsBoolean()) {
+        if (!owner.boardTypes() && writerEdit(body).contains(name)) {
             Harvest.forgetTaken(program, name);
             JsonArray names = answer.has("writer_edit") ? answer.getAsJsonArray("writer_edit") : new JsonArray();
             names.add(name);
@@ -201,7 +226,7 @@ final class Types {
                 + "of its width holds it: the change is its writer's, offered by the next publish (TOOL_CONTRACTS §16.1 L2)");
             return;
         }
-        if (!owner.boardTypes()) throw takenType(name);
+        if (!owner.boardTypes()) throw takenType(List.of(name), true);
         Harvest.forgetTaken(program, name);
         JsonArray names = answer.has("no_longer_shared") ? answer.getAsJsonArray("no_longer_shared") : new JsonArray();
         names.add(name);
@@ -212,10 +237,21 @@ final class Types {
     }
 
     /** An edit of a type the program took from the shared archive (§16.1 L2). */
-    private static Owner.Failure takenType(String name) {
-        return new Owner.Failure(409, "taken_type", name + " is a shared type this module took from the archive, "
-            + "not this review's: its copy here is put back to the archive's at every publish. Propose the change "
-            + "with `ghidra_type_propose`, where the modules that use it agree on it; nothing was changed");
+    /**
+     * `names`, the held types the call edits, go as a field too: the server
+     * checks each for the writer's way when `way` (§16.1 L2).
+     */
+    private static Owner.Failure takenType(List<String> names, boolean way) {
+        String said = String.join(", ", names);
+        Owner.Failure failure = new Owner.Failure(409, "taken_type", said + (names.size() == 1 ? " is a shared type" : " are shared types")
+            + " this module took from the archive, not this review's: its copy here is put back to the archive's at "
+            + "every publish. Propose the change with `ghidra_type_propose`, where the modules that use it agree on "
+            + "it; nothing was changed");
+        JsonArray listed = new JsonArray();
+        for (String name : names) listed.add(name);
+        failure.with("names", listed);
+        if (way) failure.with("writers_way", new com.google.gson.JsonPrimitive(true));
+        return failure;
     }
 
     /**
@@ -271,6 +307,13 @@ final class Types {
         try (Text text = new Text(body.get("c").getAsString())) {
             text.read();
             java.util.Set<String> taken = Harvest.takenTypes(program);
+            // Every held type the C edits, before any changes (§16.1 L2).
+            List<String> held = new ArrayList<>();
+            for (Definition each : text.defined) {
+                String name = each.type.getName();
+                if (!each.inline && !checking && taken.contains(name) && !held.contains(name)) held.add(name);
+            }
+            mayEditHeld(held, body);
             for (Definition each : text.defined) {
                 if (!each.inline && !checking && taken.contains(each.type.getName())) heldEdited(each.type.getName(), answer, body);
                 if (checking && !each.inline && !each.named) checked.add(each.type.getName());
