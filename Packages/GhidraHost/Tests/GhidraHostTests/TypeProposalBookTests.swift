@@ -190,4 +190,19 @@ final class TypeProposalBookTests: XCTestCase {
         let retake = await reloaded.appliedTaken(module: module)
         XCTAssertEqual(retake, ["PEI_CORE_INSTANCE"], "an applied change's types are taken again at the next publish")
     }
+
+    /// Issue 070f6c79: a proposal that lists a typedef covers the tag its C
+    /// is written over, and nothing else of that name.
+    func testATypedefCoversOnlyTheTagItsCIsWrittenOver() {
+        XCTAssertTrue(GhidraHost.isTagOfTypedef("_PEI_CORE_INSTANCE",
+            typedefC: "typedef struct _PEI_CORE_INSTANCE {\n    /* 0x00 */ UINTN Signature;\n} PEI_CORE_INSTANCE;"))
+        XCTAssertTrue(GhidraHost.isTagOfTypedef("_KIND", typedefC: "typedef enum _KIND{ KindA = 0 } KIND;"))
+        XCTAssertTrue(GhidraHost.isTagOfTypedef("_U", typedefC: "typedef union _U { int A; } U;"))
+        XCTAssertFalse(GhidraHost.isTagOfTypedef("_X", typedefC: "typedef _X * X;"), "a pointer typedef")
+        XCTAssertFalse(GhidraHost.isTagOfTypedef("_X", typedefC: "typedef struct _X * X;"), "a pointer to the tag")
+        XCTAssertFalse(GhidraHost.isTagOfTypedef("_X", typedefC: "typedef struct _Y { int A; } X;"), "another tag")
+        XCTAssertFalse(GhidraHost.isTagOfTypedef("_X", typedefC: "typedef UINT32 X;"), "a scalar")
+        XCTAssertFalse(GhidraHost.isTagOfTypedef("X", typedefC: "typedef struct X { int A; } X;"), "not a tag name")
+        XCTAssertFalse(GhidraHost.isTagOfTypedef("_X", typedefC: nil))
+    }
 }

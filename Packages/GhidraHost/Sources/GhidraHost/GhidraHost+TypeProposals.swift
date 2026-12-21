@@ -208,6 +208,19 @@ extension GhidraHost {
         return writers
     }
 
+    /// Whether `tag` is the structure, union or enum the typedef's C is
+    /// written over (`typedef struct _NAME { … } NAME;`): then the tag's
+    /// members are in that text, and what was agreed of the typedef is
+    /// agreed of the tag. A pointer, function or scalar typedef, or a
+    /// typedef of another tag, says nothing of `tag`.
+    nonisolated static func isTagOfTypedef(_ tag: String, typedefC: String?) -> Bool {
+        guard tag.hasPrefix("_"), let text = typedefC else { return false }
+        let words = text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).map(String.init)
+        guard words.count >= 4, words[0] == "typedef", ["struct", "union", "enum"].contains(words[1]) else { return false }
+        let named = words[2].hasSuffix("{") ? String(words[2].dropLast()) : words[2]
+        return named == tag && (words[2].hasSuffix("{") || words[3].hasPrefix("{"))
+    }
+
     /// A structure's tag and its typedef: `_NAME` and `NAME`, one type.
     nonisolated static func typeTwin(_ name: String) -> String {
         name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
@@ -390,11 +403,13 @@ extension GhidraHost {
         var rest: [String] = []
         for name in replacements {
             // A structure's tag goes with its typedef: a proposal that lists
-            // one covers the other, and what it lists is compared (issue
-            // 070f6c79).
+            // the typedef covers the tag its C is written over, and the
+            // typedef is what is compared (issue 070f6c79).
             let twin = Self.typeTwin(name)
             let listed = agreed.first(where: { $0.names.contains(name) })
-            guard let proposal = listed ?? agreed.first(where: { $0.names.contains(twin) }) else {
+            let byTypedef = agreed.first(where: { $0.names.contains(twin)
+                && Self.isTagOfTypedef(name, typedefC: $0.moduleC[twin]) })
+            guard let proposal = listed ?? byTypedef else {
                 rest.append(name)
                 continue
             }
