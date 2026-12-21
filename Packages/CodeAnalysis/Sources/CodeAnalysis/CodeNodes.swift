@@ -315,7 +315,9 @@ public struct CodeNodes: Codable, Equatable, Sendable {
         let named = Set(types.filter { $0.kind == "typedef" }.compactMap { tag(of: $0.c) })
         var seen: Set<String> = []
         return types.filter { type in
-            guard type.kind != "function" else { return false }
+            // A function type is the module's alias of a prototype, as a typedef of no
+            // structure is; a library's one the C names is listed with its types (§16.1 L4).
+            guard type.kind != "function" || type.shared else { return false }
             if type.kind == "struct" || type.kind == "union" || type.kind == "enum",
                named.contains(type.name) { return false }
             return seen.insert(type.name).inserted

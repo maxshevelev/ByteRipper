@@ -13,6 +13,17 @@ final class TypeCases {
                 + " typedef struct _A { H Head; struct _A *Next; unsigned int (*Call)(H *Head); } A;")),
                 "A new, A_Call new, H new, K new");
         });
+        bench.test("L4 a function-pointer typedef a field is declared with is exported with the structure", b -> {
+            b.define("typedef unsigned int (*READ_FN)(void *Handle, unsigned int Offset);"
+                + " typedef struct _CTX { READ_FN ImageRead; READ_FN *Table; unsigned int Size; } CTX;");
+            ghidra.program.model.data.DataType ctx = Owner.find(b.program.getDataTypeManager(), "CTX");
+            ghidra.program.model.data.Composite body = (ghidra.program.model.data.Composite)
+                (ctx instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : ctx);
+            ghidra.program.model.data.DataType read = ExportCode.fieldType(body.getComponent(0).getDataType());
+            Bench.same(read == null ? null : read.getName(), "READ_FN");
+            // Through a pointer it stays out, as every type reached through one.
+            Bench.same(ExportCode.fieldType(body.getComponent(1).getDataType()), null);
+        });
         bench.test("T4 the same text again is no write", b -> {
             String c = "typedef struct _A { unsigned int X; unsigned int (*Call)(int Y); struct { int Z; } In; } A;";
             b.define(c);

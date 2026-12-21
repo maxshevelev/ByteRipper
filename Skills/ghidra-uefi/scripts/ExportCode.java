@@ -1618,7 +1618,9 @@ public class ExportCode extends GhidraScript {
 
     // A type a field of an exported structure is declared with is exported
     // too, so its name in the structure's C leads somewhere: the enum of a
-    // field or a bit field, and a structure or union held by value. One
+    // field or a bit field, a structure or union held by value, and a typedef
+    // of a function pointer the field is declared with (`PE_COFF_LOADER_READ_FILE
+    // ImageRead`), whose C is a prototype and brings in nothing more. One
     // reached through a pointer is not: a UEFI module's tables would bring
     // in the whole of EDK2.
     private void addFieldTypes() {
@@ -1634,11 +1636,13 @@ public class ExportCode extends GhidraScript {
         }
     }
 
-    private static DataType fieldType(DataType type) {
+    static DataType fieldType(DataType type) {
         while (type instanceof Array array) type = array.getDataType();
         if (type instanceof BitFieldDataType bits) type = bits.getBaseDataType();
         if (type instanceof Pointer) return null;
         DataType body = type instanceof TypeDef def ? def.getBaseDataType() : type;
+        if (type instanceof TypeDef && body instanceof Pointer pointer
+                && pointer.getDataType() instanceof FunctionDefinition) return type;
         if (!(body instanceof Composite || body instanceof Enum)) return null;
         return named(type);
     }

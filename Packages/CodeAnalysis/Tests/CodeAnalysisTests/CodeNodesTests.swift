@@ -152,6 +152,25 @@ final class CodeNodesTests: XCTestCase {
         XCTAssertEqual(try node("PEI_CORE_FV_RECORD").level, .partial, "unfinished, whatever its fields say")
     }
 
+    /// §16.1 L4: a library's function type the C names — PeiCore's
+    /// `PEICORE_ENTRY *ShadowedCoreEntry` — is listed with the library's types;
+    /// an own one is the module's alias, as any other typedef of no structure.
+    func testALibrarysFunctionTypeTheCNamesIsListed() throws {
+        let held = #"""
+        {"name": "PEICORE_ENTRY", "path": "/functions/PEICORE_ENTRY", "kind": "function", "size": 0, "shared": true,
+         "library": "edk2", "c": "void PEICORE_ENTRY(EFI_SEC_PEI_HAND_OFF * SecCoreData);"}
+        """#
+        let own = #"""
+        {"name": "PEICORE_FUNCTION_POINTER", "path": "/functions/PEICORE_FUNCTION_POINTER", "kind": "function", "size": 0,
+         "c": "void PEICORE_FUNCTION_POINTER(EFI_SEC_PEI_HAND_OFF * SecCoreData);"}
+        """#
+        let nodes = CodeNodes(artifact: try artifact(symbols: "[]", types: "[\(held), \(own)]"))
+        let entry = try XCTUnwrap(nodes.nodes.first { $0.name == "PEICORE_ENTRY" })
+        XCTAssertEqual(entry.library, "edk2")
+        XCTAssertEqual(entry.level, .library)
+        XCTAssertNil(nodes.nodes.first { $0.name == "PEICORE_FUNCTION_POINTER" })
+    }
+
     func testAFieldWithAPlaceholderNameAndNoCommentKeepsAStructPartial() throws {
         let type = #"""
         {"name": "ROW", "path": "/ROW", "kind": "typedef", "size": 8,

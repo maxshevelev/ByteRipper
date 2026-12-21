@@ -40,7 +40,9 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     /// 6: a library type the module wrote counts for its level, one with no
     ///    library named does not, and an own type withdrawn as a library's
     ///    says which (TOOL_CONTRACTS §16.1 L3, L4).
-    public static let currentNodesText = 6
+    /// 7: a library's function type the C names is a node, and a function-pointer
+    ///    typedef a structure's field is declared with comes with the structure.
+    public static let currentNodesText = 7
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.
