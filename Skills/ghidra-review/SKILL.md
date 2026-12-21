@@ -430,7 +430,11 @@ because Ghidra decompiles from the program's own types.
   in the C (`UINT32 PeimCount; // …`). A taken type is changed with
   `ghidra_type_propose` and `c`, the whole type as it should be, comments
   included; its description stays as it is until the change is applied, and
-  is then the module's to correct with `ghidra_type`.
+  is then the module's to correct with `ghidra_type`. In an EC module the
+  archive does not replace a board's type at publish (TOOL_CONTRACTS §16.1:
+  L5 skips EC). A comment or description carried to a board's type states
+  only this board's facts: never another board's nets, addresses or model
+  (ghidra-ec rule 2a).
 - **`type_library`** refuses a publish that would share a type with no
   library, naming each one. Name their libraries and publish again: every
   type the module defines enters the shared archive, so there is no keeping
