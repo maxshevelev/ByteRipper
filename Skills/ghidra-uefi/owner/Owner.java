@@ -10323,6 +10323,10 @@ public class Owner {
         DataType here = findAny(program.getDataTypeManager(), name, alternate);
         answer.add("program", TypeText.describe(here));
         // The review's displays of its fields, read back as they were set.
+        // A type held at a library's older revision says which (§16.1 L6).
+        if (here != null && answer.get("program").isJsonObject() && revisionOf(here) != null) {
+            answer.getAsJsonObject("program").addProperty("revision", revisionOf(here));
+        }
         if (here != null && answer.get("program").isJsonObject()) {
             JsonObject displays = Harvest.displays(program).get(here.getName());
             if (displays != null && displays.size() > 0) answer.getAsJsonObject("program").add("display", displays);

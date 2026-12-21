@@ -130,6 +130,10 @@ final class SharedTypeCases {
             Bench.has(writer.c("LS"), "B;");
             writer.type(Bench.body("name", "LS", "take_shared", true, "revision", "intel r1"));
             Bench.hasNot(writer.c("LS"), "B;");
+            // The definition says the revision held (§16.1 L6), which a proposal is compared with.
+            Bench.same(Bench.text(writer.definition("LS").getAsJsonObject("program"), "revision"), "intel r1");
+            writer.type(Bench.body("name", "LS", "take_shared", true));
+            Bench.same(Bench.text(writer.definition("LS").getAsJsonObject("program"), "revision"), "");
         });
         bench.test("L2 a change of a taken type is checked and its text answered, and the program is left as it was", b -> {
             shared(writer, b, "typedef struct _LT { int A; } LT;");

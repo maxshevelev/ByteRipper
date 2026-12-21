@@ -150,6 +150,47 @@ extension GhidraHost {
     /// back, so the text is checked as a definition and kept as the owner
     /// prints it; each type it defines must be one the archive holds, and
     /// differ from it.
+    /// TOOL_CONTRACTS §16.1 L2: why an EC module may not propose its own
+    /// `name` over the archive's, or nil when it may. The archive's type must
+    /// have a library; a board's (`board:<board>`) only when the module wrote
+    /// a type of that board — it is that board's image; any other library only
+    /// when the text names no board the archive knows.
+    nonisolated static func ecProposalRefusal(name: String, origins: [String: Any], module: String,
+                                              text: String) -> String? {
+        func entry(_ key: String) -> [String: Any]? { origins[key] as? [String: Any] }
+        let twin = name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
+        let library = (entry(name)?["library"] as? String) ?? (entry(twin)?["library"] as? String) ?? ""
+        guard !library.isEmpty else {
+            return "the archive's \(name) has no library yet: give it one first (`ghidra_type` with `name` and `library`), "
+                + "then propose (TOOL_CONTRACTS §16.1 L1)"
+        }
+        var boards: Set<String> = []
+        var ownBoards: Set<String> = []
+        for (_, value) in origins {
+            guard let record = value as? [String: Any], let other = record["library"] as? String,
+                  other.hasPrefix("board:") else { continue }
+            let board = String(other.dropFirst("board:".count))
+            boards.insert(board)
+            if (record["module"] as? String)?.lowercased() == module.lowercased() { ownBoards.insert(board) }
+        }
+        if library.hasPrefix("board:") {
+            let board = String(library.dropFirst("board:".count))
+            if ownBoards.contains(board) { return nil }
+            return "\(name) is \(board)'s type (\(library)) and this module wrote no type of that board: a type that differs "
+                + "because the boards differ is no proposal but this board's own, under its suffix and `board:<board>` "
+                + "(ghidra-ec rule 2a)"
+        }
+        let lowered = text.lowercased()
+        let named = boards.sorted().filter { board in
+            [board, board.replacingOccurrences(of: "-", with: "_")].contains { lowered.contains($0.lowercased()) }
+        }
+        guard named.isEmpty else {
+            return "\(name) is \(library)'s and the proposed text names a board (\(named.joined(separator: ", "))): a "
+                + "chip's, a standard's or a vendor's type names no board (ghidra-ec rule 2a)"
+        }
+        return nil
+    }
+
     func takenDraft(_ module: SHA256Digest, c: String, description: String? = nil,
                     holder: String) async throws -> TypeProposalBook.Draft {
         guard let held = workLease(module), held.holder == holderName(holder) else {
@@ -165,6 +206,14 @@ extension GhidraHost {
         var moduleC: [String: String] = [:]
         var sharedC: [String: String] = [:]
         for (name, text) in texts.sorted(by: { $0.key < $1.key }) {
+            // A type held at a library's older revision (§16.1 L6) is proposed
+            // with that revision; until a publish can apply one to the
+            // revision rather than over the current version, it is refused.
+            if let revision = try await heldRevision(module, name: name) {
+                throw GhidraHostError(.refused, "this module holds \(name) at the revision \(revision): a proposal of a type "
+                    + "held at a revision is compared with that revision, which a proposal cannot do yet — say it in a "
+                    + "ticket remark or `ghidra_report_issue`; nothing was proposed", status: 409)
+            }
             let shared = try await typeDefinition(module, name: name).shared
             guard !shared.isEmpty else {
                 throw GhidraHostError(.refused, "the shared types hold no \(name): a type of this module's own is defined "
@@ -192,6 +241,19 @@ extension GhidraHost {
         guard !moduleC.isEmpty else {
             throw GhidraHostError(.refused, "the C says what the shared types already hold: there is nothing to propose",
                                   status: 409)
+        }
+        // An EC module's own type over the archive's: no other board's (§16.1 L2).
+        if let state = try? project(module).state(), state.module.kind == "EC" {
+            let (folder, _) = try await archiveWorkingCopy(bits: Self.typeGroup(state))
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let sidecar = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
+                .first { $0.lastPathComponent.hasSuffix(".gdt.origin.json") }
+            let origins = sidecar.flatMap { try? JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as? [String: Any] } ?? [:]
+            for name in moduleC.keys.sorted() {
+                if let why = Self.ecProposalRefusal(name: name, origins: origins, module: module.hex, text: moduleC[name] ?? "") {
+                    throw GhidraHostError(.refused, why, status: 409)
+                }
+            }
         }
         let language = try await ownerLanguage(module) ?? ""
         let bits = Self.archiveBits(language: language)
@@ -385,6 +447,17 @@ extension GhidraHost {
 
     /// A type as the module's program and the shared archive's copy beside
     /// the projects hold it, as C; empty where one holds none.
+    /// `<library> <revision>` of the program's `name` when it is held at a
+    /// library's older revision (§16.1 L6); nil for the current one.
+    func heldRevision(_ module: SHA256Digest, name: String) async throws -> String? {
+        beginCall(module)
+        defer { endCall(module) }
+        let record = try await owner(of: module)
+        let data = try await Self.call(record.port, "GET", "/v1/type?" + FormQuery.encode(["name": name])).data
+        let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (answer["program"] as? [String: Any])?["revision"] as? String
+    }
+
     func typeDefinition(_ module: SHA256Digest, name: String) async throws -> (program: String, shared: String) {
         beginCall(module)
         defer { endCall(module) }

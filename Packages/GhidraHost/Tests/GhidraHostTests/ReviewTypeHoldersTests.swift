@@ -39,6 +39,36 @@ final class ReviewTypeHoldersTests: XCTestCase {
                                   reading: AnalysisReading(rev: rev, review: digest))
     }
 
+    private func publishRaw(_ name: String, review: [String: Any], artifactTypes: [[String: Any]]) throws {
+        let module = ModuleIdentity(sha256: SHA256Digest(data: Data(name.utf8)), size: name.utf8.count, name: name)
+        var document: [String: Any] = ["schema": 1, "functions": [:], "comments": [], "data": [:], "types": []]
+        for (key, value) in review { document[key] = value }
+        let digest = try store.putObject(try JSONSerialization.data(withJSONObject: document))
+        let artifact = try JSONSerialization.data(withJSONObject: ["functions": [], "types": artifactTypes])
+        _ = try store.putAnalysis(module: module, recipe: recipe, artifact: artifact,
+                                  reading: AnalysisReading(rev: 1, review: digest))
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: for the writer's way a holder is a module that
+    /// holds the type as the library's, or keeps an own copy equal to the
+    /// archive's; an EC board's own type that differs, under the same name,
+    /// is no holder.
+    func testTheWritersWayCountsHoldersOfTheTypeNotOwnersOfAnotherUnderItsName() async throws {
+        let archive = "typedef struct _EC_EVENT { int A; } EC_EVENT;"
+        try publishRaw("Taker", review: ["held": ["EC_EVENT"]], artifactTypes: [])
+        try publishRaw("OldTaker", review: [:], artifactTypes: [["name": "EC_EVENT", "path": "/ByteRipper/EC_EVENT", "kind": "typedef", "size": 4,
+                                                                  "c": archive, "shared": true]])
+        try publishRaw("Copy", review: ["types": [["name": "EC_EVENT", "c": archive]]], artifactTypes: [])
+        try publishRaw("OtherBoard", review: ["types": [["name": "EC_EVENT", "c": "typedef enum _EC_EVENT { E1 = 1 } EC_EVENT;"]]],
+                       artifactTypes: [["name": "EC_EVENT", "path": "/EC_EVENT", "kind": "enum", "size": 4,
+                                        "c": "typedef enum _EC_EVENT { E1 = 1 } EC_EVENT;"]])
+        try publishRaw("Uses", review: [:], artifactTypes: [])
+        let holders = await GhidraHost.writersWayHolders(["EC_EVENT"], archive: ["EC_EVENT": archive],
+                                                         in: try await store.newestAnalyses(),
+                                                         read: { [store] in try await store!.readObject($0) })
+        XCTAssertEqual(holders["EC_EVENT"]?.sorted(), ["Copy", "OldTaker", "Taker"])
+    }
+
     func testAProgramHoldingATypeItsCNeverPrintsIsAHolder() async throws {
         try publish("AmdSocFp6CznPei", rev: 93, reviewTypes: ["APOB_HOB_INFO", "APOB_INFO"], printed: ["APOB_HOB_INFO"])
         try publish("AmdSocFp6RnPei", rev: 12, reviewTypes: ["APOB_HOB_INFO"], printed: ["APOB_HOB_INFO"])
@@ -114,23 +144,25 @@ final class OtherTypeHoldersTests: XCTestCase {
     }
 
     func testOtherHoldersOfTheSameSizeBlockAndTheAuthorDoesNot() async throws {
+        // The archive's text: BdsDxe's copy below is the same, a holder by L2.
+        let archive = ["PE_IMAGE_CONTEXT": "typedef struct __PE_IMAGE_CONTEXT { int Unknown00; } _PE_IMAGE_CONTEXT;"]
         let author = try publish("DxeCore", language: "x86:LE:64:default", types: ["PE_IMAGE_CONTEXT"])
         // Alone, nobody else holds it.
-        var blocking = await host.otherTypeHolders(["PE_IMAGE_CONTEXT"], module: author, bits: "X64")
+        var blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking, [:])
         // An Ia32 module holding the same name is another archive's.
         try publish("PeiCore", language: "x86:LE:32:default", types: ["PE_IMAGE_CONTEXT"])
-        blocking = await host.otherTypeHolders(["PE_IMAGE_CONTEXT"], module: author, bits: "X64")
+        blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking, [:])
         // An X64 module's published review holding it blocks.
         try publish("BdsDxe", language: "x86:LE:64:default", types: ["_PE_IMAGE_CONTEXT"])
-        blocking = await host.otherTypeHolders(["PE_IMAGE_CONTEXT"], module: author, bits: "X64")
+        blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking["PE_IMAGE_CONTEXT"], ["BdsDxe"])
         // So does an X64 project with writes the store has not got; one with none does not.
         try await project("CpuDxe", x64: true, published: 4, writes: 6)
         try await project("PciDxe", x64: true, published: 4, writes: 4)
         try await project("CpuPei", x64: false, published: 4, writes: 9)
-        blocking = await host.otherTypeHolders(["PE_IMAGE_CONTEXT"], module: author, bits: "X64")
+        blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking["PE_IMAGE_CONTEXT"], ["BdsDxe", "CpuDxe (unpublished writes)"])
 
         XCTAssertTrue(GhidraHost.ownTypes(["A"], origins: ["A": author.hex], module: author))

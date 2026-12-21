@@ -195,7 +195,7 @@ extension GhidraHost {
             // with the agreed ones, as they would be alone (issue df2e22df).
             var rest = cover.rest.isEmpty
             if !rest, Self.ownTypes(cover.rest, origins: merged.origins, module: module) {
-                blocking = await otherTypeHolders(cover.rest, module: module, bits: bits)
+                blocking = await writersWayBlocking(cover.rest, module: module, bits: bits)
                 rest = blocking.isEmpty
             }
             if rest {
@@ -215,7 +215,7 @@ extension GhidraHost {
         if !merged.replacements.isEmpty, proposals.isEmpty,
            Self.ownTypes(merged.replacements, origins: merged.origins, module: module) {
             let replacements = merged.replacements
-            blocking = await otherTypeHolders(replacements, module: module, bits: bits)
+            blocking = await writersWayBlocking(replacements, module: module, bits: bits)
             if blocking.isEmpty {
                 try? FileManager.default.removeItem(at: folder)
                 (folder, current) = try await archiveWorkingCopy(bits: bits)
@@ -255,7 +255,7 @@ extension GhidraHost {
         }
         let differing = merged.replacements
         let own = differing.filter { Self.ownTypes([$0], origins: merged.origins, module: module) }
-        let held = own.isEmpty ? [:] : await otherTypeHolders(own, module: module, bits: bits)
+        let held = own.isEmpty ? [:] : await writersWayBlocking(own, module: module, bits: bits)
         // A structure and its typedef are one type.
         func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
         let heldNames = Set(held.keys.map(bare))
@@ -291,13 +291,24 @@ extension GhidraHost {
         return !names.isEmpty && names.allSatisfy { origin($0) == module }
     }
 
-    /// The other modules of this size that hold any of `names`, by name: a
-    /// published review whose program holds it or whose C names it, a running
-    /// owner whose program holds it now, and — since what it holds cannot be
-    /// seen without opening it — a project not running with writes the store
-    /// has not got. Erring that way makes a proposal, never an unwarned
-    /// replacement.
-    func otherTypeHolders(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
+
+    /// What keeps the writer's way closed for `names` (§16.1 L2): the other
+    /// holders, each type compared with the archive's text the module's owner
+    /// reads now.
+    func writersWayBlocking(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
+        var archive: [String: String] = [:]
+        for name in names { archive[name] = (try? await typeDefinition(module, name: name))?.shared }
+        return await writersWayOtherHolders(names, archive: archive, module: module, bits: bits)
+    }
+
+    /// The other modules of width `bits` that hold each of `names` for the
+    /// writer's way (§16.1 L2): published ones by `writersWayHolders`, a
+    /// running owner whose program holds it as the archive's or keeps the
+    /// archive's text, and a project not running with writes the store has not
+    /// got — what it holds cannot be seen without opening it, and erring that
+    /// way keeps the way closed, never opens it wrongly.
+    func writersWayOtherHolders(_ names: [String], archive: [String: String], module: SHA256Digest,
+                                bits: String) async -> [String: [String]] {
         var holders: [String: Set<String>] = [:]
         let manifests = (try? await writer.newestAnalyses()) ?? []
         let width = Dictionary(manifests.map { ($0.module.sha256, Self.archiveBits(language: $0.module.language ?? "")) },
@@ -305,9 +316,11 @@ extension GhidraHost {
         let label = Dictionary(manifests.map { ($0.module.sha256, $0.module.name) }, uniquingKeysWith: { first, _ in first })
         let writer = self.writer
         let others = manifests.filter { $0.module.sha256 != module && width[$0.module.sha256] == bits }
-        for (name, modules) in await Self.typeHolders(names, in: others, read: { try await writer.readObject($0) }) {
+        for (name, modules) in await Self.writersWayHolders(names, archive: archive, in: others,
+                                                            read: { try await writer.readObject($0) }) {
             holders[name, default: []].formUnion(modules)
         }
+        func squeezed(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         for project in GhidraProject.all(in: configuration.projectsRoot) where project.module != module {
             guard let state = try? project.state(), Self.typeGroup(state) == bits else { continue }
             let shown = label[project.module] ?? state.module.name
@@ -316,14 +329,55 @@ extension GhidraHost {
                     let query = "/v1/type?name=" + (name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name)
                     guard let data = try? await Self.call(record.port, "GET", query, timeout: 30).data,
                           let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                          answer["program"] is [String: Any] else { continue }
-                    holders[name, default: []].insert(shown)
+                          let program = answer["program"] as? [String: Any] else { continue }
+                    let own = program["c"] as? String ?? ""
+                    if answer["held"] as? Bool == true || (archive[name].map { squeezed($0) == squeezed(own) } ?? false) {
+                        holders[name, default: []].insert(shown)
+                    }
                 }
             } else if await holdsUnpublishedWrites(project.module) {
                 for name in names { holders[name, default: []].insert(shown + " (unpublished writes)") }
             }
         }
         return holders.mapValues { $0.sorted() }
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: the modules of `manifests` that hold each of
+    /// `names` for the writer's way — the review lists it as held, the
+    /// analysis carries it as the archive's, or the review keeps an own copy
+    /// whose C is the archive's (`archive`, by name). An own type that differs
+    /// under the same name — an EC board's — is no holder. Every object read once.
+    nonisolated static func writersWayHolders(_ names: [String], archive: [String: String], in manifests: [AnalysisManifest],
+                                              read: @Sendable (SHA256Digest) async throws -> Data) async -> [String: Set<String>] {
+        func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
+        func same(_ a: String?, _ b: String?) -> Bool {
+            guard let a, let b else { return false }
+            func squeezed(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            return squeezed(a) == squeezed(b)
+        }
+        var wanted: [String: String] = [:]  // bare name -> the name asked
+        for name in names { wanted[bare(name)] = name }
+        var holders: [String: Set<String>] = [:]
+        for manifest in manifests {
+            var found: Set<String> = []
+            if let review = manifest.reading?.review, let data = try? await read(review),
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                for name in object["held"] as? [String] ?? [] { if let asked = wanted[bare(name)] { found.insert(asked) } }
+                for type in object["types"] as? [[String: Any]] ?? [] {
+                    guard let name = type["name"] as? String, let asked = wanted[bare(name)] else { continue }
+                    if same(type["c"] as? String, archive[asked] ?? archive[name]) { found.insert(asked) }
+                }
+            }
+            // The artifact's types as JSON: its stored root need not decode as a whole artifact.
+            if let data = try? await read(manifest.artifact.sha256),
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                for type in object["types"] as? [[String: Any]] ?? [] where type["shared"] as? Bool == true {
+                    if let name = type["name"] as? String, let asked = wanted[bare(name)] { found.insert(asked) }
+                }
+            }
+            for name in found { holders[name, default: []].insert(manifest.module.name) }
+        }
+        return holders
     }
 
     /// The modules of `manifests` whose last published review or analysis holds

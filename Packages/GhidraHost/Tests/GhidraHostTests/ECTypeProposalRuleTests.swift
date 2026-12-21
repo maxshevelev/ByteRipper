@@ -1,0 +1,51 @@
+import Foundation
+import XCTest
+@testable import GhidraHost
+
+/// TOOL_CONTRACTS §16.1 L2: an EC module proposes a type of its own that
+/// differs from the archive's only when the archive's type is no other
+/// board's — a chip's, a standard's or a vendor's naming no board, or its own
+/// board's — and a type with no library is given one first. In memory: the
+/// rule reads the archive's sidecar and the proposed text.
+final class ECTypeProposalRuleTests: XCTestCase {
+    private let module = String(repeating: "a", count: 64)
+    private let other = String(repeating: "b", count: 64)
+
+    private func sidecar(_ entries: [String: (String, String?)]) -> [String: Any] {
+        entries.mapValues { value in
+            var entry: [String: Any] = ["module": value.0, "at": "2026-12-21T00:00:00Z"]
+            if let library = value.1 { entry["library"] = library }
+            return entry
+        }
+    }
+
+    func testAChipsTypeIsProposedWhenTheTextNamesNoBoard() {
+        let origins = sidecar(["KBC_CMD": (other, "standard:i8042"), "EVT_NM_D562": (other, "board:NM-D562")])
+        XCTAssertNil(GhidraHost.ecProposalRefusal(name: "KBC_CMD", origins: origins, module: module,
+                                                  text: "typedef enum _KBC_CMD { KbcRead = 0x20 } KBC_CMD;"))
+        let named = GhidraHost.ecProposalRefusal(name: "KBC_CMD", origins: origins, module: module,
+                                                 text: "typedef enum _KBC_CMD { KbcRead = 0x20 // NM-D562 reads it\n} KBC_CMD;")
+        XCTAssertTrue(named?.contains("NM-D562") == true, named ?? "nil")
+    }
+
+    func testAnotherBoardsTypeIsNoProposal() {
+        let origins = sidecar(["EC_EVENT": (other, "board:NM-D562")])
+        let refusal = GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                   text: "typedef enum _EC_EVENT { E1 = 1 } EC_EVENT;")
+        XCTAssertTrue(refusal?.contains("suffix") == true, refusal ?? "nil")
+    }
+
+    func testTheModulesOwnBoardsTypeIsProposed() {
+        // This module wrote another type of the board: it is that board's image.
+        let origins = sidecar(["EC_EVENT": (other, "board:NM-D711"), "EC_FLAGS_NM_D711": (module, "board:NM-D711")])
+        XCTAssertNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                  text: "typedef enum _EC_EVENT { E1 = 1, E2 = 2 } EC_EVENT;"))
+    }
+
+    func testATypeWithNoLibraryIsGivenOneFirst() {
+        let origins = sidecar(["_EC_EVENT": (other, nil)])
+        let refusal = GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                   text: "typedef enum _EC_EVENT { E1 = 1 } EC_EVENT;")
+        XCTAssertTrue(refusal?.contains("library") == true, refusal ?? "nil")
+    }
+}

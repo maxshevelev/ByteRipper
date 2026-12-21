@@ -392,7 +392,7 @@ extension GhidraHost {
             }
         }
         if !notWritten.isEmpty { throw closed(notWritten.joined(separator: "; ")) }
-        let holders = await otherTypeHolders(names, module: module, bits: bits)
+        let holders = await writersWayBlocking(names, module: module, bits: bits)
         let held = holders.filter { !$0.value.isEmpty }
         if !held.isEmpty {
             throw closed("other \(bits) modules hold it: " + held.keys.sorted()
@@ -414,7 +414,8 @@ extension GhidraHost {
         }
         if holders, let state = try? project(module).state() {
             let resolved = (answer["resolved"] as? String) ?? name
-            let found = await otherTypeHolders([resolved], module: module, bits: Self.typeGroup(state))
+            let found = await writersWayOtherHolders([resolved], archive: [resolved: (answer["shared"] as? [String: Any])?["c"] as? String ?? ""],
+                                                     module: module, bits: Self.typeGroup(state))
             answer["holders"] = Set(found.values.flatMap { $0 }).sorted()
         }
         return (try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])) ?? data
