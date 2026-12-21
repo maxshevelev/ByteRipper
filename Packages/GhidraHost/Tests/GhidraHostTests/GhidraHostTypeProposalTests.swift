@@ -225,9 +225,66 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let after = try json(await host.read(board, "/v1/type?name=ECP_CHIP_CMD"))
         let shared = after["shared"] as? [String: Any]
         XCTAssertTrue((shared?["c"] as? String ?? "").contains("EcpWrite"), "the archive took it: \(after)")
-        XCTAssertEqual(after["held"] as? Bool, true, "the module holds it again: \(after)")
         let applied = try await call(.init(action: .read, id: id))
         XCTAssertEqual(applied["state"] as? String, "applied", "\(applied)")
+        // Nothing is written after a publish: the program's copy is the
+        // archive's, and the next publish's refresh takes it again.
+        let unpublished = await host.holdsUnpublishedWrites(board)
+        XCTAssertFalse(unpublished, "the apply wrote nothing the store has not got")
+        _ = try await host.publish(board, by: "agent")
+        let next = try json(await host.read(board, "/v1/type?name=ECP_CHIP_CMD"))
+        XCTAssertEqual(next["held"] as? Bool, true, "the module holds it again: \(next)")
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: a module whose review keeps as its own an
+    /// earlier version of the archive's type holds it, so the writer's way
+    /// is closed while it waits for its next publish to bring the newer one
+    /// (PeiCore 95bbc806's PEI_CORE_INSTANCE, 2026-12-21).
+    func testAReviewKeepingAnEarlierVersionClosesTheWritersWay() async throws {
+        guard let paths = ProcessInfo.processInfo.environment["GHIDRA_LIBRARY_MODULES"]?.split(separator: ":"),
+              !paths.isEmpty else {
+            throw XCTSkip("GHIDRA_LIBRARY_MODULES is not set")
+        }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostEarlierVersionTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let holder = "GhidraHostEarlierVersionTests"
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: holder, books: try ReviewBooks(in: directory)),
+                              writer: store)
+        let image = try Data(contentsOf: URL(fileURLWithPath: String(paths[0])))
+        let writer = SHA256Digest(data: image)
+        _ = try await host.createCached(module: image, name: "Writer")
+        defer { Task { await host.stop(writer) } }
+        try await host.take(writer)
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _EARLY_RECORD { unsigned int Size; } EARLY_RECORD;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        let earlier = try json(await host.read(writer, "/v1/type?name=EARLY_RECORD"))
+        let earlierText = try XCTUnwrap((earlier["shared"] as? [String: Any])?["c"] as? String, "\(earlier)")
+        // The writer's way: alone, its change goes into the archive as the next version.
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _EARLY_RECORD { unsigned int Size; unsigned int Flags; } EARLY_RECORD;"]))
+        _ = try await host.publish(writer, by: "agent")
+        let current = try json(await host.read(writer, "/v1/type?name=EARLY_RECORD"))
+        XCTAssertTrue(((current["shared"] as? [String: Any])?["c"] as? String ?? "").contains("Flags"), "\(current)")
+
+        // A review published before L2 keeps the first version as its own.
+        let analyses = try await store.newestAnalyses()
+        let manifest = try XCTUnwrap(analyses.first { $0.module.sha256 == writer })
+        let waiting = ModuleIdentity(sha256: SHA256Digest(data: Data("Waiting".utf8)), size: 7, name: "Waiting",
+                                     language: manifest.module.language)
+        let review = try store.putObject(try JSONSerialization.data(withJSONObject: [
+            "schema": 1, "functions": [:], "comments": [], "data": [:],
+            "types": [["name": "EARLY_RECORD", "c": earlierText]]]))
+        _ = try store.putAnalysis(module: waiting, recipe: manifest.recipe,
+                                  artifact: try JSONSerialization.data(withJSONObject: ["functions": [], "types": []]),
+                                  reading: AnalysisReading(rev: 1, review: review))
+        let project = await host.project(writer)
+        let bits = GhidraHost.typeGroup(try project.state())
+        let blocking = await host.writersWayBlocking(["EARLY_RECORD"], module: writer, bits: bits)
+        XCTAssertEqual(blocking["EARLY_RECORD"], ["Waiting"], "\(blocking)")
     }
 
     func testAnAgreedChangeOfATakenTypeIsAppliedByTheModulesNextPublish() async throws {

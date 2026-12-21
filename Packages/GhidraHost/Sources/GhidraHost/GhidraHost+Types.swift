@@ -296,9 +296,44 @@ extension GhidraHost {
     /// holders, each type compared with the archive's text the module's owner
     /// reads now.
     func writersWayBlocking(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
-        var archive: [String: String] = [:]
-        for name in names { archive[name] = (try? await typeDefinition(module, name: name))?.shared }
-        return await writersWayOtherHolders(names, archive: archive, module: module, bits: bits)
+        await writersWayOtherHolders(names, archive: await archiveTexts(names, module: module, bits: bits),
+                                     module: module, bits: bits)
+    }
+
+    /// Every text each of `names` has had in the archive of width `bits`: the
+    /// current version's, as `module`'s owner reads it, and each earlier
+    /// version's that added, amended or replaced it, or the first one, which
+    /// came whole from before versions (§16.1 L2: a copy the same as any
+    /// version of the archive's holds the type). Read through `module`'s
+    /// owner, one call per version that touched a name.
+    func archiveTexts(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
+        func twin(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name }
+        var texts: [String: [String]] = [:]
+        for name in names {
+            if let current = (try? await typeDefinition(module, name: name))?.shared, !current.isEmpty {
+                texts[name, default: []].append(current)
+            }
+        }
+        guard let index = try? store.typeArchive(bits: bits), index.versions.count > 1,
+              let record = try? await owner(of: module) else { return texts }
+        let wanted = Set(names).union(names.map(twin))
+        for version in index.versions.dropLast() {
+            let touched = Set(version.added + version.amended + version.taken).intersection(wanted)
+            guard version.module == nil || !touched.isEmpty, let gdt = version.files["archive.gdt"],
+                  let data = try? await writer.readObject(gdt), data != Self.noArchive else { continue }
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("review-types-texts-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+                  (try? data.write(to: folder.appendingPathComponent("review-types-\(bits).gdt"))) != nil else { continue }
+            let asked = version.module == nil ? names : names.filter { touched.contains($0) || touched.contains(twin($0)) }
+            let query = "/v1/types/texts?" + FormQuery.encode(["archive": folder.path, "names": asked.joined(separator: ",")])
+            guard let answer = try? await Self.call(record.port, "GET", query, timeout: 120).data,
+                  let object = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any],
+                  let found = object["texts"] as? [String: String] else { continue }
+            for (name, text) in found where !(texts[name]?.contains(text) ?? false) { texts[name, default: []].append(text) }
+        }
+        return texts
     }
 
     /// The other modules of width `bits` that hold each of `names` for the
@@ -307,7 +342,7 @@ extension GhidraHost {
     /// archive's text, and a project not running with writes the store has not
     /// got — what it holds cannot be seen without opening it, and erring that
     /// way keeps the way closed, never opens it wrongly.
-    func writersWayOtherHolders(_ names: [String], archive: [String: String], module: SHA256Digest,
+    func writersWayOtherHolders(_ names: [String], archive: [String: [String]], module: SHA256Digest,
                                 bits: String) async -> [String: [String]] {
         var holders: [String: Set<String>] = [:]
         let manifests = (try? await writer.newestAnalyses()) ?? []
@@ -331,7 +366,7 @@ extension GhidraHost {
                           let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                           let program = answer["program"] as? [String: Any] else { continue }
                     let own = program["c"] as? String ?? ""
-                    if answer["held"] as? Bool == true || (archive[name].map { squeezed($0) == squeezed(own) } ?? false) {
+                    if answer["held"] as? Bool == true || (archive[name] ?? []).contains(where: { squeezed($0) == squeezed(own) }) {
                         holders[name, default: []].insert(shown)
                     }
                 }
@@ -345,15 +380,16 @@ extension GhidraHost {
     /// TOOL_CONTRACTS §16.1 L2: the modules of `manifests` that hold each of
     /// `names` for the writer's way — the review lists it as held, the
     /// analysis carries it as the archive's, or the review keeps an own copy
-    /// whose C is the archive's (`archive`, by name). An own type that differs
-    /// under the same name — an EC board's — is no holder. Every object read once.
-    nonisolated static func writersWayHolders(_ names: [String], archive: [String: String], in manifests: [AnalysisManifest],
+    /// whose C is one the archive has held (`archive`, every version's texts
+    /// by name). An own type that differs from all of them — an EC board's —
+    /// is no holder. Every object read once.
+    nonisolated static func writersWayHolders(_ names: [String], archive: [String: [String]], in manifests: [AnalysisManifest],
                                               read: @Sendable (SHA256Digest) async throws -> Data) async -> [String: Set<String>] {
         func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
-        func same(_ a: String?, _ b: String?) -> Bool {
-            guard let a, let b else { return false }
-            func squeezed(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-            return squeezed(a) == squeezed(b)
+        func squeezed(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        func same(_ a: String?, _ texts: [String]?) -> Bool {
+            guard let a, let texts else { return false }
+            return texts.contains { squeezed($0) == squeezed(a) }
         }
         var wanted: [String: String] = [:]  // bare name -> the name asked
         for name in names { wanted[bare(name)] = name }

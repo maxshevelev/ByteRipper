@@ -414,8 +414,9 @@ extension GhidraHost {
         }
         if holders, let state = try? project(module).state() {
             let resolved = (answer["resolved"] as? String) ?? name
-            let found = await writersWayOtherHolders([resolved], archive: [resolved: (answer["shared"] as? [String: Any])?["c"] as? String ?? ""],
-                                                     module: module, bits: Self.typeGroup(state))
+            let bits = Self.typeGroup(state)
+            let found = await writersWayOtherHolders([resolved], archive: await archiveTexts([resolved], module: module, bits: bits),
+                                                     module: module, bits: bits)
             answer["holders"] = Set(found.values.flatMap { $0 }).sorted()
         }
         return (try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])) ?? data

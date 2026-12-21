@@ -48,6 +48,22 @@ final class ECTypeProposalRuleTests: XCTestCase {
                                                   text: "typedef enum _EC_EVENT { E1 = 1, E2 = 2 } EC_EVENT;"))
     }
 
+    /// A second image of the board that wrote none of its types — the chip
+    /// read of NM-D711 — is known by its name or by a board type it holds.
+    func testABoardsImageIsKnownByItsNameOrAHeldTypeOfTheBoard() {
+        let origins = sidecar(["EC_EVENT": (other, "board:NM-D711"), "EC_FLAGS_NM_D711": (other, "board:NM-D711")])
+        let text = "typedef enum _EC_EVENT { E1 = 1, E2 = 2 } EC_EVENT;"
+        XCTAssertNotNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                     moduleName: "IT8227E EC (Legion 5 NM-D562)", text: text))
+        XCTAssertNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                  moduleName: "IT8227E EC (Legion 5 Pro NM-D711, chip read 2026-12-01)", text: text))
+        XCTAssertNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                  moduleName: "chip read", held: ["EC_FLAGS_NM_D711"], text: text))
+        // A board's name inside another word names no board.
+        XCTAssertNotNil(GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,
+                                                     moduleName: "XNM-D711", text: text))
+    }
+
     func testATypeWithNoLibraryIsGivenOneFirst() {
         let origins = sidecar(["_EC_EVENT": (other, nil)])
         let refusal = GhidraHost.ecProposalRefusal(name: "EC_EVENT", origins: origins, module: module,

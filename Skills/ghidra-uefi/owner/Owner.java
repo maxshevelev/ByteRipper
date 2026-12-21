@@ -422,6 +422,7 @@ public class Owner {
                 if (path.equals("/v1/guid-at")) { json(exchange, 200, guidAt(query)); return; }
                 if (path.equals("/v1/type")) { json(exchange, 200, readType(query)); return; }
                 if (path.equals("/v1/types")) { json(exchange, 200, types(query)); return; }
+                if (path.equals("/v1/types/texts")) { json(exchange, 200, archiveTexts(query)); return; }
                 if (path.equals("/v1/ec/image")) { json(exchange, 200, ecImage()); return; }
                 if (path.equals("/v1/source/bytes")) { json(exchange, 200, sourceBytes()); return; }
             } else if (method.equals("DELETE") && path.equals("/v1/lease")) {
@@ -2429,6 +2430,38 @@ public class Owner {
         answer.addProperty("changed", changed);
         return answer;
     }
+
+    /**
+     * `GET /v1/types/texts?archive=DIR&names=A,B`: each named type's C as the
+     * archive in DIR holds it — an earlier version the server hands over — so
+     * the writer's way can tell a copy the same as any version of the
+     * archive's (TOOL_CONTRACTS §16.1 L2). Reads only; a name the archive
+     * lacks is left out.
+     */
+    private JsonObject archiveTexts(Map<String, String> query) throws Exception {
+        JsonObject named = new JsonObject();
+        if (query.get("archive") != null) named.addProperty("archive", query.get("archive"));
+        File target = archiveNamed(named);
+        JsonObject texts = new JsonObject();
+        JsonObject answer = new JsonObject();
+        answer.add("texts", texts);
+        if (!target.isFile()) return answer;
+        FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, false);
+        try {
+            for (String name : string(query.get("names")).split(",")) {
+                String trimmed = name.trim();
+                if (trimmed.isEmpty()) continue;
+                String alternate = trimmed.startsWith("_") ? trimmed.substring(1) : "_" + trimmed;
+                DataType type = findAny(shared, trimmed, alternate);
+                if (type != null) texts.addProperty(trimmed, TypeText.c(type));
+            }
+        } finally {
+            shared.close();
+        }
+        return answer;
+    }
+
+    private static String string(String value) { return value == null ? "" : value; }
 
     /**
      * The archive a call names with `archive` — a folder of the server's —

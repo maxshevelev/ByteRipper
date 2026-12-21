@@ -145,17 +145,14 @@ extension GhidraHost {
                                       entries: entries)
     }
 
-    /// TOOL_CONTRACTS §16.1 L2: a change of types the module took from the
-    /// archive, as C. The owner defines the C in a transaction it rolls
-    /// back, so the text is checked as a definition and kept as the owner
-    /// prints it; each type it defines must be one the archive holds, and
-    /// differ from it.
     /// TOOL_CONTRACTS §16.1 L2: why an EC module may not propose its own
     /// `name` over the archive's, or nil when it may. The archive's type must
-    /// have a library; a board's (`board:<board>`) only when the module wrote
-    /// a type of that board — it is that board's image; any other library only
+    /// have a library; a board's (`board:<board>`) only when the module is that
+    /// board's image — its name, which the person gave it, names the board, or
+    /// it wrote or holds (`held`) a type of that board; any other library only
     /// when the text names no board the archive knows.
     nonisolated static func ecProposalRefusal(name: String, origins: [String: Any], module: String,
+                                              moduleName: String = "", held: [String] = [],
                                               text: String) -> String? {
         func entry(_ key: String) -> [String: Any]? { origins[key] as? [String: Any] }
         let twin = name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
@@ -164,28 +161,34 @@ extension GhidraHost {
             return "the archive's \(name) has no library yet: give it one first (`ghidra_type` with `name` and `library`), "
                 + "then propose (TOOL_CONTRACTS §16.1 L1)"
         }
-        var boards: Set<String> = []
-        var ownBoards: Set<String> = []
-        for (_, value) in origins {
-            guard let record = value as? [String: Any], let other = record["library"] as? String,
-                  other.hasPrefix("board:") else { continue }
-            let board = String(other.dropFirst("board:".count))
-            boards.insert(board)
-            if (record["module"] as? String)?.lowercased() == module.lowercased() { ownBoards.insert(board) }
-        }
-        if library.hasPrefix("board:") {
-            let board = String(library.dropFirst("board:".count))
-            if ownBoards.contains(board) { return nil }
-            return "\(name) is \(board)'s type (\(library)) and this module wrote no type of that board: a type that differs "
-                + "because the boards differ is no proposal but this board's own, under its suffix and `board:<board>` "
-                + "(ghidra-ec rule 2a)"
-        }
         // A mention is the board's name as a word of its own, `-` or `_` between its parts.
-        let named = boards.sorted().filter { board in
+        func names(_ board: String, in text: String) -> Bool {
             let parts = board.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { NSRegularExpression.escapedPattern(for: String($0)) }
             let pattern = "(?<![A-Za-z0-9])" + parts.joined(separator: "[-_]") + "(?![A-Za-z0-9])"
             return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }
+        let heldNames = Set(held.flatMap { [$0, $0.hasPrefix("_") ? String($0.dropFirst()) : "_" + $0] })
+        var boards: Set<String> = []
+        var ownBoards: Set<String> = []
+        for (key, value) in origins {
+            guard let record = value as? [String: Any], let other = record["library"] as? String,
+                  other.hasPrefix("board:") else { continue }
+            let board = String(other.dropFirst("board:".count))
+            boards.insert(board)
+            if (record["module"] as? String)?.lowercased() == module.lowercased() || heldNames.contains(key) {
+                ownBoards.insert(board)
+            }
+        }
+        for board in boards where names(board, in: moduleName) { ownBoards.insert(board) }
+        if library.hasPrefix("board:") {
+            let board = String(library.dropFirst("board:".count))
+            if ownBoards.contains(board) { return nil }
+            return "\(name) is \(board)'s type (\(library)) and nothing says this module is that board's image — its name "
+                + "does not name the board and it neither wrote nor holds a type of it: a type that differs "
+                + "because the boards differ is no proposal but this board's own, under its suffix and `board:<board>` "
+                + "(ghidra-ec rule 2a)"
+        }
+        let named = boards.sorted().filter { names($0, in: text) }
         guard named.isEmpty else {
             return "\(name) is \(library)'s and the proposed text names a board (\(named.joined(separator: ", "))): a "
                 + "chip's, a standard's or a vendor's type names no board (ghidra-ec rule 2a)"
@@ -193,6 +196,11 @@ extension GhidraHost {
         return nil
     }
 
+    /// TOOL_CONTRACTS §16.1 L2: a change of types the module took from the
+    /// archive, as C. The owner defines the C in a transaction it rolls
+    /// back, so the text is checked as a definition and kept as the owner
+    /// prints it; each type it defines must be one the archive holds, and
+    /// differ from it.
     func takenDraft(_ module: SHA256Digest, c: String, description: String? = nil,
                     holder: String) async throws -> TypeProposalBook.Draft {
         guard let held = workLease(module), held.holder == holderName(holder) else {
@@ -251,8 +259,16 @@ extension GhidraHost {
             let sidecar = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
                 .first { $0.lastPathComponent.hasSuffix(".gdt.origin.json") }
             let origins = sidecar.flatMap { try? JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as? [String: Any] } ?? [:]
+            // What the module's last published review holds.
+            var held: [String] = []
+            if let review = (try? await writer.newestAnalyses())?.first(where: { $0.module.sha256 == module })?.reading?.review,
+               let data = try? await writer.readObject(review),
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                held = object["held"] as? [String] ?? []
+            }
             for name in moduleC.keys.sorted() {
-                if let why = Self.ecProposalRefusal(name: name, origins: origins, module: module.hex, text: moduleC[name] ?? "") {
+                if let why = Self.ecProposalRefusal(name: name, origins: origins, module: module.hex, moduleName: state.module.name,
+                                                    held: held, text: moduleC[name] ?? "") {
                     throw GhidraHostError(.refused, why, status: 409)
                 }
             }
@@ -578,14 +594,6 @@ extension GhidraHost {
         try? await book.markApplied(ids, revision: revision, version: version)
         var proposals: [TypeProposalBook.Proposal] = []
         for id in ids { if let proposal = await book.proposal(id) { proposals.append(proposal) } }
-        // The proposing module holds the type once its text is the archive's
-        // (§16.1 L2): taken now, not first at the next publish's refresh.
-        for proposal in proposals where proposal.taken == true && proposal.module == module.hex {
-            for name in Self.untaggedNames(proposal.names) {
-                _ = try? await write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
-                    "name": name, "take_shared": true] as [String: Any]), byHost: true)
-            }
-        }
         guard let tickets else { return }
         Task.detached { [self] in
             let server = TicketBook.Caller(author: "byteripper-server", holder: "server")

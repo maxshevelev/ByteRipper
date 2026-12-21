@@ -39,6 +39,22 @@ final class ReviewTypeHoldersTests: XCTestCase {
                                   reading: AnalysisReading(rev: rev, review: digest))
     }
 
+    /// TOOL_CONTRACTS §16.1 L2: a review whose own copy is an earlier version
+    /// of the archive's — PeiCore 95bbc806's PEI_CORE_INSTANCE, waiting for its
+    /// next publish to bring the newer one — holds the type, and closes the
+    /// writer's way like any other holder.
+    func testAnOwnCopyOfAnEarlierVersionIsAHolder() async throws {
+        let earlier = "typedef struct _CORE_INSTANCE { int A; } CORE_INSTANCE;"
+        let current = "typedef struct _CORE_INSTANCE { int A; int B; } CORE_INSTANCE;"
+        try publishRaw("Waiting", review: ["types": [["name": "CORE_INSTANCE", "c": earlier]]], artifactTypes: [])
+        try publishRaw("Different", review: ["types": [["name": "CORE_INSTANCE", "c": "typedef struct _CORE_INSTANCE { char C; } CORE_INSTANCE;"]]],
+                       artifactTypes: [])
+        let holders = await GhidraHost.writersWayHolders(["CORE_INSTANCE"], archive: ["CORE_INSTANCE": [current, earlier]],
+                                                         in: try await store.newestAnalyses(),
+                                                         read: { [store] in try await store!.readObject($0) })
+        XCTAssertEqual(holders["CORE_INSTANCE"]?.sorted(), ["Waiting"])
+    }
+
     private func publishRaw(_ name: String, review: [String: Any], artifactTypes: [[String: Any]]) throws {
         let module = ModuleIdentity(sha256: SHA256Digest(data: Data(name.utf8)), size: name.utf8.count, name: name)
         var document: [String: Any] = ["schema": 1, "functions": [:], "comments": [], "data": [:], "types": []]
@@ -63,7 +79,7 @@ final class ReviewTypeHoldersTests: XCTestCase {
                        artifactTypes: [["name": "EC_EVENT", "path": "/EC_EVENT", "kind": "enum", "size": 4,
                                         "c": "typedef enum _EC_EVENT { E1 = 1 } EC_EVENT;"]])
         try publishRaw("Uses", review: [:], artifactTypes: [])
-        let holders = await GhidraHost.writersWayHolders(["EC_EVENT"], archive: ["EC_EVENT": archive],
+        let holders = await GhidraHost.writersWayHolders(["EC_EVENT"], archive: ["EC_EVENT": [archive]],
                                                          in: try await store.newestAnalyses(),
                                                          read: { [store] in try await store!.readObject($0) })
         XCTAssertEqual(holders["EC_EVENT"]?.sorted(), ["Copy", "OldTaker", "Taker"])
@@ -145,7 +161,7 @@ final class OtherTypeHoldersTests: XCTestCase {
 
     func testOtherHoldersOfTheSameSizeBlockAndTheAuthorDoesNot() async throws {
         // The archive's text: BdsDxe's copy below is the same, a holder by L2.
-        let archive = ["PE_IMAGE_CONTEXT": "typedef struct __PE_IMAGE_CONTEXT { int Unknown00; } _PE_IMAGE_CONTEXT;"]
+        let archive = ["PE_IMAGE_CONTEXT": ["typedef struct __PE_IMAGE_CONTEXT { int Unknown00; } _PE_IMAGE_CONTEXT;"]]
         let author = try publish("DxeCore", language: "x86:LE:64:default", types: ["PE_IMAGE_CONTEXT"])
         // Alone, nobody else holds it.
         var blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
