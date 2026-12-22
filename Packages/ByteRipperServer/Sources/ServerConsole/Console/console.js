@@ -336,6 +336,7 @@
           class: `btn ${action.kind || ""}`,
           type: "button",
           autofocus: action.focus,
+          "data-action": action.label,
           onclick: async () => {
             if (action.run) {
               const outcome = await action.run();
@@ -347,6 +348,23 @@
           },
         }, action.label))),
     ]);
+    // An action with `missing` stays disabled while it names what is not
+    // filled in, the name in its tooltip: a message under the modal dialog
+    // would not be seen.
+    const gated = actions.filter((action) => action.missing);
+    const check = () => {
+      for (const action of gated) {
+        const button = el.querySelector(`button[data-action="${CSS.escape(action.label)}"]`);
+        const missing = action.missing();
+        button.disabled = Boolean(missing);
+        button.title = missing ? `Fill in ${missing} first.` : "";
+      }
+    };
+    if (gated.length) {
+      el.addEventListener("input", check);
+      el.addEventListener("change", check);
+      check();
+    }
     document.body.append(el);
     el.showModal();
     return result;
@@ -784,25 +802,41 @@
   // A document's name and note: asked before an upload and when a row is
   // edited. Files read by a programmer have names alike, so the name is
   // what tells one board's dump from another's.
-  async function describeDocument({ title, text, name, note, label, catalog = false }) {
-    const form = catalog ? catalogFields(null, true) : null;
+  // With `catalog`, the catalogue description of the dump below them, as
+  // kept (`description`): one form for both, one Save.
+  async function describeDocument({ title, text, name, note, label, catalog = false, description = null, naming = true,
+                                    requireBoard = false }) {
+    const form = catalog ? catalogFields(description, true) : null;
     const nameField = h("input", { class: "field", value: name, maxlength: "200", autocomplete: "off", spellcheck: "false",
       placeholder: "A short name, e.g. NM-D711 BIOS working" });
     const noteField = h("textarea", { class: "field", rows: 3, maxlength: "2000", autocomplete: "off",
       placeholder: "What it is: the board, the chip, how and when it was read" });
     noteField.value = note || "";
+    // A new dump is described with its board (CATALOG C2). A dump not
+    // described yet may be renamed alone; once anything of the catalogue is
+    // given, or a description is kept, the board is required.
+    const boardNeeded = () => {
+      if (!form) return false;
+      if (requireBoard || description) return true;
+      const value = form.value();
+      return ["board", "vendor", "model", "version", "chip"].some((k) => value[k]);
+    };
     const answer = await dialog({
       icon: "pencil", title, text,
       body: h("div", { class: "stack" },
-        h("label", { class: "stack-label", text: "Name" }), nameField,
-        h("label", { class: "stack-label", text: "Note" }), noteField,
+        naming ? h("label", { class: "stack-label", text: "Name" }) : null, naming ? nameField : null,
+        naming ? h("label", { class: "stack-label", text: "Note" }) : null, naming ? noteField : null,
         form ? h("h4", { class: "stack-label", text: "For the catalogue" }) : null, form ? form.body : null),
       actions: [
         { label: "Cancel", kind: "ghost", value: null },
-        { label, kind: "primary", focus: true, run: () => {
-          if (!nameField.value.trim()) { toast("A document needs a name.", "error"); return false; }
-          const catalogValue = form ? form.value() : null;
-          if (catalogValue && !catalogValue.board) { toast("The board is required.", "error"); return false; }
+        { label, kind: "primary", focus: true, missing: () => {
+          const absent = [];
+          if (naming && !nameField.value.trim()) absent.push("the name");
+          if (form && !form.value().board && boardNeeded()) absent.push("the board");
+          return absent.length ? absent.join(" and ") : null;
+        }, run: () => {
+          let catalogValue = form ? form.value() : null;
+          if (catalogValue && !boardNeeded()) catalogValue = null;
           return { name: nameField.value.trim(), note: noteField.value.trim(), catalog: catalogValue };
         } },
       ],
@@ -829,7 +863,7 @@
       if (!file || uploading) return;
       const described = await describeDocument({ title: `Upload ${file.name}`, label: "Upload",
         text: `${bytes(file.size)}. The name is what the console and an agent call it; the file's own name is kept beside it.`,
-        name: file.name, note: "", catalog: can("catalog") });
+        name: file.name, note: "", catalog: can("catalog"), requireBoard: true });
       if (!described) { fileInput.value = ""; return; }
       uploading = true;
       const bar = h("span", {});
@@ -926,16 +960,21 @@
     else stateCell = h("span", { class: "pill ok", text: "Served" });
 
     const actions = [
-      iconButton("pencil", "Name and note", async () => {
-        const described = await describeDocument({ title: `Name and note of ${doc.id}`, label: "Save",
-          text: doc.file ? `Uploaded as ${doc.file}.` : null, name: doc.name, note: doc.note });
-        if (described) act(() => call("POST", `/admin/api/documents/${doc.id}/describe`,
-          { name: described.name, note: described.note }), "Saved");
+      iconButton("pencil", can("catalog") ? "Name, note and catalogue description" : "Name and note", async () => {
+        const naming = can("console.manage");
+        const described = await describeDocument({ title: `Description of ${doc.name}`, label: "Save",
+          text: doc.file ? `Uploaded as ${doc.file}.` : null, name: doc.name, note: doc.note, naming,
+          catalog: can("catalog"), description: catalogDump ? catalogDump.description : null });
+        if (!described) return;
+        act(async () => {
+          if (naming) await call("POST", `/admin/api/documents/${doc.id}/describe`, { name: described.name, note: described.note });
+          if (described.catalog) {
+            await call("POST", "/admin/api/catalog/describe", { dump: doc.sha256, file: doc.file || doc.name, ...described.catalog });
+          }
+        }, "Saved");
       }),
     ];
-    if (!can("console.manage")) actions.length = 0;
-    if (can("catalog")) actions.unshift(iconButton("list", "Catalogue description",
-      () => describeForCatalog(doc, catalogDump ? catalogDump.description : null)));
+    if (!can("console.manage") && !can("catalog")) actions.length = 0;
     const inWork = doc.in_work || [];
     const holders = inWork.map((m) => `${m.name} (${m.holder})`).join(", ");
     if (can("console.manage")) actions.push(iconButton("trash", doc.uploaded ? "Delete" : "Remove from the list", async () => {
@@ -1046,11 +1085,8 @@
       body: form.body,
       actions: [
         { label: "Cancel", kind: "ghost", value: null },
-        { label: "Save", kind: "primary", focus: true, run: () => {
-          const value = form.value();
-          if (!value.board) { toast("The board is required.", "error"); return false; }
-          return value;
-        } },
+        { label: "Save", kind: "primary", focus: true, missing: () => (form.value().board ? null : "the board"),
+          run: () => form.value() },
       ],
     });
     if (!answer) return;
@@ -1128,11 +1164,8 @@
         body: form.body,
         actions: [
           { label: "Cancel", kind: "ghost", value: null },
-          { label: "Tie", kind: "primary", focus: true, run: () => {
-            const value = form.value();
-            if (!value.board) { toast("The board is required.", "error"); return false; }
-            return value;
-          } },
+          { label: "Tie", kind: "primary", focus: true, missing: () => (form.value().board ? null : "the board"),
+            run: () => form.value() },
         ],
       });
       if (!answer) return;
@@ -1170,8 +1203,8 @@
           h("label", { class: "stack-label", text: "Note" }), fields.note,
           others.length ? h("label", { class: "stack-label", text: "Merge into" }) : null, others.length ? into : null),
         actions: [{ label: "Cancel", kind: "ghost", value: null },
-          { label: "Save", kind: "primary", focus: true, run: () => {
-            if (!fields.board.value.trim()) { toast("The board is required.", "error"); return false; }
+          { label: "Save", kind: "primary", focus: true, missing: () => (fields.board.value.trim() ? null : "the board"),
+            run: () => {
             return Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value.trim() || null]));
           } }],
       });
