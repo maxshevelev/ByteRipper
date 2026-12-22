@@ -453,9 +453,9 @@ final class CatalogHostTests: XCTestCase {
                        "the first's ways hold both create and walk")
     }
 
-    /// §20.2 case 17: a dump the server no longer holds keeps the sources it
-    /// gave and gives none to a module published afterwards — its hold and its
-    /// index are gone with the removal.
+    /// §20.2 case 17: a dump the server no longer holds keeps the sources and
+    /// links it gave and gives none to a module published afterwards — its hold
+    /// and its index are gone with the removal.
     func testARemovedDumpKeepsItsSourcesAndGivesNoneAfterwards() async throws {
         let a = try publish("A")
         _ = await host.catalogStatesNow()
@@ -463,6 +463,10 @@ final class CatalogHostTests: XCTestCase {
         let m = digest("M")
         let held = await host.catalogHold([dump], walk: 1)
         XCTAssertEqual(held, [dump], "no finds kept yet")
+        // Describing the dump turns the walk's find of A into a link (a firmware),
+        // so the links-stay half of the case is covered as well as the sources.
+        try await host.describeCatalogDump(dump, file: nil, CatalogDescription(board: "NM-D562", profile: .uefi),
+                                           by: "admin")
         let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1, entries: [
             CatalogEntry(module: m, name: "M", kind: "PE32"),
             CatalogEntry(module: a, name: "A", kind: "PE32"),
@@ -477,5 +481,7 @@ final class CatalogHostTests: XCTestCase {
         let after = try store.catalogBook()
         XCTAssertNil(after.source(m, dump), "the removed dump gives M no source")
         XCTAssertNotNil(after.source(a, dump), "the source given before the removal stays")
+        XCTAssertNotNil(after.source(a, dump)?.firmware, "the link given before the removal stays too")
+        XCTAssertEqual(after.firmware(of: a).count, 1, "A still stands under exactly that one firmware")
     }
 }

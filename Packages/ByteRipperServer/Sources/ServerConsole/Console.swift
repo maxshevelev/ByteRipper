@@ -36,6 +36,9 @@ public struct Console: Sendable {
     public let events: ConsoleEvents?
     /// The catalogue of reviewed firmware: nil without a Ghidra role.
     public let catalog: ConsoleCatalog?
+    /// The summary of a module's description, made on the server with
+    /// ModuleSummary so the console computes nothing. Nil without a store.
+    public let summary: (@Sendable (_ module: String) async throws -> Data)?
     let log: @Sendable (String) -> Void
     let assets: ConsoleAssets
 
@@ -43,6 +46,7 @@ public struct Console: Sendable {
                 gate: SignInGate = SignInGate(), rest: RESTActivity, mcp: ServerActivity?,
                 agent: ConsoleAgent? = nil, leases: ConsoleLeases? = nil, issues: ConsoleIssues? = nil,
                 tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil, catalog: ConsoleCatalog? = nil,
+                summary: (@Sendable (_ module: String) async throws -> Data)? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in },
                 status: @escaping @Sendable () async -> ConsoleStatus) throws {
         self.registry = registry
@@ -58,6 +62,7 @@ public struct Console: Sendable {
         self.tickets = tickets
         self.events = events
         self.catalog = catalog
+        self.summary = summary
         self.log = log
         assets = try ConsoleAssets.load()
     }
@@ -146,6 +151,16 @@ public struct Console: Sendable {
         add("POST", "/admin/api/catalog/link", .permission(.catalog), maxBodyBytes: 16 << 10) { request in
             guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
             let data = try await catalog.link(request.body, request.principal?.name ?? "an administrator")
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+        // The (i) on a catalogue module row: the summary of its description,
+        // made here so the console computes nothing. The catalogue read's own
+        // door, so everyone who sees a row can read its summary; a module with
+        // no description answers that it has none.
+        let summary = self.summary
+        add("GET", "/admin/api/catalog/summary/:module", .any([.consoleRead, .catalog, .tokensOwn])) { request in
+            guard let summary else { throw HTTPError(.notFound, "this server has no store") }
+            let data = try await summary(request.parameters["module"] ?? "")
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 

@@ -198,7 +198,8 @@ public final class Server {
                                   issues: ghidra.flatMap(GhidraRoutes.consoleIssues),
                                   tickets: ghidra.flatMap(GhidraRoutes.consoleTickets),
                                   events: events.map { [log] in Self.consoleEvents($0, say: log) },
-                                  catalog: ghidra.map { GhidraRoutes.consoleCatalog($0) }, log: log,
+                                  catalog: ghidra.map { GhidraRoutes.consoleCatalog($0) },
+                                  summary: cas.map { Self.consoleSummary($0.store) }, log: log,
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
             stop()
@@ -351,6 +352,29 @@ public final class Server {
                              name: change.name, by: change.by, reason: change.detail))
             say("document \(change.deleted ? "deleted" : "uploaded") by \(change.by): \(change.name) (\(change.detail))")
         })
+    }
+
+    /// The console's summary of a module's description, as a closure over the
+    /// store: made here with ModuleSummary so the console computes nothing.
+    nonisolated static func consoleSummary(_ store: ContentStore) -> @Sendable (_ module: String) async throws -> Data {
+        { module in try await Self.moduleSummary(store, module) }
+    }
+
+    /// The summary of `module`'s published description as JSON `{"summary": …}`:
+    /// the text, or null when the module has no description to summarise.
+    nonisolated static func moduleSummary(_ store: ContentStore, _ module: String) async throws -> Data {
+        guard let digest = SHA256Digest(hex: module) else {
+            throw HTTPError(.badRequest, "\(module) is not a module's SHA-256")
+        }
+        var description: String?
+        if let manifest = try store.analysis(module: digest) {
+            description = try store.moduleDescription(for: manifest)
+        }
+        var object: [String: Any] = ["summary": NSNull()]
+        if let summary = description.flatMap({ ModuleSummary.of(description: $0) }) {
+            object["summary"] = summary
+        }
+        return try JSONSerialization.data(withJSONObject: object)
     }
 
     /// The build, as an agent and the console are told it: the install's

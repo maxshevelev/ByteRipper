@@ -143,6 +143,8 @@
     arrowRight: "M5 12h14 M13 5l7 7-7 7",
     sliders: "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6",
     link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
+    // A circle with an i: the module's summary, as the app's (i) shows it.
+    info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 8h.01 M12 11v5",
   };
 
   function icon(name, size = 18) {
@@ -1135,7 +1137,9 @@
     }
 
     function moduleRow(module, firmware) {
-      const actions = [];
+      // Every row gets an (i): the summary of the module's description, in a
+      // popover that opens at this button.
+      const actions = [iconButton("info", "Show this module's summary", (event) => showModuleSummary(module, event.currentTarget))];
       if (firmware && can("catalog")) {
         actions.push(iconButton("x", "Withdraw this module from this firmware", async () => {
           const sure = await confirmAction({ title: `Withdraw ${module.name} from ${firmwareTitle(firmware)}?`, label: "Withdraw",
@@ -1171,6 +1175,81 @@
       if (!answer) return;
       const { profile, ...device } = answer;
       act(() => call("POST", "/admin/api/catalog/link", { module: module.module, device, quote: "tied in the console" }), "Tied");
+    }
+
+    // The (i) on a catalogue row: the summary the server makes from the
+    // module's description, in a small popover that closes on a click outside
+    // it or on Escape. The console computes nothing — the answer is the text.
+    let summaryTicket = 0;
+    async function showModuleSummary(module, button) {
+      const ticket = ++summaryTicket;
+      // Where the (i) is now; the popover opens just below it.
+      const rect = button ? button.getBoundingClientRect() : null;
+      let shown;
+      try {
+        const answer = await call("GET", "/admin/api/catalog/summary/" + encodeURIComponent(module.module));
+        shown = (answer && answer.summary) || "No summary yet";
+      } catch (error) {
+        shown = `Error: ${(error && error.message) || "the summary could not be loaded"}`;
+      }
+      // A newer click has taken over: drop this answer, it is stale.
+      if (ticket !== summaryTicket) return;
+      openSummaryPopover(module.name, shown, rect);
+    }
+
+    let closeSummaryPopover = null;
+    function openSummaryPopover(name, text, rect) {
+      if (closeSummaryPopover) closeSummaryPopover();
+      const el = h("dialog", { class: "summary-pop" },
+        h("div", { class: "dialog-head" },
+          h("div", { class: "dialog-icon" }, icon("info", 20)),
+          h("div", {}, h("h3", { text: name }))),
+        h("div", { class: "dialog-body" }, h("p", { text })));
+      // Floating, as a popover rather than a modal dialog: no backdrop, so a
+      // click outside it lands on the page and closes it.
+      el.style.position = "fixed";
+      el.style.inset = "auto";
+      el.style.margin = "0";
+      el.style.height = "fit-content";
+      function close() {
+        document.removeEventListener("click", onOutside, true);
+        document.removeEventListener("keydown", onKey);
+        closeSummaryPopover = null;
+        if (el.open) el.close();
+        el.remove();
+      }
+      function onOutside(event) {
+        if (!el.contains(event.target)) close();
+      }
+      function onKey(event) {
+        if (event.key === "Escape") close();
+      }
+      el.addEventListener("cancel", (event) => { event.preventDefault(); close(); });
+      document.body.append(el);
+      el.show();
+      // Just below its (i), the left edge at the button; flipped above the
+      // button when there is no room below, and kept inside the window across.
+      const gap = 6, edge = 8;
+      const width = el.offsetWidth, height = el.offsetHeight;
+      let top, left;
+      if (rect) {
+        top = rect.bottom + gap;
+        if (top + height > window.innerHeight - edge) top = rect.top - gap - height;
+        if (top < edge) top = edge;
+        left = rect.left;
+        if (left + width > window.innerWidth - edge) left = window.innerWidth - edge - width;
+        if (left < edge) left = edge;
+      } else {
+        top = Math.max(edge, (window.innerHeight - height) / 2);
+        left = Math.max(edge, (window.innerWidth - width) / 2);
+      }
+      el.style.top = `${Math.round(top)}px`;
+      el.style.left = `${Math.round(left)}px`;
+      closeSummaryPopover = close;
+      // The opening click has long finished — the answer arrived asynchronously
+      // — so the closing handlers can be bound now.
+      document.addEventListener("click", onOutside, true);
+      document.addEventListener("keydown", onKey);
     }
 
     async function editFirmware(fw) {

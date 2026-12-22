@@ -327,6 +327,31 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertNil(without?["modules"], "a server without Ghidra says nothing of modules")
     }
 
+    /// The (i) on a catalogue row: the summary the route makes from the
+    /// module's published description, so the console computes nothing. A
+    /// module with no description answers that it has none.
+    func testTheCatalogueSummaryRouteAnswersFromTheStore() async throws {
+        let signed = try await signIn()
+        // A module the store does not know answers that it has no summary.
+        let unknown = SHA256Digest(data: Data("no-such-module".utf8)).hex
+        let none = try await call("GET", "/admin/api/catalog/summary/\(unknown)", signed: signed)
+        XCTAssertEqual(none.status, 200)
+        XCTAssertTrue(none.body?["summary"]?.isNull == true, "no description, no summary")
+        // The route reads this server's own store; a published description's
+        // summary is made here, not in the console.
+        let store = try ContentStore(root: directory.appendingPathComponent("store"))
+        let descDigest = try store.putObject(Data("# BdsDxe\n\nThe DXE core's driver.".utf8))
+        let module = ModuleIdentity(sha256: SHA256Digest(data: Data("BdsDxe-bytes".utf8)), size: 12, name: "BdsDxe")
+        let artifact = try JSONSerialization.data(withJSONObject: [
+            "functions": [["entry": "0x10", "name": "Entry", "c": "void Entry(void) {}"]], "types": []])
+        let recipe = AnalysisRecipe(id: "code-v10-test", exporter: 10, ghidra: "12.2", script: "ExportCode.java")
+        _ = try store.putAnalysis(module: module, recipe: recipe, artifact: artifact,
+                                  reading: AnalysisReading(rev: 1, description: descDigest))
+        let answered = try await call("GET", "/admin/api/catalog/summary/\(module.sha256.hex)", signed: signed)
+        XCTAssertEqual(answered.status, 200)
+        XCTAssertEqual(answered.body?["summary"]?.stringValue, "The DXE core's driver.")
+    }
+
     /// A secret is answered once, at making or rotating, never listed; the
     /// last admin token cannot be revoked, and a revocation ends its sessions.
     func testTokensThroughTheConsole() async throws {
@@ -439,6 +464,7 @@ final class ServerConsoleTests: XCTestCase {
             // The catalogue: every role reads it; describing and linking is
             // the right `catalog`'s, an administrator's.
             ("POST", "catalog", 3), ("GET", "catalog/book", 2), ("GET", "catalog/firmware/x/differences", 2),
+            ("GET", "catalog/summary/x", 3),
             ("POST", "catalog/describe", 1), ("POST", "catalog/edit", 1), ("POST", "catalog/link", 1)
         ]
         for (method, path, level) in routes {
