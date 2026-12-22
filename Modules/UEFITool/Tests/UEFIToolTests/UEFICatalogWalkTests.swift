@@ -46,7 +46,6 @@ final class UEFICatalogWalkTests: XCTestCase {
         XCTAssertEqual(result.composition.entries.map(\.name), ["CpuPei", "BdsDxe"])
         XCTAssertEqual(result.composition.entries[0].path, ["Volume", "CpuPei", "TE image"])
         XCTAssertEqual(result.composition.entries[0].guid, guid.description)
-        XCTAssertTrue(result.cuts.isEmpty)
     }
 
     /// The bytes come through the decompressor, as the scan's do.
@@ -149,9 +148,10 @@ final class UEFICatalogWalkTests: XCTestCase {
         XCTAssertEqual(first.entries, second.entries)
     }
 
-    /// An EC image in a BIOS flash is not the BIOS's: it is proposed as a cut,
-    /// and the cut, walked, is an `ec` dump of the same module (C2a).
-    func testAnECImageInABIOSIsACutNotAnEntry() throws {
+    /// An EC image in a BIOS flash is not the BIOS's: it is not in the
+    /// BIOS's composition, and the chip's image alone, walked, is an `ec`
+    /// dump of that module (C5).
+    func testAnECImageInABIOSIsNotInItsComposition() throws {
         let slice = Self.ecSlice()
         var flash = Data(repeating: 0xFF, count: 0x8000)
         flash.replaceSubrange(0x1C..<(0x1C + te.count), with: te)
@@ -163,7 +163,6 @@ final class UEFICatalogWalkTests: XCTestCase {
         }
         XCTAssertEqual(result.composition.profile, .uefi)
         XCTAssertEqual(result.composition.entries.map(\.kind), ["PEIM"])
-        XCTAssertEqual(result.cuts, [CatalogCut(from: dump, offset: 0x4000, size: 0x4000)])
         let cut = Data(flash[0x4000..<0x8000])
         let walked = UEFICatalogWalk.walk(dump: SHA256Digest(data: cut),
                                           image: UEFIImage(size: 0x4000, roots: [Self.ecNode(at: 0, size: 0x4000)])) { _ in cut }

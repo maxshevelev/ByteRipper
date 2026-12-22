@@ -4,20 +4,18 @@
     { "board" : "NM-D711", "id" : "dev2" }
   ],
   "dumps" : [
-    { "bytes" : true, "file" : "SPI_EF6018_128Mbit.working.DMI.bin", "firmware" : "fw3", "sha256" : "1111111111111111111111111111111111111111111111111111111111111111" },
-    { "bytes" : false, "sha256" : "2222222222222222222222222222222222222222222222222222222222222222" }
+    { "described_by" : { "account" : "maxim/Admins iMac", "at" : "2026-12-22T12:00:00Z", "by" : "console" }, "description" : { "board" : "NM-D562", "model" : "Legion 5 15ACH6H", "profile" : "uefi", "vendor" : "Lenovo", "version" : "HHCN31WW" }, "file" : "SPI_EF6018_128Mbit.working.DMI.bin", "firmware" : "fw3", "sha256" : "1111111111111111111111111111111111111111111111111111111111111111" },
+    { "sha256" : "2222222222222222222222222222222222222222222222222222222222222222" }
   ],
   "firmware" : [
     { "devices" : [ "dev1" ], "id" : "fw3", "profile" : "uefi", "version" : "HHCN31WW" },
-    { "chip" : "IT8227E", "devices" : [ "dev2" ], "id" : "fw4", "profile" : "ec" }
-  ],
-  "links" : [
-    { "account" : "maxim/Admins iMac", "at" : "2026-12-22T12:00:00Z", "by" : "console", "confirmed" : true, "firmware" : "fw3", "gave_dump" : "1111111111111111111111111111111111111111111111111111111111111111", "module" : "3333333333333333333333333333333333333333333333333333333333333333", "quote" : "d14 Legion 5 NM-D562", "why" : "created_from" },
-    { "confirmed" : false, "firmware" : "fw4", "module" : "4cd959a4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "why" : "same_bytes" }
-  ],
-  "made" : [
-    { "dump" : "1111111111111111111111111111111111111111111111111111111111111111", "dump_profile" : "uefi", "module" : "3333333333333333333333333333333333333333333333333333333333333333" }
+    { "chip" : "IT8227E", "devices" : [ "dev2" ], "dump" : "2222222222222222222222222222222222222222222222222222222222222222", "id" : "fw4", "profile" : "ec" }
   ],
   "next_id" : 5,
-  "schema" : 1
+  "schema" : 1,
+  "sources" : [
+    { "cut" : false, "dump" : "1111111111111111111111111111111111111111111111111111111111111111", "firmware" : "fw3", "is_ec" : false, "module" : "3333333333333333333333333333333333333333333333333333333333333333", "withdrawn" : [ ], "word" : { "account" : "maxim/Admins iMac", "at" : "2026-12-22T12:00:00Z", "by" : "console" } },
+    { "cut" : false, "dump" : "2222222222222222222222222222222222222222222222222222222222222222", "firmware" : "fw4", "is_ec" : true, "module" : "4cd959a4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "withdrawn" : [ ], "word" : { "account" : "mbp13", "by" : "agent_person", "quote" : "the person: NM-D711, model not known" } },
+    { "cut" : false, "firmware" : "fw4", "is_ec" : true, "module" : "5555555555555555555555555555555555555555555555555555555555555555", "withdrawn" : [ "fw9" ], "word" : { "by" : "console", "quote" : "NM-D711 chip read, d16" } }
+  ]
 }

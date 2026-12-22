@@ -2,25 +2,24 @@ import CodeAnalysis
 import Foundation
 import UEFIImage
 
-/// A dump's composition for the catalogue (`Design/CATALOG.md` C5, C6):
-/// every PE32 or TE image of its tree, named by the identity `ghidra_create`
-/// gives a module made of those bytes (`UEFICodeCandidates.module(of:)`), and
-/// the EC images the tree shows, which are not the BIOS's: each is proposed
-/// as a cut, a firmware of its own. A dump that is an EC image alone is an
-/// `ec` dump; one with no image of either kind is `other`.
+/// A dump's composition for the catalogue (`Design/CATALOG.md`
+/// "Composition", C3): every PE32 or TE image of its tree, named by the
+/// identity `ghidra_create` gives a module made of those bytes
+/// (`UEFICodeCandidates.module(of:)`). An EC image in a BIOS flash is not the
+/// BIOS's (C5) and is not in its composition. A dump that is an EC image
+/// alone is an `ec` dump, its composition that image; one with no image of
+/// either kind is `other`. Two dumps of one board with equal compositions at
+/// one walk version are one firmware.
 ///
 /// The caller opens the tree first (`UEFIContentSearch.openEverything`), as
 /// `code_modules` does, and gives the bytes of each node through its space.
 public enum UEFICatalogWalk {
-    /// Raised when what the walk finds changes: a stored composition of an
-    /// earlier walk is computed again (C5).
+    /// Raised when what the walk finds changes: compositions are compared
+    /// only at one walk version (CATALOG "Composition").
     public static let version = 1
 
     public struct Result: Equatable, Sendable {
         public var composition: CatalogComposition
-        /// EC images in a `uefi` dump, each to be confirmed as a firmware of
-        /// its own (C5).
-        public var cuts: [CatalogCut]
     }
 
     public static func walk(dump: SHA256Digest, image: UEFIImage,
@@ -41,19 +40,14 @@ public enum UEFICatalogWalk {
                                        guid: file?.guid?.description))
         }
         if !images.isEmpty {
-            // An EC image in a BIOS flash is cut, never listed (C5); one in a
-            // decompressed space has no place in the dump to cut from.
-            let cuts = ecs.filter { $0.node.space == .file }.map {
-                CatalogCut(from: dump, offset: Int($0.node.body.lowerBound), size: $0.node.body.count)
-            }
-            return Result(composition: CatalogComposition(dump: dump, profile: .uefi, walk: version, entries: images),
-                          cuts: cuts)
+            // An EC image in a BIOS flash is not the BIOS's (C5).
+            return Result(composition: CatalogComposition(dump: dump, profile: .uefi, walk: version, entries: images))
         }
         if !ecs.isEmpty {
             return Result(composition: CatalogComposition(dump: dump, profile: .ec, walk: version,
-                                                          entries: ecs.map(\.entry)), cuts: [])
+                                                          entries: ecs.map(\.entry)))
         }
-        return Result(composition: CatalogComposition(dump: dump, profile: .other, walk: version, entries: []), cuts: [])
+        return Result(composition: CatalogComposition(dump: dump, profile: .other, walk: version, entries: []))
     }
 
     /// At each level from the top down to the node: which of the siblings of
