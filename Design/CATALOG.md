@@ -15,8 +15,11 @@ see which models' and boards' firmware the server has reviewed.
 ## Terms
 
 - **Dump**: bytes given to the server for review, named by their SHA-256.
-  Dumps are added to the console and removed from it at will. Adding one, or
-  removing one, changes nothing in the catalogue.
+  Dumps are added to the console and removed from it at will. Adding one
+  gives a source to each module of the store found in it (C4), and so links
+  those already published once the dump is described; it makes no firmware
+  of its own (no firmware is empty). Removing one changes nothing in the
+  catalogue.
   - A dump carries a **description**: `board`, `profile` (`uefi`, `ec` or
     `other`), `vendor`, `model`, `version` and `chip`. The administrator
     writes it in the console when the dump is added, or later.
@@ -38,13 +41,17 @@ see which models' and boards' firmware the server has reviewed.
     composition beside the new one, so a dump an app still walks at the older
     version has one in common; it re-ties nothing already tied (C3 "A dump is
     tied once").
-- **Source**: what a module was made from, recorded when `ghidra_create` makes
-  or opens the module from a dump. It holds the dump's SHA-256 and a copy of
-  the firmware the dump describes. The administrator may also give a module
+- **Source**: a dump a module is known to come from. It holds the dump's
+  SHA-256 and a copy of the firmware the dump describes. It is recorded two
+  ways, and says which (`by`):
+  - `create`: `ghidra_create` makes or opens the module from the dump;
+  - `walk`: the server finds the module in a dump it holds, by the module's
+    identity (C4).
+  One module and one dump have one source, whichever way came first; the
+  other way adds itself to its `by`. The administrator may also give a module
   its firmware on the Catalogue page, on the person's word: that is a source
-  with no dump. A module made from several dumps has
-  several sources. A source outlives its dump: removing the dump removes
-  nothing.
+  with no dump. A module in several dumps has several sources. A source
+  outlives its dump: removing the dump removes nothing.
 - **Device**: a board, with the model it is in when that is known. Fields:
   `board` (`NM-D562`, always known), `vendor`, `model`, and a free `note`.
   One board in two models is two devices when their firmware differ.
@@ -137,7 +144,7 @@ C2. **Where a module's firmware is known from.** In this order:
       2a keeps a board).
     - The person's word, whoever records it, wins over the dump's text.
 
-C3. **Publishing makes the link.** A module is linked to the firmware its
+C3. **Publishing or a walk makes the link.** A module is linked to the firmware its
     source describes when it has both a published revision and a source with
     a firmware known (C2): at its first publish, or, for a module already
     published, at the moment the source is recorded or its firmware becomes
@@ -183,7 +190,7 @@ C3. **Publishing makes the link.** A module is linked to the firmware its
       - When the dump is the only one tied to that firmware, the edit changes
         the firmware or the device itself.
       - When other dumps are tied there too, the edit moves this dump and the
-        sources made from it to the firmware the new description finds or
+        sources of it, however recorded, to the firmware the new description finds or
         makes. The others stay.
       - For an `ec` firmware, a version or a chip set through any dump tied
         there changes the firmware itself, since the same EC module is the
@@ -196,11 +203,47 @@ C3. **Publishing makes the link.** A module is linked to the firmware its
       whatever its dump is tied to.
     - After the tie, nothing about the file matters.
 
-C4. **The same module in another firmware.** When a module already made is
-    made again from another dump (`ghidra_create` gives its identity again),
-    that dump's source gives it one more link, on the same terms (C3). Adding
-    a dump that holds the module, and not making the module from it, links
-    nothing.
+C4. **A module is found where its bytes are.** A dump holds a module exactly
+    when the dump's walk finds the module's identity (C1) in it: the SHA-256
+    of a PE32/TE image's bytes, and for an EC image ghidra-ec E1's (the image
+    up to its extent, with the bytes the EC rewrites cleared), computed by
+    the same code as `ghidra_create`'s, so the walk and the create never
+    disagree on a module. Nobody has to decide it, and no
+    agent is asked.
+    - **The walk.** For each dump the server holds, the walk that makes its
+      composition finds the modules in it: every PE32/TE image of a BIOS
+      dump, the EC image of an EC dump, and an EC image in a BIOS flash,
+      which is not in the BIOS's composition (C5) but is in the dump.
+      - What it found is kept with the composition as an index from a
+        module's identity to the held dumps holding it, the EC images of a
+        BIOS flash included. A create or a publish looks its module up in it,
+        one key; nothing walks the store's dumps or modules then. Removing a
+        dump takes it out of the index.
+      - Only the server's own walk gives `walk` sources. A composition an app
+        sends (§20.2) is the client's word, and gives none.
+      - The walk of the dumps held at the server's start runs in the
+        background after the server answers, one dump at a time. Until it
+        ends, the catalogue answers what is done, and a module not yet found
+        stands under "Unknown".
+    - **The sources.** Every module the store holds (made here, or with a
+      published revision) gets a `walk` source for each held dump the walk
+      finds it in:
+      - when the dump's walk is made: at its upload, or at the server's start
+        for a held dump with no walk at the current version;
+      - when the module is first made or published here, for the held dumps
+        whose walk already found it.
+      A module of no held dump gets no `walk` source; a dump removed gives
+      none afterwards, and keeps those it gave.
+    - **The link** is then C3's, on the same terms as a `create` source: the
+      firmware the dump's description finds, by composition first; for an EC
+      image in a BIOS flash, C5's. A dump with no description gives sources
+      with no firmware, and links when it is described.
+    - **The same module in another firmware.** A module in two dumps of
+      different firmware stands under both, as a module made from both
+      would.
+    - What a walk finds is never a proposal and is not shown as one: `by`
+      says the dump holds the module's bytes, and the dump's description is
+      what decided the firmware (C3).
 
 C5. **Kinds.** An EC module is linked only to an `ec` firmware, a PE32/TE
     module only to a `uefi` one.
@@ -227,12 +270,19 @@ C5. **Kinds.** An EC module is linked only to an `ec` firmware, a PE32/TE
 C6. **Removing.** A link goes when the administrator withdraws it, or an agent
     does on the person's word.
     - Withdrawing takes the firmware from every source of that module that gave
-      it, and a later opening of the module from those dumps does not give it
-      again.
+      it, and neither a later opening of the module from those dumps nor a
+      later walk of them gives it again.
     - Where the firmware came from an agent's description of the dump, and no
       other module's link rests on that dump's tie, the description and the
       tie go too: the mistake does not come back with the next module. An
       administrator's description is corrected only in the console.
+    - **An agent's description is withdrawn as a whole**, on the person's
+      word: by the administrator in the console, or by the agent with the
+      dump named (§20.1). The description and the tie go, and with them every
+      link that rests only on that tie, however its source was recorded. One
+      agent's wrong board, which C4 may have spread to every published module
+      of the dump, is undone at once, not module by module. The sources stay,
+      with no firmware, and the dump is undescribed again.
     - A firmware left with no link goes; a device left with no firmware goes.
     - A dump described for a module that is never published is only a
       described dump: it is no link, and nothing in the catalogue shows it.
@@ -252,7 +302,8 @@ C8. **Unknown.** A published module with no link (no source whose
     described, or waiting for its board to be named) stands under "Unknown",
     a node of the tree after the boards, until its board is named. It is the
     list a person works through to tie modules to their boards: each row says
-    whether the module was made from a dump the server knows of.
+    whether the module has a source: made from a dump the server knows of, or
+    found in one (C4).
 
 C9. **Readers.** One answer of the server, the same for all three, and the
     app computes nothing:
@@ -344,10 +395,18 @@ R5).
 7. **Install** (RM GO, ECM yes, writes compared).
    - The administrator describes the dumps on the server, by the notes the
      person wrote to the documents.
-   - Each published module gets a source from the document its project
-     records, and is linked when that dump is described (C3).
-   - What stays under "Unknown" (modules of deleted documents, and those that
-     recorded no source) goes to the person as one list.
+   - At the server's first start with C4, the dumps it holds are walked and
+     each module of the store found in them gets its `walk` sources, and its
+     links where the dump is described. Nothing of the modules, their reviews
+     or their revisions is touched.
+   - What stays under "Unknown" (modules of no held dump) goes to the person
+     as one list, with C4's counts (modules found, sources, links), when the
+     start-up walk ends.
+   - The install report checks the EC images by name: NM-D562's EC in D14
+     (889159a7…), NM-D711's in D15 (d9039697…), NM-E681's in D17
+     (bfa69031…) and Getac's in D19 (a6a4a218…, the 8051 family, ghidra-ec
+     3a), each under its board's `ec` firmware. One of them under "Unknown"
+     is a fault of the walk, not a leftover.
 8. **App.** `ghidra_create` sends `dump_sha256`, and the dump's
    composition the first time. The Analysis Server tab
    (C12):
