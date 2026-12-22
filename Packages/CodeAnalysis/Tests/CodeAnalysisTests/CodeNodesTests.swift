@@ -335,6 +335,21 @@ final class CodeNodesGroupTests: XCTestCase {
         XCTAssertEqual(nodes.groups.map(\.name), ["Fan"])
     }
 
+    /// A group that lists the typedef of an enum the artifact holds only by
+    /// its tag (NM-E681's `BATT_CMD_NM_E681`, base `_BATT_CMD_NM_E681`) holds
+    /// the tag: neither is in Other.
+    func testATagWhoseTypedefTheGroupListsIsInTheGroup() throws {
+        let tagged = "enum _BATT_CMD {\n    BattCmdMode = 3, // BatteryMode\n};"
+        let json = String(decoding: self.json([(0x801B8, "gFanLevel")],
+                                               groups: #"[{"name": "Battery", "description": "", "types": ["BATT_CMD"], "variables": ["0x801B8"], "functions": ["0x100", "0x200"]}]"#),
+                          as: UTF8.self)
+            .replacingOccurrences(of: #""types": [{"name": "FAN_MODE""#,
+                                  with: #""types": [{"name": "_BATT_CMD", "path": "/_BATT_CMD", "kind": "enum", "size": 1, "c": \#(String(reflecting: tagged))}, {"name": "FAN_MODE""#)
+        let nodes = CodeNodes(artifact: try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8)))
+        XCTAssertEqual(nodes.nodes.first { $0.name == "_BATT_CMD" }?.group, "Battery")
+        XCTAssertEqual(nodes.ungrouped, ["enum FAN_MODE"])
+    }
+
     func testAGroupOfFunctionsAloneIsListed() throws {
         let groups = #"[{"name": "Power", "description": "", "functions": ["0x200"]}, "#
             + #"{"name": "Gone", "description": "Nothing left.", "functions": ["0x900"]}]"#

@@ -247,8 +247,12 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                 node.libraryType = real
             }
             // Ghidra names an enum by its tag (`_EFLASH_DATA_ADDR`), and the
-            // typedef that names it stands for it here.
+            // typedef that names it stands for it here. A group may list the
+            // typedef the artifact does not carry (`BATT_CMD_NM_E681`, whose
+            // base is the tag the C prints): the tag is in that group.
             node.group = typeGroups[type.name] ?? Self.tag(of: type.c).flatMap { typeGroups[$0] }
+                ?? (type.name.hasPrefix("_") && byName[String(type.name.dropFirst())] == nil
+                    ? typeGroups[String(type.name.dropFirst())] : nil)
             nodes.append(node)
         }
         let functionEntries = Set(artifact.functions.map(\.entry))
