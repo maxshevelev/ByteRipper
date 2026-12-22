@@ -107,6 +107,17 @@ the owner out.
   Why: the publish is the only durable point and the verifier reads the store; ready text avoids re-deriving a wording twice.
 - **G6.** Send a shell command in a response of its own, never beside MCP calls. Two large answers in one batch can share one saved file: re-read the lost one alone.
   Why: the harness refuses a mixed batch whole, and saved answers can overwrite each other.
+- **G7.** Tie the module to its model, board and firmware version at the start of the review, before the first write (`Design/CATALOG.md`, TOOL_CONTRACTS §20.1–20.2):
+  - If `ghidra_create` answers `catalog` as proposed, confirm it with `code_catalog_link` and that `firmware` id.
+  - Otherwise call `code_catalog_link` with `device`, taking the model, board and version from the first of these that names them, and say which in `word` with the place or the words in `quote`:
+    1. the dump itself (`word: dump`): DMI/SMBIOS (`uefi_dmi`), a board id, the BIOS version string;
+    2. your brief or the session (`word: context`): the person's words it carries, or the document's note the person wrote;
+    3. the person's own words to you (`word: person`).
+  - A field nothing names stays empty only on the person's word that it is not known. With no word, leave the module unlinked and say so in your report. A subagent never asks the person; the session that briefed it does.
+  - Never take a model, board or version from the file's name or from a sibling module. DMI names the model more often than the board, and a repairer may have rewritten it: when it disagrees with the brief, report both and link nothing.
+  - An EC chip read names no board in its bytes. Its board comes from the brief or the person (C5 for an EC image cut from a BIOS dump).
+  - Until the server lists `code_catalog_link`, write the model, board and version you found, with `word` and `quote`, into your report instead.
+  Why: the catalogue shows which boards' firmware is reviewed, and a link made on a guess puts a module under the wrong unit. The first link also gives the dump to its firmware, so later modules of that dump come with the proposal.
 
 ## 3. What a review makes of the code
 
