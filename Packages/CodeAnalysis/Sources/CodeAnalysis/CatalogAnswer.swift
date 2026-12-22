@@ -299,7 +299,8 @@ public struct CatalogAnswer {
             let told1: CatalogDifference?
             if let instead = difference.instead {
                 let other = source.published[instead] != nil
-                told1 = held && other ? difference : !held && other ? CatalogDifference(module: instead) : nil
+                told1 = held && other ? difference
+                    : !held && other ? CatalogDifference(module: instead, at: difference.at) : nil
             } else {
                 told1 = held ? difference : nil
             }

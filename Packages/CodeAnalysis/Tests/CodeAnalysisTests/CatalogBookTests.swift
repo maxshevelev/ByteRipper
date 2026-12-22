@@ -149,4 +149,20 @@ final class CatalogBookTests: XCTestCase {
         text = text.replacingOccurrences(of: "\"schema\" : 1", with: "\"schema\" : 2")
         XCTAssertThrowsError(try JSONDecoder().decode(CatalogBook.self, from: Data(text.utf8)))
     }
+
+    /// A firmware whose version is not set holds one dump: "version not set",
+    /// one per dump (CATALOG C3); a dump joins a firmware by its version (C4).
+    func testAFirmwareWithNoVersionHoldsOneDump() throws {
+        var book = CatalogBook()
+        let one = SHA256Digest(data: Data("one".utf8)), two = SHA256Digest(data: Data("two".utf8))
+        book.record(dump: one, file: "one.bin")
+        book.record(dump: two, file: "two.bin")
+        let firmware = try book.addFirmware(for: one, version: nil, profile: .uefi, chip: nil, devices: [])
+        XCTAssertThrowsError(try book.give(two, to: firmware.id))
+        try book.setFirmware(firmware.id, version: "1.20", profile: .uefi, chip: nil, devices: [])
+        try book.give(two, to: firmware.id)
+        XCTAssertEqual(book.dumps(of: firmware.id).count, 2)
+        XCTAssertThrowsError(try book.setFirmware(firmware.id, version: nil, profile: .uefi, chip: nil, devices: []),
+                             "a version two dumps share cannot be cleared")
+    }
 }

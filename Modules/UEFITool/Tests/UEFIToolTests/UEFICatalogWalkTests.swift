@@ -83,6 +83,21 @@ final class UEFICatalogWalkTests: XCTestCase {
             .composition.entries
         XCTAssertEqual(entries.count, 2)
         XCTAssertEqual(Set(entries.map(\.module)).count, 1)
+        XCTAssertEqual(entries.map(\.occurrence), [[0, 0, 0], [0, 1, 0]], "the second file of that name")
+        XCTAssertEqual(CatalogUnion([UEFICatalogWalk.walk(dump: dump, image: image, bytesOf: bytes([0x11C: te, 0x31C: te]))
+            .composition]).members[0].places.count, 2)
+    }
+
+    /// A volume twice, every name the same: each copy's image has a place of
+    /// its own.
+    func testTwoCopiesOfAVolumeAreTwoPlaces() {
+        let image = UEFIImage(size: 0x2000, roots: [
+            volume([file("A", type: 0x06, section: 0x12, at: 0x100, size: te.count)]),
+            volume([file("A", type: 0x06, section: 0x12, at: 0x300, size: te.count)])])
+        let entries = UEFICatalogWalk.walk(dump: dump, image: image, bytesOf: bytes([0x11C: te, 0x31C: te]))
+            .composition.entries
+        XCTAssertEqual(entries.map(\.path), [["Volume", "A", "TE image"], ["Volume", "A", "TE image"]])
+        XCTAssertEqual(entries.map(\.occurrence), [[0, 0, 0], [1, 0, 0]])
     }
 
     // MARK: - EC

@@ -37,7 +37,8 @@ public enum UEFICatalogWalk {
             }
             let file = UEFITreeMarks.moduleFile(of: node.id, in: image).flatMap(image.node)
             images.append(CatalogEntry(module: module.digest, name: file.map(\.name), kind: file?.fileTypeName ?? "Image",
-                                       path: names(of: node.id, in: image), guid: file?.guid?.description))
+                                       path: names(of: node.id, in: image), occurrence: occurrence(of: node.id, in: image),
+                                       guid: file?.guid?.description))
         }
         if !images.isEmpty {
             // An EC image in a BIOS flash is cut, never listed (C2a); one in a
@@ -53,6 +54,19 @@ public enum UEFICatalogWalk {
                                                           entries: ecs.map(\.entry)), cuts: [])
         }
         return Result(composition: CatalogComposition(dump: dump, profile: .other, walk: version, entries: []), cuts: [])
+    }
+
+    /// At each level from the top down to the node: which of the siblings of
+    /// that name it is, from 0.
+    static func occurrence(of id: NodeID, in image: UEFIImage) -> [Int] {
+        (1...max(id.path.count, 1)).map { depth in
+            let parent = Array(id.path.prefix(depth - 1))
+            let siblings = parent.isEmpty ? image.roots : image.node(NodeID(parent))?.children ?? []
+            let index = id.path[depth - 1]
+            guard index < siblings.count else { return 0 }
+            let name = siblings[index].name
+            return siblings[..<index].filter { $0.name == name }.count
+        }
     }
 
     /// The names from the top of the tree down to the node.

@@ -15,6 +15,11 @@ final class CatalogUnionTests: XCTestCase {
         CatalogComposition(dump: digest(dump), profile: .uefi, walk: 1, entries: entries)
     }
 
+    /// A dump's differences as (module, instead) pairs, the place left out.
+    private func told(_ union: CatalogUnion, _ dump: String) -> [[SHA256Digest?]] {
+        (union.differs[digest(dump)] ?? []).map { [$0.module, $0.instead] }
+    }
+
     func testDumpsThatAgreeDifferInNothing() {
         let union = CatalogUnion([composition("a", [entry("X", at: "1"), entry("Y", at: "2")]),
                                   composition("b", [entry("X", at: "1"), entry("Y", at: "2")])])
@@ -29,7 +34,8 @@ final class CatalogUnionTests: XCTestCase {
                                   composition("b", [entry("X", at: "1")])])
         XCTAssertEqual(union.members.first { $0.module == digest("Y") }?.dumps, [digest("a")])
         XCTAssertEqual(union.differs[digest("a")], [])
-        XCTAssertEqual(union.differs[digest("b")], [CatalogDifference(module: digest("Y"))])
+        XCTAssertEqual(told(union, "b"), [[digest("Y"), nil]])
+        XCTAssertEqual(union.differs[digest("b")]?.first?.at?.path, ["Volume", "2"])
     }
 
     /// Another module in a place: each dump names the one it holds there
@@ -38,8 +44,37 @@ final class CatalogUnionTests: XCTestCase {
         let union = CatalogUnion([composition("a", [entry("X", at: "1")]),
                                   composition("b", [entry("Z", at: "1")])])
         XCTAssertEqual(union.members.count, 2)
-        XCTAssertEqual(union.differs[digest("a")], [CatalogDifference(module: digest("X"), instead: digest("Z"))])
-        XCTAssertEqual(union.differs[digest("b")], [CatalogDifference(module: digest("Z"), instead: digest("X"))])
+        XCTAssertEqual(told(union, "a"), [[digest("X"), digest("Z")]])
+        XCTAssertEqual(told(union, "b"), [[digest("Z"), digest("X")]])
+    }
+
+    /// A volume twice in one dump, every name the same in both copies (a
+    /// recovery copy): module M in both is two places (C2); a second dump with
+    /// M in only one copy is told which copy lacks it.
+    func testTwoCopiesOfAVolumeAreTwoPlaces() {
+        func copy(_ occurrence: Int) -> CatalogEntry {
+            CatalogEntry(module: digest("M"), name: "M", kind: "PEIM", path: ["FV_MAIN", "M", "PE32 image"],
+                         occurrence: [occurrence, 0, 0])
+        }
+        let union = CatalogUnion([composition("a", [copy(0), copy(1)]), composition("b", [copy(0)])])
+        XCTAssertEqual(union.members.count, 1)
+        XCTAssertEqual(union.members[0].places.map(\.occurrence), [[0, 0, 0], [1, 0, 0]])
+        XCTAssertEqual(union.differs[digest("a")], [])
+        XCTAssertEqual(told(union, "b"), [[digest("M"), nil]])
+        XCTAssertEqual(union.differs[digest("b")]?.first?.at?.occurrence, [1, 0, 0])
+    }
+
+    /// Another module in one copy only: `instead` pairs the two that stand
+    /// at the same place, never across copies.
+    func testInsteadPairsModulesOfOnePlace() {
+        func at(_ module: String, _ occurrence: Int) -> CatalogEntry {
+            CatalogEntry(module: digest(module), name: "M", kind: "PEIM", path: ["FV_MAIN", "M", "PE32 image"],
+                         occurrence: [occurrence, 0, 0])
+        }
+        let union = CatalogUnion([composition("a", [at("M", 0), at("M", 1)]), composition("b", [at("M", 0), at("N", 1)])])
+        XCTAssertEqual(told(union, "b"), [[digest("N"), digest("M")]])
+        XCTAssertEqual(union.differs[digest("b")]?.first?.at?.occurrence, [1, 0, 0])
+        XCTAssertEqual(told(union, "a"), [[digest("M"), digest("N")]])
     }
 
     func testAModuleInTwoPlacesHasBoth() {

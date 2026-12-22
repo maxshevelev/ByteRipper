@@ -74,7 +74,7 @@ final class CatalogAnswerTests: XCTestCase {
         XCTAssertEqual(bios.modules?.last?.revision, 4)
         let dumps = try XCTUnwrap(try answer.firmware(bios.id).dumps)
         XCTAssertEqual(dumps.first { $0.sha256 == digest("acer-1") }?.differs, [])
-        XCTAssertEqual(dumps.first { $0.sha256 == digest("acer-2") }?.differs, [CatalogDifference(module: digest("B"))],
+        XCTAssertEqual(dumps.first { $0.sha256 == digest("acer-2") }?.differs.map(\.module), [digest("B")],
                        "Hidden is unpublished: acer-2 lacks only B")
     }
 

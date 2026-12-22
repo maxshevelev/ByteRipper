@@ -272,7 +272,11 @@ extension CatalogBook {
                                      devices: [String]) throws {
         guard let index = firmware.firstIndex(where: { $0.id == id }) else { throw CatalogRefusal("no firmware \(id)") }
         try checkDevices(devices)
-        firmware[index].version = try Self.text(version, "the version")
+        let version = try Self.text(version, "the version")
+        guard version != nil || dumps(of: id).count <= 1 else {
+            throw CatalogRefusal("firmware \(id) has several dumps; its version cannot be cleared")
+        }
+        firmware[index].version = version
         firmware[index].profile = profile
         firmware[index].chip = try Self.text(chip, "the chip")
         firmware[index].devices = devices
@@ -284,7 +288,12 @@ extension CatalogBook {
         guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) else {
             throw CatalogRefusal("no dump \(sha256.hex)")
         }
-        guard firmware(id) != nil else { throw CatalogRefusal("no firmware \(id)") }
+        guard let target = firmware(id) else { throw CatalogRefusal("no firmware \(id)") }
+        // A dump joins a firmware by its version (C4); one whose version is
+        // not set stands alone, one per dump (C3).
+        guard target.version != nil || dumps(of: id) == [dumps[index]] else {
+            throw CatalogRefusal("firmware \(id) has no version yet; set it before giving it another dump")
+        }
         let before = dumps[index].firmware
         dumps[index].firmware = id
         dumps[index].devices = []
@@ -314,18 +323,25 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     public var kind: String
     /// In a `uefi` dump: the node path of names.
     public var path: [String]?
+    /// Beside `path`, at each level: which of the siblings of that name the
+    /// node is, from 0. Two copies of a volume, or two images of one file,
+    /// share every name; this tells their places apart, and an extra file of
+    /// another name does not shift it. Nil in a composition written before it
+    /// was kept: every level 0.
+    public var occurrence: [Int]?
     /// The FFS file's GUID, in a `uefi` dump.
     public var guid: String?
     /// In an `ec` dump: where the image starts in the dump, and E1's extent.
     public var offset: Int?
     public var extent: Int?
 
-    public init(module: SHA256Digest, name: String?, kind: String, path: [String]? = nil, guid: String? = nil,
-                offset: Int? = nil, extent: Int? = nil) {
+    public init(module: SHA256Digest, name: String?, kind: String, path: [String]? = nil,
+                occurrence: [Int]? = nil, guid: String? = nil, offset: Int? = nil, extent: Int? = nil) {
         self.module = module
         self.name = name
         self.kind = kind
         self.path = path
+        self.occurrence = occurrence
         self.guid = guid
         self.offset = offset
         self.extent = extent
@@ -441,15 +457,20 @@ public struct CatalogMember: Equatable, Sendable {
     public var dumps: [SHA256Digest]
 }
 
-/// How one dump differs from the rest of its firmware: a module it lacks, or
-/// one it holds where another dump holds a different module (`instead`).
+/// How one dump differs from the rest of its firmware at one place: a
+/// module others hold there and it does not, or one it holds there where
+/// others hold another (`instead`).
 public struct CatalogDifference: Equatable, Sendable {
     public var module: SHA256Digest
     public var instead: SHA256Digest?
+    /// The place, as an entry of the dump that holds `module` (or, for a
+    /// lack, of a dump that holds it); nil when the caller does not tell it.
+    public var at: CatalogEntry?
 
-    public init(module: SHA256Digest, instead: SHA256Digest? = nil) {
+    public init(module: SHA256Digest, instead: SHA256Digest? = nil, at: CatalogEntry? = nil) {
         self.module = module
         self.instead = instead
+        self.at = at
     }
 }
 
@@ -484,22 +505,32 @@ public struct CatalogUnion: Equatable, Sendable {
             }
         }
         for index in members.indices { members[index].dumps.sort { $0.hex < $1.hex } }
+        // Place by place: what the others hold there and this dump does not
+        // is a lack, or, where this dump holds something else there, the
+        // module it holds instead.
+        var entryAt: [String: [SHA256Digest: CatalogEntry]] = [:]
+        for composition in compositions {
+            for entry in composition.entries { entryAt[Self.place(entry), default: [:]][entry.module] = entry }
+        }
         var differs: [SHA256Digest: [CatalogDifference]] = [:]
         for composition in compositions {
-            let own = Set(composition.entries.map(\.module))
             var found: [CatalogDifference] = []
-            for entry in composition.entries {
-                let place = Self.place(entry)
-                let others = (byPlace[place] ?? [:]).filter { $0.key != composition.dump }.values
+            for place in byPlace.keys.sorted() {
+                let held = byPlace[place] ?? [:]
+                let mine = held[composition.dump] ?? []
+                let others = held.filter { $0.key != composition.dump }.values
                     .reduce(into: Set<SHA256Digest>()) { $0.formUnion($1) }
-                for other in others.subtracting(own).sorted(by: { $0.hex < $1.hex })
-                where !found.contains(CatalogDifference(module: entry.module, instead: other)) {
-                    found.append(CatalogDifference(module: entry.module, instead: other))
+                let missing = others.subtracting(mine).sorted { $0.hex < $1.hex }
+                let extra = mine.subtracting(others).sorted { $0.hex < $1.hex }
+                for other in missing {
+                    if extra.isEmpty {
+                        found.append(CatalogDifference(module: other, at: entryAt[place]?[other]))
+                    } else {
+                        for own in extra {
+                            found.append(CatalogDifference(module: own, instead: other, at: entryAt[place]?[own]))
+                        }
+                    }
                 }
-            }
-            let replaced = Set(found.compactMap(\.instead))
-            for member in members where !own.contains(member.module) && !replaced.contains(member.module) {
-                found.append(CatalogDifference(module: member.module))
             }
             differs[composition.dump] = found
         }
@@ -507,10 +538,16 @@ public struct CatalogUnion: Equatable, Sendable {
         self.differs = differs
     }
 
-    /// A place as two dumps compare it: the path of names in a `uefi` dump,
-    /// the offset in an `ec` one.
+    /// A place as two dumps compare it: in a `uefi` dump the path of names,
+    /// each with its occurrence among the siblings of that name; in an `ec`
+    /// one the offset.
     static func place(_ entry: CatalogEntry) -> String {
-        if let path = entry.path { return "path:" + path.joined(separator: "\u{1F}") }
+        if let path = entry.path {
+            let occurrence = entry.occurrence ?? []
+            return "path:" + path.indices.map {
+                path[$0] + "#\($0 < occurrence.count ? occurrence[$0] : 0)"
+            }.joined(separator: "\u{1F}")
+        }
         return "offset:\(entry.offset ?? 0)"
     }
 }
