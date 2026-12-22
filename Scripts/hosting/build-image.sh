@@ -85,7 +85,11 @@ contained swift build -c release --static-swift-stdlib --package-path Packages/B
     --scratch-path /work/build/hosting --product byteripper-server
 # The store's own command line beside it, for what is done to the store with
 # the server's data in place: a count filled into old manifests
-# (`recount-stats`), a check (`verify`). Run with `docker exec`.
+# (`recount-stats`), a check (`verify`). Run it as the server's user,
+# `docker exec -u byteripper` or `docker run --user 10001:10001`: a file root
+# writes is 0600 root's, which the server cannot read. On 2026-12-22 a recount
+# run as root left every manifest unreadable, and the server served no analyses
+# for eight minutes.
 contained swift build -c release --static-swift-stdlib --package-path Packages/CodeAnalysis \
     --scratch-path /work/build/hosting-cas --product byteripper-cas
 out="$work/build/hosting-out"
