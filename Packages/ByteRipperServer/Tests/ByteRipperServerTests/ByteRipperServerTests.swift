@@ -459,6 +459,16 @@ final class ServerTests: XCTestCase {
         let (badStatus, _) = try await call("GET", "ghidra/v1/live/not-a-digest", app)
         XCTAssertEqual(badStatus, 400)
 
+        // The republish job is by firmware (CATALOG C10): a `document`, as an
+        // earlier console sent, is refused, not run as an empty job.
+        let (byDocument, refusal) = try await call("POST", "ghidra/v1/republish", admin,
+                                                   body: Data(#"{"document":"d1"}"#.utf8))
+        XCTAssertEqual(byDocument, 400)
+        XCTAssertTrue(String(decoding: refusal, as: UTF8.self).contains("firmware"))
+        // The catalogue's composition route answers; an empty body is refused.
+        let (noComposition, _) = try await call("POST", "ghidra/v1/catalog/composition", app, body: Data("{}".utf8))
+        XCTAssertEqual(noComposition, 400)
+
         let sent = try await GhidraRemote(base: base, token: app).reportIssue(
             .init(tool: "ghidra_equate", answer: "not_in_c", expected: "the name in the C", module: "a4cc4a55"))
         let kept = try JSONSerialization.jsonObject(with: sent) as? [String: Any]

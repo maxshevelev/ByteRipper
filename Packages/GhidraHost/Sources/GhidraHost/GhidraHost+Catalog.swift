@@ -23,7 +23,9 @@ public struct CatalogOrigin: Equatable, Sendable {
 /// the store last changed.
 struct CatalogStateRead: Sendable {
     var state: CatalogModuleState
-    var changed: Date?
+    /// Each recipe's manifest, by its change time and size; empty when a
+    /// publish here set it, so the next answer looks again.
+    var changed: [String]
 }
 
 /// `code_catalog`'s arguments (§20): at most one subject, and a page.
@@ -100,19 +102,27 @@ extension GhidraHost {
     // MARK: - The published modules' states
 
     /// Each published module's state. A module's manifests are read again
-    /// only when its folder in the store changed: a publish here, a write
-    /// through the store's routes or its command line alike, and an answer
-    /// costs one look at each folder, not a read of every manifest (§20
-    /// "Cost").
+    /// only when one of them changed: a publish here, a write through the
+    /// store's routes or its command line alike. An answer costs a look at
+    /// each recipe's manifest — `analyses/<module>/<recipe>/manifest.json`,
+    /// rewritten in place by a publish of the same recipe — not a read of
+    /// every manifest (§20 "Cost").
     func catalogStatesNow() async -> [SHA256Digest: CatalogModuleState] {
-        let folders = (try? FileManager.default.contentsOfDirectory(
-            at: store.analysesURL, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let files = FileManager.default
+        let folders = (try? files.contentsOfDirectory(at: store.analysesURL, includingPropertiesForKeys: nil)) ?? []
         var seen: Set<SHA256Digest> = []
         for folder in folders {
             guard let module = SHA256Digest(hex: folder.lastPathComponent) else { continue }
             seen.insert(module)
-            let changed = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            if let kept = catalogStates[module], kept.changed == changed, changed != nil { continue }
+            let recipes = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            let changed: [String] = recipes.map { recipe in
+                let manifest = recipe.appendingPathComponent("manifest.json", isDirectory: false)
+                let values = try? manifest.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                return "\(recipe.lastPathComponent):\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+                    + ":\(values?.fileSize ?? -1)"
+            }
+            if let kept = catalogStates[module], kept.changed == changed { continue }
             if let manifest = try? store.analysis(module: module) {
                 catalogStates[module] = CatalogStateRead(state: CatalogModuleState(manifest: manifest), changed: changed)
             } else {
@@ -127,27 +137,54 @@ extension GhidraHost {
     /// shows it, read again at the next answer whatever the folder says.
     func catalogPublished(_ manifest: AnalysisManifest) {
         catalogStates[manifest.module.sha256] = CatalogStateRead(state: CatalogModuleState(manifest: manifest),
-                                                                 changed: nil)
+                                                                 changed: [])
     }
 
     // MARK: - A source at create (§20.2)
+
+    /// A dump's composition, sent by the app before the first create from
+    /// that dump, in a request of its own: a server that does not know it
+    /// answers 404 and the create goes on as before, its body the image. The
+    /// first composition of a dump and walk version is kept; one that
+    /// differs is not taken, and the next create's `catalog` says
+    /// `bad_composition`.
+    @discardableResult
+    public func recordComposition(_ composition: CatalogComposition) throws -> [String] {
+        if let kept = try store.composition(of: composition.dump, walk: composition.walk) {
+            guard kept.fingerprint != composition.fingerprint else { return [] }
+            catalogCompositionNotes.insert(composition.dump)
+            return ["bad_composition"]
+        }
+        try store.writeComposition(composition)
+        try store.changeCatalog { book in
+            _ = book.setComposition(of: composition.dump, walk: composition.walk, fingerprint: composition.fingerprint)
+        }
+        return []
+    }
+
+    /// The composition route's body as JSON.
+    public func recordComposition(_ data: Data) throws -> Data {
+        let composition: CatalogComposition
+        do {
+            composition = try JSONDecoder().decode(CatalogComposition.self, from: data)
+        } catch {
+            throw Self.catalogRefusal("bad_field", "the body is not a dump's composition: \(error)")
+        }
+        let notes = try recordComposition(composition)
+        return try JSONSerialization.data(withJSONObject: ["dump": composition.dump.hex, "walk": composition.walk,
+                                                           "notes": notes], options: [.sortedKeys])
+    }
 
     /// Records the source of `module` made or opened from `origin`, keeping
     /// the dump's composition, and answers `catalog` for the create.
     public func recordCatalogSource(module: SHA256Digest, isEC: Bool, origin: CatalogOrigin) async -> [String: Any]? {
         do {
-            var note: String?
             if let composition = origin.composition, composition.dump == origin.dump {
-                if let kept = try store.composition(of: origin.dump, walk: composition.walk) {
-                    if kept.fingerprint != composition.fingerprint { note = "bad_composition" }
-                } else {
-                    try store.writeComposition(composition)
-                }
+                try recordComposition(composition)
             }
-            let kept = origin.composition.flatMap { try? store.composition(of: origin.dump, walk: $0.walk) }
+            let note: String? = catalogCompositionNotes.remove(origin.dump) != nil ? "bad_composition" : nil
             let source = try store.changeCatalog { book -> CatalogSource in
-                if let kept { book.setComposition(of: origin.dump, walk: kept.walk, fingerprint: kept.fingerprint) }
-                return book.made(module, isEC: isEC, from: origin.dump, cut: origin.cut && isEC, file: origin.file)
+                book.made(module, isEC: isEC, from: origin.dump, cut: origin.cut && isEC, file: origin.file)
             }
             let answer = CatalogAnswer(book: try store.catalogBook(), published: await catalogStatesNow())
             var object = try Self.catalogObject(answer.module(module.hex), answer: answer, sourceDump: origin.dump)
@@ -295,22 +332,6 @@ extension GhidraHost {
 
     // MARK: - The arguments, as the tools and the routes take them
 
-    /// The body of a create that sends the dump's composition with the image.
-    public struct CreateBody: Codable, Sendable {
-        public var image: Data
-        public var dumpModules: CatalogComposition
-
-        enum CodingKeys: String, CodingKey {
-            case image
-            case dumpModules = "dump_modules"
-        }
-
-        public init(image: Data, dumpModules: CatalogComposition) {
-            self.image = image
-            self.dumpModules = dumpModules
-        }
-    }
-
     static func object(_ data: Data) throws -> [String: Any] {
         guard !data.isEmpty else { return [:] }
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -420,8 +441,15 @@ extension GhidraHost {
         guard let text = try Self.text(object, "dump"), let dump = SHA256Digest(hex: text.lowercased()) else {
             throw Self.catalogRefusal("bad_field", "`dump` is a SHA-256")
         }
-        guard let profile = CatalogProfile(rawValue: try Self.text(object, "profile") ?? "uefi") else {
-            throw Self.catalogRefusal("bad_field", "`profile` is uefi, ec or other")
+        // The profile is part of the description: given, or the one of the
+        // dump's kept composition.
+        let kept = try store.catalogBook().dump(dump).flatMap { found in
+            (found.fingerprints ?? [:]).keys.compactMap(Int.init).sorted().last
+                .flatMap { try? store.composition(of: dump, walk: $0) }
+        }
+        let given = try Self.text(object, "profile")
+        guard let profile = given.map(CatalogProfile.init(rawValue:)) ?? kept?.profile else {
+            throw Self.catalogRefusal("bad_field", "`profile` is uefi, ec or other, and is required")
         }
         let description = CatalogDescription(board: try Self.text(object, "board"), vendor: try Self.text(object, "vendor"),
                                              model: try Self.text(object, "model"), version: try Self.text(object, "version"),

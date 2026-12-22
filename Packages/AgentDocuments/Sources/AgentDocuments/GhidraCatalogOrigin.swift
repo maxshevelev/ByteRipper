@@ -10,8 +10,7 @@ import UEFITool
 /// file's name as a note, whether the image is an EC image cut from a BIOS
 /// dump (CATALOG C5), and the dump's composition by the shared walk
 /// (`UEFICatalogWalk`). One code for both hosts: the server reads its own
-/// documents with it, the app the documents open in it, and sends the
-/// composition the first time.
+/// documents with it, the app the documents open in it.
 @MainActor
 enum GhidraCatalogOrigin {
     /// The largest document hashed whole: a firmware dump is far smaller.
@@ -25,26 +24,17 @@ enum GhidraCatalogOrigin {
 
     /// One reading per document host while its content stays the same.
     private static var readings: [ObjectIdentifier: Reading] = [:]
-    /// The dumps whose composition this process has sent at the walk's version.
-    private static var sent: Set<String> = []
 
     /// The origin of an image read from `document`; nil when the document
     /// cannot be read whole, and the create then records no source.
     static func origin(of document: any AgentDocument, image: Data) async -> CatalogOrigin? {
         let host = document.readHost()
         guard let reading = await reading(host) else { return nil }
-        let key = "\(reading.dump.hex)-w\(reading.composition.walk)"
         let cut = GhidraHost.ecModuleName(image) != nil && reading.composition.profile == .uefi
         let file = document.label.isEmpty ? host.fileName : document.label
+        // The backend sends the composition once per server (`GhidraRemote`).
         return CatalogOrigin(dump: reading.dump, file: file.isEmpty ? nil : file, cut: cut,
-                             composition: sent.contains(key) ? nil : reading.composition)
-    }
-
-    /// The create went through with this origin: its composition need not
-    /// be sent again.
-    static func delivered(_ origin: CatalogOrigin) {
-        guard let composition = origin.composition else { return }
-        sent.insert("\(origin.dump.hex)-w\(composition.walk)")
+                             composition: reading.composition)
     }
 
     private static func reading(_ host: any ToolReadHost) async -> Reading? {

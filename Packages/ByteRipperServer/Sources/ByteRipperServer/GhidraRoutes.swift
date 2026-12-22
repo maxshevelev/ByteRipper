@@ -207,19 +207,13 @@ enum GhidraRoutes {
         router.add("POST", "\(prefix)/modules", access: .rights([.ghidraUse])) { request in
             guard !request.body.isEmpty else { throw HTTPError(.badRequest, "send the module's bytes as the body") }
             // Where the bytes came from, for the catalogue (§20.2): the dump's
-            // SHA-256 and file in the query, and with `body=json` the image
-            // and the dump's composition in a JSON body.
-            var image = request.body
-            var composition: CatalogComposition?
-            if request.query["body"] == "json" {
-                let body = try request.json(GhidraHost.CreateBody.self)
-                image = body.image
-                composition = body.dumpModules
-            }
+            // SHA-256 and file in the query. The body is the image; the dump's
+            // composition comes before, by `catalog/composition`.
+            let image = request.body
             let origin = try request.query["dump_sha256"].map { text -> CatalogOrigin in
                 guard let dump = SHA256Digest(hex: text) else { throw HTTPError(.badRequest, "dump_sha256 is a SHA-256") }
                 return CatalogOrigin(dump: dump, file: request.query["dump_file"].flatMap { $0.isEmpty ? nil : $0 },
-                                     cut: request.query["dump_cut"] == "1", composition: composition)
+                                     cut: request.query["dump_cut"] == "1")
             }
             // An EC image (kind EC) is named by its version string; `phase`
             // and `uefi` are a UEFI module's and do not apply to it.
@@ -416,8 +410,11 @@ enum GhidraRoutes {
         // were made from, as each module recorded its name. The GET reads the
         // table so far; `stop` ends the job after the module in hand.
         router.add("POST", "\(prefix)/republish", maxBodyBytes: 1 << 20, access: .rights([.admin])) { request in
-            struct Start: Decodable { var modules: [String]?; var firmware: String? }
+            struct Start: Decodable { var modules: [String]?; var firmware: String?; var document: String? }
             let start = try request.json(Start.self)
+            guard start.document == nil else {
+                throw HTTPError(.badRequest, "the republish job takes `firmware` (a catalogue firmware's id), not `document`")
+            }
             var modules = try (start.modules ?? []).map { try digest($0) }
             // By firmware (CATALOG C10): every module linked under it, each
             // once; an `ec` or `other` firmware is never republished (§8.5).
@@ -434,6 +431,10 @@ enum GhidraRoutes {
         // naming a module's firmware is a review account's.
         router.add("POST", "\(prefix)/catalog", maxBodyBytes: 1 << 16, access: .rights([.casRead])) { request in
             let data = try await answer { try await host.catalog(request.body) }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+        router.add("POST", "\(prefix)/catalog/composition", maxBodyBytes: 8 << 20, access: .rights([.ghidraUse])) { request in
+            let data = try await answer { try await host.recordComposition(request.body) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
         router.add("POST", "\(prefix)/catalog/link", maxBodyBytes: 1 << 16, access: .rights([.ghidraUse])) { request in

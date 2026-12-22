@@ -69,6 +69,8 @@ struct CurrentGhidraBackend: GhidraBackend {
                    origin: CatalogOrigin?) async throws -> Data {
         try await resolve().openImage(image, name: name, document: document, node: node, origin: origin)
     }
+    /// Always a server: without one, every call is refused before it starts.
+    var keepsCatalog: Bool { true }
     func catalog(_ arguments: Data) async throws -> Data { try await resolve().catalog(arguments) }
     func catalogLink(_ arguments: Data) async throws -> Data { try await resolve().catalogLink(arguments) }
     func openModule(_ module: SHA256Digest) async throws -> Data { try await resolve().openModule(module) }

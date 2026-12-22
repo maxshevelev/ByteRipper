@@ -57,6 +57,10 @@ public protocol GhidraBackend: Sendable {
     func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data
     /// A review's name for a GUID, offered to the GUID registry.
     func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data
+    /// Whether a create's origin is kept (TOOL_CONTRACTS §20.2): false where
+    /// there is no server to keep a catalogue, so nothing hashes or walks a
+    /// dump for nothing.
+    var keepsCatalog: Bool { get }
     /// `openImage` with where the bytes came from, for the catalogue
     /// (TOOL_CONTRACTS §20.2): the answer carries `catalog`.
     func openImage(_ image: Data, name: String, document: String?, node: String?,
@@ -111,6 +115,7 @@ public extension GhidraBackendWithoutServer {
     func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no GUID registry: there is no analysis server to keep it.")
     }
+    var keepsCatalog: Bool { false }
     func openImage(_ image: Data, name: String, document: String?, node: String?,
                    origin: CatalogOrigin?) async throws -> Data {
         try await openImage(image, name: name, document: document, node: node)
@@ -269,6 +274,8 @@ extension GhidraHost: GhidraBackend {
         try await openImage(image, name: name, document: document, node: node, origin: nil)
     }
 
+    public nonisolated var keepsCatalog: Bool { true }
+
     public func openImage(_ image: Data, name: String, document: String?, node: String?,
                           origin: CatalogOrigin?) async throws -> Data {
         let state = try await create(module: image, name: name, source: .init(document: document, node: node))
@@ -396,10 +403,12 @@ extension GhidraHost: GhidraBackend {
 public struct GhidraRemote: GhidraBackend {
     public let base: URL
     private let token: String?
+    private let session: URLSession
 
-    public init(base: URL, token: String?) {
+    public init(base: URL, token: String?, session: URLSession = .shared) {
         self.base = base
         self.token = token?.isEmpty == true ? nil : token
+        self.session = session
     }
 
     public func listModules() async throws -> Data { try await call("GET", "modules") }
@@ -408,25 +417,43 @@ public struct GhidraRemote: GhidraBackend {
         try await openImage(image, name: name, document: document, node: node, origin: nil)
     }
 
-    /// The dump's SHA-256, its file and whether the image is cut go in the
-    /// query; a composition, when there is one to send, turns the body into
-    /// JSON holding the image and it (§20.2 `dump_sha256`, `dump_modules`).
+    public var keepsCatalog: Bool { true }
+
+    /// The dumps whose composition went to which server, at which walk
+    /// version: sent once per server and process.
+    private static let compositionsSent = CompositionsSent()
+
+    /// The create's body is the image, always: a server that does not know
+    /// the catalogue ignores the query's `dump_sha256`, `dump_file` and
+    /// `dump_cut`. The dump's composition goes before the first create from
+    /// it, in a request of its own (`catalog/composition`), which such a
+    /// server answers 404 (§20.2 `dump_modules`).
     public func openImage(_ image: Data, name: String, document: String?, node: String?,
                           origin: CatalogOrigin?) async throws -> Data {
         var query = ["name": name]
         query["document"] = document
         query["node"] = node
-        var body = image
         if let origin {
+            if let composition = origin.composition {
+                let key = "\(base.absoluteString)|\(composition.dump.hex)|\(composition.walk)"
+                if await !Self.compositionsSent.contains(key) {
+                    do {
+                        _ = try await call("POST", "catalog/composition", body: try JSONEncoder().encode(composition),
+                                           timeout: 120)
+                        await Self.compositionsSent.insert(key)
+                    } catch let error as GhidraHostError where error.status == 404 {
+                        // A server before the catalogue: the create is as it was.
+                        await Self.compositionsSent.insert(key)
+                    } catch {
+                        // Not kept this time; asked again at the next create.
+                    }
+                }
+            }
             query["dump_sha256"] = origin.dump.hex
             query["dump_file"] = origin.file
             if origin.cut { query["dump_cut"] = "1" }
-            if let composition = origin.composition {
-                query["body"] = "json"
-                body = try JSONEncoder().encode(GhidraHost.CreateBody(image: image, dumpModules: composition))
-            }
         }
-        return try await call("POST", "modules", query: query, body: body, timeout: 1800)
+        return try await call("POST", "modules", query: query, body: image, timeout: 1800)
     }
 
     public func catalog(_ arguments: Data) async throws -> Data {
@@ -555,7 +582,7 @@ public struct GhidraRemote: GhidraBackend {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw GhidraHostError(.owner, "the analysis server cannot be reached: \(error.localizedDescription)")
         }
@@ -585,4 +612,11 @@ public struct GhidraLive: Codable, Equatable, Sendable {
         case live
         case unpublishedWrites = "unpublished_writes"
     }
+}
+
+/// The keys of the compositions a process sent, by server, dump and walk.
+actor CompositionsSent {
+    private var keys: Set<String> = []
+    func contains(_ key: String) -> Bool { keys.contains(key) }
+    func insert(_ key: String) { keys.insert(key) }
 }

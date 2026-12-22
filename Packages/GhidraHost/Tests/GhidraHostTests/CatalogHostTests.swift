@@ -172,7 +172,7 @@ final class CatalogHostTests: XCTestCase {
         let module = try publish("PeiCore")
         let dump = digest("dump-4")
         _ = await host.recordCatalogSource(module: module, isEC: false, origin: CatalogOrigin(dump: dump))
-        _ = try await host.describeCatalogDump(try body(["dump": dump.hex, "board": "NM-D562", "version": "1.0"]), by: "admin")
+        _ = try await host.describeCatalogDump(try body(["dump": dump.hex, "board": "NM-D562", "version": "1.0", "profile": "uefi"]), by: "admin")
         let ec = try publish("IT8227E")
         let ecDump = digest("dump-ec")
         _ = await host.recordCatalogSource(module: ec, isEC: true, origin: CatalogOrigin(dump: ecDump))
@@ -226,6 +226,59 @@ final class CatalogHostTests: XCTestCase {
             let device = try XCTUnwrap((book?["devices"] as? [[String: Any]])?.first?["id"] as? String)
             return try await self.host.editCatalog(try self.body(["action": "device", "id": device, "board": ""]))
         }
+    }
+
+    /// §20 "Cost": a publish of the same recipe rewrites its manifest in
+    /// place, behind the host — the store's routes, its command line — and
+    /// the next answer has the new revision.
+    func testAManifestRewrittenInPlaceIsInTheNextAnswer() async throws {
+        let module = ModuleIdentity(sha256: digest("PeiCore"), size: 7, name: "PeiCore")
+        let artifact = try JSONSerialization.data(withJSONObject: ["functions": [], "types": []])
+        _ = try store.putAnalysis(module: module, recipe: recipe, artifact: artifact, reading: AnalysisReading(rev: 1))
+        let first = try json(try await host.catalog(CatalogQuery(subject: .unknown)))
+        XCTAssertEqual((first["modules"] as? [[String: Any]])?.first?["revision"] as? Int, 1)
+        try await Task.sleep(nanoseconds: 20_000_000)
+        _ = try store.putAnalysis(module: module, recipe: recipe, artifact: artifact, reading: AnalysisReading(rev: 2))
+        let second = try json(try await host.catalog(CatalogQuery(subject: .unknown)))
+        XCTAssertEqual((second["modules"] as? [[String: Any]])?.first?["revision"] as? Int, 2)
+    }
+
+    /// §20.2: the composition comes by a request of its own before the
+    /// create; one that differs from the kept one is not taken, and the next
+    /// create says `bad_composition`.
+    func testACompositionByItsOwnRequestIsKeptAndADifferingOneNoted() async throws {
+        let module = try publish("PeiCore")
+        let dump = digest("dump-c")
+        let kept = try json(try await host.recordComposition(try JSONEncoder().encode(composition(dump, ["PeiCore"]))))
+        XCTAssertEqual(kept["notes"] as? [String], [])
+        let made = await host.recordCatalogSource(module: module, isEC: false, origin: CatalogOrigin(dump: dump))
+        XCTAssertNil(try XCTUnwrap(made)["notes"])
+        let differing = try json(try await host.recordComposition(
+            try JSONEncoder().encode(composition(dump, ["PeiCore", "Other"]))))
+        XCTAssertEqual(differing["notes"] as? [String], ["bad_composition"])
+        let again = await host.recordCatalogSource(module: module, isEC: false, origin: CatalogOrigin(dump: dump))
+        XCTAssertEqual(try XCTUnwrap(again)["notes"] as? [String], ["bad_composition"])
+        XCTAssertEqual(try store.composition(of: dump, walk: 1)?.entries.count, 1)
+        await refused("bad_field") { try await self.host.recordComposition(Data("{}".utf8)) }
+    }
+
+    /// The profile is part of a dump's description: given, or the kept
+    /// composition's; with neither, refused, never a BIOS dump by default.
+    func testADescriptionWithNoProfileTakesTheCompositionsOrIsRefused() async throws {
+        let bare = digest("dump-bare")
+        let module = try publish("IT8227E")
+        _ = await host.recordCatalogSource(module: module, isEC: true, origin: CatalogOrigin(dump: bare))
+        await refused("bad_field") {
+            try await self.host.describeCatalogDump(try self.body(["dump": bare.hex, "board": "NM-D711"]), by: "admin")
+        }
+        let ec = digest("dump-ec-kept")
+        let ecComposition = CatalogComposition(dump: ec, profile: .ec, walk: 1,
+                                               entries: [CatalogEntry(module: module, name: "IT8227E", kind: "EC")])
+        try await host.recordComposition(ecComposition)
+        _ = await host.recordCatalogSource(module: module, isEC: true, origin: CatalogOrigin(dump: ec))
+        _ = try await host.describeCatalogDump(try body(["dump": ec.hex, "board": "NM-D711"]), by: "admin")
+        let book = try store.catalogBook()
+        XCTAssertEqual(book.dump(ec)?.description?.profile, .ec)
     }
 
     /// The console's word: a link the console makes is `console`'s, whatever

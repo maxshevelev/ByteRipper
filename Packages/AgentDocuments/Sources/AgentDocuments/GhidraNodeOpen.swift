@@ -58,13 +58,13 @@ public enum GhidraNodeOpen {
                 let chosen = try arguments.optionalString("name") ?? found.name
                 // Where the bytes came from, for the catalogue (§20.2): the
                 // dump's SHA-256 and, the first time, its composition.
-                let origin = await GhidraCatalogOrigin.origin(of: found.document, image: found.image)
+                let origin = backend.keepsCatalog
+                    ? await GhidraCatalogOrigin.origin(of: found.document, image: found.image) : nil
                 let answer = try await GhidraTools.answer {
                     let hello = try await backend.openImage(found.image, name: chosen,
                                                             document: found.document.label.isEmpty
                                                                 ? found.document.id : found.document.label,
                                                             node: node, origin: origin)
-                    if let origin { await GhidraCatalogOrigin.delivered(origin) }
                     return await GhidraTools.opened(hello, module: GhidraHost.moduleDigest(of: found.image),
                                                     backend: backend)
                 }

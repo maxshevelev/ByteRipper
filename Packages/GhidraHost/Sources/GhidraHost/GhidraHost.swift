@@ -275,6 +275,9 @@ public actor GhidraHost {
     /// Each published module's state as the catalogue shows it, read once
     /// and kept by every publish (`GhidraHost+Catalog`).
     var catalogStates: [SHA256Digest: CatalogStateRead] = [:]
+    /// Dumps a composition differing from the kept one was sent for, until
+    /// the next create from them says so (`bad_composition`).
+    var catalogCompositionNotes: Set<SHA256Digest> = []
     var republishRows: [RepublishRow] = []
     var republishRunning = false
     var republishStopAsked = false
