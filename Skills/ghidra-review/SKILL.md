@@ -107,17 +107,19 @@ the owner out.
   Why: the publish is the only durable point and the verifier reads the store; ready text avoids re-deriving a wording twice.
 - **G6.** Send a shell command in a response of its own, never beside MCP calls. Two large answers in one batch can share one saved file: re-read the lost one alone.
   Why: the harness refuses a mixed batch whole, and saved answers can overwrite each other.
-- **G7.** Tie the module to its model, board and firmware version at the start of the review, before the first write (`Design/CATALOG.md`, TOOL_CONTRACTS §20.1–20.2):
-  - If `ghidra_create` answers `catalog` as proposed, confirm it with `code_catalog_link` and that `firmware` id.
-  - Otherwise call `code_catalog_link` with `device`, taking the model, board and version from the first of these that names them, and say which in `word` with the place or the words in `quote`:
+- **G7.** Name the module's model, board and firmware version at the start of the review, before the first write (`Design/CATALOG.md`, TOOL_CONTRACTS §20.1–20.2). The catalogue is made by publishing: a published module is linked to the firmware its dump describes.
+  - If `ghidra_create` answers `catalog.firmware`, the dump is described: there is nothing to do. When the dump's own text (DMI, a board id, the version string) disagrees with that description, do not change it: report both. The person corrects an administrator's description in the console; an agent's description is replaced only on the person's word (`word: person`).
+  - If `catalog.firmware` is null, call `code_catalog_link` with `device`, taking the model, board and version from the first of these that names them, and say which in `word` with the place or the words in `quote`:
     1. the dump itself (`word: dump`): DMI/SMBIOS (`uefi_dmi`), a board id, the BIOS version string;
     2. your brief or the session (`word: context`): the person's words it carries, or the document's note the person wrote;
     3. the person's own words to you (`word: person`).
-  - A field nothing names stays empty only on the person's word that it is not known. With no word, leave the module unlinked and say so in your report. A subagent never asks the person; the session that briefed it does.
-  - Never take a model, board or version from the file's name or from a sibling module. DMI names the model more often than the board, and a repairer may have rewritten it: when it disagrees with the brief, report both and link nothing.
-  - An EC chip read names no board in its bytes. Its board comes from the brief or the person (C5 for an EC image cut from a BIOS dump).
+    What you name describes the dump, so the next module of that dump needs no call. `described` means the administrator described it meanwhile: re-read `catalog` and go on.
+  - A field nothing names stays empty only on the person's word that it is not known. With no word, call nothing and say so in your report. A subagent never asks the person; the session that briefed it does.
+  - Never take a model, board or version from the file's name or from a sibling module. DMI names the model more often than the board, and a repairer may have rewritten it: when it disagrees with the brief, report both and call nothing.
+  - An EC chip read names no board in its bytes: its board comes from the brief or the person. An EC image cut from a BIOS dump follows C5.
+  - Withdraw a link only on the person's word (`word: person`).
   - Until the server lists `code_catalog_link`, write the model, board and version you found, with `word` and `quote`, into your report instead.
-  Why: the catalogue shows which boards' firmware is reviewed, and a link made on a guess puts a module under the wrong unit. The first link also gives the dump to its firmware, so later modules of that dump come with the proposal.
+  Why: the catalogue shows which boards' firmware is reviewed, and a firmware named on a guess puts a module under the wrong unit.
 
 ## 3. What a review makes of the code
 

@@ -1394,7 +1394,7 @@ answer (CATALOG C9).
 | — | every device, each with its firmware and their counts |
 | `device` | one device by id: its firmware, each with its modules |
 | `firmware` | one firmware by id: its modules |
-| `module` | one module by SHA-256, or a prefix only one module has, as `ghidra_modules` takes it: its links, confirmed and proposed |
+| `module` | one module by SHA-256, or a prefix only one module has, as `ghidra_modules` takes it: its links and its sources |
 | `after`, `limit` | a page (`limit` 1–200, default 50) |
 
 **Answers.**
@@ -1405,11 +1405,11 @@ answer (CATALOG C9).
   - a device's firmware, with `device`;
   - the modules, with `firmware`;
   - the links, with `module`.
-- `not_linked[]` and `proposals[]` are not paged, and come on the first page only.
+- `not_linked[]` is not paged, and comes on the first page only.
 
 **Cost.** An answer reads the book and a state per published module, kept as publishes change
 (its readiness, revision, name and kind). It never reads every module's manifest at the call
-(the rule on loops over the store). It starts no owner, decodes no artifact and walks no
+(the rule on loops over the store). It starts no owner, decodes no artifact and reads no
 dump.
 
 **Fields.**
@@ -1433,22 +1433,22 @@ dump.
   - A module's `review` being closed in `ghidra_modules` does not make it `complete`.
   - Where the rules of a kind ask more of a finished review than this function reads, the
     function is corrected, never the catalogue apart from it.
-- With `module`: `links[]`, each `firmware` (id, `version` or `instance`, `devices[]`),
-  `state` (`confirmed` or `proposed`), `why` for a proposal (`created_from`: the module was
-  made from a dump given to that firmware; `same_bytes`: a dump of that firmware holds it), and
-  `by` for a confirmed one (`console`: the administrator; `agent_dump`: an agent from the
-  dump's own text; `agent_person`: an agent on the person's word; `agent_context`: an agent
-  from the session's context).
-- With nothing asked, on the first page only:
-  - `not_linked[]`: published modules with no confirmed link, each with `module`, `name`,
-    `readiness`, and the number of its proposals;
-  - `proposals[]`: every proposed link of a published module, each with `module`, `name`,
-    `firmware` and `why`. A proposal of a module not yet published waits, unlisted, until
-    the module is published.
-- A firmware with no confirmed module is listed with zero counts and no modules (CATALOG
-  "Catalogue"). A proposed link never puts a module under a firmware. A module with no
-  published revision is never listed. A module unpublished since it was listed is gone at the
-  next answer: what is published is read, not kept.
+- With `module`:
+  - `links[]`, each `firmware` (id, `version` or `instance`, `devices[]`) and `by`: `console`
+    (the dump's description, or the administrator on the Catalogue page), `agent_dump` (an
+    agent from the dump's own text), `agent_person` (an agent on the person's word) or
+    `agent_context` (an agent from the session's context), with the account, the time and the
+    quote;
+  - `sources[]`, each the dump's SHA-256, its file note while the dump is on the server, and
+    the firmware it describes, or null while none is known.
+  - A module made on this server but not published answers its sources and no links: it
+    has none yet (CATALOG C3).
+- With nothing asked, on the first page only, `not_linked[]`: published modules with no link,
+  each with `module`, `name`, `readiness`, and whether it has a source at all.
+- **No firmware is empty.** A firmware is listed only while at least one module linked to it
+  has a published revision, and a device only while one of its firmware is listed (CATALOG
+  "Catalogue"). A module with no published revision is never listed. A module unpublished
+  since it was listed is gone at the next answer: what is published is read, not kept.
 
 **Never `unchanged`**: a read answers what is there.
 
@@ -1458,9 +1458,9 @@ dump.
 |---|---|---|
 | `one_subject` | `invalid` | more than one of `device`, `firmware`, `module` |
 | `bad_module` | `invalid` | `module` is not hex, or is a prefix more than one module has |
-| `no_device` | `not_found` | no device has that id |
-| `no_firmware` | `not_found` | no firmware has that id |
-| `no_module` | `not_found` | the store holds no published module of that SHA-256 |
+| `no_device` | `not_found` | no listed device has that id |
+| `no_firmware` | `not_found` | no listed firmware has that id; one kept but not listed (CATALOG C6) answers so too, and comes back with the same id |
+| `no_module` | `not_found` | no module of that SHA-256 was made on this server |
 | `stale_page` | `invalid` | the catalogue changed since the page `after` came from; ask again without `after` |
 
 **Leaves alone**: projects, owners, leases, the store's modules and their revisions, and the
@@ -1469,69 +1469,81 @@ documents. It reads the book and each published module's state, nothing else.
 **Cases** (in memory, over a book and module states made in the test):
 
 1. No argument: two devices of one board in two models, one firmware each, with counts by
-   readiness; `not_linked` and `proposals` filled.
-2. `device`: a firmware with a confirmed module and a proposed one, where only the confirmed
-   one is in `modules`.
-3. `firmware` with no confirmed module: listed, zero counts, no modules.
+   readiness; `not_linked` filled.
+2. `device`: a firmware with two published modules; one of them also under a second firmware
+   of another device, listed under both.
+3. A firmware whose only linked module has no published revision: not listed, and its device
+   not listed when that was its only firmware.
 4. `module`:
-   - a module confirmed under two firmware of two devices, asked by a unique prefix too;
-   - a module with only a proposal: its link `proposed`, and listed in `not_linked[]`.
-5. Two instances of one device: "EC dump 1" and "EC dump 2", `version` null.
+   - a module linked under two firmware of two devices, asked by a unique prefix too, with
+     its two sources;
+   - a module made but not published: its sources, no links.
+5. Two instances of one device from two dumps with no version: "EC dump 1" and "EC dump 2",
+   `version` null.
 6. Each refusal of the table.
 7. Pages until `next` is null; a page, then the catalogue changed, then the next page:
    `stale_page`.
-8. A link to a module with no published revision: never listed.
-9. `readiness` equals what `reviewProgress` gives for the same manifest, for each of the
+8. `readiness` equals what `reviewProgress` gives for the same manifest, for each of the
    three, with an EC module that has a record unanswered among them.
 
 ### 20.1 `code_catalog_link`
 
-A review agent ties a module to a firmware, or confirms or withdraws a link (CATALOG C2, C3,
-C4). It is on the review accounts' list, the ones that may take a module, and not on the
-read-only accounts' list. The console does the same through the right `catalog`.
+A review agent names the firmware of a module's dump, or withdraws a link (CATALOG C2, C3,
+C6). It is on the review accounts' list, the ones that may take a module, and not on the
+read-only accounts' list. The console does the same through the right `catalog`: on the
+dump's description, and on the Catalogue page.
 
 **Takes:**
 
 | Argument | Required | What it says |
 |---|---|---|
-| `module` | yes | the module's SHA-256, or a prefix only one module has: any module made on this server (`ghidra_create`), published or not, so a review links it as it begins (CATALOG C3) |
-| `firmware` | one of | an existing firmware's id |
+| `module` | yes | the module's SHA-256, or a prefix only one module has: any module made on this server (`ghidra_create`), published or not, so a review names its firmware as it begins |
+| `dump` | no | which source of the module is meant, by the dump's SHA-256; required when the module has more than one source with no firmware known |
+| `firmware` | one of | a listed firmware's id |
 | `device` | the two | the firmware described: `vendor`, `model`, `board`, `version` (optional: none makes an instance), `chip` (optional). An agent names the model and the board in every case (CATALOG C2). Where nothing names them, it does not call: it asks the person, or, as a subagent, says so in its report |
 | `word` | yes | where the model and the board come from: `dump` (the dump's bytes name them: an SMBIOS/DMI product name, a board id, a BIOS version string), `person` (the person told it in this session) or `context` (the session's context states it: a note the person wrote to the document, or the person's words a brief passes on), with `quote`: the text and, for `dump`, the node or the address it was read at, at most 200 characters. What each kind of evidence names is in CATALOG C2: DMI names a model, seldom a board |
 | `withdraw` | no | true: the link to `firmware` is withdrawn |
 
 **Behaviour.**
+- **The source.** The call gives the source its firmware, with `by`, the account, the time
+  and `quote`.
+  - A source whose dump has the administrator's description is refused (`described`): the
+    description is the person's word (CATALOG C2), and the administrator corrects it in the
+    console, where a tied dump's description and its firmware are one record (CATALOG C3).
+  - A dump with an agent's description is refused (`described`) too, unless `word` is
+    `person`: an agent's description is replaced only on the person's word.
+  - A dump already tied to a firmware gives that firmware's id to every new source of it; the
+    call does not match again (CATALOG C3).
+  - When the source's dump has no description and is of the firmware's kind (a BIOS dump for
+    a `uefi` firmware, an EC dump for an `ec` one), what the call names becomes the dump's
+    description too, marked as the agent's, so every module made from that dump later has its
+    firmware. An EC module cut from a BIOS dump never describes the BIOS dump (CATALOG C5).
+- **The link** is made by the same rule as at publish (CATALOG C3), and only for a module
+  with a published revision. For a module not yet published, the call only records the
+  source's firmware, and its first publish makes the link.
 - **Finding the firmware.**
   - With `device`, the firmware is found when one device has the same vendor, model and board
     (compared without case and surrounding spaces) and one of its firmware has the same version
     and the module's profile.
-  - An empty field never matches: a device with any of vendor, model or board empty is
-    reached only by its `firmware` id, so a `device` call with an empty field always makes a
-    new device and instance.
-  - **The dump follows the first link.** When the module was made (`ghidra_create`) from a dump
-    not yet given to any firmware, and the firmware's profile is the dump's kind (a PE32/TE
-    module of a BIOS dump to a `uefi` firmware, an EC module of an EC dump to an `ec` one), the
-    link also gives that dump to the firmware. Every later module made from that dump then
-    gets §20.2's proposal of the same firmware, with no id passed between reviews; the agent
-    confirms it. An EC module cut from a BIOS dump never gives the BIOS dump to its `ec`
-    firmware (CATALOG C5).
+  - An empty field never matches. A device with any of vendor, model or board empty, and an
+    instance, belong to the dump they came from: the next module of that dump finds them, a
+    module of another dump never does.
   - Otherwise the device, the firmware, or both are made, and the answer says which.
   - Filling a field in later never merges two devices that become equal: the console shows
     them side by side, and only the administrator merges them. A merge carries both devices'
     firmware and links over to the one kept.
-  - With no version, a new instance is made, unless the device already has an instance of that
-    profile holding a proposal for this module, which is then the one confirmed.
-- **The link.**
-  - A proposal for that module and firmware becomes confirmed.
-  - A link already confirmed is answered `unchanged`.
-  - The link records `by` (`agent_dump`, `agent_person` or `agent_context`), the account, the
-    time and `quote`.
-- **Withdrawing.** `withdraw` takes a confirmed or proposed link away. Where the link gave its
-  dump to the firmware, the dump is taken back too, unless a confirmed link of another module
-  made from that dump remains there: a mistake corrected stops proposing the wrong firmware.
-  An instance left with no link and no dump goes with it.
+  - An EC module with no version goes to the device's `ec` firmware that already holds that
+    same module, whichever dump made it, else to a new instance; never to an `ec` firmware
+    holding another EC module. This overrides the one instance per dump (CATALOG C5).
+- A source whose firmware is already the one named is answered `unchanged`.
+- **Withdrawing.** `withdraw` takes the module's link to `firmware` away, and that firmware
+  from every source of the module that gave it, so neither the next publish nor a later
+  opening from those dumps makes it again. Where the firmware came from an agent's
+  description of a dump and no other module's link rests on that dump's tie, the description
+  and the tie go too. A firmware left with no link goes, and a device left with no firmware
+  (CATALOG C6). An agent withdraws only on the person's word (`word: person`).
 
-**Answers:** the link as `code_catalog` with `module` gives it, `made` (any of `device` and
+**Answers:** the module as `code_catalog` with `module` gives it, `made` (any of `device` and
 `firmware`, with their ids), and `unchanged` when nothing changed.
 
 **Refusals.**
@@ -1540,10 +1552,13 @@ read-only accounts' list. The console does the same through the right `catalog`.
 |---|---|---|
 | `bad_module` | `invalid` | not hex, or a prefix more than one module has |
 | `no_module` | `not_found` | no module of that SHA-256 was made on this server |
-| `no_firmware` | `not_found` | `firmware` names none |
+| `no_source` | `invalid` | the module has no source (made with no dump known), or `dump` names none of its sources |
+| `which_dump` | `invalid` | `dump` left out, and the module has more than one source with no firmware known |
+| `described` | `invalid` | the source's dump has the administrator's description, or an agent's and `word` is not `person` |
+| `no_firmware` | `not_found` | `firmware` names no listed firmware; one kept but not listed (CATALOG C6) answers so too |
 | `one_target` | `invalid` | both or neither of `firmware` and `device` |
 | `wrong_kind` | `invalid` | an EC module and a firmware that is not `ec`, or a PE32/TE module and one that is not `uefi` (CATALOG C5) |
-| `no_word` | `invalid` | `word` missing, or `quote` empty: an agent never links without its evidence (C2) |
+| `no_word` | `invalid` | `word` missing, or `quote` empty: an agent never names a firmware without its evidence (C2); or `withdraw` without `word: person` |
 | `no_board` | `invalid` | `device` without `vendor`, `model` or `board`, unless that field is named in `device.unknown` (any of `"vendor"`, `"model"`, `"board"`), with `word: person` and a `quote` giving the person's word that it is not known (CATALOG C2). A field left out and not named is a field forgotten, never an unknown one |
 | `bad_field` | `invalid` | a text empty where it is required, or longer than 200 characters |
 | `no_link` | `not_found` | `withdraw` of a link there is not |
@@ -1552,42 +1567,69 @@ read-only accounts' list. The console does the same through the right `catalog`.
 book.
 
 **Cases:**
-1. A module and a new device: device, firmware and link made, `by: agent_person`; the same
-   with `word: dump` and a quote naming the DMI node: `by: agent_dump`.
+1. A published module from an undescribed dump and a new device: device, firmware and link
+   made, `by: agent_person`, and the dump described as the agent's; the same with
+   `word: dump` and a quote naming the DMI node: `by: agent_dump`.
 2. The same call again: `unchanged`.
-3. A proposal confirmed by `firmware` id.
-4. `wrong_kind` for an EC module and a `uefi` firmware.
-5. `no_word` with an empty quote; `no_board` with a device and no board; a device with no
+3. A module not yet published: the source gets its firmware, no link, nothing listed; its
+   first publish makes the link and lists the firmware.
+4. The next module made from that dump: its source has the firmware at once, and its publish
+   links it there with no call.
+5. `wrong_kind` for an EC module and a `uefi` firmware; `described` for a dump the
+   administrator described.
+6. `no_word` with an empty quote; `no_board` with a device and no board; a device with no
    model on the person's word that it is not known: made with `model` null, and the console
    setting it later keeps the link.
-6. A second confirmed link for one module to another device's firmware: both listed.
-7. `withdraw` of an instance's only link: the instance goes. `withdraw` of the link that gave a
-   dump, with no other confirmed link from that dump: the dump is given to no firmware, and the
-   next create from it carries no proposal.
-9. The first link of a module made from a dump given to no firmware gives the dump to it; the
-   next module made from that dump is proposed there. An EC module cut from a BIOS dump
-   gives the BIOS dump to nothing.
-8. Two calls with no version for two different modules of one device: two instances.
+7. Two BIOS dumps with no version, one PE32/TE module each, same device named: two instances.
+8. `withdraw` of a firmware's only link: the firmware and its device go; the module's next
+   publish makes no link.
+9. An EC module cut from a BIOS dump: linked to the device's `ec` firmware already holding it;
+   the BIOS dump stays undescribed.
+10. One EC module read from two undescribed dumps of one device with no version (two BIOS
+   copies, or two chip reads): one "EC dump" instance holds it, not two.
+11. A dump tied to firmware F; F's version corrected through the dump's description in the
+   console; the next module of that dump goes to F, not to a new firmware.
+12. An agent's wrong description withdrawn on the person's word: the dump is undescribed again,
+   and the module opened from it again gets no firmware.
+13. A module with two sources giving one firmware: one `withdraw` clears both.
+14. Two dumps tied to F, a module made from both, one dump's description changed to another
+   version: the module stands under F and under the new firmware.
+15. An `ec` instance held by a chip read and a BIOS dump's EC cut of one module: a version given
+   through either names that instance; no second firmware is made.
 
-### 20.2 `ghidra_create`'s proposal
+### 20.2 `ghidra_create`'s `catalog`
 
 A module is "made from a dump" when the server knows the SHA-256 of the whole document the
 image was read from. A document the server holds is known by its bytes. A document open in the
 app is known by `dump_sha256`, an optional field the app adds to the create, the SHA-256 of
-the document's bytes as read. A create with neither ties the module to no dump: no proposal
-comes, and the agent links on the evidence of CATALOG C2.
+the document's bytes as read. A create with neither records no source.
 
-When a module is made, or opened again, from a document whose dump was given to a firmware,
-`ghidra_create`'s answer carries `catalog`. It holds that firmware (as `code_catalog` names
-it) and whether the module's link there is `confirmed` or `proposed`, and the server records
-the proposal (CATALOG C3).
-- With no such dump, `catalog` is null. The agent names the model and the board from the
-  dump's text, the person's words or the session's context. Where none names them, the module
-  stays unlinked and the person is asked: by the agent that talks to the person, or by the
-  session that briefed a subagent (C2).
-- A dump added in the console with its model and board is given to that firmware at once, so a
-  module made from it is proposed there.
-- An EC image made from a BIOS dump is proposed to the device's `ec` firmware that already
-  holds that same module, and, where none does, to a new "EC dump" instance; never to an `ec`
-  firmware holding another EC module (C5).
-- The proposal never stops or delays the create.
+- **The source.** Each create, and each opening of an existing module again, from a dump
+  records a source for that module and dump, once (CATALOG "Source"). When the dump has a
+  description, the source's firmware is that description's at once: the description of an EC
+  dump or a BIOS dump for a module of the same kind as it; for an EC image cut from a BIOS
+  dump, the BIOS dump's device with the profile `ec` and no version (CATALOG C5).
+- **The link.** When the module already has a published revision and the source's firmware
+  is known, the link is made then (CATALOG C3, C4). Otherwise its publish makes it.
+- **The answer** carries `catalog`: the source just recorded, with its firmware (as
+  `code_catalog` names it) or null, and the module's links. A null firmware tells the agent
+  to name the model and the board from the dump's text, the person's words or the session's
+  context through `code_catalog_link`; where none names them, the person is asked: by the
+  agent that talks to the person, or by the session that briefed a subagent (C2). With no
+  source, `catalog` is null.
+- Adding a dump to the console, describing it, or removing it makes no source and no link.
+  Describing a dump gives its firmware to the sources already made from it that had none, and
+  links those of published modules (C3). Editing a tied dump's description is editing its
+  firmware, or moves the dump, as CATALOG C3 says.
+- A source whose firmware was withdrawn (CATALOG C6) is not given it again by a later opening.
+- `catalog` never stops or delays the create.
+
+**Cases:**
+1. A module made from a described BIOS dump, then published: its firmware listed with it.
+2. The same module made again from a second described dump of another version: two links.
+3. A module made from an undescribed dump: `catalog.firmware` null; the dump described in the
+   console afterwards: the module, once published, is linked.
+4. An EC image cut from a described BIOS dump, while an EC chip read of the same device holds
+   the same module: one more link to that `ec` firmware, none to the BIOS.
+5. A create with no dump known: `catalog` null, nothing recorded.
+6. A dump added and removed with no module made from it: the book unchanged.
