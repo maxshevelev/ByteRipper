@@ -313,19 +313,26 @@ public struct AnalysisStats: Codable, Equatable, Sendable {
     /// module's review has got, for a list that cannot read every artifact.
     /// Nil in a manifest written before it was counted.
     public var reviewLevels: [String: Int]?
+    /// How many of the module's functions, globals, types and enums no group
+    /// of the review holds (`CodeNodes.ungrouped`): an EC review is not
+    /// complete while any is (ghidra-ec rule 9). Nil in a manifest written
+    /// before it was counted, which `recount-stats` fills.
+    public var ungrouped: Int?
 
     public init(functions: Int = 0, instructions: Int = 0, strings: Int = 0,
-                postCodeWrites: Int = 0, statusCodeCandidates: Int = 0, reviewLevels: [String: Int]? = nil) {
+                postCodeWrites: Int = 0, statusCodeCandidates: Int = 0, reviewLevels: [String: Int]? = nil,
+                ungrouped: Int? = nil) {
         self.functions = functions
         self.instructions = instructions
         self.strings = strings
         self.postCodeWrites = postCodeWrites
         self.statusCodeCandidates = statusCodeCandidates
         self.reviewLevels = reviewLevels
+        self.ungrouped = ungrouped
     }
 
     private enum CodingKeys: String, CodingKey {
-        case functions, instructions, strings
+        case functions, instructions, strings, ungrouped
         case postCodeWrites = "post_code_writes"
         case statusCodeCandidates = "status_code_candidates"
         case reviewLevels = "review_levels"
@@ -732,7 +739,8 @@ public enum ReviewProgress: Int, Sendable, Comparable, CaseIterable {
     /// described, and every record its profile gates answered: a UEFI
     /// module's installs, lookups and notifications (`ModuleInterfaces`), an
     /// EC module's tables complete or none (`RecordsGate`) — partial does not
-    /// count.
+    /// count. An EC module also has every function, global, type and enum in
+    /// a group (ghidra-ec rule 9), as far as its manifest counted them.
     case complete
 
     public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
@@ -763,6 +771,12 @@ public extension AnalysisManifest {
         guard let levels = stats.reviewLevels, reading.description != nil, reading.recordsAnswered
         else { return .partial }
         let short = levels.contains { level, count in count > 0 && !ReviewProgress.done.contains(level) }
+        // ghidra-ec rule 9: what no group holds keeps an EC review short. A
+        // manifest that never counted it is judged without it until
+        // `recount-stats` counts it.
+        if reading.analysisProfile?.skill == "ghidra-ec", let ungrouped = stats.ungrouped, ungrouped > 0 {
+            return .partial
+        }
         return short ? .partial : .complete
     }
 }

@@ -968,6 +968,14 @@ enum ArtifactStats {
             strings: (root["strings"] as? [Any])?.count ?? 0,
             postCodeWrites: (root["post_codes"] as? [Any])?.count ?? 0,
             statusCodeCandidates: (root["status_code_calls"] as? [Any])?.count ?? 0,
-            reviewLevels: levels.isEmpty ? nil : levels)
+            reviewLevels: levels.isEmpty ? nil : levels,
+            ungrouped: ungrouped(in: data)?.count)
+    }
+
+    /// What no group holds (`CodeNodes.ungrouped`); nil for bytes that are no
+    /// artifact this build reads.
+    static func ungrouped(in data: Data) -> [String]? {
+        guard let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) else { return nil }
+        return CodeNodes(artifact: artifact, read: nil).ungrouped
     }
 }

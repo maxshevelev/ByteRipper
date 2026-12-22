@@ -70,13 +70,30 @@ final class ModuleRecordsTests: XCTestCase {
 
     // MARK: - Progress
 
-    private func manifest(levels: [String: Int], reading: AnalysisReading) -> AnalysisManifest {
+    private func manifest(levels: [String: Int], reading: AnalysisReading, ungrouped: Int? = nil) -> AnalysisManifest {
         let bytes = Data("module".utf8)
         return AnalysisManifest(
             module: ModuleIdentity(sha256: SHA256Digest(data: bytes), size: bytes.count, name: "module", kind: "EC"),
             recipe: AnalysisRecipe(id: "code-v7-ghidra-12.1.2", exporter: 7, ghidra: "12.1.2", script: "ExportCode.java"),
             artifact: AnalysisArtifact(sha256: SHA256Digest(data: bytes), size: 1, mediaType: "application/json"),
-            analyzedAt: "2026-11-27T00:00:00Z", stats: AnalysisStats(reviewLevels: levels), reading: reading)
+            analyzedAt: "2026-11-27T00:00:00Z", stats: AnalysisStats(reviewLevels: levels, ungrouped: ungrouped),
+            reading: reading)
+    }
+
+    /// ghidra-ec rule 9: an EC review is not complete while a function, a
+    /// global, a type or an enum is in no group. A UEFI module's groups are
+    /// not counted, and a manifest that never counted them is judged as before.
+    func testAnECReviewWithSomethingInNoGroupIsPartial() {
+        let all = Dictionary(uniqueKeysWithValues: AnalysisProfile.ecIteNds32.records.map { ($0.id, "complete") })
+        let ec = AnalysisReading(rev: 2, description: digest, profile: "ec-ite-nds32@3", records: all)
+        XCTAssertEqual(manifest(levels: ["full": 3], reading: ec, ungrouped: 0).reviewProgress, .complete)
+        XCTAssertEqual(manifest(levels: ["full": 3], reading: ec, ungrouped: 2).reviewProgress, .partial)
+        XCTAssertEqual(manifest(levels: ["full": 3], reading: ec, ungrouped: nil).reviewProgress, .complete,
+                       "not counted yet")
+        let interfaces = ModuleInterfaces(installs: [], locates: [], notifies: [])
+        let uefi = AnalysisReading(rev: 2, description: digest, interfaces: interfaces)
+        XCTAssertEqual(manifest(levels: ["full": 3], reading: uefi, ungrouped: 5).reviewProgress, .complete,
+                       "a UEFI review's groups are its own choice")
     }
 
     /// An EC review needs no interfaces, and every gated record complete or none.

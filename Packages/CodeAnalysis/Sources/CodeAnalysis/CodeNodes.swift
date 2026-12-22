@@ -132,10 +132,19 @@ public struct CodeNodes: Codable, Equatable, Sendable {
     /// in the peripherals' colour.
     public let registerNames: Set<String>
 
-    public init(nodes: [Node], registerNames: Set<String>, groups: [Group] = []) {
+    /// What no group of the review holds, as the code navigator's Other lists
+    /// it, plus the variables of the rest's node one by one: the module's own
+    /// functions (stubs included; library links and bodiless ones are no
+    /// group's), RAM globals, types and enums. ghidra-ec rule 9 holds an EC
+    /// review short of complete while any is left (`ReviewProgress`). Each is
+    /// `kind name`: `function Foo`, `variable gBar`, `type T`, `enum E`.
+    public let ungrouped: [String]
+
+    public init(nodes: [Node], registerNames: Set<String>, groups: [Group] = [], ungrouped: [String] = []) {
         self.nodes = nodes
         self.registerNames = registerNames
         self.groups = groups
+        self.ungrouped = ungrouped
     }
 
     /// Tokens for the register names in `c` that no token of `taken`
@@ -307,6 +316,15 @@ public struct CodeNodes: Codable, Equatable, Sendable {
                                 functions: entries))
         }
         self.groups = listed
+        let groupedEntries = Set(artifact.groups.flatMap(\.functions))
+        var ungrouped = artifact.functions
+            .filter { $0.registryNumber == nil && $0.reviewLevel != .noBody && !$0.external && !groupedEntries.contains($0.entry) }
+            .map { "function \($0.name)" }
+        ungrouped += variables.filter { $0.address.map { addressGroups[$0] == nil } ?? true }.map { "variable \($0.name)" }
+        ungrouped += nodes.filter {
+            ($0.kind == .type || $0.kind == .constant) && $0.group == nil && $0.library == nil && $0.unnamedLibrary != true
+        }.map { ($0.kind == .type ? "type " : $0.address == nil ? "enum " : "table ") + $0.name }
+        self.ungrouped = ungrouped.sorted()
     }
 
     /// A struct Ghidra lists both as `typedef struct _X {…} X` and as

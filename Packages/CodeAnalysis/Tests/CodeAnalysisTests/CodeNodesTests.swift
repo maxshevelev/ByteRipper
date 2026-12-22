@@ -266,6 +266,10 @@ final class CodeNodesGroupTests: XCTestCase {
     private let enumC = "typedef enum _FAN_MODE {\n    FanAuto = 0, // auto\n} FAN_MODE;"
 
     private func artifact(_ symbols: [(UInt64, String)], groups: String = "[]", key: String = "groups") throws -> CodeArtifact {
+        try JSONDecoder().decode(CodeArtifact.self, from: json(symbols, groups: groups, key: key))
+    }
+
+    private func json(_ symbols: [(UInt64, String)], groups: String = "[]", key: String = "groups") -> Data {
         let list = symbols.map { #"{"address": "0x\#(String($0.0, radix: 16))", "name": "\#($0.1)", "type": "UINT32", "source": "USER_DEFINED", "comment": "about \#($0.1)"}"# }
         let json = """
         {"script_version": 14, "ghidra": "12.2",
@@ -277,7 +281,21 @@ final class CodeNodesGroupTests: XCTestCase {
          "types": [{"name": "FAN_MODE", "path": "/FAN_MODE", "kind": "enum", "size": 1, "c": \(String(reflecting: enumC))}],
          "\(key)": \(groups)}
         """
-        return try JSONDecoder().decode(CodeArtifact.self, from: Data(json.utf8))
+        return Data(json.utf8)
+    }
+
+    /// What no group holds, as the navigator's Other lists it, with the
+    /// variables of the rest one by one (ghidra-ec rule 9); the manifest
+    /// counts them.
+    func testWhatNoGroupHoldsIsListed() throws {
+        let groups = #"[{"name": "Fan", "description": "", "functions": ["0x100"], "variables": ["0x801B8"], "#
+            + #""types": ["FAN_MODE"]}]"#
+        let symbols: [(UInt64, String)] = [(0x801B8, "gFanLevel"), (0x801BC, "gPowerState")]
+        XCTAssertEqual(CodeNodes(artifact: try artifact(symbols, groups: groups)).ungrouped,
+                       ["function PowerOn", "variable gPowerState"])
+        XCTAssertEqual(CodeNodes(artifact: try artifact(symbols)).ungrouped,
+                       ["enum FAN_MODE", "function FanSet", "function PowerOn", "variable gFanLevel", "variable gPowerState"])
+        XCTAssertEqual(ArtifactStats.count(in: json(symbols, groups: groups)).ungrouped, 2)
     }
 
     func testNamesInCommonMakeNoGroup() throws {
