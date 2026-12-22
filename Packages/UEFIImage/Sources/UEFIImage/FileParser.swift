@@ -382,6 +382,15 @@ extension Parser {
     }
 }
 
+extension UEFINode {
+    /// An FFS file's type as the tree names it (`PEIM`, `Driver`, `PEI core`);
+    /// nil for a node that is no file.
+    public var fileTypeName: String? {
+        guard kind == .file, let subtype else { return nil }
+        return FFS.typeName(subtype)
+    }
+}
+
 extension FFS {
     /// §5.6. Unknown codes keep their number, which is the only thing there is
     /// to say about a vendor type nobody documented.

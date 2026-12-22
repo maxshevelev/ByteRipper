@@ -426,3 +426,91 @@ extension ContentStore {
         }
     }
 }
+
+// MARK: - A firmware's composition from its dumps (CATALOG C4)
+
+/// One module of a firmware: the places its dumps hold it in, and which of
+/// them hold it.
+public struct CatalogMember: Equatable, Sendable {
+    public var module: SHA256Digest
+    public var name: String?
+    public var kind: String
+    /// Every place a dump holds it in, once each, in the order first met.
+    public var places: [CatalogEntry]
+    /// The dumps that hold it, by SHA-256.
+    public var dumps: [SHA256Digest]
+}
+
+/// How one dump differs from the rest of its firmware: a module it lacks, or
+/// one it holds where another dump holds a different module (`instead`).
+public struct CatalogDifference: Equatable, Sendable {
+    public var module: SHA256Digest
+    public var instead: SHA256Digest?
+
+    public init(module: SHA256Digest, instead: SHA256Digest? = nil) {
+        self.module = module
+        self.instead = instead
+    }
+}
+
+public struct CatalogUnion: Equatable, Sendable {
+    public var members: [CatalogMember]
+    /// Each dump's differences from the rest, empty where it agrees.
+    public var differs: [SHA256Digest: [CatalogDifference]]
+
+    /// The union of the dumps' compositions: every module any dump holds,
+    /// marked with the dumps that hold it. Nothing is picked: where they
+    /// differ, each dump says how. An EC module's identity leaves out what
+    /// lies past its extent, so two reads differing only there agree.
+    public init(_ compositions: [CatalogComposition]) {
+        var members: [CatalogMember] = []
+        var at: [SHA256Digest: Int] = [:]
+        // What each place holds in each dump.
+        var byPlace: [String: [SHA256Digest: Set<SHA256Digest>]] = [:]
+        for composition in compositions {
+            for entry in composition.entries {
+                let place = Self.place(entry)
+                byPlace[place, default: [:]][composition.dump, default: []].insert(entry.module)
+                if let index = at[entry.module] {
+                    if !members[index].places.contains(where: { Self.place($0) == place }) {
+                        members[index].places.append(entry)
+                    }
+                    if !members[index].dumps.contains(composition.dump) { members[index].dumps.append(composition.dump) }
+                } else {
+                    at[entry.module] = members.count
+                    members.append(CatalogMember(module: entry.module, name: entry.name, kind: entry.kind,
+                                                 places: [entry], dumps: [composition.dump]))
+                }
+            }
+        }
+        for index in members.indices { members[index].dumps.sort { $0.hex < $1.hex } }
+        var differs: [SHA256Digest: [CatalogDifference]] = [:]
+        for composition in compositions {
+            let own = Set(composition.entries.map(\.module))
+            var found: [CatalogDifference] = []
+            for entry in composition.entries {
+                let place = Self.place(entry)
+                let others = (byPlace[place] ?? [:]).filter { $0.key != composition.dump }.values
+                    .reduce(into: Set<SHA256Digest>()) { $0.formUnion($1) }
+                for other in others.subtracting(own).sorted(by: { $0.hex < $1.hex })
+                where !found.contains(CatalogDifference(module: entry.module, instead: other)) {
+                    found.append(CatalogDifference(module: entry.module, instead: other))
+                }
+            }
+            let replaced = Set(found.compactMap(\.instead))
+            for member in members where !own.contains(member.module) && !replaced.contains(member.module) {
+                found.append(CatalogDifference(module: member.module))
+            }
+            differs[composition.dump] = found
+        }
+        self.members = members
+        self.differs = differs
+    }
+
+    /// A place as two dumps compare it: the path of names in a `uefi` dump,
+    /// the offset in an `ec` one.
+    static func place(_ entry: CatalogEntry) -> String {
+        if let path = entry.path { return "path:" + path.joined(separator: "\u{1F}") }
+        return "offset:\(entry.offset ?? 0)"
+    }
+}
