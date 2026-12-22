@@ -269,7 +269,7 @@ public struct CASService: Sendable {
                 throw HTTPError(.conflict, error.description)
             case .invalidDigest, .invalidName, .invalidRecipe, .bundleInvalid:
                 throw HTTPError(.badRequest, error.description)
-            case .objectCorrupt, .io:
+            case .objectCorrupt, .objectUnreadable, .io:
                 throw HTTPError(.internalError, error.description)
             }
         }
