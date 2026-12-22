@@ -195,6 +195,63 @@ final class CatalogBookTests: XCTestCase {
         XCTAssertNil(try book.made(digest("EC"), isEC: true, from: dump, dumpProfile: .ec), "no proposal now")
     }
 
+    /// Coder2 LOW-1: withdrawing the link that gave a dump takes back the
+    /// proposals that dump brought, and the instance still goes.
+    func testTakingADumpBackTakesItsProposals() throws {
+        var book = CatalogBook()
+        let dump = digest("ec read")
+        book.record(dump: dump, file: nil)
+        try book.made(digest("EC"), isEC: true, from: dump, dumpProfile: .ec)
+        let spec = CatalogDeviceSpec(vendor: "Lenovo", model: "Legion 7", board: "NM-D711")
+        let first = try book.link(digest("EC"), isEC: true, to: .device(spec), word: person)
+        let proposal = try XCTUnwrap(try book.made(digest("EC 2"), isEC: true, from: dump, dumpProfile: .ec))
+        XCTAssertEqual(proposal.firmware, first.link.firmware)
+        try book.withdraw(digest("EC"), from: first.link.firmware)
+        XCTAssertNil(book.dump(dump)?.firmware)
+        XCTAssertTrue(book.links.isEmpty, "the created_from proposal went with the dump")
+        XCTAssertNil(book.firmware(first.link.firmware))
+    }
+
+    /// Coder2 LOW-2: the dump stays while another confirmed link of a module
+    /// from it remains, and goes back when that one is withdrawn too.
+    func testTheDumpGoesBackWithTheLastConfirmedLink() throws {
+        var book = CatalogBook()
+        let bios = digest("bios")
+        book.record(dump: bios, file: nil)
+        try book.made(digest("A"), isEC: false, from: bios, dumpProfile: .uefi)
+        let first = try book.link(digest("A"), isEC: false, to: .device(legion), word: person)
+        try book.made(digest("B"), isEC: false, from: bios, dumpProfile: .uefi)
+        try book.link(digest("B"), isEC: false, to: .firmware(first.link.firmware), word: person)
+        try book.withdraw(digest("A"), from: first.link.firmware)
+        XCTAssertEqual(book.dump(bios)?.firmware, first.link.firmware, "B is confirmed there")
+        try book.withdraw(digest("B"), from: first.link.firmware)
+        XCTAssertNil(book.dump(bios)?.firmware)
+        XCTAssertNil(try book.made(digest("C"), isEC: false, from: bios, dumpProfile: .uefi))
+    }
+
+    /// Coder2 LOW-3: a module made from two dumps counts as made from both;
+    /// a dump the console gave never goes back with a link.
+    func testAModuleMadeFromTwoDumpsKeepsBoth() throws {
+        var book = CatalogBook()
+        let one = digest("bios 1"), two = digest("bios 2")
+        book.record(dump: one, file: nil)
+        book.record(dump: two, file: nil)
+        try book.made(digest("A"), isEC: false, from: one, dumpProfile: .uefi)
+        let first = try book.link(digest("A"), isEC: false, to: .device(legion), word: person)
+        try book.made(digest("B"), isEC: false, from: one, dumpProfile: .uefi)
+        try book.link(digest("B"), isEC: false, to: .firmware(first.link.firmware), word: person)
+        try book.made(digest("B"), isEC: false, from: two, dumpProfile: .uefi)
+        XCTAssertEqual(book.madeFrom(digest("B"))?.dump, two, "the newest create")
+        try book.withdraw(digest("A"), from: first.link.firmware)
+        XCTAssertEqual(book.dump(one)?.firmware, first.link.firmware, "B is still made from the first dump")
+
+        let console = try book.addFirmware(version: "2", profile: .uefi, devices: book.firmware(first.link.firmware)!.devices)
+        try book.give(two, to: console.id)
+        try book.link(digest("B"), isEC: false, to: .firmware(console.id), word: person)
+        try book.withdraw(digest("B"), from: console.id)
+        XCTAssertEqual(book.dump(two)?.firmware, console.id, "the console's gift stays")
+    }
+
     /// Case 8: two modules of one device with no version: two instances.
     func testTwoModulesWithNoVersionAreTwoInstances() throws {
         var book = CatalogBook()

@@ -139,6 +139,15 @@ public struct CatalogDump: Codable, Equatable, Sendable {
     /// Whether the server holds the bytes: a dump known only by the app's
     /// `dump_sha256` is not walked (C6).
     public var bytes: Bool
+    /// Whether a link gave it to its firmware (§20.1 "The dump follows the
+    /// first link"), not the console: such a dump goes back when no confirmed
+    /// link of a module made from it remains there.
+    public var byLink: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case sha256, file, firmware, cut, bytes
+        case byLink = "by_link"
+    }
 
     public init(sha256: SHA256Digest, file: String? = nil, firmware: String? = nil, cut: CatalogCut? = nil,
                 bytes: Bool = true) {
@@ -215,7 +224,8 @@ public struct CatalogBook: Codable, Equatable, Sendable {
     public func link(_ module: SHA256Digest, _ firmware: String) -> CatalogLink? {
         links.first { $0.module == module && $0.firmware == firmware }
     }
-    public func madeFrom(_ module: SHA256Digest) -> CatalogMade? { made.first { $0.module == module } }
+    /// The dump the module was last made from.
+    public func madeFrom(_ module: SHA256Digest) -> CatalogMade? { made.last { $0.module == module } }
 }
 
 /// Why the book refused a change: a code of TOOL_CONTRACTS §20.1, or of the
@@ -432,6 +442,7 @@ extension CatalogBook {
         }
         if let id, firmware(id) == nil { throw CatalogRefusal.noFirmware(id) }
         dumps[index].firmware = id
+        dumps[index].byLink = nil
     }
 
     // MARK: - Links
@@ -442,11 +453,10 @@ extension CatalogBook {
     @discardableResult
     public mutating func made(_ module: SHA256Digest, isEC: Bool, from dump: SHA256Digest,
                               dumpProfile: CatalogProfile?) throws -> CatalogLink? {
-        if let index = made.firstIndex(where: { $0.module == module }) {
-            made[index] = CatalogMade(module: module, dump: dump, dumpProfile: dumpProfile)
-        } else {
-            made.append(CatalogMade(module: module, dump: dump, dumpProfile: dumpProfile))
-        }
+        // One record per module and dump, the newest last: a module present
+        // in two dumps is made from both.
+        made.removeAll { $0.module == module && $0.dump == dump }
+        made.append(CatalogMade(module: module, dump: dump, dumpProfile: dumpProfile))
         guard let given = self.dump(dump)?.firmware, let source = firmware(given) else { return nil }
         let wanted = CatalogProfile.of(moduleIsEC: isEC)
         if source.profile == wanted { return propose(module, to: given, why: .createdFrom) }
@@ -548,6 +558,7 @@ extension CatalogBook {
         if let origin = madeFrom(module), let at = dumps.firstIndex(where: { $0.sha256 == origin.dump }),
            dumps[at].firmware == nil, !isEC || origin.dumpProfile == .ec {
             dumps[at].firmware = id
+            dumps[at].byLink = true
             links[index].gaveDump = origin.dump
             gave = origin.dump
         }
@@ -562,10 +573,16 @@ extension CatalogBook {
         guard let index = links.firstIndex(where: { $0.module == module && $0.firmware == id }) else {
             throw CatalogRefusal.noLink
         }
-        let gone = links.remove(at: index)
-        if let dump = gone.gaveDump, let at = dumps.firstIndex(where: { $0.sha256 == dump }), dumps[at].firmware == id {
-            let others = made.filter { $0.dump == dump && $0.module != module }.map(\.module)
-            if !others.contains(where: { link($0, id)?.confirmed == true }) { dumps[at].firmware = nil }
+        links.remove(at: index)
+        // A dump a link gave goes back once no confirmed link of a module made
+        // from it remains there, whichever link gave it; the proposals it
+        // brought go with it.
+        for at in dumps.indices where dumps[at].firmware == id && dumps[at].byLink == true {
+            let from = Set(made.filter { $0.dump == dumps[at].sha256 }.map(\.module))
+            guard !from.contains(where: { link($0, id)?.confirmed == true }) else { continue }
+            dumps[at].firmware = nil
+            dumps[at].byLink = nil
+            links.removeAll { !$0.confirmed && $0.firmware == id && $0.why == .createdFrom && from.contains($0.module) }
         }
         if let found = firmware(id), found.version == nil, links(in: id).isEmpty, dumps(of: id).isEmpty {
             firmware.removeAll { $0.id == id }
