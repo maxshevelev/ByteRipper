@@ -83,11 +83,17 @@ fi
 # The Swift runtime and Foundation linked in, so the image needs no toolchain.
 contained swift build -c release --static-swift-stdlib --package-path Packages/ByteRipperServer \
     --scratch-path /work/build/hosting --product byteripper-server
+# The store's own command line beside it, for what is done to the store with
+# the server's data in place: a count filled into old manifests
+# (`recount-stats`), a check (`verify`). Run with `docker exec`.
+contained swift build -c release --static-swift-stdlib --package-path Packages/CodeAnalysis \
+    --scratch-path /work/build/hosting-cas --product byteripper-cas
 out="$work/build/hosting-out"
 mkdir -p "$out"
 rsync -aL --delete --include '/byteripper-server' --include '/*.resources' --include '/*.resources/**' --exclude '*' \
     "$work/build/hosting/release/" "$out/"
-chmod 755 "$out/byteripper-server"
+cp "$work/build/hosting-cas/release/byteripper-cas" "$out/byteripper-cas"
+chmod 755 "$out/byteripper-server" "$out/byteripper-cas"
 docker build --platform linux/amd64 -f "$repo/Scripts/hosting/Dockerfile" \
     --build-arg BASE_IMAGE="$base" --build-arg VERSION="$version" --build-context server="$out" \
     -t "byteripper-server:$version" -t byteripper-server:latest "$repo"
