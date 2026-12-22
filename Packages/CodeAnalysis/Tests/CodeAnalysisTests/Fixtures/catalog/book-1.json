@@ -1,0 +1,18 @@
+{
+  "devices" : [
+    { "board" : "NM-D562", "id" : "dev1", "model" : "Legion 5 15ACH6H", "note" : "service unit", "vendor" : "Lenovo" }
+  ],
+  "dumps" : [
+    { "devices" : [ ], "file" : "SPI_EF6018_128Mbit.working.DMI.bin", "firmware" : "fw2",
+      "proposal" : { "cuts" : [ { "from" : "bbc4c85c5377552bedfef1e9d11df1bccdedd4bb26dc69b0642df28e4191a5c0", "offset" : 135168, "size" : 196608 } ], "profile" : "uefi" },
+      "sha256" : "bbc4c85c5377552bedfef1e9d11df1bccdedd4bb26dc69b0642df28e4191a5c0" },
+    { "cut" : { "from" : "bbc4c85c5377552bedfef1e9d11df1bccdedd4bb26dc69b0642df28e4191a5c0", "offset" : 135168, "size" : 196608 },
+      "devices" : [ "dev1" ], "file" : "SPI_EF6018_128Mbit.working.DMI.bin",
+      "sha256" : "1111111111111111111111111111111111111111111111111111111111111111" }
+  ],
+  "firmware" : [
+    { "chip" : "W25Q128", "devices" : [ "dev1" ], "id" : "fw2", "profile" : "uefi", "version" : "HHCN31WW" }
+  ],
+  "next_id" : 3,
+  "schema" : 1
+}

@@ -1,0 +1,9 @@
+{
+  "dump" : "1111111111111111111111111111111111111111111111111111111111111111",
+  "entries" : [
+    { "extent" : 151552, "kind" : "EC", "module" : "889159a794a3015e5547312b224db1f43c76daeddb90069ee856e32b6eac2b39", "name" : "ITE8380-EC", "offset" : 0 }
+  ],
+  "profile" : "ec",
+  "schema" : 1,
+  "walk" : 1
+}
