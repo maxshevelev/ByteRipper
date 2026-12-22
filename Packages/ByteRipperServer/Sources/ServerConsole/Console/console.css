@@ -1188,8 +1188,11 @@ tr.opens.selected td { background: var(--accent-soft); }
 .catalog-firmware { margin-left: 18px; padding: 4px 0; }
 .catalog-modules { margin: 4px 0 6px 44px; display: flex; flex-direction: column; gap: 2px; }
 .catalog-module { padding: 1px 0; }
-/* A module row's action buttons set its height; smaller inside a row, still clickable. */
-.catalog-module .icon-btn { width: 26px; height: 26px; }
+/* A module row's action buttons set its height; smaller inside a row, still clickable.
+   padding: 0 centres the 17 px icon in the 26 px button: the button's UA padding
+   (1px 6px) with border-box would leave a 12 px content box, narrower than the icon,
+   which pushed the icon off centre. */
+.catalog-module .icon-btn { width: 26px; height: 26px; padding: 0; }
 .catalog-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .catalog-diff { margin: 0; padding-left: 18px; }
 /* The code navigator's circle after the name: empty, half, full. */
