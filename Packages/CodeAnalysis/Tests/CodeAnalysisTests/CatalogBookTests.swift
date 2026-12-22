@@ -80,6 +80,18 @@ final class CatalogBookTests: XCTestCase {
         XCTAssertEqual(book.nextID, 5)
     }
 
+    /// A book written before C4: its sources have no `by`, and every one with
+    /// a dump reads as the create it was; writing the book again changes
+    /// nothing.
+    func testABookBeforeC4ReadsItsSourcesAsCreates() throws {
+        let book = try JSONDecoder().decode(CatalogBook.self, from: fixture("book-1"))
+        XCTAssertEqual(book.sources.count, 3)
+        XCTAssertTrue(book.sources.filter { $0.dump != nil }.allSatisfy { $0.ways == [CatalogSource.byCreate] })
+        XCTAssertEqual(book.sources[2].ways, [], "a source given with no dump was recorded by none")
+        let again = try JSONDecoder().decode(CatalogBook.self, from: try JSONEncoder().encode(book))
+        XCTAssertEqual(again, book)
+    }
+
     func testANewerSchemaIsRefused() throws {
         var text = try XCTUnwrap(String(data: fixture("book-1"), encoding: .utf8))
         text = text.replacingOccurrences(of: "\"schema\" : 1", with: "\"schema\" : 2")
@@ -423,6 +435,135 @@ final class CatalogBookTests: XCTestCase {
         try book.mergeDevice(d2, into: d1)
         XCTAssertEqual(book.devices.count, 1)
         XCTAssertTrue(book.firmware.allSatisfy { $0.devices == [d1] })
+    }
+
+    // MARK: - C4: the walk's sources (CATALOG C4 and C6, §20.2 cases 10–17)
+
+    /// §20.2 case 10: the walk finds two modules in a described BIOS dump:
+    /// each a `walk` source, given the dump's firmware.
+    func testAWalkFoundInADescribedDumpTakesItsFirmware() throws {
+        let dump = digest("bios"), a = digest("A"), b = digest("B")
+        var book = try described(dump, bios("HHCN31WW"))
+        book.found(a, isEC: false, in: dump, cut: false)
+        book.found(b, isEC: false, in: dump, cut: false)
+        XCTAssertEqual(book.source(a, dump)?.ways, [CatalogSource.byWalk])
+        XCTAssertEqual(book.source(b, dump)?.ways, [CatalogSource.byWalk])
+        let tie = try XCTUnwrap(book.dump(dump)?.firmware)
+        XCTAssertEqual(book.firmware(of: a), [tie])
+        XCTAssertEqual(book.firmware(of: b), [tie], "the dump's firmware is given to both")
+    }
+
+    /// §20.2 "Found in a held dump": a source is one per module and dump
+    /// whichever came first, with both ways it was recorded (§20 fixes no
+    /// order between them).
+    func testAWalkAndACreateOfOneModuleAreOneSource() throws {
+        let dump = digest("bios"), a = digest("A"), b = digest("B")
+        var book = try described(dump, bios("HHCN31WW"))
+        book.found(a, isEC: false, in: dump, cut: false)
+        book.made(a, isEC: false, from: dump, cut: false)
+        XCTAssertEqual(book.sources(of: a).count, 1)
+        XCTAssertEqual(Set(book.source(a, dump)?.ways ?? []), Set([CatalogSource.byWalk, CatalogSource.byCreate]))
+        book.made(b, isEC: false, from: dump, cut: false)
+        book.found(b, isEC: false, in: dump, cut: false)
+        XCTAssertEqual(book.sources(of: b).count, 1)
+        XCTAssertEqual(Set(book.source(b, dump)?.ways ?? []), Set([CatalogSource.byCreate, CatalogSource.byWalk]))
+    }
+
+    /// §20.2 case 12: a walk source in an undescribed dump has no firmware;
+    /// describing the dump gives it one, without a create.
+    func testADescribedDumpLaterGivesAWalkSourceItsFirmware() throws {
+        let dump = digest("bios"), module = digest("A")
+        var book = CatalogBook()
+        XCTAssertNil(book.found(module, isEC: false, in: dump, cut: false).firmware)
+        try book.describe(dump: dump, bios("HHCN31WW"), word: admin)
+        let source = try XCTUnwrap(book.source(module, dump))
+        XCTAssertNotNil(source.firmware, "the firmware is given")
+        XCTAssertEqual(source.ways, [CatalogSource.byWalk], "without a create")
+    }
+
+    /// §20.2 case 13: a cut EC image the walk found in a described BIOS dump
+    /// takes an ec firmware (C5), never the BIOS's.
+    func testAWalkFoundCutECImageTakesAnECFirmware() throws {
+        let flash = digest("bios"), dxe = digest("DxeA"), ec = digest("EC")
+        var book = try described(flash, bios("HHCN31WW"))
+        book.found(dxe, isEC: false, in: flash, cut: false)
+        let uefi = try XCTUnwrap(book.dump(flash)?.firmware)
+        let cut = try XCTUnwrap(book.found(ec, isEC: true, in: flash, cut: true).firmware)
+        XCTAssertEqual(book.firmware(cut)?.profile, .ec)
+        XCTAssertNotEqual(cut, uefi)
+        XCTAssertEqual(book.dump(flash)?.firmware, uefi, "the BIOS dump keeps its own tie")
+        XCTAssertEqual(book.firmware(of: ec), [cut], "the EC module stands under its ec firmware, never the BIOS's")
+        // C5: the same EC module the walk finds in a second BIOS dump of the
+        // board is the same ec firmware.
+        let second = digest("bios 2")
+        book.record(dump: second, file: nil)
+        try book.describe(dump: second, bios("HHCN31WW"), word: admin)
+        XCTAssertEqual(book.found(ec, isEC: true, in: second, cut: true).firmware, cut,
+                       "the board's ec firmware already holding the module")
+    }
+
+    /// §20.2 case 16: a firmware withdrawn from a walk source (C6) is not
+    /// given again when the walk finds the module in the dump once more.
+    func testAWalkDoesNotGiveBackAWithdrawnFirmware() throws {
+        let dump = digest("bios"), module = digest("A")
+        var book = try described(dump, bios("HHCN31WW"))
+        let firmware = try XCTUnwrap(book.found(module, isEC: false, in: dump, cut: false).firmware)
+        try book.withdraw(module, from: firmware, word: person)
+        let again = book.found(module, isEC: false, in: dump, cut: false)
+        XCTAssertNil(again.firmware)
+        XCTAssertTrue(again.withdrawn.contains(firmware))
+    }
+
+    /// C6 "An agent's description is withdrawn as a whole": every walk source
+    /// of the dump is left with no firmware, and the refusals stand.
+    func testWithdrawingAnAgentsDescriptionTakesEveryWalkSource() throws {
+        let dump = digest("bios"), a = digest("A"), b = digest("B"), c = digest("C")
+        var book = CatalogBook()
+        book.made(a, isEC: false, from: dump, cut: false)
+        try book.name(a, isEC: false, dump: nil, to: .device(legion), word: person)
+        book.found(b, isEC: false, in: dump, cut: false)
+        book.found(c, isEC: false, in: dump, cut: false)
+        let tie = try XCTUnwrap(book.source(a, dump)?.firmware, "the named module has the tie")
+        XCTAssertEqual(book.source(b, dump)?.firmware, tie, "the walk sources took the tie")
+        XCTAssertEqual(book.source(c, dump)?.firmware, tie)
+        try book.withdrawDescription(of: dump, word: person)
+        XCTAssertNil(book.source(a, dump)?.firmware)
+        XCTAssertNil(book.source(b, dump)?.firmware)
+        XCTAssertNil(book.source(c, dump)?.firmware)
+        XCTAssertNil(book.dump(dump)?.description)
+        XCTAssertTrue(book.firmware.isEmpty)
+        let two = digest("bios 2")
+        book.record(dump: two, file: nil)
+        try book.describe(dump: two, bios("HHCN32WW"), word: admin)
+        refusal("described") { try book.withdrawDescription(of: two, word: person) }
+        let three = digest("bios 3")
+        book.record(dump: three, file: nil)
+        refusal("no_link") { try book.withdrawDescription(of: three, word: person) }
+        // no_word on an agent-described dump, so the refusal does not rest on
+        // the order of the described and no_word checks (§20.2 fixes none).
+        let four = digest("bios 4")
+        book.record(dump: four, file: nil)
+        try book.describe(dump: four, bios("HHCN33WW"), word: person)
+        refusal("no_word") { try book.withdrawDescription(of: four, word: fromDMI) }
+    }
+
+    /// C4: what the walk found in a held dump is kept per dump and walk
+    /// version; an EC image in a BIOS flash is the only cut (C5).
+    func testAFindsAreKeptPerWalkVersion() throws {
+        let dump = digest("bios")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1, entries: [
+            CatalogEntry(module: digest("A"), name: "A.ffs", kind: "PEIM"),
+            CatalogEntry(module: digest("EC"), name: nil, kind: "EC", offset: 0x1000, extent: 0x8000),
+        ])
+        try store.writeFinds(finds)
+        XCTAssertEqual(try store.finds(of: dump, walk: 1), finds)
+        XCTAssertNil(try store.finds(of: dump, walk: 2), "not walked at that version")
+        let read = try XCTUnwrap(try store.finds(of: dump, walk: 1))
+        XCTAssertTrue(read.isCut(read.entries[1]), "an EC image in a BIOS flash")
+        XCTAssertFalse(read.isCut(read.entries[0]))
+        let chip = CatalogFinds(dump: digest("chip read"), profile: .ec, walk: 1,
+                                entries: [CatalogEntry(module: digest("EC"), name: nil, kind: "EC")])
+        XCTAssertFalse(chip.isCut(chip.entries[0]), "an EC dump's own image is no cut")
     }
 
     // MARK: - Compositions (CATALOG C3, §20.2)

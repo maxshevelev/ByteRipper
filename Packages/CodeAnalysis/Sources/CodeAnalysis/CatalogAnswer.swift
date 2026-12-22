@@ -128,12 +128,15 @@ public struct CatalogAnswer: Sendable {
         /// The file's note while the dump is on the server.
         public var file: String?
         public var firmware: Named?
+        /// How it was recorded: `create`, `walk`, or both (C4).
+        public var by: [String] = []
     }
 
     /// A module under "Unknown" (CATALOG C8).
     public struct Unknown: Equatable, Sendable {
         public var module: Module
-        /// Whether the module was made from any dump the server knows of.
+        /// Whether the module has a source: made from a dump the server
+        /// knows of, or found in one (C4).
         public var hasSource: Bool
     }
 
@@ -269,7 +272,7 @@ public struct CatalogAnswer: Sendable {
         }
         let sources = book.sources(of: module).map { source in
             Source(dump: source.dump, file: source.dump.flatMap { book.dump($0)?.file },
-                   firmware: source.firmware.flatMap { book.firmware($0) }.map(named))
+                   firmware: source.firmware.flatMap { book.firmware($0) }.map(named), by: source.ways)
         }
         return (module, links, sources)
     }

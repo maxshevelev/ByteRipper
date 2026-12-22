@@ -19,6 +19,12 @@ public struct CatalogOrigin: Equatable, Sendable {
     }
 }
 
+/// A held dump's find of a module (CATALOG C4).
+struct CatalogFound: Equatable, Sendable {
+    var isEC: Bool
+    var cut: Bool
+}
+
 /// A module's state as the catalogue last read it, with when its folder in
 /// the store last changed.
 struct CatalogStateRead: Sendable {
@@ -56,13 +62,18 @@ public struct CatalogLinkRequest: Equatable, Sendable {
     public var target: CatalogTarget
     public var word: CatalogWord
     public var withdraw: Bool
+    /// `withdraw` with `dump` and no `firmware`: the agent's description of
+    /// that dump, as a whole (CATALOG C6).
+    public var wholeDescription: Bool
 
-    public init(module: String, dump: String? = nil, target: CatalogTarget, word: CatalogWord, withdraw: Bool = false) {
+    public init(module: String, dump: String? = nil, target: CatalogTarget, word: CatalogWord, withdraw: Bool = false,
+                wholeDescription: Bool = false) {
         self.module = module
         self.dump = dump
         self.target = target
         self.word = word
         self.withdraw = withdraw
+        self.wholeDescription = wholeDescription
     }
 }
 
@@ -186,8 +197,10 @@ extension GhidraHost {
             let source = try store.changeCatalog { book -> CatalogSource in
                 book.made(module, isEC: isEC, from: origin.dump, cut: origin.cut && isEC, file: origin.file)
             }
+            catalogFindSources(of: module)
             let answer = CatalogAnswer(book: try store.catalogBook(), published: await catalogStatesNow())
             var object = try Self.catalogObject(answer.module(module.hex), answer: answer, sourceDump: origin.dump)
+            object["firmware"] = Self.anyFirmware(object, first: origin.dump)
             object["identify"] = (try? store.catalogBook().needsIdentity(source)) ?? false
             if let note { object["notes"] = [note] }
             return object
@@ -195,6 +208,98 @@ extension GhidraHost {
             configuration.log("catalogue: the source of \(module.hex.prefix(8)) was not recorded: \(error)")
             return nil
         }
+    }
+
+    // MARK: - Modules found in held dumps (CATALOG C4)
+
+    /// The dumps the server holds now. The index is read from their kept
+    /// finds at the current walk version; the dumps with none are answered,
+    /// for the server to walk, one at a time. A dump no longer held leaves
+    /// the index and gives no source afterwards; those it gave stay.
+    public func catalogHold(_ dumps: Set<SHA256Digest>, walk: Int) -> [SHA256Digest] {
+        catalogHeld = dumps
+        var index: [SHA256Digest: [SHA256Digest: CatalogFound]] = [:]
+        var missing: [SHA256Digest] = []
+        for dump in dumps.sorted(by: { $0.hex < $1.hex }) {
+            guard let finds = try? store.finds(of: dump, walk: walk) else {
+                missing.append(dump)
+                continue
+            }
+            for entry in finds.entries {
+                index[entry.module, default: [:]][dump] = CatalogFound(isEC: entry.kind == "EC", cut: finds.isCut(entry))
+            }
+        }
+        catalogIndex = index
+        return missing
+    }
+
+    /// The walk of a held dump: its composition and its finds kept, the
+    /// index told, and every module of the store found in it given a `walk`
+    /// source. Answers how many modules of the store it found, and how many
+    /// of those it gave a new source.
+    @discardableResult
+    public func catalogWalked(_ composition: CatalogComposition, finds: CatalogFinds) throws -> (found: Int, new: Int) {
+        try recordComposition(composition)
+        try store.writeFinds(finds)
+        guard catalogHeld.contains(finds.dump) else { return (0, 0) }
+        for entry in finds.entries {
+            catalogIndex[entry.module, default: [:]][finds.dump] = CatalogFound(isEC: entry.kind == "EC",
+                                                                                cut: finds.isCut(entry))
+        }
+        let published = Set(catalogStates.keys)
+        let ofTheStore = finds.entries.filter { published.contains($0.module) || project($0.module).exists }
+        let before = try store.catalogBook()
+        try store.changeCatalog { book in
+            for entry in ofTheStore {
+                book.found(entry.module, isEC: entry.kind == "EC", in: finds.dump, cut: finds.isCut(entry))
+            }
+        }
+        let added = ofTheStore.filter { before.source($0.module, finds.dump) == nil }.count
+        return (ofTheStore.count, added)
+    }
+
+    /// A module made or published here: a `walk` source for each held dump
+    /// the walk found it in, by one look at the index (C4); nothing walks.
+    func catalogFindSources(of module: SHA256Digest) {
+        guard let dumps = catalogIndex[module] else { return }
+        let held = dumps.filter { catalogHeld.contains($0.key) }
+        guard !held.isEmpty else { return }
+        do {
+            try store.changeCatalog { book in
+                for (dump, found) in held.sorted(by: { $0.key.hex < $1.key.hex }) {
+                    book.found(module, isEC: found.isEC, in: dump, cut: found.cut)
+                }
+            }
+        } catch {
+            configuration.log("catalogue: the walk sources of \(module.hex.prefix(8)) were not recorded: \(error)")
+        }
+    }
+
+    /// The firmware of any source of a module as the create answers it,
+    /// the one just recorded first (§20.2).
+    static func anyFirmware(_ object: [String: Any], first: SHA256Digest?) -> Any {
+        if let source = object["source"] as? [String: Any], let firmware = source["firmware"], !(firmware is NSNull) {
+            return firmware
+        }
+        for source in object["sources"] as? [[String: Any]] ?? [] {
+            if let firmware = source["firmware"], !(firmware is NSNull) { return firmware }
+        }
+        return NSNull()
+    }
+
+    /// `catalog` for a module opened by `module` (§20.2): what it already
+    /// has, from `code_catalog`'s answer for it; nil with no source and no
+    /// link, or when the catalogue does not know it.
+    public static func openedCatalog(_ answer: Data) -> [String: Any]? {
+        guard var object = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] else { return nil }
+        let links = object["links"] as? [Any] ?? []
+        let sources = object["sources"] as? [Any] ?? []
+        guard !links.isEmpty || !sources.isEmpty else { return nil }
+        object["firmware"] = anyFirmware(object, first: nil)
+        object["source"] = NSNull()
+        object.removeValue(forKey: "next")
+        object.removeValue(forKey: "catalogue_version")
+        return object
     }
 
     // MARK: - `code_catalog` (§20)
@@ -305,7 +410,9 @@ extension GhidraHost {
         var result: CatalogLinkResult?
         do {
             try store.changeCatalog { book in
-                if request.withdraw {
+                if request.wholeDescription, let dump {
+                    try book.withdrawDescription(of: dump, word: word)
+                } else if request.withdraw {
                     guard case .firmware(let id) = request.target else { throw CatalogRefusal.noLink }
                     try book.withdraw(module, from: id, word: word)
                 } else {
@@ -371,10 +478,14 @@ extension GhidraHost {
         let withdraw = object["withdraw"] as? Bool ?? false
         let firmware = try text(object, "firmware")
         let device = object["device"] as? [String: Any]
-        guard (firmware == nil) != (device == nil) else {
+        let dumpText = try text(object, "dump")
+        let whole = withdraw && firmware == nil && device == nil && dumpText != nil
+        guard whole || (firmware == nil) != (device == nil) else {
             throw catalogRefusal("one_target", "give one of `firmware` and `device`")
         }
-        if withdraw, firmware == nil { throw catalogRefusal("one_target", "`withdraw` names the `firmware`") }
+        if withdraw, firmware == nil, !whole {
+            throw catalogRefusal("one_target", "`withdraw` names the `firmware`, or the `dump` whose description goes")
+        }
         let by: CatalogEvidence
         switch console ? "console" : try text(object, "word") {
         case "console": by = .console
@@ -385,7 +496,9 @@ extension GhidraHost {
             throw catalogRefusal("no_word", "`word` is `dump`, `person` or `context`, with its `quote`")
         }
         let target: CatalogTarget
-        if let firmware {
+        if whole {
+            target = .firmware("")
+        } else if let firmware {
             target = .firmware(firmware)
         } else {
             let fields = device ?? [:]
@@ -394,7 +507,8 @@ extension GhidraHost {
                                                chip: try text(fields, "chip")))
         }
         return CatalogLinkRequest(module: module, dump: try text(object, "dump"), target: target,
-                                  word: CatalogWord(by: by, quote: try text(object, "quote")), withdraw: withdraw)
+                                  word: CatalogWord(by: by, quote: try text(object, "quote")), withdraw: withdraw,
+                                  wholeDescription: whole)
     }
 
     // MARK: - §8.5 by firmware (CATALOG C10)
@@ -615,6 +729,7 @@ extension GhidraHost {
             object["dump"] = source.dump?.hex ?? NSNull()
             object["file"] = source.file ?? NSNull()
             object["firmware"] = source.firmware.map(namedObject) ?? NSNull()
+            object["by"] = source.by
             return object
         }
         var object: [String: Any] = ["module": found.module.hex, "links": links]

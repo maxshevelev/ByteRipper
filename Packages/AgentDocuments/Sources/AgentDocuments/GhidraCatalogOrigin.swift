@@ -12,7 +12,7 @@ import UEFITool
 /// (`UEFICatalogWalk`). One code for both hosts: the server reads its own
 /// documents with it, the app the documents open in it.
 @MainActor
-enum GhidraCatalogOrigin {
+public enum GhidraCatalogOrigin {
     /// The largest document hashed whole: a firmware dump is far smaller.
     static let largest: UInt64 = 512 << 20
 
@@ -20,6 +20,7 @@ enum GhidraCatalogOrigin {
         var version: AnyHashable
         var dump: SHA256Digest
         var composition: CatalogComposition
+        var finds: CatalogFinds
     }
 
     /// One reading per document host while its content stays the same.
@@ -35,6 +36,15 @@ enum GhidraCatalogOrigin {
         // The backend sends the composition once per server (`GhidraRemote`).
         return CatalogOrigin(dump: reading.dump, file: file.isEmpty ? nil : file, cut: cut,
                              composition: reading.composition)
+    }
+
+    /// The server's walk of a dump it holds (CATALOG C4): its SHA-256, its
+    /// composition and every module found in it; nil when it cannot be read
+    /// whole.
+    public static func walk(_ document: any AgentDocument)
+        async -> (dump: SHA256Digest, composition: CatalogComposition, finds: CatalogFinds)? {
+        guard let reading = await reading(document.readHost()) else { return nil }
+        return (reading.dump, reading.composition, reading.finds)
     }
 
     private static func reading(_ host: any ToolReadHost) async -> Reading? {
@@ -58,7 +68,8 @@ enum GhidraCatalogOrigin {
                 return Data(bytes)
             }
         }.value
-        let reading = Reading(version: version ?? AnyHashable(UUID()), dump: dump, composition: result.composition)
+        let reading = Reading(version: version ?? AnyHashable(UUID()), dump: dump, composition: result.composition,
+                              finds: result.finds)
         if version != nil { readings[id] = reading }
         return reading
     }

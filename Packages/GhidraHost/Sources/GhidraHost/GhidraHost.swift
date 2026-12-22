@@ -278,6 +278,11 @@ public actor GhidraHost {
     /// Dumps a composition differing from the kept one was sent for, until
     /// the next create from them says so (`bad_composition`).
     var catalogCompositionNotes: Set<SHA256Digest> = []
+    /// The dumps the server holds, as it last said (CATALOG C4).
+    var catalogHeld: Set<SHA256Digest> = []
+    /// The walk's index: a module's identity to the held dumps it was found
+    /// in, with whether it is an EC image and one cut from a BIOS (C4, C5).
+    var catalogIndex: [SHA256Digest: [SHA256Digest: CatalogFound]] = [:]
     var republishRows: [RepublishRow] = []
     var republishRunning = false
     var republishStopAsked = false
@@ -736,6 +741,7 @@ public actor GhidraHost {
             }
             let rev = publication.manifest.reading?.rev
             catalogPublished(publication.manifest)
+            catalogFindSources(of: module)
             note(rev != nil && rev == before ? ActivityLog.Kind.publishUnchanged : ActivityLog.Kind.publish,
                  module, holder: caller, by: by, revision: rev)
             return publication

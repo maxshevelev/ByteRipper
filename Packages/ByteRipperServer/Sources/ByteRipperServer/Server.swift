@@ -24,6 +24,8 @@ public final class Server {
     /// The dumps the local MCP answers over (`Design/SERVER_HEADLESS_PLAN.md` §6).
     public private(set) var documents: DocumentRegistry?
     private var opening: Task<Void, Never>?
+    /// The catalogue's walk of the held dumps; nil without the Ghidra role.
+    public private(set) var catalogWalk: ServerCatalogWalk?
     public private(set) var mcp: MCPSocket?
     /// The REST clients the console's Activity lists, per token.
     public let rest = RESTActivity()
@@ -153,6 +155,11 @@ public final class Server {
             throw error
         }
         documents = registry
+        // The catalogue's walk of the held dumps (CATALOG C4): at each change
+        // of the list, and once the files are read at start.
+        let walk = ghidra.map { ServerCatalogWalk(documents: registry, host: $0, log: self.log) }
+        catalogWalk = walk
+        if let walk { registry.changed = { [weak walk] in walk?.reconcile() } }
 
         let backend = ghidra.map { $0 as any GhidraBackend }
         let tools = ServerTools.all(documents: registry, store: configuration.store, ghidra: backend)
@@ -242,6 +249,7 @@ public final class Server {
                 log("documents: \(error)")
             }
             log("documents: \(registry.rows.filter { $0.host != nil }.count) open of \(registry.rows.count)")
+            walk?.reconcile()
         }
         return first
     }
@@ -249,6 +257,12 @@ public final class Server {
     /// Returns when the documents listed at start have been read.
     public func documentsOpened() async {
         await opening?.value
+    }
+
+    /// Returns when the held dumps have been walked (CATALOG C4).
+    public func catalogWalked() async {
+        await opening?.value
+        await catalogWalk?.settled()
     }
 
     /// What the console's Status shows, read at each ask.

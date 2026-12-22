@@ -20,6 +20,9 @@ public enum UEFICatalogWalk {
 
     public struct Result: Equatable, Sendable {
         public var composition: CatalogComposition
+        /// Every module found, the EC images of a BIOS flash included, which
+        /// the composition leaves out (CATALOG C4, C5).
+        public var finds: CatalogFinds
     }
 
     public static func walk(dump: SHA256Digest, image: UEFIImage,
@@ -40,14 +43,19 @@ public enum UEFICatalogWalk {
                                        guid: file?.guid?.description))
         }
         if !images.isEmpty {
-            // An EC image in a BIOS flash is not the BIOS's (C5).
-            return Result(composition: CatalogComposition(dump: dump, profile: .uefi, walk: version, entries: images))
+            // An EC image in a BIOS flash is not the BIOS's (C5), but it is
+            // in the dump.
+            return Result(composition: CatalogComposition(dump: dump, profile: .uefi, walk: version, entries: images),
+                          finds: CatalogFinds(dump: dump, profile: .uefi, walk: version,
+                                              entries: images + ecs.map(\.entry)))
         }
         if !ecs.isEmpty {
             return Result(composition: CatalogComposition(dump: dump, profile: .ec, walk: version,
-                                                          entries: ecs.map(\.entry)))
+                                                          entries: ecs.map(\.entry)),
+                          finds: CatalogFinds(dump: dump, profile: .ec, walk: version, entries: ecs.map(\.entry)))
         }
-        return Result(composition: CatalogComposition(dump: dump, profile: .other, walk: version, entries: []))
+        return Result(composition: CatalogComposition(dump: dump, profile: .other, walk: version, entries: []),
+                      finds: CatalogFinds(dump: dump, profile: .other, walk: version, entries: []))
     }
 
     /// At each level from the top down to the node: which of the siblings of

@@ -417,7 +417,11 @@ public final class DocumentRegistry: AgentDocumentSet {
         }
     }
 
+    /// Called after the list changed on disk: an upload, a delete, a rename.
+    public var changed: (@MainActor () -> Void)?
+
     private func save() throws {
+        defer { changed?() }
         let saved = Saved(nextID: nextID, documents: rows.map { row in
             SavedRow(id: row.id, path: row.path.path, name: row.name, file: row.file, note: row.note,
                      uploaded: row.uploaded,

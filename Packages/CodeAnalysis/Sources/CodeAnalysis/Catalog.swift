@@ -157,9 +157,10 @@ public struct CatalogDump: Codable, Equatable, Sendable {
     }
 }
 
-/// What a module was made from (CATALOG "Source"): recorded by
-/// `ghidra_create`, once per module and dump, or given on the Catalogue page
-/// with no dump. It outlives its dump.
+/// A dump a module is known to come from (CATALOG "Source"): recorded by
+/// `ghidra_create` (`create`) or by the server's walk of a dump it holds
+/// (`walk`, C4), once per module and dump whichever came first, or given on
+/// the Catalogue page with no dump. It outlives its dump.
 public struct CatalogSource: Codable, Equatable, Sendable {
     public var module: SHA256Digest
     /// Nil for a source the administrator gave with no dump.
@@ -174,11 +175,20 @@ public struct CatalogSource: Codable, Equatable, Sendable {
     public var word: CatalogWord?
     /// Firmware withdrawn from this source (C6): never given again.
     public var withdrawn: [String]
+    /// How it was recorded: `create`, `walk`, or both. Nil in a book written
+    /// before C4, whose sources were all a create's.
+    public var by: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case module, dump, cut, firmware, word, withdrawn
+        case module, dump, cut, firmware, word, withdrawn, by
         case isEC = "is_ec"
     }
+
+    public static let byCreate = "create"
+    public static let byWalk = "walk"
+
+    /// How it was recorded, a book before C4 read as a create.
+    public var ways: [String] { by ?? (dump == nil ? [] : [Self.byCreate]) }
 
     public init(module: SHA256Digest, dump: SHA256Digest?, isEC: Bool, cut: Bool = false, firmware: String? = nil,
                 word: CatalogWord? = nil, withdrawn: [String] = []) {
@@ -625,10 +635,60 @@ extension CatalogBook {
     public mutating func made(_ module: SHA256Digest, isEC: Bool, from dump: SHA256Digest, cut: Bool,
                               file: String? = nil) -> CatalogSource {
         record(dump: dump, file: file)
-        if let existing = source(module, dump) { return existing }
-        sources.append(CatalogSource(module: module, dump: dump, isEC: isEC, cut: cut && isEC))
+        if let at = sources.firstIndex(where: { $0.module == module && $0.dump == dump }) {
+            if !sources[at].ways.contains(CatalogSource.byCreate) {
+                sources[at].by = sources[at].ways + [CatalogSource.byCreate]
+            }
+            return sources[at]
+        }
+        var made = CatalogSource(module: module, dump: dump, isEC: isEC, cut: cut && isEC)
+        made.by = [CatalogSource.byCreate]
+        sources.append(made)
         resolve(dump: dump)
         return source(module, dump)!
+    }
+
+    /// The server's walk found `module` in `dump`, a dump it holds (C4): a
+    /// `walk` source, once, given the firmware the dump's description finds.
+    /// A source already there only learns the way; a firmware withdrawn from
+    /// it is not given again (C6).
+    @discardableResult
+    public mutating func found(_ module: SHA256Digest, isEC: Bool, in dump: SHA256Digest, cut: Bool) -> CatalogSource {
+        record(dump: dump, file: nil)
+        if let at = sources.firstIndex(where: { $0.module == module && $0.dump == dump }) {
+            if !sources[at].ways.contains(CatalogSource.byWalk) {
+                sources[at].by = sources[at].ways + [CatalogSource.byWalk]
+            }
+            return sources[at]
+        }
+        var found = CatalogSource(module: module, dump: dump, isEC: isEC, cut: cut && isEC)
+        found.by = [CatalogSource.byWalk]
+        sources.append(found)
+        resolve(dump: dump)
+        return source(module, dump)!
+    }
+
+    /// An agent's description of a dump withdrawn as a whole, on the
+    /// person's word (C6): the description and the tie go, and with them
+    /// every link of that dump's sources that rests only on them, however
+    /// they were recorded. The sources stay, with no firmware.
+    public mutating func withdrawDescription(of dump: SHA256Digest, word: CatalogWord) throws {
+        if word.by != .console, word.by != .agentPerson { throw CatalogRefusal.noWord }
+        guard let at = dumps.firstIndex(where: { $0.sha256 == dump }) else { throw CatalogRefusal.noLink }
+        guard let described = dumps[at].describedBy else { throw CatalogRefusal.noLink }
+        guard described.by != .console else { throw CatalogRefusal.described }
+        let tie = dumps[at].firmware
+        for index in sources.indices where sources[index].dump == dump {
+            let rests = sources[index].cut ? sources[index].word == described
+                : (tie != nil && sources[index].firmware == tie)
+            guard rests else { continue }
+            sources[index].firmware = nil
+            sources[index].word = nil
+        }
+        dumps[at].description = nil
+        dumps[at].describedBy = nil
+        dumps[at].firmware = nil
+        sweep()
     }
 
     /// Whether a source's firmware is an instance "Not identified".
@@ -900,6 +960,45 @@ public struct CatalogComposition: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey { case schema, dump, profile, walk, entries }
 }
 
+/// Every module the server's walk found in a dump it holds (CATALOG C4): the
+/// composition's, and the EC images of a BIOS flash, which the composition
+/// leaves out (C5). Kept per dump and walk version beside the composition, it
+/// is the index from a module's identity to the held dumps holding it.
+public struct CatalogFinds: Codable, Equatable, Sendable {
+    public var schema: Int
+    public var dump: SHA256Digest
+    public var profile: CatalogProfile
+    public var walk: Int
+    public var entries: [CatalogEntry]
+
+    public static let currentSchema = 1
+
+    public init(dump: SHA256Digest, profile: CatalogProfile, walk: Int, entries: [CatalogEntry]) {
+        self.schema = Self.currentSchema
+        self.dump = dump
+        self.profile = profile
+        self.walk = walk
+        self.entries = entries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try container.decode(Int.self, forKey: .schema)
+        guard schema <= Self.currentSchema else {
+            throw CodeAnalysisError.io("a dump's finds have schema \(schema); this build reads up to \(Self.currentSchema)")
+        }
+        dump = try container.decode(SHA256Digest.self, forKey: .dump)
+        profile = try container.decode(CatalogProfile.self, forKey: .profile)
+        walk = try container.decode(Int.self, forKey: .walk)
+        entries = try container.decode([CatalogEntry].self, forKey: .entries)
+    }
+
+    enum CodingKeys: String, CodingKey { case schema, dump, profile, walk, entries }
+
+    /// Whether an entry is an EC image cut from a BIOS dump (C5).
+    public func isCut(_ entry: CatalogEntry) -> Bool { entry.kind == "EC" && profile == .uefi }
+}
+
 extension CatalogComposition {
     /// The composition's fingerprint: the SHA-256 of its module identities,
     /// each once, sorted. Two equal fingerprints are two equal compositions.
@@ -959,6 +1058,31 @@ extension ContentStore {
             throw error
         } catch {
             throw CodeAnalysisError.io("\(url.path): \(error)")
+        }
+    }
+
+    func findsURL(_ dump: SHA256Digest, walk: Int) -> URL {
+        catalogURL.appendingPathComponent("finds", isDirectory: true)
+            .appendingPathComponent("\(dump.hex)-w\(walk).json", isDirectory: false)
+    }
+
+    /// What the walk found in a held dump at that version, or nil while it
+    /// has not walked it (C4).
+    public func finds(of dump: SHA256Digest, walk: Int) throws -> CatalogFinds? {
+        let url = findsURL(dump, walk: walk)
+        guard hasFile(url) else { return nil }
+        do {
+            return try decoder.decode(CatalogFinds.self, from: readFile(url))
+        } catch let error as CodeAnalysisError {
+            throw error
+        } catch {
+            throw CodeAnalysisError.io("\(url.path): \(error)")
+        }
+    }
+
+    public func writeFinds(_ finds: CatalogFinds) throws {
+        try withLock {
+            try atomicWrite(try encoder.encode(finds), to: findsURL(finds.dump, walk: finds.walk))
         }
     }
 

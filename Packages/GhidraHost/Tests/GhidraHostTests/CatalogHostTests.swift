@@ -288,4 +288,194 @@ final class CatalogHostTests: XCTestCase {
             "module": "ab", "word": "person", "quote": "x", "device": ["board": "B"]]), console: true)
         XCTAssertEqual(request.word.by, .console)
     }
+
+    // MARK: - C4: the walk's sources on the host (CATALOG C4 and C6, §20.2 cases 10–17)
+
+    /// §20.2 cases 10 and 15a: a held dump's walk gives the modules of the
+    /// store found in it a `walk` source, and leaves the ones no store holds;
+    /// the finds are kept, and the dump is not given a source twice.
+    func testAHeldDumpWalkedFindsTheStoreModulesOnce() async throws {
+        let a = try publish("A")
+        _ = await host.catalogStatesNow()
+        let dump = digest("dump-c4")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1, entries: [
+            CatalogEntry(module: digest("A"), name: "A", kind: "PE32"),
+            CatalogEntry(module: digest("X"), name: "X", kind: "PE32"),
+        ])
+        let held = await host.catalogHold([dump], walk: 1)
+        XCTAssertEqual(held, [dump], "no finds kept yet")
+        let walked = try await host.catalogWalked(composition(dump, ["A", "X"]), finds: finds)
+        XCTAssertEqual(walked.found, 1, "only A is of the store")
+        XCTAssertEqual(walked.new, 1)
+        let book = try store.catalogBook()
+        XCTAssertEqual(book.source(a, dump)?.ways, ["walk"])
+        XCTAssertNil(book.source(digest("X"), dump), "X is of no store")
+        let heldAgain = await host.catalogHold([dump], walk: 1)
+        XCTAssertEqual(heldAgain, [], "the finds are kept")
+        let again = try await host.catalogWalked(composition(dump, ["A", "X"]), finds: finds)
+        XCTAssertEqual(again.found, 1)
+        XCTAssertEqual(again.new, 0, "the source is already there")
+    }
+
+    /// C4 "for each dump the server holds": a dump the server does not hold
+    /// is not walked — no source, whatever the store holds of it.
+    func testAWalkOfADumpNotHeldRecordsNothing() async throws {
+        let a = try publish("A")
+        _ = await host.catalogStatesNow()
+        let dump = digest("dump-not-held")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1,
+                                 entries: [CatalogEntry(module: a, name: "A", kind: "PE32")])
+        let walked = try await host.catalogWalked(composition(dump, ["A"]), finds: finds)
+        XCTAssertEqual(walked.found, 0)
+        XCTAssertEqual(walked.new, 0)
+        XCTAssertNil(try store.catalogBook().source(a, dump))
+    }
+
+    /// §20.2 cases 14 and 15a: a module published after the dump's walk gets
+    /// its `walk` source from the index, without walking anything. The helper
+    /// `publish(_:)` writes the store behind the host, so the source is given
+    /// by `catalogFindSources(of:)`, as the host's publish route gives it.
+    func testAModulePublishedAfterTheWalkGetsItsSourceFromTheIndex() async throws {
+        let m = digest("M")
+        let dump = digest("dump-m")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1,
+                                 entries: [CatalogEntry(module: m, name: "M", kind: "PE32")])
+        _ = await host.catalogHold([dump], walk: 1)
+        let walked = try await host.catalogWalked(composition(dump, ["M"]), finds: finds)
+        XCTAssertEqual(walked.found, 0, "M is not of the store yet")
+        XCTAssertNil(try store.catalogBook().source(m, dump))
+        _ = try publish("M")
+        await host.catalogFindSources(of: m)
+        XCTAssertEqual(try store.catalogBook().source(m, dump)?.ways, ["walk"])
+    }
+
+    /// §20.2 case 10: a described dump walked with a published module: the
+    /// module's source is listed with `walk` and the dump's firmware, and the
+    /// answer opened again keeps the firmware.
+    func testAWalkedModuleOfADescribedDumpIsListedWithItsFirmware() async throws {
+        let module = try publish("PeiCore")
+        _ = await host.catalogStatesNow()
+        let dump = digest("dump-c4-described")
+        try await host.describeCatalogDump(dump, file: nil, CatalogDescription(board: "NM-D562", profile: .uefi),
+                                           by: "admin")
+        _ = await host.catalogHold([dump], walk: 1)
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1,
+                                 entries: [CatalogEntry(module: module, name: "PeiCore", kind: "PE32")])
+        _ = try await host.catalogWalked(composition(dump, ["PeiCore"]), finds: finds)
+        let answer = try await host.catalog(CatalogQuery(subject: .module(module.hex)))
+        let object = try json(answer)
+        let sources = try XCTUnwrap(object["sources"] as? [[String: Any]])
+        XCTAssertEqual(sources.count, 1)
+        XCTAssertEqual(sources.first?["by"] as? [String], ["walk"])
+        XCTAssertFalse(sources.first?["firmware"] is NSNull)
+        let opened = try XCTUnwrap(GhidraHost.openedCatalog(answer))
+        XCTAssertFalse(opened["firmware"] is NSNull)
+    }
+
+    /// §20.2: a module with no source and no link has no `catalog` to open.
+    func testTheOpenedCatalogOfAModuleWithNoSourceAndNoLinkIsNil() async throws {
+        let module = try publish("Nobody")
+        let answer = try await host.catalog(CatalogQuery(subject: .module(module.hex)))
+        XCTAssertNil(GhidraHost.openedCatalog(answer))
+    }
+
+    /// C6: an agent's description of a dump withdrawn as a whole takes every
+    /// link of it, however its source was recorded; a console's description
+    /// is refused.
+    func testAWholeDescriptionWithdrawTakesEveryLinkOfTheDump() async throws {
+        let dump = digest("dump-agent")
+        let first = try publish("First")
+        _ = await host.recordCatalogSource(module: first, isEC: false, origin: CatalogOrigin(dump: dump))
+        _ = try await host.catalogLink(try body(["module": first.hex, "word": "person",
+                                                  "quote": "the person: NM-D562, Legion 5, 1.20",
+                                                  "device": ["board": "NM-D562", "model": "Legion 5",
+                                                             "version": "1.20"]]))
+        let book = try store.catalogBook()
+        let tie = try XCTUnwrap(book.firmware(of: first).first)
+        let second = try publish("Second")
+        _ = await host.catalogStatesNow()
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1, entries: [
+            CatalogEntry(module: first, name: "First", kind: "PE32"),
+            CatalogEntry(module: second, name: "Second", kind: "PE32"),
+        ])
+        _ = await host.catalogHold([dump], walk: 1)
+        let walked = try await host.catalogWalked(composition(dump, ["First", "Second"]), finds: finds)
+        XCTAssertEqual(walked.found, 2)
+        XCTAssertEqual(walked.new, 1)
+        XCTAssertEqual(try store.catalogBook().source(second, dump)?.firmware, tie, "the second module is linked")
+        _ = try await host.catalogLink(try body(["module": first.hex, "dump": dump.hex, "withdraw": true,
+                                                  "word": "person", "quote": "the person: wrong board"]))
+        let after = try store.catalogBook()
+        XCTAssertNil(after.source(first, dump)?.firmware)
+        XCTAssertNil(after.source(second, dump)?.firmware)
+        XCTAssertNil(after.dump(dump)?.description)
+        XCTAssertTrue(after.firmware.isEmpty)
+
+        let consoleDump = digest("dump-console")
+        let other = try publish("Other")
+        _ = await host.recordCatalogSource(module: other, isEC: false, origin: CatalogOrigin(dump: consoleDump))
+        try await host.describeCatalogDump(consoleDump, file: nil, CatalogDescription(board: "NM-D562", profile: .uefi),
+                                           by: "admin")
+        await refused("described") {
+            try await self.host.catalogLink(try self.body(["module": other.hex, "dump": consoleDump.hex,
+                                                            "withdraw": true, "word": "person",
+                                                            "quote": "the person: wrong board"]))
+        }
+    }
+
+    /// §20.2 case 11: two held dumps of two boards, one published module found
+    /// in both by the walk — two walk sources and two firmware; a create on the
+    /// first dump merges into its source, which then holds both ways.
+    func testACreateOnAModuleWalkedInTwoBoardsKeepsBothWays() async throws {
+        let m = try publish("M")
+        _ = await host.catalogStatesNow()
+        let first = digest("board 1"), second = digest("board 2")
+        try await host.describeCatalogDump(first, file: nil, CatalogDescription(board: "NM-D562", profile: .uefi),
+                                           by: "admin")
+        try await host.describeCatalogDump(second, file: nil, CatalogDescription(board: "LA-L181P", profile: .uefi),
+                                           by: "admin")
+        _ = await host.catalogHold([first, second], walk: 1)
+        let findsFirst = CatalogFinds(dump: first, profile: .uefi, walk: 1,
+                                      entries: [CatalogEntry(module: m, name: "M", kind: "PE32")])
+        _ = try await host.catalogWalked(composition(first, ["M"]), finds: findsFirst)
+        let findsSecond = CatalogFinds(dump: second, profile: .uefi, walk: 1,
+                                       entries: [CatalogEntry(module: m, name: "M", kind: "PE32")])
+        _ = try await host.catalogWalked(composition(second, ["M"]), finds: findsSecond)
+        let book = try store.catalogBook()
+        XCTAssertEqual(book.sources(of: m).count, 2, "one walk source in each dump")
+        XCTAssertTrue(book.sources(of: m).allSatisfy { $0.ways.contains(CatalogSource.byWalk) }, "both are walk sources")
+        XCTAssertEqual(book.firmware(of: m).count, 2, "two boards, two firmware")
+        _ = await host.recordCatalogSource(module: m, isEC: false, origin: CatalogOrigin(dump: first))
+        let after = try store.catalogBook()
+        XCTAssertEqual(after.sources(of: m).count, 2, "the create merges into the first's source")
+        let source = try XCTUnwrap(after.source(m, first))
+        XCTAssertEqual(Set(source.ways), Set([CatalogSource.byCreate, CatalogSource.byWalk]),
+                       "the first's ways hold both create and walk")
+    }
+
+    /// §20.2 case 17: a dump the server no longer holds keeps the sources it
+    /// gave and gives none to a module published afterwards — its hold and its
+    /// index are gone with the removal.
+    func testARemovedDumpKeepsItsSourcesAndGivesNoneAfterwards() async throws {
+        let a = try publish("A")
+        _ = await host.catalogStatesNow()
+        let dump = digest("dump-17")
+        let m = digest("M")
+        let held = await host.catalogHold([dump], walk: 1)
+        XCTAssertEqual(held, [dump], "no finds kept yet")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1, entries: [
+            CatalogEntry(module: m, name: "M", kind: "PE32"),
+            CatalogEntry(module: a, name: "A", kind: "PE32"),
+        ])
+        let walked = try await host.catalogWalked(composition(dump, ["M", "A"]), finds: finds)
+        XCTAssertEqual(walked.found, 1, "only A is of the store")
+        XCTAssertNotNil(try store.catalogBook().source(a, dump), "A got its walk source while held")
+        XCTAssertNil(try store.catalogBook().source(m, dump), "M is not of the store yet")
+        _ = await host.catalogHold([], walk: 1)
+        _ = try publish("M")
+        await host.catalogFindSources(of: m)
+        let after = try store.catalogBook()
+        XCTAssertNil(after.source(m, dump), "the removed dump gives M no source")
+        XCTAssertNotNil(after.source(a, dump), "the source given before the removal stays")
+    }
 }

@@ -412,6 +412,13 @@ public enum GhidraTools {
            let review = reviewSummary(ticket) {
             object["review"] = review
         }
+        // A module opened with no dump known, or by `module`: `catalog` says
+        // what it already has, a `walk` source's firmware too (§20.2); null
+        // only with no source and no link.
+        if backend.keepsCatalog, object["catalog"] == nil {
+            let asked = try? await backend.catalog(Data("{\"module\":\"\(module.hex)\"}".utf8))
+            object["catalog"] = asked.flatMap(GhidraHost.openedCatalog) ?? NSNull()
+        }
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? hello
     }
 
