@@ -16,12 +16,30 @@
       if (value === undefined || value === null || value === false) continue;
       if (key === "class") el.className = value;
       else if (key === "text") el.textContent = value;
-      else if (key.startsWith("on")) { el.addEventListener(key.slice(2), value); el.__handlers = true; }
+      else if (key.startsWith("on")) { listen(el, key.slice(2)); el.__on[key.slice(2)] = value; el.__handlers = true; }
       else if (key === "value") el.value = value;
       else el.setAttribute(key, value === true ? "" : value);
     }
     append(el, children);
     return el;
+  }
+
+  // An element's handlers sit in `__on`, called through one listener per
+  // event: a node `refill` keeps takes the new copy's handlers, so a button
+  // acts on what the page shows now, not on what it showed when first drawn.
+  function listen(el, type) {
+    if (!el.__on) el.__on = {};
+    if (!(type in el.__on)) el.addEventListener(type, (event) => el.__on[type](event));
+  }
+
+  function adopt(was, node) {
+    if (node.__on) {
+      for (const type of Object.keys(node.__on)) listen(was, type);
+      was.__on = { ...node.__on };
+      was.__handlers = true;
+    }
+    const kept = was.childNodes, fresh = node.childNodes;
+    for (let i = 0; i < fresh.length && i < kept.length; i++) adopt(kept[i], fresh[i]);
   }
 
   function append(el, children) {
@@ -58,13 +76,14 @@
 
   // An element the new copy only changes inside, with no handlers of its own,
   // takes the new attributes and is filled the same way; anything else that
-  // differs is replaced. A node that reads the same stays, handlers and all.
+  // differs is replaced. A node that reads the same stays, with the new
+  // copy's handlers.
   function morph(el, wanted) {
     const old = [...el.childNodes];
     wanted.forEach((node, i) => {
       const was = old[i];
       if (!was) { el.append(node); return; }
-      if (sameNode(was, node)) return;
+      if (sameNode(was, node)) { adopt(was, node); return; }
       if (was.nodeType === Node.ELEMENT_NODE && node.nodeType === Node.ELEMENT_NODE
           && was.tagName === node.tagName && !node.__handlers && !was.__handlers
           && !(was instanceof HTMLInputElement) && !(was instanceof HTMLTextAreaElement)
