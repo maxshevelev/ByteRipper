@@ -1,4 +1,4 @@
-# The repository's catalogue: models, boards, firmware, modules (agreed 2026-12-22, rewritten 2026-12-22)
+# The repository's catalogue: boards, firmware, modules (agreed 2026-12-22, rewritten 2026-12-22, boards first 2026-12-22)
 
 After RM, ECM and Coder2 on drafts 1 and 2, and the person's words. What
 matters is a published module tied to a board and a firmware version. A dump
@@ -17,12 +17,27 @@ see which models' and boards' firmware the server has reviewed.
 - **Dump**: bytes given to the server for review, named by their SHA-256.
   Dumps are added to the console and removed from it at will. Adding one, or
   removing one, changes nothing in the catalogue.
-  - A dump carries a **description**: `vendor`, `model`, `board`, `version`,
-    `chip` and `profile` (`uefi`, `ec` or `other`). The administrator writes
-    it in the console when the dump is added, or later. Any field may stay
-    empty: it is not known, and may be filled in later.
+  - A dump carries a **description**: `board`, `profile` (`uefi`, `ec` or
+    `other`), `vendor`, `model`, `version` and `chip`. The administrator
+    writes it in the console when the dump is added, or later.
+    - **The board is required**: the board is what names the hardware a
+      firmware was built for, and a description with no board is refused.
+      Without it every module would end in one heap.
+    - Every other field may stay empty: it is not known, and may be filled
+      in later.
   - A dump with no description saved is a dump nobody has described.
   - The file's name is kept as an optional note.
+- **Composition**: the identities of every module a dump holds (C1): each
+  PE32/TE image of a BIOS dump, the EC image of an EC dump. It is computed
+  once per dump, by the server from the dump's bytes, or by the app from a
+  dump open there, which sends it with the first `ghidra_create` from that
+  dump (§20.2). It is kept under the dump's SHA-256 and the walk's version,
+  and is what tells two dumps of one board apart (C3).
+  - Two compositions are compared only at one walk version. A newer walk
+    computes the server's own dumps again and keeps the older version's
+    composition beside the new one, so a dump an app still walks at the older
+    version has one in common; it re-ties nothing already tied (C3 "A dump is
+    tied once").
 - **Source**: what a module was made from, recorded when `ghidra_create` makes
   or opens the module from a dump. It holds the dump's SHA-256 and a copy of
   the firmware the dump describes. The administrator may also give a module
@@ -30,31 +45,40 @@ see which models' and boards' firmware the server has reviewed.
   with no dump. A module made from several dumps has
   several sources. A source outlives its dump: removing the dump removes
   nothing.
-- **Device**: a model as its maker sells it. Fields: `vendor`, `model`,
-  `board` (`NM-D562`), and a free `note`. One board in two models is two
-  devices, since each model can carry a BIOS of its own. The tree shows
-  model, then board.
-  - Each of `vendor`, `model` and `board` may be unknown. The tree shows
-    "Unknown model" or "Unknown board" until it is filled in, in the console.
+- **Device**: a board, with the model it is in when that is known. Fields:
+  `board` (`NM-D562`, always known), `vendor`, `model`, and a free `note`.
+  One board in two models is two devices when their firmware differ.
+  - `vendor` and `model` may be unknown and filled in later, in the console.
     Filling a field in changes no link.
 - **Firmware**: one version of one chip's firmware, the node modules stand
   under. Fields: `devices` (at least one; one build can serve two models),
   `profile`, `chip` and `version`.
   - A firmware with no version is an **instance**: the firmware of one dump
     whose version nobody has named. It is shown as "BIOS dump" or "EC dump"
-    by its profile, numbered when a device has more than one.
-  - Equal version strings never merge two firmware by themselves.
+    by its profile, numbered when a board has more than one.
+  - Equal version strings never merge two firmware by themselves; equal
+    compositions do (C3).
 - **Link**: a module tied to a firmware. The relation is many to many: a
   firmware holds many modules, and one module, byte for byte the same, may
   stand under several firmware.
-- **Catalogue**: devices, their firmware, and under each firmware its linked
-  published modules. Each module shows its readiness, which is the code
+- **Catalogue**: boards, their firmware, and under each firmware its linked
+  published modules.
+  - **The board is the top of the tree.** A board's node is named by the
+    board alone ("LA-L181P"), unless the board has firmware that differ for
+    different models. Then each model's firmware stand under a node named
+    by the board and the model ("LA-L181P (Acer Nitro 5)", "LA-L181P (Acer
+    Predator Helios)"), and a firmware with no model stays under the board's
+    own node. Each module shows its readiness, which is the code
   navigator's three circles (Ghidra's analysis only, a review begun, a review
   complete; `ToolRowMarks.CodeReadiness`), and its revision.
   - **No firmware is empty.** A firmware exists in the catalogue only while at
     least one module linked to it is published. A device exists only while
     one of its firmware does.
-  - A module with no published revision is never listed.
+  - **Every module of the store is listed.** A module the store holds a
+    published revision of (Ghidra's analysis is one) stands in the catalogue:
+    under each firmware it is linked to, or, with no link, under "Unknown"
+    (C8). A module with no published revision is not in the store, and
+    is never listed.
 
 ## Rules
 
@@ -67,8 +91,8 @@ C2. **Where a module's firmware is known from.** In this order:
       console. It is the person's word; an empty field in it is the person's
       word that the field is not known.
     - **A review agent**, through `code_catalog_link` (TOOL_CONTRACTS §20.1),
-      when the module's dump has no description. It must name the model and
-      the board of every module it begins to review. It may take them from
+      when the module's dump has no description. It must name the board of
+      every module it begins to review, and the model when it is shown. It may take them from
       where they are shown:
       - the dump itself, where its bytes name them (an SMBIOS/DMI product
         name, a board id, a BIOS version string);
@@ -96,11 +120,19 @@ C2. **Where a module's firmware is known from.** In this order:
       - An EC chip read names neither. ITE's kit string
         ("ITE8380-EC-V0.00") and the ODM project code it answers with are
         not a board, so only the person's word or note is evidence there.
-    - Where nothing names the model or the board, the agent does not guess.
-      An agent that talks to the person asks; a subagent says so in its
-      report, and the session that briefed it asks. The person may answer
-      that a field is not known: it is then empty, on the person's word, with
-      a quote saying so. Waiting for an answer never stops the review.
+    - Where nothing names the board, the agent does not guess. An agent that
+      talks to the person asks; a subagent says so in its report, and the
+      session that briefed it asks. Until the board is named, the module
+      stands under "Unknown" (C8). The person may answer that the model is not
+      known: it is then empty, on the person's word, with a quote saying so.
+      A board is never accepted as not known. Waiting for an answer never
+      stops the review.
+    - **A dump that differs is identified.** Where a dump's composition
+      differs from every firmware of its board and profile (C3), its
+      description names a version, a model, or both, that tell it from them.
+      The agent, or the administrator, names them, from the dump's text (the
+      BIOS version string, DMI's product name) or the person; filling a field
+      the administrator left empty is not replacing the description.
     - A sibling module, or a file's name alone, is no evidence (as ghidra-ec
       2a keeps a board).
     - The person's word, whoever records it, wins over the dump's text.
@@ -110,13 +142,35 @@ C3. **Publishing makes the link.** A module is linked to the firmware its
     a firmware known (C2): at its first publish, or, for a module already
     published, at the moment the source is recorded or its firmware becomes
     known.
-    - The firmware is found when one device has the same vendor, model and
-      board, and one of its firmware has the same profile and version.
-      Otherwise the device, the firmware, or both are made then.
-    - An empty field never matches. A device with an empty field, and an
-      instance, are the device and the firmware of the dump they came from:
-      every module of that dump goes to the same one, and the modules of
-      another dump never do.
+    - **First by composition.** A dump whose composition, at one walk
+      version, is the composition of a dump already tied to a firmware of the
+      same board and profile is
+      that firmware, whatever its description's model and version: for the
+      code it is the same dump, whichever model it was read from. Its model is
+      not added to the firmware.
+    - **Then by the description.** Otherwise the firmware is found when one
+      device has the same board and model (compared without case and
+      surrounding spaces; an empty model matches an empty model), and one of
+      its firmware has the same profile and version, and the dumps tied to it
+      have no composition that differs. An empty version never matches: an
+      instance is reached only through its dump's tie, or by an equal
+      composition. Otherwise the device, the firmware, or
+      both are made then.
+    - **Not identified.** A dump whose composition differs from every
+      firmware of its board and profile, while its description names no
+      version or model that tells it from them (C2), is tied to an instance of
+      its own marked "Not identified" under its board. Its modules stand there,
+      not in a heap, until a version or a model is named; that edits the
+      instance (One place to correct). A dump whose composition is not known
+      (an app's dump that sent none), or has none at a walk version the other
+      dumps share, is compared by its description only.
+    - A `conflict` (one model and version, two compositions) may be a damaged
+      read: a corrupted module, a half-erased block. The console lists the
+      modules that differ, so the administrator compares them before naming a
+      version.
+    - An instance is the firmware of the dump it came from: every module of
+      that dump goes to the same one, and the modules of another dump never
+      do, unless their compositions are equal.
     - The link is never a proposal: what decided it is the description, the
       person's word or the agent's quoted evidence, recorded with the link.
     - **A dump is tied once.** When a dump's description first finds or makes
@@ -156,14 +210,19 @@ C5. **Kinds.** An EC module is linked only to an `ec` firmware, a PE32/TE
       (C2) goes to that source only, never to the BIOS dump's description.
     - **An EC module with no version is its firmware.** An EC image is the
       whole of the controller's firmware, so the same EC module is the same
-      EC firmware. An EC module with no version goes to the device's `ec`
+      EC firmware. An EC module with no version goes to the board's `ec`
       firmware that already holds that same module, whichever dump made it
       (a chip read or a BIOS copy, as NM-D562's EC in its two BIOS dumps), and,
-      where none does, to a new "EC dump" instance. This overrides C3's one
-      instance per dump. A PE32/TE module keeps C3: one module the same in two
+      where none does, to a new instance: "EC dump" when the board has no other
+      `ec` firmware, "Not identified" (C3) when it has one. This overrides C3's
+      one instance per dump. A PE32/TE module keeps C3: one module the same in two
       BIOS dumps says nothing of the rest of them.
     - It is never linked to an `ec` firmware holding another EC module: two EC
-      builds of one device are two firmware (as NM-D711's are).
+      builds of one board are two firmware (as NM-D711's are).
+    - For an EC build the version is the person's word (a date of the read,
+      the BIOS version it came with, or a label of theirs), since an EC image's
+      bytes name no version (C2); a model tells two EC builds apart only when
+      they come from two models.
 
 C6. **Removing.** A link goes when the administrator withdraws it, or an agent
     does on the person's word.
@@ -188,8 +247,12 @@ C7. **The catalogue is an index, not a source.** It shows which models',
     `board:`, ghidra-ec 2a) keeps its own way of knowing the board. A module's
     review rules follow its kind as `ghidra_create` set it, never its links.
 
-C8. **Not linked.** A published module with no link (no source whose firmware
-    is known) stands under "Not linked" until its firmware is named.
+C8. **Unknown.** A published module with no link (no source whose
+    firmware is known: made before the catalogue, from a dump nobody
+    described, or waiting for its board to be named) stands under "Unknown",
+    a node of the tree after the boards, until its board is named. It is the
+    list a person works through to tie modules to their boards: each row says
+    whether the module was made from a dump the server knows of.
 
 C9. **Readers.** One answer of the server, the same for all three, and the
     app computes nothing:
@@ -214,8 +277,9 @@ C12. **The app's Analysis Server tab.**
     - **The connection.** It shows the connection's state (the server,
       whether it answers, since when) and a button to Settings ▸ Code
       Analysis. With no connection, only the error.
-    - **The tree.** The navigator on the left is model → board → firmware (by
-      version, or the instance's name) → module.
+    - **The tree.** The navigator on the left is board (or board and model,
+      as "Catalogue" says) → firmware (by version, or the instance's name) →
+      module, and last "Unknown" → module (C8).
     - **A module's row.**
       - Readiness is the code navigator's circle after the name, with no
         word: empty (Ghidra's analysis only), half (a review begun), full
@@ -247,11 +311,12 @@ R5).
    with dumps' descriptions, sources, devices, firmware and links, its tag,
    version and fixtures. Schema 1 as committed never left the repository (no
    server wrote it), so it is redefined, and its fixtures are replaced.
-3. **The walk goes.** The catalogue reads no dump, so `UEFICatalogWalk` and
-   `CatalogComposition` are removed with their tests.
+3. **The walk** (`UEFICatalogWalk`, `CatalogComposition`), back from
+   6393029d and 473e5bf9, now only for compositions (C3): the identities of a
+   dump's modules, compared as a set. The app sends one with `dump_sha256`.
 4. **The catalogue's answer** (pure): the book and the published modules'
-   states to the tree, with "Not linked", and no firmware without a published
-   module.
+   states to the tree, with "Unknown" holding every published module
+   with no link, and no firmware without a published module.
 5. **Server.**
    - The book is kept beside `documents.json`.
    - A source is recorded at `ghidra_create`: from the document's bytes on
@@ -267,7 +332,11 @@ R5).
      ghidra-ec E1a (ECM), and the review kit on the server carries them.
 6. **Console.**
    - The form that adds a dump, and the dump's page, take its description
-     (C2); any field may stay empty and be set later.
+     (C2): the board required, any other field empty and set later.
+   - A firmware "Not identified", and two firmware of one board with the
+     same model and version but different compositions, are shown to the
+     administrator to resolve, with the modules whose identities differ
+     between their compositions.
    - The Catalogue page: the tree; device and firmware forms; withdrawing a
      link; merging two devices.
    - Help anchors, the English page, and its translations through
@@ -277,9 +346,10 @@ R5).
      person wrote to the documents.
    - Each published module gets a source from the document its project
      records, and is linked when that dump is described (C3).
-   - What stays in "Not linked" (modules of deleted documents, and those that
+   - What stays under "Unknown" (modules of deleted documents, and those that
      recorded no source) goes to the person as one list.
-8. **App.** `ghidra_create` sends `dump_sha256`. The Analysis Server tab
+8. **App.** `ghidra_create` sends `dump_sha256`, and the dump's
+   composition the first time. The Analysis Server tab
    (C12):
    - the Window menu command, the cloud's click;
    - the connection's state and the Settings button;
@@ -291,6 +361,7 @@ R5).
 - NM-D711's two EC modules are two builds, so two firmware:
   - the chip read 4cd959a4…, whose dump is not on the server: at the install
     the administrator gives it a source with no dump on the Catalogue page,
-    an EC instance of board NM-D711, once the person names its model (the
-    module's name gives the board, not the model);
+    an EC instance of board NM-D711, on the person's word for that module (a
+    module's name is no evidence: C2); the model stays empty until the person
+    names it;
   - the BIOS copy d9039697…, an "EC dump" of the same device (C5).
