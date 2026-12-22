@@ -272,6 +272,9 @@ public actor GhidraHost {
     var roomTaken: Set<SHA256Digest> = []
     /// The most owners that run at once; `Configuration.maxOwners` until the server sets it.
     lazy var maxOwners: Int = configuration.maxOwners
+    /// Each published module's state as the catalogue shows it, read once
+    /// and kept by every publish (`GhidraHost+Catalog`).
+    var catalogStates: [SHA256Digest: CatalogStateRead] = [:]
     var republishRows: [RepublishRow] = []
     var republishRunning = false
     var republishStopAsked = false
@@ -729,6 +732,7 @@ public actor GhidraHost {
                 return try await publishBody(module, by: by, options: options, holder: holder, byHost: byHost)
             }
             let rev = publication.manifest.reading?.rev
+            catalogPublished(publication.manifest)
             note(rev != nil && rev == before ? ActivityLog.Kind.publishUnchanged : ActivityLog.Kind.publish,
                  module, holder: caller, by: by, revision: rev)
             return publication

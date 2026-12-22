@@ -65,6 +65,12 @@ struct CurrentGhidraBackend: GhidraBackend {
     func openImage(_ image: Data, name: String, document: String?, node: String?) async throws -> Data {
         try await resolve().openImage(image, name: name, document: document, node: node)
     }
+    func openImage(_ image: Data, name: String, document: String?, node: String?,
+                   origin: CatalogOrigin?) async throws -> Data {
+        try await resolve().openImage(image, name: name, document: document, node: node, origin: origin)
+    }
+    func catalog(_ arguments: Data) async throws -> Data { try await resolve().catalog(arguments) }
+    func catalogLink(_ arguments: Data) async throws -> Data { try await resolve().catalogLink(arguments) }
     func openModule(_ module: SHA256Digest) async throws -> Data { try await resolve().openModule(module) }
     func readCall(_ module: SHA256Digest, _ call: String, query: [String: String]) async throws -> Data {
         try await resolve().readCall(module, call, query: query)

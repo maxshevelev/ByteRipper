@@ -190,7 +190,8 @@ public final class Server {
                                   leases: ghidra.map { GhidraRoutes.consoleLeases($0) },
                                   issues: ghidra.flatMap(GhidraRoutes.consoleIssues),
                                   tickets: ghidra.flatMap(GhidraRoutes.consoleTickets),
-                                  events: events.map { [log] in Self.consoleEvents($0, say: log) }, log: log,
+                                  events: events.map { [log] in Self.consoleEvents($0, say: log) },
+                                  catalog: ghidra.map { GhidraRoutes.consoleCatalog($0) }, log: log,
                                   status: { [weak self] in await self?.status() ?? Self.noStatus })
         } catch {
             stop()

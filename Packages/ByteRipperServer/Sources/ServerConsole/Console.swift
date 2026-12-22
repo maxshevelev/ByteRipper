@@ -34,13 +34,15 @@ public struct Console: Sendable {
     public let tickets: ConsoleTickets?
     /// Publishes, leases, starts and stops: nil without the store.
     public let events: ConsoleEvents?
+    /// The catalogue of reviewed firmware: nil without a Ghidra role.
+    public let catalog: ConsoleCatalog?
     let log: @Sendable (String) -> Void
     let assets: ConsoleAssets
 
     public init(registry: DocumentRegistry, tokens: TokenStore, authorizer: ServerAuthorizer,
                 gate: SignInGate = SignInGate(), rest: RESTActivity, mcp: ServerActivity?,
                 agent: ConsoleAgent? = nil, leases: ConsoleLeases? = nil, issues: ConsoleIssues? = nil,
-                tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil,
+                tickets: ConsoleTickets? = nil, events: ConsoleEvents? = nil, catalog: ConsoleCatalog? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in },
                 status: @escaping @Sendable () async -> ConsoleStatus) throws {
         self.registry = registry
@@ -55,6 +57,7 @@ public struct Console: Sendable {
         self.issues = issues
         self.tickets = tickets
         self.events = events
+        self.catalog = catalog
         self.log = log
         assets = try ConsoleAssets.load()
     }
@@ -112,6 +115,24 @@ public struct Console: Sendable {
             let by = request.principal?.name ?? "an administrator"
             let closed = try await leases.close(request.parameters["module"] ?? "", by)
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: closed)
+        }
+
+        // The catalogue: every account of the console reads it; describing a
+        // dump and linking a module is the right `catalog`'s (§20.1).
+        let catalog = self.catalog
+        add("POST", "/admin/api/catalog", .any([.consoleRead, .catalog, .tokensOwn]), maxBodyBytes: 16 << 10) { request in
+            guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: try await catalog.read(request.body))
+        }
+        add("POST", "/admin/api/catalog/describe", .permission(.catalog), maxBodyBytes: 16 << 10) { request in
+            guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            let data = try await catalog.describe(request.body, request.principal?.name ?? "an administrator")
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+        add("POST", "/admin/api/catalog/link", .permission(.catalog), maxBodyBytes: 16 << 10) { request in
+            guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            let data = try await catalog.link(request.body, request.principal?.name ?? "an administrator")
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
         // What agents reported about the tools, and an administrator's resolve.

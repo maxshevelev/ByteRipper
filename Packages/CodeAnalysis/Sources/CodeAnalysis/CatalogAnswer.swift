@@ -274,7 +274,7 @@ public struct CatalogAnswer: Sendable {
         return (module, links, sources)
     }
 
-    func resolve(_ text: String) throws -> SHA256Digest {
+    public func resolve(_ text: String) throws -> SHA256Digest {
         let wanted = text.lowercased()
         guard !wanted.isEmpty, wanted.count <= 64, wanted.allSatisfy(\.isHexDigit) else { throw Refusal.badModule }
         let known = Set(published.keys).union(book.modules)

@@ -39,6 +39,7 @@ permissions; `review` is given to an account by itself.
 | `tokens.own`: the account's own tokens | yes | yes | yes |
 | `records.own`: the issues and tickets of the account's agents, read only | yes | yes | yes |
 | `review`: take modules into work and publish reviews | yes | no | when an administrator gives it; off at first |
+| `catalog`: describe dumps and link modules in the catalogue (`Design/CATALOG.md`); reading it needs none | yes | no | no |
 
 ## 3. Tokens
 

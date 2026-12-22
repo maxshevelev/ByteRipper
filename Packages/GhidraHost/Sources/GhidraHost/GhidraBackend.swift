@@ -57,6 +57,14 @@ public protocol GhidraBackend: Sendable {
     func typeLibrary(_ request: GhidraHost.TypeLibraryRequest) async throws -> Data
     /// A review's name for a GUID, offered to the GUID registry.
     func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data
+    /// `openImage` with where the bytes came from, for the catalogue
+    /// (TOOL_CONTRACTS §20.2): the answer carries `catalog`.
+    func openImage(_ image: Data, name: String, document: String?, node: String?,
+                   origin: CatalogOrigin?) async throws -> Data
+    /// `code_catalog` (§20): its arguments as the tool took them, as JSON.
+    func catalog(_ arguments: Data) async throws -> Data
+    /// `code_catalog_link` (§20.1): its arguments as the tool took them, as JSON.
+    func catalogLink(_ arguments: Data) async throws -> Data
 }
 
 public extension GhidraBackend {
@@ -102,6 +110,16 @@ public extension GhidraBackendWithoutServer {
     }
     func addGuid(_ request: GhidraHost.GuidAddRequest) async throws -> Data {
         throw GhidraHostError(.install, "this backend keeps no GUID registry: there is no analysis server to keep it.")
+    }
+    func openImage(_ image: Data, name: String, document: String?, node: String?,
+                   origin: CatalogOrigin?) async throws -> Data {
+        try await openImage(image, name: name, document: document, node: node)
+    }
+    func catalog(_ arguments: Data) async throws -> Data {
+        throw GhidraHostError(.install, "this backend keeps no catalogue: there is no analysis server to keep it.")
+    }
+    func catalogLink(_ arguments: Data) async throws -> Data {
+        throw GhidraHostError(.install, "this backend keeps no catalogue: there is no analysis server to keep it.")
     }
 }
 
@@ -248,8 +266,32 @@ extension GhidraHost: GhidraBackend {
     }
 
     public func openImage(_ image: Data, name: String, document: String?, node: String?) async throws -> Data {
-        try await create(module: image, name: name, source: .init(document: document, node: node))
-        return try await read(Self.moduleDigest(of: image), "/v1/hello")
+        try await openImage(image, name: name, document: document, node: node, origin: nil)
+    }
+
+    public func openImage(_ image: Data, name: String, document: String?, node: String?,
+                          origin: CatalogOrigin?) async throws -> Data {
+        let state = try await create(module: image, name: name, source: .init(document: document, node: node))
+        let module = Self.moduleDigest(of: image)
+        let hello = try await read(module, "/v1/hello")
+        guard let origin else { return hello }
+        let catalog = await recordCatalogSource(module: module, isEC: state.module.kind == "EC", origin: origin)
+        return Self.merging(hello, ["catalog": catalog ?? NSNull()])
+    }
+
+    /// A JSON object with more keys beside its own.
+    static func merging(_ data: Data, _ keys: [String: Any]) -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return data }
+        for (key, value) in keys { object[key] = value }
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? data
+    }
+
+    public func catalog(_ arguments: Data) async throws -> Data {
+        try await catalog(try Self.catalogQuery(arguments))
+    }
+
+    public func catalogLink(_ arguments: Data) async throws -> Data {
+        try await catalogLink(try Self.catalogLinkRequest(arguments))
     }
 
     public func openModule(_ module: SHA256Digest) async throws -> Data {
@@ -363,10 +405,36 @@ public struct GhidraRemote: GhidraBackend {
     public func listModules() async throws -> Data { try await call("GET", "modules") }
 
     public func openImage(_ image: Data, name: String, document: String?, node: String?) async throws -> Data {
+        try await openImage(image, name: name, document: document, node: node, origin: nil)
+    }
+
+    /// The dump's SHA-256, its file and whether the image is cut go in the
+    /// query; a composition, when there is one to send, turns the body into
+    /// JSON holding the image and it (§20.2 `dump_sha256`, `dump_modules`).
+    public func openImage(_ image: Data, name: String, document: String?, node: String?,
+                          origin: CatalogOrigin?) async throws -> Data {
         var query = ["name": name]
         query["document"] = document
         query["node"] = node
-        return try await call("POST", "modules", query: query, body: image, timeout: 1800)
+        var body = image
+        if let origin {
+            query["dump_sha256"] = origin.dump.hex
+            query["dump_file"] = origin.file
+            if origin.cut { query["dump_cut"] = "1" }
+            if let composition = origin.composition {
+                query["body"] = "json"
+                body = try JSONEncoder().encode(GhidraHost.CreateBody(image: image, dumpModules: composition))
+            }
+        }
+        return try await call("POST", "modules", query: query, body: body, timeout: 1800)
+    }
+
+    public func catalog(_ arguments: Data) async throws -> Data {
+        try await call("POST", "catalog", body: arguments)
+    }
+
+    public func catalogLink(_ arguments: Data) async throws -> Data {
+        try await call("POST", "catalog/link", body: arguments)
     }
 
     public func openModule(_ module: SHA256Digest) async throws -> Data {

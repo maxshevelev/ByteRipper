@@ -56,13 +56,17 @@ public enum GhidraNodeOpen {
                 let found = try await self.image(node: node, document: try arguments.optionalString("document"),
                                                  in: documents)
                 let chosen = try arguments.optionalString("name") ?? found.name
+                // Where the bytes came from, for the catalogue (§20.2): the
+                // dump's SHA-256 and, the first time, its composition.
+                let origin = await GhidraCatalogOrigin.origin(of: found.document, image: found.image)
                 let answer = try await GhidraTools.answer {
-                    await GhidraTools.opened(
-                        try await backend.openImage(found.image, name: chosen,
-                                                    document: found.document.label.isEmpty
-                                                        ? found.document.id : found.document.label,
-                                                    node: node),
-                        module: GhidraHost.moduleDigest(of: found.image), backend: backend)
+                    let hello = try await backend.openImage(found.image, name: chosen,
+                                                            document: found.document.label.isEmpty
+                                                                ? found.document.id : found.document.label,
+                                                            node: node, origin: origin)
+                    if let origin { await GhidraCatalogOrigin.delivered(origin) }
+                    return await GhidraTools.opened(hello, module: GhidraHost.moduleDigest(of: found.image),
+                                                    backend: backend)
                 }
                 // The answer says which document it read and carries its disk
                 // mark, as a query's does: an agent calls `documents` once and

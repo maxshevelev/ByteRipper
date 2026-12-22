@@ -15,6 +15,9 @@ public enum Permission: String, CaseIterable, Sendable {
     case recordsOwn = "records.own"
     /// Modules taken into work and reviews published.
     case review = "review"
+    /// The catalogue's descriptions of dumps and its links, as an
+    /// administrator gives them (`Design/CATALOG.md`, TOOL_CONTRACTS §20.1).
+    case catalog = "catalog"
 }
 
 /// A named set of permissions.

@@ -48,7 +48,7 @@ public enum ServerTools {
     /// put here.
     nonisolated static let readingNames: Set<String> = [
         "code_query", "library_registry", "guid_registry", "register_registry", "ghidra_modules",
-        "ghidra_report_issue", "ghidra_issues", "ghidra_issue_confirm"
+        "ghidra_report_issue", "ghidra_issues", "ghidra_issue_confirm", "code_catalog"
     ]
 
     public static func reading(of tools: [AgentTool], ghidra: GhidraBackend?) -> [AgentTool] {
@@ -88,7 +88,8 @@ public enum ServerTools {
     public static let readingInstructions = """
         This server keeps the published code analyses of firmware modules, and this connection reads them: its \
         account has no review permission. `ghidra_modules` lists the modules by name and SHA-256, `code_query` with \
-        a `module` reads one — functions, C, references, strings, usages — and `library_registry`, \
+        a `module` reads one — functions, C, references, strings, usages — `code_catalog` lists what was reviewed by \
+        board and firmware, and `library_registry`, \
         `guid_registry` and `register_registry` read what the modules share. Addresses and sizes are hex \
         strings ("0x7F3000") both ways. A list comes in pages: pass `next` back as `after` until it is null. A tool that \
         answers wrong or fails is reported with `ghidra_report_issue`; `ghidra_issues` reads the answer, and \

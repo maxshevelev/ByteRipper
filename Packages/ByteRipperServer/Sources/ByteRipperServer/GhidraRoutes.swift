@@ -43,6 +43,17 @@ enum GhidraRoutes {
         })
     }
 
+    /// The console's catalogue over the host's.
+    static func consoleCatalog(_ host: GhidraHost) -> ConsoleCatalog {
+        ConsoleCatalog(read: { arguments in
+            try await answer { try await host.catalog(arguments) }
+        }, describe: { body, by in
+            try await answer { try await host.describeCatalogDump(body, by: by) }
+        }, link: { body, by in
+            try await answer { try await host.catalogLinkByConsole(body, by: by) }
+        })
+    }
+
     /// The console's Issues page over the host's reports.
     static func consoleIssues(_ host: GhidraHost) -> ConsoleIssues? {
         guard let book = host.issues else { return nil }
@@ -189,10 +200,25 @@ enum GhidraRoutes {
         // tens of seconds for a large DXE driver — and its owner started.
         router.add("POST", "\(prefix)/modules", access: .rights([.ghidraUse])) { request in
             guard !request.body.isEmpty else { throw HTTPError(.badRequest, "send the module's bytes as the body") }
+            // Where the bytes came from, for the catalogue (§20.2): the dump's
+            // SHA-256 and file in the query, and with `body=json` the image
+            // and the dump's composition in a JSON body.
+            var image = request.body
+            var composition: CatalogComposition?
+            if request.query["body"] == "json" {
+                let body = try request.json(GhidraHost.CreateBody.self)
+                image = body.image
+                composition = body.dumpModules
+            }
+            let origin = try request.query["dump_sha256"].map { text -> CatalogOrigin in
+                guard let dump = SHA256Digest(hex: text) else { throw HTTPError(.badRequest, "dump_sha256 is a SHA-256") }
+                return CatalogOrigin(dump: dump, file: request.query["dump_file"].flatMap { $0.isEmpty ? nil : $0 },
+                                     cut: request.query["dump_cut"] == "1", composition: composition)
+            }
             // An EC image (kind EC) is named by its version string; `phase`
             // and `uefi` are a UEFI module's and do not apply to it.
             let name = request.query["name"].flatMap { $0.isEmpty ? nil : $0 }
-                ?? GhidraHost.ecModuleName(request.body) ?? "module"
+                ?? GhidraHost.ecModuleName(image) ?? "module"
             guard name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0) }) else {
                 throw HTTPError(.badRequest, "a module's name is letters, digits, '.', '_' and '-'")
             }
@@ -204,10 +230,10 @@ enum GhidraRoutes {
             }
             let source = ProjectState.Source(path: nil, document: request.query["document"], node: request.query["node"])
             let state = try await answer {
-                try await host.create(module: request.body, name: name, source: source, phase: phase,
+                try await host.create(module: image, name: name, source: source, phase: phase,
                                       uefi: request.query["uefi"] != "0")
             }
-            let module = GhidraHost.moduleDigest(of: request.body)
+            let module = GhidraHost.moduleDigest(of: image)
             // The owner's hello, as a host on this Mac answers `ghidra_create`:
             // the program, its functions, `changed`, `writes_lost`, the
             // language patch. What the project adds goes beside it.
@@ -216,6 +242,12 @@ enum GhidraRoutes {
                                                          phase: state.module.phase, reviewed: state.reviewed,
                                                          published: state.published))
             var merged = (try? JSONSerialization.jsonObject(with: hello)) as? [String: Any] ?? [:]
+            if let origin {
+                let catalog = await GhidraHost.$caller.withValue(request.principal?.name) {
+                    await host.recordCatalogSource(module: module, isEC: state.module.kind == "EC", origin: origin)
+                }
+                merged["catalog"] = catalog ?? NSNull()
+            }
             for (key, value) in (try JSONSerialization.jsonObject(with: opened)) as? [String: Any] ?? [:]
             where merged[key] == nil {
                 merged[key] = value
@@ -378,14 +410,13 @@ enum GhidraRoutes {
         // were made from, as each module recorded its name. The GET reads the
         // table so far; `stop` ends the job after the module in hand.
         router.add("POST", "\(prefix)/republish", maxBodyBytes: 1 << 20, access: .rights([.admin])) { request in
-            struct Start: Decodable { var modules: [String]?; var document: String? }
+            struct Start: Decodable { var modules: [String]?; var firmware: String? }
             let start = try request.json(Start.self)
             var modules = try (start.modules ?? []).map { try digest($0) }
-            if let document = start.document {
-                let made = await host.moduleSources().filter { $0.document == document }
-                    .sorted { ($0.name, $0.module) < ($1.name, $1.module) }
-                guard !made.isEmpty else { throw HTTPError(.notFound, "no module here was made from \(document)") }
-                modules += made.compactMap { SHA256Digest(hex: $0.module) }
+            // By firmware (CATALOG C10): every module linked under it, each
+            // once; an `ec` or `other` firmware is never republished (§8.5).
+            if let firmware = start.firmware {
+                modules += try await answer { try await host.republishModules(firmware: firmware) }
             }
             var seen = Set<SHA256Digest>()
             modules = modules.filter { seen.insert($0).inserted }
@@ -393,6 +424,21 @@ enum GhidraRoutes {
             try await answer { try await host.startRepublish(modules, by: "republish run by \(by)") }
             return .json(await host.republishProgress())
         }
+        // The catalogue (TOOL_CONTRACTS §20, §20.1): every account reads it;
+        // naming a module's firmware is a review account's.
+        router.add("POST", "\(prefix)/catalog", maxBodyBytes: 1 << 16, access: .rights([.casRead])) { request in
+            let data = try await answer { try await host.catalog(request.body) }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+        router.add("POST", "\(prefix)/catalog/link", maxBodyBytes: 1 << 16, access: .rights([.ghidraUse])) { request in
+            let data = try await answer {
+                try await GhidraHost.$caller.withValue(request.principal?.name) {
+                    try await host.catalogLink(request.body)
+                }
+            }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+
         router.add("GET", "\(prefix)/republish", access: .rights([.admin])) { _ in
             .json(await host.republishProgress())
         }

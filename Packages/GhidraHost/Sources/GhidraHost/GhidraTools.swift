@@ -25,6 +25,7 @@ public enum GhidraTools {
         tools += ticketTools(backend)
         tools += typeProposalTools(backend)
         tools.append(guidAddTool(backend))
+        tools += catalogTools(backend)
         // Compact by default, `verbose` for the owner's answer as it is.
         return tools.map { compacted($0) }
     }
