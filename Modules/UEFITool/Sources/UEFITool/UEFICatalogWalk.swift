@@ -2,7 +2,7 @@ import CodeAnalysis
 import Foundation
 import UEFIImage
 
-/// A dump's composition for the catalogue (`Design/CATALOG.md` C1, C2, C2a):
+/// A dump's composition for the catalogue (`Design/CATALOG.md` C5, C6):
 /// every PE32 or TE image of its tree, named by the identity `ghidra_create`
 /// gives a module made of those bytes (`UEFICodeCandidates.module(of:)`), and
 /// the EC images the tree shows, which are not the BIOS's: each is proposed
@@ -19,7 +19,7 @@ public enum UEFICatalogWalk {
     public struct Result: Equatable, Sendable {
         public var composition: CatalogComposition
         /// EC images in a `uefi` dump, each to be confirmed as a firmware of
-        /// its own (C2a).
+        /// its own (C5).
         public var cuts: [CatalogCut]
     }
 
@@ -41,7 +41,7 @@ public enum UEFICatalogWalk {
                                        guid: file?.guid?.description))
         }
         if !images.isEmpty {
-            // An EC image in a BIOS flash is cut, never listed (C2a); one in a
+            // An EC image in a BIOS flash is cut, never listed (C5); one in a
             // decompressed space has no place in the dump to cut from.
             let cuts = ecs.filter { $0.node.space == .file }.map {
                 CatalogCut(from: dump, offset: Int($0.node.body.lowerBound), size: $0.node.body.count)

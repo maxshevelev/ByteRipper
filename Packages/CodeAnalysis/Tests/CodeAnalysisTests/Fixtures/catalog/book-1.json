@@ -1,18 +1,23 @@
 {
   "devices" : [
-    { "board" : "NM-D562", "id" : "dev1", "model" : "Legion 5 15ACH6H", "note" : "service unit", "vendor" : "Lenovo" }
+    { "board" : "NM-D562", "id" : "dev1", "model" : "Legion 5 15ACH6H", "note" : "82JQ", "vendor" : "Lenovo" },
+    { "board" : "NM-D711", "id" : "dev2" }
   ],
   "dumps" : [
-    { "devices" : [ ], "file" : "SPI_EF6018_128Mbit.working.DMI.bin", "firmware" : "fw2",
-      "proposal" : { "cuts" : [ { "from" : "bbc4c85c5377552bedfef1e9d11df1bccdedd4bb26dc69b0642df28e4191a5c0", "offset" : 135168, "size" : 196608 } ], "profile" : "uefi" },
-      "sha256" : "bbc4c85c5377552bedfef1e9d11df1bccdedd4bb26dc69b0642df28e4191a5c0" },
-    { "cut" : { "from" : "bbc4c85c5377552bedfef1e9d11df1bccdedd4bb26dc69b0642df28e4191a5c0", "offset" : 135168, "size" : 196608 },
-      "devices" : [ "dev1" ], "file" : "SPI_EF6018_128Mbit.working.DMI.bin",
-      "sha256" : "1111111111111111111111111111111111111111111111111111111111111111" }
+    { "bytes" : true, "file" : "SPI_EF6018_128Mbit.working.DMI.bin", "firmware" : "fw3", "sha256" : "1111111111111111111111111111111111111111111111111111111111111111" },
+    { "bytes" : false, "sha256" : "2222222222222222222222222222222222222222222222222222222222222222" }
   ],
   "firmware" : [
-    { "chip" : "W25Q128", "devices" : [ "dev1" ], "id" : "fw2", "profile" : "uefi", "version" : "HHCN31WW" }
+    { "devices" : [ "dev1" ], "id" : "fw3", "profile" : "uefi", "version" : "HHCN31WW" },
+    { "chip" : "IT8227E", "devices" : [ "dev2" ], "id" : "fw4", "profile" : "ec" }
   ],
-  "next_id" : 3,
+  "links" : [
+    { "account" : "maxim/Admins iMac", "at" : "2026-12-22T12:00:00Z", "by" : "console", "confirmed" : true, "firmware" : "fw3", "gave_dump" : "1111111111111111111111111111111111111111111111111111111111111111", "module" : "3333333333333333333333333333333333333333333333333333333333333333", "quote" : "d14 Legion 5 NM-D562", "why" : "created_from" },
+    { "confirmed" : false, "firmware" : "fw4", "module" : "4cd959a4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "why" : "same_bytes" }
+  ],
+  "made" : [
+    { "dump" : "1111111111111111111111111111111111111111111111111111111111111111", "dump_profile" : "uefi", "module" : "3333333333333333333333333333333333333333333333333333333333333333" }
+  ],
+  "next_id" : 5,
   "schema" : 1
 }

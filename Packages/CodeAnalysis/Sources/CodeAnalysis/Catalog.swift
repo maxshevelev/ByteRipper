@@ -1,60 +1,67 @@
 import Foundation
 
-// The repository's catalogue (`Design/CATALOG.md`): the devices whose firmware
-// the server holds, each firmware by version, the dumps it was given as, and
-// what each dump holds. It is an index, not a source (CATALOG C7): no rule of
-// a review reads it.
+// The repository's catalogue (`Design/CATALOG.md`): the devices (model and
+// board) whose firmware the server holds, each firmware by version or as an
+// instance, and the modules linked to each. A module is tied to a firmware
+// once, as its review begins; the dump it came from is only where its bytes
+// came from. It is an index, not a source (CATALOG C7): no rule of a review
+// reads it.
 //
-// The store keeps it in two places. `catalog/book.json` holds what people
-// write — devices, firmware, which dump is which firmware's — and the
-// server's proposals beside them. `catalog/compositions/` holds what the
-// server computes from a dump's bytes, one file per dump and walk version
-// (CATALOG C5): never written by a person, and computed again when the walk
-// changes. Only the server writes either; the mirror carries both.
+// The store keeps it in two places. `catalog/book.json` holds the records:
+// devices, firmware, links, dumps and which dump each module was made from.
+// `catalog/compositions/` caches what the walk found in a dump (CATALOG C6),
+// one file per dump and walk version, never shown. Only the server writes
+// either; the mirror carries both.
 
-/// How the catalogue reads a dump (CATALOG "Firmware").
+/// How the catalogue reads a firmware (CATALOG "Firmware").
 public enum CatalogProfile: String, Codable, CaseIterable, Sendable {
-    /// A firmware image with UEFI volumes: its PE32/TE images are read.
+    /// A firmware image with UEFI volumes: its PE32/TE images are modules.
     case uefi
-    /// An embedded controller's image: its EC firmware is read.
+    /// An embedded controller's image: its EC firmware is the module.
     case ec
     /// Anything else (a USB controller's, a PD controller's, the PSP's):
-    /// catalogued, nothing in it read as modules until a loader exists.
+    /// catalogued, nothing in it a module until a loader exists.
     case other
+
+    /// The profile a module of that kind is linked under (CATALOG C5).
+    public static func of(moduleIsEC: Bool) -> CatalogProfile { moduleIsEC ? .ec : .uefi }
 }
 
 /// A model as its maker sells it. One board in two models is two devices.
+/// Each field may be unknown and filled in later (CATALOG "Device").
 public struct CatalogDevice: Codable, Equatable, Sendable {
     public var id: String
-    public var vendor: String
-    public var model: String
+    public var vendor: String?
+    public var model: String?
     public var board: String?
     public var note: String?
 
-    public init(id: String, vendor: String, model: String, board: String? = nil, note: String? = nil) {
+    public init(id: String, vendor: String? = nil, model: String? = nil, board: String? = nil, note: String? = nil) {
         self.id = id
         self.vendor = vendor
         self.model = model
         self.board = board
         self.note = note
     }
+
+    /// Whether vendor, model and board are all known: only such a device is
+    /// found by its fields (§20.1, "an empty field never matches").
+    var isKnown: Bool { vendor != nil && model != nil && board != nil }
 }
 
-/// One version of one chip's firmware: the catalogue's node. Two firmware are
-/// one only when the administrator gives a dump to a firmware already there;
-/// equal version strings never merge by themselves (CATALOG "Firmware").
+/// One version of one chip's firmware: the node modules stand under. With no
+/// version it is an instance ("BIOS dump", "EC dump"). Equal version strings
+/// never merge two firmware by themselves.
 public struct CatalogFirmware: Codable, Equatable, Sendable {
     public var id: String
-    /// Nil while nobody has set it: "version not set".
     public var version: String?
     public var profile: CatalogProfile
-    /// An EC's controller (`IT8227E`), a BIOS's flash part; nil when not known.
     public var chip: String?
-    /// The devices this build is the firmware of: one build can be two models'.
+    /// At least one: the devices this build is the firmware of.
     public var devices: [String]
 
     public init(id: String, version: String? = nil, profile: CatalogProfile, chip: String? = nil,
-                devices: [String] = []) {
+                devices: [String]) {
         self.id = id
         self.version = version
         self.profile = profile
@@ -63,9 +70,51 @@ public struct CatalogFirmware: Codable, Equatable, Sendable {
     }
 }
 
+/// Where a link's model and board came from (CATALOG C2, §20.1 `word`).
+public enum CatalogEvidence: String, Codable, Sendable {
+    /// The administrator, in the console.
+    case console
+    /// An agent, from the dump's own text (DMI, a board id, a version string).
+    case agentDump = "agent_dump"
+    /// An agent, on the person's words in the session.
+    case agentPerson = "agent_person"
+    /// An agent, from the session's context (a note the person wrote, a brief).
+    case agentContext = "agent_context"
+}
+
+/// Why the server proposed a link.
+public enum CatalogReason: String, Codable, Sendable {
+    /// The module was made from a dump given to that firmware (C3).
+    case createdFrom = "created_from"
+    /// A dump of that firmware holds the module byte for byte (C4).
+    case sameBytes = "same_bytes"
+}
+
+/// A module tied to a firmware: confirmed, or proposed by the server.
+public struct CatalogLink: Codable, Equatable, Sendable {
+    public var module: SHA256Digest
+    public var firmware: String
+    public var confirmed: Bool
+    /// A proposal's reason; kept once the proposal is confirmed.
+    public var why: CatalogReason?
+    /// A confirmed link's evidence, the account, the time and the quote.
+    public var by: CatalogEvidence?
+    public var account: String?
+    public var at: String?
+    public var quote: String?
+    /// The dump this link gave to its firmware (§20.1 "The dump follows the
+    /// first link"), taken back when the link is withdrawn.
+    public var gaveDump: SHA256Digest?
+
+    enum CodingKeys: String, CodingKey {
+        case module, firmware, confirmed, why, by, account, at, quote
+        case gaveDump = "gave_dump"
+    }
+}
+
 /// Where a dump was cut from: an EC firmware in a BIOS image's flash
-/// (CATALOG C2a). The cut is the region, `[offset, offset + size)` of the
-/// BIOS dump.
+/// (CATALOG C5). The cut is the region `[offset, offset + size)` of the BIOS
+/// dump.
 public struct CatalogCut: Codable, Equatable, Sendable {
     public var from: SHA256Digest
     public var offset: Int
@@ -78,71 +127,67 @@ public struct CatalogCut: Codable, Equatable, Sendable {
     }
 }
 
-/// What the server proposes of a dump from its bytes, for the administrator
-/// to confirm (CATALOG C3). The person's word, once given, wins: a proposal
-/// never overwrites a firmware's fields.
-public struct CatalogProposal: Codable, Equatable, Sendable {
-    public var profile: CatalogProfile?
-    public var version: String?
-    public var chip: String?
-    /// EC regions found in a `uefi` dump's tree, each a cut to confirm.
-    public var cuts: [CatalogCut]
-
-    public init(profile: CatalogProfile? = nil, version: String? = nil, chip: String? = nil,
-                cuts: [CatalogCut] = []) {
-        self.profile = profile
-        self.version = version
-        self.chip = chip
-        self.cuts = cuts
-    }
-}
-
-/// Bytes the server was given: a source of a firmware, not a node.
+/// Bytes the server was given, or knows only by the SHA-256 the app sent: a
+/// source of bytes, never a node of the catalogue.
 public struct CatalogDump: Codable, Equatable, Sendable {
     public var sha256: SHA256Digest
-    /// The name of the file the bytes came as: a note, never the node's name.
+    /// The file's name, as a note.
     public var file: String?
-    /// The firmware it was given to; nil while the administrator has not.
+    /// The firmware it was given to; nil while none.
     public var firmware: String?
-    /// While it has no firmware, the devices it was set under ("version not
-    /// set"); empty: "Device not set". Ignored once it has a firmware.
-    public var devices: [String]
     public var cut: CatalogCut?
-    public var proposal: CatalogProposal?
+    /// Whether the server holds the bytes: a dump known only by the app's
+    /// `dump_sha256` is not walked (C6).
+    public var bytes: Bool
 
-    public init(sha256: SHA256Digest, file: String? = nil, firmware: String? = nil, devices: [String] = [],
-                cut: CatalogCut? = nil, proposal: CatalogProposal? = nil) {
+    public init(sha256: SHA256Digest, file: String? = nil, firmware: String? = nil, cut: CatalogCut? = nil,
+                bytes: Bool = true) {
         self.sha256 = sha256
         self.file = file
         self.firmware = firmware
-        self.devices = devices
         self.cut = cut
-        self.proposal = proposal
+        self.bytes = bytes
     }
 }
 
-/// What people write of the catalogue, and the server's proposals.
+/// Which dump a module was made from (`ghidra_create`, §20.2).
+public struct CatalogMade: Codable, Equatable, Sendable {
+    public var module: SHA256Digest
+    public var dump: SHA256Digest
+    /// The dump's profile where it is known: an EC module of an `ec` dump may
+    /// give its dump to its firmware, one cut from a BIOS dump never does.
+    public var dumpProfile: CatalogProfile?
+
+    enum CodingKeys: String, CodingKey {
+        case module, dump
+        case dumpProfile = "dump_profile"
+    }
+}
+
 public struct CatalogBook: Codable, Equatable, Sendable {
     public var schema: Int
     public var devices: [CatalogDevice]
     public var firmware: [CatalogFirmware]
+    public var links: [CatalogLink]
     public var dumps: [CatalogDump]
-    /// The number the next id takes; an id is never given twice.
+    public var made: [CatalogMade]
     public var nextID: Int
 
     public static let currentSchema = 1
 
     enum CodingKeys: String, CodingKey {
-        case schema, devices, firmware, dumps
+        case schema, devices, firmware, links, dumps, made
         case nextID = "next_id"
     }
 
-    public init(devices: [CatalogDevice] = [], firmware: [CatalogFirmware] = [], dumps: [CatalogDump] = [],
-                nextID: Int = 1) {
+    public init(devices: [CatalogDevice] = [], firmware: [CatalogFirmware] = [], links: [CatalogLink] = [],
+                dumps: [CatalogDump] = [], made: [CatalogMade] = [], nextID: Int = 1) {
         self.schema = Self.currentSchema
         self.devices = devices
         self.firmware = firmware
+        self.links = links
         self.dumps = dumps
+        self.made = made
         self.nextID = nextID
     }
 
@@ -155,22 +200,115 @@ public struct CatalogBook: Codable, Equatable, Sendable {
         }
         devices = try container.decode([CatalogDevice].self, forKey: .devices)
         firmware = try container.decode([CatalogFirmware].self, forKey: .firmware)
+        links = try container.decode([CatalogLink].self, forKey: .links)
         dumps = try container.decode([CatalogDump].self, forKey: .dumps)
+        made = try container.decode([CatalogMade].self, forKey: .made)
         nextID = try container.decode(Int.self, forKey: .nextID)
     }
 
     public func device(_ id: String) -> CatalogDevice? { devices.first { $0.id == id } }
     public func firmware(_ id: String) -> CatalogFirmware? { firmware.first { $0.id == id } }
     public func dump(_ sha256: SHA256Digest) -> CatalogDump? { dumps.first { $0.sha256 == sha256 } }
-
-    /// The dumps given to a firmware.
     public func dumps(of firmware: String) -> [CatalogDump] { dumps.filter { $0.firmware == firmware } }
+    public func links(of module: SHA256Digest) -> [CatalogLink] { links.filter { $0.module == module } }
+    public func links(in firmware: String) -> [CatalogLink] { links.filter { $0.firmware == firmware } }
+    public func link(_ module: SHA256Digest, _ firmware: String) -> CatalogLink? {
+        links.first { $0.module == module && $0.firmware == firmware }
+    }
+    public func madeFrom(_ module: SHA256Digest) -> CatalogMade? { made.first { $0.module == module } }
 }
 
-/// A change the book refuses, with the sentence the console shows.
-public struct CatalogRefusal: Error, Equatable, CustomStringConvertible {
-    public let description: String
-    init(_ description: String) { self.description = description }
+/// Why the book refused a change: a code of TOOL_CONTRACTS §20.1, or of the
+/// console's forms.
+public enum CatalogRefusal: Error, Equatable, CustomStringConvertible {
+    case noDevice(String)
+    case noFirmware(String)
+    case noDump(String)
+    case noLink
+    case wrongKind
+    case noWord
+    case noBoard
+    case badField(String)
+    case inUse(String)
+
+    public var code: String {
+        switch self {
+        case .noDevice: return "no_device"
+        case .noFirmware: return "no_firmware"
+        case .noDump: return "no_dump"
+        case .noLink: return "no_link"
+        case .wrongKind: return "wrong_kind"
+        case .noWord: return "no_word"
+        case .noBoard: return "no_board"
+        case .badField: return "bad_field"
+        case .inUse: return "in_use"
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .noDevice(let id): return "no device \(id)"
+        case .noFirmware(let id): return "no firmware \(id)"
+        case .noDump(let hex): return "no dump \(hex)"
+        case .noLink: return "no such link"
+        case .wrongKind: return "an EC module is linked only to an ec firmware, a PE32/TE module only to a uefi one"
+        case .noWord: return "a link needs its evidence and a quote of it"
+        case .noBoard: return "the model and the board are named, or marked unknown on the person's word"
+        case .badField(let what): return what
+        case .inUse(let what): return what
+        }
+    }
+}
+
+/// A firmware as a link call describes it (§20.1 `device`).
+public struct CatalogDeviceSpec: Equatable, Sendable {
+    public var vendor: String?
+    public var model: String?
+    public var board: String?
+    public var version: String?
+    public var chip: String?
+    /// The fields the person said are not known: any of "vendor", "model",
+    /// "board".
+    public var unknown: Set<String>
+
+    public init(vendor: String? = nil, model: String? = nil, board: String? = nil, version: String? = nil,
+                chip: String? = nil, unknown: Set<String> = []) {
+        self.vendor = vendor
+        self.model = model
+        self.board = board
+        self.version = version
+        self.chip = chip
+        self.unknown = unknown
+    }
+}
+
+/// Who links, on what evidence (§20.1 `word`, `quote`).
+public struct CatalogWord: Equatable, Sendable {
+    public var by: CatalogEvidence
+    public var quote: String?
+    public var account: String?
+    public var at: String?
+
+    public init(by: CatalogEvidence, quote: String? = nil, account: String? = nil, at: String? = nil) {
+        self.by = by
+        self.quote = quote
+        self.account = account
+        self.at = at
+    }
+}
+
+public enum CatalogTarget: Equatable, Sendable {
+    case firmware(String)
+    case device(CatalogDeviceSpec)
+}
+
+/// What a link call did (§20.1 "Answers").
+public struct CatalogLinkResult: Equatable, Sendable {
+    public var link: CatalogLink
+    public var madeDevice: String?
+    public var madeFirmware: String?
+    public var gaveDump: SHA256Digest?
+    public var unchanged: Bool
 }
 
 extension CatalogBook {
@@ -179,136 +317,276 @@ extension CatalogBook {
         return "\(prefix)\(nextID)"
     }
 
-    private static func text(_ value: String?, _ what: String, required: Bool = false) throws -> String? {
+    static func text(_ value: String?, _ what: String) throws -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let trimmed, !trimmed.isEmpty {
-            guard trimmed.count <= 200 else { throw CatalogRefusal("\(what) is longer than 200 characters") }
-            return trimmed
-        }
-        if required { throw CatalogRefusal("\(what) is empty") }
-        return nil
+        guard let trimmed, !trimmed.isEmpty else { return nil }
+        guard trimmed.count <= 200 else { throw CatalogRefusal.badField("\(what) is longer than 200 characters") }
+        return trimmed
     }
 
-    /// A device, with an id of its own.
+    /// Fields compared without case and surrounding spaces.
+    static func same(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b else { return false }
+        return a.trimmingCharacters(in: .whitespaces).lowercased() == b.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    private func checkDevices(_ ids: [String]) throws {
+        guard !ids.isEmpty else { throw CatalogRefusal.badField("a firmware is some device's") }
+        for id in ids where device(id) == nil { throw CatalogRefusal.noDevice(id) }
+        guard Set(ids).count == ids.count else { throw CatalogRefusal.badField("a device is named twice") }
+    }
+
+    // MARK: - Devices
+
+    /// Any field may be unknown, and set later (CATALOG "Device").
     @discardableResult
-    public mutating func addDevice(vendor: String, model: String, board: String? = nil,
+    public mutating func addDevice(vendor: String? = nil, model: String? = nil, board: String? = nil,
                                    note: String? = nil) throws -> CatalogDevice {
-        let device = CatalogDevice(id: mint("dev"), vendor: try Self.text(vendor, "the vendor", required: true)!,
-                                   model: try Self.text(model, "the model", required: true)!,
-                                   board: try Self.text(board, "the board"), note: try Self.text(note, "the note"))
+        let device = CatalogDevice(id: mint("dev"), vendor: try Self.text(vendor, "the vendor"),
+                                   model: try Self.text(model, "the model"), board: try Self.text(board, "the board"),
+                                   note: try Self.text(note, "the note"))
         devices.append(device)
         return device
     }
 
-    public mutating func setDevice(_ id: String, vendor: String, model: String, board: String?,
+    /// Filling a field in moves no module and merges no device.
+    public mutating func setDevice(_ id: String, vendor: String?, model: String?, board: String?,
                                    note: String?) throws {
-        guard let index = devices.firstIndex(where: { $0.id == id }) else { throw CatalogRefusal("no device \(id)") }
-        devices[index].vendor = try Self.text(vendor, "the vendor", required: true)!
-        devices[index].model = try Self.text(model, "the model", required: true)!
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { throw CatalogRefusal.noDevice(id) }
+        devices[index].vendor = try Self.text(vendor, "the vendor")
+        devices[index].model = try Self.text(model, "the model")
         devices[index].board = try Self.text(board, "the board")
         devices[index].note = try Self.text(note, "the note")
     }
 
-    /// A device goes only when nothing names it.
+    /// The administrator's merge: `from`'s firmware become `into`'s, and
+    /// `from` goes.
+    public mutating func mergeDevice(_ from: String, into: String) throws {
+        guard device(from) != nil else { throw CatalogRefusal.noDevice(from) }
+        guard device(into) != nil else { throw CatalogRefusal.noDevice(into) }
+        guard from != into else { throw CatalogRefusal.badField("a device is merged into another") }
+        for index in firmware.indices where firmware[index].devices.contains(from) {
+            firmware[index].devices = firmware[index].devices.map { $0 == from ? into : $0 }
+            var seen = Set<String>()
+            firmware[index].devices = firmware[index].devices.filter { seen.insert($0).inserted }
+        }
+        devices.removeAll { $0.id == from }
+    }
+
     public mutating func removeDevice(_ id: String) throws {
-        guard device(id) != nil else { throw CatalogRefusal("no device \(id)") }
-        if firmware.contains(where: { $0.devices.contains(id) })
-            || dumps.contains(where: { $0.firmware == nil && $0.devices.contains(id) }) {
-            throw CatalogRefusal("device \(id) still has firmware or dumps")
+        guard device(id) != nil else { throw CatalogRefusal.noDevice(id) }
+        guard !firmware.contains(where: { $0.devices.contains(id) }) else {
+            throw CatalogRefusal.inUse("device \(id) still has firmware")
         }
         devices.removeAll { $0.id == id }
     }
 
-    /// A dump whose bytes reached the server (CATALOG C3). A dump already
-    /// there keeps what was written of it; only a file name it lacked is added.
-    public mutating func record(dump sha256: SHA256Digest, file: String?, cut: CatalogCut? = nil) {
-        if let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) {
-            if dumps[index].file == nil { dumps[index].file = file }
-            return
-        }
-        dumps.append(CatalogDump(sha256: sha256, file: file, cut: cut))
-    }
+    // MARK: - Firmware
 
-    /// The server's proposal for a dump; what people wrote stays.
-    public mutating func propose(_ proposal: CatalogProposal, for sha256: SHA256Digest) {
-        guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) else { return }
-        dumps[index].proposal = proposal
-    }
-
-    /// A dump with no firmware set under devices: "version not set" there.
-    public mutating func setDevices(_ devices: [String], of sha256: SHA256Digest) throws {
-        guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) else {
-            throw CatalogRefusal("no dump \(sha256.hex)")
-        }
-        try checkDevices(devices)
-        dumps[index].devices = devices
-    }
-
-    private func checkDevices(_ ids: [String]) throws {
-        for id in ids where device(id) == nil { throw CatalogRefusal("no device \(id)") }
-        guard Set(ids).count == ids.count else { throw CatalogRefusal("a device is named twice") }
-    }
-
-    /// A firmware made for a dump: the dump is its first source.
     @discardableResult
-    public mutating func addFirmware(for sha256: SHA256Digest, version: String?, profile: CatalogProfile,
-                                     chip: String?, devices: [String]) throws -> CatalogFirmware {
-        guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) else {
-            throw CatalogRefusal("no dump \(sha256.hex)")
-        }
-        guard dumps[index].firmware == nil else {
-            throw CatalogRefusal("dump \(sha256.hex) is already \(dumps[index].firmware!)'s")
-        }
+    public mutating func addFirmware(version: String?, profile: CatalogProfile, chip: String? = nil,
+                                     devices: [String]) throws -> CatalogFirmware {
         try checkDevices(devices)
         let made = CatalogFirmware(id: mint("fw"), version: try Self.text(version, "the version"), profile: profile,
                                    chip: try Self.text(chip, "the chip"), devices: devices)
         firmware.append(made)
-        dumps[index].firmware = made.id
-        dumps[index].devices = []
         return made
     }
 
-    public mutating func setFirmware(_ id: String, version: String?, profile: CatalogProfile, chip: String?,
-                                     devices: [String]) throws {
-        guard let index = firmware.firstIndex(where: { $0.id == id }) else { throw CatalogRefusal("no firmware \(id)") }
+    /// The version and the chip may be filled in later: an instance keeps its
+    /// modules. The profile is the firmware's for good.
+    public mutating func setFirmware(_ id: String, version: String?, chip: String?, devices: [String]) throws {
+        guard let index = firmware.firstIndex(where: { $0.id == id }) else { throw CatalogRefusal.noFirmware(id) }
         try checkDevices(devices)
-        let version = try Self.text(version, "the version")
-        guard version != nil || dumps(of: id).count <= 1 else {
-            throw CatalogRefusal("firmware \(id) has several dumps; its version cannot be cleared")
-        }
-        firmware[index].version = version
-        firmware[index].profile = profile
+        firmware[index].version = try Self.text(version, "the version")
         firmware[index].chip = try Self.text(chip, "the chip")
         firmware[index].devices = devices
     }
 
-    /// A dump given to a firmware already there: the one way two dumps become
-    /// one firmware (CATALOG C4). A firmware left with no dump goes.
-    public mutating func give(_ sha256: SHA256Digest, to id: String) throws {
-        guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) else {
-            throw CatalogRefusal("no dump \(sha256.hex)")
+    public mutating func removeFirmware(_ id: String) throws {
+        guard firmware(id) != nil else { throw CatalogRefusal.noFirmware(id) }
+        guard links(in: id).isEmpty, dumps(of: id).isEmpty else {
+            throw CatalogRefusal.inUse("firmware \(id) still has links or dumps")
         }
-        guard let target = firmware(id) else { throw CatalogRefusal("no firmware \(id)") }
-        // A dump joins a firmware by its version (C4); one whose version is
-        // not set stands alone, one per dump (C3).
-        guard target.version != nil || dumps(of: id) == [dumps[index]] else {
-            throw CatalogRefusal("firmware \(id) has no version yet; set it before giving it another dump")
-        }
-        let before = dumps[index].firmware
-        dumps[index].firmware = id
-        dumps[index].devices = []
-        if let before, before != id, dumps(of: before).isEmpty { firmware.removeAll { $0.id == before } }
+        firmware.removeAll { $0.id == id }
     }
 
-    /// A dump taken out of its firmware: it stands as "version not set" under
-    /// the firmware's devices. A firmware left with no dump goes.
-    public mutating func release(_ sha256: SHA256Digest) throws {
-        guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }), let id = dumps[index].firmware else {
-            throw CatalogRefusal("dump \(sha256.hex) is no firmware's")
+    // MARK: - Dumps
+
+    /// A dump as its bytes arrive, or as the app names it by its SHA-256
+    /// (`bytes` false). A dump recorded again keeps what was written, and
+    /// learns that its bytes are here.
+    public mutating func record(dump sha256: SHA256Digest, file: String?, bytes: Bool = true, cut: CatalogCut? = nil) {
+        if let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) {
+            if dumps[index].file == nil { dumps[index].file = file }
+            if bytes { dumps[index].bytes = true }
+            return
         }
-        dumps[index].devices = firmware(id)?.devices ?? []
-        dumps[index].firmware = nil
-        if dumps(of: id).isEmpty { firmware.removeAll { $0.id == id } }
+        dumps.append(CatalogDump(sha256: sha256, file: file, cut: cut, bytes: bytes))
+    }
+
+    /// Gives a dump to a firmware, or, with nil, to none.
+    public mutating func give(_ sha256: SHA256Digest, to id: String?) throws {
+        guard let index = dumps.firstIndex(where: { $0.sha256 == sha256 }) else {
+            throw CatalogRefusal.noDump(sha256.hex)
+        }
+        if let id, firmware(id) == nil { throw CatalogRefusal.noFirmware(id) }
+        dumps[index].firmware = id
+    }
+
+    // MARK: - Links
+
+    /// `ghidra_create` made `module` from `dump` (§20.2): recorded, and the
+    /// proposal it brings, if the dump was given to a firmware. Nil when no
+    /// proposal comes.
+    @discardableResult
+    public mutating func made(_ module: SHA256Digest, isEC: Bool, from dump: SHA256Digest,
+                              dumpProfile: CatalogProfile?) throws -> CatalogLink? {
+        if let index = made.firstIndex(where: { $0.module == module }) {
+            made[index] = CatalogMade(module: module, dump: dump, dumpProfile: dumpProfile)
+        } else {
+            made.append(CatalogMade(module: module, dump: dump, dumpProfile: dumpProfile))
+        }
+        guard let given = self.dump(dump)?.firmware, let source = firmware(given) else { return nil }
+        let wanted = CatalogProfile.of(moduleIsEC: isEC)
+        if source.profile == wanted { return propose(module, to: given, why: .createdFrom) }
+        // An EC image of a BIOS flash is not the BIOS's (C5): the device's
+        // ec firmware already holding that module, or a new instance.
+        guard isEC, source.profile == .uefi else { return nil }
+        let holding = firmware.first { candidate in
+            candidate.profile == .ec && !Set(candidate.devices).isDisjoint(with: source.devices)
+                && link(module, candidate.id) != nil
+        }
+        let target = try holding ?? addFirmware(version: nil, profile: .ec, devices: source.devices)
+        return propose(module, to: target.id, why: .createdFrom)
+    }
+
+    /// A proposal, unless the module already has a link there.
+    @discardableResult
+    public mutating func propose(_ module: SHA256Digest, to id: String, why: CatalogReason) -> CatalogLink? {
+        if let existing = link(module, id) { return existing }
+        guard firmware(id) != nil else { return nil }
+        let proposal = CatalogLink(module: module, firmware: id, confirmed: false, why: why)
+        links.append(proposal)
+        return proposal
+    }
+
+    /// Links a module, or confirms its proposal (§20.1).
+    @discardableResult
+    public mutating func link(_ module: SHA256Digest, isEC: Bool, to target: CatalogTarget,
+                              word: CatalogWord) throws -> CatalogLinkResult {
+        let quote = try Self.text(word.quote, "the quote")
+        if word.by != .console, quote == nil { throw CatalogRefusal.noWord }
+        let profile = CatalogProfile.of(moduleIsEC: isEC)
+        var madeDevice: String?
+        var madeFirmware: String?
+        let id: String
+        switch target {
+        case .firmware(let wanted):
+            guard let found = firmware(wanted) else { throw CatalogRefusal.noFirmware(wanted) }
+            guard found.profile == profile else { throw CatalogRefusal.wrongKind }
+            id = wanted
+        case .device(let spec):
+            let vendor = try Self.text(spec.vendor, "the vendor")
+            let model = try Self.text(spec.model, "the model")
+            let board = try Self.text(spec.board, "the board")
+            let version = try Self.text(spec.version, "the version")
+            for (field, value) in [("vendor", vendor), ("model", model), ("board", board)] where value == nil {
+                guard spec.unknown.contains(field), word.by == .agentPerson || word.by == .console else {
+                    throw CatalogRefusal.noBoard
+                }
+            }
+            // An empty field never matches: such a device is reached only by
+            // its firmware's id.
+            let known = vendor != nil && model != nil && board != nil
+            let device = known ? devices.first {
+                $0.isKnown && Self.same($0.vendor, vendor) && Self.same($0.model, model) && Self.same($0.board, board)
+            } : nil
+            let deviceID: String
+            if let device {
+                deviceID = device.id
+            } else {
+                deviceID = try addDevice(vendor: vendor, model: model, board: board).id
+                madeDevice = deviceID
+            }
+            let candidates = firmware.filter { $0.devices.contains(deviceID) && $0.profile == profile }
+            let found: CatalogFirmware?
+            if let version {
+                found = candidates.first { Self.same($0.version, version) }
+            } else {
+                // An instance holding a proposal for this module; else a new one.
+                found = candidates.first { $0.version == nil && link(module, $0.id)?.confirmed == false }
+            }
+            if let found {
+                id = found.id
+            } else {
+                id = try addFirmware(version: version, profile: profile, chip: spec.chip, devices: [deviceID]).id
+                madeFirmware = id
+            }
+        }
+        let stamp = { (link: inout CatalogLink) in
+            link.confirmed = true
+            link.by = word.by
+            link.account = word.account
+            link.at = word.at
+            link.quote = quote
+        }
+        if let index = links.firstIndex(where: { $0.module == module && $0.firmware == id }) {
+            if links[index].confirmed {
+                return CatalogLinkResult(link: links[index], madeDevice: madeDevice, madeFirmware: madeFirmware,
+                                         gaveDump: nil, unchanged: madeDevice == nil && madeFirmware == nil)
+            }
+            stamp(&links[index])
+        } else {
+            var link = CatalogLink(module: module, firmware: id, confirmed: false)
+            stamp(&link)
+            links.append(link)
+        }
+        let index = links.firstIndex { $0.module == module && $0.firmware == id }!
+        // The dump follows the first link, where it is the firmware's kind.
+        var gave: SHA256Digest?
+        if let origin = madeFrom(module), let at = dumps.firstIndex(where: { $0.sha256 == origin.dump }),
+           dumps[at].firmware == nil, !isEC || origin.dumpProfile == .ec {
+            dumps[at].firmware = id
+            links[index].gaveDump = origin.dump
+            gave = origin.dump
+        }
+        return CatalogLinkResult(link: links[index], madeDevice: madeDevice, madeFirmware: madeFirmware,
+                                 gaveDump: gave, unchanged: false)
+    }
+
+    /// Withdraws a link, confirmed or proposed. The dump it gave is taken
+    /// back unless a confirmed link of another module made from that dump
+    /// remains there; an instance left with nothing goes.
+    public mutating func withdraw(_ module: SHA256Digest, from id: String) throws {
+        guard let index = links.firstIndex(where: { $0.module == module && $0.firmware == id }) else {
+            throw CatalogRefusal.noLink
+        }
+        let gone = links.remove(at: index)
+        if let dump = gone.gaveDump, let at = dumps.firstIndex(where: { $0.sha256 == dump }), dumps[at].firmware == id {
+            let others = made.filter { $0.dump == dump && $0.module != module }.map(\.module)
+            if !others.contains(where: { link($0, id)?.confirmed == true }) { dumps[at].firmware = nil }
+        }
+        if let found = firmware(id), found.version == nil, links(in: id).isEmpty, dumps(of: id).isEmpty {
+            firmware.removeAll { $0.id == id }
+        }
+    }
+
+    /// The console's one action: every proposal of a firmware confirmed.
+    /// Returns how many.
+    @discardableResult
+    public mutating func confirmAll(in id: String, word: CatalogWord) throws -> Int {
+        guard firmware(id) != nil else { throw CatalogRefusal.noFirmware(id) }
+        var count = 0
+        for index in links.indices where links[index].firmware == id && !links[index].confirmed {
+            links[index].confirmed = true
+            links[index].by = word.by
+            links[index].account = word.account
+            links[index].at = word.at
+            links[index].quote = word.quote
+            count += 1
+        }
+        return count
     }
 }
 
@@ -443,111 +721,3 @@ extension ContentStore {
     }
 }
 
-// MARK: - A firmware's composition from its dumps (CATALOG C4)
-
-/// One module of a firmware: the places its dumps hold it in, and which of
-/// them hold it.
-public struct CatalogMember: Equatable, Sendable {
-    public var module: SHA256Digest
-    public var name: String?
-    public var kind: String
-    /// Every place a dump holds it in, once each, in the order first met.
-    public var places: [CatalogEntry]
-    /// The dumps that hold it, by SHA-256.
-    public var dumps: [SHA256Digest]
-}
-
-/// How one dump differs from the rest of its firmware at one place: a
-/// module others hold there and it does not, or one it holds there where
-/// others hold another (`instead`).
-public struct CatalogDifference: Equatable, Sendable {
-    public var module: SHA256Digest
-    public var instead: SHA256Digest?
-    /// The place, as an entry of the dump that holds `module` (or, for a
-    /// lack, of a dump that holds it); nil when the caller does not tell it.
-    public var at: CatalogEntry?
-
-    public init(module: SHA256Digest, instead: SHA256Digest? = nil, at: CatalogEntry? = nil) {
-        self.module = module
-        self.instead = instead
-        self.at = at
-    }
-}
-
-public struct CatalogUnion: Equatable, Sendable {
-    public var members: [CatalogMember]
-    /// Each dump's differences from the rest, empty where it agrees.
-    public var differs: [SHA256Digest: [CatalogDifference]]
-
-    /// The union of the dumps' compositions: every module any dump holds,
-    /// marked with the dumps that hold it. Nothing is picked: where they
-    /// differ, each dump says how. An EC module's identity leaves out what
-    /// lies past its extent, so two reads differing only there agree.
-    public init(_ compositions: [CatalogComposition]) {
-        var members: [CatalogMember] = []
-        var at: [SHA256Digest: Int] = [:]
-        // What each place holds in each dump.
-        var byPlace: [String: [SHA256Digest: Set<SHA256Digest>]] = [:]
-        for composition in compositions {
-            for entry in composition.entries {
-                let place = Self.place(entry)
-                byPlace[place, default: [:]][composition.dump, default: []].insert(entry.module)
-                if let index = at[entry.module] {
-                    if !members[index].places.contains(where: { Self.place($0) == place }) {
-                        members[index].places.append(entry)
-                    }
-                    if !members[index].dumps.contains(composition.dump) { members[index].dumps.append(composition.dump) }
-                } else {
-                    at[entry.module] = members.count
-                    members.append(CatalogMember(module: entry.module, name: entry.name, kind: entry.kind,
-                                                 places: [entry], dumps: [composition.dump]))
-                }
-            }
-        }
-        for index in members.indices { members[index].dumps.sort { $0.hex < $1.hex } }
-        // Place by place: what the others hold there and this dump does not
-        // is a lack, or, where this dump holds something else there, the
-        // module it holds instead.
-        var entryAt: [String: [SHA256Digest: CatalogEntry]] = [:]
-        for composition in compositions {
-            for entry in composition.entries { entryAt[Self.place(entry), default: [:]][entry.module] = entry }
-        }
-        var differs: [SHA256Digest: [CatalogDifference]] = [:]
-        for composition in compositions {
-            var found: [CatalogDifference] = []
-            for place in byPlace.keys.sorted() {
-                let held = byPlace[place] ?? [:]
-                let mine = held[composition.dump] ?? []
-                let others = held.filter { $0.key != composition.dump }.values
-                    .reduce(into: Set<SHA256Digest>()) { $0.formUnion($1) }
-                let missing = others.subtracting(mine).sorted { $0.hex < $1.hex }
-                let extra = mine.subtracting(others).sorted { $0.hex < $1.hex }
-                for other in missing {
-                    if extra.isEmpty {
-                        found.append(CatalogDifference(module: other, at: entryAt[place]?[other]))
-                    } else {
-                        for own in extra {
-                            found.append(CatalogDifference(module: own, instead: other, at: entryAt[place]?[own]))
-                        }
-                    }
-                }
-            }
-            differs[composition.dump] = found
-        }
-        self.members = members
-        self.differs = differs
-    }
-
-    /// A place as two dumps compare it: in a `uefi` dump the path of names,
-    /// each with its occurrence among the siblings of that name; in an `ec`
-    /// one the offset.
-    static func place(_ entry: CatalogEntry) -> String {
-        if let path = entry.path {
-            let occurrence = entry.occurrence ?? []
-            return "path:" + path.indices.map {
-                path[$0] + "#\($0 < occurrence.count ? occurrence[$0] : 0)"
-            }.joined(separator: "\u{1F}")
-        }
-        return "offset:\(entry.offset ?? 0)"
-    }
-}

@@ -1,127 +1,122 @@
 import XCTest
 @testable import CodeAnalysis
 
-/// The catalogue's answer (TOOL_CONTRACTS §20, cases 1–6 and 8–11; case 7,
-/// the pages, is the tool's): records, compositions and published modules
-/// made in the test.
+/// The catalogue's answer (TOOL_CONTRACTS §20, cases 1–6, 8 and 9; case 7,
+/// the pages, is the tool's): a book and module states made in the test.
 final class CatalogAnswerTests: XCTestCase {
     private func digest(_ text: String) -> SHA256Digest { SHA256Digest(data: Data(text.utf8)) }
+    private let word = CatalogWord(by: .console, account: "admin")
 
-    private func entry(_ module: String, at path: String, kind: String = "PEIM") -> CatalogEntry {
-        CatalogEntry(module: digest(module), name: module, kind: kind, path: ["Volume", path])
+    private func state(_ name: String, _ readiness: ReviewProgress, rev: Int = 1, kind: String = "PEIM")
+        -> CatalogModuleState {
+        CatalogModuleState(name: name, kind: kind, readiness: readiness, revision: rev)
     }
 
-    private func composition(_ dump: String, _ entries: [CatalogEntry], profile: CatalogProfile = .uefi)
-        -> (SHA256Digest, CatalogComposition) {
-        (digest(dump), CatalogComposition(dump: digest(dump), profile: profile, walk: 1, entries: entries))
-    }
-
-    private func state(_ name: String, _ readiness: ReviewProgress, rev: Int = 1) -> CatalogModuleState {
-        CatalogModuleState(name: name, readiness: readiness, revision: rev)
-    }
-
-    /// Two devices, one firmware each; a dump of no device; module U in no
-    /// composition.
-    private func source(computing: Set<SHA256Digest> = []) throws -> CatalogSource {
+    /// One board in two models, a firmware each; a proposal; module U linked
+    /// nowhere; module H linked but not published.
+    private func fixture() throws -> (book: CatalogBook, published: [SHA256Digest: CatalogModuleState],
+                                      legion: CatalogFirmware, ideapad: CatalogFirmware) {
         var book = CatalogBook()
-        let acer = try book.addDevice(vendor: "Acer", model: "Aspire 7", board: "NM-D562")
-        let getac = try book.addDevice(vendor: "Getac", model: "V110")
-        for dump in ["acer-1", "acer-2", "getac", "loose", "ec-cut"] {
-            book.record(dump: digest(dump), file: dump + ".bin",
-                        cut: dump == "ec-cut" ? CatalogCut(from: digest("acer-1"), offset: 0x7F0000, size: 0x10000) : nil)
-        }
-        let bios = try book.addFirmware(for: digest("acer-1"), version: "1.20", profile: .uefi, chip: nil, devices: [acer.id])
-        try book.give(digest("acer-2"), to: bios.id)
-        try book.addFirmware(for: digest("getac"), version: nil, profile: .uefi, chip: nil, devices: [getac.id])
-        try book.addFirmware(for: digest("ec-cut"), version: "ITE 1.0", profile: .ec, chip: "IT8227E", devices: [acer.id])
-        let compositions = Dictionary(uniqueKeysWithValues: [
-            composition("acer-1", [entry("A", at: "1"), entry("B", at: "2"), entry("Hidden", at: "3")]),
-            composition("acer-2", [entry("A", at: "1")]),
-            composition("getac", [entry("G", at: "1")]),
-            composition("ec-cut", [CatalogEntry(module: digest("EC"), name: "ITE 1.0", kind: "EC", offset: 0,
-                                                extent: 0x200)], profile: .ec),
-        ].filter { !computing.contains($0.0) })
-        return CatalogSource(book: book, compositions: compositions, computing: computing, published: [
+        let legion5 = try book.addDevice(vendor: "Lenovo", model: "Legion 5", board: "NM-D562")
+        let ideapad = try book.addDevice(vendor: "Lenovo", model: "IdeaPad Gaming 3", board: "NM-D562")
+        let bios = try book.addFirmware(version: "HHCN31WW", profile: .uefi, devices: [legion5.id])
+        let other = try book.addFirmware(version: "H3CN20WW", profile: .uefi, devices: [ideapad.id])
+        try book.link(digest("A"), isEC: false, to: .firmware(bios.id), word: word)
+        try book.link(digest("B"), isEC: false, to: .firmware(bios.id), word: word)
+        try book.link(digest("H"), isEC: false, to: .firmware(bios.id), word: word)
+        try book.link(digest("A"), isEC: false, to: .firmware(other.id), word: word)
+        book.propose(digest("P"), to: bios.id, why: .sameBytes)
+        book.propose(digest("Q"), to: other.id, why: .createdFrom)
+        return (book, [
             digest("A"): state("A", .complete), digest("B"): state("B", .partial, rev: 4),
-            digest("G"): state("G", .mechanical), digest("EC"): state("ITE 1.0", .partial),
-            digest("U"): state("Orphan", .mechanical),
-        ])
+            digest("P"): state("P", .mechanical), digest("U"): state("Orphan", .mechanical),
+        ], bios, other)
     }
 
-    /// Case 1, and case 5: a firmware with no version stands by its dump's name.
+    /// Case 1.
     func testEveryDeviceWithItsFirmwareAndCounts() throws {
-        let answer = CatalogAnswer(try source())
+        let (book, published, _, _) = try fixture()
+        let answer = CatalogAnswer(book: book, published: published)
         let devices = answer.devices()
-        XCTAssertEqual(devices.map(\.model), ["Aspire 7", "V110"])
-        let acer = devices[0]
-        XCTAssertEqual(acer.firmware.map(\.version), ["1.20", "ITE 1.0"])
-        XCTAssertEqual(acer.firmware[0].counts, CatalogAnswer.Counts(mechanical: 0, partial: 1, complete: 1))
-        XCTAssertNil(acer.firmware[0].modules, "the modules come with device or firmware")
-        XCTAssertNil(devices[1].firmware[0].version)
-        XCTAssertEqual(devices[1].firmware[0].file, "getac.bin")
-        XCTAssertEqual(answer.deviceNotSet().map(\.file), ["loose.bin"])
-        XCTAssertEqual(answer.sourceUnknown().map(\.name), ["Orphan"])
+        XCTAssertEqual(devices.map(\.model), ["IdeaPad Gaming 3", "Legion 5"])
+        XCTAssertEqual(devices.map(\.board), ["NM-D562", "NM-D562"])
+        let legion = devices[1].firmware[0]
+        XCTAssertEqual(legion.counts, CatalogAnswer.Counts(partial: 1, complete: 1), "H is not published")
+        XCTAssertNil(legion.modules, "the modules come with device or firmware")
+        XCTAssertEqual(answer.notLinked().map(\.name), ["Orphan", "P"])
+        XCTAssertEqual(answer.notLinked().last?.proposals, 1)
+        XCTAssertEqual(answer.proposals().map(\.name), ["P"], "Q is not published: it waits")
     }
 
-    /// Case 2 and case 8: two dumps of one firmware; an unpublished image is
-    /// never listed.
-    func testAFirmwareOfTwoDumpsSaysWhichHoldsWhat() throws {
-        let answer = CatalogAnswer(try source())
-        let bios = try XCTUnwrap(try answer.device("dev1").firmware.first)
-        XCTAssertEqual(bios.modules?.map(\.name), ["A", "B"])
-        XCTAssertEqual(bios.modules?.first?.dumps.count, 2)
-        XCTAssertEqual(bios.modules?.last?.dumps, [digest("acer-1")])
-        XCTAssertEqual(bios.modules?.last?.revision, 4)
-        let dumps = try XCTUnwrap(try answer.firmware(bios.id).dumps)
-        XCTAssertEqual(dumps.first { $0.sha256 == digest("acer-1") }?.differs, [])
-        XCTAssertEqual(dumps.first { $0.sha256 == digest("acer-2") }?.differs.map(\.module), [digest("B")],
-                       "Hidden is unpublished: acer-2 lacks only B")
+    /// Case 2 and case 8: only confirmed, published modules stand under a
+    /// firmware.
+    func testAFirmwaresModulesAreItsConfirmedPublishedOnes() throws {
+        let (book, published, bios, _) = try fixture()
+        let answer = CatalogAnswer(book: book, published: published)
+        let firmware = try answer.firmware(bios.id)
+        XCTAssertEqual(firmware.modules?.map(\.name), ["A", "B"])
+        XCTAssertEqual(firmware.modules?.last?.revision, 4)
+        XCTAssertEqual(try answer.device(bios.devices[0]).firmware.first?.modules?.count, 2)
     }
 
-    /// Case 3: a firmware with no published module is listed, empty.
-    func testAFirmwareWithNoPublishedModuleIsListedEmpty() throws {
-        var source = try source()
-        source.published[digest("G")] = nil
-        let getac = try XCTUnwrap(try CatalogAnswer(source).device("dev2").firmware.first)
-        XCTAssertEqual(getac.counts, CatalogAnswer.Counts())
-        XCTAssertEqual(getac.modules, [])
+    /// Case 3.
+    func testAFirmwareWithNoConfirmedModuleIsListedEmpty() throws {
+        var (book, published, _, _) = try fixture()
+        let device = try book.addDevice(vendor: "Getac", model: "V110", board: "V110")
+        let empty = try book.addFirmware(version: "R1.12", profile: .uefi, devices: [device.id])
+        book.propose(digest("P"), to: empty.id, why: .sameBytes)
+        published[digest("P")] = state("P", .mechanical)
+        let firmware = try CatalogAnswer(book: book, published: published).firmware(empty.id)
+        XCTAssertEqual(firmware.counts, CatalogAnswer.Counts())
+        XCTAssertEqual(firmware.modules, [])
     }
 
-    /// Case 4: a module in two firmware of two devices, by a unique prefix
-    /// too; a module in none.
-    func testAModuleNamesEveryFirmwareItIsIn() throws {
-        var source = try source()
-        source.compositions[digest("getac")]?.entries.append(entry("A", at: "9"))
-        let answer = CatalogAnswer(source)
-        let found = try answer.module(String(digest("A").hex.prefix(12)))
+    /// Case 4.
+    func testAModulesLinks() throws {
+        let (book, published, bios, other) = try fixture()
+        let answer = CatalogAnswer(book: book, published: published)
+        let found = try answer.module(String(digest("A").hex.prefix(10)))
         XCTAssertEqual(found.module, digest("A"))
-        XCTAssertEqual(found.firmware?.map(\.devices), [["dev1"], ["dev2"]])
-        XCTAssertNil(try answer.module(digest("U").hex).firmware, "source unknown")
+        XCTAssertEqual(found.links.map(\.firmware.id), [bios.id, other.id])
+        XCTAssertTrue(found.links.allSatisfy { $0.confirmed && $0.by == .console })
+        let proposed = try answer.module(digest("P").hex)
+        XCTAssertEqual(proposed.links.map(\.confirmed), [false])
+        XCTAssertEqual(proposed.links.first?.why, .sameBytes)
+        XCTAssertNil(proposed.links.first?.by)
+        XCTAssertTrue(answer.notLinked().contains { $0.module == digest("P") })
+    }
+
+    /// Case 5: two instances of one device.
+    func testInstancesAreNamedByProfileAndNumbered() throws {
+        var book = CatalogBook()
+        let device = try book.addDevice(vendor: "Lenovo", board: "NM-D711")
+        let one = try book.addFirmware(version: nil, profile: .ec, devices: [device.id])
+        let two = try book.addFirmware(version: nil, profile: .ec, devices: [device.id])
+        let bios = try book.addFirmware(version: nil, profile: .uefi, devices: [device.id])
+        let answer = CatalogAnswer(book: book, published: [:])
+        XCTAssertEqual(try answer.firmware(one.id).instance, "EC dump 1")
+        XCTAssertEqual(try answer.firmware(two.id).instance, "EC dump 2")
+        XCTAssertEqual(try answer.firmware(bios.id).instance, "BIOS dump")
+        XCTAssertNil(try answer.firmware(two.id).version)
+        XCTAssertNil(answer.devices().first?.model, "a model not known")
     }
 
     /// Case 6, the refusals this layer makes.
     func testTheRefusals() throws {
-        let answer = CatalogAnswer(try source())
-        XCTAssertThrowsError(try answer.device("dev99")) { XCTAssertEqual($0 as? CatalogAnswer.Refusal, .noDevice) }
-        XCTAssertThrowsError(try answer.firmware("fw99")) { XCTAssertEqual($0 as? CatalogAnswer.Refusal, .noFirmware) }
-        XCTAssertThrowsError(try answer.module("xyz")) { XCTAssertEqual($0 as? CatalogAnswer.Refusal, .badModule) }
-        XCTAssertThrowsError(try answer.module(digest("nothing").hex)) {
-            XCTAssertEqual($0 as? CatalogAnswer.Refusal, .noModule)
+        let (book, published, _, _) = try fixture()
+        let answer = CatalogAnswer(book: book, published: published)
+        func refused(_ expected: CatalogAnswer.Refusal, _ body: () throws -> Void) {
+            XCTAssertThrowsError(try body()) { XCTAssertEqual($0 as? CatalogAnswer.Refusal, expected) }
         }
-        XCTAssertThrowsError(try answer.module("")) { XCTAssertEqual($0 as? CatalogAnswer.Refusal, .badModule) }
-        XCTAssertEqual(CatalogAnswer.Refusal.computing.code, "catalogue_computing")
+        refused(.noDevice) { _ = try answer.device("dev99") }
+        refused(.noFirmware) { _ = try answer.firmware("fw99") }
+        refused(.badModule) { _ = try answer.module("xyz") }
+        refused(.badModule) { _ = try answer.module("") }
+        refused(.noModule) { _ = try answer.module(digest("nothing").hex) }
+        refused(.noModule) { _ = try answer.module(digest("H").hex) }
     }
 
-    /// Case 9: an EC cut from a BIOS image names the BIOS dump and the offset.
-    func testAnECCutNamesWhereItWasCutFrom() throws {
-        let answer = CatalogAnswer(try source())
-        let ec = try XCTUnwrap(try answer.device("dev1").firmware.first { $0.profile == .ec })
-        let dump = try XCTUnwrap(try answer.firmware(ec.id).dumps?.first)
-        XCTAssertEqual(dump.from, CatalogAnswer.Origin(sha256: digest("acer-1"), file: "acer-1.bin", offset: 0x7F0000))
-        XCTAssertEqual(ec.modules?.first?.places.first?.extent, 0x200)
-    }
-
-    /// Case 10: the readiness is what `reviewProgress` gives the manifest.
+    /// Case 9: the readiness is what `reviewProgress` gives the manifest.
     func testReadinessIsTheNavigatorsCircle() {
         let bytes = Data("module".utf8)
         func manifest(_ reading: AnalysisReading?, levels: [String: Int]) -> AnalysisManifest {
@@ -145,33 +140,6 @@ final class CatalogAnswerTests: XCTestCase {
         XCTAssertEqual([complete, unanswered, none].map { CatalogModuleState(manifest: $0).readiness.catalogName },
                        ["complete", "partial", "mechanical"])
         XCTAssertEqual(CatalogModuleState(manifest: complete).revision, 3)
-    }
-
-    /// Case 11: a dump being read leaves the rest answered.
-    func testADumpBeingReadLeavesTheRestAnswered() throws {
-        let answer = CatalogAnswer(try source(computing: [digest("acer-2")]))
-        XCTAssertEqual(answer.computing().map(\.file), ["acer-2.bin"])
-        XCTAssertEqual(answer.devices().count, 2)
-        XCTAssertEqual(answer.sourceUnknown(), [], "a dump being read may hold any module")
-        let acer = try answer.device("dev1").firmware
-        XCTAssertThrowsError(try answer.firmware(acer[0].id)) {
-            XCTAssertEqual($0 as? CatalogAnswer.Refusal, .computing)
-        }
-        XCTAssertThrowsError(try answer.module(digest("A").hex)) {
-            XCTAssertEqual($0 as? CatalogAnswer.Refusal, .computing)
-        }
-        XCTAssertEqual(try answer.firmware(acer[1].id).version, "ITE 1.0")
-    }
-
-    /// A dump given devices and no firmware stands as "version not set", one
-    /// per dump (CATALOG C3).
-    func testADumpWithADeviceAndNoFirmwareStandsByItsName() throws {
-        var source = try source()
-        try source.book.setDevices(["dev2"], of: digest("loose"))
-        let answer = CatalogAnswer(source)
-        let getac = try answer.device("dev2")
-        XCTAssertEqual(getac.firmware.map(\.file), ["getac.bin", "loose.bin"])
-        XCTAssertEqual(getac.firmware.last?.id, "dump:" + digest("loose").hex)
-        XCTAssertEqual(answer.deviceNotSet(), [])
+        XCTAssertEqual(CatalogModuleState(manifest: complete).kind, "EC")
     }
 }

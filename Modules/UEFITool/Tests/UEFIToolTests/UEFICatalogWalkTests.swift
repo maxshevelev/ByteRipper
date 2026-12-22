@@ -84,8 +84,6 @@ final class UEFICatalogWalkTests: XCTestCase {
         XCTAssertEqual(entries.count, 2)
         XCTAssertEqual(Set(entries.map(\.module)).count, 1)
         XCTAssertEqual(entries.map(\.occurrence), [[0, 0, 0], [0, 1, 0]], "the second file of that name")
-        XCTAssertEqual(CatalogUnion([UEFICatalogWalk.walk(dump: dump, image: image, bytesOf: bytes([0x11C: te, 0x31C: te]))
-            .composition]).members[0].places.count, 2)
     }
 
     /// A volume twice, every name the same: each copy's image has a place of
@@ -140,8 +138,7 @@ final class UEFICatalogWalkTests: XCTestCase {
     }
 
     /// Two chip reads of one EC version differing only in the EC's run-time
-    /// area, past E1's extent: one module, and their union says nothing
-    /// differs (C4).
+    /// area, past E1's extent: one module.
     func testTwoReadsDifferingPastTheExtentAgree() throws {
         let image = UEFIImage(size: 0x30000, roots: [Self.ecNode(at: 0, size: 0x30000)])
         let one = SHA256Digest(data: Data("read one".utf8)), two = SHA256Digest(data: Data("read two".utf8))
@@ -150,10 +147,6 @@ final class UEFICatalogWalkTests: XCTestCase {
         let second = UEFICatalogWalk.walk(dump: two, image: image) { _ in Self.ecSlice(runtime: 0x22) }.composition
         XCTAssertEqual(first.entries.first?.extent, 0x200)
         XCTAssertEqual(first.entries, second.entries)
-        let union = CatalogUnion([first, second])
-        XCTAssertEqual(union.members.count, 1)
-        XCTAssertEqual(union.differs[one], [])
-        XCTAssertEqual(union.differs[two], [])
     }
 
     /// An EC image in a BIOS flash is not the BIOS's: it is proposed as a cut,
