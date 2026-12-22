@@ -193,6 +193,41 @@ final class CatalogHostTests: XCTestCase {
         }
     }
 
+    /// CATALOG, Order 6: two dumps of one board with different modules and
+    /// nothing named that tells the second apart — "Not identified" — and the
+    /// console shows which modules differ; naming its version in the
+    /// console's firmware form resolves it.
+    func testTheConsoleShowsWhatTellsAFirmwareApartAndResolvesIt() async throws {
+        let core = try publish("PeiCore")
+        let first = digest("dump-a"), second = digest("dump-b")
+        _ = await host.recordCatalogSource(module: core, isEC: false, origin: CatalogOrigin(
+            dump: first, composition: composition(first, ["PeiCore", "Nitro"])))
+        _ = try await host.describeCatalogDump(try body(["dump": first.hex, "board": "LA-L181P", "version": "1.20"]), by: "admin")
+        let other = try publish("Helios")
+        _ = await host.recordCatalogSource(module: other, isEC: false, origin: CatalogOrigin(
+            dump: second, composition: composition(second, ["PeiCore", "Helios"])))
+        _ = try await host.describeCatalogDump(try body(["dump": second.hex, "board": "LA-L181P"]), by: "admin")
+        let listing = try json(try await host.catalog(CatalogQuery()))
+        let firmware = try XCTUnwrap((listing["boards"] as? [[String: Any]])?.flatMap { $0["firmware"] as? [[String: Any]] ?? [] })
+        let unnamed = try XCTUnwrap(firmware.first { $0["identify"] as? Bool == true })
+        let id = try XCTUnwrap(unnamed["id"] as? String)
+        let differences = try json(try await host.catalogDifferences(id))
+        let row = try XCTUnwrap((differences["others"] as? [[String: Any]])?.first)
+        XCTAssertEqual((row["only_here"] as? [[String: String]])?.map { $0["name"] }, ["Helios"])
+        XCTAssertEqual((row["only_there"] as? [[String: String]])?.map { $0["name"] }, ["Nitro"])
+
+        _ = try await host.editCatalog(try body(["action": "firmware", "id": id, "version": "1.20 Helios"]))
+        let after = try json(try await host.catalog(CatalogQuery()))
+        let named = try XCTUnwrap((after["boards"] as? [[String: Any]])?.flatMap { $0["firmware"] as? [[String: Any]] ?? [] })
+        XCTAssertEqual(Set(named.compactMap { $0["version"] as? String }), ["1.20", "1.20 Helios"])
+        await refused("bad_field") { try await self.host.editCatalog(try self.body(["action": "rename"])) }
+        await refused("no_board") {
+            let book = try JSONSerialization.jsonObject(with: try await self.host.catalogBookJSON()) as? [String: Any]
+            let device = try XCTUnwrap((book?["devices"] as? [[String: Any]])?.first?["id"] as? String)
+            return try await self.host.editCatalog(try self.body(["action": "device", "id": device, "board": ""]))
+        }
+    }
+
     /// The console's word: a link the console makes is `console`'s, whatever
     /// the body says.
     func testTheConsolesLinkIsTheConsolesWord() throws {

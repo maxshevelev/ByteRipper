@@ -65,7 +65,8 @@ public struct Console: Sendable {
     /// The pages the shell answers, each by name (§5): a pattern such as
     /// `/admin/*page` would answer the API's GETs too.
     public static let pages = ["/admin", "/admin/login", "/admin/documents", "/admin/activity",
-                               "/admin/tokens", "/admin/accounts", "/admin/issues", "/admin/tickets", "/admin/configuration", "/admin/status"]
+                               "/admin/tokens", "/admin/accounts", "/admin/issues", "/admin/tickets", "/admin/catalogue",
+                               "/admin/configuration", "/admin/status"]
 
     private static func note(_ row: DocumentRegistry.Row, deleted: Bool, by request: HTTPRequest, in events: ConsoleEvents?) {
         events?.document(.init(deleted: deleted, name: row.name, by: request.principal?.name ?? "an administrator",
@@ -128,6 +129,19 @@ public struct Console: Sendable {
             guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
             let data = try await catalog.describe(request.body, request.principal?.name ?? "an administrator")
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+        add("GET", "/admin/api/catalog/book", .any([.consoleRead, .catalog])) { _ in
+            guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: try await catalog.book())
+        }
+        add("GET", "/admin/api/catalog/firmware/:id/differences", .any([.consoleRead, .catalog])) { request in
+            guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            let data = try await catalog.differences(request.parameters["id"] ?? "")
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
+        }
+        add("POST", "/admin/api/catalog/edit", .permission(.catalog), maxBodyBytes: 16 << 10) { request in
+            guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: try await catalog.edit(request.body))
         }
         add("POST", "/admin/api/catalog/link", .permission(.catalog), maxBodyBytes: 16 << 10) { request in
             guard let catalog else { throw HTTPError(.notFound, "this server has no Ghidra role") }

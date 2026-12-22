@@ -397,6 +397,7 @@
     "/admin/issues": { needs: "records.own", title: "Server Issues", subtitle: "What agents reported about the server's tools.", icon: "alert", endpoint: "/admin/api/issues?all=1", interval: 10000, count: "issues", mount: mountIssues },
     "/admin/tokens": { needs: "tokens.own", title: "My tokens", subtitle: "What your Macs, scripts and agents connect with.", icon: "key", endpoint: "/admin/api/tokens", mount: mountTokens },
     "/admin/accounts": { needs: "accounts.manage", title: "Users", subtitle: "Who signs in here, and the tokens of everybody.", icon: "users", endpoint: "/admin/api/accounts", mount: mountAccounts },
+    "/admin/catalogue": { needs: "tokens.own", title: "Catalogue", subtitle: "What this server reviewed, by board, firmware and module.", icon: "list", endpoint: "/admin/api/catalog/book", interval: 15000, mount: mountCatalogue },
     "/admin/configuration": { needs: "console.read", title: "Configuration", subtitle: "How an agent on this machine connects to the server.", icon: "sliders", endpoint: "/admin/api/configuration", interval: 15000, mount: mountConfiguration },
     "/admin/status": { needs: "console.read", title: "Status", subtitle: "The server, its roles, its limits.", icon: "gauge", endpoint: "/admin/api/status", mount: mountStatus },
   };
@@ -764,7 +765,8 @@
   // A document's name and note: asked before an upload and when a row is
   // edited. Files read by a programmer have names alike, so the name is
   // what tells one board's dump from another's.
-  async function describeDocument({ title, text, name, note, label }) {
+  async function describeDocument({ title, text, name, note, label, catalog = false }) {
+    const form = catalog ? catalogFields(null, true) : null;
     const nameField = h("input", { class: "field", value: name, maxlength: "200", autocomplete: "off", spellcheck: "false",
       placeholder: "A short name, e.g. NM-D711 BIOS working" });
     const noteField = h("textarea", { class: "field", rows: 3, maxlength: "2000", autocomplete: "off",
@@ -774,12 +776,15 @@
       icon: "pencil", title, text,
       body: h("div", { class: "stack" },
         h("label", { class: "stack-label", text: "Name" }), nameField,
-        h("label", { class: "stack-label", text: "Note" }), noteField),
+        h("label", { class: "stack-label", text: "Note" }), noteField,
+        form ? h("h4", { class: "stack-label", text: "For the catalogue" }) : null, form ? form.body : null),
       actions: [
         { label: "Cancel", kind: "ghost", value: null },
         { label, kind: "primary", focus: true, run: () => {
           if (!nameField.value.trim()) { toast("A document needs a name.", "error"); return false; }
-          return { name: nameField.value.trim(), note: noteField.value.trim() };
+          const catalogValue = form ? form.value() : null;
+          if (catalogValue && !catalogValue.board) { toast("The board is required.", "error"); return false; }
+          return { name: nameField.value.trim(), note: noteField.value.trim(), catalog: catalogValue };
         } },
       ],
     });
@@ -805,7 +810,7 @@
       if (!file || uploading) return;
       const described = await describeDocument({ title: `Upload ${file.name}`, label: "Upload",
         text: `${bytes(file.size)}. The name is what the console and an agent call it; the file's own name is kept beside it.`,
-        name: file.name, note: "" });
+        name: file.name, note: "", catalog: can("catalog") });
       if (!described) { fileInput.value = ""; return; }
       uploading = true;
       const bar = h("span", {});
@@ -819,6 +824,15 @@
           percent.textContent = `${Math.round(share * 100)}%`;
         });
         toast(`${described.name} is ${made.id}`, "ok");
+        if (described.catalog) {
+          try {
+            const listed = await call("GET", "/admin/api/documents");
+            const doc = (listed.documents || []).find((d) => d.id === made.id);
+            if (doc) await call("POST", "/admin/api/catalog/describe", { dump: doc.sha256, file: file.name, ...described.catalog });
+          } catch (error) {
+            if (error.status !== 401) toast(`The catalogue description was not saved: ${error.message}`, "error");
+          }
+        }
         refresh();
       } catch (error) {
         if (error.status !== 401) toast(error.message, "error");
@@ -847,7 +861,11 @@
       can("console.manage") ? adding : null,
       list.root);
 
-    function update(data) {
+    // The catalogue's descriptions of the dumps, asked beside the list: a
+    // server with no Ghidra role has none.
+    let catalogBook = null;
+    async function update(data) {
+      try { catalogBook = await call("GET", "/admin/api/catalog/book"); } catch { catalogBook = null; }
       const docs = data.documents;
       const missing = docs.filter((doc) => doc.state === "missing").length;
       openTile.set(String(data.used.documents), `/ ${data.limits.documents}`, "documents served now",
@@ -864,18 +882,19 @@
         fill(list.body, empty("chip", "No dumps yet", "Upload one. An agent sees it in its documents at once."));
         return;
       }
-      const rows = docs.map((doc, index) => documentRow(doc, index, docs));
+      const rows = docs.map((doc, index) => documentRow(doc, index, docs, catalogBook));
       refill(list.body, h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {},
           h("th", { text: "Order" }), h("th", { text: "Document" }), h("th", { text: "Id" }),
-          h("th", { class: "num", text: "Size" }), h("th", { class: "num", text: "Version" }),
+          h("th", { class: "num", text: "Size" }),
           h("th", { text: "State" }), h("th", { text: "Review" }), h("th", {}))),
         h("tbody", {}, rows))));
     }
     return { root, update };
   }
 
-  function documentRow(doc, index, docs) {
+  function documentRow(doc, index, docs, book) {
+    const catalogDump = book ? (book.dumps || []).find((d) => d.sha256 === doc.sha256) : null;
     const missing = doc.state === "missing";
     const move = (delta) => {
       const ids = docs.map((d) => d.id);
@@ -891,10 +910,13 @@
       iconButton("pencil", "Name and note", async () => {
         const described = await describeDocument({ title: `Name and note of ${doc.id}`, label: "Save",
           text: doc.file ? `Uploaded as ${doc.file}.` : null, name: doc.name, note: doc.note });
-        if (described) act(() => call("POST", `/admin/api/documents/${doc.id}/describe`, described), "Saved");
+        if (described) act(() => call("POST", `/admin/api/documents/${doc.id}/describe`,
+          { name: described.name, note: described.note }), "Saved");
       }),
     ];
     if (!can("console.manage")) actions.length = 0;
+    if (can("catalog")) actions.unshift(iconButton("list", "Catalogue description",
+      () => describeForCatalog(doc, catalogDump ? catalogDump.description : null)));
     const inWork = doc.in_work || [];
     const holders = inWork.map((m) => `${m.name} (${m.holder})`).join(", ");
     if (can("console.manage")) actions.push(iconButton("trash", doc.uploaded ? "Delete" : "Remove from the list", async () => {
@@ -928,15 +950,314 @@
         h("div", { class: "grow" },
           h("div", { class: "doc-title", text: doc.name }),
           doc.note ? h("div", { class: "doc-note", text: doc.note }) : null,
+          catalogDump && catalogDump.description
+            ? h("div", { class: "doc-note", title: "The catalogue description", text: catalogLine(catalogDump.description) })
+            : book ? h("div", { class: "doc-note muted", text: "No catalogue description" }) : null,
           h("div", { class: "doc-path", title: `SHA-256 ${doc.sha256}`,
             text: `${doc.file ? `${doc.file} · ` : ""}SHA-256 ${doc.sha256.slice(0, 16)}…` }),
           missing ? h("div", { class: "doc-reason", text: doc.reason }) : null))),
       h("td", {}, h("button", { class: "chip", type: "button", title: "Copy the id an agent passes as `document`", onclick: () => copy(doc.id, doc.id) }, doc.id)),
       h("td", { class: "num", text: bytes(doc.size) }),
-      h("td", { class: "num" }, h("span", { class: "pill plain", text: `v${doc.version}` })),
       h("td", {}, stateCell),
       h("td", {}, useCell),
       h("td", { class: "actions" }, actions));
+  }
+
+  // ---------- Catalogue ----------
+
+  // What the server reviewed, by board (`Design/CATALOG.md`): a dump's
+  // description is the administrator's word, and a firmware appears only once
+  // a module of it is published. A board is required; any other field may be
+  // empty and set later.
+  const CATALOG_PROFILES = [["uefi", "BIOS (UEFI)"], ["ec", "EC"], ["other", "Other"]];
+  const READINESS = { mechanical: "Not reviewed", partial: "Partly reviewed", complete: "Reviewed" };
+
+  // The code navigator's circle: empty, half, full.
+  function readinessDot(readiness) {
+    return h("span", { class: `ready-dot ${readiness}`, title: READINESS[readiness] || readiness,
+      "aria-label": READINESS[readiness] || readiness });
+  }
+
+  function catalogLine(description) {
+    if (!description) return null;
+    return [description.board, description.vendor, description.model, description.version, description.chip]
+      .filter(Boolean).join(" · ");
+  }
+
+  // The fields of a dump's description. `required`: the board must be given.
+  function catalogFields(description, required) {
+    const d = description || {};
+    const field = (value, placeholder) => {
+      const el = h("input", { class: "field", maxlength: "200", autocomplete: "off", spellcheck: "false", placeholder });
+      el.value = value || "";
+      return el;
+    };
+    const fields = {
+      board: field(d.board, "The board, as its maker names it: NM-D562, LA-L181P"),
+      vendor: field(d.vendor, "The maker, if known: Lenovo, Acer"),
+      model: field(d.model, "The model as sold, if known"),
+      version: field(d.version, "The firmware's version, if known: HHCN31WW"),
+      chip: field(d.chip, "The chip, where it matters: IT8227E"),
+      profile: h("select", { class: "field" }, CATALOG_PROFILES.map(([id, label]) =>
+        h("option", { value: id, selected: (d.profile || "uefi") === id ? "" : null, text: label }))),
+    };
+    const label = (text) => h("label", { class: "stack-label", text });
+    const body = h("div", { class: "stack" },
+      label(required ? "Board (required)" : "Board"), fields.board,
+      label("Vendor"), fields.vendor, label("Model"), fields.model,
+      label("Version"), fields.version, label("Chip"), fields.chip,
+      label("What the dump holds"), fields.profile);
+    const value = () => {
+      const out = { profile: fields.profile.value };
+      for (const key of ["board", "vendor", "model", "version", "chip"]) {
+        const text = fields[key].value.trim();
+        out[key] = text || null;
+      }
+      return out;
+    };
+    return { body, value };
+  }
+
+  // The administrator describes a dump: what the catalogue ties its modules to.
+  async function describeForCatalog(doc, description) {
+    const form = catalogFields(description, true);
+    const answer = await dialog({
+      icon: "list", title: `Catalogue description of ${doc.name}`,
+      text: "The board this dump was read from, and what else is known. Fields left empty can be filled in later.",
+      body: form.body,
+      actions: [
+        { label: "Cancel", kind: "ghost", value: null },
+        { label: "Save", kind: "primary", focus: true, run: () => {
+          const value = form.value();
+          if (!value.board) { toast("The board is required.", "error"); return false; }
+          return value;
+        } },
+      ],
+    });
+    if (!answer) return;
+    act(() => call("POST", "/admin/api/catalog/describe", { dump: doc.sha256, file: doc.file || doc.name, ...answer }),
+      "Description saved");
+  }
+
+  // Every page of a catalogue answer, following `next`.
+  async function catalogAll(arguments_, key, inner) {
+    let after = null;
+    let items = [];
+    let first = null;
+    do {
+      const page = await call("POST", "/admin/api/catalog", { ...arguments_, limit: 200, ...(after ? { after } : {}) });
+      if (!first) first = page;
+      const list = inner ? (page[inner] || {})[key] : page[key];
+      items = items.concat(list || []);
+      after = page.next;
+    } while (after);
+    return { first, items };
+  }
+
+  function firmwareTitle(fw) {
+    return fw.version || fw.instance || "Dump";
+  }
+
+  function countsText(counts) {
+    const parts = [];
+    if (counts.complete) parts.push(`${counts.complete} reviewed`);
+    if (counts.partial) parts.push(`${counts.partial} partly`);
+    if (counts.mechanical) parts.push(`${counts.mechanical} not reviewed`);
+    return parts.join(" · ") || "no modules";
+  }
+
+  function mountCatalogue() {
+    const tree = h("div", { class: "catalog-tree" });
+    const list = card("Boards", "a firmware is listed once a module of it is published");
+    const root = h("div", { class: "stack" }, list.root);
+    // What the administrator opened stays open across polls.
+    const opened = state.catalogOpen || (state.catalogOpen = new Set());
+    let book = null;
+
+    function toggle(key, draw) {
+      if (opened.has(key)) opened.delete(key); else opened.add(key);
+      draw();
+    }
+
+    function moduleRow(module, firmware) {
+      const actions = [];
+      if (firmware && can("catalog")) {
+        actions.push(iconButton("x", "Withdraw this module from this firmware", async () => {
+          const sure = await confirmAction({ title: `Withdraw ${module.name} from ${firmwareTitle(firmware)}?`, label: "Withdraw",
+            text: "The module no longer stands under this firmware. Its review is not touched. If no other link holds it, it goes to Unknown." });
+          if (sure) act(() => call("POST", "/admin/api/catalog/link",
+            { module: module.module, firmware: firmware.id, withdraw: true, quote: "withdrawn in the console" }), "Withdrawn");
+        }, "danger"));
+      }
+      if (!firmware && can("catalog")) {
+        actions.push(iconButton("link", "Tie to a board", () => linkModule(module)));
+      }
+      return h("div", { class: "catalog-module" },
+        h("span", { class: "catalog-name", text: module.name }), readinessDot(module.readiness),
+        module.kind ? h("span", { class: "pill plain", text: module.kind }) : null,
+        h("button", { class: "chip", type: "button", title: `SHA-256 ${module.module}`, onclick: () => copy(module.module, "the SHA-256") },
+          module.module.slice(0, 12)),
+        module.revision ? h("span", { class: "muted", text: `rev ${module.revision}` }) : null,
+        h("span", { class: "grow" }), ...actions);
+    }
+
+    async function linkModule(module) {
+      const form = catalogFields({ profile: module.kind === "EC" ? "ec" : "uefi" }, true);
+      const answer = await dialog({
+        icon: "link", title: `Tie ${module.name} to a board`,
+        text: "The board and what else is known of the firmware this module came from. This is your word, as a description is.",
+        body: form.body,
+        actions: [
+          { label: "Cancel", kind: "ghost", value: null },
+          { label: "Tie", kind: "primary", focus: true, run: () => {
+            const value = form.value();
+            if (!value.board) { toast("The board is required.", "error"); return false; }
+            return value;
+          } },
+        ],
+      });
+      if (!answer) return;
+      const { profile, ...device } = answer;
+      act(() => call("POST", "/admin/api/catalog/link", { module: module.module, device, quote: "tied in the console" }), "Tied");
+    }
+
+    async function editFirmware(fw) {
+      const version = h("input", { class: "field", maxlength: "200", value: fw.version || "", placeholder: "Empty: not known" });
+      const chip = h("input", { class: "field", maxlength: "200", value: fw.chip || "", placeholder: "Empty: not known" });
+      const answer = await dialog({
+        icon: "pencil", title: `Firmware ${firmwareTitle(fw)}`,
+        text: "Its version and chip. A version names an instance that had none.",
+        body: h("div", { class: "stack" }, h("label", { class: "stack-label", text: "Version" }), version,
+          h("label", { class: "stack-label", text: "Chip" }), chip),
+        actions: [{ label: "Cancel", kind: "ghost", value: null },
+          { label: "Save", kind: "primary", focus: true, run: () => ({ version: version.value.trim() || null, chip: chip.value.trim() || null }) }],
+      });
+      if (answer) act(() => call("POST", "/admin/api/catalog/edit", { action: "firmware", id: fw.id, ...answer }), "Saved");
+    }
+
+    async function editDevice(device, board) {
+      const field = (value) => { const el = h("input", { class: "field", maxlength: "200" }); el.value = value || ""; return el; };
+      const fields = { board: field(board), vendor: field(device.vendor), model: field(device.model), note: field(device.note) };
+      const others = (book ? book.devices : []).filter((d) => d.id !== device.id && d.board === board);
+      const into = h("select", { class: "field" }, h("option", { value: "", text: "Keep it a device of its own" }),
+        others.map((d) => h("option", { value: d.id, text: [d.board, d.vendor, d.model, d.note].filter(Boolean).join(" · ") })));
+      const answer = await dialog({
+        icon: "pencil", title: `Device ${[board, device.model].filter(Boolean).join(" · ")}`,
+        text: "The board is required. Two devices that are one machine are merged; filling in a field never merges them by itself.",
+        body: h("div", { class: "stack" },
+          h("label", { class: "stack-label", text: "Board (required)" }), fields.board,
+          h("label", { class: "stack-label", text: "Vendor" }), fields.vendor,
+          h("label", { class: "stack-label", text: "Model" }), fields.model,
+          h("label", { class: "stack-label", text: "Note" }), fields.note,
+          others.length ? h("label", { class: "stack-label", text: "Merge into" }) : null, others.length ? into : null),
+        actions: [{ label: "Cancel", kind: "ghost", value: null },
+          { label: "Save", kind: "primary", focus: true, run: () => {
+            if (!fields.board.value.trim()) { toast("The board is required.", "error"); return false; }
+            return Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value.trim() || null]));
+          } }],
+      });
+      if (!answer) return;
+      if (into.value) {
+        act(() => call("POST", "/admin/api/catalog/edit", { action: "merge", from: device.id, into: into.value }), "Merged");
+      } else {
+        act(() => call("POST", "/admin/api/catalog/edit", { action: "device", id: device.id, ...answer }), "Saved");
+      }
+    }
+
+    // What tells this firmware from the board's others: the modules only one
+    // of each two holds.
+    async function showDifferences(fw, names) {
+      let data;
+      try { data = await call("GET", `/admin/api/catalog/firmware/${encodeURIComponent(fw.id)}/differences`); }
+      catch (error) { if (error.status !== 401) toast(error.message, "error"); return; }
+      const moduleList = (rows) => rows.length
+        ? h("ul", { class: "catalog-diff" }, rows.map((row) => h("li", {}, h("span", { text: row.name || "—" }), " ",
+          h("span", { class: "muted", text: row.module.slice(0, 12) })))) : h("p", { class: "muted", text: "none" });
+      openDetail(`fw-diff-${fw.id}`, `What tells ${firmwareTitle(fw)} apart`, () => h("div", { class: "stack" },
+        h("p", { class: "muted", text: "The modules whose identities differ between this firmware's dumps and each other firmware of the board. A damaged read shows here as modules that should not differ." }),
+        (data.others || []).length ? data.others.map((other) => h("div", { class: "issue-part" },
+          h("h4", { text: `Against ${names[other.firmware] || other.firmware}` }),
+          other.compared
+            ? h("div", { class: "stack" }, h("div", { class: "muted", text: "Only in this one" }), moduleList(other.only_here),
+              h("div", { class: "muted", text: "Only in the other" }), moduleList(other.only_there))
+            : h("p", { class: "muted", text: "Not compared: their dumps share no walk version." })))
+          : h("p", { class: "muted", text: "The board has no other firmware of this kind." })));
+    }
+
+    function firmwareBlock(fw, names, modules, draw) {
+      const key = `fw:${fw.id}`;
+      const isOpen = opened.has(key);
+      const marks = [];
+      if (fw.identify) marks.push(h("span", { class: "pill warn", title: "Its modules differ from the board's other firmware and nothing named tells it apart: name its version or model.", text: "Not identified" }));
+      if (fw.conflict && fw.conflict.length) marks.push(h("span", { class: "pill danger", title: `The same model and version as ${fw.conflict.map((id) => names[id] || id).join(", ")}, with different modules: a damaged read, or a version named wrong.`, text: "Conflict" }));
+      const actions = [];
+      if (fw.identify || (fw.conflict && fw.conflict.length)) actions.push(iconButton("search", "What tells it apart", () => showDifferences(fw, names)));
+      if (can("catalog")) actions.push(iconButton("pencil", "Version and chip", () => editFirmware(fw)));
+      return h("div", { class: "catalog-firmware" },
+        h("div", { class: "catalog-head" },
+          h("button", { class: "icon-btn", type: "button", title: isOpen ? "Hide the modules" : "Show the modules",
+            onclick: () => toggle(key, draw) }, icon(isOpen ? "down" : "arrowRight", 15)),
+          h("span", { class: "pill plain", text: fw.profile === "ec" ? "EC" : fw.profile === "uefi" ? "BIOS" : "Other" }),
+          h("strong", { text: firmwareTitle(fw) }), fw.chip ? h("span", { class: "muted", text: fw.chip }) : null, ...marks,
+          h("span", { class: "muted", text: countsText(fw.counts) }), h("span", { class: "grow" }), ...actions),
+        isOpen ? h("div", { class: "catalog-modules" },
+          modules ? modules.map((m) => moduleRow(m, fw)) : h("div", { class: "spinner small" })) : null);
+    }
+
+    let last = null;
+    const modulesOf = {};
+    async function draw() {
+      if (!last) return;
+      const { boards, unknown } = last;
+      const names = {};
+      for (const board of boards) for (const fw of board.firmware) names[fw.id] = `${board.board}${board.model ? ` (${board.model})` : ""} ${firmwareTitle(fw)}`;
+      // The modules of what is open, asked afresh at each draw.
+      const wanted = [];
+      for (const board of boards) for (const fw of board.firmware) if (opened.has(`fw:${fw.id}`)) wanted.push(fw.id);
+      await Promise.all(wanted.map(async (id) => {
+        try { modulesOf[id] = (await catalogAll({ firmware: id }, "modules", "firmware")).items; }
+        catch { modulesOf[id] = []; }
+      }));
+      if (opened.has("unknown")) {
+        try { modulesOf.unknown = (await catalogAll({ unknown: true }, "modules")).items; } catch { modulesOf.unknown = []; }
+      }
+      const unknownTotal = Object.values(unknown || {}).reduce((a, b) => a + b, 0);
+      list.head.querySelector(".sub").textContent = `${boards.length} ${boards.length === 1 ? "board" : "boards"}`
+        + (unknownTotal ? ` · ${unknownTotal} ${unknownTotal === 1 ? "module" : "modules"} with no board` : "");
+      if (!boards.length && !unknownTotal) {
+        refill(list.body, empty("list", "Nothing reviewed yet", "A firmware appears here once a module of it is published."));
+        return;
+      }
+      const devicesOf = (board) => (book ? book.devices : []).filter((d) => d.board === board.board
+        && (board.model ? d.model === board.model : true) && board.devices.some((bd) => bd.id === d.id));
+      refill(list.body, h("div", { class: "catalog" },
+        boards.map((board) => h("div", { class: "catalog-board" },
+          h("div", { class: "catalog-board-head" }, icon("chip", 17),
+            h("strong", { text: board.model ? `${board.board} (${board.model})` : board.board }),
+            h("span", { class: "muted", text: board.devices.map((d) => [d.vendor, d.model, d.note].filter(Boolean).join(" ")).filter(Boolean).join(", ") }),
+            h("span", { class: "grow" }),
+            can("catalog") ? devicesOf(board).map((d) => iconButton("pencil", `Device ${[d.vendor, d.model, d.note].filter(Boolean).join(" ") || d.board}`, () => editDevice(d, board.board))) : null),
+          board.firmware.map((fw) => firmwareBlock(fw, names, modulesOf[fw.id], draw)))),
+        unknownTotal ? h("div", { class: "catalog-board unknown" },
+          h("div", { class: "catalog-board-head" },
+            h("button", { class: "icon-btn", type: "button", onclick: () => toggle("unknown", draw) }, icon(opened.has("unknown") ? "down" : "arrowRight", 15)),
+            h("strong", { text: "Unknown" }), h("span", { class: "muted", text: `published, tied to no board · ${countsText(unknown)}` })),
+          opened.has("unknown") ? h("div", { class: "catalog-modules" },
+            (modulesOf.unknown || []).map((m) => moduleRow(m, null))) : null) : null));
+    }
+
+    async function update(bookData) {
+      book = bookData;
+      try {
+        const { first, items } = await catalogAll({}, "boards");
+        last = { boards: items, unknown: first.unknown };
+      } catch (error) {
+        if (error.status !== 401) refill(list.body, empty("alert", "The catalogue is not available", error.message));
+        return;
+      }
+      await draw();
+    }
+    return { root, update };
   }
 
   // ---------- Activity ----------

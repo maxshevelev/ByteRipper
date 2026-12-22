@@ -435,7 +435,11 @@ final class ServerConsoleTests: XCTestCase {
             ("POST", "leases/x/close", 1), ("POST", "issues/x/resolve", 1), ("POST", "issues/x/status", 1),
             ("POST", "tickets/x/force", 1), ("DELETE", "tickets/x", 1), ("POST", "type-proposals/x/decide", 1),
             ("POST", "uploads?name=x", 1), ("POST", "documents/x/describe", 1), ("DELETE", "documents/x", 1),
-            ("PUT", "documents/order", 1)
+            ("PUT", "documents/order", 1),
+            // The catalogue: every role reads it; describing and linking is
+            // the right `catalog`'s, an administrator's.
+            ("POST", "catalog", 3), ("GET", "catalog/book", 2), ("GET", "catalog/firmware/x/differences", 2),
+            ("POST", "catalog/describe", 1), ("POST", "catalog/edit", 1), ("POST", "catalog/link", 1)
         ]
         for (method, path, level) in routes {
             for (who, signed, rank) in [("admin", max, 1), ("observer", observer, 2), ("user", user, 3)] {

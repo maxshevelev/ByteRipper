@@ -439,6 +439,87 @@ extension GhidraHost {
         return try await catalogLink(request)
     }
 
+    /// The book as JSON, for the console's forms: the dumps' descriptions,
+    /// the devices and the firmware with their ids.
+    public func catalogBookJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(try store.catalogBook())
+    }
+
+    /// The console's edits of the book (CATALOG C6, C7), each the
+    /// administrator's: `device` (`id`, `board`, `vendor`, `model`, `note`),
+    /// `firmware` (`id`, `version`, `chip`, `devices`), `merge` (`from`,
+    /// `into`: two devices that are one).
+    public func editCatalog(_ data: Data) throws -> Data {
+        let object = try Self.object(data)
+        do {
+            try store.changeCatalog { book in
+                switch try Self.text(object, "action") {
+                case "device":
+                    guard let id = try Self.text(object, "id") else { throw CatalogRefusal.badField("`id` names the device") }
+                    try book.setDevice(id, board: try Self.text(object, "board"), vendor: try Self.text(object, "vendor"),
+                                       model: try Self.text(object, "model"), note: try Self.text(object, "note"))
+                case "firmware":
+                    guard let id = try Self.text(object, "id") else { throw CatalogRefusal.badField("`id` names the firmware") }
+                    let devices = object["devices"] as? [String] ?? book.firmware(id)?.devices ?? []
+                    try book.setFirmware(id, version: try Self.text(object, "version"), chip: try Self.text(object, "chip"),
+                                         devices: devices)
+                case "merge":
+                    guard let from = try Self.text(object, "from"), let into = try Self.text(object, "into") else {
+                        throw CatalogRefusal.badField("`from` and `into` name the devices")
+                    }
+                    try book.mergeDevice(from, into: into)
+                default:
+                    throw CatalogRefusal.badField("`action` is device, firmware or merge")
+                }
+            }
+        } catch let refusal as CatalogRefusal {
+            throw Self.refusal(refusal)
+        }
+        return try catalogBookJSON()
+    }
+
+    /// What tells a firmware apart from the other firmware of its board and
+    /// profile (CATALOG, Order 6): for each, the modules only one of the two
+    /// holds, by the compositions of their dumps at a walk version both have.
+    /// For the administrator to resolve a "Not identified" or a conflict.
+    public func catalogDifferences(_ id: String) throws -> Data {
+        let book = try store.catalogBook()
+        guard let me = book.firmware(id), let here = book.place(of: me) else { throw Self.refusal(.noFirmware(id)) }
+        func compositions(_ firmware: String) -> [Int: CatalogComposition] {
+            var found: [Int: CatalogComposition] = [:]
+            for dump in book.dumps where dump.firmware == firmware {
+                for walk in (dump.fingerprints ?? [:]).keys.compactMap({ Int($0) }) where found[walk] == nil {
+                    found[walk] = try? store.composition(of: dump.sha256, walk: walk)
+                }
+            }
+            return found
+        }
+        func entries(_ composition: CatalogComposition) -> [String: String] {
+            Dictionary(composition.entries.map { ($0.module.hex, $0.name ?? $0.kind) }, uniquingKeysWith: { first, _ in first })
+        }
+        let mine = compositions(id)
+        var rows: [[String: Any]] = []
+        for other in book.firmware where other.id != id && other.profile == me.profile {
+            guard book.place(of: other)?.board == here.board else { continue }
+            let theirs = compositions(other.id)
+            guard let walk = Set(mine.keys).intersection(theirs.keys).max(),
+                  let a = mine[walk], let b = theirs[walk] else {
+                rows.append(["firmware": other.id, "compared": false])
+                continue
+            }
+            let left = entries(a), right = entries(b)
+            func list(_ keys: Set<String>, _ names: [String: String]) -> [[String: String]] {
+                keys.sorted { (names[$0] ?? "", $0) < (names[$1] ?? "", $1) }.map { ["module": $0, "name": names[$0] ?? ""] }
+            }
+            rows.append(["firmware": other.id, "compared": true, "walk": walk,
+                         "only_here": list(Set(left.keys).subtracting(right.keys), left),
+                         "only_there": list(Set(right.keys).subtracting(left.keys), right)])
+        }
+        return try JSONSerialization.data(withJSONObject: ["firmware": id, "others": rows], options: [.sortedKeys])
+    }
+
     /// The book, for the console's forms.
     public func catalogBook() throws -> CatalogBook { try store.catalogBook() }
 

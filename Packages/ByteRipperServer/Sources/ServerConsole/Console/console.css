@@ -1171,3 +1171,20 @@ tr.opens.selected td { background: var(--accent-soft); }
 
 /* A right its account has lost: the token was made with it and does not have it now. */
 .right.withheld { text-decoration: line-through; opacity: 0.55; }
+
+/* ---------- Catalogue ---------- */
+
+.catalog { display: flex; flex-direction: column; }
+.catalog-board { border-top: 1px solid var(--border); padding: 12px 18px; }
+.catalog-board:first-child { border-top: 0; }
+.catalog-board-head, .catalog-head, .catalog-module { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.catalog-board-head { padding: 4px 0 8px; }
+.catalog-firmware { margin-left: 18px; padding: 4px 0; }
+.catalog-modules { margin: 4px 0 6px 44px; display: flex; flex-direction: column; gap: 4px; }
+.catalog-module { padding: 3px 0; }
+.catalog-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catalog-diff { margin: 0; padding-left: 18px; }
+/* The code navigator's circle after the name: empty, half, full. */
+.ready-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.ready-dot.partial { background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); border-color: var(--accent); }
+.ready-dot.complete { background: var(--ok); border-color: var(--ok); }

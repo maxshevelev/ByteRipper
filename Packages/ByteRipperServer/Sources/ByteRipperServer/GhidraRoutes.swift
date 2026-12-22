@@ -51,6 +51,12 @@ enum GhidraRoutes {
             try await answer { try await host.describeCatalogDump(body, by: by) }
         }, link: { body, by in
             try await answer { try await host.catalogLinkByConsole(body, by: by) }
+        }, book: {
+            try await answer { try await host.catalogBookJSON() }
+        }, edit: { body in
+            try await answer { try await host.editCatalog(body) }
+        }, differences: { firmware in
+            try await answer { try await host.catalogDifferences(firmware) }
         })
     }
 
