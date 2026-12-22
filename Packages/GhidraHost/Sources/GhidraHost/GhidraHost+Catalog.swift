@@ -230,7 +230,34 @@ extension GhidraHost {
             }
         }
         catalogIndex = index
+        // A module the store holds that the index finds in a held dump and
+        // that has no source of it yet — published behind this host, or
+        // before the index was read — gets it now: one pass over the index,
+        // no dump read.
+        do {
+            let book = try store.catalogBook()
+            let owed = index.flatMap { module, dumps in
+                dumps.filter { book.source(module, $0.key) == nil }.map { (module, $0.key, $0.value) }
+            }.filter { isOfTheStore($0.0) }
+            if !owed.isEmpty {
+                try store.changeCatalog { book in
+                    for (module, dump, found) in owed.sorted(by: { ($0.0.hex, $0.1.hex) < ($1.0.hex, $1.1.hex) }) {
+                        book.found(module, isEC: found.isEC, in: dump, cut: found.cut)
+                    }
+                }
+                configuration.log("catalogue: \(owed.count) walk sources given from kept finds")
+            }
+        } catch {
+            configuration.log("catalogue: the walk sources from kept finds were not recorded: \(error)")
+        }
         return missing
+    }
+
+    /// A module of the store: one with a published revision, or with a
+    /// project here (C4). Read from the store itself, not from a cache a
+    /// catalogue answer fills.
+    func isOfTheStore(_ module: SHA256Digest) -> Bool {
+        !store.recipes(ofModule: module).isEmpty || project(module).exists
     }
 
     /// The walk of a held dump: its composition and its finds kept, the
@@ -239,15 +266,16 @@ extension GhidraHost {
     /// of those it gave a new source.
     @discardableResult
     public func catalogWalked(_ composition: CatalogComposition, finds: CatalogFinds) throws -> (found: Int, new: Int) {
+        // Nothing is written for a dump no longer held (removed while it
+        // was walked).
+        guard catalogHeld.contains(finds.dump) else { return (0, 0) }
         try recordComposition(composition)
         try store.writeFinds(finds)
-        guard catalogHeld.contains(finds.dump) else { return (0, 0) }
         for entry in finds.entries {
             catalogIndex[entry.module, default: [:]][finds.dump] = CatalogFound(isEC: entry.kind == "EC",
                                                                                 cut: finds.isCut(entry))
         }
-        let published = Set(catalogStates.keys)
-        let ofTheStore = finds.entries.filter { published.contains($0.module) || project($0.module).exists }
+        let ofTheStore = finds.entries.filter { isOfTheStore($0.module) }
         let before = try store.catalogBook()
         try store.changeCatalog { book in
             for entry in ofTheStore {

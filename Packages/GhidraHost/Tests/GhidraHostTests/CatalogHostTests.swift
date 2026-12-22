@@ -484,4 +484,58 @@ final class CatalogHostTests: XCTestCase {
         XCTAssertNotNil(after.source(a, dump)?.firmware, "the link given before the removal stays too")
         XCTAssertEqual(after.firmware(of: a).count, 1, "A still stands under exactly that one firmware")
     }
+
+    /// C4: a module published behind the host — its analysis written straight
+    /// into the store, with no catalogue answer and no catalogFindSources —
+    /// gets its walk source from the kept finds when the dump is held again.
+    func testAModulePublishedBehindTheHostGetsItsSourceFromTheNextHold() async throws {
+        let p = digest("P")
+        let dump = digest("dump-behind")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1,
+                                 entries: [CatalogEntry(module: p, name: "P", kind: "PE32")])
+        _ = await host.catalogHold([dump], walk: 1)
+        let walked = try await host.catalogWalked(composition(dump, ["P"]), finds: finds)
+        XCTAssertEqual(walked.found, 0, "P has no revision yet")
+        XCTAssertNil(try store.catalogBook().source(p, dump))
+        // P is published behind the host: the analysis is in the store, but
+        // the catalogue has not answered and no source was sought for P.
+        _ = try publish("P")
+        // Holding the dump again reads the kept finds and gives P its source.
+        let heldAgain = await host.catalogHold([dump], walk: 1)
+        XCTAssertEqual(heldAgain, [], "the finds are kept")
+        XCTAssertEqual(try store.catalogBook().source(p, dump)?.ways, ["walk"],
+                       "the next hold gives the module published behind the host its walk source")
+    }
+
+    /// C4: a start-up walk before any catalogue answer — a fresh host whose
+    /// catalogStates was never filled — still gives a published module its
+    /// source, because "of the store" is read from the store, not the cache.
+    func testAStartupWalkBeforeAnyCatalogueAnswerGivesThePublishedModuleItsSource() async throws {
+        let m = try publish("M")
+        // No catalogStatesNow and no catalogFindSources: the host's catalogue
+        // cache is empty, as it is before the first catalogue answer.
+        let dump = digest("dump-startup")
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1,
+                                 entries: [CatalogEntry(module: m, name: "M", kind: "PE32")])
+        _ = await host.catalogHold([dump], walk: 1)
+        let walked = try await host.catalogWalked(composition(dump, ["M"]), finds: finds)
+        XCTAssertEqual(walked.found, 1, "M is of the store, read from the store itself")
+        XCTAssertEqual(try store.catalogBook().source(m, dump)?.ways, ["walk"])
+    }
+
+    /// C4: a dump walked while it is not held writes nothing at all — neither
+    /// its finds nor its composition — the held check comes before any write.
+    func testAWalkOfADumpNotHeldWritesNeitherFindsNorComposition() async throws {
+        let m = digest("M")
+        let dump = digest("dump-removed")
+        // The dump is not held: the hold set is empty.
+        _ = await host.catalogHold([], walk: 1)
+        let finds = CatalogFinds(dump: dump, profile: .uefi, walk: 1,
+                                 entries: [CatalogEntry(module: m, name: "M", kind: "PE32")])
+        let walked = try await host.catalogWalked(composition(dump, ["M"]), finds: finds)
+        XCTAssertEqual(walked.found, 0)
+        XCTAssertEqual(walked.new, 0)
+        XCTAssertNil(try store.finds(of: dump, walk: 1), "the finds are not kept for a dump not held")
+        XCTAssertNil(try store.composition(of: dump, walk: 1), "nor the composition")
+    }
 }

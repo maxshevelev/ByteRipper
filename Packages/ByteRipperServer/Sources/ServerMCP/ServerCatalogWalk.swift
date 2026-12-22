@@ -18,6 +18,9 @@ public final class ServerCatalogWalk {
     let log: @Sendable (String) -> Void
     private var running: Task<Void, Never>?
     private var again = false
+    /// Dumps that could not be walked, by their SHA-256: not read again
+    /// until the server starts again. The same bytes would fail the same way.
+    private var unwalkable: Set<SHA256Digest> = []
     /// What the walks found since the server started, for the log.
     public private(set) var walked = 0, found = 0, added = 0
 
@@ -58,10 +61,11 @@ public final class ServerCatalogWalk {
             held[dump] = document
         }
         let missing = await host.catalogHold(Set(held.keys), walk: UEFICatalogWalk.version)
-        for dump in missing {
+        for dump in missing where !unwalkable.contains(dump) {
             guard let document = held[dump] else { continue }
             guard let walk = await GhidraCatalogOrigin.walk(document), walk.dump == dump else {
-                log("catalogue: \(dump.hex.prefix(8)) could not be walked")
+                unwalkable.insert(dump)
+                log("catalogue: \(dump.hex.prefix(8)) could not be walked; not tried again until the server starts again")
                 continue
             }
             do {
