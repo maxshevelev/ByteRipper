@@ -1377,3 +1377,103 @@ known, marked `unresolved`, so that a list of the module's codes says where it c
 
 Of two parameters that reach one port or value, one is followed through the calls; the way through
 the other is the row that says it was not read.
+
+## 20. `code_catalog`
+
+The repository's catalogue as `Design/CATALOG.md` defines it: devices, their firmware by version,
+and the published modules of each firmware. A reading tool: it writes nothing, starts no owner,
+and is on the read-only accounts' list: every account reads it, with the dumps' file names and
+the devices' notes (the person's word, 2026-12-22). The console's Catalogue page and the app's Analysis
+Server tab read the same answer (CATALOG C9).
+
+**Takes**, all optional, at most one of the first three:
+
+| Argument | What it asks |
+|---|---|
+| — | every device, each with its firmware and their counts |
+| `device` | one device by id: its firmware, each with its modules |
+| `firmware` | one firmware by id: its modules, its dumps and their differences |
+| `module` | one module by SHA-256, or a prefix only one module has, as `ghidra_modules` takes it: every firmware and device it is in |
+| `after`, `limit` | a page (`limit` 1–200, default 50) |
+
+**Answers.** Every answer carries `catalogue_version`, the records' version (CATALOG C11), and
+`next`: the `after` of the next page, null at the end. What is paged: the devices with no
+argument, a device's firmware with `device`, the modules with `firmware`, the firmware with
+`module`. `device_not_set[]`, `source_unknown[]` and `computing[]` are not paged; they come on
+the first page only.
+
+**Cost.** An answer reads an index of the catalogue kept as records, compositions and
+publishes change — per module its readiness, revision and name, per firmware its counts — never
+every module's manifest at the call (the rule on loops over the store). It starts no owner and
+decodes no artifact.
+
+- A device: `id`, `vendor`, `model`, `board` (or null), `note`, and `firmware[]`.
+- A firmware: `id`, `version` (or null: "version not set", and then `file`, the name of its one
+  dump, which tells two of them apart), `profile` (`uefi`, `ec`, `other`),
+  `chip`, `devices[]` (ids), `counts` (`mechanical`, `partial`, `complete`), and with `device` or
+  `firmware` its `modules[]`.
+- A module: `module` (SHA-256), `name`, `kind`, `readiness`, `revision`, `places[]`, and
+  `dumps[]` (the SHA-256 of each dump of the firmware that holds it: CATALOG C4's union).
+- `readiness` is the code navigator's circle, read from the module's newest published
+  manifest by the one function the navigator and the UEFI Structure panel's badge use
+  (`ModuleManifest.reviewProgress`): `mechanical` — no review published; `partial` — a review
+  published but a function short of the bar (`review_level` not full, library or no_body), no
+  description, or a record the profile asks for unanswered (`ghidra_records`); `complete` —
+  none of these. A module's `review` being closed in `ghidra_modules` does not make it
+  `complete`. Where the rules of a kind ask more of a finished review than this function reads,
+  the function is corrected, never the catalogue apart from it.
+- A place: in a `uefi` dump the node path of names; in an `ec` dump `offset` (where the image
+  starts in the dump) and `extent` (E1's).
+- With `firmware`: `dumps[]`, each `sha256`, `file` (the note), `from` for an EC firmware cut
+  from a BIOS image (the BIOS dump's `sha256`, its `file`, and the `offset` of the cut), and
+  `differs` — the modules this dump lacks or holds in place of another, empty when it agrees
+  with the rest. Bytes past an EC module's extent are not in the module and never differ.
+- With nothing asked, on the first page only, three more lists: `device_not_set[]` (dumps with
+  no device: `sha256`, `file`), `source_unknown[]` (published modules in no composition:
+  `module`, `name`, `readiness`), and `computing[]` (dumps whose composition is still being
+  read: `sha256`, `file`). An answer is never held back for a composition being computed: what
+  is ready is answered, and a module whose only dumps are computing is not yet listed.
+- With `module`: `firmware[]` (each `id`, `version`, `devices[]`), or `source_unknown: true`.
+
+A firmware with no published module is listed with zero counts and no modules (CATALOG
+"Catalogue"). An image no module is published of is never listed. A module unpublished since
+it was listed is gone at the next answer: membership is read, not kept.
+
+**Never `unchanged`**: a read answers what is there.
+
+**Refusals.**
+
+| `code` | Class | When |
+|---|---|---|
+| `one_subject` | `invalid` | more than one of `device`, `firmware`, `module` |
+| `bad_module` | `invalid` | `module` is not hex, or is a prefix more than one module has |
+| `no_device` | `not_found` | no device has that id |
+| `no_firmware` | `not_found` | no firmware has that id |
+| `no_module` | `not_found` | the store holds no published module of that SHA-256 |
+| `catalogue_computing` | `busy` | with `firmware` or `module` only: a composition of that firmware, or of a dump that may hold that module, is being computed; repeat |
+| `stale_page` | `invalid` | the catalogue changed since the page `after` came from; ask again without `after` |
+
+**Leaves alone**: projects, owners, leases, the store's modules and their revisions, the
+documents. It reads the device book, the firmware and dump records, the compositions and each
+module's newest published manifest; nothing else.
+
+**Cases** (in memory, over records and manifests made in the test):
+
+1. No argument: two devices, one firmware each, counts by readiness; `device_not_set` and
+   `source_unknown` filled.
+2. `device`: a firmware with two dumps; a module in both, a module in one, and `differs` naming
+   it on the other dump.
+3. `firmware` with no published module: listed, zero counts, no modules.
+4. `module` in two firmware of two devices, asked by a unique prefix too; a module in none:
+   `source_unknown: true`, and listed in `source_unknown[]` of the first page.
+5. A firmware with `version` null is listed as "version not set", one per dump.
+6. Each refusal of the table.
+7. Pages until `next` is null; a page, then the catalogue changed, then the next page:
+   `stale_page`.
+8. An unpublished image in a composition: never listed.
+9. Two chip reads of one EC version differing only past E1's extent: one module, `differs`
+   empty on both; an EC cut from a BIOS image: `from` names the BIOS dump and the offset.
+10. `readiness` equals what `reviewProgress` gives for the same manifest, for each of the
+    three, an EC module with a record unanswered among them.
+11. No argument while a dump's composition is computing: the rest answered, the dump in
+    `computing[]`; `firmware` of that dump's firmware: `catalogue_computing`.
