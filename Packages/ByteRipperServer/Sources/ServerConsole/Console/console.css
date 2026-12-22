@@ -903,6 +903,12 @@ dialog {
 }
 dialog::backdrop { background: rgba(5, 7, 14, 0.55); backdrop-filter: blur(4px); }
 dialog[open] { animation: rise 0.18s ease-out; }
+/* show()/showModal() focuses the <dialog> element itself, and the browser
+   draws its own focus outline on it — a ring the console's design has no
+   use for. A popover or a modal dialog is no control, so the element
+   carries no outline and adds no ring of its own; the fields and buttons
+   inside keep the accent ring above. */
+dialog:focus, dialog:focus-visible { outline: none; }
 .dialog-head { display: flex; align-items: flex-start; gap: 14px; padding: 22px 24px 6px; }
 .dialog-icon {
   width: 40px;
