@@ -42,7 +42,9 @@ public struct CodeIndexRecord: Codable, Equatable, Sendable {
     ///    says which (TOOL_CONTRACTS §16.1 L3, L4).
     /// 7: a library's function type the C names is a node, and a function-pointer
     ///    typedef a structure's field is declared with comes with the structure.
-    public static let currentNodesText = 7
+    /// 8: the nodes say what no group holds (`ungrouped`); kept nodes of 7
+    ///    have none, and read it as not known.
+    public static let currentNodesText = 8
 
     public let version: Int
     /// The `currentNodesText` the nodes were made by; nil before it was kept.
@@ -305,12 +307,13 @@ extension ContentStore {
 
     private func readIndexObject<T: Decodable>(_ name: SHA256Digest) throws -> T {
         if !hasObject(name) { try fetchParts([name]) }
+        let data = try object(name)
         do {
-            return try JSONDecoder().decode(T.self, from: try object(name))
-        } catch let error as CodeAnalysisError {
-            throw error
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw CodeAnalysisError.objectCorrupt(name.hex)
+            // `object` checked the hash: the bytes are the object's, and are
+            // no JSON of this kind.
+            throw CodeAnalysisError.objectUnreadable(name.hex, "\(T.self)", String(describing: error))
         }
     }
 

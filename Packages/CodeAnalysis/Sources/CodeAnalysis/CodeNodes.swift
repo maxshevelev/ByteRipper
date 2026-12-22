@@ -138,9 +138,12 @@ public struct CodeNodes: Codable, Equatable, Sendable {
     /// group's), RAM globals, types and enums. ghidra-ec rule 9 holds an EC
     /// review short of complete while any is left (`ReviewProgress`). Each is
     /// `kind name`: `function Foo`, `variable gBar`, `type T`, `enum E`.
-    public let ungrouped: [String]
+    /// Nil in nodes an index kept before it was written (nodes text 7): not
+    /// known, never none. Rule 9 decides from the artifact's stats, not
+    /// from an index.
+    public let ungrouped: [String]?
 
-    public init(nodes: [Node], registerNames: Set<String>, groups: [Group] = [], ungrouped: [String] = []) {
+    public init(nodes: [Node], registerNames: Set<String>, groups: [Group] = [], ungrouped: [String]? = []) {
         self.nodes = nodes
         self.registerNames = registerNames
         self.groups = groups

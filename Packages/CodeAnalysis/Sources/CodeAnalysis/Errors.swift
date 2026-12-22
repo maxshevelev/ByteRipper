@@ -9,6 +9,9 @@ public enum CodeAnalysisError: Error, Equatable, Sendable, CustomStringConvertib
     case invalidRecipe(String)
     case objectMissing(String)
     case objectCorrupt(String)
+    /// An object whose bytes match its name and do not decode as what it was
+    /// read for: the object, the kind, the decoder's reason.
+    case objectUnreadable(String, String, String)
     case analysisMissing(String)
     case analysisMismatch(String)
     case bundleInvalid(String)
@@ -29,6 +32,8 @@ public enum CodeAnalysisError: Error, Equatable, Sendable, CustomStringConvertib
             return "object \(digest) is missing"
         case .objectCorrupt(let digest):
             return "object \(digest) does not match its hash"
+        case .objectUnreadable(let digest, let kind, let reason):
+            return "object \(digest) cannot be read as \(kind): \(reason)"
         case .analysisMissing(let key):
             return "no analysis for \(key)"
         case .analysisMismatch(let text):

@@ -114,6 +114,50 @@ final class ContentStoreCodeIndexTests: XCTestCase {
         XCTAssertEqual(server.storedCodeIndex(of: digest)?.nodesText, CodeIndexRecord.currentNodesText)
     }
 
+    /// Nodes an index kept before `ungrouped` was written (nodes text 7) are
+    /// still read: what no group holds is then not known (nil), never an
+    /// empty list — ghidra-ec rule 9 decides from the artifact, not from
+    /// here. The store makes such an index again with the list.
+    func testNodesKeptWithoutUngroupedAreReadAsNotKnownAndMadeAgain() throws {
+        let server = try ContentStore(root: folder.appendingPathComponent("server"))
+        let digest = try recorded(server, try artifact())
+        let made = try server.codeIndex(of: digest, module: module)
+        let current = try server.codeIndexNodes(made)
+        XCTAssertNotNil(current.nodes.ungrouped)
+
+        // The nodes object as -187 wrote it: no `ungrouped`.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: try server.object(made.nodes)) as? [String: Any])
+        var nodes = try XCTUnwrap(object["nodes"] as? [String: Any])
+        nodes["ungrouped"] = nil
+        object["nodes"] = nodes
+        let old = try server.putObject(try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
+        let earlier = CodeIndexRecord(version: made.version, artifact: made.artifact, module: made.module,
+                                      registry: made.registry, functions: made.functions, nodes: old, nodesText: 7)
+        XCTAssertNil(try server.codeIndexNodes(earlier).nodes.ungrouped, "not known, not empty")
+        try JSONEncoder().encode(earlier).write(to: server.indexesURL.appendingPathComponent("artifacts/\(digest.hex).json"))
+
+        let again = try server.codeIndex(of: digest, module: module)
+        XCTAssertEqual(again.nodesText, CodeIndexRecord.currentNodesText)
+        XCTAssertEqual(try server.codeIndexNodes(again).nodes.ungrouped, current.nodes.ungrouped, "made again with it")
+    }
+
+    /// An index object that is no JSON of its kind is said to be so, with
+    /// the reason, and not called a hash mismatch.
+    func testAnIndexObjectThatDoesNotDecodeSaysWhy() throws {
+        let server = try ContentStore(root: folder.appendingPathComponent("server"))
+        let digest = try recorded(server, try artifact())
+        let made = try server.codeIndex(of: digest, module: module)
+        let junk = try server.putObject(Data(#"{"nodes":{}}"#.utf8))
+        let broken = CodeIndexRecord(version: made.version, artifact: made.artifact, module: made.module,
+                                     registry: made.registry, functions: made.functions, nodes: junk,
+                                     nodesText: made.nodesText)
+        XCTAssertThrowsError(try server.codeIndexNodes(broken)) { error in
+            let text = String(describing: error)
+            XCTAssertFalse(text.contains("does not match its hash"), text)
+            XCTAssertTrue(text.contains(junk.hex) && text.contains("cannot be read"), text)
+        }
+    }
+
     func testANewRevisionMakesOnlyTheUsagesOfWhatItChanged() throws {
         let store = try ContentStore(root: folder)
         let first = try store.codeIndex(of: try recorded(store, try artifact()), module: module)

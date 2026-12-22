@@ -976,6 +976,6 @@ enum ArtifactStats {
     /// artifact this build reads.
     static func ungrouped(in data: Data) -> [String]? {
         guard let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) else { return nil }
-        return CodeNodes(artifact: artifact, read: nil).ungrouped
+        return CodeNodes(artifact: artifact, read: nil).ungrouped ?? []
     }
 }
