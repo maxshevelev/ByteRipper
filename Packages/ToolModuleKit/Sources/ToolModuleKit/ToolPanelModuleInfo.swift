@@ -59,7 +59,17 @@ public class ToolPanelInfoButton: NSButton {
         }
     }
 
+    /// The zoom moved since the glyph was painted: paint it at the new size.
+    /// A reused row's button keeps its first image otherwise, since only a
+    /// change of style repaints it.
+    public func followZoom() {
+        if paintedSize != ToolPanelTable.codeBadgePointSize { paint() }
+    }
+
+    private var paintedSize: CGFloat = 0
+
     private func paint() {
+        paintedSize = ToolPanelTable.codeBadgePointSize
         let config = NSImage.SymbolConfiguration(pointSize: ToolPanelTable.codeBadgePointSize, weight: .semibold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
         image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?

@@ -32,6 +32,19 @@ final class ToolRowMarksTests: XCTestCase {
         super.tearDown()
     }
 
+    /// A reused row's (i) is drawn at the zoom in force when the row is set
+    /// again, as the readiness circle beside it is: a style that did not
+    /// change used to leave it at the size it was first painted.
+    func testAReusedRowsInfoFollowsTheZoom() throws {
+        let cell = ToolPanelTable.makeCell(identifier: .init("module"), badges: true)
+        let info = try XCTUnwrap(cell.viewWithTag(ToolPanelTable.codeInfoTag) as? ToolPanelModuleInfoButton)
+        let before = try XCTUnwrap(info.image).size
+        suite.set(Double(ToolPanelFont.sizeRange.upperBound), forKey: ToolPanelFont.zoomSizeKey)
+        ToolPanelTable.setBadges([], on: cell)
+        let after = try XCTUnwrap(info.image).size
+        XCTAssertGreaterThan(after.width, before.width, "painted again at the larger zoom")
+    }
+
     // MARK: - The value
 
     func testTheWorstProblemIsTheOneShown() {

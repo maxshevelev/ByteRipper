@@ -33,6 +33,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private var roots: [CatalogTreeNode] = []
     private var loading: Task<Void, Never>?
     private var observer: NSObjectProtocol?
+    private var zoomWatch: NSObjectProtocol?
+    private let scroll = NSScrollView()
+    private let hint = NSTextField(wrappingLabelWithString:
+        L("Double-click a module to open its code. The (i) after a module's name shows its summary."))
     /// The popover a module's (i) opened, while it is the last one.
     private(set) var summaryPopover: ToolPanelModuleSummaryPopover?
 
@@ -51,7 +55,6 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     override func loadView() {
         let root = NSView()
 
-        stateLabel.font = .systemFont(ofSize: NSFont.systemFontSize)
         stateLabel.textColor = .secondaryLabelColor
         stateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         // help: window.analysis-server.settings
@@ -80,7 +83,6 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         outline.delegate = self
         outline.target = self
         outline.doubleAction = #selector(openClickedModule)
-        let scroll = NSScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         // The code navigator's list, on the window's own background.
@@ -88,8 +90,6 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
         messageLabel.alignment = .center
         messageLabel.textColor = .secondaryLabelColor
-        let hint = NSTextField(wrappingLabelWithString:
-            L("Double-click a module to open its code. The (i) after a module's name shows its summary."))
         hint.alignment = .center
         hint.textColor = .tertiaryLabelColor
         let detail = NSView()
@@ -136,6 +136,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.locationChanged() }
         }
+        // The tree follows View ▸ Zoom, as the code navigator does.
+        // Only while the tab is in front: a tab behind another catches up
+        // once, when it comes forward.
+        zoomWatch = ToolPanelFont.observeZoom(whileShowing: root) { [weak self] in self?.zoomChanged() }
+        applyZoom()
         showState()
     }
 
@@ -189,6 +194,26 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private func showTree() {
         messageLabel.isHidden = true
         split.isHidden = false
+    }
+
+    /// The words at the zoom's size: the state line, the messages, the hint.
+    private func applyZoom() {
+        for label in [stateLabel, messageLabel, hint] { label.font = ToolPanelFont.body() }
+    }
+
+    /// View ▸ Zoom moved: the rows on screen are drawn again at the
+    /// navigator's new size. Not `reloadData()`, which re-reads the tree and
+    /// shuts every open branch (`UEFIToolViewController.redrawRows`): only
+    /// the look changed, so the branches, the selection and the scroll stay,
+    /// and no firmware's modules are read again. A row with no view yet is
+    /// drawn at the new size when it scrolls in.
+    private func zoomChanged() {
+        applyZoom()
+        CodeNavigatorLook.dress(outline, in: scroll)
+        var built = IndexSet()
+        outline.enumerateAvailableRowViews { _, row in built.insert(row) }
+        outline.reloadData(forRowIndexes: built,
+                           columnIndexes: IndexSet(integersIn: 0..<outline.numberOfColumns))
     }
 
     @objc private func openSettings() { showSettings?() }
@@ -543,6 +568,7 @@ final class CatalogGroupCell: NSTableCellView {
 
     private let icon = NSImageView()
     private var iconWidth: NSLayoutConstraint!
+    private var iconHeight: NSLayoutConstraint!
     private var iconGap: NSLayoutConstraint!
 
     init(identifier: NSUserInterfaceItemIdentifier) {
@@ -559,12 +585,12 @@ final class CatalogGroupCell: NSTableCellView {
         addSubview(icon)
         addSubview(field)
         iconWidth = icon.widthAnchor.constraint(equalToConstant: 0)
+        iconHeight = icon.heightAnchor.constraint(equalToConstant: CodeNavigatorLook.side)
         iconGap = field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 0)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.heightAnchor.constraint(equalToConstant: CodeNavigatorLook.side),
-            iconWidth, iconGap,
+            iconWidth, iconHeight, iconGap,
             field.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
             field.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
@@ -578,6 +604,9 @@ final class CatalogGroupCell: NSTableCellView {
     }
 
     private func drawMark() {
+        // At the zoom's size, which may have moved since the cell was made.
+        textField?.font = CodeNavigatorLook.font
+        iconHeight.constant = CodeNavigatorLook.side
         guard let mark else {
             icon.image = nil
             iconWidth.constant = 0

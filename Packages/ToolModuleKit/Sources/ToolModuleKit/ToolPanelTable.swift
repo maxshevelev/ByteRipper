@@ -272,6 +272,8 @@ import Localization
             badge.isHidden = false
         }
         setCodeBadge(roles.first(where: \.isCode), on: cell)
+        // The (i) after the circle is drawn at the circle's size.
+        (cell.viewWithTag(codeInfoTag) as? ToolPanelInfoButton)?.followZoom()
     }
 
     private static func setCodeBadge(_ role: ToolRowMarks.Role?, on cell: NSTableCellView) {

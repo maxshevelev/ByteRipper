@@ -44,13 +44,17 @@ public enum CodeNavigatorLook {
     /// The side of a mark's square, for the navigator's font.
     public static var side: CGFloat { CodeNavigatorIcon.side(forFontSize: font.pointSize) }
 
+    /// A printed circuit board's green solder mask: one colour in light and
+    /// dark, as the board itself is.
+    static let solderMask = NSColor(srgbRed: 0.05, green: 0.36, blue: 0.20, alpha: 1)
+
     static func parts(_ mark: Mark) -> (CodeNavigatorIcon.Glyph, NSColor) {
         switch mark {
-        // The chip on the board, in the indigo no review level has.
-        case .board: (.symbol("memorychip"), .systemIndigo)
+        // The chip on the board, on the dark green of a board's solder mask.
+        case .board: (.symbol("memorychip"), solderMask)
         // A firmware names its profile as a library's badge names the
         // library: the frame says what kind of image the version is of.
-        case .firmware(let isEC): (.badge(isEC ? "EC" : "UEFI"), isEC ? .systemBrown : .systemGreen)
+        case .firmware(let isEC): (.badge(isEC ? "EC" : "UEFI"), isEC ? .systemBrown : .systemBlue)
         case .unknown: (CodeNavigatorIcon.other.glyph, CodeNavigatorIcon.other.color)
         }
     }
