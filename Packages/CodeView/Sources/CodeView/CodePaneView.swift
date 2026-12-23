@@ -567,6 +567,9 @@ import ToolModuleKit
         functionsBeingRead = []
         functionsNotRead = []
         lastFunctionAsked = nil
+        // Whoever waits for code of the reading before is told, once the new
+        // one is in place, that it will not come.
+        let unanswered = waitingForFunctions
         waitingForFunctions = []
         // What was drawn, by the old numbering.
         navigation = CodeNavigationHistory()
@@ -649,6 +652,7 @@ import ToolModuleKit
         drawDescriptionButton()
         drawDescriptionBadge()
         if showsInterfacesTab { drawInterfaces() }
+        for waiter in unanswered { waiter.otherwise?() }
     }
 
     /// The navigator's head over a reading: the module, its revision, its

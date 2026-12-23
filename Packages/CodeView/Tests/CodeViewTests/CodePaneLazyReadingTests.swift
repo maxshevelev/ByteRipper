@@ -112,6 +112,32 @@ final class CodePaneLazyReadingTests: XCTestCase {
         XCTAssertTrue(code(in: view).contains("void Gamma(void)"))
     }
 
+    /// Whoever waits for a function's code is answered when a new reading takes
+    /// the pane first: the read it waited for is let go.
+    func testAWaitForCodeEndsWhenANewReadingArrives() async throws {
+        let view = try pane(Loader())
+        await settle()
+        var held: CheckedContinuation<Void, Never>?
+        view.onLoadFunctions = { _ in
+            await withCheckedContinuation { held = $0 }
+            return nil
+        }
+        var answered = false
+        let waiting = Task { @MainActor in
+            await view.readCode(at: CodeLocation(function: CodeAddress(0x330), address: nil))
+            answered = true
+        }
+        await settle()
+        XCTAssertNotNil(held, "the read is under way")
+        XCTAssertFalse(answered)
+        view.adoptReading(manifest: manifest(), model: CodeModel(artifact: try artifact(code: true), moduleBytes: nil))
+        await settle()
+        XCTAssertTrue(answered)
+        held?.resume()
+        await settle()
+        waiting.cancel()
+    }
+
     /// What was not read says so, and is asked for again when the reader returns.
     func testAFailedReadSaysSoAndTriesAgainOnReturn() async throws {
         let loader = Loader()
