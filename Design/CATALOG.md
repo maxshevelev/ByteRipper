@@ -335,19 +335,21 @@ C12. **The app's Analysis Server tab.**
       - Readiness is the code navigator's circle after the name, with no
         word: empty (Ghidra's analysis only), half (a review begun), full
         (complete).
-      - The row wears the (i) of the UEFI Structure panel's rows: the same
-        popover, name, summary and **Open with Code**.
-      - A double click opens the code in a tab of its own.
-    - **Shared code.** Rows, badges, the (i), the popover and the opening
-      are the code panel's and ToolModuleKit's own
-      (`ToolPanelModuleInfoButton`, `CodeReadiness`), not a copy. The tab
-      only adds the tree and the connection's state.
+      - The card on the right shows the row chosen: its facts, the module's
+        description and **Open with Code**. The row's menu has **Open with
+        Code** and **Copy Name**.
+      - **Open with Code** and a double click open the code in the dock over
+        this tab, from where it can be put in a tab of its own
+        (`FRAGMENT_PANELS_PLAN.md`, DK7, DK8).
+    - **Shared code.** Rows, badges, the card's description and the dock are
+      the code panel's own, not a copy. The tab only adds the tree, the card
+      and the connection's state.
     - **A server of another catalogue version.** The tab shows the
       connection's state and a sentence saying the server is newer or older
       than the app, and no tree.
-    - **The workspace.** The tab is not kept in the workspace. A code tab it
-      opens is the code tab there is today, so the workspace's format does
-      not change.
+    - **The workspace.** The tab comes back with the session, and its code
+      panels with it (`FRAGMENT_PANELS_PLAN.md`, DK11). A module put in a tab
+      of its own is not kept, as before.
 
 ## Order of the work
 

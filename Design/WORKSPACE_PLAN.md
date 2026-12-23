@@ -287,7 +287,9 @@ writes a tab with its panels half restored.
   does not ask about them, and a crash does not lose them.
 - A panel with no parent — bytes handed over by a tool, or a part whose
   parent was closed — is kept as untitled bytes, like an untitled document,
-  and comes back without a way home.
+  and comes back without a way home. The exception is a module opened from the
+  analysis server's catalogue: its bytes are not kept, its SHA-256 is, and it is
+  read from the store again (`FRAGMENT_PANELS_PLAN.md`, DK11).
 - A part torn off into a tab of its own is a part all the same, and comes
   back linked. Its parent may be in another tab or another window, so a part
   names its parent by the pane's id in the snapshot (`PaneState.id`,

@@ -130,13 +130,24 @@ is 7,482 lines.
 through the front surface is one line; the work is auditing those 63 and sorting
 them into two lists, which the plan owes before any of it is written:
 
-- **Follow the front surface**: Find, Go To, the Edit menu, caret and selection,
-  Save Selection as…, the tool-module commands, the minimap's mode, Update in
-  Parent.
-- **Stay with the window's panes, whatever is up**: File ▸ Open and the open
-  placement rules (§4.1 — a file opens into a *pane*, never into a fragment
-  panel), drag-and-drop of files, Swap Panels, the comparison itself, Close Pane,
-  the New Tab strip.
+- **Follow the front surface**:
+  - Save, Save As, Revert, Update in Parent, and Close (⌘W);
+  - the Edit menu but for Copy to Other Pane: Undo, Redo, Copy, Paste and its
+    two forms, Fill, Delete, Select All, Select Block, Insert Mode, caret and
+    selection, Save Selection as…;
+  - Find, Find Next and Previous, Use Selection for Find, Find in All
+    Functions, Go To, Back and Forward;
+  - the bookmark commands, Segments and the cuts;
+  - the tool-module commands, showing the minimap and its mode.
+- **Stay with the window's panes, whatever is up**: New File, File ▸ Open, Open
+  Recent, Compare With and the open placement rules (§4.1 — a file opens into a
+  *pane*, never into a fragment panel), drag-and-drop of files, Append File,
+  Insert File at Start, Duplicate, Copy to Other Pane, Swap Panels, the panes'
+  layout, the comparison itself with Next and Previous Difference and Same
+  Block, Close Pane, the New Tab strip.
+- **Neither, being the window's or the app's**: New Tab, Close Window, zoom, the
+  word size, Annotations. A command of a context menu acts on the pane the menu
+  was opened over.
 
 A command in neither list is a bug in this plan, not a judgement call at the call
 site.
@@ -220,7 +231,8 @@ afresh if one was bound — the rule `tearOff` already follows.
 
 **The other direction is not offered.** A pane cannot be dragged into the dock.
 A pane holds a file; the dock holds parts of a file that is open in this window,
-each with a link back. A document with no origin has nothing to be a fragment of.
+each with a link back. (A module opened from the analysis server's catalogue is
+a panel that never had a parent, DK4; a tab still is not put into a dock.)
 
 ## Closing, Esc, ⌘W
 
@@ -294,6 +306,145 @@ Neither takes the window's width with it: a panel opens its map and its tool
 inside the area it was given. A window that grew because something inside a
 panel over it opened would be the window moving for something that is not the
 window's.
+
+## The dock belongs to any tab
+
+> Approved by the person on 2026-12-23. The dock must not depend on the dump
+> tab; it is written so that it works in any tab. The first
+> tab to need it besides the dump's is Analysis Server, whose **Open with Code**
+> opens in a dock over that tab.
+
+### The rules
+
+- **DK1. One dock, any tab.** The dock is a component a tab puts over its
+  content: the strip with the pills, the area the panels slide in, the panels,
+  the New Tab strip a panel is dragged to, and everything a panel does. It
+  behaves the same in every tab. Nothing in it names the dump tab.
+- **DK2. What a panel needs is the dock's.** The pane view, its menus and
+  status bar, the Find bar, the map and the tool panel, the notices, the
+  questions on closing, opening a part or code out of a panel, and the notes on
+  the code it shows.
+- **DK3. What the dock asks of its tab** is one small protocol, `PanelDockTab`:
+  - put this panel in a tab beside you, if you can;
+  - your own list of marks, if you have one;
+  - your own panes, if you have any: the active one, the one a part came out
+    of (to show it or write back to it), the comparison the map asks about;
+  - the window: for sheets and alerts, and its width when a map or a tool panel
+    opens;
+  - the tab's one history of jumps: the place your own panes are at, whether a
+    place is reachable, go to it. Panels and panes share it, so Back goes from a
+    panel to the dump place before it, as it does now;
+  - the tab's one follower of the code store, with which the tab's own code
+    screen and the panels both register;
+  - take the keyboard back: the last panel folded;
+  - the front panel changed: redraw your toolbar.
+
+  A tab with no marks and no panes answers "none", and is a full host. No part
+  of this is optional in a signature: a panel wired without its tab must not
+  compile.
+- **DK4. A panel without a parent** is one whose pane never had an origin — not
+  one whose parent has closed. A module opened from the catalogue is such a
+  panel: no link button, no Update in Parent, no question about bytes not
+  returned. In a tab with no list of marks it has a list of its own, which
+  leaves with it when it is moved to a tab. A tab still cannot be put into a
+  dock.
+- **DK5. Commands go to the front panel in any tab.** Which ones, "Which
+  commands follow the front surface" above says; this adds no second list.
+  - **The route.** The commands of a pane are handled by a responder of its
+    surface. The controller above both the tab's content and its dock forwards
+    an action, and the question whether it is enabled, to the front surface:
+    the menu, the shortcuts and the toolbar go the same way. The responder does
+    not answer a command it does not handle, so that goes on up the chain, and
+    never enables one. A text field with the keyboard still answers Copy, Paste,
+    Select All and Undo first, as now.
+  - **The keyboard.** While a panel is up, what it covers does not have the
+    keyboard: raising takes it, and neither a click nor Tab gives it back. Where
+    Tab reaches a covered pane of the dump tab today, this changes that, and it
+    comes with stage 3.
+  - **Esc** closes the panel's Find bar first, then folds the panel. **⌘W**
+    closes the panel; with none up, the tab.
+  - A command that needs File A or File B is disabled in a tab that has none.
+- **DK6. One panel per module and parent.** Code already open in this tab's
+  dock over the same pane is raised where the reader left it, not opened twice;
+  without a parent, one panel per module. The same module in File A and in File
+  B is two panels, as now.
+
+### In the Analysis Server tab
+
+- **DK7.** **Open with Code** — the card's button, the row's menu, a double
+  click — opens the code panel in this tab's dock, over the tree and the card,
+  with the line of the connection's state showing above it, as a dump's header
+  does. Folded, it is a pill, and the catalogue is there as it was.
+- **DK8.** The panel leaves for a tab of its own as from a dump: the header's
+  button, the pill's menu, or dragged to the New Tab strip of this tab or of
+  another window. That it came from the catalogue goes with it
+  (`PanelContent`), into a copy too: such a tab is not kept in the session, as
+  before.
+- **DK9.** A lost connection closes nothing: a panel holds its module's bytes
+  and code. The catalogue goes on being updated under a panel.
+- **DK10.** Closing the tab closes its panels, as closing a dump's tab does.
+  The window itself is one for the app and lives on, so the panels are let go
+  as the window closes, however it is closed: opening the tab again, or another
+  project, finds none. So are the records still waiting for the server (DK11)
+  and an Open with Code still reading its module.
+- **DK11. The session.** The tab's panels are written with it.
+  - **What.** The module's SHA-256, its code screen (`CodeScreenState`: the
+    analysis, the place, ASM or C), its marks, and which panel was up. Not its
+    bytes, which are read again from the store.
+  - **Not at hand.** A panel whose module cannot be read at launch stays in the
+    tab's record and is written again with every snapshot until it opens. It
+    opens when the server answers, as a pill, not over what the reader is
+    doing. Closing the tab drops it. A module whose analysis is gone opens as
+    bytes, as a code panel does today.
+  - **The format.** Added optional fields of `AppTabState`: the version stays.
+    An older build opens the tab without its panels, and writes the session
+    without them.
+- **DK12. The agent** sees a panel of any tab: `documents`, `focus` and
+  `open_code` list and raise it as they do a dump's part. What looks for a
+  panel across the app — the agent, a drag, the Annotations — asks the
+  registry of docks, not of dump tabs.
+
+### Stages
+
+Each is committed when the existing tests pass; 1 and 2 change nothing the
+reader sees.
+
+0. **An existing slip, on its own.** The minimap's overview switch acts on the
+   tab's map under a raised panel; it follows the front surface.
+1. **The dock on its own.** `PanelDock`, a view controller with the strip, the
+   area and `FragmentPanels`; `PanelDockTab`; the registry of docks; the
+   panel's wiring and closing move into it out of `MainViewController`.
+   `DocumentSurface`, the Find bar, the map, the tool controller,
+   `PaneToolHost` and the code screen's wiring ask small protocols instead of
+   `MainViewController`. The pane's menus stay built by the tab until stage 2,
+   which moves their actions.
+2. **The commands.** Those that act on the front pane, their validation and the
+   pane's menus move to the surface's responder, used by the dump tab for its
+   own panes and by the dock for its panels. Those about two files stay with
+   the dump tab.
+3. **Analysis Server.** The dock over the tab, Open with Code into it
+   (DK7–DK10), its toolbar, the help in four languages, `CATALOG.md` C12.
+4. **The session and the agent** (DK11, DK12), with a fixture of the added
+   fields.
+
+Cases that fail before the code:
+- a dock in a tab that is not a dump's opens, folds, raises, closes and tears
+  off a panel;
+- there, with the covered list as first responder: Find, Copy, Select All, ⌘W
+  and Esc reach the panel, and are enabled as over a dump;
+- Back from a panel returns to the dump place before it;
+- the same module is raised without a parent, and is two panels over File A
+  and File B;
+- a panel dragged from this dock to another window's New Tab strip arrives,
+  and is not written to the session;
+- another project finds the tab with no panels;
+- the tab closed with a panel waiting for the server: the server answers, and no
+  panel appears;
+- the session brings back two panels with their marks, and keeps one whose
+  module is not at hand through a second snapshot;
+- `documents` lists a panel of the Analysis Server tab, and `focus` names it.
+
+The dump tab's own tests stay as they are.
 
 ## Open questions
 
