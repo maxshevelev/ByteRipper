@@ -18,6 +18,9 @@ public final class Server {
     private let log: @Sendable (String) -> Void
     private var servers: [HTTPServer] = []
     private var watcher: CodeStoreWatcher?
+    /// The catalogue's folder: the console and the tools change the book
+    /// there, and the feed reports it to the app's catalogue.
+    private var catalogueWatcher: CodeStoreWatcher?
     private var tokens: TokenStore?
     public private(set) var cas: CASService?
     public private(set) var ghidra: GhidraHost?
@@ -76,6 +79,12 @@ public final class Server {
             let feed = cas.feed
             watcher = CodeStoreWatcher(root: store.root) {
                 Task { await feed.rescan() }
+            }
+            // Made here when the store has none yet, so the watch has a
+            // folder to hold from the start.
+            try? FileManager.default.createDirectory(at: store.catalogURL, withIntermediateDirectories: true)
+            catalogueWatcher = CodeStoreWatcher(root: store.root, folder: "catalog") {
+                Task { await feed.rescanCatalogue() }
             }
             log("store \(store.root.path) (\(cas.feed.storeID))")
             // Histories written before revisions said which functions they
@@ -435,6 +444,7 @@ public final class Server {
         for server in servers { server.stop() }
         servers = []
         watcher = nil
+        catalogueWatcher = nil
         // What `last_used` collected: one write at stop, none per request.
         try? tokens?.flush()
     }

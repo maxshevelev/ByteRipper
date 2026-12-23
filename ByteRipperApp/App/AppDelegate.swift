@@ -389,7 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             || workspace.windows.contains { $0.notes != nil || !($0.appTabs ?? []).isEmpty }
     }
 
-    /// Puts the Agent and CPUID Lookup tabs a workspace kept back among the
+    /// Puts the Agent, CPUID Lookup and Analysis Server tabs a workspace kept back among the
     /// tabs of `window` — or the first of them on its own when there is no
     /// window — each at its place, left to right. A kind this build does not
     /// know is passed over.
@@ -403,6 +403,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             switch kind {
             case .agent: made = agentWindowController.window
             case .cpuidLookup: made = cpuidLookupWindowController.window
+            case .analysisServer:
+                made = analysisServerWindowController.window
+                // It reads the server's catalogue as when it is first shown.
+                analysisServerWindowController.serverController.refresh()
             }
             guard let tab = made else { continue }
             let group = anchor.map { $0.tabGroup?.windows ?? [$0] } ?? []
@@ -733,6 +737,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }()
     private var analysisServerWindowMade = false
+
+    /// The Analysis Server window, if it has been made — for the workspace
+    /// recorder.
+    var analysisServerWindowIfMade: NSWindow? {
+        analysisServerWindowMade ? analysisServerWindowController.window : nil
+    }
 
     /// Window ▸ Analysis Server, and a click on the server's cloud in a
     /// toolbar: the connection's state and the server's catalogue, as a tab

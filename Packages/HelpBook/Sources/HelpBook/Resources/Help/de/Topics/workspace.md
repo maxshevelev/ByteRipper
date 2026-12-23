@@ -1,4 +1,4 @@
-@source-sha 85c366e261115b43c9b7c06a58b2c42019dd744e5dd25a189fcaed4ceb8588bb
+@source-sha 42a16c6d55f1679b076e501d75ded15ad95b5ec9bf66c32ea19429fc65377245
 # Der Arbeitsbereich
 
 > Bei eingeschalteter Einstellung öffnet ByteRipper beim Start, was beim Beenden geöffnet war.
@@ -16,7 +16,7 @@ Die Einstellung heißt **Arbeitsbereich beim Start wiederherstellen** und befind
 - **Ungesicherte Änderungen an Dateien auf dem Datenträger**, die rot und weiterhin ungesichert zurückkehren, wie sie waren. Neben dem Arbeitsbereich werden nur die geänderten Bytes aufbewahrt, keine Kopie der Datei. Wie nie gesicherte Dokumente gehen sie bei einem unplanmäßigen Ende nicht verloren, und beim Beenden fragt das Programm nicht nach ihnen. Die Änderungen werden nur dann wieder auf die Datei gelegt, wenn es dieselbe Datei ist, an der sie vorgenommen wurden (siehe unten).
 - **Der Widerrufsverlauf** jedes Dokuments — Dateien auf dem Datenträger, nie gesicherte Dokumente, Teile — mit dem, was sich noch wiederholen lässt. Nach einem Neustart widerruft ⌘Z die Änderungen von davor: Die Schnitte der Segmente kehren mit ihnen zurück, das Widerrufen eines Zusammenfügens verbindet das Dokument wieder mit seiner Datei, und das Widerrufen bis zum auf dem Datenträger gesicherten Stand macht eine Datei wieder ungeändert. Der Verlauf hält sich an die Grenzen, die unter [[topic:editing|Bytes bearbeiten]] festgelegt sind. Der Name eines Schritts im Menü „Bearbeiten“ bleibt in der Sprache, in der das Programm lief, als die Änderung vorgenommen wurde.
 - Das [[topic:notes|Anmerkungen-Fenster]] an seinem Platz zwischen den Tabs oder als eigenes Fenster, mit den Karten, die ausgewählt waren.
-- Die Tabs [[topic:agent|Agent]] und [[topic:cpuid-lookup|Intel-CPUID-Suche]], jeder an seinem Platz zwischen den Tabs oder als eigenes Fenster.
+- Die Tabs [[topic:agent|Agent]], [[topic:cpuid-lookup|Intel-CPUID-Suche]] und [[topic:code-analyses|Analyseserver]], jeder an seinem Platz zwischen den Tabs oder als eigenes Fenster.
 - Die [[topic:minimap|Minimap]], die Suchleisten des Tabs und aller Fragment-Bereiche samt Muster und Einstellung zur Groß-/Kleinschreibung sowie der Werkzeugbereich mit dem darin gewählten Knoten oder der gewählten Zeile und den geöffneten Zweigen des UEFI-Baums.
 - Im [[topic:code-panel|Code-Bereich]] der Such-Tab, sofern er angezeigt war, mit Muster, den Einstellungen **Groß-/Kleinschreibung beachten** und **Ganzes Wort** sowie dem Suchbereich. Beim Öffnen des Bereichs wird die Suche erneut ausgeführt; das Ergebnis entspricht daher dem Code des Moduls zu diesem Zeitpunkt.
 

@@ -1,4 +1,4 @@
-@source-sha a0dfadd9b2f5b9f9a0752aeffc8801837a70c2ec126891959072b8e11b30a12c
+@source-sha 170b2b115aa201b18d661b2884cdfcad57500cfacee7d8374c3bb12cc8b430f5
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines Embedded Controllers (EC) gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
@@ -67,7 +67,7 @@ Der Katalog ist ein Baum. Die oberste Ebene bilden die Platinen, mit ihrem Namen
 
 Rechts zeigt der Tab eine Karte zu dem im Baum ausgewählten Knoten. Die Karte einer Platine nennt die Platine, ihr Modell, wo sich die Firmware der Platine zwischen den Modellen unterscheidet, die Geräte, von denen ihre Dumps ausgelesen wurden, soweit sie bekannt sind, und ihre Firmware-Images. Die Karte eines Firmware-Images nennt seine Platine, Version und Art, bei einer EC-Firmware den Chip, und wie viele seiner Module vollständig analysiert, teilweise analysiert oder nur von Ghidra analysiert sind. Die Karte eines Moduls zeigt den Stand seiner Analyse, seine Art, Revision und SHA-256, die Firmware-Images, unter denen der Katalog es führt, und seine vollständige Beschreibung; **Mit Code öffnen** auf der Karte öffnet seinen Code.
 
-Die Module eines Firmware-Images werden vom Server gelesen, wenn es aufgeklappt wird. Jedes Modul trägt hinter seinem Namen den Kreis des Analysestands und das **(i)**. Das **(i)** zeigt die Kurzbeschreibung aus der Beschreibung des Moduls, und **Mit Code öffnen** darunter öffnet den Code des Moduls in einem eigenen Tab; ein Doppelklick auf das Modul bewirkt dasselbe. Ein Dump ist dafür nicht nötig: Code und Bytes des Moduls werden vom Server gelesen. Ein Modul, von dem der Server keine Bytes hat, weil es analysiert wurde, bevor der Server sie aufbewahrte, lässt sich nur aus einem Dump öffnen, der es enthält, wie oben beschrieben. Die Schaltfläche zum Aktualisieren liest den Katalog erneut.
+Die Module eines Firmware-Images werden vom Server gelesen, wenn es aufgeklappt wird. Jedes Modul trägt hinter seinem Namen den Kreis des Analysestands. Ein Doppelklick auf ein Modul öffnet seinen Code in einem eigenen Tab, wie **Mit Code öffnen** auf seiner Karte. Das Kontextmenü einer Zeile bietet **Namen kopieren**, das eines Moduls außerdem **Mit Code öffnen**. Ein Dump ist dafür nicht nötig: Code und Bytes des Moduls werden vom Server gelesen. Ein Modul, von dem der Server keine Bytes hat, weil es analysiert wurde, bevor der Server sie aufbewahrte, lässt sich nur aus einem Dump öffnen, der es enthält, wie oben beschrieben. Die Schaltfläche zum Aktualisieren liest den Katalog erneut.
 
 ## Durchsicht durch einen Agenten
 

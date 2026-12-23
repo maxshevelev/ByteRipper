@@ -16,11 +16,11 @@ import ToolModuleKit
 /// The tree reads only what it shows. The boards and their firmware come
 /// with counts; a firmware's modules, with their names and readiness, when
 /// the firmware is opened; what a module is — its summary, its code — when
-/// its (i) is clicked or it is opened.
+/// it is chosen (the card) or opened.
 // help: window.analysis-server
 @MainActor
 final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate,
-                                          ToolPanelModuleInfoResponder {
+                                          NSMenuDelegate {
     private let location: CodeAnalysisLocation
     /// Opens a module's code in a tab of its own; the app delegate's.
     var openCode: ((CatalogModuleOpening) -> Void)?
@@ -35,6 +35,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// The catalogue on screen is the server's, read in full: bringing the
     /// tab forward again does not read it again.
     private var catalogueShown = false
+    private var catalogueObserver: NSObjectProtocol?
+    /// The read a feed step asked for, a second after the last step: a run
+    /// of publishes is one read.
+    private var feedRead: Task<Void, Never>?
     private var observer: NSObjectProtocol?
     private var zoomWatch: NSObjectProtocol?
     private let scroll = NSScrollView()
@@ -42,6 +46,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     let card = CatalogNodeCard()
     /// The reads for the card of the module chosen; let go when another is.
     private var cardReads: [Task<Void, Never>] = []
+    /// A re-read of where the chosen module is listed, after a swap.
+    private var listedRead: Task<Void, Never>?
     /// The node chosen before the catalogue was read again, by `choiceKey`,
     /// until its branch is back: rows keep their place by index across a
     /// reload, not by what they show.
@@ -50,8 +56,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// `chooseAgain`'s. Any other change is the person's, and drops the
     /// pending choice.
     private var choosingItself = false
+    /// A swap of the tree is under way (`swap`): selection changes it makes
+    /// are not the person's and draw no card.
+    private var swapping = false
     /// The popover a module's (i) opened, while it is the last one.
-    private(set) var summaryPopover: ToolPanelModuleSummaryPopover?
 
     init(location: CodeAnalysisLocation = .shared) {
         self.location = location
@@ -63,6 +71,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let catalogueObserver { NotificationCenter.default.removeObserver(catalogueObserver) }
     }
 
     override func loadView() {
@@ -97,6 +106,9 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         outline.delegate = self
         outline.target = self
         outline.doubleAction = #selector(openClickedModule)
+        let rowMenu = NSMenu()
+        rowMenu.delegate = self
+        outline.menu = rowMenu
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
         // The code navigator's list, on the window's own background.
@@ -143,6 +155,15 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             forName: CodeAnalysisLocation.didChange, object: location, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.locationChanged() }
+        }
+        // The server's feed said the catalogue may have changed: it is read
+        // again at once, in place — the branches open, the choice and the
+        // scroll kept (`loadCatalogue`). Only a catalogue on screen; one not
+        // read yet is read when it is first shown.
+        catalogueObserver = NotificationCenter.default.addObserver(
+            forName: CodeAnalysisLocation.catalogueMayHaveChanged, object: location, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.catalogueMayHaveChanged() }
         }
         // The tree follows View ▸ Zoom, as the code navigator does.
         // Only while the tab is in front: a tab behind another catches up
@@ -198,7 +219,6 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         // `loading` is nil whenever no read is under way.
         loading?.cancel()
         loading = nil
-        summaryPopover?.close()
         messageLabel.stringValue = text
         messageLabel.isHidden = false
         split.isHidden = true
@@ -233,6 +253,16 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     @objc private func refreshCatalogue() { loadCatalogue() }
 
+    private func catalogueMayHaveChanged() {
+        guard catalogueShown else { return }
+        feedRead?.cancel()
+        feedRead = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled, let self, self.catalogueShown else { return }
+            self.loadCatalogue()
+        }
+    }
+
     // MARK: - The catalogue
 
     private var client: CatalogClient? {
@@ -251,20 +281,32 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             do {
                 let overview = try await client.overview()
                 guard let self, !Task.isCancelled else { return }
-                self.catalogueShown = true
-                let open = self.openFirmware()
-                let chosen = self.pendingChoice ?? self.choiceKey(ofRow: self.outline.selectedRow)
                 // "Unknown" only while it holds a module.
-                self.roots = overview.boards.map(CatalogTreeNode.init(board:))
+                let roots = overview.boards.map(CatalogTreeNode.init(board:))
                     + (overview.unknown.total > 0 ? [CatalogTreeNode(unknown: overview.unknown)] : [])
-                self.choosingItself = true
-                self.outline.reloadData()
-                self.outline.deselectAll(nil)
-                self.choosingItself = false
-                self.showTree()
-                self.reopen(open)
-                self.pendingChoice = chosen
-                self.chooseAgain()
+                // The modules of every branch open now are read before the
+                // tree changes, so the swap shows no "Reading the modules…"
+                // and reads nothing more on screen.
+                let open = self.openFirmware()
+                var loaded: [String: [CatalogClient.Module]] = [:]
+                for node in Self.containers(roots) where node.loadsModules {
+                    guard let id = node.containerID, open.contains(id) else { continue }
+                    switch node.kind {
+                    case .firmware(let firmware): loaded[id] = try? await client.modules(ofFirmware: firmware.id)
+                    case .unknown: loaded[id] = try? await client.unknownModules()
+                    default: break
+                    }
+                    guard !Task.isCancelled else { return }
+                }
+                for node in Self.containers(roots) {
+                    if let id = node.containerID, let modules = loaded[id] {
+                        node.children = modules.map(CatalogTreeNode.init(module:))
+                    }
+                }
+                self.catalogueShown = true
+                // A branch the person opened during the reads opens again
+                // too; its modules are read as it opens, as at any time.
+                self.swap(to: roots, open: open.union(self.openFirmware()))
             } catch let other as CatalogClient.OtherVersion {
                 // A read a later one replaced says nothing: the later one
                 // draws the tab (a cancelled request arrives as an error too).
@@ -282,6 +324,55 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 self?.outline.reloadData()
                 self?.showMessage(Self.failure(error))
             }
+        }
+    }
+
+    /// Every board, firmware and "Unknown" under `nodes`.
+    private static func containers(_ nodes: [CatalogTreeNode]) -> [CatalogTreeNode] {
+        nodes.filter(\.isContainer).flatMap { [$0] + containers($0.children ?? []) }
+    }
+
+    /// The tree becomes `roots` in one step: the branches that were open
+    /// open again, the node chosen is chosen again, the scroll stays. The
+    /// card is left as it is when the node chosen is the same and says the
+    /// same; otherwise it is drawn for what is chosen now.
+    private func swap(to newRoots: [CatalogTreeNode], open: Set<String>) {
+        let chosen = pendingChoice ?? choiceKey(ofRow: outline.selectedRow)
+        let before = outline.selectedRow >= 0 ? (outline.item(atRow: outline.selectedRow) as? CatalogTreeNode)?.signature : nil
+        let scrolled = scroll.contentView.bounds.origin
+        let wasChosen = outline.selectedRow >= 0
+        choosingItself = true
+        swapping = true
+        roots = newRoots
+        outline.reloadData()
+        showTree()
+        reopen(open)
+        var found = false
+        if let chosen {
+            for row in 0..<outline.numberOfRows where choiceKey(ofRow: row) == chosen {
+                outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                found = true
+                break
+            }
+        }
+        if !found { outline.deselectAll(nil) }
+        // Kept within the new tree: a shorter one does not show empty space.
+        let clip = scroll.contentView
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: scrolled, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+        choosingItself = false
+        swapping = false
+        pendingChoice = found ? nil : chosen
+        let after = outline.selectedRow >= 0 ? (outline.item(atRow: outline.selectedRow) as? CatalogTreeNode)?.signature : nil
+        if !found, pendingChoice != nil {
+            chooseAgain()
+        } else if after != before || after == nil {
+            showCard()
+        } else if wasChosen, outline.selectedRow >= 0,
+                  case .module = (outline.item(atRow: outline.selectedRow) as? CatalogTreeNode)?.kind {
+            // The same module, saying the same: a link may still have
+            // changed where the catalogue lists it, which only its reads say.
+            showCard(redraw: false)
         }
     }
 
@@ -371,6 +462,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
+        // A swap draws the card itself, once, when it has to.
+        if swapping { return }
         if !choosingItself { pendingChoice = nil }
         showCard()
     }
@@ -390,10 +483,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             cell.textField?.font = CodeNavigatorLook.font
             cell.textField?.textColor = .labelColor
             ToolPanelTable.setBadges([.codeAnalysis(.init(module.readiness))], on: cell)
-            if let info = cell.viewWithTag(ToolPanelTable.codeInfoTag) as? ToolPanelModuleInfoButton {
-                info.isECImage = module.isEC
-                info.isHidden = false
-            }
+            // No (i): the card beside the tree shows the module.
+            cell.viewWithTag(ToolPanelTable.codeInfoTag)?.isHidden = true
             ControlHelp.describe(cell, module.module.hex)
             return cell
         }
@@ -447,19 +538,36 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// The card of the node chosen: what the tree already knows at once, and
     /// for a module what has to be read — where it stands, its description,
     /// whether its code opens from here.
-    func showCard() {
-        for read in cardReads { read.cancel() }
-        cardReads = []
+    /// `redraw` false: the card on screen is the chosen module's and stays;
+    /// only where the catalogue lists it is read again, after a swap.
+    func showCard(redraw: Bool = true) {
+        // A re-read of where the module is listed leaves the card's own reads
+        // running: they are for the same module.
+        if redraw {
+            for read in cardReads { read.cancel() }
+            cardReads = []
+            listedRead?.cancel()
+        } else {
+            listedRead?.cancel()
+        }
         guard outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? CatalogTreeNode else {
             card.show(nil)
             return
         }
         let parent = outline.parent(forItem: node) as? CatalogTreeNode
-        card.show(node.card(parent: parent))
+        if redraw { card.show(node.card(parent: parent)) }
         guard case .module(let module) = node.kind else { return }
         let sha = module.module
         let client = client
         let boards = roots
+        if !redraw {
+            listedRead = Task { [weak self] in
+                guard let client, let found = try? await client.firmwareIDs(ofModule: sha) else { return }
+                guard let self, !Task.isCancelled else { return }
+                self.card.setField(L("Listed under"), to: CatalogTreeNode.foundIn(found, boards: boards))
+            }
+            return
+        }
         // A moment's pause first: a run of arrow keys through a firmware's
         // modules reads only the one it stops at.
         cardReads.append(Task { [weak self] in
@@ -498,34 +606,36 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         alert.beginSheetModal(for: window)
     }
 
-    // help: window.analysis-server.module-summary
-    func showModuleInfo(_ sender: NSButton) {
-        guard let module = module(at: outline.row(for: sender)) else { return }
-        summaryPopover?.close()
-        let popover = ToolPanelModuleSummaryPopover(name: module.name.isEmpty ? module.module.hex : module.name)
-        summaryPopover = popover
-        popover.show(relativeTo: sender.bounds, of: sender)
-        Task { [weak self, weak popover] in
-            let loaded = await CatalogModuleOpening.summary(of: module.module)
-            guard self != nil, let popover else { return }
-            popover.showSummary(loaded ?? L("The module's description has no summary."))
+    // MARK: - The row's menu
+
+    // help: window.analysis-server.row-menu
+    /// A right click on a row: its name to copy, and a module's code to open.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let row = outline.clickedRow
+        guard row >= 0, let node = outline.item(atRow: row) as? CatalogTreeNode, !node.isPlaceholder else { return }
+        if case .module(let module) = node.kind {
+            let open = NSMenuItem(title: L("Open with Code"), action: #selector(openChosenFromMenu(_:)), keyEquivalent: "")
+            open.target = self
+            open.representedObject = module.module.hex
+            menu.addItem(open)
+            menu.addItem(.separator())
         }
-        Task { [weak self, weak popover] in
-            // Only what the button needs to be offered: the code and the
-            // bytes are read when it is pressed, so looking down a
-            // firmware's (i)s downloads nothing of the modules.
-            let ready = await CatalogModuleOpening.check(module.module)
-            guard self != nil, let popover else { return }
-            switch ready {
-            case .success:
-                popover.codeReady { [weak self] in
-                    self?.summaryPopover?.close()
-                    self?.open(module.module)
-                }
-            case .failure(let failure):
-                popover.codeFailed(failure.message)
-            }
-        }
+        let copy = NSMenuItem(title: L("Copy Name"), action: #selector(copyNameFromMenu(_:)), keyEquivalent: "")
+        copy.target = self
+        copy.representedObject = node.name
+        menu.addItem(copy)
+    }
+
+    @objc private func openChosenFromMenu(_ sender: NSMenuItem) {
+        guard let hex = sender.representedObject as? String, let module = SHA256Digest(hex: hex) else { return }
+        open(module)
+    }
+
+    @objc private func copyNameFromMenu(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(name, forType: .string)
     }
 
     private func open(_ module: SHA256Digest) {
@@ -683,12 +793,29 @@ final class CatalogTreeNode {
     }
 
     /// What a reload finds the node by, to open it again.
+    /// What the node says, for telling whether a node chosen before a swap
+    /// and after it says the same: its kind with every field.
+    var signature: String { String(describing: kind) }
+
     var containerID: String? {
         switch kind {
         case .board(let board): return "board:" + board.id
         case .firmware(let firmware): return "firmware:" + firmware.id
         case .unknown: return "unknown"
         default: return nil
+        }
+    }
+
+    /// The name as the row reads it, without the count: what Copy Name gives.
+    var name: String {
+        switch kind {
+        case .board(let board): return board.title
+        case .firmware(let firmware):
+            guard let version = firmware.version else { return Self.instanceName(firmware.instance, isEC: firmware.isEC) }
+            return firmware.isEC ? L("EC %1$@", version) : version
+        case .unknown: return L("Unknown")
+        case .module(let module): return module.name.isEmpty ? module.module.hex : module.name
+        case .placeholder(let text): return text
         }
     }
 

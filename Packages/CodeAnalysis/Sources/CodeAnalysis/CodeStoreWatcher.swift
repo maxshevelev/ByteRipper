@@ -17,9 +17,11 @@ public final class CodeStoreWatcher: Sendable {
     ///   - latency: how long events are gathered before they are reported; a
     ///     manifest, its folder and its temp file arrive as one call.
     ///   - onChange: called on the main queue.
-    public init(root: URL, latency: TimeInterval = 0.3,
+    /// - folder: the store's folder to watch — `analyses`, or `catalog`
+    ///   for the catalogue's book, which the console and the tools write.
+    public init(root: URL, folder: String = "analyses", latency: TimeInterval = 0.3,
                 onChange: @escaping @Sendable () -> Void) {
-        watch = Platform.watch(root.appendingPathComponent("analyses", isDirectory: true),
+        watch = Platform.watch(root.appendingPathComponent(folder, isDirectory: true),
                                latency: latency, onChange: onChange)
     }
 

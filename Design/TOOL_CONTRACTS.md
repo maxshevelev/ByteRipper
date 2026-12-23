@@ -1387,6 +1387,20 @@ account reads it, with the devices' notes and the dumps' file names (the person'
 2026-12-22). The console's Catalogue page and the app's Analysis Server tab read the same
 answer (CATALOG C9).
 
+**Changes reach the app at once.** The store's change feed (`GET changes`, the long poll the
+code panel follows, `Design/SERVER_PLAN.md`) says `catalogue: true` in the step where the
+catalogue's book changed — a link, a source, a device, a firmware, whoever wrote it: the
+console, `code_catalog_link`, a create, a publish that links its module (CATALOG C3), the
+walk of a dump at upload and the walk the server runs at start with no request behind it.
+Every fact the tree shows is in the book or in a module's manifest: a dump's description and
+its withdrawal are the book's too. A module's own change — a publish, or any rewrite of its
+manifests such as `recount-stats --apply` at an install — is in the step's `modules`.
+A publish that also links its module may come as two steps, the module's and then the
+book's, a moment apart; the tab shows the first and is right after the second. The app's Analysis Server tab reads the catalogue
+again on either, and on a resync, in place: the branches open stay open, the node chosen stays
+chosen. No polling: a server from before this field never says it, and the tab then follows the
+modules' changes alone; a book change shows at Refresh or at a new connection.
+
 **Takes** these arguments, all optional, at most one of the first four:
 
 | Argument | What it asks |

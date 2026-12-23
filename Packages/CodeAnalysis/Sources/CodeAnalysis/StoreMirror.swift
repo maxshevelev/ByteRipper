@@ -48,26 +48,36 @@ public actor StoreMirror {
         try open(storeID)
     }
 
+    /// Whether the last `follow` may have changed the server's catalogue:
+    /// its book changed, a module changed (its review level, its revision),
+    /// or the mirror was copied again from the start.
+    public private(set) var catalogueMayHaveChanged = false
+
     /// Wait up to `wait` seconds for the server to change, and copy what
     /// changed. Returns the modules copied.
     @discardableResult
     public func follow(wait: Int = 25) async throws -> [SHA256Digest] {
+        catalogueMayHaveChanged = false
         guard let store = mirror, let epoch else {
             try await connect()
+            catalogueMayHaveChanged = true
             return []
         }
         let changes = try await remote.changes(since: seq, epoch: epoch, wait: wait)
         guard changes.store == storeID else {
             // The server now serves another store: start over in its mirror.
             try await connect()
+            catalogueMayHaveChanged = true
             return []
         }
         if changes.resync || changes.epoch != epoch {
             try await syncAll(into: store)
             self.epoch = changes.epoch
             seq = changes.seq
+            catalogueMayHaveChanged = true
             return []
         }
+        catalogueMayHaveChanged = changes.catalogue == true || !changes.modules.isEmpty
         for module in changes.modules {
             try store.mirror(try await remote.module(module))
         }

@@ -22,10 +22,14 @@ public actor ChangeFeed {
     private var guidsFingerprint: SHA256Digest?
     /// Each chip's register registry as the feed last saw it.
     private var registerFingerprints: [String: SHA256Digest]
+    /// The catalogue's book as the feed last saw it: a link, a device or a
+    /// firmware changes it without any module's changing.
+    private var catalogueFingerprint: SHA256Digest?
     private(set) var seq = 0
     /// The modules of each step, and whether the registry changed with them,
     /// oldest first; at most `memory` steps.
-    private var steps: [(seq: Int, modules: Set<SHA256Digest>, library: Bool, guids: Bool, registers: Set<String>)] = []
+    private var steps: [(seq: Int, modules: Set<SHA256Digest>, library: Bool, guids: Bool, registers: Set<String>,
+                         catalogue: Bool)] = []
     private let memory: Int
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
@@ -36,6 +40,7 @@ public actor ChangeFeed {
         self.libraryFingerprint = Self.libraryFingerprint(store)
         self.guidsFingerprint = Self.guidsFingerprint(store)
         self.registerFingerprints = Self.registerFingerprints(store)
+        self.catalogueFingerprint = Self.catalogueFingerprint(store)
         self.memory = memory
     }
 
@@ -58,14 +63,32 @@ public actor ChangeFeed {
         let registers = Self.registerFingerprints(store)
         let chips = Set(registers.keys.filter { registers[$0] != registerFingerprints[$0] })
         registerFingerprints = registers
-        guard !changed.isEmpty || libraryChanged || guidsChanged || !chips.isEmpty else { return [] }
+        let catalogue = Self.catalogueFingerprint(store)
+        let catalogueChanged = catalogue != catalogueFingerprint
+        catalogueFingerprint = catalogue
+        guard !changed.isEmpty || libraryChanged || guidsChanged || !chips.isEmpty || catalogueChanged else { return [] }
         seq += 1
-        steps.append((seq, changed, libraryChanged, guidsChanged, chips))
+        steps.append((seq, changed, libraryChanged, guidsChanged, chips, catalogueChanged))
         if steps.count > memory { steps.removeFirst(steps.count - memory) }
         let woken = waiters
         waiters.removeAll()
         for continuation in woken.values { continuation.resume() }
         return changed.sorted()
+    }
+
+    /// The catalogue's folder changed: a step when the book did, and
+    /// nothing else read. A write there — the book, a dump's composition or
+    /// finds — never walks the modules, as `rescan` does.
+    public func rescanCatalogue() {
+        let catalogue = Self.catalogueFingerprint(store)
+        guard catalogue != catalogueFingerprint else { return }
+        catalogueFingerprint = catalogue
+        seq += 1
+        steps.append((seq, [], false, false, [], true))
+        if steps.count > memory { steps.removeFirst(steps.count - memory) }
+        let woken = waiters
+        waiters.removeAll()
+        for continuation in woken.values { continuation.resume() }
     }
 
     /// What changed after `since`, waiting up to `wait` seconds for a change
@@ -105,7 +128,12 @@ public actor ChangeFeed {
         return .init(store: storeID, epoch: self.epoch, seq: seq, modules: modules.sorted(), resync: false,
                      library: after.contains(where: \.library) ? true : nil,
                      guids: after.contains(where: \.guids) ? true : nil,
-                     registers: chips.isEmpty ? nil : chips.sorted())
+                     registers: chips.isEmpty ? nil : chips.sorted(),
+                     catalogue: after.contains(where: \.catalogue) ? true : nil)
+    }
+
+    private static func catalogueFingerprint(_ store: ContentStore) -> SHA256Digest? {
+        (try? Data(contentsOf: store.catalogURL.appendingPathComponent("book.json"))).map { SHA256Digest(data: $0) }
     }
 
     private static func guidsFingerprint(_ store: ContentStore) -> SHA256Digest? {

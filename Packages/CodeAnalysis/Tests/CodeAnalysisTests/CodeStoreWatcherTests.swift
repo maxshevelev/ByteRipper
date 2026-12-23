@@ -29,6 +29,24 @@ final class CodeStoreWatcherTests: XCTestCase {
             artifact: Data(#"{"script_version":3}"#.utf8))
         wait(for: [seen], timeout: 10)
     }
+
+    func testACatalogueBookWrittenIntoTheStoreIsSeen() throws {
+        let root = try temporaryRoot()
+        let store = try ContentStore(root: root)
+        // The store's own folders exist before the watch, and so does the
+        // catalogue's: the one event after the watch began is the book's write.
+        try FileManager.default.createDirectory(at: store.catalogURL, withIntermediateDirectories: true)
+        let seen = expectation(description: "the catalogue changed")
+        seen.assertForOverFulfill = false
+        let watcher = CodeStoreWatcher(root: root, folder: "catalog", latency: 0.05) { seen.fulfill() }
+        defer { watcher.stop() }
+
+        try store.changeCatalog { book in
+            book.made(SHA256Digest(data: Data("module".utf8)), isEC: false,
+                      from: SHA256Digest(data: Data("dump".utf8)), cut: false)
+        }
+        wait(for: [seen], timeout: 10)
+    }
 }
 
 /// The one loader the app and the agent share.

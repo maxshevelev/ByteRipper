@@ -35,6 +35,10 @@ final class CodeAnalysisLocation {
 
     /// Posted when `state` changes, for the Settings tab.
     static let didChange = Notification.Name("CodeAnalysisLocationDidChange")
+    /// Posted when the server's feed said its catalogue may have changed —
+    /// a link, a device, a module published — for the Analysis Server tab,
+    /// which reads the catalogue again at once.
+    static let catalogueMayHaveChanged = Notification.Name("CodeAnalysisLocationCatalogueMayHaveChanged")
 
     enum State: Equatable {
         /// No token: the copy on this Mac, and no server asked.
@@ -251,6 +255,9 @@ final class CodeAnalysisLocation {
                 pause = 2
                 while !Task.isCancelled {
                     try await mirror.follow(wait: 25)
+                    if await mirror.catalogueMayHaveChanged {
+                        NotificationCenter.default.post(name: Self.catalogueMayHaveChanged, object: self)
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }

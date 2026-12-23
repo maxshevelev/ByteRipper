@@ -381,6 +381,7 @@ final class InactiveToolbarTarget: NSObject, NSToolbarItemValidation, NSMenuItem
 enum AppTabKind: String, CaseIterable {
     case agent
     case cpuidLookup
+    case analysisServer
 
     /// The picture before the tab's name; the Agent tab's follows its
     /// connections (`AgentWindowController.tabSymbol`).
@@ -388,6 +389,7 @@ enum AppTabKind: String, CaseIterable {
         switch self {
         case .agent: return AgentService.symbolName(connected: false)
         case .cpuidLookup: return CPUIDLookupWindowController.tabSymbol
+        case .analysisServer: return AnalysisServerWindowController.tabSymbol
         }
     }
 
@@ -397,13 +399,15 @@ enum AppTabKind: String, CaseIterable {
         switch self {
         case .agent: return L("Agent")
         case .cpuidLookup: return L("Intel CPUID Lookup")
+        case .analysisServer: return L("Analysis Server")
         }
     }
 
     /// The windows of the kinds that have been made, for the recorder.
     static var madeWindows: [(kind: String, window: NSWindow)] {
         guard let app = NSApp.delegate as? AppDelegate else { return [] }
-        return [(agent.rawValue, app.agentWindowIfMade), (cpuidLookup.rawValue, app.cpuidLookupWindowIfMade)]
+        return [(agent.rawValue, app.agentWindowIfMade), (cpuidLookup.rawValue, app.cpuidLookupWindowIfMade),
+                (analysisServer.rawValue, app.analysisServerWindowIfMade)]
             .compactMap { kind, window in window.map { (kind, $0) } }
     }
 }

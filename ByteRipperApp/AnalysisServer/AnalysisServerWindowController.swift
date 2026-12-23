@@ -7,7 +7,7 @@ import Localization
 ///
 /// It belongs to no document: one window, made the first time it is asked
 /// for, shown as a tab beside the dumps like the Intel CPUID Lookup
-/// (`AppTabWindow`). The workspace does not keep it.
+/// (`AppTabWindow`). The workspace keeps it as it keeps the Agent tab.
 @MainActor
 final class AnalysisServerWindowController: NSWindowController, NSWindowDelegate {
     let serverController = AnalysisServerViewController()

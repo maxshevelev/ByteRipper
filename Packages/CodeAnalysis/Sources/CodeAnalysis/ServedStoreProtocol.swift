@@ -137,9 +137,14 @@ public enum ServedStoreProtocol {
         /// The chips whose register registry changed: a mirror reads each
         /// again. Nil when none did, and from a server that predates it.
         public var registers: [String]?
+        /// The catalogue's book changed — a link, a device, a firmware: the
+        /// app's catalogue reads it again. A module's own change is in
+        /// `modules`. Nil when it did not, and from a server that predates it.
+        public var catalogue: Bool?
 
         public init(store: String, epoch: String, seq: Int, modules: [SHA256Digest], resync: Bool,
-                    library: Bool? = nil, guids: Bool? = nil, registers: [String]? = nil) {
+                    library: Bool? = nil, guids: Bool? = nil, registers: [String]? = nil,
+                    catalogue: Bool? = nil) {
             self.store = store
             self.epoch = epoch
             self.seq = seq
@@ -148,6 +153,7 @@ public enum ServedStoreProtocol {
             self.library = library
             self.guids = guids
             self.registers = registers
+            self.catalogue = catalogue
         }
     }
 

@@ -140,7 +140,7 @@ public struct NotesState: Codable, Equatable, Sendable {
 /// A tab that belongs to the app rather than to a file — the Agent window,
 /// the Intel CPUID Lookup — and where it stands in its window's tab bar.
 public struct AppTabState: Codable, Equatable, Sendable {
-    /// Which tab: `agent` or `cpuidLookup`. A string, so a kind this build
+    /// Which tab: `agent`, `cpuidLookup` or `analysisServer`. A string, so a kind this build
     /// does not know is passed over rather than refusing the file.
     public var kind: String
     /// Its index among every tab of the window that is brought back — the

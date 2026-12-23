@@ -113,7 +113,7 @@ carries `Authorization: Bearer <token>`.
 | `POST export` | `{keys}` → a bundle |
 | `GET verify` | the report, read-only |
 | `GET heartbeat` | a stream the server pushes, `data: {"beat":<n>}` every 5 s: what a client watches to see the connection |
-| `GET changes?since=<seq>&wait=<s>` | long poll: `{store, seq, modules: […]}` — the modules whose manifests or histories changed since `seq` |
+| `GET changes?since=<seq>&wait=<s>` | long poll: `{store, seq, modules: […]}` — the modules whose manifests or histories changed since `seq`; `library`, `guids`, `registers` when those registries changed, and `catalogue: true` when the catalogue's book (`catalog/book.json`) changed |
 
 - **Garbage collection is not served.** It runs on the server's own
   directory (`byteripper-cas gc`), by the person, as today.

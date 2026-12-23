@@ -527,6 +527,130 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(try store.registerFile("it8227e"), try served.registerFile("it8227e"))
     }
 
+    // MARK: - The catalogue book
+
+    /// Writes the book straight into the store's catalogue folder, as a
+    /// process outside the server does. The feed reads the file, whoever
+    /// wrote it, so a write by any hand is a step.
+    private func writeBookDirectly(_ change: (inout CatalogBook) throws -> Void = { _ in }) throws {
+        var book = try served.catalogBook()
+        try change(&book)
+        try FileManager.default.createDirectory(at: served.catalogURL, withIntermediateDirectories: true)
+        try JSONEncoder().encode(book).write(to: served.catalogURL.appendingPathComponent("book.json"))
+    }
+
+    /// A book write makes a step of its own: the catalogue changed, no module did.
+    func testABookWriteMakesAStepWithCatalogueTrueAndNoModules() async throws {
+        let hello = try await remote.hello()
+        try writeBookDirectly { book in
+            book.made(module("catalog").sha256, isEC: false, from: module("dump").sha256, cut: false)
+        }
+        let found = await service.feed.rescan()
+        XCTAssertEqual(found, [], "the book changed, no module did")
+        let changes = try await remote.changes(since: hello.seq, epoch: hello.epoch, wait: 0)
+        XCTAssertEqual(changes.catalogue, true)
+        XCTAssertEqual(changes.modules, [], "the book changed, no module did")
+    }
+
+    /// A rescan with the book unchanged makes no step. The book's change is
+    /// not a module's, so the step is watched in the feed's sequence: a second
+    /// rescan of an unchanged book leaves it where the first left it.
+    func testARescanWithTheBookUnchangedMakesNoStep() async throws {
+        try writeBookDirectly { book in
+            book.made(module("catalog").sha256, isEC: false, from: module("dump").sha256, cut: false)
+        }
+        await service.feed.rescan()
+        let seq = await service.feed.current
+        // Nothing changed since the step: a second rescan finds nothing.
+        let nothing = await service.feed.rescan()
+        XCTAssertEqual(nothing, [], "the book is unchanged, no module did")
+        let still = await service.feed.current
+        XCTAssertEqual(still, seq, "the book is unchanged, no step")
+    }
+
+    /// A module's own change is in `modules`, not the catalogue.
+    func testAModuleChangeAloneLeavesCatalogueNil() async throws {
+        let hello = try await remote.hello()
+        try served.putAnalysis(module: module("direct"), recipe: recipe, artifact: artifact(1))
+        let found = await service.feed.rescan()
+        XCTAssertEqual(found, [module("direct").sha256])
+        let changes = try await remote.changes(since: hello.seq, epoch: hello.epoch, wait: 0)
+        XCTAssertNil(changes.catalogue, "a module's own change is in modules, not the book")
+    }
+
+    /// The store's own catalogue API writes the book, and the feed sees it.
+    func testABookWriteThroughTheStoresCatalogAPIIsSeen() async throws {
+        let hello = try await remote.hello()
+        try served.changeCatalog { book in
+            book.made(module("catalog").sha256, isEC: false, from: module("dump").sha256, cut: false)
+        }
+        let found = await service.feed.rescan()
+        XCTAssertEqual(found, [], "the book changed, no module did")
+        let changes = try await remote.changes(since: hello.seq, epoch: hello.epoch, wait: 0)
+        XCTAssertEqual(changes.catalogue, true)
+    }
+
+    /// A mirror over the served store knows when its last follow may have
+    /// changed the catalogue: a book change and a module publish say yes, an
+    /// empty follow says no.
+    func testAMirrorKnowsWhenTheCatalogueMayHaveChanged() async throws {
+        let mirror = StoreMirror(remote: remote, mirrorsRoot: directory.appendingPathComponent("mirrors"))
+        _ = try await mirror.connect()
+        var changed = await mirror.catalogueMayHaveChanged
+        XCTAssertFalse(changed, "connecting is not a change")
+
+        // A module publish: the follow copies it, the catalogue may have changed.
+        try served.putAnalysis(module: module("mirror"), recipe: recipe, artifact: artifact(1))
+        await service.feed.rescan()
+        _ = try await mirror.follow(wait: 0)
+        changed = await mirror.catalogueMayHaveChanged
+        XCTAssertTrue(changed, "a module publish may change the catalogue")
+
+        // Nothing changed since: an empty follow says no.
+        _ = try await mirror.follow(wait: 0)
+        changed = await mirror.catalogueMayHaveChanged
+        XCTAssertFalse(changed, "an empty follow changes nothing")
+
+        // A book change: the follow sees the catalogue.
+        try served.changeCatalog { book in
+            book.made(module("catalog").sha256, isEC: false, from: module("dump").sha256, cut: false)
+        }
+        await service.feed.rescan()
+        _ = try await mirror.follow(wait: 0)
+        changed = await mirror.catalogueMayHaveChanged
+        XCTAssertTrue(changed, "a book change may change the catalogue")
+    }
+
+    /// The catalogue watch's own path: a write of the book makes a step of the
+    /// catalogue alone, without walking the modules as `rescan` does.
+    func testRescanCatalogueMakesAStepOfTheBookAlone() async throws {
+        let hello = try await remote.hello()
+        try writeBookDirectly { book in
+            book.made(module("catalog").sha256, isEC: false, from: module("dump").sha256, cut: false)
+        }
+        await service.feed.rescanCatalogue()
+        let changes = try await remote.changes(since: hello.seq, epoch: hello.epoch, wait: 0)
+        XCTAssertEqual(changes.catalogue, true)
+        XCTAssertEqual(changes.modules, [], "the book changed, no module did")
+        XCTAssertEqual(changes.seq, hello.seq + 1, "one step")
+    }
+
+    /// A write of a composition, the book left alone, is no step: the
+    /// catalogue watch's rescan reads the book, and nothing else.
+    func testRescanCatalogueIgnoresACompositionWrite() async throws {
+        try writeBookDirectly { book in
+            book.made(module("catalog").sha256, isEC: false, from: module("dump").sha256, cut: false)
+        }
+        await service.feed.rescanCatalogue()
+        let seq = await service.feed.current
+        let compositions = served.catalogURL.appendingPathComponent("compositions", isDirectory: true)
+        try FileManager.default.createDirectory(at: compositions, withIntermediateDirectories: true)
+        try Data(#"{"schema":1}"#.utf8).write(to: compositions.appendingPathComponent("x.json"))
+        await service.feed.rescanCatalogue()
+        let still = await service.feed.current
+        XCTAssertEqual(still, seq, "the book is unchanged, no step")
+    }
+
     // MARK: - The mirror
 
     func testAMirrorCopiesManifestsAndFetchesObjectsOnRead() async throws {

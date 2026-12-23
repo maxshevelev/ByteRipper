@@ -65,12 +65,6 @@ struct CatalogModuleOpening {
         Failure(message: L("The analysis server keeps no bytes of this module. Open it from a dump that holds it."))
     }
 
-    /// The summary of the module's description; nil when it has none.
-    static func summary(of module: SHA256Digest, root: URL? = nil) async -> String? {
-        guard let text = await description(of: module, root: root) else { return nil }
-        return ModuleSummary.of(description: text)
-    }
-
     /// The module's description, the newest analysis's; nil when it has none.
     static func description(of module: SHA256Digest, root: URL? = nil) async -> String? {
         let root = root ?? CodeAnalysisStore.root
