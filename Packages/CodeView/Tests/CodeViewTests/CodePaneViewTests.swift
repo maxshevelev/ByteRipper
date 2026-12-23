@@ -1983,7 +1983,9 @@ final class CodePaneViewTests: XCTestCase {
     /// left behind.
     func testALineOfAnotherFunctionLeavesTheComparisonBehind() throws {
         let current = try artifactForLines("void Long(void)\n{\n  A();\n}\n", "void Short(void)\n{\n  B();\n}\n")
-        let baseline = try artifactForLines("void Long(void)\n{\n  Old();\n}\n", "void Short(void)\n{\n  B();\n}\n")
+        // Short differs in that revision too, but the reader compared Long
+        // alone: Short is read as it is.
+        let baseline = try artifactForLines("void Long(void)\n{\n  Old();\n}\n", "void Short(void)\n{\n  OldB();\n}\n")
         let view = CodePaneView(manifest: manifest(), artifact: current,
                                 moduleBytes: teModule(), hexView: NSView())
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 300)
