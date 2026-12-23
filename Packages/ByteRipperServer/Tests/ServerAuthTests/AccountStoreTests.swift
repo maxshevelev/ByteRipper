@@ -85,6 +85,8 @@ final class AccountStoreTests: XCTestCase {
         // Neither the role's level nor the one before it comes back.
         XCTAssertEqual(try accounts.update(ada.id, role: .user).level, .read)
         XCTAssertEqual(try accounts.update(ada.id, role: .admin).level, .review)
+        // The last administrator could not be disabled.
+        _ = try accounts.add(login: "max", name: "", role: .admin, temporaryPassword: password)
         XCTAssertEqual(try accounts.update(ada.id, role: .user, disabled: true).permissions, [])
     }
 
