@@ -873,6 +873,30 @@ final class FragmentPanelTests: XCTestCase {
         XCTAssertEqual(tab.paneDropOutcome(draggedPaneID: UUID(), onPaneAt: 1, band: .addSecond), .none)
     }
 
+    /// A dragged panel is looked for among the docks: one whose tab is no
+    /// window with files is found, and its panel arrives.
+    func testAPanelIsFoundByItsDockAlone() throws {
+        let (controller, _) = makeController()
+        defer { cleanup(controller) }
+        let id = try XCTUnwrap(controller.openFragment([0x01, 0x02], named: "one", animated: false))
+        let part = try XCTUnwrap(controller.fragments.pane(id))
+        let tab = MainViewController()
+        defer { tab.windowModel.pane1.close(); tab.windowModel.pane2.close() }
+        let registry = OpenDocumentRegistry()
+        registry.register(tab)
+        tab.openDocuments = registry
+        XCTAssertNil(registry.location(ofFragmentWith: part.dragID))
+        registry.register(controller.fragments)
+        registry.register(controller.fragments)
+
+        let found = try XCTUnwrap(registry.location(ofFragmentWith: part.dragID))
+        XCTAssertTrue(found.dock === controller.fragments)
+        XCTAssertEqual(found.panel, id)
+        tab.performPaneDrop(draggedPaneID: part.dragID, onPaneAt: 0)
+        XCTAssertTrue(controller.fragments.isEmpty)
+        XCTAssertTrue(tab.windowModel.pane1 === part)
+    }
+
     /// A panel let go on the free half of its own tab: the pane gets a view of
     /// the tab's, not the one the dock built for the panel, which goes with it.
     func testAPanelLetGoOnItsOwnTabGetsTheTabsView() throws {

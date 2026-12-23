@@ -413,7 +413,8 @@ reader sees.
    tab's map under a raised panel; it follows the front surface.
 1. **The dock on its own.** `FragmentPanels` is the component: it owns the
    strip and the area, and the panel's wiring and closing move into it out of
-   `MainViewController`; `PanelDockTab`; the registry of docks.
+   `MainViewController`; `PanelDockTab`; the registry of docks, for drags (the
+   agent and the Annotations ask it from stage 4).
    `DocumentSurface`, the Find bar, the map, the tool controller,
    `PaneToolHost` and the code screen's wiring ask small protocols instead of
    `MainViewController`. The pane's menus stay built by the tab until stage 2,
@@ -428,6 +429,8 @@ reader sees.
    dock's (DK1), with the modal helper the closing questions use. A list of
    marks the dock makes for a panel, in a tab with none, is one the dock
    listens to: a mark added there is drawn at once.
+   The tab registers its dock itself, and its own strip has a way up when a
+   panel is dragged: neither comes from the list of dump tabs.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
 

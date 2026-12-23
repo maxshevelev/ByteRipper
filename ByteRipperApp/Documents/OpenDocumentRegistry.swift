@@ -24,14 +24,20 @@ final class OpenDocumentRegistry {
         weak var controller: MainViewController?
     }
 
-    private var entries: [Entry] = []
+    private struct DockEntry {
+        weak var dock: FragmentPanels?
+    }
 
-    /// Adds a window's controller. Registering one twice is a no-op, so a caller
+    private var entries: [Entry] = []
+    private var docks: [DockEntry] = []
+
+    /// Adds a window's controller, and its dock. Registering one twice is a no-op, so a caller
     /// need not track whether it has already done so.
     func register(_ controller: MainViewController) {
         compact()
         guard !entries.contains(where: { $0.controller === controller }) else { return }
         entries.append(Entry(controller: controller))
+        register(controller.fragments)
     }
 
     /// The window and pane holding the file at `url`, or nil when nothing does.
@@ -72,17 +78,24 @@ final class OpenDocumentRegistry {
         return nil
     }
 
-    /// The window and fragment panel carrying `dragID`, or nil when no window
-    /// has it — a panel closed, or its window shut, while a drag of it was in
+    /// Adds a tab's dock: a tab that holds no files has one too, so a panel is
+    /// looked for among the docks, not among the windows with files
+    /// (`Design/FRAGMENT_PANELS_PLAN.md`, DK12). Twice is a no-op.
+    func register(_ dock: FragmentPanels) {
+        docks.removeAll { $0.dock == nil }
+        guard !docks.contains(where: { $0.dock === dock }) else { return }
+        docks.append(DockEntry(dock: dock))
+    }
+
+    /// The dock and the panel in it carrying `dragID`, or nil when no dock has
+    /// it — a panel closed, or its window shut, while a drag of it was in
     /// flight. Asked the same way and for the same reason as the pane lookup
     /// above: the panels answer at the moment of the question.
     func location(ofFragmentWith dragID: UUID)
-    -> (controller: MainViewController, panel: FragmentDock.PanelID)? {
-        compact()
-        for entry in entries {
-            guard let controller = entry.controller else { continue }
-            if let panel = controller.fragments.panel(withDragID: dragID) {
-                return (controller, panel)
+    -> (dock: FragmentPanels, panel: FragmentDock.PanelID)? {
+        for entry in docks {
+            if let dock = entry.dock, let panel = dock.panel(withDragID: dragID) {
+                return (dock, panel)
             }
         }
         return nil

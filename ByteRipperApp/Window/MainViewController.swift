@@ -315,7 +315,7 @@ final class MainViewController: NSViewController {
             // document that happens to hold the same bytes, exactly as
             // Duplicate leaves one anywhere else. The screen it was — a code
             // analysis among them — is part of what is copied.
-            guard let content = found.controller.fragments.content(found.panel),
+            guard let content = found.dock.content(found.panel),
                   content.pane.isOpen else { return true }
             do {
                 try tab.adoptCopy(of: content)
@@ -324,19 +324,19 @@ final class MainViewController: NSViewController {
             }
             return true
         }
-        guard let content = found.controller.fragments.release(found.panel) else { return true }
+        guard let content = found.dock.release(found.panel) else { return true }
         tab.adoptPanel(content)
         return true
     }
 
-    /// The window and fragment panel carrying `dragID` — this window's own when
+    /// The dock and fragment panel carrying `dragID` — this window's own when
     /// there is no registry, the way the pane lookup falls back.
     private func fragmentLocation(ofPaneWith dragID: UUID)
-    -> (controller: MainViewController, panel: FragmentDock.PanelID)? {
+    -> (dock: FragmentPanels, panel: FragmentDock.PanelID)? {
         if let openDocuments {
             return openDocuments.location(ofFragmentWith: dragID)
         }
-        return fragments.panel(withDragID: dragID).map { (self, $0) }
+        return fragments.panel(withDragID: dragID).map { (fragments, $0) }
     }
 
     /// Copies `source` into this window's pane `index`, replacing whatever is
@@ -538,19 +538,19 @@ final class MainViewController: NSViewController {
                                      copying: Bool) -> PaneDrop.Outcome {
         guard !band.isJoin,
               let found = fragmentLocation(ofPaneWith: draggedPaneID),
-              found.controller.fragments.pane(found.panel)?.isOpen == true else { return .none }
+              found.dock.pane(found.panel)?.isOpen == true else { return .none }
         let target = index == 0 ? windowModel.pane1 : windowModel.pane2
         // A code screen is one pane with a function list and a hex view: it is
         // single-file by construction. It can take an empty window or replace
         // pane 1, but it cannot become one half of a comparison or pane 2.
-        if found.controller.fragments.content(found.panel)?.code != nil,
+        if found.dock.content(found.panel)?.code != nil,
            index != 0 || band == .addSecond || windowModel.pane2.isOpen {
             return .none
         }
         // The free half is on screen only while that pane is free.
         if band == .addSecond, target.isOpen { return .none }
         if copying {
-            guard (found.controller.fragments.pane(found.panel)?.fileSize ?? 0) > 0 else { return .none }
+            guard (found.dock.pane(found.panel)?.fileSize ?? 0) > 0 else { return .none }
             return .duplicate(intoPane: index)
         }
         return .move(intoPane: index)
@@ -565,7 +565,7 @@ final class MainViewController: NSViewController {
         else { return }
         let target = index == 0 ? windowModel.pane1 : windowModel.pane2
         if case .duplicate = outcome {
-            guard let content = found.controller.fragments.content(found.panel) else { return }
+            guard let content = found.dock.content(found.panel) else { return }
             guard confirmReplaceDirtyPane(target, onSaved: { [weak self] in
                 self?.performFragmentDrop(draggedPaneID: draggedPaneID, onPaneAt: index,
                                           band: band, copying: copying)
@@ -590,7 +590,7 @@ final class MainViewController: NSViewController {
             self?.performFragmentDrop(draggedPaneID: draggedPaneID, onPaneAt: index,
                                       band: band, copying: copying)
         }) else { return }
-        guard let content = found.controller.fragments.release(found.panel) else { return }
+        guard let content = found.dock.release(found.panel) else { return }
         if target.isOpen {
             paneViews.removeValue(forKey: ObjectIdentifier(target))?
                 .searchResults.removeFromParent()
