@@ -2,6 +2,7 @@ import ALSplitView
 import AppPalette
 import Cocoa
 import CodeAnalysis
+import CodeView
 import GhidraHost
 import HelpUI
 import Localization
@@ -77,15 +78,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         outline.headerView = nil
         outline.dataSource = self
         outline.delegate = self
-        outline.rowSizeStyle = .custom
-        outline.rowHeight = 20
-        outline.style = .sourceList
         outline.target = self
         outline.doubleAction = #selector(openClickedModule)
         let scroll = NSScrollView()
         scroll.documentView = outline
         scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
+        // The code navigator's list, on the window's own background.
+        CodeNavigatorLook.dress(outline, in: scroll)
 
         messageLabel.alignment = .center
         messageLabel.textColor = .secondaryLabelColor
@@ -214,8 +213,9 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 let overview = try await client.overview()
                 guard let self, !Task.isCancelled else { return }
                 let open = self.openFirmware()
+                // "Unknown" only while it holds a module.
                 self.roots = overview.boards.map(CatalogTreeNode.init(board:))
-                    + [CatalogTreeNode(unknown: overview.unknown)]
+                    + (overview.unknown.total > 0 ? [CatalogTreeNode(unknown: overview.unknown)] : [])
                 self.outline.reloadData()
                 self.showTree()
                 self.reopen(open)
@@ -333,6 +333,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
                 ?? ToolPanelTable.makeCell(identifier: identifier, badges: true)
             cell.textField?.stringValue = module.name.isEmpty ? module.module.hex : module.name
+            cell.textField?.font = CodeNavigatorLook.font
             cell.textField?.textColor = .labelColor
             ToolPanelTable.setBadges([.codeAnalysis(.init(module.readiness))], on: cell)
             if let info = cell.viewWithTag(ToolPanelTable.codeInfoTag) as? ToolPanelModuleInfoButton {
@@ -343,10 +344,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             return cell
         }
         let identifier = NSUserInterfaceItemIdentifier("group")
-        let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
-            ?? ToolPanelTable.makeCell(identifier: identifier)
+        let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? CatalogGroupCell
+            ?? CatalogGroupCell(identifier: identifier)
         cell.textField?.stringValue = node.title
         cell.textField?.textColor = node.isPlaceholder ? .secondaryLabelColor : .labelColor
+        cell.mark = node.mark
         ControlHelp.describe(cell, node.detail)
         return cell
     }
@@ -461,6 +463,16 @@ final class CatalogTreeNode {
         }
     }
 
+    /// The row's mark, as the code navigator draws a heading's.
+    var mark: CodeNavigatorLook.Mark? {
+        switch kind {
+        case .board: return .board
+        case .firmware(let firmware): return .firmware(isEC: firmware.isEC)
+        case .unknown: return .unknown
+        case .module, .placeholder: return nil
+        }
+    }
+
     var isPlaceholder: Bool {
         if case .placeholder = kind { return true }
         return false
@@ -518,5 +530,63 @@ final class CatalogTreeNode {
         default:
             return nil
         }
+    }
+}
+
+/// A heading of the catalogue — a board, a firmware, "Unknown" — as the code
+/// navigator draws its headings: the mark, then the name in the navigator's
+/// font. A selected row's mark stands on its light plate.
+final class CatalogGroupCell: NSTableCellView {
+    var mark: CodeNavigatorLook.Mark? {
+        didSet { drawMark() }
+    }
+
+    private let icon = NSImageView()
+    private var iconWidth: NSLayoutConstraint!
+    private var iconGap: NSLayoutConstraint!
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        let field = NSTextField(labelWithString: "")
+        field.font = CodeNavigatorLook.font
+        field.lineBreakMode = .byTruncatingTail
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        textField = field
+        icon.imageScaling = .scaleNone
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(icon)
+        addSubview(field)
+        iconWidth = icon.widthAnchor.constraint(equalToConstant: 0)
+        iconGap = field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 0)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.heightAnchor.constraint(equalToConstant: CodeNavigatorLook.side),
+            iconWidth, iconGap,
+            field.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { drawMark() }
+    }
+
+    private func drawMark() {
+        guard let mark else {
+            icon.image = nil
+            iconWidth.constant = 0
+            iconGap.constant = 0
+            return
+        }
+        let image = CodeNavigatorLook.image(mark, selected: backgroundStyle == .emphasized)
+        icon.image = image
+        iconWidth.constant = image.size.width
+        iconGap.constant = 5
     }
 }

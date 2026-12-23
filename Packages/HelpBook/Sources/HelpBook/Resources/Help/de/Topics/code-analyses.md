@@ -1,4 +1,4 @@
-@source-sha f92128a1e1ee746b9ec5e9acb8b84707581c0db4f0232a7234b36850175ba989
+@source-sha b06098048f7b831a8c2b68ffffab4839e78b0f5ca0cf51b7e1a688fd082642c3
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines Embedded Controllers (EC) gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
@@ -63,7 +63,7 @@ Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Serve
 
 **Fenster ▸ Analyseserver** oder ein Klick auf die Wolke des Servers in der Symbolleiste öffnet einen Tab mit dem Katalog des Servers: zu welchen Platinen und Firmware-Images der Server analysierte Module hat. Die obere Zeile zeigt die Adresse des Servers und ob er erreichbar ist; **Einstellungen…** öffnet **Einstellungen ▸ Codeanalyse**. Solange der Server nicht erreichbar ist, zeigt der Tab anstelle des Katalogs den Grund.
 
-Der Katalog ist ein Baum. Die oberste Ebene bilden die Platinen, mit ihrem Namen oder, wo sich die Firmware einer Platine zwischen den Modellen unterscheidet, mit Platine und Modell. Unter einer Platine stehen ihre Firmware-Images, nach ihrer Version benannt; ein Firmware-Image ohne bekannte Version heißt **BIOS-Dump** oder **EC-Dump**. Die Zahl hinter einem Firmware-Image ist die Anzahl seiner Module. **Unbekannt**, der letzte Knoten, enthält die veröffentlichten Module, die noch keiner Platine zugeordnet sind.
+Der Katalog ist ein Baum. Die oberste Ebene bilden die Platinen, mit ihrem Namen oder, wo sich die Firmware einer Platine zwischen den Modellen unterscheidet, mit Platine und Modell. Unter einer Platine stehen ihre Firmware-Images, nach ihrer Version benannt; ein Firmware-Image ohne bekannte Version heißt **BIOS-Dump** oder **EC-Dump**. Die Zahl hinter einem Firmware-Image ist die Anzahl seiner Module. **Unbekannt**, der letzte Knoten, enthält die veröffentlichten Module, die noch keiner Platine zugeordnet sind, und erscheint nur, solange es solche Module gibt.
 
 Die Module eines Firmware-Images werden vom Server gelesen, wenn es aufgeklappt wird. Jedes Modul trägt hinter seinem Namen den Kreis des Analysestands und das **(i)**. Das **(i)** zeigt die Kurzbeschreibung aus der Beschreibung des Moduls, und **Mit Code öffnen** darunter öffnet den Code des Moduls in einem eigenen Tab; ein Doppelklick auf das Modul bewirkt dasselbe. Ein Dump ist dafür nicht nötig: Code und Bytes des Moduls werden vom Server gelesen. Ein Modul, von dem der Server keine Bytes hat, weil es analysiert wurde, bevor der Server sie aufbewahrte, lässt sich nur aus einem Dump öffnen, der es enthält, wie oben beschrieben. Die Schaltfläche zum Aktualisieren liest den Katalog erneut.
 

@@ -1,0 +1,57 @@
+import AppKit
+
+/// The code navigator's look, for a list outside the code pane that is to
+/// read as the same navigator: the Analysis Server tab's catalogue. One list
+/// style, one font, one row height and the same marks, so the two lists
+/// cannot drift apart.
+@MainActor
+public enum CodeNavigatorLook {
+    /// What a catalogue row stands for, and so which mark it carries.
+    public enum Mark: Sendable {
+        /// A board: the hardware a firmware is built for.
+        case board
+        /// A firmware of a board: a UEFI image, or an EC's.
+        case firmware(isEC: Bool)
+        /// What is not tied to a board yet: the navigator's "no group".
+        case unknown
+    }
+
+    /// The navigator's font.
+    public static var font: NSFont { CodePaneView.navigatorFont() }
+
+    /// The navigator's row height, for its font.
+    public static var rowHeight: CGFloat { CodePaneView.navigatorRowHeight }
+
+    /// Dresses an outline as the navigator's list: the inset list with the
+    /// system's rounded selection, the navigator's rows, and no background of
+    /// its own — the navigator stands on the window's.
+    public static func dress(_ outline: NSOutlineView, in scroll: NSScrollView) {
+        outline.style = .inset
+        outline.rowSizeStyle = .custom
+        outline.rowHeight = rowHeight
+        outline.backgroundColor = .clear
+        outline.usesAlternatingRowBackgroundColors = false
+        scroll.drawsBackground = false
+    }
+
+    /// A row's mark at the navigator's size; `selected` is the mark on a
+    /// selected row, on its light plate.
+    public static func image(_ mark: Mark, selected: Bool = false) -> NSImage {
+        let (glyph, color) = parts(mark)
+        return CodeNavigatorIcon.image(glyph, color: color, side: side, inverted: selected)
+    }
+
+    /// The side of a mark's square, for the navigator's font.
+    public static var side: CGFloat { CodeNavigatorIcon.side(forFontSize: font.pointSize) }
+
+    static func parts(_ mark: Mark) -> (CodeNavigatorIcon.Glyph, NSColor) {
+        switch mark {
+        // The chip on the board, in the indigo no review level has.
+        case .board: (.symbol("memorychip"), .systemIndigo)
+        // A firmware names its profile as a library's badge names the
+        // library: the frame says what kind of image the version is of.
+        case .firmware(let isEC): (.badge(isEC ? "EC" : "UEFI"), isEC ? .systemBrown : .systemGreen)
+        case .unknown: (CodeNavigatorIcon.other.glyph, CodeNavigatorIcon.other.color)
+        }
+    }
+}
