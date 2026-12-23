@@ -567,45 +567,6 @@ final class CodeReadingsTests: XCTestCase {
         XCTAssertEqual(row["review_level"]?.stringValue, "partial")
     }
 
-    /// `library_registry` counts, across the store, how analyses hold library
-    /// functions, so one read says whether any module stores one.
-    func testTheRegistryCountsWhatEveryModuleHolds() async throws {
-        let store = try ContentStore(root: directory)
-        let body = LibraryBody(size: 0x10, full: "1111111111111111", specific: "aaaaaaaaaaaaaaaa")
-        let entry = try JSONSerialization.data(withJSONObject: ["name": "SetMem", "kind": "edk2"], options: .sortedKeys)
-        try store.putLibraryEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
-            LibraryProposal(body: body, name: "SetMem", kind: "edk2", address: "0x1000", entry: entry)
-        ])
-        let artifact = """
-            {"script_version": 10, "ghidra": "12.1.2", "functions": [
-              {"entry": "0x1000", "name": "ACopy", "c": "text", "body": "\(body.key)",
-               "instructions": [{"address": "0x1000", "text": "RET"}]},
-              {"entry": "0x1040", "name": "Own", "c": "own text",
-               "instructions": [{"address": "0x1040", "text": "RET"}]}
-            ]}
-            """
-        try store.putAnalysis(module: module, recipe: recipe, artifact: Data(artifact.utf8))
-        _ = try store.relinkModules(bodies: nil, dryRun: false)
-        let tool = try XCTUnwrap(readings().tools().first { $0.name == "library_registry" })
-        guard case .json(.object(let answer)) = try await tool.run(AgentCall(tool: "library_registry", arguments: AgentArguments([
-            "show": .string("modules")]))), let totals = answer["totals"]?.objectValue else { return XCTFail("no totals") }
-        XCTAssertEqual(totals["analyses"], .int(1))
-        XCTAssertEqual(totals["links"], .int(1))
-        XCTAssertEqual(totals["own_bodies_in_registry"], .int(0))
-        XCTAssertEqual(totals["out_of_format"], .int(0))
-        XCTAssertEqual(answer["modules"]?.arrayValue?.count, 1)
-
-        // `search` narrows the rows, never the totals.
-        guard case .json(.object(let narrowed)) = try await tool.run(AgentCall(tool: "library_registry", arguments: AgentArguments([
-            "show": .string("modules"), "search": .string("no such module"), "limit": .int(1)]))) else { return XCTFail() }
-        XCTAssertEqual(narrowed["modules"]?.arrayValue?.count, 0)
-        XCTAssertEqual(narrowed["totals"]?.objectValue?["analyses"], .int(1))
-        XCTAssertEqual(narrowed["total"], .int(0))
-        guard case .json(.object(let bySha)) = try await tool.run(AgentCall(tool: "library_registry", arguments: AgentArguments([
-            "show": .string("modules"), "search": .string(String(module.sha256.hex.prefix(8)))]))) else { return XCTFail() }
-        XCTAssertEqual(bySha["modules"]?.arrayValue?.count, 1)
-    }
-
     /// The registry's code is what `part: instructions` answers: each at its
     /// place in the function, a call by the name its callee has now.
     func testTheRegistryShowsItsCodeWithTheCalleesName() async throws {

@@ -171,14 +171,6 @@ public final class CodeReadings {
                 the review with everything but `instructions`, `c_spans` and `c_fields`. `review.body.size`, in hex at the head of the `id`, is Function ID's count of code \
                 units, not bytes: in practice the instructions without the calls. A name on a decompiler \
                 temporary (`HASH:`, `unique:` storage) stays the module's and does not reach `review.locals`. \
-                `show: "modules"` counts, across the whole store, how each stored analysis holds library \
-                functions, read from its bytes: `links`; `own_bodies_in_registry`, functions with text the \
-                store would make links — an entry holds the body, its code is the entry's, its callees are \
-                links (the same bytes calling a function of the module are the module's, and not counted); \
-                `out_of_format`, a link with a field no link has or a function with a \
-                word of an older form. `total` counts the rows that match; `totals` adds them up over the whole store, whatever `search` (a part \
-                of the module's name, or the start of its SHA-256) and the page narrow — `limit: 1` reads \
-                them cheaply; the last two are zero in a clean store. \
                 `libraries` says which library depends on which; a function calls only functions of its own library or of one it depends on. \
                 A publish takes a review's `ghidra_library_candidate` functions here, and a module then holds a link.
                 """,
@@ -186,7 +178,7 @@ public final class CodeReadings {
                 "id": AgentSchema.string("An entry's id, as the list gives it, for the entry itself."),
                 "search": AgentSchema.string("Only entries whose name holds this text, any case."),
                 "kind": AgentSchema.choice(LibraryKind.allCases.map(\.rawValue), "Only entries of this kind."),
-                "show": AgentSchema.choice(["entries", "taken_out", "sources", "modules"], "Which list. Default: entries."),
+                "show": AgentSchema.choice(["entries", "taken_out", "sources"], "Which list. Default: entries."),
                 "part": AgentSchema.choice(LibraryEntryParts.allNames, "With `id`: one part of the entry's review. `instructions` is the registry's code: each at its offset in the function, what it calls by the name that function has now."),
                 "verbose": AgentSchema.boolean("With `id`: the review with its C, constants, locals and comments, as before parts."),
                 "body": AgentSchema.string("With `part: instructions`: which of the entry's bodies. The first when not given."),
@@ -204,7 +196,7 @@ public final class CodeReadings {
         let search = try arguments.optionalString("search")?.lowercased()
         let kind = try arguments.optionalString("kind")
         let limit = try arguments.limit(default: 200, maximum: 1000)
-        let show = try arguments.choice("show", from: ["entries", "taken_out", "sources", "modules"], default: "entries")
+        let show = try arguments.choice("show", from: ["entries", "taken_out", "sources"], default: "entries")
         let part = try arguments.optionalString("part")
         if let part, !LibraryEntryParts.allNames.contains(part) {
             throw AgentToolError("`part` is one of \(LibraryEntryParts.allNames.joined(separator: ", ")).")
@@ -214,32 +206,6 @@ public final class CodeReadings {
         return try await Task.detached(priority: .userInitiated) { () throws -> JSONValue in
             guard let store = try? ContentStore(root: root, create: false) else {
                 return .object(["entries": .array([]), "total": .int(0)])
-            }
-            if show == "modules" {
-                let rows = try store.libraryHoldings()
-                // The totals are the whole store's; `search` and the page narrow
-                // only the rows, so a check of the totals reads one row.
-                let matching = rows
-                    .filter { search == nil || $0.name.lowercased().contains(search!) || $0.module.hex.hasPrefix(search!) }
-                    .sorted { ($0.name, $0.module.hex, $0.recipe) < ($1.name, $1.module.hex, $1.recipe) }
-                    .map { row -> JSONValue in
-                        .object(["module": .string(row.module.hex), "name": .string(row.name),
-                                 "recipe": .string(row.recipe), "links": .count(row.links),
-                                 "own_bodies_in_registry": .count(row.ownBodiesInRegistry),
-                                 "out_of_format": .count(row.outOfFormat)])
-                    }
-                let page = try AgentPage(arguments, fingerprint: AgentPage.fingerprint([show, search, matching.count]),
-                                         changed: "The store changed since that page, or the question did; ask again without `after`.")
-                return try page.answer([
-                    "total": .count(matching.count),
-                    "totals": .object([
-                        "analyses": .count(rows.count),
-                        "links": .count(rows.reduce(0) { $0 + $1.links }),
-                        "own_bodies_in_registry": .count(rows.reduce(0) { $0 + $1.ownBodiesInRegistry }),
-                        "out_of_format": .count(rows.reduce(0) { $0 + $1.outOfFormat })
-                    ])
-                ], key: "modules", items: Array(matching.dropFirst(page.first).prefix(limit)),
-                   total: matching.count, bound: arguments.answerBound)
             }
             let index = try store.libraryIndex()
             func source(_ source: LibrarySource) -> JSONValue {
