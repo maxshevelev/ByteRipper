@@ -23,7 +23,7 @@ final class ToolPatternQueryControls: ToolPatternQuery {
     /// anything: a typed one is, a row picked out of the menu is not (§11).
     private var recording = true
 
-    init(owner: MainViewController?) {
+    init(owner: (any SurfaceHost)?) {
         let row = NSStackView(views: controls.views)
         row.orientation = .horizontal
         row.alignment = .centerY

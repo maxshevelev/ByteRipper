@@ -1,0 +1,84 @@
+import Cocoa
+import ByteRipperCore
+import CodeAnalysis
+import CodeView
+import Find
+import PartCodec
+import ToolModuleKit
+import UEFIImage
+
+/// What a content surface — its tool panel, its Find bar, its map and the code
+/// screen on it — asks of whoever put it on screen
+/// (`Design/FRAGMENT_PANELS_PLAN.md`, DK2, DK3).
+///
+/// The tab with the two file panes is one such host. It is a protocol so that a
+/// surface cannot tell which kind of tab it is in: a surface that knew the dump
+/// tab by name could be shown in no other.
+///
+/// It is a view controller because a tool-module's panel is made a child of it
+/// and a blocking sheet is presented from it.
+@MainActor protocol SurfaceHost: NSViewController, MinimapHost {
+    // MARK: The host's own panes
+
+    /// The file panes a surface that holds no part reads and offers to switch
+    /// between: File A and File B, or none in a tab that has no file.
+    var filePanes: [PaneViewModel] { get }
+    /// The one of them that takes the commands.
+    var activeFilePaneModel: PaneViewModel? { get }
+    /// Files dropped on the tool panel reading `pane`, one of `filePanes`,
+    /// replace what it holds. A part is never asked about: it takes no drops.
+    func openFiles(_ urls: [URL], replacing pane: PaneViewModel)
+    /// A file drag came over the tool panel, or left it.
+    func fileDragPresenceChanged(_ presence: FileDragPresence)
+
+    // MARK: What is on screen
+
+    func filePaneView(for pane: PaneViewModel) -> FilePaneView?
+    var notices: TransientNoticePresenter { get }
+    func showNotice(symbol: String, lines: [String])
+    func showWrapNotice(direction: SearchDirection)
+    func presentSheetAlert(title: String, message: String, on window: NSWindow?, outcome: AlertOutcome?)
+    func askToKeepPattern(_ entry: SearchPatternEntry)
+
+    /// The view is about to leave where it is in `pane`: the place goes into
+    /// the tab's history (§10.6).
+    func recordJump(in pane: PaneViewModel, byTool: Bool, top: UInt64?)
+
+    // MARK: The tool panel
+
+    func toolZonesChanged(of surface: DocumentSurface?)
+    func showZoneStartForTool(_ offset: UInt64, in pane: PaneViewModel)
+    /// The window move that goes with the tab's own tool panel changing width.
+    func toolPanelWindowResize(delta: CGFloat) -> ((CGFloat) -> Void)?
+    func revealForTool(_ range: Range<UInt64>, in pane: PaneViewModel, select: Bool)
+    func requestFileForTool(kinds: [String], message: String?) -> ToolFile?
+    func exportFileForTool(_ bytes: [UInt8], suggestedName: String) -> Bool
+
+    // MARK: Opening out of a pane
+
+    /// A part of `pane` as a panel of its own; see the dump tab's for what each
+    /// argument asks. The task is the decoding still running, if any is.
+    @discardableResult
+    func openPart(named name: String, from pane: PaneViewModel, source: Range<UInt64>,
+                  layout: UEFIRootLayout, codec: any PartCodec, tool: String?,
+                  selecting selection: Range<UInt64>?, focusing focus: UInt64?) -> Task<Void, Never>?
+    @discardableResult
+    func openCode(named name: String, from pane: PaneViewModel, source: Range<UInt64>,
+                  manifest: AnalysisManifest, artifact: CodeArtifact, codec: any PartCodec,
+                  dependencies: DependencyOutline?, at location: CodeLocation?) -> FragmentDock.PanelID?
+
+    // MARK: Annotations
+
+    func annotateCode(of pane: PaneViewModel, at location: CodeLocation, suggesting name: String)
+    /// Shows the Annotations window, a step Back returns from to `pane`.
+    func showNotesWindow(leaving pane: PaneViewModel)
+}
+
+extension MainViewController: SurfaceHost {
+    var filePanes: [PaneViewModel] { [windowModel.pane1, windowModel.pane2] }
+    var activeFilePaneModel: PaneViewModel? { windowModel.activePane }
+
+    func openFiles(_ urls: [URL], replacing pane: PaneViewModel) {
+        openFiles(into: paneIndex(of: pane), urls: urls)
+    }
+}

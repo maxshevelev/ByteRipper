@@ -19,7 +19,7 @@ import ToolModuleKit
 @MainActor final class ToolController {
     /// The tab this belongs to. Weak: the controller owns this, not the other
     /// way round.
-    weak var owner: MainViewController?
+    weak var owner: (any SurfaceHost)?
 
     /// The surface this panel belongs to. Its widths are that surface's split's
     /// business, and — for a fragment panel — so is which pane the session
@@ -123,8 +123,8 @@ import ToolModuleKit
     /// panel does, and the same door: `rebind`, so a choice and a drop cannot
     /// come to mean two different things.
     func selectPane(at index: Int) {
-        guard pinnedPane == nil, let owner, let pane = owner.pane(at: index) else { return }
-        rebind(to: pane)
+        guard pinnedPane == nil, let panes = owner?.filePanes, panes.indices.contains(index) else { return }
+        rebind(to: panes[index])
     }
 
     /// Re-reads what the header should say: the name the selector shows, and
@@ -140,7 +140,7 @@ import ToolModuleKit
         // A fragment panel holds one pane and the tool cannot leave it: the
         // header names that part and offers nothing to switch to.
         let panes: [PaneViewModel] = pinnedPane.map { [$0] }
-            ?? [owner.windowModel.pane1, owner.windowModel.pane2]
+            ?? owner.filePanes
         let choices: [ToolPanelView.PaneChoice] = panes.map { pane in
             ToolPanelView.PaneChoice(
                 fileName: pane.isOpen ? pane.status.fileName : L("No file"),
@@ -161,10 +161,8 @@ import ToolModuleKit
     func paneDropTitle(forPaneWith dragID: UUID) -> String? {
         guard pinnedPane == nil,
               let module = activeModule,
-              let owner,
-              let index = owner.paneIndex(withDragID: dragID)
+              let pane = owner?.filePanes.first(where: { $0.dragID == dragID })
         else { return nil }
-        let pane = index == 0 ? owner.windowModel.pane1 : owner.windowModel.pane2
         guard pane.isOpen, pane !== boundPane else { return nil }
         return L("Show %1$@ for %2$@", module.title, pane.status.fileName)
     }
@@ -495,7 +493,7 @@ import ToolModuleKit
         guard resolved != activeIdentifier else { return }
         activeIdentifier = resolved
         endSession()
-        guard let module = activeModule, let pane = pinnedPane ?? owner?.windowModel.activePane,
+        guard let module = activeModule, let pane = pinnedPane ?? owner?.activeFilePaneModel,
               pane.isOpen else {
             activeIdentifier = nil
             setPanelVisible(false, animated: animated)

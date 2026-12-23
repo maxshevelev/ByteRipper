@@ -16,11 +16,13 @@ import Localization
 /// seam, so a control cannot be missing because a path was written before it
 /// existed. `previous` is the artifact the pane replaced when a later revision
 /// of the same reading arrived — the one the bar compares against at once.
+/// `owner` is not optional: without one the annotations, the title bar's help
+/// and the notices would go missing without a word.
 @MainActor
-func wireCodeScreen(_ codePane: CodePaneView, to pane: PaneViewModel, owner: MainViewController?,
+func wireCodeScreen(_ codePane: CodePaneView, to pane: PaneViewModel, owner: any SurfaceHost,
                     previous: (revision: Int, artifact: CodeArtifact)? = nil,
                     reveal: @escaping (Range<UInt64>) -> Void) {
-    owner?.filePaneView(for: pane)?.setHeaderAccessory(codePane.titleBarHelp)
+    owner.filePaneView(for: pane)?.setHeaderAccessory(codePane.titleBarHelp)
     // A note on the code is the person's as one on the dump is: the same
     // form, the same window.
     codePane.onAnnotate = { [weak owner, weak pane] location, name in

@@ -30,7 +30,7 @@ import CodeView
     /// The tab this surface belongs to. Every surface of a tab has the same
     /// host: what differs between them is the panes they show, not who they
     /// answer to.
-    private(set) weak var host: MainViewController?
+    private(set) weak var host: (any SurfaceHost)?
 
     /// The vertical split sharing the width between the tool panel and the
     /// content. The content is the `.fill` pane and the tool panel a `.fixed`
@@ -176,7 +176,7 @@ import CodeView
     /// caller that reaches for `panelSplit` before the view controller's view
     /// has been asked for should not find an empty split, and everything here
     /// is plain views with no lifecycle of their own.
-    init(host: MainViewController) {
+    init(host: any SurfaceHost) {
         self.host = host
         super.init(nibName: nil, bundle: nil)
         tools.owner = host
@@ -202,13 +202,13 @@ import CodeView
         // Replace Current File band.
         tools.panel.onDropFiles = { [weak self] urls in
             guard let self, let host = self.host, let pane = self.tools.boundPane else { return }
-            host.openFiles(into: host.paneIndex(of: pane), urls: urls)
+            host.openFiles(urls, replacing: pane)
         }
         // A pane dropped on the panel moves the tool onto it.
         tools.panel.onDropPane = { [weak self] dragID in
-            guard let self, let host = self.host,
-                  let index = host.paneIndex(withDragID: dragID) else { return }
-            self.tools.rebind(to: index == 0 ? host.windowModel.pane1 : host.windowModel.pane2)
+            guard let self,
+                  let pane = self.host?.filePanes.first(where: { $0.dragID == dragID }) else { return }
+            self.tools.rebind(to: pane)
         }
         // A pane chosen in the header's selector moves it, by the same door.
         tools.panel.onSelectPane = { [weak self] index in
@@ -346,7 +346,7 @@ import CodeView
     private(set) lazy var find: SurfaceFindController = {
         let find = SurfaceFindController(surface: self, host: host)
         find.searchedPane = { [weak self] in
-            self?.pinnedPane ?? self?.host?.windowModel.activePane
+            self?.pinnedPane ?? self?.host?.activeFilePaneModel
         }
         find.searchedCode = { [weak self] in self?.shownCodePane }
         findMade = true

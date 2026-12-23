@@ -20,7 +20,7 @@ import MEFirmware
     /// The pane this host is about — the one the session is bound to, which is
     /// not necessarily the active one.
     private(set) weak var pane: PaneViewModel?
-    private weak var owner: MainViewController?
+    private weak var owner: (any SurfaceHost)?
     private weak var tools: ToolController?
 
     /// Where a snapshot puts whatever it has to spill. It belongs to the host
@@ -31,7 +31,7 @@ import MEFirmware
     /// `tools` is nil for a host that only reads — what an agent's query runs
     /// against with no session open (`AgentModuleTools`): it publishes no
     /// zones, because no panel is there to have drawn them.
-    init(pane: PaneViewModel, owner: MainViewController?, tools: ToolController?, isPart: Bool = false) {
+    init(pane: PaneViewModel, owner: (any SurfaceHost)?, tools: ToolController?, isPart: Bool = false) {
         self.pane = pane
         self.owner = owner
         self.tools = tools
@@ -123,7 +123,7 @@ import MEFirmware
 
     func noteNavigationStep() {
         guard let pane, let owner else { return }
-        owner.recordJump(in: pane, byTool: true)
+        owner.recordJump(in: pane, byTool: true, top: nil)
     }
 
     /// The window's own plate, the one a search result is reported in: a
@@ -199,7 +199,8 @@ import MEFirmware
     /// A part of the file, through the window's one way of opening parts.
     func openPart(named name: String, linkedTo source: Range<UInt64>, codec: any PartCodec) {
         guard let pane, let owner else { return }
-        owner.openPart(named: name, from: pane, source: source, codec: codec)
+        owner.openPart(named: name, from: pane, source: source, layout: .image, codec: codec,
+                       tool: nil, selecting: nil, focusing: nil)
     }
 }
 
@@ -226,21 +227,21 @@ extension PaneToolHost: UEFIPartOpening {
                   layout: UEFIRootLayout, codec: any PartCodec) {
         guard let pane, let owner else { return }
         owner.openPart(named: name, from: pane, source: source, layout: layout, codec: codec,
-                       tool: tools?.activeIdentifier)
+                       tool: tools?.activeIdentifier, selecting: nil, focusing: nil)
     }
 
     func openPart(named name: String, linkedTo source: Range<UInt64>,
                   layout: UEFIRootLayout, codec: any PartCodec, selecting selection: Range<UInt64>?) {
         guard let pane, let owner else { return }
         owner.openPart(named: name, from: pane, source: source, layout: layout, codec: codec,
-                       tool: tools?.activeIdentifier, selecting: selection)
+                       tool: tools?.activeIdentifier, selecting: selection, focusing: nil)
     }
 
     func openPart(named name: String, linkedTo source: Range<UInt64>,
                   layout: UEFIRootLayout, codec: any PartCodec, focusing offset: UInt64) {
         guard let pane, let owner else { return }
         owner.openPart(named: name, from: pane, source: source, layout: layout, codec: codec,
-                       tool: tools?.activeIdentifier, focusing: offset)
+                       tool: tools?.activeIdentifier, selecting: nil, focusing: offset)
     }
 }
 

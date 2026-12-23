@@ -26,7 +26,7 @@ extension BackgroundOperation: FindActivity {}
     let bar = FindBarView()
 
     private weak var surface: DocumentSurface?
-    private weak var host: MainViewController?
+    private weak var host: (any SurfaceHost)?
 
     /// The pane a search goes to: the tab's active pane, or the panel's part.
     var searchedPane: () -> PaneViewModel? = { nil }
@@ -35,7 +35,7 @@ extension BackgroundOperation: FindActivity {}
     /// stands over its code and searches the text on screen, not the dump.
     var searchedCode: () -> CodePaneView? = { nil }
 
-    init(surface: DocumentSurface, host: MainViewController?) {
+    init(surface: DocumentSurface, host: (any SurfaceHost)?) {
         self.surface = surface
         self.host = host
         bar.isHidden = true
@@ -512,7 +512,7 @@ extension BackgroundOperation: FindActivity {}
     /// answer looks the same whether or not the index behind it exists yet
     /// (§11).
     private func show(match range: Range<UInt64>, in pane: PaneViewModel) {
-        host?.recordJump(in: pane)
+        host?.recordJump(in: pane, byTool: false, top: nil)
         pane.select(range: range)
         // The search keeps its match: selecting it is the reader arriving
         // there, not leaving it.
