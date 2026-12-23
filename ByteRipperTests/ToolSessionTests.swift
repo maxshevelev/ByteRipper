@@ -219,10 +219,10 @@ final class ToolSessionTests: XCTestCase {
         activate(StubToolA.self, in: source)
 
         let item = NSMenuItem(title: "Open in New Tab",
-                              action: #selector(MainViewController.openPaneInNewTab(_:)),
+                              action: #selector(PaneMenus.openPaneInNewTab(_:)),
                               keyEquivalent: "")
         item.representedObject = moved
-        source.openPaneInNewTab(item)
+        source.menus.openPaneInNewTab(item)
 
         XCTAssertNil(source.tools.activeIdentifier, "the session does not travel")
         XCTAssertEqual(destination.tools.activeIdentifier, StubToolA.identifier)

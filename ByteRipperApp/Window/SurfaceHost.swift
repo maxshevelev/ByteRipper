@@ -51,6 +51,21 @@ import UEFIImage
     var menus: PaneMenus { get }
     /// The surface `pane` is shown on: a panel's, or the tab's own.
     func surface(of pane: PaneViewModel) -> DocumentSurface?
+    /// `pane` closed, or the panel it is in, after the questions a close asks.
+    func close(_ pane: PaneViewModel)
+    /// Open in New Tab: `pane`, or the panel it is in, to a tab of its own.
+    func canMoveToNewTab(_ pane: PaneViewModel) -> Bool
+    func moveToNewTab(_ pane: PaneViewModel)
+
+    // MARK: Joining (§22)
+
+    /// The keyboard to `pane`, and the commands with it when it is the tab's own.
+    func activate(_ pane: PaneViewModel)
+    /// What an unsaved copy or join of `source` is called; nil keeps its name.
+    func unsavedName(for source: PaneViewModel) -> String?
+    /// Test seams: the open panel and the unsaved-changes question.
+    var joinOpenPanel: ((NSOpenPanel) -> URL?)? { get }
+    var joinConfirm: ((NSAlert) -> NSApplication.ModalResponse)? { get }
 
     // MARK: Back and Forward (§10.6)
 
@@ -145,6 +160,7 @@ extension MainViewController: SurfaceHost {
     }
 
     func openFiles(_ urls: [URL], replacing pane: PaneViewModel) {
+        guard fragmentPanel(of: pane) == nil else { return }
         openFiles(into: paneIndex(of: pane), urls: urls)
     }
 }

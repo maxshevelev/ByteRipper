@@ -728,14 +728,21 @@ final class FragmentPanelTests: XCTestCase {
         let id = try XCTUnwrap(controller.openFragment([UInt8](repeating: 0, count: 0x80),
                                                        named: "part", animated: false))
         let part = try XCTUnwrap(controller.fragments.pane(id))
-        let menu = controller.makePaneMenu(for: part)
+        let menu = controller.menus.makePaneMenu(for: part)
 
         for title in ["Duplicate", "New File", "Open…"] {
             let item = try XCTUnwrap(menu.items.first { $0.title == title }, title)
             XCTAssertFalse(controller.validateMenuItem(item), "\(title) must be refused")
         }
+        // Sent all the same, they touch neither pane of the tab.
+        for title in ["Duplicate", "New File"] {
+            let item = try XCTUnwrap(menu.items.first { $0.title == title }, title)
+            _ = item.target?.perform(item.action, with: item)
+        }
+        XCTAssertEqual(controller.windowModel.pane1.document?.url, url, "the dump is still there")
+        XCTAssertFalse(controller.windowModel.pane2.isOpen, "and nothing opened beside it")
         // And the tab's own pane still offers them.
-        let dumpMenu = controller.makePaneMenu(for: controller.windowModel.pane1)
+        let dumpMenu = controller.menus.makePaneMenu(for: controller.windowModel.pane1)
         let dup = try XCTUnwrap(dumpMenu.items.first { $0.title == "Duplicate" })
         XCTAssertTrue(controller.validateMenuItem(dup))
     }
@@ -752,13 +759,38 @@ final class FragmentPanelTests: XCTestCase {
         XCTAssertNotNil(controller.filePaneView(for: part),
                         "the panel's pane has a view, and this is how it is found")
 
-        let menu = controller.makePaneMenu(for: part)
+        let menu = controller.menus.makePaneMenu(for: part)
         let rename = try XCTUnwrap(menu.items.first { $0.title == "Rename" })
-        XCTAssertTrue(controller.validateMenuItem(rename), "an untitled part can be renamed")
+        XCTAssertTrue(controller.menus.validateMenuItem(rename), "an untitled part can be renamed")
         _ = rename.target?.perform(rename.action, with: rename)
 
         XCTAssertTrue(try XCTUnwrap(controller.filePaneView(for: part)).isRenaming,
                       "the header's name field is open on the part")
+    }
+
+    /// Append File… in a panel joins into the part and leaves the tab's active
+    /// pane alone: it made pane 2 active, which with one file open is empty.
+    func testAppendInAPanelLeavesTheTabsActivePane() throws {
+        let (controller, window) = makeController()
+        defer { cleanup(controller) }
+        let url = try tempFile([UInt8](repeating: 0xAA, count: 0x200))
+        let added = try tempFile([0x01, 0x02])
+        defer { [url, added].forEach { try? FileManager.default.removeItem(at: $0) } }
+        try controller.windowModel.pane1.open(url: url)
+        controller.apply(mode: .singleFile)
+        window.layoutIfNeeded()
+        let id = try XCTUnwrap(controller.openFragment([UInt8](repeating: 0, count: 0x80),
+                                                       named: "part", animated: false))
+        let part = try XCTUnwrap(controller.fragments.pane(id))
+        controller.joinOpenPanel = { _ in added }
+        controller.joinConfirm = { _ in .alertFirstButtonReturn }
+        let append = try XCTUnwrap(controller.menus.makePaneMenu(for: part).items.first { $0.title == "Append File…" })
+
+        _ = append.target?.perform(append.action, with: append)
+
+        XCTAssertEqual(part.fileSize, 0x82, "joined into the part")
+        XCTAssertEqual(controller.windowModel.activePaneIndex, 0, "the dump is still the active pane")
+        XCTAssertTrue(controller.fragments.frontPane === part, "and the panel is still in front")
     }
 
     /// Close in a panel's header menu closes the panel, not one of the tab's
@@ -774,7 +806,7 @@ final class FragmentPanelTests: XCTestCase {
         let id = try XCTUnwrap(controller.openFragment([UInt8](repeating: 0, count: 0x80),
                                                        named: "part", animated: false))
         let part = try XCTUnwrap(controller.fragments.pane(id))
-        let menu = controller.makePaneMenu(for: part)
+        let menu = controller.menus.makePaneMenu(for: part)
         let close = try XCTUnwrap(menu.items.first { $0.title == "Close" })
 
         _ = close.target?.perform(close.action, with: close)

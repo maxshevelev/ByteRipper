@@ -98,7 +98,7 @@ final class PaneDragTests: XCTestCase {
 
         let item = NSMenuItem()
         item.representedObject = source.windowModel.pane2
-        source.openPaneInNewTab(item)
+        source.menus.openPaneInNewTab(item)
 
         let found = try XCTUnwrap(registry.location(ofPaneWith: id))
         XCTAssertIdentical(found.controller, destination, "the pane is where it moved to")

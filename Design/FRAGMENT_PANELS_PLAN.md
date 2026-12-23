@@ -425,6 +425,9 @@ reader sees.
    pane's menus move to the surface's responder, used by the dump tab for its
    own panes and by the dock for its panels. Those about two files stay with
    the dump tab.
+   Done 2026-12-23: `SurfaceCommands`, `PaneDialogs`, `PaneMenus`, `TabHistory`
+   and the extensions of `SurfaceHost`. Close (⌘W) stays each tab's method and
+   asks the dock first (`closeFront`): a tab may have no front surface.
 3. **Analysis Server.** The dock over the tab, Open with Code into it
    (DK7–DK10), its toolbar, the help in four languages, `CATALOG.md` C12.
    Until here the New Tab strip stays the dump tab's; now it becomes the
@@ -439,6 +442,9 @@ reader sees.
    Back and Forward work with every panel folded, as in the dump tab: they
    raise the panel the place is in. The tab has no pane of its own to start
    from, so `TabHistory` needs a start without one.
+   `panesMoving(with:)` answers nothing there: the dump's menu reads it as
+   "there is another pane to copy into". `unsavedName(for:)` collects the names
+   in use from the dump tabs' panes; it is shared, not written a second time.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
 

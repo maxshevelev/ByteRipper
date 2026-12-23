@@ -87,6 +87,14 @@ extension FragmentPanels {
         done?(true)
     }
 
+    /// Close (⌘W) for the panel in front, with the questions a close asks;
+    /// false with none in front, and the tab closes what it has.
+    func closeFront() -> Bool {
+        guard let expanded else { return false }
+        askAndClose(expanded, animated: false)
+        return true
+    }
+
     /// Closes the panel only if the bytes really did go back. An update can be
     /// refused — a parent that is read-only, a part whose length changed — and
     /// it says so in an alert of its own; closing anyway would throw away the

@@ -1,13 +1,15 @@
 import Analytics
 import ByteRipperCore
 import Cocoa
+import KeyBindings
 import Localization
 import PartCodec
 import ToolModuleKit
 import UEFIContentSource
 import UEFIImage
 
-/// The context menus of a pane: the dump's, the status bar's and the map's, and
+/// The context menus of a pane: the header's, the dump's, the status bar's and
+/// the map's, and
 /// what their items do.
 ///
 /// One per tab, for the panes of the tab and of the panels over it: each menu
@@ -102,6 +104,207 @@ import UEFIImage
         paneView.onTypingModeToggle = {
             pane.flipInsertMode()
         }
+    }
+
+    // MARK: - The header's menu
+
+    /// Builds the right-click menu for a pane's header. It carries the same
+    /// items as the menu bar's File submenu (plus the header-only Copy File
+    /// Name / Copy Full Path and Show in Finder), and every item's action
+    /// resolves the pane captured here (via `representedObject`) — so New,
+    /// Open, Save and Close always act on the header that was right-clicked,
+    /// even when another pane is active or only one pane is open. A final
+    /// separate block holds Swap Panels, which is mode-scoped (comparison only)
+    /// and so carries no `representedObject`.
+    func makePaneMenu(for pane: PaneViewModel) -> NSMenu {
+        let menu = NSMenu(title: L("File"))
+        // An item that is also a File command shows that command's shortcut,
+        // as the chosen profile has it (`KeyboardShortcuts`): the menu is the
+        // File menu's twin, and must not teach a key the bar has given away.
+        // New, Open, Duplicate and Swap are about the tab's own panes, so they are
+        // the tab's: one that has no such command shows them disabled.
+        func add(_ title: String, _ action: Selector, _ command: String? = nil, ofTab: Bool = false) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = ofTab ? host : self
+            item.representedObject = pane
+            if let command { KeyboardShortcuts.showShortcut(of: command, on: item) }
+        }
+        add(L("New File"), #selector(MainViewController.newDocumentInPane(_:)), MenuCommandID.newFile, ofTab: true)
+        add(L("Open…"), #selector(MainViewController.openInPane(_:)), MenuCommandID.open, ofTab: true)
+        menu.addItem(.separator())
+        add(L("Save"), #selector(savePaneDocument(_:)), MenuCommandID.save)
+        add(L("Save As…"), #selector(savePaneDocumentAs(_:)), MenuCommandID.saveAs)
+        // Rename (§23) sits with the two Saves because it is the third thing
+        // that decides what this document is called — and the only one of them
+        // that writes nothing. Enabled for an unsaved document alone; a file's
+        // name is its file's.
+        add(L("Rename"), #selector(renamePaneDocument(_:)))
+        add(L("Revert to Saved"), #selector(revertPaneDocument(_:)), MenuCommandID.revert)
+        // Update in Parent (`Design/UEFI/UPDATE_IN_PARENT.md` §3): with the
+        // Saves, for a tab opened from a part of another document.
+        add(L("Update in Parent"), #selector(updatePaneInParent(_:)), MenuCommandID.updateInParent)
+        menu.addItem(.separator())
+        // The join twins (§22.1): beside the file-scoped commands, acting on
+        // THIS pane (the menu's representedObject) rather than the active one.
+        // Insert (at the start) is grouped with the edit commands above;
+        // Append (at the end) sits in its own block — the menu bar's File
+        // submenu's order, mirrored here.
+        add(L("Insert File at Start…"), #selector(insertFileAtStartInPane(_:)), MenuCommandID.insertAtStart)
+        add(L("Append File…"), #selector(appendFileInPane(_:)), MenuCommandID.append)
+        menu.addItem(.separator())
+        // Duplicate (§23): the other direction from the joins — this pane's
+        // content goes out into the free pane, rather than a file coming in. Its
+        // own block, because it is the only item here that is about the window's
+        // second pane.
+        add(L("Duplicate"), #selector(MainViewController.duplicatePaneDocument(_:)), MenuCommandID.duplicate, ofTab: true)
+        // Open in New Tab: the same subject as Duplicate — where this document
+        // lives — pointing the other way. Duplicate sends a copy into the free
+        // pane; this sends the document itself out to a tab of its own, leaving
+        // the comparison behind as a single file (`Design/TABS_PLAN.md`).
+        add(L("Open in New Tab"), #selector(openPaneInNewTab(_:)))
+        menu.addItem(.separator())
+        // Copy File Name / Copy Full Path are header-only, like Show in Finder
+        // below: they put THIS pane's file's name (or its whole path) on the
+        // clipboard, which is a per-pane act, so the menu bar's File submenu
+        // (active-pane) doesn't duplicate them. They need a real file to copy —
+        // nothing for an empty pane, no name or path for an untitled document —
+        // so validation disables them there, the same rule as Show in Finder.
+        add(L("Copy File Name"), #selector(copyPaneFileName(_:)))
+        add(L("Copy Full Path"), #selector(copyPaneFullPath(_:)))
+        menu.addItem(.separator())
+        // Show in Finder is header-only: it reveals THIS pane's file in the
+        // Finder, which is a per-pane act, so the menu bar's File submenu
+        // (active-pane) doesn't duplicate it. It keeps its own block between
+        // the two join commands.
+        add(L("Show in Finder"), #selector(showPaneInFinder(_:)))
+        add(L("Close"), #selector(closePaneDocument(_:)), MenuCommandID.close)
+        // Swap Panels is a comparison-mode command, not a per-pane File action,
+        // so it gets its own block and targets `swapPanes` directly.
+        menu.addItem(.separator())
+        let swapItem = menu.addItem(withTitle: L("Swap Panels"),
+                                    action: #selector(MainViewController.swapPanes),
+                                    keyEquivalent: "")
+        swapItem.target = host
+        return menu
+    }
+
+    private func pane(from sender: Any?) -> PaneViewModel? {
+        (sender as? NSMenuItem)?.representedObject as? PaneViewModel
+    }
+
+    /// Saves the pane that owns the menu item — the header context menu's Save
+    /// routes here so it always targets its own pane, never the active one
+    /// (§4/§5). Both the menu bar and the context menu share
+    /// `host?.saveDocument(of:)`.
+    @objc func savePaneDocument(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.saveDocument(of: pane)
+    }
+
+    @objc func savePaneDocumentAs(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.presentSaveAs(for: pane)
+    }
+
+    /// Rename from the pane's header menu (§23): the title turns into a field in
+    /// the header, so the name is typed where it is read rather than in a sheet
+    /// raised to hold one short string.
+    ///
+    /// Only an unsaved document has a name to change this way — the item is
+    /// disabled otherwise — and the pane view owns the editing, since the field
+    /// belongs to the header it stands in.
+    @objc func renamePaneDocument(_ sender: Any?) {
+        guard let pane = pane(from: sender), pane.canRename else { return }
+        host?.filePaneView(for: pane)?.beginRenaming()
+    }
+
+    /// Reverts the pane that owns the menu item — the header context menu's
+    /// Revert routes here so it always targets its own pane (§4/§5). Both the
+    /// menu bar and the context menu share `host?.revertDocument(of:)`.
+    @objc func revertPaneDocument(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.revertDocument(of: pane)
+    }
+
+    /// The pane header's Update in Parent: the same, for that pane.
+    @objc func updatePaneInParent(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.performUpdateInParent(of: pane)
+    }
+
+    @objc func insertFileAtStartInPane(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.joinFile(at: .start, in: pane)
+    }
+
+    /// The pane-menu twins: the same join, acting on the pane the menu was built
+    /// for (§22.1) rather than the active one.
+    @objc func appendFileInPane(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.joinFile(at: .end, in: pane)
+    }
+
+    /// Pane menu ▸ Open in New Tab: this pane's document leaves for a tab of its
+    /// own, and the window it left keeps the other file on its own.
+    ///
+    /// The document is **moved**, not opened again: re-opening the URL would put
+    /// two live documents over one file, which is exactly what §4.1 rule 6
+    /// exists to prevent, and the unsaved edits, the undo history, the segments
+    /// and the change watcher would all be left behind. Moving the pane object
+    /// takes every one of them along by construction.
+    @objc func openPaneInNewTab(_ sender: Any?) {
+        guard let pane = pane(from: sender) else { return }
+        host?.moveToNewTab(pane)
+    }
+
+    /// The on-disk URL behind the pane a header context-menu item was built for,
+    /// when there is one to copy. Empty panes have nothing, and an untitled
+    /// document's only URL is a placeholder with no file behind it — both need
+    /// the menu item to stay disabled (validation), so nil here is unreachable
+    /// for an enabled item and merely makes the action a no-op.
+    private func copyableURL(from sender: Any?) -> URL? {
+        guard let pane = pane(from: sender), pane.isOpen, !pane.isUntitled else { return nil }
+        return pane.document?.url
+    }
+
+    /// Header context menu > Copy File Name: copies just the right-clicked
+    /// pane's file name ("bios.bin", no directory) to the clipboard. Resolves
+    /// the pane the item was built for, so it copies that pane's file even when
+    /// another pane is active.
+    @objc func copyPaneFileName(_ sender: Any?) {
+        guard let url = copyableURL(from: sender) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(url.lastPathComponent, forType: .string)
+    }
+
+    /// Header context menu > Copy Full Path: copies the right-clicked pane's
+    /// file's full POSIX path ("/Users/…/bios.bin") to the clipboard. Like Copy
+    /// File Name it resolves the item's own pane, never the active pane.
+    @objc func copyPaneFullPath(_ sender: Any?) {
+        guard let url = copyableURL(from: sender) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(url.path, forType: .string)
+    }
+
+    /// Reveals the right-clicked pane's file in the Finder (header context
+    /// menu). Resolves the pane the menu item was built for — so it shows the
+    /// file even when another pane is active — and needs a real file on disk:
+    /// an empty pane has nothing, and an untitled document has no URL to reveal.
+    @objc func showPaneInFinder(_ sender: Any?) {
+        guard let pane = pane(from: sender),
+              pane.isOpen,
+              !pane.isUntitled,
+              let url = pane.document?.url else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Header context menu > Close: closes THIS pane (the active-pane Close in
+    /// the menu bar keeps its own behavior).
+    @objc func closePaneDocument(_ sender: Any?) {
+        guard let pane = pane(from: sender), pane.isOpen else { return }
+        host?.close(pane)
     }
 
     // MARK: - The dump's menu
@@ -1044,6 +1247,36 @@ import UEFIImage
             return target.pane.isOpen && target.pieceIndex < target.pane.segmentStore.segments.count
         case #selector(performToolDumpAction(_:)):
             return (menuItem.representedObject as? ToolDumpActionTarget)?.action.isEnabled ?? false
+        case #selector(appendFileInPane(_:)),
+             #selector(insertFileAtStartInPane(_:)):
+            // Context-menu items act on the pane they were built for.
+            return pane(from: menuItem)?.isOpen ?? false
+        case #selector(renamePaneDocument(_:)):
+            // A saved document's name belongs to its file; only the label of an
+            // unsaved one is the app's to change (§23).
+            return pane(from: menuItem)?.canRename ?? false
+        case #selector(openPaneInNewTab(_:)):
+            return pane(from: menuItem).map { host?.canMoveToNewTab($0) == true } ?? false
+        case #selector(savePaneDocument(_:)),
+             #selector(savePaneDocumentAs(_:)):
+            // Context-menu items act on the pane they were built for.
+            return pane(from: menuItem)?.isOpen ?? false
+        case #selector(revertPaneDocument(_:)):
+            return SurfaceCommands.validateRevert(menuItem, for: pane(from: menuItem))
+        case #selector(showPaneInFinder(_:)):
+            // A file must be on disk to reveal it in the Finder — an empty pane
+            // has nothing, and an untitled document has no URL.
+            guard let pane = pane(from: menuItem) else { return false }
+            return pane.isOpen && !pane.isUntitled
+        case #selector(copyPaneFileName(_:)),
+             #selector(copyPaneFullPath(_:)):
+            // A file must be on disk to have a name or a path to copy — an
+            // empty pane has nothing, and an untitled document has no file.
+            // The same rule as Show in Finder, for the same reason.
+            guard let pane = pane(from: menuItem) else { return false }
+            return pane.isOpen && !pane.isUntitled
+        case #selector(updatePaneInParent(_:)):
+            return SurfaceCommands.validateUpdateInParent(menuItem, for: pane(from: menuItem))
         default:
             return true
         }

@@ -14,7 +14,7 @@ extension FragmentPanels {
     /// be re-read for the dot that says the parent has not got these bytes.
     func wirePaneView(_ view: FilePaneView, for pane: PaneViewModel,
                       panel: FragmentDock.PanelID, surface: DocumentSurface, tab: any PanelDockTab) {
-        view.paneMenu = tab.makePaneMenu(for: pane)
+        view.paneMenu = tab.menus.makePaneMenu(for: pane)
         view.offsetMenuProvider = { [weak self] offset in
             self?.tab?.menus.makeOffsetMenu(for: pane, offset: offset) ?? NSMenu()
         }

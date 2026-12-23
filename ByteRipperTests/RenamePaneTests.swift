@@ -172,13 +172,13 @@ final class RenamePaneTests: XCTestCase {
         let controller = MainViewController()
         let url = try tempFile([UInt8](repeating: 0xAA, count: 32))
         controller.openFiles([url])
-        let menu = controller.makePaneMenu(for: controller.windowModel.pane1)
+        let menu = controller.menus.makePaneMenu(for: controller.windowModel.pane1)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Rename" },
                                  "the header menu carries Rename")
 
-        XCTAssertFalse(controller.validateMenuItem(item), "a file's name is its file's")
+        XCTAssertFalse(controller.menus.validateMenuItem(item), "a file's name is its file's")
 
         controller.newDocumentInPane(item)
-        XCTAssertTrue(controller.validateMenuItem(item), "an unsaved document's is not")
+        XCTAssertTrue(controller.menus.validateMenuItem(item), "an unsaved document's is not")
     }
 }

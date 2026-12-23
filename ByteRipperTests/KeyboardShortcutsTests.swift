@@ -132,7 +132,7 @@ final class KeyboardShortcutsTests: XCTestCase {
         let window = makeTestWindow()
         window.contentViewController = controller
 
-        let menu = controller.makePaneMenu(for: controller.windowModel.pane1)
+        let menu = controller.menus.makePaneMenu(for: controller.windowModel.pane1)
 
         XCTAssertEqual(menu.items.first { $0.title == "New File" }?.keyEquivalent, "k")
         XCTAssertEqual(menu.items.first { $0.title == "Save" }?.keyEquivalent, "")

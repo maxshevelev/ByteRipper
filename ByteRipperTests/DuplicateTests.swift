@@ -193,7 +193,7 @@ final class DuplicateTests: XCTestCase {
         try openFileIntoPane1(controller, url)
         let source = controller.windowModel.pane1
         let item = try XCTUnwrap(
-            controller.makePaneMenu(for: source).items.first { $0.title == "Duplicate" })
+            controller.menus.makePaneMenu(for: source).items.first { $0.title == "Duplicate" })
         XCTAssertEqual(item.action, #selector(MainViewController.duplicatePaneDocument(_:)))
         XCTAssertTrue(item.representedObject as? PaneViewModel === source)
         XCTAssertTrue(controller.validateMenuItem(item))

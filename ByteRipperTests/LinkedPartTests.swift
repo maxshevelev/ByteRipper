@@ -932,15 +932,15 @@ final class LinkedPartTests: XCTestCase {
     func testRevertToOriginalGoesBackToTheBytesTheTabOpenedWith() throws {
         let (controller, part) = try openZonePanel()
         let pane = part
-        let menu = controller.makePaneMenu(for: pane)
+        let menu = controller.menus.makePaneMenu(for: pane)
         let item = try XCTUnwrap(menu.items.first {
-            $0.action == #selector(MainViewController.revertPaneDocument(_:))
+            $0.action == #selector(PaneMenus.revertPaneDocument(_:))
         })
-        XCTAssertTrue(controller.validateMenuItem(item))
+        XCTAssertTrue(controller.menus.validateMenuItem(item))
         XCTAssertEqual(item.title, "Revert to Original")
-        XCTAssertEqual(controller.makePaneMenu(for: controller.windowModel.pane1).items.first {
-            $0.action == #selector(MainViewController.revertPaneDocument(_:))
-        }.map { controller.validateMenuItem($0) ? $0.title : "disabled" }, "Revert to Saved")
+        XCTAssertEqual(controller.menus.makePaneMenu(for: controller.windowModel.pane1).items.first {
+            $0.action == #selector(PaneMenus.revertPaneDocument(_:))
+        }.map { controller.menus.validateMenuItem($0) ? $0.title : "disabled" }, "Revert to Saved")
 
         try patch(part, at: 0x10, with: 0x55)
         var asked: String?
@@ -1054,19 +1054,19 @@ final class LinkedPartTests: XCTestCase {
     func testTheCommandIsOfferedWhenThereIsSomethingToPutBack() throws {
         let (controller, part) = try openZonePanel()
         let pane = part
-        let menu = controller.makePaneMenu(for: pane)
+        let menu = controller.menus.makePaneMenu(for: pane)
         let item = try XCTUnwrap(menu.items.first {
-            $0.action == #selector(MainViewController.updatePaneInParent(_:))
+            $0.action == #selector(PaneMenus.updatePaneInParent(_:))
         })
 
-        XCTAssertFalse(controller.validateMenuItem(item), "nothing changed yet")
+        XCTAssertFalse(controller.menus.validateMenuItem(item), "nothing changed yet")
         XCTAssertEqual(item.title, "Update in “\(controller.windowModel.pane1.status.fileName)”")
 
         try patch(part, at: 0, with: 0x01)
-        XCTAssertTrue(controller.validateMenuItem(item))
+        XCTAssertTrue(controller.menus.validateMenuItem(item))
 
         controller.windowModel.pane1.close()
-        XCTAssertFalse(controller.validateMenuItem(item), "no parent to put it back into")
+        XCTAssertFalse(controller.menus.validateMenuItem(item), "no parent to put it back into")
     }
 
     func testALengthChangeIsRefused() throws {

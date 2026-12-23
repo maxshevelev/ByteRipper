@@ -182,27 +182,6 @@ final class MainViewController: NSViewController {
         _ = makeSiblingTab?()
     }
 
-    /// Pane menu ▸ Open in New Tab: this pane's document leaves for a tab of its
-    /// own, and the window it left keeps the other file on its own.
-    ///
-    /// The document is **moved**, not opened again: re-opening the URL would put
-    /// two live documents over one file, which is exactly what §4.1 rule 6
-    /// exists to prevent, and the unsaved edits, the undo history, the segments
-    /// and the change watcher would all be left behind. Moving the pane object
-    /// takes every one of them along by construction.
-    @objc func openPaneInNewTab(_ sender: Any?) {
-        guard let pane = (sender as? NSMenuItem)?.representedObject as? PaneViewModel else { return }
-        // A fragment panel's own header offers the same item, and means the
-        // same thing by it — but the panel is not one of the window's two
-        // panes, so asking which index it is would name the wrong one
-        // (`Design/FRAGMENT_PANELS_PLAN.md`).
-        if let panel = fragments.panel(withDragID: pane.dragID) {
-            tearOffFragment(panel)
-            return
-        }
-        movePaneToNewTab(at: paneIndex(pane))
-    }
-
     /// The fragment panel `pane` belongs to, for the commands that mean one
     /// thing in a panel and another — or nothing — among the tab's panes.
     ///
@@ -1197,7 +1176,7 @@ final class MainViewController: NSViewController {
             // builds it. Re-parenting it into the drop view keeps its scroll.
             let pane = paneView(for: paneModel)
             // Header right-click menu: acts on THIS pane (§4/§5).
-            pane.paneMenu = makePaneMenu(for: paneModel)
+            pane.paneMenu = menus.makePaneMenu(for: paneModel)
             // Offset-column right-click menu ("Select Block from Here at «address»", §10.2).
             pane.offsetMenuProvider = { [weak self] offset in
                 self?.menus.makeOffsetMenu(for: paneModel, offset: offset) ?? NSMenu()
@@ -1337,8 +1316,8 @@ final class MainViewController: NSViewController {
             let pane1View = paneView(for: pane1)
             let pane2View = paneView(for: pane2)
             // Header right-click menus act on their own pane (§4/§5).
-            pane1View.paneMenu = makePaneMenu(for: pane1)
-            pane2View.paneMenu = makePaneMenu(for: pane2)
+            pane1View.paneMenu = menus.makePaneMenu(for: pane1)
+            pane2View.paneMenu = menus.makePaneMenu(for: pane2)
             // Offset-column right-click menus ("Select Block from Here at «address»", §10.2).
             pane1View.offsetMenuProvider = { [weak self] offset in
                 self?.menus.makeOffsetMenu(for: pane1, offset: offset) ?? NSMenu()
@@ -2189,12 +2168,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Update in Parent
 
-    /// The pane header's Update in Parent: the same, for that pane.
-    @objc func updatePaneInParent(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
-        performUpdateInParent(of: pane)
-    }
-
     /// The link in a tab's header was clicked: the parent's window comes to the
     /// front with the source selected in its dump (`UPDATE_IN_PARENT.md` §2.2).
     /// Nothing happens once the parent is gone.
@@ -2936,203 +2909,6 @@ final class MainViewController: NSViewController {
         joinFile(at: .start, in: windowActivePane)
     }
 
-    /// The pane-menu twins: the same join, acting on the pane the menu was built
-    /// for (§22.1) rather than the active one.
-    @objc func appendFileInPane(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
-        joinFile(at: .end, in: pane)
-    }
-
-    @objc func insertFileAtStartInPane(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
-        joinFile(at: .start, in: pane)
-    }
-
-    /// The join command, shared by the File-menu and pane-menu items (§22).
-    /// Opens the one file, then joins it.
-    private func joinFile(at position: JoinPosition, in pane: PaneViewModel) {
-        guard pane.isOpen else { return }
-        let verb = (position == .start) ? L("Insert") : L("Append")
-
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = verb
-        panel.message = position == .start
-            ? L("Choose the file to insert at the start of the pane's content.")
-            : L("Choose the file to append to the pane's content.")
-        let url: URL?
-        if let joinOpenPanel {
-            url = joinOpenPanel(panel)
-        } else {
-            url = panel.runModal() == .OK ? panel.url : nil
-        }
-        guard let url else { return }
-        join(url: url, at: position, in: pane)
-    }
-
-    /// Joins the file at `url` into `pane`: the dirty-pane warning (Cancel and
-    /// the operation's verb — §22.2), the join, and the transient status line.
-    /// Shared by the menu commands (after the open panel) and the drop bands
-    /// (§22.4), which already have the URL. An untitled dirty pane is joined
-    /// without a warning: there is no saved state to diverge from.
-    /// A file joined into the pane that already holds it doubles its content.
-    ///
-    /// Not refused: a join copies bytes, so none of the hazards §4.1 rule 6
-    /// guards against apply — there is no second live document, no second
-    /// watcher, and no piece table whose base moves underneath it. The result is
-    /// one document that happens to be the dump twice, which is a thing someone
-    /// could mean.
-    ///
-    /// But on a bench it is far more often a slip: the file was dragged onto the
-    /// pane it is already open in. So it asks, and the default is to do nothing.
-    private func confirmSelfJoin(url: URL, into pane: PaneViewModel, verb: String) -> Bool {
-        guard let identity = pane.document?.identity, identity == FileIdentity(url: url) else {
-            return true
-        }
-        return confirmJoinToItself(named: url.lastPathComponent, verb: verb)
-    }
-
-    /// The question itself, asked of a file dropped on the pane that already
-    /// holds it and of a pane dropped on its own bands alike — it is the same
-    /// act and deserves the same words.
-    private func confirmJoinToItself(named name: String, verb: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = L("Join “%1$@” to itself?", name)
-        alert.informativeText = L("This doubles the content: the same bytes twice, one copy after the other.")
-        alert.addButton(withTitle: verb)
-        alert.addButton(withTitle: L("Cancel"))
-        // Cancel in tests, and Cancel is where the Escape key lands.
-        return Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
-            == .alertFirstButtonReturn
-    }
-
-    /// §22.2: a dirty pane is warned about before a join, with two buttons —
-    /// Cancel and the operation's verb. An untitled dirty pane gets no alert:
-    /// there is no saved state for the join to diverge from.
-    private func confirmJoinWithUnsavedChanges(_ pane: PaneViewModel, verb: String) -> Bool {
-        guard pane.status.isDirty, !pane.isUntitled else { return true }
-        let alert = NSAlert()
-        alert.messageText = L("Join with unsaved changes?")
-        alert.informativeText = L("“%1$@” has unsaved changes. They will be included in the joined image; the file on disk keeps its saved bytes.", pane.status.fileName)
-        alert.addButton(withTitle: verb)
-        alert.addButton(withTitle: L("Cancel"))
-        if let joinConfirm {
-            return joinConfirm(alert) == .alertFirstButtonReturn
-        }
-        // Cancel in tests.
-        return Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
-            == .alertFirstButtonReturn
-    }
-
-    private func join(url: URL, at position: JoinPosition, in pane: PaneViewModel) {
-        guard pane.isOpen else { return }
-        let verb = (position == .start) ? L("Insert") : L("Append")
-
-        // Asked before anything else, because it is the question of whether the
-        // join was meant at all; the unsaved-changes prompt below is about the
-        // consequences of one already decided on.
-        guard confirmSelfJoin(url: url, into: pane, verb: verb) else { return }
-        guard confirmJoinWithUnsavedChanges(pane, verb: verb) else { return }
-
-        // The name the pane's content carries now, remembered before the join
-        // detaches the document — the status line names both sources (§22.2).
-        let originalName = pane.status.fileName
-        // What the detached image will be called (§22.2). Derived here, where
-        // the names in use across the app can be seen, and only for a pane that
-        // still has a file: one that is already untitled keeps its name.
-        let joinedName = pane.isUntitled ? nil : unsavedName(for: pane)
-
-        do {
-            try pane.join(contentsOf: url, at: position, becoming: joinedName)
-        } catch let error as JoinError {
-            switch error {
-            case .emptySource:
-                presentAlert(title: L("File is empty"),
-                             message: L("“%1$@” has no bytes to join.", url.lastPathComponent))
-            }
-            return
-        } catch {
-            presentFileError(L("Could not join file."), error, url: url)
-            return
-        }
-
-        // The seam (the caret, at the start of the added part) is centred in the
-        // pane by the join's own `notify(centerCaret: true)` (§10.4, §22.5).
-
-        // §22.2: the transient status line names both sources and the total
-        // size, the way the app reports a search result, then yields back.
-        let total = pane.fileSize
-        let size = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)
-        activateJoinedPane(pane)
-
-        let message = (position == .start)
-            ? L("Inserted %1$@ before %2$@. Total: %3$@.", url.lastPathComponent, originalName, size)
-            : L("Appended %1$@ after %2$@. Total: %3$@.", url.lastPathComponent, originalName, size)
-        filePaneView(for: pane)?.showTransientMessage(message)
-    }
-
-    /// Makes the pane that just received a join the active one.
-    ///
-    /// The join leaves the caret at its seam and centres it there (§22.5), so
-    /// the eyes have already been sent to this pane; leaving the keys pointed at
-    /// the other one splits the two. A no-op outside comparison mode, where
-    /// there is only one pane to be active.
-    private func activateJoinedPane(_ pane: PaneViewModel) {
-        activatePane(at: paneIndex(pane))
-    }
-
-    /// Joins one open pane's bytes into another, at one end or the other — the
-    /// same operation `join(url:at:in:)` performs, sourced from a pane instead
-    /// of a file (`Design/PANE_DRAG_PLAN.md`).
-    ///
-    /// The source pane is left exactly as it was. A join **copies**: dropping a
-    /// file to append it does not consume the file, and dropping a pane does not
-    /// consume the pane. Its unsaved edits travel, because the bytes are read
-    /// from the pane's live storage rather than from the disk underneath it.
-    private func join(pane source: PaneViewModel, at position: JoinPosition,
-                      into pane: PaneViewModel) {
-        guard pane.isOpen, source.isOpen,
-              let sourceStorage = source.byteStorage else { return }
-        let verb = (position == .start) ? L("Insert") : L("Append")
-        // A pane joined to itself is allowed, and asked about: the document
-        // streams from its own storage, which `BinaryDocument.join` handles by
-        // taking the source's size once and following the bytes as an insert at
-        // the start moves them.
-        if source === pane {
-            guard confirmJoinToItself(named: pane.status.fileName, verb: verb) else { return }
-        }
-        guard confirmJoinWithUnsavedChanges(pane, verb: verb) else { return }
-
-        let originalName = pane.status.fileName
-        let sourceName = source.status.fileName
-        // The detached image's name, for the reason the file join gives.
-        let joinedName = pane.isUntitled ? nil : unsavedName(for: pane)
-        do {
-            try pane.join(contentsOf: sourceStorage, named: sourceName,
-                          at: position, becoming: joinedName)
-        } catch let error as JoinError {
-            switch error {
-            case .emptySource:
-                presentAlert(title: L("Pane is empty"),
-                             message: L("“%1$@” has no bytes to join.", sourceName))
-            }
-            return
-        } catch {
-            AppAlert.error(L("Could not join the pane."), error)
-            return
-        }
-
-        activateJoinedPane(pane)
-
-        let size = ByteCountFormatter.string(fromByteCount: Int64(pane.fileSize), countStyle: .file)
-        let message = (position == .start)
-            ? L("Inserted %1$@ before %2$@. Total: %3$@.", sourceName, originalName, size)
-            : L("Appended %1$@ after %2$@. Total: %3$@.", sourceName, originalName, size)
-        filePaneView(for: pane)?.showTransientMessage(message)
-    }
-
     // MARK: - File > Duplicate (§23)
 
     /// File ▸ Duplicate: the active pane's content is copied into the free pane
@@ -3142,23 +2918,12 @@ final class MainViewController: NSViewController {
         duplicate(from: windowActivePane)
     }
 
-    /// Rename from the pane's header menu (§23): the title turns into a field in
-    /// the header, so the name is typed where it is read rather than in a sheet
-    /// raised to hold one short string.
-    ///
-    /// Only an unsaved document has a name to change this way — the item is
-    /// disabled otherwise — and the pane view owns the editing, since the field
-    /// belongs to the header it stands in.
-    @objc func renamePaneDocument(_ sender: Any?) {
-        guard let pane = pane(from: sender), pane.canRename else { return }
-        filePaneView(for: pane)?.beginRenaming()
-    }
-
     /// The pane-menu twin: duplicates the pane the menu was built for rather
     /// than the active one (§23). In single-file mode they are the same pane;
     /// the item exists so the header carries every file-scoped command.
     @objc func duplicatePaneDocument(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
+        // Not a panel's pane, whatever the menu let through: it would land on a dump.
+        guard let pane = pane(from: sender), fragmentPanel(of: pane) == nil else { return }
         duplicate(from: pane)
     }
 
@@ -3250,20 +3015,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Save / Save As / Revert (§5)
 
-    /// Saves the pane that owns the menu item — the header context menu's Save
-    /// routes here so it always targets its own pane, never the active one
-    /// (§4/§5). Both the menu bar and the context menu share
-    /// `saveDocument(of:)`.
-    @objc func savePaneDocument(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
-        saveDocument(of: pane)
-    }
-
-    @objc func savePaneDocumentAs(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
-        presentSaveAs(for: pane)
-    }
-
     /// Saves `panes` one at a time; each untitled pane goes through its own Save
     /// As sheet, then the next saves, then `then` runs. Stops on the first
     /// failure or backed-out sheet (the error has already been shown), which is
@@ -3274,57 +3025,6 @@ final class MainViewController: NSViewController {
         savePane(first, onSaved: { [weak self] in
             self?.saveAllThen(Array(panes.dropFirst()), then: then, onCancelled: onCancelled)
         }, onCancelled: onCancelled)
-    }
-
-    /// Reverts the pane that owns the menu item — the header context menu's
-    /// Revert routes here so it always targets its own pane (§4/§5). Both the
-    /// menu bar and the context menu share `revertDocument(of:)`.
-    @objc func revertPaneDocument(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
-        revertDocument(of: pane)
-    }
-
-    /// Reveals the right-clicked pane's file in the Finder (header context
-    /// menu). Resolves the pane the menu item was built for — so it shows the
-    /// file even when another pane is active — and needs a real file on disk:
-    /// an empty pane has nothing, and an untitled document has no URL to reveal.
-    @objc func showPaneInFinder(_ sender: Any?) {
-        guard let pane = pane(from: sender),
-              pane.isOpen,
-              !pane.isUntitled,
-              let url = pane.document?.url else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
-    }
-
-    /// The on-disk URL behind the pane a header context-menu item was built for,
-    /// when there is one to copy. Empty panes have nothing, and an untitled
-    /// document's only URL is a placeholder with no file behind it — both need
-    /// the menu item to stay disabled (validation), so nil here is unreachable
-    /// for an enabled item and merely makes the action a no-op.
-    private func copyableURL(from sender: Any?) -> URL? {
-        guard let pane = pane(from: sender), pane.isOpen, !pane.isUntitled else { return nil }
-        return pane.document?.url
-    }
-
-    /// Header context menu > Copy File Name: copies just the right-clicked
-    /// pane's file name ("bios.bin", no directory) to the clipboard. Resolves
-    /// the pane the item was built for, so it copies that pane's file even when
-    /// another pane is active.
-    @objc func copyPaneFileName(_ sender: Any?) {
-        guard let url = copyableURL(from: sender) else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(url.lastPathComponent, forType: .string)
-    }
-
-    /// Header context menu > Copy Full Path: copies the right-clicked pane's
-    /// file's full POSIX path ("/Users/…/bios.bin") to the clipboard. Like Copy
-    /// File Name it resolves the item's own pane, never the active pane.
-    @objc func copyPaneFullPath(_ sender: Any?) {
-        guard let url = copyableURL(from: sender) else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(url.path, forType: .string)
     }
 
     // MARK: - External change detection (§5.5)
@@ -3411,10 +3111,7 @@ final class MainViewController: NSViewController {
         // A panel in front is the document in front, so ⌘W closes that first —
         // the same step-at-a-time rule the panes and the tab already follow
         // (`Design/FRAGMENT_PANELS_PLAN.md`).
-        if let up = fragments.expanded {
-            closeFragment(up)
-            return
-        }
+        if fragments.closeFront() { return }
         guard windowModel.hasOpenFile else {
             view.window?.performClose(nil)
             return
@@ -3505,84 +3202,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Pane header context menu (§4/§5)
 
-    /// Builds the right-click menu for a pane's header. It carries the same
-    /// items as the menu bar's File submenu (plus the header-only Copy File
-    /// Name / Copy Full Path and Show in Finder), and every item's action
-    /// resolves the pane captured here (via `representedObject`) — so New,
-    /// Open, Save and Close always act on the header that was right-clicked,
-    /// even when another pane is active or only one pane is open. A final
-    /// separate block holds Swap Panels, which is mode-scoped (comparison only)
-    /// and so carries no `representedObject`.
-    func makePaneMenu(for pane: PaneViewModel) -> NSMenu {
-        let menu = NSMenu(title: L("File"))
-        // An item that is also a File command shows that command's shortcut,
-        // as the chosen profile has it (`KeyboardShortcuts`): the menu is the
-        // File menu's twin, and must not teach a key the bar has given away.
-        func add(_ title: String, _ action: Selector, _ command: String? = nil) {
-            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
-            item.target = self
-            item.representedObject = pane
-            if let command { KeyboardShortcuts.showShortcut(of: command, on: item) }
-        }
-        add(L("New File"), #selector(newDocumentInPane(_:)), MenuCommandID.newFile)
-        add(L("Open…"), #selector(openInPane(_:)), MenuCommandID.open)
-        menu.addItem(.separator())
-        add(L("Save"), #selector(savePaneDocument(_:)), MenuCommandID.save)
-        add(L("Save As…"), #selector(savePaneDocumentAs(_:)), MenuCommandID.saveAs)
-        // Rename (§23) sits with the two Saves because it is the third thing
-        // that decides what this document is called — and the only one of them
-        // that writes nothing. Enabled for an unsaved document alone; a file's
-        // name is its file's.
-        add(L("Rename"), #selector(renamePaneDocument(_:)))
-        add(L("Revert to Saved"), #selector(revertPaneDocument(_:)), MenuCommandID.revert)
-        // Update in Parent (`Design/UEFI/UPDATE_IN_PARENT.md` §3): with the
-        // Saves, for a tab opened from a part of another document.
-        add(L("Update in Parent"), #selector(updatePaneInParent(_:)), MenuCommandID.updateInParent)
-        menu.addItem(.separator())
-        // The join twins (§22.1): beside the file-scoped commands, acting on
-        // THIS pane (the menu's representedObject) rather than the active one.
-        // Insert (at the start) is grouped with the edit commands above;
-        // Append (at the end) sits in its own block — the menu bar's File
-        // submenu's order, mirrored here.
-        add(L("Insert File at Start…"), #selector(insertFileAtStartInPane(_:)), MenuCommandID.insertAtStart)
-        add(L("Append File…"), #selector(appendFileInPane(_:)), MenuCommandID.append)
-        menu.addItem(.separator())
-        // Duplicate (§23): the other direction from the joins — this pane's
-        // content goes out into the free pane, rather than a file coming in. Its
-        // own block, because it is the only item here that is about the window's
-        // second pane.
-        add(L("Duplicate"), #selector(duplicatePaneDocument(_:)), MenuCommandID.duplicate)
-        // Open in New Tab: the same subject as Duplicate — where this document
-        // lives — pointing the other way. Duplicate sends a copy into the free
-        // pane; this sends the document itself out to a tab of its own, leaving
-        // the comparison behind as a single file (`Design/TABS_PLAN.md`).
-        add(L("Open in New Tab"), #selector(openPaneInNewTab(_:)))
-        menu.addItem(.separator())
-        // Copy File Name / Copy Full Path are header-only, like Show in Finder
-        // below: they put THIS pane's file's name (or its whole path) on the
-        // clipboard, which is a per-pane act, so the menu bar's File submenu
-        // (active-pane) doesn't duplicate them. They need a real file to copy —
-        // nothing for an empty pane, no name or path for an untitled document —
-        // so validation disables them there, the same rule as Show in Finder.
-        add(L("Copy File Name"), #selector(copyPaneFileName(_:)))
-        add(L("Copy Full Path"), #selector(copyPaneFullPath(_:)))
-        menu.addItem(.separator())
-        // Show in Finder is header-only: it reveals THIS pane's file in the
-        // Finder, which is a per-pane act, so the menu bar's File submenu
-        // (active-pane) doesn't duplicate it. It keeps its own block between
-        // the two join commands.
-        add(L("Show in Finder"), #selector(showPaneInFinder(_:)))
-        add(L("Close"), #selector(closePaneDocument(_:)), MenuCommandID.close)
-        // Swap Panels is a comparison-mode command, not a per-pane File action,
-        // so it gets its own block and targets `swapPanes` directly.
-        menu.addItem(.separator())
-        let swapItem = menu.addItem(withTitle: L("Swap Panels"),
-                                    action: #selector(swapPanes),
-                                    keyEquivalent: "")
-        swapItem.target = self
-        return menu
-    }
-
     /// The pane carried by a context-menu item (`representedObject`), or nil for
     /// menu-bar items, which act on the active pane instead.
     private func pane(from sender: Any?) -> PaneViewModel? {
@@ -3612,7 +3231,8 @@ final class MainViewController: NSViewController {
     /// Header context menu > New File: a brand-new untitled document lands in
     /// THIS pane — not a placement-chosen one — and the pane becomes active.
     @objc func newDocumentInPane(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
+        // Not a panel's pane, whatever the menu let through: it would land on a dump.
+        guard let pane = pane(from: sender), fragmentPanel(of: pane) == nil else { return }
         let index = paneIndex(pane)
         guard newUntitledIntoPane(index: index) else { return }
         // The pane that received the new file becomes active, so focus follows
@@ -3625,7 +3245,8 @@ final class MainViewController: NSViewController {
     /// Header context menu > Open…: opens into THIS pane, even when only one
     /// pane is open (single-file mode replaces the current file).
     @objc func openInPane(_ sender: Any?) {
-        guard let pane = pane(from: sender) else { return }
+        // Not a panel's pane, whatever the menu let through: it would land on a dump.
+        guard let pane = pane(from: sender), fragmentPanel(of: pane) == nil else { return }
         let index = paneIndex(pane)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -3666,19 +3287,6 @@ final class MainViewController: NSViewController {
         // here — a second file opening into a window that already has one.
         refreshToolPanelHeader()
         refreshMode()
-    }
-
-    /// Header context menu > Close: closes THIS pane (the active-pane Close in
-    /// the menu bar keeps its own behavior).
-    @objc func closePaneDocument(_ sender: Any?) {
-        guard let pane = pane(from: sender), pane.isOpen else { return }
-        // A panel's pane is not one of the tab's two, so closing it means
-        // closing the panel — with the questions that closing a panel asks.
-        if let panel = fragmentPanel(of: pane) {
-            closeFragment(panel)
-            return
-        }
-        closePane(at: paneIndex(pane))
     }
 
     // MARK: - Edit commands (§7, §12)
@@ -4632,8 +4240,6 @@ extension MainViewController: NSMenuItemValidation {
             return frontSurface.commands.validateMenuItem(menuItem)
         }
         switch menuItem.action {
-        case #selector(updatePaneInParent(_:)):
-            return SurfaceCommands.validateUpdateInParent(menuItem, for: pane(from: menuItem))
         case #selector(appendFile),
              #selector(insertFileAtStart):
             // A join needs content to join into: an empty pane has nothing
@@ -4641,10 +4247,6 @@ extension MainViewController: NSMenuItemValidation {
             // join is about the panes, not about whatever is in front of them,
             // and while something is in front of them they take no orders.
             return windowPanesAreReachable && windowActivePane.isOpen
-        case #selector(appendFileInPane(_:)),
-             #selector(insertFileAtStartInPane(_:)):
-            // Context-menu items act on the pane they were built for.
-            return pane(from: menuItem)?.isOpen ?? false
         case #selector(duplicateDocument):
             // The copy needs a free pane and bytes to copy (§23), which is
             // the pane beside the tab's own — a panel has none, and while one
@@ -4664,39 +4266,6 @@ extension MainViewController: NSMenuItemValidation {
             // pane is not one of the tab's two to put anything into.
             guard let pane = pane(from: menuItem) else { return false }
             return fragmentPanel(of: pane) == nil
-        case #selector(renamePaneDocument(_:)):
-            // A saved document's name belongs to its file; only the label of an
-            // unsaved one is the app's to change (§23).
-            return pane(from: menuItem)?.canRename ?? false
-        case #selector(openPaneInNewTab(_:)):
-            // Only a comparison has a pane to spare. In single-file mode the
-            // command would move the window's only document into a new tab and
-            // leave an empty window behind — a move that separates nothing.
-            // `makeSiblingTab` is nil in a controller with no window to put a
-            // tab beside.
-            guard let pane = pane(from: menuItem), makeSiblingTab != nil else { return false }
-            // A fragment panel is always spare: moving it out leaves the tab
-            // exactly as it was, with one pill fewer.
-            if fragments.panel(withDragID: pane.dragID) != nil { return pane.isOpen }
-            return mode == .comparison && pane.isOpen
-        case #selector(savePaneDocument(_:)),
-             #selector(savePaneDocumentAs(_:)):
-            // Context-menu items act on the pane they were built for.
-            return pane(from: menuItem)?.isOpen ?? false
-        case #selector(revertPaneDocument(_:)):
-            return SurfaceCommands.validateRevert(menuItem, for: pane(from: menuItem))
-        case #selector(showPaneInFinder(_:)):
-            // A file must be on disk to reveal it in the Finder — an empty pane
-            // has nothing, and an untitled document has no URL.
-            guard let pane = pane(from: menuItem) else { return false }
-            return pane.isOpen && !pane.isUntitled
-        case #selector(copyPaneFileName(_:)),
-             #selector(copyPaneFullPath(_:)):
-            // A file must be on disk to have a name or a path to copy — an
-            // empty pane has nothing, and an untitled document has no file.
-            // The same rule as Show in Finder, for the same reason.
-            guard let pane = pane(from: menuItem) else { return false }
-            return pane.isOpen && !pane.isUntitled
         case #selector(copyToOtherPane):
             return canCopyToOtherPane(from: windowModel.activePane)
         case #selector(copyPaneSelectionToOtherPane(_:)):
@@ -4762,6 +4331,41 @@ enum AlertOutcome {
 
 extension MainViewController {
     func surface(of pane: PaneViewModel) -> DocumentSurface? { fragments.surface(holding: pane) ?? surface }
+
+    /// Its own panes alone: a panel's is neither of the two, and making pane 2
+    /// active for it would leave the tab's commands on a pane with no file.
+    func activate(_ pane: PaneViewModel) {
+        guard fragments.panel(holding: pane) == nil else {
+            filePaneView(for: pane)?.focusHexView()
+            return
+        }
+        activatePane(at: paneIndex(pane))
+    }
+
+    func close(_ pane: PaneViewModel) {
+        if let panel = fragments.panel(holding: pane) {
+            closeFragment(panel)
+        } else {
+            closePane(at: paneIndex(pane))
+        }
+    }
+
+    /// Only a comparison has a pane to spare: with one file the command would
+    /// leave an empty window behind, a move that separates nothing. A panel is
+    /// always spare. `makeSiblingTab` is nil in a controller with no window to
+    /// put a tab beside.
+    func canMoveToNewTab(_ pane: PaneViewModel) -> Bool {
+        guard makeSiblingTab != nil, pane.isOpen else { return false }
+        return fragments.panel(holding: pane) != nil || mode == .comparison
+    }
+
+    func moveToNewTab(_ pane: PaneViewModel) {
+        if let panel = fragments.panel(holding: pane) {
+            tearOffFragment(panel)
+        } else {
+            movePaneToNewTab(at: paneIndex(pane))
+        }
+    }
 
     func isShowing(_ pane: PaneViewModel) -> Bool {
         pane === windowModel.pane1 || pane === windowModel.pane2 || fragments.panel(holding: pane) != nil

@@ -132,11 +132,13 @@ final class TitleBarMenuTests: XCTestCase {
     func testPaneMenuCarriesEveryFileItemAndResolvesItsOwnPane() {
         let mvc = MainViewController()
         let pane = mvc.windowModel.pane1
-        XCTAssertEqual(titlesAndSeparators(of: mvc.makePaneMenu(for: pane)), paneMenuItems)
+        XCTAssertEqual(titlesAndSeparators(of: mvc.menus.makePaneMenu(for: pane)), paneMenuItems)
 
-        for item in mvc.makePaneMenu(for: pane).items where !item.isSeparatorItem {
-            XCTAssertTrue(item.target === mvc,
-                          "\(item.title) must target mainViewController")
+        for item in mvc.menus.makePaneMenu(for: pane).items where !item.isSeparatorItem {
+            // The commands about the tab's own two panes are the tab's; the rest
+            // act on the pane alone, in any tab.
+            let ofTab = ["New File", "Open…", "Duplicate", "Swap Panels"].contains(item.title)
+            XCTAssertTrue(ofTab ? item.target === mvc : item.target === mvc.menus, item.title)
             if item.action == #selector(MainViewController.swapPanes) {
                 XCTAssertNil(item.representedObject,
                              "Swap Panels is mode-scoped and must not carry a pane")
@@ -157,7 +159,7 @@ final class TitleBarMenuTests: XCTestCase {
         let mvc = MainViewController()
         _ = mvc.view
         mvc.apply(mode: .singleFile)
-        let menu = mvc.makePaneMenu(for: mvc.windowModel.pane1)
+        let menu = mvc.menus.makePaneMenu(for: mvc.windowModel.pane1)
         let titles = menu.items.map { $0.isSeparatorItem ? "—" : $0.title }
         XCTAssertEqual(titles.suffix(3), ["Close", "—", "Swap Panels"],
                        "Swap Panels must be its own final block")
@@ -189,22 +191,22 @@ final class TitleBarMenuTests: XCTestCase {
         let mvc = MainViewController()
         let pane = mvc.windowModel.pane1
         let showInFinder = try XCTUnwrap(
-            mvc.makePaneMenu(for: pane).items.first { $0.title == "Show in Finder" })
-        XCTAssertEqual(showInFinder.action, #selector(MainViewController.showPaneInFinder(_:)))
-        XCTAssertTrue(showInFinder.target === mvc)
+            mvc.menus.makePaneMenu(for: pane).items.first { $0.title == "Show in Finder" })
+        XCTAssertEqual(showInFinder.action, #selector(PaneMenus.showPaneInFinder(_:)))
+        XCTAssertTrue(showInFinder.target === mvc.menus)
 
         // Empty pane: nothing on disk to reveal.
-        XCTAssertFalse(mvc.validateMenuItem(showInFinder))
+        XCTAssertFalse(mvc.menus.validateMenuItem(showInFinder))
 
         // Untitled in-memory document: still no URL.
         pane.openUntitled()
-        XCTAssertFalse(mvc.validateMenuItem(showInFinder))
+        XCTAssertFalse(mvc.menus.validateMenuItem(showInFinder))
 
         // A real file on disk is revealable.
         let url = try tempFile([UInt8](repeating: 0x41, count: 16))
         defer { try? FileManager.default.removeItem(at: url) }
         try pane.open(url: url)
-        XCTAssertTrue(mvc.validateMenuItem(showInFinder))
+        XCTAssertTrue(mvc.menus.validateMenuItem(showInFinder))
     }
 
     /// Copy File Name and Copy Full Path are header-only items that copy a real
@@ -216,21 +218,21 @@ final class TitleBarMenuTests: XCTestCase {
             let mvc = MainViewController()
             let pane = mvc.windowModel.pane1
             let item = try XCTUnwrap(
-                mvc.makePaneMenu(for: pane).items.first { $0.title == title },
+                mvc.menus.makePaneMenu(for: pane).items.first { $0.title == title },
                 "missing \(title)")
             XCTAssertEqual(item.action, title == "Copy File Name"
-                              ? #selector(MainViewController.copyPaneFileName(_:))
-                              : #selector(MainViewController.copyPaneFullPath(_:)))
-            XCTAssertTrue(item.target === mvc, "\(title) must target mainViewController")
+                              ? #selector(PaneMenus.copyPaneFileName(_:))
+                              : #selector(PaneMenus.copyPaneFullPath(_:)))
+            XCTAssertTrue(item.target === mvc.menus, "\(title) must target the tab's menus")
             XCTAssertTrue(item.representedObject as? PaneViewModel === pane,
                           "\(title) must carry the pane the menu was built for")
 
             // Empty pane: nothing on disk to copy.
-            XCTAssertFalse(mvc.validateMenuItem(item), "\(title) enabled with no file")
+            XCTAssertFalse(mvc.menus.validateMenuItem(item), "\(title) enabled with no file")
 
             // Untitled in-memory document: still no file on disk.
             pane.openUntitled()
-            XCTAssertFalse(mvc.validateMenuItem(item), "\(title) enabled for Untitled")
+            XCTAssertFalse(mvc.menus.validateMenuItem(item), "\(title) enabled for Untitled")
 
             // A real file on disk is copyable.
             let url = try tempFile([UInt8](repeating: 0x41, count: 16))
@@ -239,7 +241,7 @@ final class TitleBarMenuTests: XCTestCase {
                 try? FileManager.default.removeItem(at: url)
             }
             try pane.open(url: url)
-            XCTAssertTrue(mvc.validateMenuItem(item), "\(title) disabled for a real file")
+            XCTAssertTrue(mvc.menus.validateMenuItem(item), "\(title) disabled for a real file")
         }
     }
 

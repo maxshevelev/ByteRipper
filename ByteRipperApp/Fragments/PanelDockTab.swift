@@ -42,8 +42,4 @@ import Cocoa
 
     /// No panel is up any more: the keyboard goes back to the tab's content.
     func takeKeyboardBack()
-
-    // MARK: The pane's menus, until its commands are the surface's
-
-    func makePaneMenu(for pane: PaneViewModel) -> NSMenu
 }

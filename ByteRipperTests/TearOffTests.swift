@@ -32,7 +32,7 @@ final class TearOffTests: XCTestCase {
         let (a, b) = try openComparison(in: source)
 
         let moved = source.windowModel.pane2
-        source.openPaneInNewTab(paneMenuItem(for: moved, in: source))
+        source.menus.openPaneInNewTab(paneMenuItem(for: moved, in: source))
 
         XCTAssertIdentical(destination.windowModel.pane1, moved,
                            "the same pane object, not a fresh one over the same file")
@@ -56,7 +56,7 @@ final class TearOffTests: XCTestCase {
         try moved.pasteWrite([0xFF, 0xFE])
         XCTAssertTrue(moved.status.isDirty, "the premise: the pane has unsaved changes")
 
-        source.openPaneInNewTab(paneMenuItem(for: moved, in: source))
+        source.menus.openPaneInNewTab(paneMenuItem(for: moved, in: source))
 
         XCTAssertTrue(destination.windowModel.pane1.status.isDirty,
                       "the edits came along; the file was not re-read")
@@ -70,7 +70,7 @@ final class TearOffTests: XCTestCase {
         source.makeSiblingTab = { destination }
         let (a, b) = try openComparison(in: source)
 
-        source.openPaneInNewTab(paneMenuItem(for: source.windowModel.pane1, in: source))
+        source.menus.openPaneInNewTab(paneMenuItem(for: source.windowModel.pane1, in: source))
 
         XCTAssertEqual(destination.windowModel.pane1.status.fileName, a.lastPathComponent)
         XCTAssertEqual(source.windowModel.pane1.status.fileName, b.lastPathComponent,
@@ -90,7 +90,7 @@ final class TearOffTests: XCTestCase {
         _ = source.windowModel.bookmarkStore.add(rowContaining: 0, name: "header")
         _ = source.windowModel.bookmarkStore.add(rowContaining: 32, name: "table")
 
-        source.openPaneInNewTab(paneMenuItem(for: source.windowModel.pane2, in: source))
+        source.menus.openPaneInNewTab(paneMenuItem(for: source.windowModel.pane2, in: source))
 
         XCTAssertEqual(destination.windowModel.bookmarkStore.bookmarks.map(\.name),
                        ["header", "table"], "the list came along")
@@ -115,7 +115,7 @@ final class TearOffTests: XCTestCase {
         _ = try openComparison(in: source)
 
         let moved = source.windowModel.pane2
-        source.openPaneInNewTab(paneMenuItem(for: moved, in: source))
+        source.menus.openPaneInNewTab(paneMenuItem(for: moved, in: source))
 
         XCTAssertIdentical(moved.bookmarks?.store, destination.windowModel.bookmarkStore)
     }
@@ -140,13 +140,13 @@ final class TearOffTests: XCTestCase {
 
         let a = try tempFile([UInt8](repeating: 0xA0, count: 64))
         controller.openFiles([a])
-        XCTAssertFalse(controller.validateMenuItem(paneMenuItem(for: controller.windowModel.pane1,
+        XCTAssertFalse(controller.menus.validateMenuItem(paneMenuItem(for: controller.windowModel.pane1,
                                                                in: controller)),
                        "single file: nothing to separate")
 
         let b = try tempFile([UInt8](repeating: 0xB0, count: 64))
         controller.openFiles([b])
-        XCTAssertTrue(controller.validateMenuItem(paneMenuItem(for: controller.windowModel.pane2,
+        XCTAssertTrue(controller.menus.validateMenuItem(paneMenuItem(for: controller.windowModel.pane2,
                                                               in: controller)))
     }
 
@@ -155,7 +155,7 @@ final class TearOffTests: XCTestCase {
         let controller = MainViewController()
         _ = try openComparison(in: controller)
 
-        XCTAssertFalse(controller.validateMenuItem(paneMenuItem(for: controller.windowModel.pane2,
+        XCTAssertFalse(controller.menus.validateMenuItem(paneMenuItem(for: controller.windowModel.pane2,
                                                                in: controller)))
     }
 
@@ -180,7 +180,7 @@ final class TearOffTests: XCTestCase {
     /// header's own menu does.
     private func paneMenuItem(for pane: PaneViewModel, in controller: MainViewController) -> NSMenuItem {
         let item = NSMenuItem(title: "Open in New Tab",
-                              action: #selector(MainViewController.openPaneInNewTab(_:)),
+                              action: #selector(PaneMenus.openPaneInNewTab(_:)),
                               keyEquivalent: "")
         item.representedObject = pane
         return item
