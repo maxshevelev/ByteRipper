@@ -30,7 +30,11 @@ import ByteRipperCore
         #selector(pasteInsert),
         #selector(fillSelectionWithBytes),
         #selector(deleteBytes),
-        #selector(toggleInsertMode(_:))
+        #selector(toggleInsertMode(_:)),
+        #selector(saveDocument),
+        #selector(saveDocumentAs),
+        #selector(revertDocument),
+        #selector(updateInParent)
     ]
 
     nonisolated static func handles(_ selector: Selector?) -> Bool {
@@ -198,6 +202,50 @@ import ByteRipperCore
     @objc func toggleInsertMode(_ sender: Any?) {
         pane?.flipInsertMode()
     }
+
+    // MARK: - Save / Save As / Revert (§5)
+
+    @objc func saveDocument() {
+        if let pane { surface?.host?.saveDocument(of: pane) }
+    }
+
+    @objc func saveDocumentAs() {
+        if let pane { surface?.host?.presentSaveAs(for: pane) }
+    }
+
+    @objc func revertDocument() {
+        if let pane { surface?.host?.revertDocument(of: pane) }
+    }
+
+    /// File ▸ Update in Parent: the pane's bytes go back where they were taken
+    /// from (`Design/UEFI/UPDATE_IN_PARENT.md` §3).
+    @objc func updateInParent() {
+        if let pane { surface?.host?.performUpdateInParent(of: pane) }
+    }
+
+    /// Revert to Saved for a file, Revert to Original for a part of another
+    /// document — one item, titled for the pane it acts on.
+    static func validateRevert(_ item: NSMenuItem, for pane: PaneViewModel?) -> Bool {
+        guard let pane else { return false }
+        if pane.canRevertToOriginal {
+            item.title = L("Revert to Original")
+            return true
+        }
+        item.title = L("Revert to Saved")
+        // Nothing on disk to revert an untitled document to.
+        return pane.isOpen && !pane.isUntitled
+    }
+
+    /// The Update in Parent items: named after the parent, enabled while there
+    /// is something to put back into a parent that is still open.
+    static func validateUpdateInParent(_ item: NSMenuItem, for pane: PaneViewModel?) -> Bool {
+        guard let pane, let origin = pane.origin else {
+            item.title = L("Update in Parent")
+            return false
+        }
+        item.title = L("Update in “%1$@”", origin.parentName)
+        return pane.isOpen && origin.state != .parentClosed && origin.hasChanges(in: pane)
+    }
 }
 
 // MARK: - Validation
@@ -235,8 +283,13 @@ extension SurfaceCommands: NSMenuItemValidation {
         case #selector(redo(_:)):
             menuItem.title = pane.redoLabel.map { L("Redo %1$@", $0) } ?? L("Redo")
             return pane.isOpen
-        case #selector(pasteInsert), #selector(deleteBytes), #selector(selectAll(_:)):
+        case #selector(pasteInsert), #selector(deleteBytes), #selector(selectAll(_:)),
+             #selector(saveDocument), #selector(saveDocumentAs):
             return pane.isOpen
+        case #selector(revertDocument):
+            return Self.validateRevert(menuItem, for: pane)
+        case #selector(updateInParent):
+            return Self.validateUpdateInParent(menuItem, for: pane)
         case #selector(copy(_:)), #selector(fillSelectionWithBytes):
             // Both act on the selection, so both are dimmed without one.
             return pane.isOpen && !pane.hexSelection().isEmpty

@@ -50,7 +50,7 @@ extension FragmentPanels {
         if let origin = pane.origin, origin.hasChanges(in: pane) {
             switch confirmClosingUnreturnedPart(origin) {
             case .alertFirstButtonReturn:  // Update in Parent
-                if let task = tab?.putBackInParent(from: pane) {
+                if let task = tab?.performUpdateInParent(of: pane) {
                     Task { [weak self] in
                         await task.value
                         self?.closeIfPutBack(id, pane: pane, origin: origin,

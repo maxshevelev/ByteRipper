@@ -147,7 +147,7 @@ final class FragmentToolTests: XCTestCase {
 
         XCTAssertEqual(deeper.origin?.state, .parentClosed,
                        "the panel it came out of is gone, and the link knows")
-        let item = NSMenuItem(title: "", action: #selector(MainViewController.updateInParent),
+        let item = NSMenuItem(title: "", action: #selector(SurfaceCommands.updateInParent),
                               keyEquivalent: "")
         XCTAssertFalse(controller.validateMenuItem(item),
                        "so Update in Parent is not on offer")

@@ -40,7 +40,7 @@ extension FragmentPanels {
             self?.beginPullDown(panel, from: event)
         }
         view.onRevealOrigin = { [weak self] in self?.tab?.revealOrigin(of: pane) }
-        view.onUpdateInParent = { [weak self] in self?.tab?.putBackInParent(from: pane) }
+        view.onUpdateInParent = { [weak self] in self?.tab?.performUpdateInParent(of: pane) }
         view.onSearchResultsClose = { [weak surface] _ in surface?.find.sync() }
         view.onWillJump = { [weak self] in self?.tab?.recordJump(in: pane, byTool: false, top: nil) }
         view.onCaretLeftView = { [weak self] top in self?.tab?.caretLeftView(of: pane, top: top) }

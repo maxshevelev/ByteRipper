@@ -2255,364 +2255,10 @@ final class MainViewController: NSViewController {
 
     // MARK: - Update in Parent
 
-    /// File ▸ Update in Parent: the active tab's bytes go back where they were
-    /// taken from (`Design/UEFI/UPDATE_IN_PARENT.md` §3).
-    @objc func updateInParent() {
-        performUpdateInParent(of: activePane)
-    }
-
     /// The pane header's Update in Parent: the same, for that pane.
     @objc func updatePaneInParent(_ sender: Any?) {
         guard let pane = pane(from: sender) else { return }
         performUpdateInParent(of: pane)
-    }
-
-    /// Puts `pane`'s bytes back into the document they came out of, as one
-    /// undo step there named after the tab. The parent becomes dirty; nothing
-    /// is written to disk. What cannot be put back is said, and nothing moves.
-    ///
-    /// The tab's codec says what goes back (`PartCodec.encode`): the same
-    /// bytes, the bytes encoded again, a body compressed again and the image
-    /// laid out around it. A quick codec is written on the spot; a slow one
-    /// works off the main actor behind a sheet, and the task is handed back for
-    /// whoever has to wait on it.
-    ///
-    /// A refusal that is the codec's caution (`PartRefusal.override`) offers
-    /// to go on; chosen, the update runs again with `overrides` holding it.
-    @discardableResult
-    func performUpdateInParent(of pane: PaneViewModel, overrides: Set<String> = []) -> Task<Void, Never>? {
-        guard let origin = pane.origin, origin.hasChanges(in: pane) else { return nil }
-        let stepName = Self.updateStepName(of: pane)
-        switch origin.planUpdate(from: pane) {
-        case .refused(let refusal):
-            presentAlert(title: refusal.title.text, message: refusal.message.text, outcome: .problem)
-            return nil
-
-        case .encode(let codec, let bytes, let confirm):
-            guard let parent = origin.parent, let document = parent.document,
-                  let content = try? DocumentPartReader(document: document)
-            else { return nil }
-            if confirm, !confirmOverwritingChangedSource(of: origin) { return nil }
-            let partParent = PartParent(content: content, source: origin.sourceRange,
-                                        name: origin.parentName, partName: origin.partName, overrides: overrides)
-            let retry: @MainActor (String) -> Void = { [weak self, weak pane] token in
-                guard let self, let pane else { return }
-                self.performUpdateInParent(of: pane, overrides: overrides.union([token]))
-            }
-
-            guard !codec.isImmediate else {
-                do {
-                    let update = try codec.encode(bytes, into: partParent)
-                    finishUpdate(update, from: pane, into: parent, for: origin, content: content,
-                                 tabBytes: bytes, named: stepName, on: nil)
-                } catch {
-                    presentRefusal(error, of: origin, on: nil, retry: retry)
-                }
-                return nil
-            }
-
-            let generation = parent.contentGeneration
-            let handle = UpdateHandle()
-            let operation = beginUpdateOperation(in: parent, for: origin, handle: handle)
-            let progressing = PartParent(content: content, source: origin.sourceRange,
-                                         name: origin.parentName, partName: origin.partName,
-                                         overrides: overrides) { phase, fraction in
-                if let phase { operation.rename(phase) }
-                if let fraction { operation.report(fraction) }
-            }
-            let task = Task { [weak self] in
-                let result = await Task.detached(priority: .userInitiated) {
-                    Result { try codec.encode(bytes, into: progressing) }
-                }.value
-                operation.finish()
-                // Abandoned from the sheet: nothing was written, and nothing
-                // will be.
-                guard let self, !Task.isCancelled else { return }
-                // Said on the parent's window — the tab the update landed in,
-                // brought to the front for it — and as a sheet, so its panels
-                // rebuild while the message is up.
-                let sheetWindow = (Self.controller(holding: parent, among: self.openDocuments?.controllers ?? [])
-                    ?? self).view.window
-                switch result {
-                case .failure(let error):
-                    self.presentRefusal(error, of: origin, on: sheetWindow, retry: retry)
-                case .success(let update):
-                    // Worked out over the bytes as they were when asked.
-                    guard parent.contentGeneration == generation, parent.document === document else {
-                        self.presentSheetAlert(
-                            title: L("“%1$@” changed", origin.parentName),
-                            message: L("It changed while the update was being worked out. Nothing was written."),
-                            on: sheetWindow,
-                            outcome: .problem
-                        )
-                        return
-                    }
-                    self.finishUpdate(update, from: pane, into: parent, for: origin, content: content,
-                                      tabBytes: bytes, named: stepName, on: sheetWindow)
-                }
-            }
-            handle.task = task
-            return task
-        }
-    }
-
-    /// Writes an update the codec worked out, shows where it landed and says
-    /// so — with what the codec had to say about it, and how to take it back.
-    private func finishUpdate(
-        _ update: PartUpdate, from pane: PaneViewModel, into parent: PaneViewModel,
-        for origin: DocumentOrigin, content: any PartReader, tabBytes: [UInt8],
-        named stepName: String, on window: NSWindow?
-    ) {
-        do {
-            guard try landUpdate(update, into: parent, for: origin, content: content,
-                                 tabBytes: tabBytes, named: stepName) else { return }
-        } catch {
-            presentFileError(L("Could not update “%1$@”.", origin.parentName), error,
-                             url: parent.document?.url)
-            return
-        }
-        revealUpdateDestination(from: pane, to: parent)
-        presentSheetAlert(
-            title: L("Updated “%1$@”", origin.parentName),
-            message: (update.notes.map(\.text) + [Self.undoLine(for: origin)]).joined(separator: "\n\n"),
-            on: window ?? (Self.controller(holding: parent, among: openDocuments?.controllers ?? [])
-                           ?? self).view.window,
-            outcome: .success)
-    }
-
-    /// Writes an update the codec worked out into the parent. False when the
-    /// parent's bytes could not be read to work out what the source becomes;
-    /// throws when the write itself fails, with the link as it was.
-    private func landUpdate(
-        _ update: PartUpdate, into parent: PaneViewModel, for origin: DocumentOrigin,
-        content: any PartReader, tabBytes: [UInt8], named stepName: String
-    ) throws -> Bool {
-        // What the source will be once the run is written: the parent as it is,
-        // with the run laid over it. The file never changes length.
-        guard var source = try? content.read(update.source) else { return false }
-        let run = update.offset..<(update.offset + UInt64(update.bytes.count))
-        let overlap = max(run.lowerBound, update.source.lowerBound)..<min(run.upperBound, update.source.upperBound)
-        if !overlap.isEmpty {
-            source.replaceSubrange(
-                Int(overlap.lowerBound - update.source.lowerBound)..<Int(overlap.upperBound - update.source.lowerBound),
-                with: update.bytes[Int(overlap.lowerBound - run.lowerBound)..<Int(overlap.upperBound - run.lowerBound)])
-        }
-        try writeUpdate(update.bytes, at: update.offset, into: parent, for: origin,
-                        tabBytes: tabBytes, sourceBytes: source, sourceRange: update.source, named: stepName)
-        return true
-    }
-
-    /// What Update in Parent came to, for a caller that asks no questions and
-    /// shows no dialogs — the agent: every case the menu command answers with
-    /// an alert is a value here.
-    enum QuietUpdateOutcome {
-        /// The part holds nothing the parent has not got back.
-        case unchanged
-        /// It cannot go back: the parent is closed or read-only, or the codec
-        /// refused — in the codec's words, put into words by the caller.
-        case refused(PartRefusal)
-        /// The source changed in the parent since the part was opened; going
-        /// back would overwrite that, and it was not allowed to.
-        case sourceChanged
-        /// The parent changed while the update was worked out; nothing was written.
-        case parentChanged
-        /// The write itself failed; nothing was written.
-        case writeFailed(String)
-        case updated(PartUpdate)
-    }
-
-    /// Update in Parent with no questions and no dialogs: what the menu command
-    /// does, the answers handed back instead of shown. `overwritingChangedSource`
-    /// is the answer to the one question the command asks. The parent's tab is
-    /// brought forward to show where the bytes landed, as the command does.
-    ///
-    /// `updatingAnyway` is the answer to the codec's caution, when it has one
-    /// (`PartRefusal.override`): the update goes on past it, as Update Anyway
-    /// does. Without it the caution comes back as a refusal that offers it.
-    func updateInParentQuietly(of pane: PaneViewModel,
-                               overwritingChangedSource: Bool,
-                               updatingAnyway: Bool = false) async -> QuietUpdateOutcome {
-        guard let origin = pane.origin, origin.hasChanges(in: pane) else { return .unchanged }
-        switch origin.planUpdate(from: pane) {
-        case .refused(let refusal):
-            return .refused(refusal)
-        case .encode(let codec, let bytes, let confirm):
-            guard let parent = origin.parent, let document = parent.document,
-                  let content = try? DocumentPartReader(document: document) else {
-                return .refused(PartRefusal(
-                    title: L("The parent is closed"),
-                    message: L("“%1$@” is no longer open, so there is nothing to put “%2$@” back into.",
-                               origin.parentName, origin.partName)))
-            }
-            if confirm, !overwritingChangedSource { return .sourceChanged }
-            let generation = parent.contentGeneration
-            var overrides: Set<String> = []
-            var result: Result<PartUpdate, Error>
-            repeat {
-                let partParent = PartParent(content: content, source: origin.sourceRange,
-                                            name: origin.parentName, partName: origin.partName,
-                                            overrides: overrides)
-                if codec.isImmediate {
-                    result = Result { try codec.encode(bytes, into: partParent) }
-                } else {
-                    result = await Task.detached(priority: .userInitiated) {
-                        Result { try codec.encode(bytes, into: partParent) }
-                    }.value
-                }
-                // Each caution the codec raises is gone past once, as Update
-                // Anyway goes past it; one it raises again is its refusal.
-                guard updatingAnyway, case .failure(let error) = result,
-                      let token = (error as? PartRefusal)?.override?.token, !overrides.contains(token)
-                else { break }
-                overrides.insert(token)
-            } while true
-            switch result {
-            case .failure(let error):
-                return .refused(error as? PartRefusal ?? PartRefusal(
-                    title: L("“%1$@” cannot be put back", origin.partName), message: .verbatim("\(error)")))
-            case .success(let update):
-                // Worked out over the bytes as they were when asked.
-                guard parent.contentGeneration == generation, parent.document === document else {
-                    return .parentChanged
-                }
-                do {
-                    guard try landUpdate(update, into: parent, for: origin, content: content, tabBytes: bytes,
-                                         named: Self.updateStepName(of: pane)) else {
-                        return .writeFailed(L("The tab could not be read"))
-                    }
-                } catch {
-                    return .writeFailed(error.localizedDescription)
-                }
-                revealUpdateDestination(from: pane, to: parent)
-                return .updated(update)
-            }
-        }
-    }
-
-    /// What the parent's Edit menu offers to undo after an update: in the
-    /// app's language even when an agent asked for the update in English.
-    static func updateStepName(of pane: PaneViewModel) -> String {
-        L("Update from %1$@", in: Localization.appLanguage, pane.status.fileName)
-    }
-
-    /// Why a part did not go back, in the codec's words — and, when it is the
-    /// codec's caution rather than an impossibility, the choice to go on,
-    /// which `retry` makes with the override's token.
-    private func presentRefusal(_ error: Error, of origin: DocumentOrigin, on window: NSWindow?,
-                                retry: @escaping @MainActor (String) -> Void = { _ in }) {
-        let refusal = error as? PartRefusal
-        if let refusal, let override = refusal.override {
-            lastAlertTitle = refusal.title.text
-            lastAlertMessage = refusal.message.text
-            lastAlertOutcome = .problem
-            let alert = NSAlert()
-            alert.messageText = refusal.title.text
-            alert.informativeText = refusal.message.text
-            alert.alertStyle = .warning
-            alert.icon = AlertOutcome.problem.icon
-            alert.addButton(withTitle: L("Cancel"))
-            alert.addButton(withTitle: override.button.text)
-            // Going on is the risk, so it is not the default.
-            alert.buttons[1].hasDestructiveAction = true
-            let answer: (NSApplication.ModalResponse) -> Void = { response in
-                guard response == .alertSecondButtonReturn else { return }
-                MainActor.assumeIsolated { retry(override.token) }
-            }
-            if let updateConfirm {
-                answer(updateConfirm(alert))
-            } else if !Self.isRunningTests, let window = window ?? view.window {
-                alert.beginSheetModal(for: window, completionHandler: answer)
-            } else {
-                // Cancel in tests.
-                answer(Self.presentModal(alert, defaultInTest: .alertFirstButtonReturn))
-            }
-            return
-        }
-        presentSheetAlert(title: refusal?.title.text ?? L("“%1$@” cannot be put back", origin.partName),
-                          message: refusal?.message.text ?? "\(error)", on: window ?? view.window,
-                          outcome: .problem)
-    }
-
-    /// What an update says last: where it can be taken back. The update is one
-    /// undo step in the parent, not in the tab it was made in.
-    private static func undoLine(for origin: DocumentOrigin) -> String {
-        L("%1$@ in “%2$@” takes it back.", KeyboardShortcuts.gesture(for: MenuCommandID.undo), origin.parentName)
-    }
-
-    /// What the (×) of an update reaches the update through.
-    private final class UpdateHandle {
-        var task: Task<Void, Never>?
-        weak var operation: BackgroundOperation?
-    }
-
-    /// Where an update is seen while it is worked out: the parent's tab comes
-    /// to the front — the change lands there — and a sheet on its window says
-    /// what is being done, how far it has got, with a Cancel that abandons it
-    /// (`BlockingOperationSheet`). The sheet is modal to that window: the plan
-    /// is worked out over the parent's bytes as they were when asked, and an
-    /// edit made meanwhile would only be thrown away with it. Nothing is written
-    /// until the plan is done, so abandoning costs nothing.
-    private func beginUpdateOperation(
-        in parent: PaneViewModel, for origin: DocumentOrigin, handle: UpdateHandle
-    ) -> BackgroundOperation {
-        let owner = Self.controller(holding: parent, among: openDocuments?.controllers ?? []) ?? self
-        owner.view.window?.makeKeyAndOrderFront(nil)
-        let operation = BackgroundOperation(
-            name: L("Getting ready")
-        ) { [handle] in
-            handle.task?.cancel()
-            // The plan cannot be stopped halfway, but its result is thrown
-            // away, so the sheet goes now rather than when it finishes.
-            handle.operation?.finish()
-        }
-        handle.operation = operation
-        BlockingOperationSheet.present(
-            operation, title: L("Updating “%1$@” from “%2$@”", origin.parentName, origin.partName), from: owner)
-        return operation
-    }
-
-    /// Writes an update into the parent as one undo step, with the link moved
-    /// on first — so the change notice the write posts finds the link intact
-    /// and nothing left to put back — and moved back if the write fails.
-    private func writeUpdate(
-        _ bytes: [UInt8], at offset: UInt64, into parent: PaneViewModel, for origin: DocumentOrigin,
-        tabBytes: [UInt8], sourceBytes: [UInt8], sourceRange: Range<UInt64>, named name: String
-    ) throws {
-        let snapshot = origin.adopt(tabBytes: tabBytes, sourceBytes: sourceBytes, sourceRange: sourceRange)
-        guard !bytes.isEmpty else { return }
-        do {
-            try parent.applyToolWrites([(offset: offset, bytes: bytes)], named: name)
-        } catch {
-            origin.restore(snapshot)
-            throw error
-        }
-    }
-
-    /// The source changed in the parent after the tab was opened: overwriting
-    /// those changes is the reader's call.
-    private func confirmOverwritingChangedSource(of origin: DocumentOrigin) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = L("“%1$@” has changed in %2$@", origin.partName, origin.parentName)
-        alert.informativeText = L("Its bytes there are no longer the ones this part was opened from. Updating overwrites those changes with this part's bytes.")
-        alert.addButton(withTitle: L("Overwrite"))
-        alert.addButton(withTitle: L("Cancel"))
-        if let updateConfirm {
-            return updateConfirm(alert) == .alertFirstButtonReturn
-        }
-        // Cancel in tests.
-        return Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
-            == .alertFirstButtonReturn
-    }
-
-    /// The Update in Parent items: named after the parent, enabled while there
-    /// is something to put back into a parent that is still open.
-    private func validateUpdateInParent(_ item: NSMenuItem, for pane: PaneViewModel?) -> Bool {
-        guard let pane, let origin = pane.origin else {
-            item.title = L("Update in Parent")
-            return false
-        }
-        item.title = L("Update in “%1$@”", origin.parentName)
-        return pane.isOpen && origin.state != .parentClosed && origin.hasChanges(in: pane)
     }
 
     /// The link in a tab's header was clicked: the parent's window comes to the
@@ -2642,7 +2288,7 @@ final class MainViewController: NSViewController {
     /// The window whose panes include `pane`: among the registry's windows, then
     /// among every window the app has — a window made outside the registry
     /// holds panes too.
-    private static func controller(
+    static func controller(
         holding pane: PaneViewModel, among known: [MainViewController]
     ) -> MainViewController? {
         let windows = NSApp.windows.compactMap { $0.contentViewController as? MainViewController }
@@ -3980,116 +3626,18 @@ final class MainViewController: NSViewController {
 
     // MARK: - Save / Save As / Revert (§5)
 
-    @objc func saveDocument() {
-        saveDocumentOfPane(activePane)
-    }
-
     /// Saves the pane that owns the menu item — the header context menu's Save
     /// routes here so it always targets its own pane, never the active one
     /// (§4/§5). Both the menu bar and the context menu share
-    /// `saveDocumentOfPane(_:)`.
+    /// `saveDocument(of:)`.
     @objc func savePaneDocument(_ sender: Any?) {
         guard let pane = pane(from: sender) else { return }
-        saveDocumentOfPane(pane)
-    }
-
-    private func saveDocumentOfPane(_ pane: PaneViewModel) {
-        guard pane.isOpen else { return }
-        // An untitled document has no file to save to — Cmd+S is a Save As.
-        if pane.isUntitled {
-            presentSaveAs(for: pane)
-            return
-        }
-        do {
-            try pane.save()
-        } catch DocumentError.fileIsReadOnly {
-            presentSaveAs(for: pane)  // §5.4: read-only file auto-redirects to Save As
-        } catch {
-            presentFileError(L("Save failed."), error, url: pane.document?.url)
-        }
-    }
-
-    @objc func saveDocumentAs() {
-        presentSaveAs(for: activePane)
+        saveDocument(of: pane)
     }
 
     @objc func savePaneDocumentAs(_ sender: Any?) {
         guard let pane = pane(from: sender) else { return }
         presentSaveAs(for: pane)
-    }
-
-    /// The name Save As suggests: the pane's own, with `.bin` after it for a
-    /// document never saved that has no extension of its own. A fragment's
-    /// name is a node's or a zone's and never a file's — `Intel ME v11.8.50`
-    /// is not a file with the extension `50` — so it always gets one.
-    static func saveAsName(for pane: PaneViewModel) -> String {
-        let name = pane.status.fileName
-        guard pane.isUntitled else { return name }
-        if pane.origin == nil, !(name as NSString).pathExtension.isEmpty { return name }
-        return name + ".bin"
-    }
-
-    /// Runs a Save As sheet for the given pane (active pane, or a specific pane
-    /// from an external-change conflict or a deferred untitled save, §5.5).
-    /// `onSaved` fires after a successful save — it continues a flow that had
-    /// to wait for the untitled document to get a location.
-    ///
-    /// `onCancelled` fires where nothing was written: the sheet was backed out
-    /// of, or the write failed and has been reported. A flow that only wants to
-    /// carry on after a save leaves it out; one that has to *answer* either way
-    /// — closing, quitting — passes it, and must, or it waits for ever.
-    private func presentSaveAs(for pane: PaneViewModel, onSaved: (() -> Void)? = nil,
-                               onCancelled: (() -> Void)? = nil) {
-        guard pane.isOpen else {
-            onCancelled?()
-            return
-        }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = Self.saveAsName(for: pane)
-        panel.allowedContentTypes = []
-        panel.canCreateDirectories = true
-        panel.beginSheetModal(for: view.window ?? NSWindow()) { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else {
-                onCancelled?()
-                return
-            }
-            // A save never writes over a file the dump is built out of (§21.7).
-            // The user is sent back to the panel to choose another name, which
-            // is the only thing that helps here.
-            guard self.writeAvoidsSources([url], of: pane) else {
-                self.presentSaveAs(for: pane, onSaved: onSaved, onCancelled: onCancelled)
-                return
-            }
-            do {
-                try pane.saveAs(to: url)
-                onSaved?()
-            } catch {
-                self.presentFileError(L("Save As failed."), error, url: url)
-                onCancelled?()
-            }
-        }
-    }
-
-    /// Saves `pane` to disk, routing untitled documents (which have no file
-    /// yet) through a Save As sheet. Returns true when the save happened inline
-    /// (and `onSaved` has run); false when it is deferred to a sheet (the
-    /// completion will call `onSaved`) or failed (error already shown).
-    @discardableResult
-    func savePane(_ pane: PaneViewModel, onSaved: @escaping () -> Void,
-                          onCancelled: (() -> Void)? = nil) -> Bool {
-        if pane.isUntitled {
-            presentSaveAs(for: pane, onSaved: onSaved, onCancelled: onCancelled)
-            return false
-        }
-        do {
-            try pane.save()
-            onSaved()
-            return true
-        } catch {
-            presentFileError(L("Save failed."), error, url: pane.document?.url)
-            onCancelled?()
-            return false
-        }
     }
 
     /// Saves `panes` one at a time; each untitled pane goes through its own Save
@@ -4104,68 +3652,12 @@ final class MainViewController: NSViewController {
         }, onCancelled: onCancelled)
     }
 
-    @objc func revertDocument() {
-        revertDocumentOfPane(activePane)
-    }
-
     /// Reverts the pane that owns the menu item — the header context menu's
     /// Revert routes here so it always targets its own pane (§4/§5). Both the
-    /// menu bar and the context menu share `revertDocumentOfPane(_:)`.
+    /// menu bar and the context menu share `revertDocument(of:)`.
     @objc func revertPaneDocument(_ sender: Any?) {
         guard let pane = pane(from: sender) else { return }
-        revertDocumentOfPane(pane)
-    }
-
-    private func revertDocumentOfPane(_ pane: PaneViewModel) {
-        if pane.canRevertToOriginal {
-            revertToOriginal(pane)
-            return
-        }
-        guard pane.isOpen, !pane.isUntitled else { return }  // nothing on disk to revert to
-        if pane.status.isDirty {
-            let response = AppAlert.confirm(
-                title: L("Revert to saved version?"),
-                message: L("All unsaved changes will be discarded."),
-                confirmTitle: L("Revert"),
-                destructive: true
-            )
-            guard response == .alertFirstButtonReturn else { return }
-        }
-        do {
-            try pane.revert()
-        } catch {
-            presentFileError(L("Revert failed."), error, url: pane.document?.url)
-        }
-    }
-
-    /// Revert to Original: what Revert to Saved is in a tab opened from a part
-    /// of another document, which has no file but has the bytes it was opened
-    /// with.
-    private func revertToOriginal(_ pane: PaneViewModel) {
-        guard let origin = pane.origin else { return }
-        if pane.status.isDirty {
-            let response = AppAlert.confirm(
-                title: L("Revert to the original bytes?"),
-                message: L("Every change made since “%1$@” was opened from %2$@ will be discarded.", origin.partName, origin.parentName),
-                confirmTitle: L("Revert"),
-                destructive: true
-            )
-            guard response == .alertFirstButtonReturn else { return }
-        }
-        pane.revertToOriginal()
-    }
-
-    /// Revert to Saved for a file, Revert to Original for a part of another
-    /// document — one item, titled for the pane it acts on.
-    private func validateRevert(_ item: NSMenuItem, for pane: PaneViewModel?) -> Bool {
-        guard let pane else { return false }
-        if pane.canRevertToOriginal {
-            item.title = L("Revert to Original")
-            return true
-        }
-        item.title = L("Revert to Saved")
-        // Nothing on disk to revert an untitled document to.
-        return pane.isOpen && !pane.isUntitled
+        revertDocument(of: pane)
     }
 
     /// Reveals the right-clicked pane's file in the Finder (header context
@@ -5529,7 +5021,7 @@ final class MainViewController: NSViewController {
         paneView.statusOffsetMenuProvider = { [weak self] digits in
             self?.makeStatusOffsetMenu(digits: digits) ?? NSMenu()
         }
-        paneView.onTypingModeToggle = { [weak self] in
+        paneView.onTypingModeToggle = {
             pane.flipInsertMode()
         }
     }
@@ -5933,50 +5425,6 @@ final class MainViewController: NSViewController {
             runSegmentWrite(parts: parts, from: storage, to: directory)
             return true
         }
-    }
-
-    /// Whether a write to `urls` may go ahead, or lands on a file some piece
-    /// came from (§21.7). A write that would replace a source is refused and
-    /// named: those are the dumps the image was built out of, and replacing one
-    /// with a piece of the image leaves a segment linked to its own result and
-    /// the dump it was read from gone. The rule is the same one a Save As
-    /// follows, and it holds even for a piece written over the very file it came
-    /// from — "put my patched half back over the chip dump" is a real wish, but
-    /// it is Save As on a copy, not a write that quietly unmakes the link.
-    ///
-    /// Returns true when every name is free of sources.
-    private func writeAvoidsSources(_ urls: [URL], of pane: PaneViewModel) -> Bool {
-        let sources = urls.compactMap { pane.linkedSource(at: $0) }
-        guard let first = sources.first else { return true }
-        let names = Set(sources.map(\.name)).sorted().map { "“\($0)”" }
-        presentAlert(
-            title: sources.count == 1
-                ? L("“%1$@” is a segment's source", first.name)
-                : L("%1$@ of these names are segment sources", names.count),
-            // One whole sentence per plural form, and per branch. A
-            // translation cannot reach inside a sentence English glued
-            // together from pieces: dropping a bare «папку» into "Choose
-            // another %2$@" gave «Выберите другое папку», because Russian
-            // agrees the adjective with the noun's gender and English does
-            // not agree anything with anything.
-            message: {
-                switch (sources.count == 1, urls.count == 1) {
-                case (true, true):
-                    return L("This dump has a segment that came from %1$@, and writing there would replace the file that segment is measured against. Choose another name.",
-                             names.joined(separator: ", "))
-                case (true, false):
-                    return L("This dump has a segment that came from %1$@, and writing there would replace the file that segment is measured against. Choose another folder.",
-                             names.joined(separator: ", "))
-                case (false, true):
-                    return L("This dump has segments that came from %1$@, and writing there would replace the files those segments are measured against. Choose another name.",
-                             names.joined(separator: ", "))
-                case (false, false):
-                    return L("This dump has segments that came from %1$@, and writing there would replace the files those segments are measured against. Choose another folder.",
-                             names.joined(separator: ", "))
-                }
-            }()
-        )
-        return false
     }
 
     /// Save Segment…: writes the one piece under the click to a file — the
@@ -6590,79 +6038,14 @@ final class MainViewController: NSViewController {
         return Self.presentModal(alert, defaultInTest: .alertThirdButtonReturn)  // Cancel in tests
     }
 
-    /// The title of the last informational alert. A modal alert is
-    /// short-circuited under XCTest (see `presentModal`), so this is the only
-    /// trace it leaves — and some of it is behaviour worth pinning, like the
-    /// past-EOF warning a Go To leaves behind (§10.1).
-    private(set) var lastAlertTitle: String?
-    /// The text under it, for the same reason: what a test reads of an alert it
-    /// cannot see.
-    private(set) var lastAlertMessage: String?
-
-    /// How the last alert ended its sentence: nil for one that only informs.
-    private(set) var lastAlertOutcome: AlertOutcome?
-
-    func presentAlert(title: String, message: String, outcome: AlertOutcome? = nil) {
-        lastAlertTitle = title
-        lastAlertMessage = message
-        lastAlertOutcome = outcome
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = outcome == .problem ? .warning : .informational
-        if let outcome { alert.icon = outcome.icon }
-        Self.presentModal(alert, defaultInTest: .alertFirstButtonReturn)  // OK in tests, result ignored
-    }
-
-    /// The same, as a sheet on `window` — for what is said after work that
-    /// changed the file. A modal alert runs its own loop, and everything the
-    /// change set in motion on the main actor waits behind it: the UEFI tree,
-    /// invalidated by the write, sat half rebuilt — rows with no names — until
-    /// the alert was dismissed. A sheet lets the panels finish while it is up.
-    func presentSheetAlert(title: String, message: String, on window: NSWindow?,
-                           outcome: AlertOutcome? = nil) {
-        guard !Self.isRunningTests, let window else {
-            presentAlert(title: title, message: message, outcome: outcome)
-            return
-        }
-        lastAlertTitle = title
-        lastAlertMessage = message
-        lastAlertOutcome = outcome
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = outcome == .problem ? .warning : .informational
-        if let outcome { alert.icon = outcome.icon }
-        alert.beginSheetModal(for: window)
-    }
-
-    /// Shows a file-operation error, upgrading a permission denial to an
-    /// alert that says where permission comes from (§16 access denied).
-    ///
-    /// The app is not sandboxed, so a denial is one of two things: the file's
-    /// own permissions, or macOS's privacy protection of a folder such as
-    /// Documents or Desktop that the user refused the app when asked. Choosing
-    /// the file again cures neither, so the alert names both places to look.
-    func presentFileError(_ title: String, _ error: Error, url: URL?) {
-        if isAccessDenied(error) {
-            let name = url?.lastPathComponent ?? L("the file")
-            presentAlert(title: L("Access denied"),
-                         message: L("ByteRipper has no permission to access “%1$@”. Check the file’s permissions (Finder ▸ Get Info), and whether ByteRipper is allowed its folder under System Settings ▸ Privacy & Security ▸ Files and Folders.", name))
-        } else {
-            AppAlert.error(title, error)
-        }
-    }
-
-    private func isAccessDenied(_ error: Error) -> Bool {
-        let ns = error as NSError
-        if ns.domain == NSCocoaErrorDomain, ns.code == NSFileReadNoPermissionError {
-            return true
-        }
-        if ns.domain == NSPOSIXErrorDomain, ns.code == EACCES {
-            return true
-        }
-        return false
-    }
+    /// The last informational alert. A modal alert is short-circuited under
+    /// XCTest (see `presentModal`), so this is the only trace it leaves — and
+    /// some of it is behaviour worth pinning, like the past-EOF warning a Go To
+    /// leaves behind (§10.1).
+    var lastAlert: AlertRecord?
+    var lastAlertTitle: String? { lastAlert?.title }
+    var lastAlertMessage: String? { lastAlert?.message }
+    var lastAlertOutcome: AlertOutcome? { lastAlert?.outcome }
 
     /// How much of the file one scan step reads (§11). The default is the
     /// engine's own; a `var` so a test can make a search take a while without
@@ -7162,9 +6545,7 @@ extension MainViewController: NSMenuItemValidation {
             guard mode != .empty else { return false }
             menuItem.title = frontSurface.minimapPanelVisible ? L("Hide Minimap") : L("Show Minimap")
             return minimapAllowed
-        case #selector(saveDocument),
-             #selector(saveDocumentAs),
-             #selector(selectBlock),
+        case #selector(selectBlock),
              #selector(goToPosition),
              #selector(findPattern),
              #selector(findNextMatch),
@@ -7208,12 +6589,8 @@ extension MainViewController: NSMenuItemValidation {
             // what it will do (§21.3) — "Merge S1 into S0", not a bare "Merge".
             menuItem.title = piece.map { $0.mergeTitle } ?? L("Merge")
             return piece != nil && pane.segmentStore.current.pieces.count > 1
-        case #selector(updateInParent):
-            return validateUpdateInParent(menuItem, for: activePane)
         case #selector(updatePaneInParent(_:)):
-            return validateUpdateInParent(menuItem, for: pane(from: menuItem))
-        case #selector(revertDocument):
-            return validateRevert(menuItem, for: activePane)
+            return SurfaceCommands.validateUpdateInParent(menuItem, for: pane(from: menuItem))
         case #selector(appendFile),
              #selector(insertFileAtStart):
             // A join needs content to join into: an empty pane has nothing
@@ -7264,7 +6641,7 @@ extension MainViewController: NSMenuItemValidation {
             // Context-menu items act on the pane they were built for.
             return pane(from: menuItem)?.isOpen ?? false
         case #selector(revertPaneDocument(_:)):
-            return validateRevert(menuItem, for: pane(from: menuItem))
+            return SurfaceCommands.validateRevert(menuItem, for: pane(from: menuItem))
         case #selector(showPaneInFinder(_:)):
             // A file must be on disk to reveal it in the Finder — an empty pane
             // has nothing, and an untitled document has no URL.
@@ -7652,10 +7029,6 @@ extension MainViewController: PanelDockTab {
 
     var panelBookmarks: BookmarkStore? { windowModel.bookmarkStore }
     var findIsCaseSensitive: Bool { surface.find.caseSensitive }
-
-    func putBackInParent(from pane: PaneViewModel) -> Task<Void, Never>? {
-        performUpdateInParent(of: pane)
-    }
 
     func takeKeyboardBack() { activeFilePane?.focusHexView() }
 }

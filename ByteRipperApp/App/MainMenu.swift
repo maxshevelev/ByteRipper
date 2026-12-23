@@ -350,16 +350,16 @@ import Localization
         add(L("Compare with…"), #selector(MainViewController.presentCompareWithPanel), MenuCommandID.compareWith)
         fileMenu.addItem(.separator())
         // help: menu.file.save
-        add(L("Save"), #selector(MainViewController.saveDocument), MenuCommandID.save)
+        add(L("Save"), #selector(SurfaceCommands.saveDocument), MenuCommandID.save)
         // help: menu.file.save-as
-        add(L("Save As…"), #selector(MainViewController.saveDocumentAs), MenuCommandID.saveAs)
+        add(L("Save As…"), #selector(SurfaceCommands.saveDocumentAs), MenuCommandID.saveAs)
         // help: menu.file.revert
-        add(L("Revert to Saved"), #selector(MainViewController.revertDocument), MenuCommandID.revert)
+        add(L("Revert to Saved"), #selector(SurfaceCommands.revertDocument), MenuCommandID.revert)
         // Update in Parent (`Design/UEFI/UPDATE_IN_PARENT.md` §3): a tab opened
         // from a part of another document puts its bytes back there. With the
         // Saves, because it is the third place a document's changes can go.
         // help: menu.file.update-in-parent
-        add(L("Update in Parent"), #selector(MainViewController.updateInParent), MenuCommandID.updateInParent)
+        add(L("Update in Parent"), #selector(SurfaceCommands.updateInParent), MenuCommandID.updateInParent)
         // The project commands are the app's: a project is every window at
         // once, so they travel the responder chain to the app delegate.
         add(L("Save as Project…"), #selector(AppDelegate.saveAsProject(_:)), MenuCommandID.saveAsProject)

@@ -37,7 +37,8 @@ import UEFIImage
     var notices: TransientNoticePresenter { get }
     func showNotice(symbol: String, lines: [String])
     func showWrapNotice(direction: SearchDirection)
-    func presentSheetAlert(title: String, message: String, on window: NSWindow?, outcome: AlertOutcome?)
+    /// The last alert said, for a test to read.
+    var lastAlert: AlertRecord? { get set }
     func askToKeepPattern(_ entry: SearchPatternEntry)
 
     /// The view is about to leave where it is in `pane`: the place goes into
@@ -67,6 +68,15 @@ import UEFIImage
                   manifest: AnalysisManifest, artifact: CodeArtifact, codec: any PartCodec,
                   dependencies: DependencyOutline?, at location: CodeLocation?) -> FragmentDock.PanelID?
 
+    // MARK: Update in Parent
+
+    /// Whoever has `pane` on screen, a part of a part included; nil when no
+    /// tab has.
+    func hostShowing(_ pane: PaneViewModel) -> (any SurfaceHost)?
+    func revealUpdateDestination(from pane: PaneViewModel, to parent: PaneViewModel)
+    /// Answers an update's question in the person's place, for a test.
+    var updateConfirm: ((NSAlert) -> NSApplication.ModalResponse)? { get }
+
     // MARK: Annotations
 
     func annotateCode(of pane: PaneViewModel, at location: CodeLocation, suggesting name: String)
@@ -77,6 +87,10 @@ import UEFIImage
 extension MainViewController: SurfaceHost {
     var filePanes: [PaneViewModel] { [windowModel.pane1, windowModel.pane2] }
     var activeFilePaneModel: PaneViewModel? { windowModel.activePane }
+
+    func hostShowing(_ pane: PaneViewModel) -> (any SurfaceHost)? {
+        Self.controller(holding: pane, among: openDocuments?.controllers ?? [])
+    }
 
     func openFiles(_ urls: [URL], replacing pane: PaneViewModel) {
         openFiles(into: paneIndex(of: pane), urls: urls)

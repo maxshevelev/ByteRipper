@@ -33,15 +33,10 @@ import Cocoa
 
     /// Shows the place the panel's bytes were taken from.
     func revealOrigin(of pane: PaneViewModel)
-    /// Update in Parent; the task of an update still being worked out.
-    @discardableResult
-    func putBackInParent(from pane: PaneViewModel) -> Task<Void, Never>?
 
     // MARK: Saving
 
     func confirmSaveDiscardCancel() -> NSApplication.ModalResponse
-    @discardableResult
-    func savePane(_ pane: PaneViewModel, onSaved: @escaping () -> Void, onCancelled: (() -> Void)?) -> Bool
 
     // MARK: Focus
 
