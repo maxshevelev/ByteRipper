@@ -163,6 +163,8 @@ extension CodePaneView {
         // no node of that name any more.
         if wasOnNode {
             drawnC = nil
+            // The ASM/C switch comes back with the function.
+            syncModeToSelection()
             drawSelection()
             updateReferences()
         }

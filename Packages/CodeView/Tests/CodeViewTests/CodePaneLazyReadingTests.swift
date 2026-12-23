@@ -89,6 +89,29 @@ final class CodePaneLazyReadingTests: XCTestCase {
         XCTAssertFalse(code(in: view).contains("void Alpha"), "the old answer is not drawn")
     }
 
+    /// The loader is the reading's: a new reading's function is never asked of
+    /// the artifact before, which may have another function at that entry.
+    func testANewReadingDoesNotAskTheLoaderOfTheOneBefore() async throws {
+        let loader = Loader()
+        let view = try pane(loader)
+        await settle()
+        func later(code: Bool) throws -> CodeArtifact {
+            try JSONDecoder().decode(CodeArtifact.self, from: Data("""
+            {"script_version":9,"program":{"image_base":"0x0"},"functions":[\(json("0x220", "Gamma", code: code))]}
+            """.utf8))
+        }
+        view.adoptReading(manifest: manifest(), model: CodeModel(artifact: try later(code: false), moduleBytes: nil))
+        view.selectFunction(at: 0)
+        await settle()
+        XCTAssertEqual(loader.asked.count, 1, "only the reading before was read from it")
+        XCTAssertFalse(code(in: view).contains("void Alpha"), "the old artifact's code is not the new one's")
+        let whole = try later(code: true)
+        view.onLoadFunctions = { _ in whole.functions }
+        await settle()
+        XCTAssertEqual(view.currentModelForTest.functions.map(\.name), ["Gamma"])
+        XCTAssertTrue(code(in: view).contains("void Gamma(void)"))
+    }
+
     /// What was not read says so, and is asked for again when the reader returns.
     func testAFailedReadSaysSoAndTriesAgainOnReturn() async throws {
         let loader = Loader()

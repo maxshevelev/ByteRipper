@@ -560,7 +560,10 @@ import ToolModuleKit
         chosenHeading = nil
         artifact = model.artifact
 
-        // The reads of the code.
+        // The reads of the code. The loader was the artifact's before, and goes
+        // first, so that nothing below asks it: the next is given with the
+        // reading's store, and what is asked meanwhile waits for it.
+        onLoadFunctions = nil
         functionsBeingRead = []
         functionsNotRead = []
         lastFunctionAsked = nil
@@ -760,6 +763,7 @@ import ToolModuleKit
     /// The C's text view and the ASM listing, for the tests of the current line.
     var cTextViewForTests: CodeTextView { cTextView }
     var listingForTests: NSTableView { table }
+    var showsModeSwitchForTests: Bool { !modeControl.isHidden }
     var descriptionCloseFrame: NSRect { convert(descriptionView.closeButton.bounds, from: descriptionView.closeButton) }
     var descriptionFrameInPane: NSRect { convert(descriptionView.bounds, from: descriptionView) }
     var codeAreaFrameInPane: NSRect { convert(codeContent.bounds, from: codeContent) }

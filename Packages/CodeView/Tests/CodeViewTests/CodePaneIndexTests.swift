@@ -220,6 +220,23 @@ final class CodePaneIndexTests: XCTestCase {
         XCTAssertNil(view.state.node)
         XCTAssertTrue(view.cTextViewForTests.string.contains("ReadLid"), view.cTextViewForTests.string)
     }
+
+    /// With the node goes what it did to the bar: the ASM/C switch is back, and
+    /// so is the listing the reader had chosen before it.
+    func testANodeTheNewIndexLacksGivesTheModeSwitchBack() throws {
+        let view = pane(try artifact())
+        view.indexNowForTests()
+        let variables = try XCTUnwrap(view.state.nodes.nodes.firstIndex { $0.kind == .variable })
+        view.selectFunction(at: 0)
+        view.showDecompiledC(false)
+        view.selectNode(variables)
+        XCTAssertFalse(view.showsModeSwitchForTests, "a node has only C")
+        view.indexNowForTests(nodes: CodeNodes(nodes: [], registerNames: []))
+        XCTAssertNil(view.state.node)
+        XCTAssertTrue(view.showsModeSwitchForTests)
+        XCTAssertFalse(view.showsDecompiledC, "the ASM the reader had chosen")
+    }
+
     /// A new index may number the nodes otherwise — a type the exporter now
     /// exports comes in before them — and a place Back returns to is the
     /// same node, by kind and name, not the one at its old number.
