@@ -29,7 +29,7 @@ folder takes that one.
 ## 2. Permissions and roles
 
 A route and a page ask for a permission, never for a role. A role is a set of
-permissions; `review` is given to an account by itself.
+permissions, and a user has those of the access level given to them (§8).
 
 | Permission | admin | observer | user |
 |---|---|---|---|
@@ -38,24 +38,27 @@ permissions; `review` is given to an account by itself.
 | `accounts.manage`: accounts, and everybody's tokens | yes | no | no |
 | `tokens.own`: the account's own tokens | yes | yes | yes |
 | `records.own`: the issues and tickets of the account's agents, read only | yes | yes | yes |
-| `review`: take modules into work and publish reviews | yes | no | when an administrator gives it; off at first |
+| `analyse`: agents that read the published analyses | yes | yes | at the levels `analyse` and `review` |
+| `review`: create modules, take them into work and publish reviews | yes | no | at the level `review` |
 | `catalog`: describe dumps and link modules in the catalogue (`Design/CATALOG.md`); reading it needs none | yes | no | no |
 
 ## 3. Tokens
 
 - A token belongs to one account. Its rights at a request are the rights it was
   made with, cut to what the account may have at that moment.
-- Every account may have `cas.read` and `agent`; `review` adds `cas.write` and
-  `ghidra.use`.
-- `/mcp` serves an agent whose account has `review` every tool. One without it
+- Every account may have `cas.read`; `analyse` adds `agent`, and `review` adds
+  `cas.write` and `ghidra.use`.
+- `/mcp` serves an agent whose account has `review` every tool. One at `analyse`
   reads: `code_query` by a module's SHA-256, the registries and the list of
   modules with a published analysis, without who works on what, and it may report
   a problem with a tool and follow the answer, which are its account's issues.
   Dumps and Ghidra's programs, with their unpublished work, are a review's. The
-  list is named in code (`ServerTools.readingNames`). A change of the permission
-  ends the agent's session; its next one has the other tools.
-- Taking `review` away leaves the account's tokens reading. Disabling the
-  account refuses them.
+  list is named in code (`ServerTools.readingNames`). A change
+  between `analyse` and `review` ends the agent's session; its next one has the
+  other tools. For `read` see §8.
+- An account lowered to `analyse` or `read` keeps its tokens, cut to that level;
+  raised again, they do what they were made for. Disabling the account refuses
+  them.
 - The `admin` right is for an administrator's token only.
 - A new token is named `login/name`, because a lease, a ticket and an issue name
   their holder by the token. The names already given stay.
@@ -111,12 +114,12 @@ The server filters; a record that is not the account's is answered as not found.
 2. Tickets, issues, type proposals and the event log into the database. What the
    tools answer does not change.
 
-## 8. Access levels (accepted on 2026-12-24, not built)
+## 8. Access levels (accepted on 2026-12-24)
 
-> Until this is built, §2 and §3 say what the server does. Building it rewrites
-> them: the `review` row and column of §2, "every account may have `cas.read`
-> and `agent`" and "taking `review` away" in §3. Points marked *open* wait for
-> the person's word.
+> Built: the levels on the server and in the console, with the move of the
+> database. Not built: the store's references changed with `admin`,
+> `agent_reads` and the app's part, the public card. Points marked *open* wait
+> for the person's word.
 
 Module descriptions and facts are for everybody; decompiled code, and agents'
 work on it, is for accounts the administrator knows. An account has one level,
@@ -150,7 +153,8 @@ one before it.
 
 ### An agent at `read`
 
-- The server refuses `/mcp`, and ends the sessions of an account lowered to it.
+- The server refuses `/mcp` from the next request. A session already open then
+  answers nothing, and ends when it has been idle.
 - `hello` answers whether the person's agent may read code (`agent_reads`): by
   the account's level, no at `read` and yes above it, whatever rights the token
   itself has; yes for a token of nobody's, which is from before the levels. The

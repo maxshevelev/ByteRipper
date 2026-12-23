@@ -41,7 +41,15 @@ public enum ServerSchema {
         );
         CREATE INDEX session_account ON session (account);
         """,
-        Database.booksStep
+        Database.booksStep,
+        // The access levels (`Design/SERVER_ACCOUNTS.md` §8): each user keeps
+        // what they could do; an account made later is given `read`. A level is
+        // a user's own, an administrator's and an observer's go by the role.
+        """
+        ALTER TABLE account ADD COLUMN level TEXT NOT NULL DEFAULT 'read';
+        UPDATE account SET level = CASE review WHEN 1 THEN 'review' ELSE 'analyse' END WHERE role = 'user';
+        ALTER TABLE account DROP COLUMN review;
+        """
     ]
 
     public static func open(in folder: URL) throws -> Database {

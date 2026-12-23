@@ -13,6 +13,8 @@ public enum Permission: String, CaseIterable, Sendable {
     case tokensOwn = "tokens.own"
     /// The issues and tickets of the account's agents, read only.
     case recordsOwn = "records.own"
+    /// Agents that read the published analyses.
+    case analyse = "analyse"
     /// Modules taken into work and reviews published.
     case review = "review"
     /// The catalogue's descriptions of dumps and its links, as an
@@ -34,16 +36,42 @@ public enum Role: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// Whether an administrator may give it `review` by itself.
-    public var takesReview: Bool { self == .user }
+    /// The access level that comes with the role; nil for a user, whose level
+    /// an administrator gives.
+    public var level: AccessLevel? {
+        switch self {
+        case .admin: return .review
+        case .observer: return .analyse
+        case .user: return nil
+        }
+    }
+}
+
+/// Which service of the code an account is given (`Design/SERVER_ACCOUNTS.md`
+/// §8). Each level holds the one before it.
+public enum AccessLevel: String, CaseIterable, Sendable {
+    /// Every published analysis, read by the person.
+    case read
+    /// And by the person's agent.
+    case analyse
+    /// And modules created, reviewed and published.
+    case review
+
+    public var permissions: Set<Permission> {
+        switch self {
+        case .read: return []
+        case .analyse: return [.analyse]
+        case .review: return [.analyse, .review]
+        }
+    }
 }
 
 public extension Set where Element == Permission {
     /// The rights a token may have under these permissions (§3). Reading the
-    /// artifacts needs none of them, for an agent as for an app: it is what an
-    /// account is for. What an agent may do beyond reading is `review`'s.
+    /// artifacts needs none of them: it is what an account is for.
     var tokenRights: Set<HTTPRight> {
-        var rights: Set<HTTPRight> = [.casRead, .agent]
+        var rights: Set<HTTPRight> = [.casRead]
+        if contains(.analyse) { rights.insert(.agent) }
         if contains(.review) { rights.formUnion([.casWrite, .ghidraUse]) }
         if contains(.consoleManage), contains(.accountsManage) { rights.insert(.admin) }
         return rights

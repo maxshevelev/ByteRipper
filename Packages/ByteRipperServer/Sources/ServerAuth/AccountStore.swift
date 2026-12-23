@@ -11,7 +11,8 @@ public final class AccountStore: Sendable {
         public let login: String
         public let name: String
         public let role: Role
-        public let review: Bool
+        /// The role's, or for a user the one an administrator gave.
+        public let level: AccessLevel
         public let disabled: Bool
         /// The password is an administrator's: the person changes it before
         /// anything else.
@@ -21,7 +22,7 @@ public final class AccountStore: Sendable {
 
         public var permissions: Set<Permission> {
             guard !disabled else { return [] }
-            return review && role.takesReview ? role.permissions.union([.review]) : role.permissions
+            return role.permissions.union(level.permissions)
         }
     }
 
@@ -117,19 +118,21 @@ public final class AccountStore: Sendable {
         let hash = try hashed(password)
         return try database.transaction {
             guard try !hasAdministrator() else { throw Failure.hasAdministrator }
-            return try insert(login: login, name: name, role: .admin, review: false, hash: hash, temporary: false)
+            return try insert(login: login, name: name, role: .admin, level: .read, hash: hash, temporary: false)
         }
     }
 
-    public func add(login: String, name: String, role: Role, review: Bool = false,
+    public func add(login: String, name: String, role: Role, level: AccessLevel = .read,
                     temporaryPassword: String) throws -> Account {
         let hash = try hashed(temporaryPassword)
         return try database.transaction {
-            try insert(login: login, name: name, role: role, review: review, hash: hash, temporary: true)
+            try insert(login: login, name: name, role: role, level: level, hash: hash, temporary: true)
         }
     }
 
-    public func update(_ id: String, name: String? = nil, role: Role? = nil, review: Bool? = nil,
+    /// An account that leaves another role to be a user reads, until it is
+    /// given more.
+    public func update(_ id: String, name: String? = nil, role: Role? = nil, level: AccessLevel? = nil,
                        disabled: Bool? = nil) throws -> Account {
         try database.transaction {
             guard let old = try account(id) else { throw Failure.unknownAccount }
@@ -137,9 +140,9 @@ public final class AccountStore: Sendable {
             let disabled = disabled ?? old.disabled
             if old.role == .admin, !old.disabled, role != .admin || disabled,
                try administrators(but: id) == 0 { throw Failure.lastAdministrator }
-            try database.run("UPDATE account SET name = ?, role = ?, review = ?, disabled = ? WHERE id = ?",
+            try database.run("UPDATE account SET name = ?, role = ?, level = ?, disabled = ? WHERE id = ?",
                              [.text(Self.named(name ?? old.name, login: old.login)), .text(role.rawValue),
-                              .int(role.takesReview && (review ?? old.review) ? 1 : 0), .int(disabled ? 1 : 0),
+                              .text(Self.kept(level ?? (old.role == .user ? old.level : .read), role)), .int(disabled ? 1 : 0),
                               .text(id)])
             if disabled { try endSessions(of: id) }
             guard let new = try account(id) else { throw Failure.unknownAccount }
@@ -187,7 +190,7 @@ public final class AccountStore: Sendable {
         return try Password.hash(password, rounds: rounds)
     }
 
-    private func insert(login: String, name: String, role: Role, review: Bool, hash: String,
+    private func insert(login: String, name: String, role: Role, level: AccessLevel, hash: String,
                         temporary: Bool) throws -> Account {
         let login = Self.folded(login)
         guard login.range(of: "^[a-z0-9][a-z0-9._-]{1,31}$", options: .regularExpression) != nil else {
@@ -196,16 +199,21 @@ public final class AccountStore: Sendable {
         let id = UUID().uuidString.lowercased()
         do {
             try database.run("""
-                INSERT INTO account (id, login, name, role, review, password, temporary, created)
+                INSERT INTO account (id, login, name, role, level, password, temporary, created)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, [.text(id), .text(login), .text(Self.named(name, login: login)), .text(role.rawValue),
-                      .int(role.takesReview && review ? 1 : 0), .text(hash), .int(temporary ? 1 : 0),
+                      .text(Self.kept(level, role)), .text(hash), .int(temporary ? 1 : 0),
                       .real(Date().timeIntervalSince1970)])
         } catch let failure as Database.Failure where failure.isConstraint {
             throw Failure.loginTaken(login)
         }
         guard let made = try account(id) else { throw Failure.unknownAccount }
         return made
+    }
+
+    /// What the row says: a level is kept for a user alone.
+    private static func kept(_ level: AccessLevel, _ role: Role) -> String {
+        (role.level == nil ? level : .read).rawValue
     }
 
     private static func folded(_ login: String) -> String {
@@ -224,7 +232,9 @@ public final class AccountStore: Sendable {
               let role = row.text("role").flatMap(Role.init(rawValue:)), let created = row.date("created") else {
             return nil
         }
-        return Account(id: id, login: login, name: name, role: role, review: row.int("review") == 1,
+        return Account(id: id, login: login, name: name, role: role,
+                       // One this build does not know does less, not more.
+                       level: role.level ?? row.text("level").flatMap(AccessLevel.init(rawValue:)) ?? .read,
                        disabled: row.int("disabled") != 0, temporaryPassword: row.int("temporary") != 0,
                        created: created, signedIn: row.date("signed_in"))
     }

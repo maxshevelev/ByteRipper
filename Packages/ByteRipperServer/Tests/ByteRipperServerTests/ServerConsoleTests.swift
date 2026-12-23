@@ -427,23 +427,33 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(ended, 401)
         let ada = try signed(by: changed.response)
 
-        // Without review: tokens that read, for a Mac and for an agent.
+        // A new account reads; at `analyse` its agent does too.
+        XCTAssertEqual(made.body?["account"]?["level"], "read")
+        let reading = try await call("GET", "/admin/api/tokens", signed: ada)
+        XCTAssertEqual(reading.body?["presets"]?.objectValue?.keys.sorted(), ["reader"])
+        let raised = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["level": "analyse"])
+        XCTAssertEqual(raised.body?["account"]?["token_rights"], ["agent", "cas.read"])
         let presets = try await call("GET", "/admin/api/tokens", signed: ada)
         XCTAssertEqual(presets.body?["presets"]?.objectValue?.keys.sorted(), ["agent", "reader"])
+        // A level nobody knows, and what a page of an earlier build sends.
+        for wrong in [["level": "writer"], ["review": true]] as [[String: Any]] {
+            let refused = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: wrong).status
+            XCTAssertEqual(refused, 400)
+        }
         for preset in ["app", "admin"] {
             let refused = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": preset, "preset": preset])
             XCTAssertEqual(refused.status, 403, preset)
         }
-        // With it: the app too, never admin. Taken away, the token
+        // At `review`: the app too, never admin. Taken away, the token
         // it made only reads.
-        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["review": true])
+        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["level": "review"])
         let mac = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": "mac", "preset": "app"])
         let secret = try XCTUnwrap(mac.body?["secret"]?.stringValue)
         let admin = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": "x", "preset": "admin"]).status
         XCTAssertEqual(admin, 403)
         let written = try await call("PUT", "/cas/v1/refs/x", bearer: secret, body: Data("x".utf8)).status
         XCTAssertNotEqual(written, 403)
-        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["review": false])
+        _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["level": "read"])
         let refused = try await call("PUT", "/cas/v1/refs/x", bearer: secret, body: Data("x".utf8)).status
         XCTAssertEqual(refused, 403)
         let read = try await call("GET", "/cas/v1/hello", bearer: secret).status

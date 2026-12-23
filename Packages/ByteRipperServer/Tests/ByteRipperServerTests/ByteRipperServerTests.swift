@@ -527,7 +527,7 @@ final class ServerTests: XCTestCase {
         let accounts = try AccountStore(database: database)
         let ada = try accounts.addFirstAdministrator(login: "ada", name: "", password: "correct horse")
         _ = try accounts.add(login: "max", name: "", role: .admin, temporaryPassword: "correct horse")
-        _ = try accounts.update(ada.id, role: .user, review: true)
+        _ = try accounts.update(ada.id, role: .user, level: .review)
         func asAda() async throws -> [String] {
             let session = try ServerAuthorizer(database: database).startSession(of: ada.id)
             var request = URLRequest(url: URL(string: "admin/api/issues", relativeTo: base)!)

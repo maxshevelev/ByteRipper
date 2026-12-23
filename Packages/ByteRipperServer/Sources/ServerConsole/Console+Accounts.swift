@@ -74,24 +74,28 @@ extension Console {
                               "roles": .array(Role.allCases.map { .string($0.rawValue) })])
         }
         add("POST", "/admin/api/accounts", .permission(.accountsManage), 4096) { request in
-            struct Making: Decodable { let login: String; let name: String?; let role: String; let review: Bool? }
+            struct Making: Decodable { let login: String; let name: String?; let role: String; let level: String?; let review: Bool? }
             let making = try request.json(Making.self)
             let role = try Self.role(making.role)
+            let level = try Self.level(making.level, review: making.review)
             let password = AccountStore.makeTemporaryPassword()
             let made = try Self.refusing {
                 try authorizer.accounts.add(login: making.login, name: making.name ?? "", role: role,
-                                            review: making.review ?? false, temporaryPassword: password)
+                                            level: level ?? .read, temporaryPassword: password)
             }
             say(request, "made account \(made.login), \(Self.described(made))")
             return Self.json(["account": Self.account(made, you: nil), "password": .string(password)])
         }
         add("POST", "/admin/api/accounts/:id", .permission(.accountsManage), 4096) { request in
-            struct Changing: Decodable { let name: String?; let role: String?; let review: Bool?; let disabled: Bool? }
+            struct Changing: Decodable {
+                let name: String?; let role: String?; let level: String?; let review: Bool?; let disabled: Bool?
+            }
             let change = try request.json(Changing.self)
             let role = try change.role.map(Self.role)
+            let level = try Self.level(change.level, review: change.review)
             let changed = try Self.refusing {
                 try authorizer.accounts.update(request.parameters["id"] ?? "", name: change.name, role: role,
-                                               review: change.review, disabled: change.disabled)
+                                               level: level, disabled: change.disabled)
             }
             say(request, "changed account \(changed.login): \(Self.described(changed))")
             return Self.json(["account": Self.account(changed, you: request.principal?.account)])
@@ -302,8 +306,9 @@ extension Console {
             "login": .string(account.login),
             "name": .string(account.name),
             "role": .string(account.role.rawValue),
-            "review": .bool(account.permissions.contains(.review)),
-            "review_by_role": .bool(!account.role.takesReview),
+            "level": .string(account.level.rawValue),
+            // What its tokens may do: shown before a token is given to it.
+            "token_rights": .array(account.permissions.tokenRights.map(\.rawValue).sorted().map { .string($0) }),
             "disabled": .bool(account.disabled),
             "must_change_password": .bool(account.temporaryPassword),
             "created": .string(date(account.created)),
@@ -314,8 +319,21 @@ extension Console {
     }
 
     private static func described(_ account: AccountStore.Account) -> String {
-        [account.role.rawValue, account.permissions.contains(.review) ? "review" : nil,
+        [account.role.rawValue, account.role.level == nil ? account.level.rawValue : nil,
          account.disabled ? "disabled" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// `review` is what a page open since the builds before levels sends.
+    private static func level(_ name: String?, review: Bool?) throws -> AccessLevel? {
+        guard review == nil else {
+            throw HTTPError(.badRequest, "This page is from an earlier version of the server. Reload it.")
+        }
+        return try name.map {
+            guard let level = AccessLevel(rawValue: $0) else {
+                throw HTTPError(.badRequest, "no level \($0): \(AccessLevel.allCases.map(\.rawValue).joined(separator: ", "))")
+            }
+            return level
+        }
     }
 
     private static func role(_ name: String) throws -> Role {

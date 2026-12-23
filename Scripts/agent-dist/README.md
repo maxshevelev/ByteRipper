@@ -57,7 +57,7 @@ BYTERIPPER_AGENT_TOKEN_FILE=~/ByteRipperDocker/agent-token.txt
 ```
 
 The token is one with the `agent` right, made in that server's console by a
-user who may review.
+user at the level Review.
 `scripts/agent.sh` then checks the server answers and opens the session on its
 `/mcp`; the token goes into the session's environment, never into
 `.mcp.json`. `start-server.sh` refuses to start this copy's own server while

@@ -98,13 +98,13 @@ final class TokenStoreTests: XCTestCase {
     /// back what it was made with when the account does.
     func testATokenIsCutToItsAccount() throws {
         let accounts = try accounts()
-        let ada = try accounts.add(login: "ada", name: "", role: .user, review: true, temporaryPassword: "0123456789")
+        let ada = try accounts.add(login: "ada", name: "", role: .user, level: .review, temporaryPassword: "0123456789")
         let (token, secret) = try store.add(name: "mac", rights: TokenPreset.app.rights, account: ada)
         XCTAssertEqual(token.name, "ada/mac")
         XCTAssertEqual(try store.principal(for: secret)?.rights, TokenPreset.app.rights)
         XCTAssertEqual(try store.principal(for: secret)?.account, ada.id)
 
-        let reading = try accounts.update(ada.id, review: false)
+        let reading = try accounts.update(ada.id, level: .analyse)
         XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead])
         // Its agent goes on reading, and the server knows it only reads.
         let (_, agent) = try store.add(name: "agent", rights: TokenPreset.agent.rights, account: reading)
@@ -114,7 +114,12 @@ final class TokenStoreTests: XCTestCase {
         XCTAssertEqual(try store.principal(for: nobodys)?.readOnly, false, "one from before accounts keeps its rights")
         assertFails(.rightsBeyondAccount([.casWrite, .ghidraUse]),
                     try store.add(name: "b", rights: TokenPreset.app.rights, account: reading))
-        _ = try accounts.update(ada.id, review: true)
+        // At `read` no agent of theirs gets in, by whatever token.
+        let person = try accounts.update(ada.id, level: .read)
+        XCTAssertEqual(try store.principal(for: agent)?.rights, [.casRead])
+        assertFails(.rightsBeyondAccount([.agent]),
+                    try store.add(name: "c", rights: TokenPreset.agent.rights, account: person))
+        _ = try accounts.update(ada.id, level: .review)
         XCTAssertEqual(try store.principal(for: secret)?.rights, TokenPreset.app.rights)
         XCTAssertEqual(try store.principal(for: agent)?.readOnly, false)
 
@@ -132,7 +137,7 @@ final class TokenStoreTests: XCTestCase {
         XCTAssertEqual(try store.principal(for: secret)?.permissions, Set(Permission.allCases.map(\.rawValue)))
         _ = try accounts.update(ada.id, role: .user)
         XCTAssertEqual(try store.principal(for: secret)?.permissions, [])
-        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead, .agent])
+        XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead])
         XCTAssertEqual(try store.principal(for: secret)?.readOnly, true)
     }
 
@@ -369,7 +374,7 @@ final class ServerAuthorizerTests: XCTestCase {
         assertRefused(.unauthorized, try permissions(first))
 
         let session = try authorizer.signIn(login: "ada", password: "battery staple")
-        XCTAssertEqual(try permissions(session), ["console.read", "records.own", "tokens.own"])
+        XCTAssertEqual(try permissions(session), ["analyse", "console.read", "records.own", "tokens.own"])
         _ = try authorizer.accounts.update(ada.id, role: .user)
         XCTAssertEqual(try permissions(session), ["records.own", "tokens.own"])
         _ = try authorizer.accounts.update(ada.id, disabled: true)

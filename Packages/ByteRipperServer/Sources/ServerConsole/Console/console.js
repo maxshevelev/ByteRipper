@@ -2474,7 +2474,9 @@
     const revoked = h("div", {});
     const root = h("div", { class: "stack" },
       can("review") ? null : h("div", { class: "notice" }, icon("alert", 16),
-        h("div", { text: "Your account and its agents read the published analyses. To review modules and publish, ask an administrator for the review permission." })),
+        h("div", { text: can("analyse")
+          ? "Your account and its agents read the published analyses. To review modules and publish, ask an administrator for the level Review."
+          : "Your account reads the published analyses. For an agent that reads them, ask an administrator for the level Analyse; to review modules and publish, for Review." })),
       live.root, revoked);
 
     function update(data) {
@@ -2552,14 +2554,41 @@
     await act(() => call("POST", `/admin/api/tokens/${token.id}/revoke`), `${token.name} revoked`);
   }
 
+  // What a token can do with another owner that it cannot now, and the other
+  // way round. An agent's token of nobody's has every tool, as a reviewer's.
+  function givenAway(token, accounts, to) {
+    const withheld = token.withheld || [];
+    const now = token.rights.filter((right) => !withheld.includes(right));
+    const then = token.rights.filter((right) => to.token_rights.includes(right));
+    const lost = now.filter((right) => !then.includes(right));
+    const gained = then.filter((right) => !now.includes(right));
+    const reviews = (account) => account.token_rights.includes("ghidra.use");
+    const owner = token.account && accounts.find((a) => a.id === token.account.id);
+    const agentNow = now.includes("agent") && (!token.account || Boolean(owner && reviews(owner)));
+    const agentThen = then.includes("agent") && reviews(to);
+    const words = [];
+    if (lost.length) words.push(`With ${to.login} it loses ${lost.join(", ")}.`);
+    if (gained.length) words.push(`With ${to.login} it gains ${gained.join(", ")}.`);
+    if (then.includes("agent") && agentNow && !agentThen) words.push("Its agent will only read: no dumps, no Ghidra, no publishing.");
+    if (now.includes("agent") && !agentNow && agentThen) words.push("Its agent will review and publish too.");
+    return words.join(" ") || "It can do what it does now.";
+  }
+
   async function giveToken(token, accounts) {
     const select = h("select", { class: "field select", "aria-label": "User" }, accounts.map((account) =>
       h("option", { value: account.id, selected: Boolean(token.account && token.account.id === account.id),
         text: account.name === account.login ? account.login : `${account.login} — ${account.name}` })));
+    const loses = h("div", { class: "hint" });
+    const tell = () => {
+      const account = accounts.find((a) => a.id === select.value);
+      loses.textContent = account ? givenAway(token, accounts, account) : "";
+    };
+    select.addEventListener("change", tell);
+    tell();
     const done = await dialog({
       icon: "users", title: `Whose is “${token.name}”?`,
       text: "The user sees the token, and the issues and tickets of the agents that use it. From now on it may do no more than its user may.",
-      body: select,
+      body: h("div", { class: "form" }, select, loses),
       actions: [{ label: "Cancel", kind: "ghost", value: false }, { label: "Give", kind: "primary", value: true, focus: true }],
     });
     if (done) await act(() => call("POST", `/admin/api/tokens/${token.id}/account`, { account: select.value }), "Token given");
@@ -2571,6 +2600,13 @@
     admin: "Full control: users, tokens, documents, every issue and ticket. Reviews and publishes.",
     observer: "Sees the whole console and changes nothing in it. Their tokens and agents read the published analyses.",
     user: "Makes tokens for their own clients and follows the issues and tickets of their own agents.",
+  };
+
+  // What a user is given, each with the one before it; the other roles have theirs.
+  const LEVEL_NOTES = {
+    read: "Reads every published analysis in ByteRipper, the code included. No agent.",
+    analyse: "The user's agent reads the published analyses too, and changes none.",
+    review: "Creates modules, reviews them and publishes, those already reviewed too.",
   };
 
   function mountAccounts(actions) {
@@ -2595,7 +2631,7 @@
   function accountTable(accounts) {
     return h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {},
-        h("th", { text: "User" }), h("th", { text: "Role" }), h("th", { text: "Review" }), h("th", { text: "State" }),
+        h("th", { text: "User" }), h("th", { text: "Role" }), h("th", { text: "Level" }), h("th", { text: "State" }),
         h("th", { text: "Last sign-in" }), h("th", {}))),
       h("tbody", {}, accounts.map((account) => h("tr", { class: account.disabled ? "dim" : "" },
         h("td", {}, h("div", { class: "row" },
@@ -2605,13 +2641,13 @@
               account.you ? h("span", { class: "pill accent plain", text: "you" }) : null),
             h("div", { class: "doc-path", text: account.login })))),
         h("td", { text: account.role }),
-        h("td", {}, account.review ? h("span", { class: "pill ok", text: "yes" }) : h("span", { class: "muted", text: "no" })),
+        h("td", { text: account.level }),
         h("td", {}, account.disabled ? h("span", { class: "pill danger", text: "Disabled" })
           : account.must_change_password ? h("span", { class: "pill warn", title: "Signed in, the user must choose a password first", text: "Temporary password" })
             : h("span", { class: "pill ok", text: "Active" })),
         h("td", { class: "muted", text: ago(account.signed_in) }),
         h("td", { class: "actions" },
-          iconButton("pencil", "Name, role and review", () => editAccount(account)),
+          iconButton("pencil", "Name, role and level", () => editAccount(account)),
           account.you ? null : iconButton("key", "Give a temporary password", () => resetPassword(account)),
           account.disabled
             ? iconButton("check", "Let in again", () => act(() => call("POST", `/admin/api/accounts/${account.id}`, { disabled: false }), `${account.login} may sign in again`))
@@ -2621,8 +2657,18 @@
   // The fields a new user and an edited one share.
   function accountFields(account) {
     const name = textField("account-name", "Name", { autocomplete: "off", value: account.name || "", maxlength: "100" });
-    const review = h("input", { type: "checkbox", checked: Boolean(account.review) });
-    const reviewRow = h("label", { class: "check" }, review, "May review modules and publish reviews");
+    const levelNote = h("div", { class: "preset-note" });
+    const levels = h("div", { class: "seg" });
+    let level = account.role === "user" && account.level || "read";
+    const chooseLevel = (which) => {
+      level = which;
+      [...levels.children].forEach((b) => b.classList.toggle("on", b.dataset.level === which));
+      levelNote.textContent = LEVEL_NOTES[which];
+    };
+    append(levels, Object.keys(LEVEL_NOTES).map((which) =>
+      h("button", { type: "button", "data-level": which, onclick: () => chooseLevel(which) }, which[0].toUpperCase() + which.slice(1))));
+    chooseLevel(level);
+    const levelRow = h("div", {}, h("div", { class: "label", text: "Level" }), levels, levelNote);
     const note = h("div", { class: "preset-note" });
     const seg = h("div", { class: "seg" });
     let role = account.role || "user";
@@ -2630,14 +2676,14 @@
       role = which;
       [...seg.children].forEach((b) => b.classList.toggle("on", b.dataset.role === which));
       note.textContent = ROLE_NOTES[which];
-      reviewRow.hidden = which !== "user";
+      levelRow.hidden = which !== "user";
     };
     append(seg, Object.keys(ROLE_NOTES).map((which) =>
       h("button", { type: "button", "data-role": which, onclick: () => choose(which) }, which[0].toUpperCase() + which.slice(1))));
     choose(role);
     return {
-      root: [name.root, h("div", {}, h("div", { class: "label", text: "Role" }), seg), note, reviewRow],
-      values: () => ({ name: name.input.value.trim(), role, review: role === "user" && review.checked }),
+      root: [name.root, h("div", {}, h("div", { class: "label", text: "Role" }), seg), note, levelRow],
+      values: () => ({ name: name.input.value.trim(), role, ...(role === "user" ? { level } : {}) }),
     };
   }
 
@@ -2667,7 +2713,7 @@
   async function editAccount(account) {
     const fields = accountFields(account);
     const done = await dialog({
-      icon: "pencil", title: account.login, text: "The user's tokens follow: without review they only read.",
+      icon: "pencil", title: account.login, text: "The user's tokens follow at once: each does no more than the level allows.",
       body: h("div", { class: "form" }, fields.root),
       actions: [{ label: "Cancel", kind: "ghost", value: false }, { label: "Save", kind: "primary", value: true, focus: true }],
     });
@@ -2716,8 +2762,8 @@
     custom: "Pick the rights one by one. Every token reads the store.",
   };
 
-  // What an agent's token is for an account that may not review.
-  const AGENT_READS = "The server's MCP over HTTP at /mcp, read only: the published analyses and the registries. An agent that reviews needs the review permission.";
+  // What an agent's token is for an account at the level Analyse.
+  const AGENT_READS = "The server's MCP over HTTP at /mcp, read only: the published analyses and the registries. An agent that reviews needs the level Review.";
 
   function newToken({ presets, rights }) {
     const name = h("input", { class: "field", placeholder: "e.g. studio-mac", autocomplete: "off", spellcheck: "false" });

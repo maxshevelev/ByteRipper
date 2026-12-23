@@ -41,7 +41,7 @@ public enum ServerTools {
         return tools
     }
 
-    /// What an agent gets whose account may not review: the base of published
+    /// What an agent gets whose account is at `analyse`: the base of published
     /// analyses, read, and reports about the tools with the answers to them.
     /// The dumps and Ghidra's programs, which hold unpublished work, are a
     /// review's. Named one by one: a new tool is a reader's only when it is
@@ -87,7 +87,7 @@ public enum ServerTools {
 
     public static let readingInstructions = """
         This server keeps the published code analyses of firmware modules, and this connection reads them: its \
-        account has no review permission. `ghidra_modules` lists the modules by name and SHA-256, `code_query` with \
+        account is not at the review level. `ghidra_modules` lists the modules by name and SHA-256, `code_query` with \
         a `module` reads one — functions, C, references, strings, usages — `code_catalog` lists what was reviewed by \
         board and firmware, and `library_registry`, \
         `guid_registry` and `register_registry` read what the modules share. Addresses and sizes are hex \

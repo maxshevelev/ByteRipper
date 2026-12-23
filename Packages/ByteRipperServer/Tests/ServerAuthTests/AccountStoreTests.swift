@@ -65,25 +65,50 @@ final class AccountStoreTests: XCTestCase {
         assertFails(.badPassword, try accounts.add(login: "bob", name: "", role: .user, temporaryPassword: "short"))
     }
 
-    func testReviewIsGivenToAUserAndToNobodyElse() throws {
+    /// §8: each level holds the one before it; the other roles have theirs.
+    func testALevelIsGivenToAUserAndToNobodyElse() throws {
         let ada = try accounts.add(login: "ada", name: "", role: .user, temporaryPassword: password)
+        XCTAssertEqual(ada.level, .read, "a new account reads")
         XCTAssertEqual(ada.permissions, [.tokensOwn, .recordsOwn])
-        XCTAssertEqual(ada.permissions.tokenRights, [.casRead, .agent])
-        let reviewing = try accounts.update(ada.id, review: true)
-        XCTAssertEqual(reviewing.permissions, [.tokensOwn, .recordsOwn, .review])
+        XCTAssertEqual(ada.permissions.tokenRights, [.casRead])
+        let analysing = try accounts.update(ada.id, level: .analyse)
+        XCTAssertEqual(analysing.permissions, [.tokensOwn, .recordsOwn, .analyse])
+        XCTAssertEqual(analysing.permissions.tokenRights, [.casRead, .agent])
+        let reviewing = try accounts.update(ada.id, level: .review)
+        XCTAssertEqual(reviewing.permissions, [.tokensOwn, .recordsOwn, .analyse, .review])
         XCTAssertEqual(reviewing.permissions.tokenRights, [.casRead, .casWrite, .ghidraUse, .agent])
-        let observing = try accounts.update(ada.id, role: .observer, review: true)
-        XCTAssertEqual(observing.permissions, [.consoleRead, .tokensOwn, .recordsOwn])
+        XCTAssertEqual(try accounts.update(ada.id, name: "Ada").level, .review, "another change leaves it")
+        let observing = try accounts.update(ada.id, role: .observer, level: .review)
+        XCTAssertEqual(observing.level, .analyse)
+        XCTAssertEqual(observing.permissions, [.consoleRead, .tokensOwn, .recordsOwn, .analyse])
         XCTAssertEqual(observing.permissions.tokenRights, [.casRead, .agent])
-        // Not brought back by the role alone.
-        XCTAssertFalse(try accounts.update(ada.id, role: .user).review)
-        XCTAssertEqual(try accounts.update(ada.id, disabled: true).permissions, [])
+        // Neither the role's level nor the one before it comes back.
+        XCTAssertEqual(try accounts.update(ada.id, role: .user).level, .read)
+        XCTAssertEqual(try accounts.update(ada.id, role: .admin).level, .review)
+        XCTAssertEqual(try accounts.update(ada.id, role: .user, disabled: true).permissions, [])
+    }
+
+    /// The base of a build before levels: a user keeps what they could do.
+    func testTheEarlierReviewPermissionBecomesALevel() throws {
+        let scratch = try ScratchDirectory("AccountStoreTests")
+        do {
+            let earlier = try Database(url: scratch.url.appendingPathComponent(ServerSchema.fileName),
+                                       steps: Array(ServerSchema.steps.prefix(2)))
+            for (login, role, review) in [("ada", "user", 1), ("bob", "user", 0), ("eve", "admin", 0), ("olga", "observer", 0)] {
+                try earlier.run("INSERT INTO account (id, login, name, role, review, password, created) VALUES (?1, ?1, ?1, ?2, ?3, 'x', 1)",
+                                [.text(login), .text(role), .int(Int64(review))])
+            }
+        }
+        let moved = try AccountStore(database: try ServerSchema.open(in: scratch.url), rounds: 10)
+        XCTAssertEqual(try moved.all().map(\.level), [.review, .analyse, .review, .analyse])
+        XCTAssertEqual(try moved.update("olga", role: .user).level, .read)
+        XCTAssertEqual(try moved.add(login: "new", name: "", role: .user, temporaryPassword: password).level, .read)
     }
 
     func testOnlyAnAdministratorMayHoldTheAdminRight() {
         XCTAssertEqual(Role.admin.permissions.tokenRights, Set(HTTPRight.allCases))
         for role in Role.allCases where role != .admin {
-            XCTAssertFalse(role.permissions.union([.review]).tokenRights.contains(.admin))
+            XCTAssertFalse(role.permissions.union(AccessLevel.review.permissions).tokenRights.contains(.admin))
         }
     }
 

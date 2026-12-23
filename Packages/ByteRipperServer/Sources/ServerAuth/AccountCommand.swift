@@ -53,7 +53,7 @@ public enum AccountCommand: Equatable, Sendable {
             guard !all.isEmpty else { return "no accounts yet: open the console and make the administrator's" }
             return all.map { account in
                 var words = [account.login, account.role.rawValue]
-                if account.review { words.append("review") }
+                if account.role.level == nil { words.append(account.level.rawValue) }
                 if account.disabled { words.append("disabled") }
                 return words.joined(separator: "  ")
             }.joined(separator: "\n")
