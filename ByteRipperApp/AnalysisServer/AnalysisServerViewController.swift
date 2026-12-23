@@ -32,6 +32,9 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private let split = ALSplitView()
     private var roots: [CatalogTreeNode] = []
     private var loading: Task<Void, Never>?
+    /// The catalogue on screen is the server's, read in full: bringing the
+    /// tab forward again does not read it again.
+    private var catalogueShown = false
     private var observer: NSObjectProtocol?
     private var zoomWatch: NSObjectProtocol?
     private let scroll = NSScrollView()
@@ -149,11 +152,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         showState()
     }
 
-    /// The tab was brought forward: the catalogue is read again, as it is now.
+    /// The tab was brought forward. The catalogue is read only when the tab
+    /// is not showing it already — the first time, after a failure, or with
+    /// a read under way; Refresh reads it again at will.
     func refresh() {
         loadViewIfNeeded()
         showState()
-        loadCatalogue()
+        if !catalogueShown, loading == nil { loadCatalogue() }
     }
 
     // MARK: - The connection
@@ -165,6 +170,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     private func locationChanged() {
         let wasShowingTree = !split.isHidden
+        if !isConnected { catalogueShown = false }
         showState()
         if isConnected, !wasShowingTree || roots.isEmpty { loadCatalogue() }
     }
@@ -189,7 +195,9 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     }
 
     private func showMessage(_ text: String) {
+        // `loading` is nil whenever no read is under way.
         loading?.cancel()
+        loading = nil
         summaryPopover?.close()
         messageLabel.stringValue = text
         messageLabel.isHidden = false
@@ -239,9 +247,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         loading?.cancel()
         if roots.isEmpty { showMessage(L("Reading the catalogue…")) }
         loading = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.loading = nil } }
             do {
                 let overview = try await client.overview()
                 guard let self, !Task.isCancelled else { return }
+                self.catalogueShown = true
                 let open = self.openFirmware()
                 let chosen = self.pendingChoice ?? self.choiceKey(ofRow: self.outline.selectedRow)
                 // "Unknown" only while it holds a module.
@@ -259,6 +269,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 // A read a later one replaced says nothing: the later one
                 // draws the tab (a cancelled request arrives as an error too).
                 guard !Task.isCancelled else { return }
+                self?.catalogueShown = false
                 self?.roots = []
                 self?.outline.reloadData()
                 self?.showMessage(other.serverIsNewer
@@ -266,6 +277,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                     : L("The analysis server keeps an older catalogue than this version of ByteRipper reads. Update the server to see it."))
             } catch {
                 guard !Task.isCancelled else { return }
+                self?.catalogueShown = false
                 self?.roots = []
                 self?.outline.reloadData()
                 self?.showMessage(Self.failure(error))
