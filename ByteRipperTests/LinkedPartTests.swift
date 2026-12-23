@@ -309,6 +309,105 @@ final class LinkedPartTests: XCTestCase {
         XCTAssertEqual(controller.fragments.expanded, id, "the panel did not move")
     }
 
+    /// A redraw waits for the store, and the reader goes on meanwhile: the new
+    /// reading opens where the reader is, not where the panel stood when asked.
+    func testARedrawKeepsWhereTheReaderWentMeanwhile() async throws {
+        let (first, second, one, bytes) = try twoReadings()
+        let controller = try makeController(opening: [UInt8](repeating: 0xAA, count: 0x300))
+        controller.openCode(
+            named: "CpuPei body", from: controller.windowModel.pane1,
+            source: 0x100..<0x200, manifest: first,
+            artifact: try JSONDecoder().decode(CodeArtifact.self, from: one),
+            codec: ReadOnlyPartCodec(bytes, title: L("This cannot be put back"),
+                                     reason: L("A code analysis is a snapshot; edit the dump and analyze the module again.")))
+        let id = try XCTUnwrap(controller.fragments.expanded)
+        XCTAssertEqual(controller.fragments.codePane(id)?.manifest.recipe.id, first.recipe.id)
+
+        let view = try XCTUnwrap(controller.fragments.codePane(id))
+        XCTAssertEqual(view.selectedFunction?.name, "first")
+        view.showDecompiledC(true)
+        controller.fragments.redrawCode(id, with: second)
+        // Before the store has answered.
+        view.selectFunction(at: 1)
+        view.showDecompiledC(false)
+        try await until {
+            controller.fragments.codePane(id)?.manifest.recipe.id == second.recipe.id
+        }
+        XCTAssertEqual(view.selectedFunction?.name, "other", "the reader is not put back")
+        XCTAssertFalse(view.showsDecompiledC)
+    }
+
+    /// Two analyses of one module in a store of their own: `first` and `other`,
+    /// then `second` and `other`; with the first's artifact and the bytes.
+    private func twoReadings() throws -> (AnalysisManifest, AnalysisManifest, Data, [UInt8]) {
+        let bytes = [UInt8](repeating: 0x90, count: 0x100)
+        let one = Data("""
+        {"script_version":2,"ghidra":"12.1.2","functions":[
+          {"entry":"0x0","name":"first","instructions":[
+            {"address":"0x0","bytes":"90","mnemonic":"NOP","text":"NOP"}]},
+          {"entry":"0x10","name":"other","instructions":[
+            {"address":"0x10","bytes":"90","mnemonic":"NOP","text":"NOP"}]}]}
+        """.utf8)
+        let two = Data("""
+        {"script_version":2,"ghidra":"12.2","functions":[
+          {"entry":"0x0","name":"second","instructions":[
+            {"address":"0x0","bytes":"90","mnemonic":"NOP","text":"NOP"}]},
+          {"entry":"0x10","name":"other","instructions":[
+            {"address":"0x10","bytes":"90","mnemonic":"NOP","text":"NOP"}]}]}
+        """.utf8)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RecipeStore-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let store = try ContentStore(root: root)
+        let module = ModuleIdentity(sha256: SHA256Digest(data: Data(bytes)),
+                                    size: bytes.count, name: "CpuPei", kind: "TE",
+                                    language: "x86:LE:32:default", imageBase: "0x0")
+        let first = try store.putAnalysis(
+            module: module,
+            recipe: AnalysisRecipe(id: "code-v2-ghidra-12.1.2", exporter: 2,
+                                   ghidra: "12.1.2", script: "ExportCode.java"),
+            artifact: one)
+        let second = try store.putAnalysis(
+            module: module,
+            recipe: AnalysisRecipe(id: "code-v3-ghidra-12.2", exporter: 3,
+                                   ghidra: "12.2", script: "ExportCode.java"),
+            artifact: two)
+        let previousRoot = UEFIToolModule.codeAnalysisRoot
+        UEFIToolModule.codeAnalysisRoot = root
+        addTeardownBlock { UEFIToolModule.codeAnalysisRoot = previousRoot }
+        return (first, second, one, bytes)
+    }
+
+    /// The same in a tab, where the reader may also leave the module: a second
+    /// file opened while the store is read stays open beside the first.
+    func testARedrawOfATabsCodeLeavesAComparisonAlone() async throws {
+        let (first, second, one, bytes) = try twoReadings()
+        let controller = try makeController(opening: bytes)
+        let pane = controller.windowModel.pane1
+        controller.installCodeScreen(CodeScreen(
+            manifest: first, artifact: try JSONDecoder().decode(CodeArtifact.self, from: one),
+            bytes: Data(bytes)), on: pane)
+        controller.apply(mode: .singleFile)
+        let view = try XCTUnwrap(controller.codeScreenView)
+
+        controller.redrawCodeScreen(with: second, for: pane)
+        view.selectFunction(at: 1)
+        try await until { view.manifest.recipe.id == second.recipe.id }
+        XCTAssertEqual(view.manifest.recipe.id, second.recipe.id)
+        XCTAssertEqual(view.selectedFunction?.name, "other", "the reader is not put back")
+
+        controller.redrawCodeScreen(with: first, for: pane)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("beside-\(UUID().uuidString).bin")
+        try Data(bytes).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try controller.windowModel.pane2.open(url: url)
+        controller.apply(mode: .comparison)
+        XCTAssertNil(controller.codeScreenView)
+        for _ in 0..<40 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(controller.mode, .comparison, "the comparison is not thrown out")
+    }
+
 
     /// The agent reads the same typed artifact the panel shows: no second
     /// parse, and the module offset beside Ghidra's address.

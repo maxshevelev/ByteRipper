@@ -168,6 +168,11 @@ final class ZoomToFitTests: XCTestCase {
         controller.showWindow(nil)
         defer { window.orderOut(nil) }
         let empty = try XCTUnwrap(findEmptyView(in: window.contentView!))
+        // At the top of the screen, with room to grow: where the window opened
+        // steps down from the host's own, whose place outlives a run, and a
+        // window too low for the notes rises to stay on screen.
+        let visible = try XCTUnwrap(window.screen ?? NSScreen.main).visibleFrame
+        window.setFrameTopLeftPoint(NSPoint(x: visible.minX, y: visible.maxY))
         let fitted = window.frame
         let notes = Array(repeating: "A long sentence about what this release reads that wraps.", count: 12)
             .joined(separator: " ")

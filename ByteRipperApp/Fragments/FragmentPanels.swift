@@ -576,16 +576,7 @@ import ToolModuleKit
     /// grow or move — this is a screen changing its reading, not a panel
     /// arriving.
     private func drawAnalysis(_ id: FragmentDock.PanelID, manifest: AnalysisManifest) {
-        guard let entry = entries[id], case .code(let current) = entry.screen,
-              let view = entry.codePane else { return }
-        let history = view.carriedHistory
-        var screen = current
-        screen.selectedFunction = view.selectedFunctionIndex
-        screen.selectedInstruction = view.selectedInstructionIndex
-        screen.place = view.selectedLocation
-        screen.showsC = view.showsDecompiledC
-        screen.topLines = view.topLinePositions
-        screen.search = view.searchTabState
+        guard let view = entries[id]?.codePane else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let artifact: CodeArtifact
@@ -597,6 +588,10 @@ import ToolModuleKit
                     error, onServer: CodeAnalysisLocation.shared.remote != nil))
                 return
             }
+            // The panel as it stands now, not as it stood when the store was
+            // asked: the reader went on meanwhile. The panel may have closed.
+            guard let entry = self.entries[id], case .code(let screen) = self.screen(of: entry),
+                  let history = entry.codePane?.carriedHistory else { return }
             let next = CodeScreen(manifest: manifest, artifact: artifact,
                                   bytes: screen.bytes,
                                   selectedFunction: screen.selectedFunction,
@@ -605,6 +600,9 @@ import ToolModuleKit
                                   showsC: screen.showsC,
                                   topLines: screen.topLines,
                                   dependencies: screen.dependencies,
+                                  newMarks: screen.newMarks,
+                                  comparisons: screen.comparisons,
+                                  openCalls: screen.openCalls,
                                   search: screen.search)
             self.replaceCodeScreen(id, with: next)
             self.entries[id]?.codePane?.adoptHistory(history)
@@ -614,15 +612,8 @@ import ToolModuleKit
     /// Puts a different code reading in the panel's code pane. Only the data
     /// changes: the pane, its tab, its search, the dump beside it, the dock
     /// and the panel's place stay where they are.
-    private func replaceCodeScreen(_ id: FragmentDock.PanelID, with next: CodeScreen) {
+    private func replaceCodeScreen(_ id: FragmentDock.PanelID, with screen: CodeScreen) {
         guard let entry = entries[id], let codePane = entry.codePane else { return }
-        // What the panel holds as it stands now, not as it stood when the store
-        // was asked: the marks the reader has not opened yet stay with it, or a
-        // redraw of a reading that did not move would take them.
-        var screen = next
-        screen.newMarks = codePane.newMarks
-        screen.comparisons = codePane.keptComparisons
-        screen.openCalls = codePane.openCallEntries
         let previous = codePane.artifact
         let shown = entry.screen
         codePane.adoptReading(manifest: screen.manifest,

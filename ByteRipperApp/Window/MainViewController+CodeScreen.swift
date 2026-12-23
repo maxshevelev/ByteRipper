@@ -67,76 +67,69 @@ extension MainViewController {
 
     /// The tab's code screen drawn again from `manifest`'s artifact — a later
     /// revision, or another recipe the store now holds — at the
-    /// same place, with the same back and forward, the same ASM/C side.
+    /// same place, with the same back and forward, the same ASM/C side. Only
+    /// the data changes, never the views: the navigator's tab, its filter and
+    /// the dump stay as the reader left them (as a dock panel does,
+    /// `FragmentPanels.replaceCodeScreen`).
     func redrawCodeScreen(with manifest: AnalysisManifest, for pane: PaneViewModel) {
-        guard let current = codeScreen, current.pane === pane else { return }
-        captureCodeScreenState()
-        guard let current = codeScreen else { return }
-        let screen = current.screen
-        let history = codeScreenView?.carriedHistory
-        let dumpVisible = codeScreenView?.isHexDumpVisible ?? true
+        guard shownCodeView(of: pane) != nil else { return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            let read = await CodeAnalysisStore.analysisCode(for: manifest)
+            // The reader went on meanwhile. A module left for another, or for
+            // a comparison, is not on screen, and nothing is drawn over what is.
+            guard let self, let view = self.shownCodeView(of: pane) else { return }
             let artifact: CodeArtifact
-            switch await CodeAnalysisStore.analysisCode(for: manifest) {
-            case let .success(read):
-                artifact = read
+            switch read {
+            case let .success(code):
+                artifact = code
             case let .failure(error):
-                self.codeScreenView?.recipeLoadFailed(problem: CodeAnalysisLocation.analysisProblem(
+                view.recipeLoadFailed(problem: CodeAnalysisLocation.analysisProblem(
                     error, onServer: CodeAnalysisLocation.shared.remote != nil))
                 return
             }
-            var next = CodeScreen(manifest: manifest, artifact: artifact,
+            // The screen as it stands now, not as it stood when the store was
+            // asked.
+            self.captureCodeScreenState()
+            guard let screen = self.codeScreen?.screen else { return }
+            let history = view.carriedHistory
+            let next = CodeScreen(manifest: manifest, artifact: artifact,
                                   bytes: screen.bytes,
                                   selectedFunction: screen.selectedFunction,
                                   selectedInstruction: screen.selectedInstruction,
                                   place: screen.place,
                                   showsC: screen.showsC,
-                                  topLines: screen.topLines)
-            // A later revision of the same reading: the pane drawn next marks
-            // the functions it changed. Another recipe is a different
-            // reading, not a revision, and marks nothing.
+                                  topLines: screen.topLines,
+                                  dependencies: screen.dependencies,
+                                  newMarks: screen.newMarks,
+                                  comparisons: screen.comparisons,
+                                  openCalls: screen.openCalls,
+                                  search: screen.search)
+            // A later revision of the same reading: the functions it changed
+            // are marked. Another recipe is a different reading, not a
+            // revision, and marks nothing.
+            var previous: (revision: Int, artifact: CodeArtifact)?
             if screen.manifest.recipe.id == manifest.recipe.id,
                let before = screen.manifest.reading?.rev,
                let now = manifest.reading?.rev, now > before {
-                self.pendingCodeRevisionChange = self.codeScreenView?.artifact
-                self.pendingCodeRevision = before
-            } else {
-                self.pendingCodeRevisionChange = nil
-                self.pendingCodeRevision = nil
+                previous = (before, view.artifact)
             }
-            // What the screen holds as it stands now, not as it stood when the
-            // store was asked.
-            next.newMarks = self.codeScreenView?.newMarks ?? screen.newMarks
-            next.comparisons = self.codeScreenView?.keptComparisons ?? screen.comparisons
-            next.openCalls = self.codeScreenView?.openCallEntries ?? screen.openCalls
-            next.search = self.codeScreenView.map(\.searchTabState) ?? screen.search
             self.codeScreen = (pane, pane.document, next)
-            // The screen already drawn takes the new reading: only the data
-            // changes, never the views — the navigator's tab, its filter and
-            // the dump stay as the reader left them (as a dock panel does,
-            // `FragmentPanels.replaceCodeScreen`).
-            if let view = self.codeScreenView {
-                let previous = self.pendingCodeRevision.flatMap { revision in
-                    self.pendingCodeRevisionChange.map { (revision, $0) }
-                }
-                view.adoptReading(manifest: next.manifest,
-                                  model: CodeModel(artifact: next.artifact, moduleBytes: next.bytes))
-                view.loadModuleDescription()
-                self.applyCodeNotes()
-                if let previous { view.markRevisionChange(from: previous.1, revision: previous.0) }
-                self.pendingCodeRevisionChange = nil
-                self.pendingCodeRevision = nil
-                wireCodeRevisions(view, previous: previous)
-                presentCodeScreen(next, on: view)
-                view.focusSelectedFunction()
-                if let history { view.adoptHistory(history) }
-                return
-            }
-            self.apply(mode: .singleFile)
-            self.codeScreenView?.setHexDumpVisible(dumpVisible, animated: false)
-            if let history { self.codeScreenView?.adoptHistory(history) }
+            view.adoptReading(manifest: next.manifest,
+                              model: CodeModel(artifact: next.artifact, moduleBytes: next.bytes))
+            view.loadModuleDescription()
+            self.applyCodeNotes()
+            if let previous { view.markRevisionChange(from: previous.artifact, revision: previous.revision) }
+            wireCodeRevisions(view, previous: previous)
+            presentCodeScreen(next, on: view)
+            view.focusSelectedFunction()
+            view.adoptHistory(history)
         }
+    }
+
+    /// The code pane on screen, while it shows the module `pane` holds.
+    private func shownCodeView(of pane: PaneViewModel) -> CodePaneView? {
+        guard let codeScreen, codeScreen.pane === pane, codeScreen.document === pane.document else { return nil }
+        return codeScreenView
     }
 
     // MARK: - Following the store
@@ -321,17 +314,7 @@ extension MainViewController {
         codePane.loadModuleDescription(for: screen)
         codePane.readChipRead(of: paneModel)
         followCodeStore()
-        // Before the place is restored: a function on screen is open, and
-        // its New mark goes with the selection the restore makes.
-        var previousRevision: (revision: Int, artifact: CodeArtifact)?
-        if let previous = pendingCodeRevisionChange {
-            codePane.markRevisionChange(from: previous, revision: pendingCodeRevision)
-            previousRevision = pendingCodeRevision.map { ($0, previous) }
-            pendingCodeRevisionChange = nil
-            pendingCodeRevision = nil
-        }
-        wireCodeScreen(codePane, to: paneModel, owner: self,
-                       previous: previousRevision) { [weak self, weak paneModel] range in
+        wireCodeScreen(codePane, to: paneModel, owner: self) { [weak self, weak paneModel] range in
             guard let paneModel else { return }
             self?.filePaneView(for: paneModel)?
                 .revealOffsetCentered(range.lowerBound)
