@@ -188,7 +188,8 @@ final class AgentModuleTools {
     private func runAction(_ action: ToolAgentAction, identifier: String, title: String, short: String,
                            links: Bool, _ arguments: AgentArguments) async throws -> AgentAnswer {
         let place = try resolve(arguments)
-        let tools = try place.onScreen().tools(reading: place.pane)
+        let shown = try place.onScreen()
+        let tools = shown.tools(reading: place.pane) ?? shown.tools
         guard tools.activeIdentifier == identifier, tools.boundPane === place.pane, let session = tools.session else {
             throw AgentToolError("The \(title) panel is not open on \(place.named). "
                 + "Call `open_panel` with module \"\(short)\" first, or show the bytes with `reveal`.")
@@ -239,7 +240,7 @@ final class AgentModuleTools {
         if let window = controller.view.window, window.attachedSheet != nil {
             throw AgentToolError("A dialog is open in that window. Ask the person to finish it first.")
         }
-        let tools = controller.tools(reading: place.pane)
+        let tools = controller.tools(reading: place.pane) ?? controller.tools
         let alreadyOpen = tools.activeIdentifier == module.identifier && tools.boundPane === place.pane
         if !alreadyOpen {
             desk.bringForward(place)

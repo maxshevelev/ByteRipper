@@ -563,11 +563,11 @@ final class PaneDragTests: XCTestCase {
         let b = try tempFile([UInt8](repeating: 0xBB, count: 16))
         controller.openFiles([a, b])
         var asked: NSAlert?
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             asked = alert
             return .alertFirstButtonReturn
         }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        addTeardownBlock { AppModal.responder = nil }
 
         controller.performPaneDrop(draggedPaneID: controller.windowModel.pane1.dragID,
                                    onPaneAt: 0, band: .appendAtEnd)
@@ -583,8 +583,8 @@ final class PaneDragTests: XCTestCase {
         let a = try tempFile([UInt8](repeating: 0xAA, count: 16))
         let b = try tempFile([UInt8](repeating: 0xBB, count: 16))
         controller.openFiles([a, b])
-        MainViewController.modalResponder = { _ in .alertSecondButtonReturn }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        AppModal.responder = { _ in .alertSecondButtonReturn }
+        addTeardownBlock { AppModal.responder = nil }
 
         controller.performPaneDrop(draggedPaneID: controller.windowModel.pane1.dragID,
                                    onPaneAt: 0, band: .insertAtStart)

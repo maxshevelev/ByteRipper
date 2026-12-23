@@ -604,7 +604,7 @@ import Localization
                 source.name, names)
         alert.addButton(withTitle: pieces.count == 1 ? L("Reload Segment") : L("Reload Segments"))
         alert.addButton(withTitle: L("Keep Current Contents"))
-        guard MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)  // Keep in tests
+        guard AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)  // Keep in tests
             == .alertFirstButtonReturn else { return }
         // Back to front: reverting a piece can change its length, which moves
         // every piece after it — the ones already done stay where they were.
@@ -648,7 +648,7 @@ import Localization
         if let segmentWriteConfirm {
             response = segmentWriteConfirm(alert)
         } else {
-            response = MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)  // Cancel in tests
+            response = AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)  // Cancel in tests
         }
         return response == .alertFirstButtonReturn
     }

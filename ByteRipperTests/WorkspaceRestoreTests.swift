@@ -292,7 +292,7 @@ final class WorkspaceRestoreTests: XCTestCase {
 
         try store.putAnalysis(module: module, recipe: recipe, artifact: after,
                               reading: AnalysisReading(project: "p", rev: 1))
-        source.codeStoreChanged()
+        source.fragments.codeStore.changed()
         for _ in 0..<100 where source.fragments.codePane(id)?.selectedFunction?.name != "LoadMicrocode" {
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -346,7 +346,7 @@ final class WorkspaceRestoreTests: XCTestCase {
 
         try store.putAnalysis(module: module, recipe: recipe, artifact: new,
                               reading: AnalysisReading(project: "p", rev: 2))
-        controller.codeStoreChanged()
+        controller.fragments.codeStore.changed()
         for _ in 0..<100 where controller.fragments.codePane(id)?.manifest.reading?.rev != 2 {
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -404,7 +404,7 @@ final class WorkspaceRestoreTests: XCTestCase {
 
         try store.putAnalysis(module: module, recipe: recipe, artifact: new,
                               reading: AnalysisReading(project: "p", rev: 2))
-        controller.codeStoreChanged()
+        controller.fragments.codeStore.changed()
         for _ in 0..<100 where controller.fragments.codePane(id)?.manifest.reading?.rev != 2 {
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -460,7 +460,7 @@ final class WorkspaceRestoreTests: XCTestCase {
 
         try store.putAnalysis(module: module, recipe: recipe, artifact: artifactData("SecStartup"),
                               reading: AnalysisReading(project: "p", rev: 25))
-        tab.codeStoreChanged()
+        tab.fragments.codeStore.changed()
         for _ in 0..<100 where tab.currentCodeScreen()?.manifest.reading?.rev != 25 {
             try await Task.sleep(for: .milliseconds(50))
         }

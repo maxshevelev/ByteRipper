@@ -422,7 +422,7 @@ final class SegmentLinkCommandTests: XCTestCase {
     }
 
     override func tearDown() {
-        MainViewController.modalResponder = nil
+        AppModal.responder = nil
         super.tearDown()
     }
 
@@ -463,7 +463,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         pane.document?.setSelection(SelectionModel.empty(at: 20, fileSize: pane.fileSize))
         try pane.pasteWrite([0x02])
         var asked = 0
-        MainViewController.modalResponder = { _ in
+        AppModal.responder = { _ in
             asked += 1
             return .alertSecondButtonReturn   // Cancel, if it is ever reached
         }
@@ -481,7 +481,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         pane.document?.setSelection(SelectionModel.empty(at: 20, fileSize: pane.fileSize))
         try pane.pasteInsert([0x03])
         var asked = 0
-        MainViewController.modalResponder = { _ in
+        AppModal.responder = { _ in
             asked += 1
             return .alertSecondButtonReturn   // Cancel
         }
@@ -497,7 +497,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         let (controller, pane, _) = try makeJoined()
         pane.document?.setSelection(SelectionModel.empty(at: 20, fileSize: pane.fileSize))
         try pane.pasteInsert([0x03])
-        MainViewController.modalResponder = { _ in .alertFirstButtonReturn }   // Restore Length
+        AppModal.responder = { _ in .alertFirstButtonReturn }   // Restore Length
 
         XCTAssertTrue(controller.dialogs.revertPiece(pane.segmentStore.segments[1], of: pane))
 
@@ -529,7 +529,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         try Data([UInt8](repeating: 0xCC, count: 8)).write(to: donorURL)
         let source = try XCTUnwrap(pane.segmentStore.segments[1].link).source
         pane.segmentSources.invalidate(source)
-        MainViewController.modalResponder = { _ in .alertFirstButtonReturn }   // Reload
+        AppModal.responder = { _ in .alertFirstButtonReturn }   // Reload
 
         controller.dialogs.presentSegmentSourceChange(for: pane, source: source)
 

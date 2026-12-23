@@ -394,7 +394,7 @@ final class ShortcutsSettingsViewController: NSViewController {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             if response == .alertFirstButtonReturn { apply() } else { done(false) }
         }
-        if let window = view.window, !MainViewController.isRunningTests {
+        if let window = view.window, !AppModal.isRunningTests {
             alert.beginSheetModal(for: window, completionHandler: finish)
         } else {
             finish(Self.replaceAnswerForTesting ?? .alertSecondButtonReturn)

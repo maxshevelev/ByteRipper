@@ -158,7 +158,7 @@ extension SurfaceHost {
         alert.addButton(withTitle: verb)
         alert.addButton(withTitle: L("Cancel"))
         // Cancel in tests, and Cancel is where the Escape key lands.
-        return MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)
             == .alertFirstButtonReturn
     }
 
@@ -176,7 +176,7 @@ extension SurfaceHost {
             return joinConfirm(alert) == .alertFirstButtonReturn
         }
         // Cancel in tests.
-        return MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)
             == .alertFirstButtonReturn
     }
 }

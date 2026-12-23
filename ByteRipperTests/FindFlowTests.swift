@@ -1,3 +1,4 @@
+import ToolModuleKit
 import AppPalette
 import ByteRipperCore
 import XCTest
@@ -1952,22 +1953,22 @@ final class FindFlowTests: XCTestCase {
         XCTAssertTrue(pumpUntil(2) { pane.currentMatchRange == 0..<2 }, "round to the first")
         let forward = try XCTUnwrap(controller.transientNotice, "a wrap is said")
         XCTAssertTrue(forward.lines.isEmpty, "with no text — it is a sign, not a report")
-        XCTAssertEqual(forward.accessibilityLabel(), MainViewController.wrapForwardGlyph,
+        XCTAssertEqual(forward.accessibilityLabel(), SearchWrapSigns.forward,
                        "turning the way the search was going")
         XCTAssertNotNil(forward.symbolImageForTests,
                         "and it is a glyph this system has: "
-                            + MainViewController.wrapForwardGlyph)
+                            + SearchWrapSigns.forward)
         XCTAssertTrue(pumpUntil(2) { forward.superview == nil }, "and it leaves on its own")
 
         // And backwards, off the front of the file.
         try clickFindPrevious(window)
         XCTAssertTrue(pumpUntil(2) { pane.currentMatchRange == 3..<5 }, "round to the last")
         let backward = try XCTUnwrap(controller.transientNotice)
-        XCTAssertEqual(backward.accessibilityLabel(), MainViewController.wrapBackwardGlyph)
+        XCTAssertEqual(backward.accessibilityLabel(), SearchWrapSigns.backward)
         XCTAssertNotNil(backward.symbolImageForTests,
-                        "drawn too: " + MainViewController.wrapBackwardGlyph)
-        XCTAssertNotEqual(MainViewController.wrapForwardGlyph,
-                          MainViewController.wrapBackwardGlyph,
+                        "drawn too: " + SearchWrapSigns.backward)
+        XCTAssertNotEqual(SearchWrapSigns.forward,
+                          SearchWrapSigns.backward,
                           "the two ends are told apart by the glyph")
     }
 
@@ -1992,7 +1993,7 @@ final class FindFlowTests: XCTestCase {
         XCTAssertTrue(pumpUntil(3) { pane.currentMatchRange == 0..<2 },
                       "the only match is behind the caret")
         XCTAssertEqual(controller.transientNotice?.accessibilityLabel(),
-                       MainViewController.wrapForwardGlyph)
+                       SearchWrapSigns.forward)
     }
 
     // MARK: - The answer comes before the index (§11)

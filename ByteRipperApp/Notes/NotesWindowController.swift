@@ -105,7 +105,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         // the toolbar has Back and Forward where a title would be.
         window.titleVisibility = .hidden
         window.tabbingIdentifier = MainWindowController.tabbingIdentifier
-        if MainViewController.isRunningTests { window.tabbingMode = .disallowed }
+        if AppModal.isRunningTests { window.tabbingMode = .disallowed }
         // Closed, it is kept, and opening it again is showing it again.
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("NotesWindow")

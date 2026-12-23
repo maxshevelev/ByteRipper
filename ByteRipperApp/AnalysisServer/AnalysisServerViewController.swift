@@ -22,8 +22,26 @@ import ToolModuleKit
 final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate,
                                           NSMenuDelegate {
     private let location: CodeAnalysisLocation
-    /// Opens a module's code in a tab of its own; the app delegate's.
-    var openCode: ((CatalogModuleOpening) -> Void)?
+    /// The panels of code over the catalogue (`Design/FRAGMENT_PANELS_PLAN.md`,
+    /// DK7), and what a tab with a dock keeps for them
+    /// (`AnalysisServerViewController+Dock.swift`).
+    private(set) lazy var fragments = FragmentPanels(tab: self)
+    private(set) lazy var dialogs = PaneDialogs(host: self)
+    private(set) lazy var history = TabHistory(host: self)
+    private(set) lazy var menus = PaneMenus(host: self)
+    private(set) lazy var notices = TransientNoticePresenter(host: view)
+    /// Set by the app delegate, which owns the windows; nil in a tab made on
+    /// its own.
+    weak var openDocuments: OpenDocumentRegistry?
+    var makeSiblingTab: (() -> MainViewController?)?
+    /// The module an Open with Code is reading; the last asked for opens.
+    var openingTask: Task<Void, Never>?
+    var lastAlert: AlertRecord?
+    var joinOpenPanel: ((NSOpenPanel) -> URL?)?
+    var joinConfirm: ((NSAlert) -> NSApplication.ModalResponse)?
+    var updateConfirm: ((NSAlert) -> NSApplication.ModalResponse)?
+    var toolOpenPanel: ((NSOpenPanel) -> URL?)?
+    var toolSavePanel: ((NSSavePanel) -> URL?)?
     var showSettings: (() -> Void)?
 
     private let stateLabel = NSTextField(wrappingLabelWithString: "")
@@ -134,8 +152,17 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(header)
         root.addSubview(rule)
-        root.addSubview(split)
-        root.addSubview(messageLabel)
+        // What the dock lies over: the tree and the card, or the message in
+        // their place. The state line stays above it, as a dump's header does.
+        let content = NSView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(split)
+        content.addSubview(messageLabel)
+        let area = NSView()
+        area.translatesAutoresizingMaskIntoConstraints = false
+        area.addSubview(content)
+        root.addSubview(area)
+        fragments.install(in: area, over: content)
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: root.topAnchor),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -143,13 +170,19 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             rule.topAnchor.constraint(equalTo: header.bottomAnchor),
             rule.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             rule.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            split.topAnchor.constraint(equalTo: rule.bottomAnchor),
-            split.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            split.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            messageLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            messageLabel.centerYAnchor.constraint(equalTo: split.centerYAnchor),
-            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -80)
+            area.topAnchor.constraint(equalTo: rule.bottomAnchor),
+            area.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            area.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            area.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            split.topAnchor.constraint(equalTo: content.topAnchor),
+            split.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            split.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            split.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            messageLabel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            messageLabel.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -80)
         ])
         view = root
         observer = NotificationCenter.default.addObserver(
@@ -226,7 +259,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         split.isHidden = true
     }
 
-    private func showTree() {
+    func showTree() {
         messageLabel.isHidden = true
         split.isHidden = false
     }
@@ -665,16 +698,29 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         NSPasteboard.general.setString(name, forType: .string)
     }
 
-    private func open(_ module: SHA256Digest) {
-        Task { [weak self] in
+    /// The module's code in a panel over the catalogue: its panel raised where
+    /// it was left, or its code read and opened.
+    func open(_ module: SHA256Digest, root: URL? = nil) {
+        openingTask?.cancel()
+        if let open = fragments.codePanel(module: module, over: nil) {
+            fragments.expand(open)
+            return
+        }
+        openingTask = Task { [weak self] in
             do {
-                let opening = try await CatalogModuleOpening.load(module)
-                self?.openCode?(opening)
+                let opening = try await CatalogModuleOpening.load(module, root: root)
+                guard !Task.isCancelled else { return }
+                self?.fragments.openCode(of: opening)
             } catch {
+                guard !Task.isCancelled else { return }
                 self?.presentFailure(error)
             }
         }
     }
+
+    /// The last panel folded: the keyboard goes back to the tree — or to
+    /// nobody while a message stands in its place, never left in the panel.
+    func takeKeyboardBack() { view.window?.makeFirstResponder(split.isHidden ? nil : outline) }
 }
 
 /// A row of the catalogue's tree. A class: an outline view tells its items

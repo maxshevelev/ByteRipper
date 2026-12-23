@@ -944,16 +944,16 @@ final class LinkedPartTests: XCTestCase {
 
         try patch(part, at: 0x10, with: 0x55)
         var asked: String?
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             asked = alert.messageText
             return .alertSecondButtonReturn
         }
-        defer { MainViewController.modalResponder = nil }
+        defer { AppModal.responder = nil }
         _ = item.target?.perform(item.action, with: item)
         XCTAssertEqual(asked, "Revert to the original bytes?")
         XCTAssertEqual(try byte(at: 0x10, of: part), 0x55, "cancelled")
 
-        MainViewController.modalResponder = { _ in .alertFirstButtonReturn }
+        AppModal.responder = { _ in .alertFirstButtonReturn }
         _ = item.target?.perform(item.action, with: item)
 
         XCTAssertEqual(try byte(at: 0x10, of: part), 0xAA)

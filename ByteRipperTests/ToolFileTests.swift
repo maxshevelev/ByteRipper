@@ -92,9 +92,9 @@ final class ToolFileTests: XCTestCase {
         files.append(big)
         controller.toolOpenPanel = { _ in big }
         // The cap, moved under the file rather than a 64 MiB fixture.
-        let limit = MainViewController.toolFileSizeLimitForTesting
-        MainViewController.toolFileSizeLimitForTesting = 8
-        defer { MainViewController.toolFileSizeLimitForTesting = limit }
+        let limit = ToolFileLimit.inForce
+        ToolFileLimit.inForce = 8
+        defer { ToolFileLimit.inForce = limit }
 
         let file = await host.requestFile(kinds: [])
 

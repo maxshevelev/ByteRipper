@@ -26,7 +26,7 @@ import ByteRipperCore
     func removeAll() { places.removeAll() }
 
     /// View ▸ Back (⌘[): the place the last jump left.
-    func goBack(from pane: PaneViewModel) {
+    func goBack(from pane: PaneViewModel?) {
         // In a code screen Back walks the code's own jumps first — a call
         // followed, a caller chosen — and the tab's places after them.
         if let code = host?.focusedCodePane(), code.canGoBack {
@@ -46,7 +46,7 @@ import ByteRipperCore
     }
 
     /// View ▸ Forward (⌘]): the place Back left.
-    func goForward(from pane: PaneViewModel) {
+    func goForward(from pane: PaneViewModel?) {
         if let code = host?.focusedCodePane(), code.canGoForward {
             code.goForward()
             return
@@ -63,15 +63,15 @@ import ByteRipperCore
         go(to: place)
     }
 
-    func canGoBack(from pane: PaneViewModel) -> Bool {
+    func canGoBack(from pane: PaneViewModel?) -> Bool {
         if host?.focusedCodePane()?.canGoBack == true { return true }
-        return pane.isOpen && places.canGoBack(
+        return pane?.isOpen != false && places.canGoBack(
             from: navigationPlace(of: pane), isReachable: isReachable)
     }
 
-    func canGoForward(from pane: PaneViewModel) -> Bool {
+    func canGoForward(from pane: PaneViewModel?) -> Bool {
         if host?.focusedCodePane()?.canGoForward == true { return true }
-        return pane.isOpen && places.canGoForward(
+        return pane?.isOpen != false && places.canGoForward(
             from: navigationPlace(of: pane), isReachable: isReachable)
     }
 
@@ -95,7 +95,11 @@ import ByteRipperCore
     /// Where `pane` stands: its selection and the first byte on screen — and,
     /// in a comparison, the other pane's selection too, since a jump moves
     /// both — and what the tool reading it has chosen.
-    func navigationPlace(of pane: PaneViewModel) -> NavigationPlace {
+    ///
+    /// Nil is a tab with no pane in front — every panel folded over a tab
+    /// that has no files: a place that is never gone back to.
+    func navigationPlace(of pane: PaneViewModel?) -> NavigationPlace {
+        guard let pane else { return NavigationPlace(spots: [], top: 0) }
         let panes = [pane] + (host?.panesMoving(with: pane) ?? [])
         let spots = panes.compactMap { pane -> NavigationPlace.Spot? in
             guard let document = pane.document else { return nil }
@@ -141,7 +145,7 @@ import ByteRipperCore
         // host may scroll to them — which the place's own view then replaces.
         // A place whose tool is no longer the one open on the pane gives back
         // the dump alone.
-        let tools = host.tools(reading: first)
+        guard let tools = host.tools(reading: first) else { return }
         var choiceShown = false
         if let choice = place.tool, tools.boundPane === first,
            tools.activeModule?.identifier == choice.module {

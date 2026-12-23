@@ -431,8 +431,8 @@ final class MultiWindowTests: XCTestCase {
 
     /// Answers the next alert with `button`, and stops afterwards.
     private func answerAlerts(with button: NSApplication.ModalResponse) {
-        MainViewController.modalResponder = { _ in button }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        AppModal.responder = { _ in button }
+        addTeardownBlock { AppModal.responder = nil }
     }
 
     /// The question names the file and offers all three answers, with Cancel
@@ -444,11 +444,11 @@ final class MultiWindowTests: XCTestCase {
         let (holder, asker, wanted) = try twoWindowsOneFile()
         XCTAssertTrue(holder.windowModel.pane2.isOpen, "the premise")
         var seen: NSAlert?
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             seen = alert
             return .alertThirdButtonReturn
         }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        addTeardownBlock { AppModal.responder = nil }
 
         asker.openFiles([wanted])
 

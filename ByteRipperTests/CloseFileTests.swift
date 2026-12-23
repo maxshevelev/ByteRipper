@@ -235,8 +235,8 @@ final class CloseFileTests: XCTestCase {
         defer { cleanup(controller, url) }
         try controller.windowModel.pane1.applyToolWrites([(offset: 0, bytes: [0xFF])],
                                                          named: "Patch")
-        MainViewController.modalResponder = { _ in .alertThirdButtonReturn }  // Cancel
-        defer { MainViewController.modalResponder = nil }
+        AppModal.responder = { _ in .alertThirdButtonReturn }  // Cancel
+        defer { AppModal.responder = nil }
 
         var answers: [Bool] = []
         controller.confirmClose { answers.append($0) }

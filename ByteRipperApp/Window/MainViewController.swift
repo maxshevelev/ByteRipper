@@ -65,7 +65,7 @@ final class MainViewController: NSViewController {
         alert.addButton(withTitle: L("Move to This Tab"))
         // AppKit gives a button titled "Cancel" the Escape key.
         alert.addButton(withTitle: L("Cancel"))
-        switch Self.presentModal(alert, defaultInTest: .alertFirstButtonReturn) {
+        switch AppModal.present(alert, defaultInTest: .alertFirstButtonReturn) {
         case .alertFirstButtonReturn: return .show
         case .alertSecondButtonReturn: return .move
         default: return .cancel
@@ -148,7 +148,7 @@ final class MainViewController: NSViewController {
 
     /// The module of the analysis server's catalogue this tab was opened on,
     /// with no dump behind it.
-    weak var catalogueDocument: BinaryDocument?
+    private weak var catalogueDocument: BinaryDocument?
 
     /// The tab still shows that module, and nothing else: the workspace does
     /// not keep it, as it does not keep the Analysis Server tab
@@ -158,6 +158,8 @@ final class MainViewController: NSViewController {
         return windowModel.pane1.document === catalogueDocument && !windowModel.pane2.isOpen
             && fragments.dock.panels.isEmpty
     }
+
+    var offersNewTab: Bool { mode != .empty }
 
     /// Whether the app has a dump tab besides this one. Set by the app
     /// delegate, which owns the windows; nil reads as "no", so a controller
@@ -192,30 +194,6 @@ final class MainViewController: NSViewController {
         fragments.panel(holding: pane)
     }
 
-    /// After the bytes have gone back: the panel they came from folds, and what
-    /// they went into comes to the front — the tab's dump, or the panel that is
-    /// the parent — with the bytes that just landed selected there.
-    ///
-    /// Watching the change arrive is the reason a part opens over its parent
-    /// rather than in a tab of its own, and the moment it is worth watching is
-    /// this one. A parent in another tab is not raised here: the panel folds
-    /// all the same, and `revealOrigin` brings that window forward.
-    func revealUpdateDestination(from pane: PaneViewModel, to parent: PaneViewModel) {
-        guard fragmentPanel(of: pane) != nil else { return }
-        if let parentPanel = fragmentPanel(of: parent) {
-            // Raising one folds the other: there is only ever one up.
-            fragments.expand(parentPanel)
-        } else {
-            // The bytes went into the dump, so the stage is cleared — whichever
-            // panel is standing on it. Folding only the panel being updated
-            // left another one covering the very thing this is here to show:
-            // update a folded panel while a different one is up, and the
-            // selection landed behind it.
-            fragments.collapse()
-        }
-        revealOrigin(of: pane)
-    }
-
     /// Moves a fragment panel out into a tab beside this window.
     func tearOffFragment(_ panel: FragmentDock.PanelID) { fragments.tearOff(panel) }
 
@@ -231,7 +209,7 @@ final class MainViewController: NSViewController {
     /// one: a pane dragged onto another window's New Tab strip belongs in a tab
     /// beside *that* window. The marks are this window's, because they are the
     /// ones the pane was read under.
-    private func tearOff(paneAt index: Int, into host: MainViewController) {
+    func tearOff(paneAt index: Int, into host: any PanelDockTab) {
         guard let tab = host.makeSiblingTab?() else { return }
         let marks = windowModel.bookmarkStore.bookmarks
         // Read before the pane goes: releasing it ends the session bound to it.
@@ -247,75 +225,6 @@ final class MainViewController: NSViewController {
         // marks are copied rather than dropped. The session itself does not
         // travel; the tool-module is opened again there and reads afresh.
         if let toolFollowing { tab.tools.activate(toolFollowing, animated: false) }
-    }
-
-    /// A pane let go on this window's New Tab strip: it leaves for a tab of its
-    /// own beside this window, wherever it came from.
-    func tearOffPaneToNewTab(draggedPaneID: UUID, copying: Bool = false) {
-        // A fragment panel dragged out by its header is the other thing this
-        // strip can be handed (`Design/FRAGMENT_PANELS_PLAN.md`). It is the
-        // same move — the pane object goes, with its edits, its undo and the
-        // link to the parent, which is the pane's own and so travels with it.
-        if tearOffFragmentToNewTab(draggedPaneID: draggedPaneID, copying: copying) { return }
-        guard let origin = paneLocation(ofPaneWith: draggedPaneID) else { return }
-        guard copying else {
-            origin.controller.tearOff(paneAt: origin.paneIndex, into: self)
-            return
-        }
-        // Copied rather than moved: the pane stays where it is and a duplicate
-        // of it opens in the new tab, the way Option means everywhere else.
-        let source = origin.paneIndex == 0
-            ? origin.controller.windowModel.pane1
-            : origin.controller.windowModel.pane2
-        guard source.isOpen, source.fileSize > 0, let tab = makeSiblingTab?() else { return }
-        do {
-            try tab.windowModel.pane1.openDuplicate(of: source,
-                                                    named: unsavedName(for: source))
-        } catch {
-            presentFileError(L("Could not duplicate the pane."), error, url: nil)
-            return
-        }
-        tab.windowModel.bookmarkStore.seed(origin.controller.windowModel.bookmarkStore.bookmarks)
-        tab.apply(mode: .singleFile)
-    }
-
-    /// A fragment panel let go on this window's New Tab strip, moved or copied
-    /// into a tab of its own. False when the drag was not a fragment panel's,
-    /// which is how the caller knows to look among the window panes instead.
-    ///
-    /// The panel leaves the dock it was in, which need not be this window's:
-    /// the strip that was aimed at decides where the tab goes, not where the
-    /// panel came from — the same rule a torn-off pane follows.
-    private func tearOffFragmentToNewTab(draggedPaneID: UUID, copying: Bool) -> Bool {
-        guard let found = fragmentLocation(ofPaneWith: draggedPaneID) else { return false }
-        guard let tab = makeSiblingTab?() else { return true }
-        if copying {
-            // A copy of a part has no claim to put bytes back: it is a new
-            // document that happens to hold the same bytes, exactly as
-            // Duplicate leaves one anywhere else. The screen it was — a code
-            // analysis among them — is part of what is copied.
-            guard let content = found.dock.content(found.panel),
-                  content.pane.isOpen else { return true }
-            do {
-                try tab.adoptCopy(of: content)
-            } catch {
-                presentFileError(L("Could not duplicate the panel."), error, url: nil)
-            }
-            return true
-        }
-        guard let content = found.dock.release(found.panel) else { return true }
-        tab.adoptPanel(content)
-        return true
-    }
-
-    /// The dock and fragment panel carrying `dragID` — this window's own when
-    /// there is no registry, the way the pane lookup falls back.
-    private func fragmentLocation(ofPaneWith dragID: UUID)
-    -> (dock: FragmentPanels, panel: FragmentDock.PanelID)? {
-        if let openDocuments {
-            return openDocuments.location(ofFragmentWith: dragID)
-        }
-        return fragments.panel(withDragID: dragID).map { (fragments, $0) }
     }
 
     /// Copies `source` into this window's pane `index`, replacing whatever is
@@ -354,6 +263,7 @@ final class MainViewController: NSViewController {
     func adoptPanel(_ content: PanelContent) {
         windowModel.bookmarkStore.seed(content.bookmarks)
         windowModel.adopt(content.pane)
+        catalogueDocument = content.fromCatalogue ? content.pane.document : nil
         switch content.screen {
         case .bytes:
             codeScreen = nil
@@ -371,6 +281,7 @@ final class MainViewController: NSViewController {
         try pane.openDuplicate(of: content.pane, named: unsavedName(for: content.pane))
         windowModel.bookmarkStore.seed(content.bookmarks)
         windowModel.adopt(pane)
+        catalogueDocument = content.fromCatalogue ? pane.document : nil
         switch content.screen {
         case .bytes:
             codeScreen = nil
@@ -593,38 +504,12 @@ final class MainViewController: NSViewController {
     /// registry and of this window alone when there is not — the same fallback
     /// the already-open rule uses, and for the same reason: a controller built
     /// on its own must still answer for itself.
-    private func paneLocation(ofPaneWith dragID: UUID)
+    func paneLocation(ofPaneWith dragID: UUID)
     -> (controller: MainViewController, paneIndex: Int)? {
         if let openDocuments {
             return openDocuments.location(ofPaneWith: dragID)
         }
         return paneIndex(withDragID: dragID).map { (self, $0) }
-    }
-
-    /// The name an unsaved image made from `source` should wear (§23): a copy of
-    /// it (§23), or `source` itself once a join has detached it (§22.2). Both
-    /// are the pane's content plus or minus something, and both take the pane's
-    /// name with the next free series suffix.
-    ///
-    /// Every name on screen anywhere in the app is off limits, not just this
-    /// window's: two tabs each showing a `bios-2.bin` would be the confusion
-    /// this naming exists to remove, only harder to spot.
-    ///
-    /// What decides is whether the source has a name, not whether it has a file.
-    /// A copy is untitled from the moment it is made, so copying a copy has to
-    /// read the name it is wearing: `bios-2.bin` gives `bios-3.bin` though
-    /// neither is on disk yet. Only a document with no name of its own — `File ▸
-    /// New File`, or a join — has nothing to be named after, and its copy stays
-    /// untitled.
-    func unsavedName(for source: PaneViewModel) -> String? {
-        guard !source.isUntitled || source.untitledName != nil else { return nil }
-        let controllers = openDocuments?.controllers ?? [self]
-        let taken = Set(controllers.flatMap { controller in
-            [controller.windowModel.pane1, controller.windowModel.pane2]
-                .filter(\.isOpen)
-                .map { $0.status.fileName }
-        })
-        return DuplicateName.next(after: source.status.fileName, taken: taken)
     }
 
     /// Which of this window's two panes this is. Pane 2 only when it *is* pane
@@ -717,14 +602,6 @@ final class MainViewController: NSViewController {
     /// How many times another analysis was asked for in the tab's code screen:
     /// the last asked is the one drawn, in whatever order the store answers.
     var codeRedraws = 0
-    /// How many times the store was looked through for what is shown: only the
-    /// last look redraws.
-    var codeStoreScans = 0
-    /// Follows the analysis store once this tab has shown code, so a code
-    /// screen or panel redraws when its analysis is published again
-    /// (`MainViewController+CodeScreen.swift`, "Following the store").
-    var codeStoreWatcher: CodeStoreWatcher?
-    var codeStoreRootObserver: NSObjectProtocol?
     /// Whether this tab is a code screen rather than an ordinary dump.
     var hasCodeScreen: Bool { codeScreen != nil }
     /// The map's state before a code screen hid it, put back when the tab
@@ -758,7 +635,7 @@ final class MainViewController: NSViewController {
 
     /// The tool-module reading `pane`: a part's panel has its own, and a zone
     /// picked in a part belongs to the tool that drew it there.
-    func tools(reading pane: PaneViewModel) -> ToolController {
+    func tools(reading pane: PaneViewModel) -> ToolController? {
         fragments.surface(holding: pane)?.tools ?? surface.tools
     }
     var minimapPanelVisible: Bool { surface.minimapPanelVisible }
@@ -801,31 +678,7 @@ final class MainViewController: NSViewController {
     /// The fragment panels this tab has open, and the dock they fold into.
     private(set) lazy var fragments = FragmentPanels(tab: self)
 
-    /// The window-level drop target under the tab bar: a file let go there opens
-    /// in a tab of its own (`Design/PANE_DRAG_PLAN.md`).
-    ///
-    /// It sits above everything the window shows — both panes and the minimap —
-    /// and takes its own height while a drag is in flight rather than lying over
-    /// the content. Overlaying was tried and looked wrong: the strip covered the
-    /// pane headers and the top of the column headers, and the bands below it no
-    /// longer lined up with the dump they were describing.
-    ///
-    /// Moving the content is safe *because* the strip's visibility follows the
-    /// drag session rather than which view the pointer is over. Tied to the
-    /// pointer it would be a loop, and was: leaving the panes hid the strip, the
-    /// content rose, the pointer was over a pane again, the strip came back.
-    ///
-    /// A `.bottom` titlebar accessory was tried first, to keep the strip out of
-    /// the content entirely. AppKit places one **above** the tab bar, between it
-    /// and the toolbar, where the pointer cannot reach it without crossing the
-    /// bar. Nothing public places a view below the bar, and nothing public makes
-    /// the bar itself a target.
-    private let newTabDropStrip = NewTabDropStrip()
 
-    /// The strip's height: zero between drags, `NewTabDropStrip.height` while
-    /// one is in flight. Animated, so the content glides down rather than being
-    /// snatched.
-    private var newTabDropStripHeight: NSLayoutConstraint?
 
     /// The single-file mode's drop container, held so its bands can be inset by
     /// the strip's share the way the comparison's are. Nil in the other modes.
@@ -1032,35 +885,12 @@ final class MainViewController: NSViewController {
         surface.activeMapIndex = { [weak self] in self?.windowModel.activePaneIndex ?? 0 }
         _ = surface.view
 
-        newTabDropStrip.translatesAutoresizingMaskIntoConstraints = false
-        newTabDropStrip.onDropFiles = { [weak self] urls in
-            self?.openFilesInNewTab(urls)
-        }
-        newTabDropStrip.onCopyModifierChanged = { [weak self] copying in
-            self?.setPaneDragCopyingEverywhere(copying)
-        }
-        newTabDropStrip.onFileDragPresence = { [weak self] presence in
-            self?.fileDragPresenceChanged(presence)
-        }
         contentContainer.onFileDragPresence = { [weak self] presence in
             self?.fileDragPresenceChanged(presence)
         }
-        newTabDropStrip.onPaneDropped = { [weak self] paneID, copying in
-            self?.tearOffPaneToNewTab(draggedPaneID: paneID, copying: copying)
-        }
-        contentContainer.addSubview(newTabDropStrip)
-        let stripHeight = newTabDropStrip.heightAnchor.constraint(equalToConstant: 0)
-        newTabDropStripHeight = stripHeight
         contentContainer.addSubview(panelSplit)
         fragments.install(in: contentContainer, over: panelSplit)
         NSLayoutConstraint.activate([
-            // Above everything, across the whole window: the strip is about the
-            // window's tabs, so it spans the minimap as well as the panes.
-            newTabDropStrip.topAnchor.constraint(equalTo: contentContainer.topAnchor),
-            newTabDropStrip.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
-            newTabDropStrip.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            stripHeight,
-            panelSplit.topAnchor.constraint(equalTo: newTabDropStrip.bottomAnchor),
             panelSplit.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
             panelSplit.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
         ])
@@ -1269,7 +1099,7 @@ final class MainViewController: NSViewController {
                 let dropView = SingleFileDropView(paneView: pane)
                 singleFileDropView = dropView
                 dropView.onDragSessionChanged = { [weak self] active in
-                    self?.setNewTabStripVisible(active)
+                    self?.fragments.setNewTabStripVisible(active)
                 }
                 dropView.onCopyModifierChanged = { [weak self] copying in
                     self?.setPaneDragCopyingEverywhere(copying)
@@ -1369,7 +1199,7 @@ final class MainViewController: NSViewController {
                 // A drag entering either pane raises the strip, so it is on
                 // screen before the pointer could reach it.
                 bands.onDragSessionChanged = { [weak self] active in
-                    self?.setNewTabStripVisible(active)
+                    self?.fragments.setNewTabStripVisible(active)
                 }
                 bands.onCopyModifierChanged = { [weak self] copying in
                     self?.setPaneDragCopyingEverywhere(copying)
@@ -1498,7 +1328,7 @@ final class MainViewController: NSViewController {
     /// empty window is not — neither reach github.com nor wait on it. A suite
     /// that needs the network fails on a train, for reasons that have nothing to
     /// do with what it was testing.
-    static var releases: ReleaseSource = isRunningTests ? NoReleases() : GitHubReleases.shared
+    static var releases: ReleaseSource = AppModal.isRunningTests ? NoReleases() : GitHubReleases.shared
 
     /// Wires companion panes and coordinator callbacks for comparison mode.
     /// Runs on every comparison apply — pane objects are swapped by Swap Panels
@@ -1652,47 +1482,10 @@ final class MainViewController: NSViewController {
         surface.setContent(newView)
     }
 
-    /// Opens the strip for a drag's lifetime, or closes it when the drag is over.
-    ///
-    /// Never in the empty mode: a window holding nothing has no reason to send a
-    /// file somewhere else.
-    ///
-    /// The panes move down to make room rather than being covered, so the bands
-    /// keep describing the dump they are drawn over — an overlay left them
-    /// offset from the content by the strip's height, and hid the pane headers
-    /// besides.
-    /// Raises or lowers the strip in every open window.
-    ///
-    /// A file drag belongs to the window it is over, but a pane drag belongs to
-    /// the app: the pane can land in any window, so every window has to offer
-    /// somewhere to put it. With no registry — a controller built on its own —
-    /// this window is the whole app.
-    private func setNewTabStripVisibleEverywhere(_ visible: Bool) {
-        for controller in openDocuments?.controllers ?? [self] {
-            controller.setNewTabStripVisible(visible, forPane: true)
-        }
-    }
-
-    /// Passes an Option press or release on to every drop zone the drag has put
-    /// on screen, in this window and the others.
-    ///
-    /// Only the zone under the pointer hears the modifier: AppKit sends
-    /// `draggingUpdated` to the destination the pointer is in and to no other,
-    /// so the band being hovered re-labelled itself while the New Tab strip
-    /// above it went on reading "Move to New Tab" until the pointer reached it.
-    /// The zones are all promises about the same drop, and one of them saying
-    /// "move" while another says "duplicate" means at least one is lying — so
-    /// the news travels the same road the strip's own raising does.
-    private func setPaneDragCopyingEverywhere(_ copying: Bool) {
-        for controller in openDocuments?.controllers ?? [self] {
-            controller.setPaneDragCopying(copying)
-        }
-    }
-
     /// This window's New Tab strip and its comparison overlays, so a test can
     /// read what every zone on screen is promising at once — which is the whole
     /// question the broadcast above answers.
-    var newTabStripForTesting: NewTabDropStrip { newTabDropStrip }
+    var newTabStripForTesting: NewTabDropStrip { fragments.newTabStrip }
     var comparisonBandsForTesting: (PaneDropBandsView, PaneDropBandsView)? {
         guard let view = comparisonView else { return nil }
         return (view.bands1, view.bands2)
@@ -1703,7 +1496,6 @@ final class MainViewController: NSViewController {
     /// are, and none of them reports the change back — it came from a zone that
     /// already knows, and answering would be a loop.
     func setPaneDragCopying(_ copying: Bool) {
-        newTabDropStrip.setPaneDragCopying(copying)
         singleFileDropView?.setPaneDragCopying(copying)
         comparisonView?.bands1.setPaneDragCopying(copying)
         comparisonView?.bands2.setPaneDragCopying(copying)
@@ -1728,7 +1520,7 @@ final class MainViewController: NSViewController {
             fileDragIsOverZone = true
             // The strip too, wherever the file came in — the minimap, say,
             // which is no zone of its own.
-            setNewTabStripVisible(true)
+            fragments.setNewTabStripVisible(true)
             showFileDropZones(true)
         case .exited:
             fileDragIsOverZone = false
@@ -1746,7 +1538,7 @@ final class MainViewController: NSViewController {
             fileDragHideTimer = timer
         case .ended:
             fileDragIsOverZone = false
-            setNewTabStripVisible(false)
+            fragments.setNewTabStripVisible(false)
             showFileDropZones(false)
         }
     }
@@ -1767,19 +1559,6 @@ final class MainViewController: NSViewController {
         fragments.frontSurface?.tools.panel.showForFileDrag(shown && fragments.frontSurface?.tools.isPanelVisible == true)
     }
 
-    /// Puts up, in every open window, every zone the pane with `dragID` can be
-    /// let go on, unlit — or takes them all down for nil (§4.3).
-    ///
-    /// The pane drag has a source, which says when the drag starts and ends,
-    /// so unlike a file's this needs no guessing from the zones: they are up
-    /// from the first movement to the drop. A zone that would refuse the pane
-    /// is not put up; it shows its refusal only under the pointer.
-    private func showPaneDropZonesEverywhere(_ dragID: UUID?) {
-        for controller in openDocuments?.controllers ?? [self] {
-            controller.showPaneDropZones(dragID)
-        }
-    }
-
     /// This window's share of `showPaneDropZonesEverywhere`. A fragment panel
     /// that is up covers the tab's panes and their tool panel, so their zones
     /// stay down; the panel's own tool panel takes no pane.
@@ -1789,30 +1568,6 @@ final class MainViewController: NSViewController {
         comparisonView?.bands1.showForPaneDrag(tab, copying: false)
         comparisonView?.bands2.showForPaneDrag(tab, copying: false)
         surface.tools.panel.showForPaneDrag(surface.tools.isPanelVisible ? tab : nil)
-    }
-
-    private func setNewTabStripVisible(_ visible: Bool, forPane isPane: Bool = false) {
-        let wanted = visible && mode != .empty
-        guard let stripHeight = newTabDropStripHeight else { return }
-        let target: CGFloat = wanted ? NewTabDropStrip.height : 0
-        guard stripHeight.constant != target else { return }
-        newTabDropStrip.setDragActive(wanted, forPane: isPane)
-        NSAnimationContext.runAnimationGroup { context in
-            // Slightly quicker on the way out than in. It cannot beat a
-            // cancelled drag's pill home — `endedAt` only arrives once the
-            // pill has landed — so this is about the panes not dawdling once
-            // the drag is over, nothing more.
-            context.duration = wanted ? 0.12 : 0.10
-            context.allowsImplicitAnimation = true
-            stripHeight.animator().constant = target
-            contentContainer.layoutSubtreeIfNeeded()
-        }
-    }
-
-    /// Opens files in a tab of their own — the strip's whole purpose.
-    func openFilesInNewTab(_ urls: [URL]) {
-        guard let tab = makeSiblingTab?() else { return }
-        tab.openFiles(urls)
     }
 
     /// How much of a pane overlay's top the strip covers, so its bands can start
@@ -1827,8 +1582,8 @@ final class MainViewController: NSViewController {
     /// where the strip actually is; a constant would, quietly, the next time it
     /// moves.
     private func dropStripInset(for overlay: NSView) -> CGFloat {
-        guard newTabDropStrip.superview != nil, overlay.window != nil else { return 0 }
-        let stripBottom = newTabDropStrip.convert(NSPoint(x: 0, y: newTabDropStrip.bounds.minY),
+        guard fragments.newTabStrip.superview != nil, overlay.window != nil else { return 0 }
+        let stripBottom = fragments.newTabStrip.convert(NSPoint(x: 0, y: fragments.newTabStrip.bounds.minY),
                                                   to: nil).y
         let overlayTop = overlay.convert(NSPoint(x: 0, y: overlay.bounds.maxY), to: nil).y
         return max(0, min(overlay.bounds.height, overlayTop - stripBottom))
@@ -1845,12 +1600,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Tools (Design/TOOL_MODULES_PLAN.md)
 
-    /// How much of the dump's spare width each side panel is borrowing right
-    /// now: the room it opened into instead of pushing the window's edge out.
-    /// Kept so the way out mirrors the way in — a panel gives back what it
-    /// borrowed before the window gives up anything.
-    private var borrowedByToolPanel: CGFloat = 0
-
     /// The dump area's spare width: how much wider it is than the hex grid it
     /// is showing. A window the user has dragged wider than its content has
     /// room in it, and a side panel opens into that room before it costs the
@@ -1863,300 +1612,21 @@ final class MainViewController: NSViewController {
     ///
     /// Internal rather than private so the suite can set a window up with a
     /// known amount of room, or none.
-    func dumpAreaSlack() -> CGFloat {
+    func ownContentSlack() -> CGFloat {
         let needed = standardContentWidth()
         guard needed > 0 else { return 0 }
         return max(0, paneHost.frame.width - needed)
     }
 
-    /// The same for the dump of `surface`: the tab's own as above, and for a
-    /// fragment panel the room its single dump has beyond its own grid — the
-    /// panel is as wide as the window, so what the panel has to spare is what
-    /// its map may open into without the window being asked for anything.
-    func dumpAreaSlack(of surface: DocumentSurface) -> CGFloat {
-        guard surface.pinnedPane != nil else { return dumpAreaSlack() }
-        guard let paneView = surface.paneViewsInMapOrder().first else { return 0 }
-        let needed = paneView.contentFitWidth
-        guard needed > 0 else { return 0 }
-        return max(0, surface.paneHost.frame.width - needed)
-    }
-
-    /// What the window's width must change by for a side panel gaining or
-    /// giving up `delta` points, and the borrow that goes with it.
-    ///
-    /// Growing, the panel spends the dump's spare width first and asks the
-    /// window only for what is left over. Shrinking, it hands that spare width
-    /// back before the window gives up anything: a panel that cost the window
-    /// nothing to open must cost it nothing to close, or the window would end
-    /// up narrower than it was before the panel was ever shown.
-    private func windowDelta(forPanel delta: CGFloat, slack: CGFloat,
-                             borrowed: inout CGFloat) -> CGFloat {
-        if delta > 0 {
-            let borrow = min(delta, slack)
-            borrowed += borrow
-            return delta - borrow
-        }
-        let given = min(-delta, borrowed)
-        borrowed -= given
-        return delta + given
-    }
-
-    /// How much of a growth of `move` the screen has room for. A window never
-    /// grows past its screen's visible width — the Dock and the menu bar are
-    /// not the window's to cover — and what it cannot grow by, the panel takes
-    /// from the dump instead, booked in `borrowed` so closing the panel gives
-    /// it back to the dump rather than shrinking the window below where it
-    /// was. A shrink is granted whole.
-    private func grantedByScreen(_ move: CGFloat, from start: NSRect, on window: NSWindow,
-                                 borrowed: inout CGFloat) -> CGFloat {
-        guard move > 0, let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return move }
-        let granted = max(0, min(move, visible.width - start.width))
-        borrowed += move - granted
-        return granted
-    }
-
-    /// The window move that goes with opening or closing the tool panel: the
-    /// window grows or shrinks by whatever the dump's own spare width cannot
-    /// absorb, so the dump keeps the width its content needs. The mirror of the
-    /// minimap's, and mirrored in the literal sense — the window's LEADING edge
-    /// moves and the trailing one stays put, because the panel opens on the
-    /// left.
-    func toolPanelWindowResize(delta: CGFloat) -> ((CGFloat) -> Void)? {
-        guard let window = view.window, delta != 0 else { return nil }
-        // The split keeps its dividers whether a pane is 400 points wide or
-        // none at all, so no seam appears or goes with the panel and the
-        // panel's change is the width alone.
-        var move = windowDelta(forPanel: delta, slack: dumpAreaSlack(),
-                               borrowed: &borrowedByToolPanel)
-        let start = window.frame
-        move = grantedByScreen(move, from: start, on: window, borrowed: &borrowedByToolPanel)
-        guard move != 0 else { return nil }
-        let targetWidth = max(0, start.width + move)
-        return { [weak window] progress in
-            guard let window else { return }
-            var frame = start
-            frame.size.width = start.width + (targetWidth - start.width) * progress
-            // The right edge stays where it is, so the left one carries the
-            // whole change.
-            frame.origin.x = start.maxX - frame.size.width
-            if let visibleFrame = window.screen?.visibleFrame {
-                frame.origin.x = min(max(frame.origin.x, visibleFrame.minX),
-                                     visibleFrame.maxX - frame.size.width)
-            }
-            window.setFrame(frame, display: true, animate: false)
-        }
-    }
-
     // MARK: - Files, for a tool-module (Design/TOOL_MODULES_PLAN.md)
 
-    /// The largest file a tool-module may be handed. A component to place
-    /// inside a dump is measured in kilobytes; the cap is here so a mistaken
-    /// pick — a disk image, a video — is refused with a sentence rather than
-    /// read into memory whole.
-    static let toolFileSizeLimit: UInt64 = 64 * 1024 * 1024
-    /// The cap in force, so a test can move it under a small file instead of
-    /// writing a 64 MiB fixture.
-    static var toolFileSizeLimitForTesting: UInt64 = toolFileSizeLimit
-
-    /// Asks the user for a file and hands back its bytes, for
-    /// `ToolHost.requestFile`.
-    ///
-    /// The panel is the app's, deliberately: choosing a file is the app's
-    /// chrome, and a tool-module never has to be given a URL — or decide for
-    /// itself how big a file is worth reading — to get what it asked for. It
-    /// gets bytes.
-    func requestFileForTool(kinds: [String], message: String?) -> ToolFile? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        if let message { panel.message = message }
-        panel.allowedContentTypes = kinds.compactMap { UTType(filenameExtension: $0) }
-        let url: URL?
-        if let toolOpenPanel {
-            url = toolOpenPanel(panel)
-        } else {
-            url = panel.runModal() == .OK ? panel.url : nil
-        }
-        guard let url else { return nil }
-        do {
-            let size = (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(UInt64.init) ?? 0
-            guard size <= Self.toolFileSizeLimitForTesting else {
-                presentAlert(title: L("That file is too large"),
-                             message: L("“%1$@” is %2$@ bytes. A tool can be handed at most %3$@ bytes.",
-                                        url.lastPathComponent, size, Self.toolFileSizeLimitForTesting))
-                return nil
-            }
-            return ToolFile(name: url.lastPathComponent, bytes: [UInt8](try Data(contentsOf: url)))
-        } catch {
-            presentFileError(L("Could not read the file."), error, url: url)
-            return nil
-        }
-    }
-
-    /// Offers bytes to the user as a file to save, for `ToolHost.exportFile`.
-    func exportFileForTool(_ bytes: [UInt8], suggestedName: String) -> Bool {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggestedName
-        panel.canCreateDirectories = true
-        let url: URL?
-        if let toolSavePanel {
-            url = toolSavePanel(panel)
-        } else {
-            url = panel.runModal() == .OK ? panel.url : nil
-        }
-        guard let url else { return false }
-        do {
-            try Data(bytes).write(to: url, options: .atomic)
-            return true
-        } catch {
-            presentFileError(L("Could not write the file."), error, url: url)
-            return false
-        }
-    }
-
-    /// Opens a part of `pane`'s file as a panel over it — the one way a part
-    /// opens, whoever asks: a zone, a selection, a tool-module
-    /// (`Design/FRAGMENT_PANELS_PLAN.md`, `Design/UEFI/UPDATE_IN_PARENT.md`).
-    ///
-    /// `name` is what the panel, its pill and its link call the part: what
-    /// was opened — the node, the zone — and nothing else. Not the dump's
-    /// name, which the link names, and not what was done to the bytes, which
-    /// the codec's badge says.
-    ///
-    /// `codec` is the whole of what the part is: the panel shows what it
-    /// decodes from `source`, and Update in Parent writes back what it
-    /// encodes. A codec that decodes on the spot opens the panel now; one that
-    /// decompresses opens it when the bytes are ready. The window's bookmarks
-    /// reach the panel only when the codec keeps the source's offsets.
-    ///
-    /// `tool`, when given, is switched on in the panel — the UEFI Structure
-    /// tool for a node taken out of its tree, with the tree's first level
-    /// open.
-    ///
-    /// `selection`, in the part's own addresses, is selected and brought into
-    /// view once the panel is open. With it, a panel of the same part already
-    /// open over `pane` — the same bytes read the same way under the same
-    /// name — is raised and selected in, not opened a second time: the UEFI
-    /// panel's search results go to match after match in one body.
-    ///
-    /// `focus`, in the part's own addresses, is the byte whose item the
-    /// panel's tool puts in focus once it is open — its node selected, its
-    /// zone outlined — rather than a selection of bytes. A panel of the same
-    /// part already open is raised and focused in, as with `selection`.
-    ///
-    /// Returns the task decoding off the main actor, for whoever has to wait
-    /// on it; nil when the panel opened on the spot or could not open.
-    @discardableResult
-    func openPart(
-        named name: String, from pane: PaneViewModel, source: Range<UInt64>,
-        layout: UEFIRootLayout = .image, codec: any PartCodec,
-        tool: String? = nil, selecting selection: Range<UInt64>? = nil, focusing focus: UInt64? = nil
-    ) -> Task<Void, Never>? {
-        if selection != nil || focus != nil, let open = fragments.panelsLinked(to: pane).first(where: { id in
-            guard let origin = fragments.pane(id)?.origin else { return false }
-            return origin.sourceRange == source && origin.layout == layout
-                && type(of: origin.codec) == type(of: codec) && origin.partName == name
-        }), let part = fragments.pane(open) {
-            fragments.expand(open)
-            if let selection { revealForTool(selection, in: part, select: true) }
-            // A tool asked for that the panel is not showing is put up first.
-            if let tool, let tools = fragments.surface(open)?.tools, tools.activeIdentifier != tool {
-                part.uefiState.opensTopLevelUEFIRows = true
-                tools.activate(tool, animated: false)
-            }
-            let session = fragments.surface(open)?.tools.session
-            if let focus {
-                session?.focusItem(at: focus)
-            } else if let selection {
-                session?.showItem(at: selection.lowerBound)
-            }
-            return nil
-        }
-        guard let document = pane.document,
-              let content = try? DocumentPartReader(document: document)
-        else { return nil }
-        let parent = PartParent(content: content, source: source, name: pane.status.fileName,
-                                partName: name)
-        let open: @MainActor ([UInt8]) -> Void = { [weak self, weak pane] bytes in
-            guard let self, let pane else { return }
-            let id = self.openFragment(
-                bytes,
-                named: name,
-                origin: DocumentOrigin(
-                    parent: pane, source: source,
-                    partName: name,
-                    layout: layout, codec: codec, content: bytes
-                )
-            )
-            if let tool, let id, let part = self.fragments.pane(id) {
-                part.uefiState.opensTopLevelUEFIRows = true
-                self.fragments.surface(id)?.tools.activate(tool, animated: false)
-            }
-            if let selection, let id, let part = self.fragments.pane(id) {
-                self.revealForTool(selection, in: part, select: true)
-                // The part's own tool shows its item for the match: the UEFI
-                // tree opens to the node that holds it.
-                self.fragments.surface(id)?.tools.session?.showItem(at: selection.lowerBound)
-            }
-            if let focus, let id {
-                self.fragments.surface(id)?.tools.session?.focusItem(at: focus)
-            }
-        }
-        let fail: @MainActor (Error) -> Void = { [weak self] error in
-            let refusal = error as? PartRefusal
-            self?.presentAlert(title: refusal?.title.text ?? L("Those bytes could not be read."),
-                               message: refusal?.message.text ?? "\(error)", outcome: .problem)
-        }
-        guard !codec.decodesImmediately else {
-            do { open(try codec.decode(parent)) } catch { fail(error) }
-            return nil
-        }
-        return Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) {
-                Result { try codec.decode(parent) }
-            }.value
-            switch result {
-            case .success(let bytes): open(bytes)
-            case .failure(let error): fail(error)
-            }
-        }
-    }
 
     // MARK: - Fragment panels (Design/FRAGMENT_PANELS_PLAN.md)
-
-    /// Opens a part of one of this tab's files as a panel over it: a zone, a
-    /// decompressed body, bytes a tool-module handed over.
-    ///
-    /// The panel is where a part opens — there is no second route, and the tab
-    /// stays what a tab is, a comparison.
-    @discardableResult
-    func openFragment(_ bytes: [UInt8], named name: String,
-                      origin: DocumentOrigin? = nil,
-                      animated: Bool = true) -> FragmentDock.PanelID? {
-        openFragment(bytes, named: name, origin: origin, code: nil, animated: animated)
-    }
-
-    /// Opens a panel that is a code screen from the first frame, the way a
-    /// workspace restore brings one back: the same route every panel takes,
-    /// not a plain part turned into Code after it is up.
-    @discardableResult
-    func openFragment(_ bytes: [UInt8], named name: String,
-                      origin: DocumentOrigin? = nil,
-                      code: CodeScreen?,
-                      animated: Bool = true) -> FragmentDock.PanelID? {
-        fragments.open(bytes, named: name, origin: origin, code: code, animated: animated)
-    }
 
     /// What a close's question answers with; see `FragmentPanels.closeConfirm`.
     var fragmentCloseConfirm: ((NSAlert) -> NSApplication.ModalResponse)? {
         get { fragments.closeConfirm }
         set { fragments.closeConfirm = newValue }
-    }
-
-    /// Closes a fragment panel, asking first if there is anything to lose.
-    func closeFragment(_ id: FragmentDock.PanelID, animated: Bool = false) {
-        fragments.askAndClose(id, animated: animated)
     }
 
     /// Whether the tab's own panes are taking orders. They are not while a
@@ -2167,76 +1637,6 @@ final class MainViewController: NSViewController {
 
 
     // MARK: - Update in Parent
-
-    /// The link in a tab's header was clicked: the parent's window comes to the
-    /// front with the source selected in its dump (`UPDATE_IN_PARENT.md` §2.2).
-    /// Nothing happens once the parent is gone.
-    ///
-    /// A parent that is itself a part lives in a panel of its window's dock, and
-    /// a folded panel shows nothing — so the panel is raised before the source
-    /// is selected in it. Its window is not always this one: a nested panel
-    /// torn off into a tab keeps the link, and what it leads to stayed behind.
-    func revealOrigin(of pane: PaneViewModel) {
-        guard let origin = pane.origin, origin.state != .parentClosed,
-              let parent = origin.parent,
-              // This window first, so the common case — a panel opened out of
-              // another panel of the same dock — never depends on the app's
-              // bookkeeping of its windows.
-              let owner = Self.controller(holding: parent,
-                                          among: [self] + (openDocuments?.controllers ?? []))
-        else { return }
-        owner.view.window?.makeKeyAndOrderFront(nil)
-        if let panel = owner.fragments.panel(holding: parent) {
-            owner.fragments.expand(panel)
-        }
-        owner.revealForTool(origin.sourceRange, in: parent, select: true)
-    }
-
-    /// The window whose panes include `pane`: among the registry's windows, then
-    /// among every window the app has — a window made outside the registry
-    /// holds panes too.
-    static func controller(
-        holding pane: PaneViewModel, among known: [MainViewController]
-    ) -> MainViewController? {
-        let windows = NSApp.windows.compactMap { $0.contentViewController as? MainViewController }
-        return (known + windows).first {
-            $0.windowModel.pane1 === pane || $0.windowModel.pane2 === pane
-                // A part is a document of that window too, held in a panel
-                // rather than in a pane. Asking only about the two panes is how
-                // a link to a part went nowhere, and how the sheet an update
-                // puts up went to the wrong window.
-                || $0.fragments.panel(holding: pane) != nil
-        }
-    }
-
-    /// Takes the dump to `range` for a tool-module — the same reveal a bookmark
-    /// or a search result gets, in the pane the session is bound to rather than
-    /// in the active one.
-    ///
-    /// Not a step of the navigation history by itself: a tool reveals on every
-    /// row its tree's arrow keys pass. The tool says which of its moves are
-    /// the reader's choices (`ToolHost.noteNavigationStep`, §10.6).
-    func revealForTool(_ range: Range<UInt64>, in pane: PaneViewModel, select: Bool) {
-        guard pane.isOpen else { return }
-        if select, !range.isEmpty {
-            pane.select(range: range)
-        } else {
-            pane.moveCaret(to: range.lowerBound)
-        }
-        filePaneView(for: pane)?.revealOffsetCentered(range.lowerBound)
-    }
-
-    /// Brings the start of the zone a tool-module has just focused into view:
-    /// the scroll alone, and only when it is not on screen already.
-    ///
-    /// The caret and the selection are left where they are, deliberately.
-    /// Picking a row in a tool-module's list is looking, not going — and the
-    /// user may well be part-way through something in the dump. Going is the
-    /// tool-module's own `reveal`, which centres and can select.
-    func showZoneStartForTool(_ offset: UInt64, in pane: PaneViewModel) {
-        guard pane.isOpen else { return }
-        filePaneView(for: pane)?.revealOffsetIfOffScreen(offset)
-    }
 
     /// The published zone map changed — a publish, a focus moving, or a session
     /// ending and taking the map with it. The dump repaints from the pane's own
@@ -2270,48 +1670,6 @@ final class MainViewController: NSViewController {
     /// front when one is up, the tab's otherwise. A panel covers the tab's own
     /// map, so the one the button toggles is always the one on screen.
     var frontSurface: DocumentSurface { fragments.frontSurface ?? surface }
-
-    /// The window move that goes with showing or hiding the minimap: growing or
-    /// shrinking by whatever the dump's own spare width cannot absorb, so the
-    /// hex content area keeps the width its grid needs (§19). The window grows
-    /// or shrinks from the right edge; the left edge stays put.
-    ///
-    /// Returns a function of progress rather than doing the move, so the panel's
-    /// animation can drive it frame by frame on its own eased clock — a window
-    /// that jumped to its new width while the panel glided in is what this
-    /// replaces. Called with 1 it lands the window exactly where the instant
-    /// version put it. Nil when there is no window to move.
-    ///
-    /// Every step is computed from the frame captured here rather than from the
-    /// window's current one, so the on-screen clamp cannot accumulate across
-    /// the steps.
-    func minimapWindowResize(on surface: DocumentSurface, visible: Bool) -> ((CGFloat) -> Void)? {
-        guard let window = view.window else { return nil }
-        let width = surface.minimapPreferredPanelWidth + surface.panelSplit.dividerThickness
-        // A fragment panel's map opens into the panel's own spare room first,
-        // exactly as the tab's does into the dump's; the window is asked only
-        // for what that cannot hold.
-        var move = windowDelta(forPanel: visible ? width : -width,
-                               slack: dumpAreaSlack(of: surface),
-                               borrowed: &surface.borrowedByMinimap)
-        let start = window.frame
-        move = grantedByScreen(move, from: start, on: window, borrowed: &surface.borrowedByMinimap)
-        guard move != 0 else { return nil }
-        let targetWidth = max(0, start.width + move)
-        return { [weak window] progress in
-            guard let window else { return }
-            var frame = start
-            frame.size.width = start.width + (targetWidth - start.width) * progress
-            // Keep the window on the visible screen: when growing, the right
-            // edge must not run off-screen; when shrinking, the left edge stays
-            // put.
-            if let visibleFrame = window.screen?.visibleFrame {
-                frame.origin.x = min(max(frame.origin.x, visibleFrame.minX),
-                                     visibleFrame.maxX - frame.size.width)
-            }
-            window.setFrame(frame, display: true, animate: false)
-        }
-    }
 
     /// Makes pane `index` the active one: the window model, the active-pane
     /// pointer, the comparison view's chrome, and the focus all follow (§3.3).
@@ -2870,7 +2228,7 @@ final class MainViewController: NSViewController {
         alert.addButton(withTitle: L("Save and Replace"))
         alert.addButton(withTitle: L("Replace Without Saving"))
         alert.addButton(withTitle: L("Cancel"))
-        switch Self.presentModal(alert, defaultInTest: .alertThirdButtonReturn) {  // Cancel in tests
+        switch AppModal.present(alert, defaultInTest: .alertThirdButtonReturn) {  // Cancel in tests
         case .alertFirstButtonReturn:  // Save and Replace
             if pane.isUntitled {
                 presentSaveAs(for: pane, onSaved: onSaved)
@@ -3072,7 +2430,7 @@ final class MainViewController: NSViewController {
             alert.addButton(withTitle: L("Reload and Discard Changes"))
             alert.addButton(withTitle: L("Keep Local Changes"))
             alert.addButton(withTitle: L("Save As…"))
-            switch Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn) {  // Keep Local Changes in tests
+            switch AppModal.present(alert, defaultInTest: .alertSecondButtonReturn) {  // Keep Local Changes in tests
             case .alertFirstButtonReturn:
                 do {
                     try pane.revert()
@@ -3090,7 +2448,7 @@ final class MainViewController: NSViewController {
             alert.informativeText = L("“%1$@” has been changed by another program. Reload to see the latest version?", name)
             alert.addButton(withTitle: L("Reload"))
             alert.addButton(withTitle: L("Keep Current Contents"))
-            if Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn) == .alertFirstButtonReturn {  // Keep in tests
+            if AppModal.present(alert, defaultInTest: .alertSecondButtonReturn) == .alertFirstButtonReturn {  // Keep in tests
                 do {
                     try pane.revert()
                 } catch {
@@ -3700,34 +3058,6 @@ final class MainViewController: NSViewController {
         pane?.clearMatches()
     }
 
-    /// Says that a search came round the end of the file: one large glyph
-    /// turning the way the search was going, and nothing to read (§11).
-    ///
-    /// Wrapping is the one thing about a step that the dump cannot show. The
-    /// plate moves and the page moves, exactly as they do for the next match
-    /// in line, so without this the difference between "the next one" and "the
-    /// first one, again" is invisible. Turning back to the top of a file is
-    /// what a circular arrow means everywhere else on the platform.
-    func showWrapNotice(direction: SearchDirection) {
-        notices.show(glyph: direction == .forward
-            ? Self.wrapForwardGlyph : Self.wrapBackwardGlyph)
-    }
-
-    /// The plate a wrapped search shows (`SearchWrapSigns`): the tree's search
-    /// in a tool-module shows the same one.
-    static let wrapForwardGlyph = SearchWrapSigns.forward
-    static let wrapBackwardGlyph = SearchWrapSigns.backward
-
-    /// Shows a transient notice over the window (§11) — a report about an
-    /// operation the window ran, rather than about the place the user is
-    /// looking. Where it goes and how it comes and goes is the presenter's, so
-    /// every plate of the kind behaves the same.
-    ///
-    /// It belongs to the window rather than to a pane: in comparison mode a
-    /// pane-owned plate would have to pick which pane the answer was about.
-    func showNotice(symbol: String, lines: [String]) {
-        notices.show(symbol: symbol, lines: lines)
-    }
 
     /// The window's notices, one at a time.
     private(set) lazy var dialogs = PaneDialogs(host: self)
@@ -3737,50 +3067,6 @@ final class MainViewController: NSViewController {
 
     /// The notice on screen, if any — for tests.
     var transientNotice: TransientNoticeView? { notices.current }
-
-    /// Keeps the pattern in the Find bar under a name (§11).
-    ///
-    /// The sheet does the asking and the checking — including the one refusal
-    /// that matters, the same search kept twice — so what is left here is the
-    /// keeping itself and saying it happened, in the same plate the searches
-    /// answer in.
-    func askToKeepPattern(_ entry: SearchPatternEntry) {
-        let sheet = NamePatternSheetController(entry: entry) { [weak self] kept in
-            guard FavoritePatternStore.add(kept) else { return }
-            self?.showNotice(symbol: "star.fill", lines: [L("Added to Favorites"), kept.name])
-        }
-        presentAsSheet(sheet)
-    }
-
-    // MARK: - Test mode
-
-    /// True when the app runs inside the XCTest runner (a test host). A modal
-    /// alert has no human to click it there, so every blocking prompt must
-    /// short-circuit to a conservative default — otherwise a stray prompt (the
-    /// file-changed Reload/Keep alert, an error) hangs the test suite forever.
-    static var isRunningTests: Bool {
-        let environment = ProcessInfo.processInfo.environment
-        return environment["XCTestConfigurationFilePath"] != nil
-            || environment["XCTestBundlePath"] != nil
-    }
-
-    /// Answers alerts in place of the user, so a test can choose a specific
-    /// button rather than living with the call site's default — needed wherever
-    /// the buttons do three different things and each has to be covered.
-    ///
-    /// Consulted only under test, so it can never intercept a real alert.
-    static var modalResponder: ((NSAlert) -> NSApplication.ModalResponse)?
-
-    /// Presents `alert` modally, or returns `defaultInTest` immediately when
-    /// running under XCTest. Callers pick a response that leaves the document
-    /// untouched (Cancel / Keep Current Contents) so a stray alert can never
-    /// discard edits or reload a file mid-test. Exposed (internal) so a test
-    /// can pin the suppression contract.
-    @discardableResult
-    static func presentModal(_ alert: NSAlert, defaultInTest: NSApplication.ModalResponse) -> NSApplication.ModalResponse {
-        guard !isRunningTests else { return modalResponder?(alert) ?? defaultInTest }
-        return alert.runModal()
-    }
 
     // MARK: - Alerts
 
@@ -3792,17 +3078,6 @@ final class MainViewController: NSViewController {
     static func applySuppression(of alert: NSAlert) {
         guard alert.suppressionButton?.state == .on else { return }
         EditingSettings.set(warnsBeforeShiftingEdits: false)
-    }
-
-    @discardableResult
-    func confirmSaveDiscardCancel() -> NSApplication.ModalResponse {
-        let alert = NSAlert()
-        alert.messageText = L("Save changes before closing?")
-        alert.informativeText = L("Do you want to save the changes you made?")
-        alert.addButton(withTitle: L("Save"))
-        alert.addButton(withTitle: L("Don't Save"))
-        alert.addButton(withTitle: L("Cancel"))
-        return Self.presentModal(alert, defaultInTest: .alertThirdButtonReturn)  // Cancel in tests
     }
 
     /// The last informational alert. A modal alert is short-circuited under
@@ -4022,19 +3297,7 @@ extension MainViewController: NSWindowDelegate {
         if quitsInsteadOfClosing?() == true {
             return false
         }
-        // True while this call is still on the stack: a tab that can answer
-        // everything on the spot is answered here, rather than by closing the
-        // window from inside its own delegate callback.
-        var inThisCall = true
-        var answer: Bool?
-        confirmClose { [weak sender] agreed in
-            answer = agreed
-            if !inThisCall, agreed { sender?.close() }
-        }
-        inThisCall = false
-        // Nothing yet means an answer went to a sheet: the window stays until
-        // that sheet comes back.
-        return answer ?? false
+        return mayClose(sender)
     }
 
     /// How many documents of this tab closing it would ask about: its modified
@@ -4052,18 +3315,15 @@ extension MainViewController: NSWindowDelegate {
         let files = [windowModel.pane1, windowModel.pane2]
             .filter { $0.isOpen && $0.status.isDirty && !kept($0) }
             .count
-        return files + fragments.dock.panels.filter { id in
-            fragments.hasSomethingToLose(id) && !(fragments.pane(id).map(kept) ?? false)
-        }.count
+        return files + fragments.unsavedCount(keeping: kept)
     }
 
     /// Everything the tab has to ask before it can go: the parts it holds,
     /// then its files. `done(true)` when there is nothing left in the way,
     /// `done(false)` when the reader said no.
     ///
-    /// `done` does not run at all where an answer went to a sheet that was then
-    /// abandoned — a Save As backed out of — which leaves whatever was waiting
-    /// on it waiting, and the tab where it is.
+    /// `done` always runs: a sheet that was abandoned — a Save As backed out
+    /// of — is a no.
     ///
     /// Asked in this shape, rather than as a Bool, because quitting asks it of
     /// every window in turn and a window may take a sheet to answer.
@@ -4073,8 +3333,8 @@ extension MainViewController: NSWindowDelegate {
     /// only about changes to files on disk.
     func confirmClose(keeping kept: @escaping (PaneViewModel) -> Bool = { _ in false },
                       then done: @escaping (Bool) -> Void) {
-        fragments.closeHoldingSomething(keeping: kept) { [weak self] in
-            guard let self else {
+        fragments.closeHoldingSomething(keeping: kept) { [weak self] agreed in
+            guard agreed, let self else {
                 done(false)
                 return
             }
@@ -4098,7 +3358,7 @@ extension MainViewController: NSWindowDelegate {
         alert.addButton(withTitle: L("Save"))
         alert.addButton(withTitle: L("Don't Save"))
         alert.addButton(withTitle: L("Cancel"))
-        switch Self.presentModal(alert, defaultInTest: .alertThirdButtonReturn) {  // Cancel in tests (abort close)
+        switch AppModal.present(alert, defaultInTest: .alertThirdButtonReturn) {  // Cancel in tests (abort close)
         case .alertFirstButtonReturn:
             // Untitled panes have no file yet, so their "Save" runs a Save As
             // sheet; the answer comes once every pane is on disk. When every
@@ -4413,17 +3673,6 @@ extension MainViewController {
 /// What the dock of fragment panels asks of the tab with the two files
 /// (`PanelDockTab`).
 extension MainViewController: PanelDockTab {
-    var canPutPanelsInTabs: Bool { makeSiblingTab != nil }
-
-    func putPanelInNewTab(_ content: () -> PanelContent?) {
-        guard let tab = makeSiblingTab?(), let content = content() else { return }
-        tab.adoptPanel(content)
-    }
-
-    func panelDragChanged(_ dragID: UUID?) {
-        setNewTabStripVisibleEverywhere(dragID != nil)
-        showPaneDropZonesEverywhere(dragID)
-    }
 
     var panelBookmarks: BookmarkStore? { windowModel.bookmarkStore }
     var findIsCaseSensitive: Bool { surface.find.caseSensitive }

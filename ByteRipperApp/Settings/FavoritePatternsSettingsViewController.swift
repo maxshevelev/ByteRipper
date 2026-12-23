@@ -434,7 +434,7 @@ final class FavoritePatternsSettingsViewController: NSViewController,
             offerToTrash(previous, movingTo: url)
         case .patterns:
             let ask = askAboutExistingFile ?? { folder in
-                MainViewController.isRunningTests ? nil : self.askAboutFile(in: folder)
+                AppModal.isRunningTests ? nil : self.askAboutFile(in: folder)
             }
             guard let adoption = ask(folder) else { return }
             FavoritePatternStore.publish(to: folder, adopting: adoption)
@@ -515,7 +515,7 @@ final class FavoritePatternsSettingsViewController: NSViewController,
         // Under XCTest nobody can answer an alert, and the conservative answer
         // is the one that keeps a file (§ test mode).
         let ask = askAboutOldFile ?? { url in
-            MainViewController.isRunningTests ? false : self.askAboutRemoving(at: url)
+            AppModal.isRunningTests ? false : self.askAboutRemoving(at: url)
         }
         guard ask(previous) else { return }
         // The Trash, not `unlink`: it is the user's file, in the user's folder,

@@ -37,9 +37,7 @@ extension FragmentPanels {
     /// panel's own bytes, and then the closing.
     ///
     /// `done` says whether the panel really went — false where the reader
-    /// cancelled. It does not run at all where the answer went to a sheet that
-    /// was then abandoned (a Save As backed out of), which leaves whatever was
-    /// waiting on it waiting, exactly as it does for a pane.
+    /// cancelled, or backed out of the Save As sheet the answer went to.
     ///
     /// Asked separately from the links question because closing the whole
     /// window asks this of every panel and asks the other of none: nothing is
@@ -138,9 +136,16 @@ extension FragmentPanels {
         return pane.status.isDirty
     }
 
+    /// How many panels closing the tab would ask about, but for those `kept`
+    /// says come back as they are.
+    func unsavedCount(keeping kept: (PaneViewModel) -> Bool) -> Int {
+        dock.panels.filter { hasSomethingToLose($0) && !(pane($0).map(kept) ?? false) }.count
+    }
+
     /// Asks about every panel holding something a close would lose, innermost
-    /// first, and runs `done` once none is left. A cancelled question stops the
-    /// run: `done` never fires, and everything still open stays open.
+    /// first, and answers `true` once none is left. A cancelled question stops
+    /// the run and answers `false`, with everything still open left open: a
+    /// quit waits for the answer, whichever it is.
     ///
     /// The next panel is picked after each one goes rather than listed up
     /// front, because a panel put back into another hands that one bytes it did
@@ -151,18 +156,18 @@ extension FragmentPanels {
     /// window, and closing them here would throw them away for nothing if the
     /// question about the files is then cancelled.
     func closeHoldingSomething(keeping kept: @escaping (PaneViewModel) -> Bool = { _ in false },
-                                                then done: @escaping () -> Void) {
+                                                then done: @escaping (Bool) -> Void) {
         guard let id = innermostFirst.first(where: { id in
                   hasSomethingToLose(id) && !(pane(id).map(kept) ?? false)
               }),
               let pane = pane(id)
         else {
-            done()
+            done(true)
             return
         }
         askAndClose(id, pane: pane) { [weak self] closed in
-            guard closed else { return }
-            self?.closeHoldingSomething(keeping: kept, then: done)
+            guard closed, let self else { return done(false) }
+            self.closeHoldingSomething(keeping: kept, then: done)
         }
     }
 
@@ -177,7 +182,7 @@ extension FragmentPanels {
             return closeConfirm(alert)
         }
         // Cancel in tests.
-        return MainViewController.presentModal(alert, defaultInTest: .alertThirdButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertThirdButtonReturn)
     }
 
     /// What the reader is told about the parts that were taken out of a panel
@@ -208,7 +213,7 @@ extension FragmentPanels {
             return closeConfirm(alert) == .alertFirstButtonReturn
         }
         // Cancel in tests.
-        return MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)
             == .alertFirstButtonReturn
     }
 }

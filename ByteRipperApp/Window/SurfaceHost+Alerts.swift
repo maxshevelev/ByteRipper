@@ -18,7 +18,7 @@ extension SurfaceHost {
         alert.informativeText = message
         alert.alertStyle = outcome == .problem ? .warning : .informational
         if let outcome { alert.icon = outcome.icon }
-        MainViewController.presentModal(alert, defaultInTest: .alertFirstButtonReturn)  // OK in tests, result ignored
+        AppModal.present(alert, defaultInTest: .alertFirstButtonReturn)  // OK in tests, result ignored
     }
 
     /// The same, as a sheet on `window` — for what is said after work that
@@ -28,7 +28,7 @@ extension SurfaceHost {
     /// the alert was dismissed. A sheet lets the panels finish while it is up.
     func presentSheetAlert(title: String, message: String, on window: NSWindow?,
                            outcome: AlertOutcome? = nil) {
-        guard !MainViewController.isRunningTests, let window else {
+        guard !AppModal.isRunningTests, let window else {
             presentAlert(title: title, message: message, outcome: outcome)
             return
         }

@@ -527,7 +527,7 @@ final class AgentFindToolsTests: XCTestCase {
         let panel = try await client.answer("open_panel", ["document": part, "module": "uefi-structure"])
         XCTAssertEqual(panel["document"], part)
         let pane = try XCTUnwrap(controller.fragments.pane(try XCTUnwrap(controller.fragments.expanded)))
-        XCTAssertEqual(controller.tools(reading: pane).activeIdentifier, "dev.maxik.tool.uefi-structure",
+        XCTAssertEqual(controller.tools(reading: pane)?.activeIdentifier, "dev.maxik.tool.uefi-structure",
                        "the part's own tool panel")
         XCTAssertFalse(controller.tools(reading: controller.windowModel.pane1) === controller.tools(reading: pane))
         let selected = try await client.answer("uefi_select", ["document": part, "node": "0"])

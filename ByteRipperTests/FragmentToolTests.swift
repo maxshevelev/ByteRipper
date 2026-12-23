@@ -249,11 +249,11 @@ final class FragmentToolTests: XCTestCase {
             titles.append(alert.messageText)
             return .alertFirstButtonReturn
         }
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             titles.append(alert.messageText)
             return .alertSecondButtonReturn  // Don't Save, where that is asked
         }
-        defer { MainViewController.modalResponder = nil }
+        defer { AppModal.responder = nil }
 
         controller.closeFragment(outer)
 
@@ -343,11 +343,11 @@ final class FragmentToolTests: XCTestCase {
             .applyToolWrites([(offset: 0, bytes: [0xFF])], named: "Patch")
 
         var titles: [String] = []
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             titles.append(alert.messageText)
             return .alertThirdButtonReturn  // Cancel
         }
-        defer { MainViewController.modalResponder = nil }
+        defer { AppModal.responder = nil }
 
         XCTAssertFalse(controller.windowShouldClose(window), "cancelled, so the window stays")
         XCTAssertEqual(titles, ["Save changes before closing?"])
@@ -367,11 +367,11 @@ final class FragmentToolTests: XCTestCase {
                                                          named: "Patch")
 
         var titles: [String] = []
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             titles.append(alert.messageText)
             return .alertSecondButtonReturn  // Don't Save
         }
-        defer { MainViewController.modalResponder = nil }
+        defer { AppModal.responder = nil }
 
         XCTAssertTrue(controller.windowShouldClose(window))
         XCTAssertEqual(titles.count, 2, "the part, then the files: \(titles)")
@@ -389,11 +389,11 @@ final class FragmentToolTests: XCTestCase {
                                                          named: "Patch")
 
         var titles: [String] = []
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             titles.append(alert.messageText)
             return .alertThirdButtonReturn  // Cancel the files question
         }
-        defer { MainViewController.modalResponder = nil }
+        defer { AppModal.responder = nil }
 
         XCTAssertFalse(controller.windowShouldClose(window))
         XCTAssertEqual(titles, ["Save changes before closing?"], "asked only about the file")
@@ -416,8 +416,8 @@ final class FragmentToolTests: XCTestCase {
 
         var asked = false
         controller.fragmentCloseConfirm = { _ in asked = true; return .alertSecondButtonReturn }
-        MainViewController.modalResponder = { _ in .alertSecondButtonReturn }  // Don't Save
-        defer { MainViewController.modalResponder = nil }
+        AppModal.responder = { _ in .alertSecondButtonReturn }  // Don't Save
+        defer { AppModal.responder = nil }
 
         XCTAssertTrue(controller.windowShouldClose(window))
         XCTAssertFalse(asked, "the panel the link led to is going the same way")

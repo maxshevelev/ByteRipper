@@ -862,7 +862,7 @@ final class AgentAnnotationTools {
             tree.isReady && tree.image().allNodes.contains { $0.kind != .padding }
         } ?? false
         if isFirmware || annotation.decoded != nil, let match = Self.match(of: annotation) {
-            let tools = controller.tools(reading: place.pane)
+            let tools = controller.tools(reading: place.pane) ?? controller.tools
             if tools.activeIdentifier != ToolRegistry.uefiStructure {
                 tools.activate(ToolRegistry.uefiStructure, animated: false)
             }

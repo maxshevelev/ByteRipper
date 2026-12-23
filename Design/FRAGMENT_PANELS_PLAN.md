@@ -385,6 +385,8 @@ window's.
 - **DK9.** A lost connection closes nothing: a panel holds its module's bytes
   and code. The catalogue goes on being updated under a panel.
 - **DK10.** Closing the tab closes its panels, as closing a dump's tab does.
+  An edited panel is asked about first; so it is by a quit, and by leaving a
+  project, which ask about what the session or the project does not hold.
   The window itself is one for the app and lives on, so the panels are let go
   as the window closes, however it is closed: opening the tab again, or another
   project, finds none. So are the records still waiting for the server (DK11)
@@ -445,6 +447,8 @@ reader sees.
    `panesMoving(with:)` answers nothing there: the dump's menu reads it as
    "there is another pane to copy into". `unsavedName(for:)` collects the names
    in use from the dump tabs' panes; it is shared, not written a second time.
+   Done 2026-12-23: `AnalysisServerViewController+Dock.swift` over
+   `PanelDockTab+Shared.swift`, the answers every tab with a dock gives alike.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
 

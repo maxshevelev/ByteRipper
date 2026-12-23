@@ -54,18 +54,20 @@ extension AppDelegate {
     }
 
     /// File ▸ Close Project: the project is left as it is — everything in it
-    /// is already written — and the app goes back to an empty session.
+    /// is already written, and what it does not hold is asked about — and the
+    /// app goes back to an empty session.
     // help: menu.file.close-project
     @objc func closeProject(_ sender: Any?) {
         guard let recorder = workspaceRecorder, recorder.project != nil else { return }
         // Written first — off the main thread — then closed.
         recorder.recordFinal { [weak self] in
-            guard let self else { return }
-            self.closeEverythingKept()
-            recorder.switchTo(project: nil)
-            RecentProjectsStore.lastProject = nil
-            self.makeWindow()
-            self.refreshProjectName()
+            self?.closeKept(by: recorder) {
+                guard let self else { return }
+                recorder.switchTo(project: nil)
+                RecentProjectsStore.lastProject = nil
+                self.makeWindow()
+                self.refreshProjectName()
+            }
         }
     }
 
@@ -136,7 +138,7 @@ extension AppDelegate {
     }
 
     /// Clears the screen for another project: the open project is written and
-    /// its windows go without a question; the session without a project asks
+    /// its windows go, asked only about what it does not hold; the session without a project asks
     /// whether to keep it as a project, and otherwise goes the ordinary way,
     /// asking about what would be lost. `then` runs once the screen is clear;
     /// not at all when the person cancelled.
@@ -144,8 +146,7 @@ extension AppDelegate {
         guard let recorder = workspaceRecorder else { return }
         if recorder.project != nil {
             recorder.recordFinal { [weak self] in
-                self?.closeEverythingKept()
-                proceed()
+                self?.closeKept(by: recorder, then: proceed)
             }
             return
         }
@@ -163,11 +164,10 @@ extension AppDelegate {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             saveSession(asProjectAt: url) { [weak self] saved in
                 guard saved else { return }
-                self?.closeEverythingKept()
-                proceed()
+                self?.closeKept(by: recorder, then: proceed)
             }
         case .alertSecondButtonReturn:  // Don't Save
-            askToClose(windowControllers, keeping: { _ in false }) { [weak self] agreed in
+            askToClose(tabsWithPanels, keeping: { _ in false }) { [weak self] agreed in
                 guard agreed, let self else { return }
                 self.closeEverythingKept()
                 recorder.discardSession()
@@ -194,7 +194,25 @@ extension AppDelegate {
         alert.addButton(withTitle: L("Save…"))
         alert.addButton(withTitle: L("Don't Save"))
         alert.addButton(withTitle: L("Cancel"))
-        return MainViewController.presentModal(alert, defaultInTest: .alertThirdButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertThirdButtonReturn)
+    }
+
+    /// Closes every window once the project has been written, asking only
+    /// about what it does not hold — the code of a catalogue's module, edited.
+    private func closeKept(by recorder: WorkspaceRecorder, then proceed: @escaping () -> Void) {
+        let keeper = recorder.keeper
+        let kept: (PaneViewModel) -> Bool = { keeper.holdsCurrentBytes(of: $0) }
+        let asks = tabsWithPanels.contains { $0.unsavedDocumentCount(keeping: kept) > 0 }
+        askToClose(tabsWithPanels, keeping: kept) { [weak self] agreed in
+            guard agreed, let self else { return }
+            let leave = { [weak self] in
+                self?.closeEverythingKept()
+                proceed()
+            }
+            // A file saved under a new name in the questions is in the
+            // project by that name, as after a quit's.
+            if asks { recorder.recordFinal(then: leave) } else { leave() }
+        }
     }
 
     /// Closes every window without asking: whatever they hold is written
@@ -229,6 +247,6 @@ extension AppDelegate {
         alert.messageText = message
         alert.informativeText = url.path
         alert.addButton(withTitle: L("OK"))
-        _ = MainViewController.presentModal(alert, defaultInTest: .alertFirstButtonReturn)
+        _ = AppModal.present(alert, defaultInTest: .alertFirstButtonReturn)
     }
 }

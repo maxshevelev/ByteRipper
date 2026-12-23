@@ -14,7 +14,7 @@ final class MainViewControllerTests: XCTestCase {
     /// (and false in a normal app launch). If detection ever fails, every
     /// `presentModal` starts blocking and the suite hangs again.
     func testRunningUnderXCTestIsDetected() {
-        XCTAssertTrue(MainViewController.isRunningTests)
+        XCTAssertTrue(AppModal.isRunningTests)
     }
 
     /// The modal path itself: in test mode `presentModal` returns the passed
@@ -22,7 +22,7 @@ final class MainViewControllerTests: XCTestCase {
     func testPresentModalReturnsTestDefault() {
         let alert = NSAlert()
         alert.messageText = "test"
-        let response = MainViewController.presentModal(alert, defaultInTest: .alertThirdButtonReturn)
+        let response = AppModal.present(alert, defaultInTest: .alertThirdButtonReturn)
         XCTAssertEqual(response, .alertThirdButtonReturn)
     }
 

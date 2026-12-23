@@ -122,7 +122,7 @@ extension UsageStatistics {
     /// (`settings_state`).
     static func sendSettingsState(_ app: AppDelegate) {
         // The test host sends nothing, and its agent service is not to be made.
-        guard !MainViewController.isRunningTests else { return }
+        guard !AppModal.isRunningTests else { return }
         let service = app.agentService
         let notes = service.annotationTools.all()
         let state = SettingsState(

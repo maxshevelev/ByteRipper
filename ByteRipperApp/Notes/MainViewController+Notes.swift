@@ -22,28 +22,6 @@ extension MainViewController {
 }
 
 extension MainViewController {
-    /// A Code panel's right-click ▸ Add Annotation… on a function or an
-    /// instruction: the same form as on the dump's bytes; the note belongs to
-    /// the dump the module is in and opens the Code panel at its place.
-    // help: panel.code.annotate
-    func annotateCode(of pane: PaneViewModel, at location: CodeLocation, suggesting name: String) {
-        NoteForm.ask(L("Add Annotation"),
-                     L("The annotation is shown beside the code and listed in the Annotations window. A double-click on it opens the code here."),
-                     button: L("Add"), title: name, in: view.window) { title, note in
-            Task { @MainActor [weak self] in
-                do {
-                    _ = try await AgentAnnotationTools.current?.addNote(title: title, note: note, at: location, named: name,
-                                                                        of: pane)
-                    Analytics.shared.record(.noteAction(action: .add))
-                    self?.showNotesWindow(leaving: pane)
-                } catch {
-                    self?.presentAlert(title: L("Could not add the annotation"),
-                                       message: L("The module of this code was not found in the dump it was opened over."),
-                                       outcome: .problem)
-                }
-            }
-        }
-    }
 }
 
 /// What Add Annotation… asks for: a title, and a note under it.

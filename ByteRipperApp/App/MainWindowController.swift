@@ -99,7 +99,7 @@ final class MainWindowController: NSWindowController {
         // tabbing on they would silently merge into one window's tab group,
         // changing what `frame`, key-window and close mean for every one of
         // them. A test that wants two windows tabbed joins them itself.
-        if MainViewController.isRunningTests {
+        if AppModal.isRunningTests {
             window.tabbingMode = .disallowed
         }
         window.contentViewController = controller

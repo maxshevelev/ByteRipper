@@ -30,7 +30,8 @@ final class AnalysisServerWindowController: NSWindowController, NSWindowDelegate
         window.center()
         window.setFrameAutosaveName("AnalysisServerWindow")
         super.init(window: window)
-        toolbarDelegate = AppTabWindow.prepare(window, toolbarIdentifier: "AnalysisServerToolbar")
+        toolbarDelegate = AppTabWindow.prepare(window, toolbarIdentifier: "AnalysisServerToolbar",
+                                               historyTarget: serverController, paneTarget: serverController)
         toolbarDelegate?.keepOwnSize(of: window, key: Self.ownSizeKey,
                                      firstSize: window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size)
         window.delegate = self
@@ -66,6 +67,8 @@ final class AnalysisServerWindowController: NSWindowController, NSWindowDelegate
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        AppTabWindow.shouldClose(sender)
+        AppTabWindow.shouldClose(sender) && serverController.mayClose(sender)
     }
+
+    func windowWillClose(_ notification: Notification) { serverController.tabIsClosing() }
 }

@@ -15,14 +15,15 @@ enum AppTabWindow {
     /// dumps' tabs have, item for item, so the bar keeps its shape whichever
     /// tab is in front. What acts on a dump is there and disabled; the
     /// Annotations button, the help book, the Agent button and — sent to
-    /// `historyTarget` — Back and Forward work. The answer is the toolbar's
+    /// `historyTarget` — Back and Forward work, and in a tab with a dock what
+    /// acts on a dump is sent to `paneTarget`, for the panel in front. The answer is the toolbar's
     /// delegate, which the caller keeps: a toolbar does not.
     static func prepare(_ window: NSWindow, toolbarIdentifier: String,
-                        historyTarget: AnyObject? = nil) -> AppTabToolbar {
+                        historyTarget: AnyObject? = nil, paneTarget: AnyObject? = nil) -> AppTabToolbar {
         window.tabbingIdentifier = MainWindowController.tabbingIdentifier
-        if MainViewController.isRunningTests { window.tabbingMode = .disallowed }
+        if AppModal.isRunningTests { window.tabbingMode = .disallowed }
         window.titleVisibility = .hidden
-        let delegate = AppTabToolbar(historyTarget: historyTarget)
+        let delegate = AppTabToolbar(historyTarget: historyTarget, paneTarget: paneTarget)
         let toolbar = NSToolbar(identifier: toolbarIdentifier)
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
@@ -137,6 +138,9 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
     /// Where Back and Forward go: the Annotations window's own history, or
     /// nowhere in a tab that has none.
     private weak var historyTarget: AnyObject?
+    /// Where the commands of a pane go: the tab whose panels they act on, or
+    /// nowhere in a tab with no dock.
+    private weak var paneTarget: AnyObject?
     private let inactive = InactiveToolbarTarget()
 
     /// The tab's picture and name, shown in the toolbar while the tab bar is
@@ -215,8 +219,9 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
         if let serverObserver { NotificationCenter.default.removeObserver(serverObserver) }
     }
 
-    init(historyTarget: AnyObject?) {
+    init(historyTarget: AnyObject?, paneTarget: AnyObject? = nil) {
         self.historyTarget = historyTarget
+        self.paneTarget = paneTarget
         // One line, cut short with an ellipsis where the room ends: a second
         // line has no room in the toolbar, and wrapping lifted the first out
         // of its place.
@@ -349,7 +354,12 @@ final class AppTabToolbar: NSObject, NSToolbarDelegate {
             titleItem = item
             return item
         }
-        let target: AnyObject = itemIdentifier == .historyNavigation ? historyTarget ?? inactive : inactive
+        let target: AnyObject
+        switch itemIdentifier {
+        case .historyNavigation: target = historyTarget ?? inactive
+        case .goTo, .find, .segments, .tools, .toggleMinimap: target = paneTarget ?? inactive
+        default: target = inactive
+        }
         let item = MainWindowController.makeItem(itemIdentifier, target: target)
         // What is the app's works in any tab, with nothing here to ask: the
         // help book has no action to validate, and these windows are not the

@@ -519,11 +519,11 @@ final class JoinTests: XCTestCase {
         controller.openFiles([url])
         let pane = controller.windowModel.pane1
         var asked: NSAlert?
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             asked = alert
             return .alertSecondButtonReturn  // Cancel
         }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        addTeardownBlock { AppModal.responder = nil }
 
         controller.handleSingleFileDrop(target: .appendAtEnd, urls: [url])
 
@@ -539,8 +539,8 @@ final class JoinTests: XCTestCase {
         let controller = MainViewController()
         let url = try tempFile([UInt8](repeating: 0xA5, count: 32))
         controller.openFiles([url])
-        MainViewController.modalResponder = { _ in .alertFirstButtonReturn }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        AppModal.responder = { _ in .alertFirstButtonReturn }
+        addTeardownBlock { AppModal.responder = nil }
 
         controller.handleSingleFileDrop(target: .appendAtEnd, urls: [url])
 
@@ -555,11 +555,11 @@ final class JoinTests: XCTestCase {
         let other = try tempFile([UInt8](repeating: 0x5A, count: 16))
         controller.openFiles([mine])
         var asked = 0
-        MainViewController.modalResponder = { _ in
+        AppModal.responder = { _ in
             asked += 1
             return .alertFirstButtonReturn
         }
-        addTeardownBlock { MainViewController.modalResponder = nil }
+        addTeardownBlock { AppModal.responder = nil }
 
         controller.handleSingleFileDrop(target: .appendAtEnd, urls: [other])
 

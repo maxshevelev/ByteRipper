@@ -2821,7 +2821,7 @@ final class HexView: NSView {
     /// Whether glides run at all. Off in the test host, where a scroll must
     /// be where it was asked to be the moment the call returns; a test of the
     /// glide itself switches it on.
-    static var animatesScrollGlides = !MainViewController.isRunningTests
+    static var animatesScrollGlides = !AppModal.isRunningTests
 
     /// Runs `body` with every centred reveal it causes gliding to its place
     /// rather than jumping: the steps through search matches and through

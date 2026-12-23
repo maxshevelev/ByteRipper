@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ByteRipperCore
 
@@ -101,6 +102,15 @@ final class OpenDocumentRegistry {
         return nil
     }
 
+    /// The tab showing `pane` — in a dock's panel or as one of its own files:
+    /// among the registry's, then among every window the app has, since a
+    /// window made outside the registry holds panes too.
+    static func host(showing pane: PaneViewModel, in registry: OpenDocumentRegistry?) -> (any PanelDockTab)? {
+        let docks = registry?.docks.compactMap { $0.dock?.tab } ?? []
+        let windows = NSApp.windows.compactMap { $0.contentViewController as? any PanelDockTab }
+        return (docks + windows).first { $0.isShowing(pane) }
+    }
+
     /// Every window still open. Used where something is the whole app's
     /// business rather than one window's — a pane drag, which any window can
     /// receive.
@@ -108,6 +118,8 @@ final class OpenDocumentRegistry {
         compact()
         return entries.compactMap(\.controller)
     }
+
+    var everyDock: [FragmentPanels] { docks.compactMap(\.dock) }
 
     private func compact() {
         entries.removeAll { $0.controller == nil }

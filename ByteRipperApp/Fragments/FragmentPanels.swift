@@ -46,13 +46,15 @@ import ToolModuleKit
         /// what a panel carries when it leaves for another container.
         var screen: PanelContent.Screen
         let view: FragmentPanelView
+        /// Opened from the analysis server's catalogue (`PanelContent`).
+        let fromCatalogue: Bool
         /// How many times another analysis was asked for: the last asked is
         /// the one drawn, in whatever order the store answers.
         var redraws = 0
 
         init(id: FragmentDock.PanelID, pane: PaneViewModel, surface: DocumentSurface,
              paneView: FilePaneView, codePane: CodePaneView?,
-             screen: PanelContent.Screen, view: FragmentPanelView) {
+             screen: PanelContent.Screen, view: FragmentPanelView, fromCatalogue: Bool) {
             self.id = id
             self.pane = pane
             self.surface = surface
@@ -60,6 +62,7 @@ import ToolModuleKit
             self.codePane = codePane
             self.screen = screen
             self.view = view
+            self.fromCatalogue = fromCatalogue
         }
     }
 
@@ -82,6 +85,23 @@ import ToolModuleKit
     private let container = FragmentPanelHost()
     /// The dock along the bottom: one pill per panel.
     let strip = FragmentDockStrip()
+    /// Redraws the code the tab and its panels show when it is published again.
+    private(set) lazy var codeStore = CodeStoreFollower(dock: self)
+    /// How much of the content's spare width the tab's own tool panel is
+    /// borrowing right now: the room it opened into instead of pushing the
+    /// window's edge out. Kept so the way out mirrors the way in — a panel
+    /// gives back what it borrowed before the window gives up anything.
+    var borrowedByToolPanel: CGFloat = 0
+    /// Along the top while a pane or a file is dragged: let go here, it opens
+    /// in a tab of its own.
+    let newTabStrip = NewTabDropStrip()
+    /// Its height, 0 but while a drag is in flight.
+    private var newTabStripHeight: NSLayoutConstraint?
+    /// What the panels lie over.
+    private weak var covered: NSView?
+    /// See `guardKeyboard`.
+    private var responderWatch: NSKeyValueObservation?
+    private weak var lastInPanel: NSView?
     /// Zero until the tab has a panel.
     private var stripHeight: NSLayoutConstraint?
 
@@ -110,13 +130,14 @@ import ToolModuleKit
     // MARK: - In the tab
 
     /// Lays the dock over `content`, a view already in `area`: the strip along
-    /// the bottom of `area`, the panels over exactly what `content` covers. The
-    /// caller pins the content's other three edges.
+    /// the bottom of `area`, the New Tab strip along its top, the panels over
+    /// exactly what `content` covers. The caller pins the content's sides.
     ///
     /// The strip takes its own height rather than lying over the content: a
     /// dock drawn over a pane's status bar would hide the one line that says
     /// where the caret is.
     func install(in area: NSView, over content: NSView) {
+        covered = content
         strip.translatesAutoresizingMaskIntoConstraints = false
         area.addSubview(strip)
         // Over the content, under nothing: added after it, so a panel is drawn
@@ -125,7 +146,19 @@ import ToolModuleKit
         area.addSubview(container)
         let height = strip.heightAnchor.constraint(equalToConstant: 0)
         stripHeight = height
+        wireNewTabStrip()
+        newTabStrip.translatesAutoresizingMaskIntoConstraints = false
+        area.addSubview(newTabStrip)
+        let newTabHeight = newTabStrip.heightAnchor.constraint(equalToConstant: 0)
+        newTabStripHeight = newTabHeight
         NSLayoutConstraint.activate([
+            // Above everything, across the whole window: the strip is about the
+            // window's tabs, so it spans the minimap as well as the panes.
+            newTabStrip.topAnchor.constraint(equalTo: area.topAnchor),
+            newTabStrip.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            newTabStrip.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            newTabHeight,
+            content.topAnchor.constraint(equalTo: newTabStrip.bottomAnchor),
             content.bottomAnchor.constraint(equalTo: strip.topAnchor),
             strip.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             strip.trailingAnchor.constraint(equalTo: area.trailingAnchor),
@@ -136,6 +169,49 @@ import ToolModuleKit
             container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
         ])
+    }
+
+    /// Opens the strip for a drag's lifetime, or closes it when the drag is over.
+    ///
+    /// Never in the empty mode: a window holding nothing has no reason to send a
+    /// file somewhere else.
+    ///
+    /// The panes move down to make room rather than being covered, so the bands
+    /// keep describing the dump they are drawn over — an overlay left them
+    /// offset from the content by the strip's height, and hid the pane headers
+    /// besides.
+    func setNewTabStripVisible(_ visible: Bool, forPane isPane: Bool = false) {
+        let wanted = visible && tab?.offersNewTab == true
+        guard let stripHeight = newTabStripHeight else { return }
+        let target: CGFloat = wanted ? NewTabDropStrip.height : 0
+        guard stripHeight.constant != target else { return }
+        newTabStrip.setDragActive(wanted, forPane: isPane)
+        NSAnimationContext.runAnimationGroup { context in
+            // Slightly quicker on the way out than in. It cannot beat a
+            // cancelled drag's pill home — `endedAt` only arrives once the
+            // pill has landed — so this is about the panes not dawdling once
+            // the drag is over, nothing more.
+            context.duration = wanted ? 0.12 : 0.10
+            context.allowsImplicitAnimation = true
+            stripHeight.animator().constant = target
+            newTabStrip.superview?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// The height the New Tab strip is at or on its way to, for a test.
+    var newTabStripTargetHeight: CGFloat { newTabStripHeight?.constant ?? 0 }
+
+    private func wireNewTabStrip() {
+        newTabStrip.onDropFiles = { [weak self] urls in self?.tab?.openFilesInNewTab(urls) }
+        newTabStrip.onCopyModifierChanged = { [weak self] copying in
+            self?.tab?.setPaneDragCopyingEverywhere(copying)
+        }
+        newTabStrip.onFileDragPresence = { [weak self] presence in
+            self?.tab?.fileDragPresenceChanged(presence)
+        }
+        newTabStrip.onPaneDropped = { [weak self] paneID, copying in
+            self?.tab?.tearOffPaneToNewTab(draggedPaneID: paneID, copying: copying)
+        }
     }
 
     /// Puts the dock at the height it is about to have and lays the tab out
@@ -207,6 +283,7 @@ import ToolModuleKit
     /// keystroke, every arrow, everything ⌘Z means went into the file the
     /// reader could not see.
     private func focusChanged() {
+        guardKeyboard()
         if let up = dock.expanded, let entry = entries[up] {
             entry.paneView.focusHexView()
         } else {
@@ -214,6 +291,56 @@ import ToolModuleKit
         }
         // The minimap button reads the map in front, which has just changed.
         tab?.revalidateToolbar()
+    }
+
+    /// While a panel is up, what it covers does not have the keyboard (DK5):
+    /// Tab walks the window's whole key loop, the covered views in it, and the
+    /// loop has no notion of one view lying over another. So the window is
+    /// watched, and a covered view that gets the keyboard hands it back to
+    /// the panel.
+    private func guardKeyboard() {
+        guard dock.expanded != nil, let window = container.window else {
+            responderWatch = nil
+            lastInPanel = nil
+            return
+        }
+        guard responderWatch == nil else { return }
+        responderWatch = window.observe(\.firstResponder) { [weak self] _, _ in
+            // Tab past the panel's last control starts the panel over, as Tab
+            // does in a window; anything else goes back to where it was.
+            let byTab = MainActor.assumeIsolated {
+                guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+                return event.keyCode == 48
+            }
+            // After the change is made: it is not to be changed from inside it.
+            // By the run loop, not the main queue, which stands still while
+            // one of its own blocks runs a loop — a modal alert's.
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated { self?.returnKeyboard(byTab: byTab) }
+            }
+        }
+    }
+
+    private func returnKeyboard(byTab: Bool) {
+        guard let up = dock.expanded, let entry = entries[up], let window = container.window,
+              let holder = Self.keyboardView(of: window) else { return }
+        if holder.isDescendant(of: entry.view) {
+            lastInPanel = holder
+        } else if let covered, holder.isDescendant(of: covered) {
+            if !byTab, let lastInPanel, lastInPanel.isDescendant(of: entry.view) {
+                window.makeFirstResponder(lastInPanel)
+            } else {
+                entry.paneView.focusHexView()
+            }
+        }
+    }
+
+    /// The view with the keyboard; for a field being typed in, the field.
+    private static func keyboardView(of window: NSWindow) -> NSView? {
+        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            return editor.delegate as? NSView
+        }
+        return window.firstResponder as? NSView
     }
 
     // MARK: - What is open
@@ -326,11 +453,29 @@ import ToolModuleKit
                     animated: animated)
     }
 
-    /// The Code panel of module `module` opened over `parent`, when one is.
-    func codePanel(module: SHA256Digest, over parent: PaneViewModel) -> FragmentDock.PanelID? {
+    /// A module's code with no dump behind it (DK4, DK7): its panel raised where
+    /// the reader left it, or opened.
+    @discardableResult
+    func openCode(of opening: CatalogModuleOpening, animated: Bool = true) -> FragmentDock.PanelID? {
+        if let open = codePanel(module: opening.manifest.module.sha256, over: nil) {
+            expand(open, animated: animated)
+            return open
+        }
+        let pane = PaneViewModel()
+        pane.openBytes([UInt8](opening.bytes), named: opening.name, readOnly: true)
+        return adopt(pane, screen: .code(CodeScreen(manifest: opening.manifest, artifact: opening.artifact,
+                                                    bytes: opening.bytes)),
+                     fromCatalogue: true, animated: animated)
+    }
+
+    /// The Code panel of module `module` opened over `parent`, when one is; nil
+    /// for the panel of a module that was never a part of anything.
+    func codePanel(module: SHA256Digest, over parent: PaneViewModel?) -> FragmentDock.PanelID? {
         dock.panels.first { id in
             guard let entry = entries[id], case .code(let screen) = entry.screen else { return false }
-            return screen.manifest.module.sha256 == module && entry.pane.origin?.parent === parent
+            guard screen.manifest.module.sha256 == module else { return false }
+            guard let parent else { return entry.pane.origin == nil }
+            return entry.pane.origin?.parent === parent
         }
     }
 
@@ -342,7 +487,7 @@ import ToolModuleKit
         adopt(pane, screen: .bytes, animated: animated)
     }
 
-    func adopt(_ pane: PaneViewModel, screen: PanelContent.Screen,
+    func adopt(_ pane: PaneViewModel, screen: PanelContent.Screen, fromCatalogue: Bool = false,
                animated: Bool) -> FragmentDock.PanelID? {
         guard let tab else { return nil }
         pane.bookmarks = bookmarkSpace(for: pane, in: tab)
@@ -392,7 +537,7 @@ import ToolModuleKit
         let opened = dock.open()
         entries[opened.id] = Entry(id: opened.id, pane: pane, surface: surface,
                                    paneView: paneView, codePane: codePane,
-                                   screen: screen, view: view)
+                                   screen: screen, view: view, fromCatalogue: fromCatalogue)
         // After the id exists: the ✕ closes *this* panel, and the tool that
         // hears about an edit is this surface's.
         wirePaneView(paneView, for: pane, panel: opened.id, surface: surface, tab: tab)
@@ -405,7 +550,7 @@ import ToolModuleKit
             }
             if case .code(let code) = screen { presentCodeScreen(code, on: codePane) }
             tab.applyCodeNotes()
-            tab.followCodeStore()
+            codeStore.follow()
             codePane.focusSelectedFunction()
         }
         // The tool panel's header is a handle too, when the panel has one open.
@@ -437,11 +582,23 @@ import ToolModuleKit
             // Not a part of anything: it reads the window's list as the dump
             // does, at the dump's own offsets — or a list of its own in a tab
             // that has none.
-            return BookmarkSpace(store: tab.panelBookmarks ?? BookmarkStore())
+            return BookmarkSpace(store: tab.panelBookmarks ?? ownStore(in: tab))
         }
         guard origin.codec.keepsOffsets, let parent = origin.parent?.bookmarks else { return nil }
         return BookmarkSpace(store: parent.store,
                              origin: parent.origin + origin.sourceRange.lowerBound)
+    }
+
+    /// The list of a panel in a tab that has none: nobody but the dock is
+    /// there to pass its changes on.
+    private func ownStore(in tab: any PanelDockTab) -> BookmarkStore {
+        let store = BookmarkStore()
+        store.onChange = { [weak self, weak tab, weak store] row in
+            self?.bookmarksChanged(atStoreRow: row, in: store)
+            tab?.dialogs.dismissEditPopoverIfItsMarkIsGone(storeRow: row)
+            tab?.dialogs.openGoToForm?.reloadBookmarks()
+        }
+        return store
     }
 
     /// A mark changed in the list the panels share: every panel the row falls
@@ -450,9 +607,12 @@ import ToolModuleKit
     /// The tab's own two panes are told by the window; this is the rest of the
     /// same fan-out, and it runs per panel because each has its own offset into
     /// the one list.
-    func bookmarksChanged(atStoreRow row: UInt64) {
+    ///
+    /// `store` is the list of one panel of its own, when it is that one.
+    func bookmarksChanged(atStoreRow row: UInt64, in store: BookmarkStore? = nil) {
         for id in dock.panels {
             guard let entry = entries[id], let space = entry.pane.bookmarks,
+                  store == nil || space.store === store,
                   let local = space.localRow(forStoreRow: row) else { continue }
             entry.pane.onBookmarksChanged?(local)
             entry.surface.minimap.syncBookmarks()
@@ -547,7 +707,8 @@ import ToolModuleKit
         guard let entry = entries[id] else { return nil }
         let marks = entry.pane.bookmarks?.bookmarks ?? []
         entry.pane.bookmarks = nil
-        let content = PanelContent(pane: entry.pane, bookmarks: marks, screen: screen(of: entry))
+        let content = PanelContent(pane: entry.pane, bookmarks: marks, screen: screen(of: entry),
+                                   fromCatalogue: entry.fromCatalogue)
         apply(dock.remove(id), animated: animated)
         return content
     }
@@ -559,7 +720,7 @@ import ToolModuleKit
         guard let entry = entries[id] else { return nil }
         return PanelContent(pane: entry.pane,
                             bookmarks: entry.pane.bookmarks?.bookmarks ?? [],
-                            screen: screen(of: entry))
+                            screen: screen(of: entry), fromCatalogue: entry.fromCatalogue)
     }
 
     /// Turns a part already open in the dock back into the code screen a

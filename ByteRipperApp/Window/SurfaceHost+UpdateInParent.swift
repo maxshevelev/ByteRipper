@@ -237,11 +237,11 @@ extension SurfaceHost {
             }
             if let updateConfirm {
                 answer(updateConfirm(alert))
-            } else if !MainViewController.isRunningTests, let window = window ?? view.window {
+            } else if !AppModal.isRunningTests, let window = window ?? view.window {
                 alert.beginSheetModal(for: window, completionHandler: answer)
             } else {
                 // Cancel in tests.
-                answer(MainViewController.presentModal(alert, defaultInTest: .alertFirstButtonReturn))
+                answer(AppModal.present(alert, defaultInTest: .alertFirstButtonReturn))
             }
             return
         }
@@ -311,7 +311,7 @@ extension SurfaceHost {
             return updateConfirm(alert) == .alertFirstButtonReturn
         }
         // Cancel in tests.
-        return MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)
             == .alertFirstButtonReturn
     }
 }

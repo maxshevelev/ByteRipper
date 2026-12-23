@@ -14,6 +14,9 @@ struct PanelContent {
     let pane: PaneViewModel
     let bookmarks: [Bookmark]
     let screen: Screen
+    /// Opened from the analysis server's catalogue, with no dump behind it: a
+    /// tab it is put in is not kept in the session (DK8).
+    var fromCatalogue = false
 
     enum Screen {
         /// The part's bytes alone, as every ordinary part opens.

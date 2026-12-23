@@ -25,7 +25,7 @@ import Localization
             alert.showsSuppressionButton = true
             alert.suppressionButton?.title = L("Do not ask again")
         }
-        let response = MainViewController.presentModal(alert, defaultInTest: .alertSecondButtonReturn)  // Cancel in tests
+        let response = AppModal.present(alert, defaultInTest: .alertSecondButtonReturn)  // Cancel in tests
         if suppressible { MainViewController.applySuppression(of: alert) }
         return response
     }
@@ -35,6 +35,6 @@ import Localization
         alert.messageText = title
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .critical
-        MainViewController.presentModal(alert, defaultInTest: .alertFirstButtonReturn)  // OK in tests, result ignored
+        AppModal.present(alert, defaultInTest: .alertFirstButtonReturn)  // OK in tests, result ignored
     }
 }

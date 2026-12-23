@@ -9,7 +9,7 @@ final class OffsetMessageTests: XCTestCase {
     private var urls: [URL] = []
 
     override func tearDown() {
-        MainViewController.modalResponder = nil
+        AppModal.responder = nil
         EditingSettings.resetToDefaults()
         for url in urls { try? FileManager.default.removeItem(at: url) }
         urls = []
@@ -38,7 +38,7 @@ final class OffsetMessageTests: XCTestCase {
         pane.moveCaret(to: caret)
         EditingSettings.set(warnsBeforeShiftingEdits: true)
         var messages: [String] = []
-        MainViewController.modalResponder = { alert in
+        AppModal.responder = { alert in
             messages.append(alert.informativeText)
             return .alertSecondButtonReturn   // Cancel: the file stays as it is
         }

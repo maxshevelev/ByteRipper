@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // folder, from a process that is about to swap the store's defaults
         // out from under it. A suite must not touch the library it is not
         // testing.
-        if !MainViewController.isRunningTests {
+        if !AppModal.isRunningTests {
             FavoritePatternStore.start()
             // Stored code analyses, where the Ghidra skill writes them — or a
             // server's mirror, if Settings ▸ Code Analysis says so. The test
@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Anonymous usage statistics, unless switched off in Settings ▸
         // General (`Design/ANALYTICS.md`). The test host gets the gate with
         // nowhere to send to, reading the suite's own defaults.
-        UsageStatistics.start(sending: !MainViewController.isRunningTests)
+        UsageStatistics.start(sending: !AppModal.isRunningTests)
         // The menu bar belongs to the application, not to a window: it is built
         // once, here, and its commands travel the responder chain to whichever
         // window is key.
@@ -298,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.messageText = L("The workspace was saved by a newer version of ByteRipper.")
         alert.informativeText = L("It is left as it is, for that version to reopen. Until you quit, this version does not keep the workspace: quitting asks about unsaved changes.")
         alert.addButton(withTitle: L("OK"))
-        _ = MainViewController.presentModal(alert, defaultInTest: .alertFirstButtonReturn)
+        _ = AppModal.present(alert, defaultInTest: .alertFirstButtonReturn)
     }
 
     /// Builds the windows of `workspace` — the session's at launch, or a
@@ -633,7 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// not see (§11).
     func applicationDidBecomeActive(_ notification: Notification) {
         workspaceRecorder?.start()
-        guard !MainViewController.isRunningTests else { return }
+        guard !AppModal.isRunningTests else { return }
         FavoritePatternStore.start()
     }
 
@@ -733,7 +733,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         analysisServerWindowMade = true
         let controller = AnalysisServerWindowController()
         controller.serverController.showSettings = { [weak self] in self?.showCodeAnalysisSettings(nil) }
-        controller.serverController.openCode = { [weak self] opening in self?.openCodeTab(opening) }
+        controller.serverController.openDocuments = openDocuments
+        openDocuments.register(controller.serverController.fragments)
+        controller.serverController.makeSiblingTab = { [weak self, weak controller] in
+            self?.makeWindow(tabbedWith: controller?.window).mainViewController
+        }
         return controller
     }()
     private var analysisServerWindowMade = false
@@ -749,19 +753,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// beside the dump in front, or brought forward where it is.
     @objc func showAnalysisServerWindow(_ sender: Any?) {
         analysisServerWindowController.present(tabbedWith: appTabAnchor)
-    }
-
-    /// A module of the catalogue opened with its code, in a tab of its own:
-    /// the code screen over the module's bytes, read from the store, with no
-    /// dump behind it.
-    func openCodeTab(_ opening: CatalogModuleOpening) {
-        let pane = PaneViewModel()
-        pane.openBytes([UInt8](opening.bytes), named: opening.name, readOnly: true)
-        let screen = CodeScreen(manifest: opening.manifest, artifact: opening.artifact, bytes: opening.bytes)
-        let tab = makeWindow(tabbedWith: appTabAnchor)
-        tab.mainViewController.catalogueDocument = pane.document
-        tab.mainViewController.adoptPanel(PanelContent(pane: pane, bookmarks: [], screen: .code(screen)))
-        tab.window?.makeKeyAndOrderFront(nil)
     }
 
     /// Every item of the Help menu, and the ⌘? that opens the first of them.
@@ -939,7 +930,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// thread.
     private func askBeforeQuitting(_ sender: NSApplication,
                                    keeping kept: @escaping (PaneViewModel) -> Bool) -> NSApplication.TerminateReply {
-        let unsaved = windowControllers.reduce(0) { $0 + $1.mainViewController.unsavedDocumentCount(keeping: kept) }
+        let unsaved = tabsWithPanels.reduce(0) { $0 + $1.unsavedDocumentCount(keeping: kept) }
         // The questions below bring each window to the front in turn; the
         // workspace keeps the order the person left.
         workspaceRecorder?.freezeOrder()
@@ -956,7 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         var inThisCall = true
         var answer: NSApplication.TerminateReply?
-        askToClose(windowControllers, keeping: kept) { [weak sender, weak self] agreed in
+        askToClose(tabsWithPanels, keeping: kept) { [weak sender, weak self] agreed in
             guard let self, let sender else { return }
             if !agreed { self.workspaceRecorder?.thawOrder() }
             let reply = agreed ? self.quitAfterLastSnapshot(sender) : .terminateCancel
@@ -989,25 +980,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.addButton(withTitle: L("Cancel"))
         // Cancel in tests: quitting must never be the thing that throws work
         // away while a suite is running.
-        return MainViewController.presentModal(alert, defaultInTest: .alertThirdButtonReturn)
+        return AppModal.present(alert, defaultInTest: .alertThirdButtonReturn)
     }
 
-    /// Asks the windows in `queue` one at a time, stopping at the first that
-    /// says no.
-    func askToClose(_ queue: [MainWindowController],
+    /// The tabs that hold documents: every dump's, and the Analysis Server's
+    /// with its panels of code.
+    var tabsWithPanels: [any PanelDockTab] {
+        var tabs: [any PanelDockTab] = windowControllers.map(\.mainViewController)
+        if analysisServerWindowMade { tabs.append(analysisServerWindowController.serverController) }
+        return tabs
+    }
+
+    /// Asks the tabs in `queue` one at a time, stopping at the first that
+    /// says no. A tab with nothing to ask about is not brought forward.
+    func askToClose(_ queue: [any PanelDockTab],
                             keeping kept: @escaping (PaneViewModel) -> Bool,
                             then done: @escaping (Bool) -> Void) {
         var rest = queue
-        guard let controller = rest.first else {
+        guard let tab = rest.first else {
             done(true)
             return
         }
         rest.removeFirst()
+        guard tab.unsavedDocumentCount(keeping: kept) > 0 else {
+            askToClose(rest, keeping: kept, then: done)
+            return
+        }
         // The questions are alerts that name a file, not a window, and a tab
         // that is not in front is a question about something nobody can see —
         // so the window being asked about comes to the front to ask it.
-        controller.window?.makeKeyAndOrderFront(nil)
-        controller.mainViewController.confirmClose(keeping: kept) { [weak self] agreed in
+        tab.view.window?.makeKeyAndOrderFront(nil)
+        tab.confirmClose(keeping: kept) { [weak self] agreed in
             guard agreed, let self else {
                 done(agreed)
                 return

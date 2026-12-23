@@ -240,6 +240,29 @@ final class ProjectTests: XCTestCase {
         XCTAssertFalse(URL(fileURLWithPath: "/jobs/bios.bin").isByteRipperProject)
     }
 
+    /// Closing a project asks about what it does not hold; cancelled, nothing
+    /// closes and the project stays open.
+    func testClosingAProjectAsksAboutWhatItDoesNotHold() async throws {
+        let job = try jobFolder()
+        let delegate = AppDelegate()
+        let recorder = await record([], into: job.project)
+        delegate.workspaceRecorder = recorder
+        let window = delegate.makeWindow()
+        addTeardownBlock { @MainActor in window.close() }
+        let pane = window.mainViewController.windowModel.pane1
+        pane.openBytes([1, 2, 3], named: "scratch")
+        pane.document?.undoHistory.clearKeepingDirty()
+        XCTAssertEqual(window.mainViewController.unsavedDocumentCount, 1, "the premise: unsaved")
+        let asked = expectation(description: "asked")
+        AppModal.responder = { _ in asked.fulfill(); return .alertThirdButtonReturn }
+        defer { AppModal.responder = nil }
+        delegate.closeProject(nil)
+        await fulfillment(of: [asked], timeout: 10)
+        XCTAssertNotNil(recorder.project)
+        XCTAssertTrue(pane.isOpen)
+        XCTAssertEqual(delegate.windowControllers.count, 1)
+    }
+
     /// The last window of a project closing is a quit, not a close: the
     /// window stays for the quit to record, and nothing is asked here.
     func testClosingTheLastWindowOfAProjectQuitsInstead() throws {

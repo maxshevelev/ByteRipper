@@ -355,7 +355,7 @@ final class ToolPanelTests: XCTestCase {
         let (controller, window) = try makeController()
         let before = window.frame
         let contentBefore = controller.paneHost.frame.width
-        let slack = controller.dumpAreaSlack()
+        let slack = controller.ownContentSlack()
         XCTAssertGreaterThan(slack, 0, "the premise: this window is wider than its grid")
         XCTAssertLessThan(slack, StubToolA.preferredPanelWidth,
                           "and not so much wider that the panel fits in the room alone")
@@ -370,7 +370,7 @@ final class ToolPanelTests: XCTestCase {
                        "the window grows by the panel's width less the room already there")
         XCTAssertEqual(controller.paneHost.frame.width, contentBefore - slack, accuracy: 2,
                        "the dump gave up its spare width, and nothing more")
-        XCTAssertEqual(controller.dumpAreaSlack(), 0, accuracy: 2,
+        XCTAssertEqual(controller.ownContentSlack(), 0, accuracy: 2,
                        "which is exactly the width its grid needs")
 
         controller.tools.activate(nil, animated: false)
@@ -389,10 +389,10 @@ final class ToolPanelTests: XCTestCase {
 
         // Take the window down to exactly the width the hex grid wants.
         let content = try XCTUnwrap(window.contentView).frame
-        window.setContentSize(NSSize(width: content.width - controller.dumpAreaSlack(),
+        window.setContentSize(NSSize(width: content.width - controller.ownContentSlack(),
                                      height: content.height))
         window.layoutIfNeeded()
-        XCTAssertEqual(controller.dumpAreaSlack(), 0, accuracy: 2, "the premise: no room left")
+        XCTAssertEqual(controller.ownContentSlack(), 0, accuracy: 2, "the premise: no room left")
 
         let before = window.frame
         let contentBefore = controller.paneHost.frame.width
@@ -417,7 +417,7 @@ final class ToolPanelTests: XCTestCase {
         let before = window.frame.width
         let contentBefore = controller.paneHost.frame.width
         let width = controller.minimapPreferredPanelWidth + controller.panelSplit.dividerThickness
-        XCTAssertLessThan(width, controller.dumpAreaSlack(),
+        XCTAssertLessThan(width, controller.ownContentSlack(),
                           "the premise: the panel fits in the room the window already has")
 
         controller.surface.minimap.setPanelVisible(true, animated: false)

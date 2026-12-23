@@ -73,7 +73,7 @@ import UEFIImage
     /// The code pane that has the keyboard, or the one in front.
     func focusedCodePane() -> CodePaneView?
     /// The tool-module reading `pane`.
-    func tools(reading pane: PaneViewModel) -> ToolController
+    func tools(reading pane: PaneViewModel) -> ToolController?
     /// Whether `pane` is still in this tab, in front or not.
     func isShowing(_ pane: PaneViewModel) -> Bool
     /// The panes a jump in `pane` moves with it: the other one of a comparison.
@@ -114,7 +114,7 @@ import UEFIImage
 
     /// Whoever has `pane` on screen, a part of a part included; nil when no
     /// tab has.
-    func hostShowing(_ pane: PaneViewModel) -> (any SurfaceHost)?
+    func hostShowing(_ pane: PaneViewModel) -> (any PanelDockTab)?
     func revealUpdateDestination(from pane: PaneViewModel, to parent: PaneViewModel)
     /// Answers an update's question in the person's place, for a test.
     var updateConfirm: ((NSAlert) -> NSApplication.ModalResponse)? { get }
@@ -154,10 +154,6 @@ extension SurfaceHost {
 extension MainViewController: SurfaceHost {
     var filePanes: [PaneViewModel] { [windowModel.pane1, windowModel.pane2] }
     var activeFilePaneModel: PaneViewModel? { windowModel.activePane }
-
-    func hostShowing(_ pane: PaneViewModel) -> (any SurfaceHost)? {
-        Self.controller(holding: pane, among: openDocuments?.controllers ?? [])
-    }
 
     func openFiles(_ urls: [URL], replacing pane: PaneViewModel) {
         guard fragmentPanel(of: pane) == nil else { return }

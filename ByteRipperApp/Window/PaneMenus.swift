@@ -712,7 +712,7 @@ import UEFIImage
     @objc func selectZone(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? ZoneContextTarget else { return }
         target.pane.select(range: target.zone.stretch(containing: target.offset) ?? target.zone.ranges[0])
-        host?.tools(reading: target.pane).zoneSelected(target.zone.id, in: target.pane)
+        host?.tools(reading: target.pane)?.zoneSelected(target.zone.id, in: target.pane)
     }
 
     /// Takes a zone's bytes out into a panel of their own.
@@ -1086,7 +1086,7 @@ import UEFIImage
         host?.recordJump(in: pane)
         pane.select(range: zone.ranges[0])
         host?.filePaneView(for: pane)?.revealOffsetCentered(zone.start)
-        host?.tools(reading: pane).zoneSelected(zone.id, in: pane)
+        host?.tools(reading: pane)?.zoneSelected(zone.id, in: pane)
     }
 
     /// Save Segment… from the strip's or the dump's own menu: the piece the item
