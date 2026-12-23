@@ -735,6 +735,12 @@ final class MainViewController: NSViewController {
     var heldCodeScreens: [ObjectIdentifier: HeldCodeScreen] = [:]
     /// The code screen on display, for the mode's content and for tests.
     var codeScreenView: CodePaneView?
+    /// How many times another analysis was asked for in the tab's code screen:
+    /// the last asked is the one drawn, in whatever order the store answers.
+    var codeRedraws = 0
+    /// How many times the store was looked through for what is shown: only the
+    /// last look redraws.
+    var codeStoreScans = 0
     /// Follows the analysis store once this tab has shown code, so a code
     /// screen or panel redraws when its analysis is published again
     /// (`MainViewController+CodeScreen.swift`, "Following the store").

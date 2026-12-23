@@ -1,4 +1,5 @@
 import XCTest
+import ToolModuleCore
 import AgentKit
 import CodeAnalysis
 import CodeView
@@ -377,6 +378,52 @@ final class LinkedPartTests: XCTestCase {
         UEFIToolModule.codeAnalysisRoot = root
         addTeardownBlock { UEFIToolModule.codeAnalysisRoot = previousRoot }
         return (first, second, one, bytes)
+    }
+
+    /// Two analyses asked for one after the other: the later one stays,
+    /// whichever the store answers first.
+    func testTheAnalysisAskedForLastIsTheOneShown() async throws {
+        let (first, second, one, bytes) = try twoReadings()
+        let controller = try makeController(opening: [UInt8](repeating: 0xAA, count: 0x300))
+        controller.openCode(
+            named: "CpuPei body", from: controller.windowModel.pane1, source: 0x100..<0x200, manifest: first,
+            artifact: try JSONDecoder().decode(CodeArtifact.self, from: one),
+            codec: ReadOnlyPartCodec(bytes, title: L("This cannot be put back"), reason: L("This cannot be put back")))
+        let id = try XCTUnwrap(controller.fragments.expanded)
+        let view = try XCTUnwrap(controller.fragments.codePane(id))
+        let drawn = view.readingGeneration
+        for _ in 0..<10 {
+            controller.fragments.redrawCode(id, with: first)
+            controller.fragments.redrawCode(id, with: second)
+        }
+        try await until { view.manifest.recipe.id == second.recipe.id }
+        // Any overtaken answer has time to come after it.
+        for _ in 0..<20 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(view.manifest.recipe.id, second.recipe.id)
+        XCTAssertEqual(view.readingGeneration, drawn + 1, "only the last is drawn")
+    }
+
+    /// The dependency expression found for a panel goes with it to a tab, and
+    /// stays through a new analysis there.
+    func testTheDependencyExpressionGoesWithTheCode() async throws {
+        let (first, second, one, bytes) = try twoReadings()
+        let controller = try makeController(opening: [UInt8](repeating: 0xAA, count: 0x300))
+        controller.openCode(
+            named: "CpuPei body", from: controller.windowModel.pane1, source: 0x100..<0x200, manifest: first,
+            artifact: try JSONDecoder().decode(CodeArtifact.self, from: one),
+            codec: ReadOnlyPartCodec(bytes, title: L("This cannot be put back"), reason: L("This cannot be put back")))
+        let id = try XCTUnwrap(controller.fragments.expanded)
+        let outline = DependencyOutline(conditions: [.always])
+        controller.fragments.codePane(id)?.dependencies = outline
+        let tab = try makeController()
+        controller.makeSiblingTab = { tab }
+        controller.tearOffFragment(id)
+        let view = try XCTUnwrap(tab.codeScreenView)
+        XCTAssertEqual(view.dependencies, outline)
+        tab.redrawCodeScreen(with: second, for: tab.windowModel.pane1)
+        try await until { view.manifest.recipe.id == second.recipe.id }
+        XCTAssertEqual(view.dependencies, outline)
+        XCTAssertEqual(tab.currentCodeScreen()?.dependencies, outline)
     }
 
     /// The same in a tab, where the reader may also leave the module: a second

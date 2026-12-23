@@ -46,6 +46,9 @@ import ToolModuleKit
         /// what a panel carries when it leaves for another container.
         var screen: PanelContent.Screen
         let view: FragmentPanelView
+        /// How many times another analysis was asked for: the last asked is
+        /// the one drawn, in whatever order the store answers.
+        var redraws = 0
 
         init(id: FragmentDock.PanelID, pane: PaneViewModel, surface: DocumentSurface,
              paneView: FilePaneView, codePane: CodePaneView?,
@@ -356,11 +359,8 @@ import ToolModuleKit
         if case .code(let code) = screen {
             codePane = CodePaneView(manifest: code.manifest, artifact: code.artifact,
                                     moduleBytes: code.bytes, hexView: paneView)
-            codePane?.dependencies = code.dependencies
+            codePane?.showDependencies(of: code, in: pane)
             codePane?.readChipRead(of: pane)
-            if code.dependencies == nil, let codePane, let parent = pane.origin?.parent {
-                readDependencies(of: codePane, manifest: code.manifest, from: parent)
-            }
         } else {
             codePane = nil
         }
@@ -576,22 +576,27 @@ import ToolModuleKit
     /// grow or move — this is a screen changing its reading, not a panel
     /// arriving.
     private func drawAnalysis(_ id: FragmentDock.PanelID, manifest: AnalysisManifest) {
-        guard let view = entries[id]?.codePane else { return }
+        guard let asked = entries[id], asked.codePane != nil else { return }
+        asked.redraws += 1
+        let request = asked.redraws
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            let read = await CodeAnalysisStore.analysisCode(for: manifest)
+            // The panel as it stands now, not as it stood when the store was
+            // asked: the reader went on meanwhile. It may have closed, or have
+            // been asked for a later analysis.
+            guard let self, let entry = self.entries[id], entry.redraws == request,
+                  let view = entry.codePane else { return }
             let artifact: CodeArtifact
-            switch await CodeAnalysisStore.analysisCode(for: manifest) {
-            case let .success(read):
-                artifact = read
+            switch read {
+            case let .success(code):
+                artifact = code
             case let .failure(error):
                 view.recipeLoadFailed(problem: CodeAnalysisLocation.analysisProblem(
                     error, onServer: CodeAnalysisLocation.shared.remote != nil))
                 return
             }
-            // The panel as it stands now, not as it stood when the store was
-            // asked: the reader went on meanwhile. The panel may have closed.
-            guard let entry = self.entries[id], case .code(let screen) = self.screen(of: entry),
-                  let history = entry.codePane?.carriedHistory else { return }
+            guard case .code(let screen) = self.screen(of: entry) else { return }
+            let history = view.carriedHistory
             let next = CodeScreen(manifest: manifest, artifact: artifact,
                                   bytes: screen.bytes,
                                   selectedFunction: screen.selectedFunction,
@@ -605,7 +610,7 @@ import ToolModuleKit
                                   openCalls: screen.openCalls,
                                   search: screen.search)
             self.replaceCodeScreen(id, with: next)
-            self.entries[id]?.codePane?.adoptHistory(history)
+            view.adoptHistory(history)
         }
     }
 
@@ -652,6 +657,7 @@ import ToolModuleKit
         code.comparisons = entry.codePane?.keptComparisons ?? code.comparisons
         code.openCalls = entry.codePane?.openCallEntries ?? code.openCalls
         code.search = entry.codePane.map(\.searchTabState) ?? code.search
+        code.dependencies = entry.codePane?.dependencies ?? code.dependencies
         return .code(code)
     }
 

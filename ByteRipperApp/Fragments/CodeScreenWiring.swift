@@ -20,7 +20,6 @@ import Localization
 /// and the notices would go missing without a word.
 @MainActor
 func wireCodeScreen(_ codePane: CodePaneView, to pane: PaneViewModel, owner: any SurfaceHost,
-                    previous: (revision: Int, artifact: CodeArtifact)? = nil,
                     reveal: @escaping (Range<UInt64>) -> Void) {
     owner.filePaneView(for: pane)?.setHeaderAccessory(codePane.titleBarHelp)
     // A note on the code is the person's as one on the dump is: the same
@@ -81,7 +80,7 @@ func wireCodeScreen(_ codePane: CodePaneView, to pane: PaneViewModel, owner: any
     // The store's half of the seam: the revisions the bar offers, the New
     // marks a revision left, and the reader's place kept between launches.
     // Every container comes through here, so no pane is drawn without it.
-    wireCodeRevisions(codePane, previous: previous)
+    wireCodeRevisions(codePane)
 }
 
 /// Puts what a code screen holds on the pane drawn for it. A screen is the

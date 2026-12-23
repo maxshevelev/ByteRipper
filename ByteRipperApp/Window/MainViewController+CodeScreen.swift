@@ -39,6 +39,7 @@ extension MainViewController {
         code.screen.comparisons = view.keptComparisons
         code.screen.openCalls = view.openCallEntries
         code.screen.search = view.searchTabState
+        code.screen.dependencies = view.dependencies ?? code.screen.dependencies
         codeScreen = code
     }
 
@@ -73,11 +74,14 @@ extension MainViewController {
     /// `FragmentPanels.replaceCodeScreen`).
     func redrawCodeScreen(with manifest: AnalysisManifest, for pane: PaneViewModel) {
         guard shownCodeView(of: pane) != nil else { return }
+        codeRedraws += 1
+        let request = codeRedraws
         Task { @MainActor [weak self] in
             let read = await CodeAnalysisStore.analysisCode(for: manifest)
             // The reader went on meanwhile. A module left for another, or for
-            // a comparison, is not on screen, and nothing is drawn over what is.
-            guard let self, let view = self.shownCodeView(of: pane) else { return }
+            // a comparison, is not on screen, and nothing is drawn over what is;
+            // nor over an analysis asked for later.
+            guard let self, self.codeRedraws == request, let view = self.shownCodeView(of: pane) else { return }
             let artifact: CodeArtifact
             switch read {
             case let .success(code):
@@ -176,6 +180,8 @@ extension MainViewController {
         guard !shown.isEmpty else { return }
         let root = CodeAnalysisStore.root
         let manifests = shown.map(\.manifest)
+        codeStoreScans += 1
+        let scan = codeStoreScans
         Task { @MainActor [weak self] in
             let stored = await Task.detached(priority: .utility) {
                 () -> [AnalysisKey: AnalysisManifest] in
@@ -195,7 +201,9 @@ extension MainViewController {
                 }
                 return found
             }.value
-            guard let self else { return }
+            // A later change is being looked at: it looks at every screen shown,
+            // and this one may have read the store before it.
+            guard let self, self.codeStoreScans == scan else { return }
             for item in shown {
                 // A new reading over the same artifact — a description, a
                 // comment — is a new revision to show too.
@@ -312,6 +320,7 @@ extension MainViewController {
                                     hexView: pane)
         codeScreenView = codePane
         codePane.loadModuleDescription(for: screen)
+        codePane.showDependencies(of: screen, in: paneModel)
         codePane.readChipRead(of: paneModel)
         followCodeStore()
         wireCodeScreen(codePane, to: paneModel, owner: self) { [weak self, weak paneModel] range in
