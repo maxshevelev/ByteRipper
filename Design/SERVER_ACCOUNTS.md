@@ -110,3 +110,117 @@ The server filters; a record that is not the account's is answered as not found.
    "My tokens" and "Users", the issues and tickets of an account.
 2. Tickets, issues, type proposals and the event log into the database. What the
    tools answer does not change.
+
+## 8. Access levels (accepted on 2026-12-24, not built)
+
+> Until this is built, §2 and §3 say what the server does. Building it rewrites
+> them: the `review` row and column of §2, "every account may have `cas.read`
+> and `agent`" and "taking `review` away" in §3. Points marked *open* wait for
+> the person's word.
+
+Module descriptions and facts are for everybody; decompiled code, and agents'
+work on it, is for accounts the administrator knows. An account has one level,
+which replaces the `review` permission given by itself. Each level holds the
+one before it.
+
+| Level | What it gives | Rights its tokens may have |
+|---|---|---|
+| none, no token | the public card of a module | none |
+| `read` | every published analysis in the app: C, disassembly, types, history | `cas.read` |
+| `analyse` | the person's agent reads the same through the service, changes no analysis, and may report a problem with a tool | and `agent` |
+| `review` | modules created, taken into work and published, those already reviewed too | and `cas.write`, `ghidra.use` |
+
+- A level says which service an account is given. It is not a protection of the
+  code: a `cas.read` token also opens `/cas/v1/objects` and `byteripper-cas
+  --server`, the mirror is a folder on the Mac, and who reads code can copy it.
+- An administrator has `review` and an observer `analyse`, by the role. An
+  account that leaves either role gets `read` until it is given more.
+- A new account is made with `read`. At the move an account with `review` gets
+  `review` and one without it `analyse`, which is what each may do today. The
+  database takes this as a new step of its schema.
+- A token of nobody's keeps its rights. One with `agent` has every tool, which
+  is more than `analyse`. Given to an account it is cut to the account's level;
+  the console says what it will lose before it is given.
+- The store's references are changed with `admin`, no longer with `cas.write`.
+  They have no owner to check, and the current app writes none. The released
+  ones up to 0.12.3 do at a project's save, and will be refused in silence: the
+  project is saved, and a collection that deletes unreferenced analyses no
+  longer spares what only they named. `byteripper-cas --server` and the skill's
+  script need an admin token for it.
+
+### An agent at `read`
+
+- The server refuses `/mcp`, and ends the sessions of an account lowered to it.
+- `hello` answers whether the person's agent may read code (`agent_reads`): by
+  the account's level, no at `read` and yes above it, whatever rights the token
+  itself has; yes for a token of nobody's, which is from before the levels. The
+  token's `agent` right is for `/mcp` alone. A server that does not say so is an
+  earlier one, and the app does as it does today. The protocol's version is not
+  raised.
+- Where it is no, the app's own MCP refuses, at the tool's entry and with words
+  that name the level: `code_query` whole, its lists too, by a module, a node or
+  an open Code panel; and one entry's review from `library_registry` (`part`
+  with any value, and `verbose`). The registries' lists with an entry's header,
+  `code_modules`, the catalogue and the showing of code to the person stay, and
+  so does `annotate`, which reads a function's place and name alone. With
+  analyses kept on this Mac alone nothing changes.
+- The app keeps the last answer beside the mirror for when the server is away,
+  and asks again at each connection.
+- An app released before this knows no such rule and serves the code.
+
+### The public card
+
+- Served under `/public/v1`, read only, with a limit on requests, and off unless
+  the configuration turns it on. It is the second exception, after the console's
+  sign-in, to "every address needs a token" (`SERVER_HEADLESS_PLAN.md`
+  decision 3). A module unknown, with no card, or with one not released is the
+  same 404.
+- It holds: the module's name and SHA-256; its board, model and firmware; its
+  description; its POST codes; whose code it is (`origin`), its revision and how
+  far its review has got. For an EC module also the records `irq_map`,
+  `host_commands`, `ec_ram`, `smbus_peers`, `gpio` and `eflash_area`, its enums
+  and structures (event codes, flag bits), its named variables and its groups.
+  Functions are named, with their addresses.
+- A chip's registers are the chip's, not a module's: they are served beside the
+  cards, without who wrote them and without their evidence.
+- A record not complete is in the card, marked partial, with what is not
+  checked. A module nobody has reviewed has no card.
+- *Open:* whether the descriptions of an EC module's functions (the plates) are
+  in the card. The comments inside a function never are.
+- It never holds C, disassembly, a module's bytes, a Ghidra project, the
+  catalogue's notes, or the names of accounts, agents and uploaded files.
+- The nets of a board in `gpio` are in the card: a repair needs them, and the
+  schematics they were read from are openly available (the person, 2026-12-24).
+- The fields are listed one by one in code: a new field is public only when it
+  is put there.
+- *Open:* whether what a review found of a firmware's security (a check that can
+  be passed, where a BIOS password lies) is in the card.
+
+### Making and releasing a card
+
+- Every free text of the card — the description, the records' rows and notes,
+  the groups — is tested for quoted C and for what names a customer's machine (a
+  serial number, a Windows key). One that fails makes no card. The publish
+  succeeds all the same, and its answer names the passage.
+- The card is made after the publish's commit, so its failure undoes nothing.
+  It names the revision it was made from. One that is missing, or whose names
+  have changed since in the registry or the catalogue, is made again by the
+  server in the background, never by a public request.
+- A test does not find every such value, so a card is public only once an
+  administrator (`console.manage`) has released it. The release is of that
+  card's content, kept in the database. A card with other content waits for its
+  own release, and the released one stays up meanwhile: two are kept. The
+  revision's number and the review's progress are not part of what is compared,
+  and follow by themselves.
+- A released card is taken down when an administrator withdraws it, and by
+  itself when the module's newer card is refused.
+- Whoever releases a card reads it for what a test does not find: values read
+  from one machine's dump, names of files and people, and the review's working
+  notes. These are put right in the review, by a new revision, not in the card.
+  The records of NM-D562, NM-D711 and NM-E681 held such texts on 2026-12-24;
+  their cards are not released before they are put right. The notes are not left
+  out instead: they say what is not checked.
+- Modules published before cards exist get theirs in one pass in the background
+  when cards are first turned on. The console releases one or several at once.
+- Whether the cards are served from this server or copied to a site is decided
+  apart from this.
