@@ -31,6 +31,7 @@ extension GhidraHost {
         }
         if let fileName { _ = try newPairsFile(fileName) }
 
+        try await untilMade(target, source)
         let targetProject = project(target), sourceProject = project(source)
         guard targetProject.exists else { throw GhidraHostError(.project, "\(target.hex) has no project", status: 404) }
         guard sourceProject.exists else { throw GhidraHostError(.project, "\(source.hex) has no project", status: 404) }

@@ -6,7 +6,8 @@ final class TestProjectCacheTests: XCTestCase {
     /// Those that are about making a project.
     private let makers: Set<String> = [
         "GhidraHostCreateTests.swift", "GhidraHostECTests.swift", "GhidraHostECReapplyTests.swift",
-        "GhidraHostModuleBytesTests.swift", "SystemParityTests.swift", "TestProjectCache.swift"
+        "GhidraHostModuleBytesTests.swift", "GhidraHostCreateHoldsNothingTests.swift", "SystemParityTests.swift",
+        "TestProjectCache.swift"
     ]
 
     func testEveryOtherTestTakesItsProjectFromTheCache() throws {

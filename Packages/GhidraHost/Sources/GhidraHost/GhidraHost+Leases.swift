@@ -129,10 +129,17 @@ extension GhidraHost {
             if held.holder == holder { return held }
             throw Self.heldByAnother(held)
         }
+        try await untilMade(module)
         let project = self.project(module)
         if !project.exists { try await restoreProject(module) }
         guard project.exists else {
             throw GhidraHostError(.project, "no project for \(module.hex): open the module first", status: 404)
+        }
+        // Asked again: another may have taken it while this call waited. From
+        // here to the lease nothing suspends.
+        if let held = leaseBook.leases[module.hex] {
+            if held.holder == holder { return held }
+            throw Self.heldByAnother(held)
         }
         var lease = WorkLease(holder: holder, since: Self.now())
         lease.lastCall = "take"

@@ -318,6 +318,30 @@ public actor GhidraHost {
     func setPlanned(_ step: (@Sendable () async throws -> Void)?) { planned = step }
     func setReleaseStep(_ step: (@Sendable (ReleaseStep) async -> Void)?) { releaseStep = step }
     var starting: [SHA256Digest: Task<OwnerRecord, Error>] = [:]
+    /// Modules being made: a second create of one, and any call for it, waits
+    /// for the first; every other call goes on (M13).
+    var creating: [SHA256Digest: ModuleMaking] = [:]
+    /// The creates waiting for each module being made, and a failure none of
+    /// them was there to hear: the next create's answer (M13).
+    var createsWaiting: [SHA256Digest: Int] = [:]
+    var unheardFailures: [SHA256Digest: Error] = [:]
+    /// The owners that said they hold unpublished writes, by process and last
+    /// use: true until a call goes through one, so it is not asked again. A
+    /// question puts off the idle exit that would free its place.
+    var ownersWithWrites: [SHA256Digest: (pid: pid_t, used: Date)] = [:]
+    /// How often each owner was asked whether it is free, and a test's
+    /// answers in place of theirs.
+    var ownersAsked: [SHA256Digest: Int] = [:]
+    var ownerAnswers: (@Sendable (SHA256Digest) -> OwnerAnswer)?
+    /// Whether the first analysis in line waits for an owner's place.
+    var analysisWaitsForOwner = false
+    /// The analyses of new modules, first the one that runs, then those
+    /// waiting for it: one at a time (M13).
+    var analysisLine: [UUID] = []
+    /// How long an agent's call waits for a module being made before it is
+    /// told `busy`: below the 60 s an MCP client gives a call.
+    public private(set) var makingPatience: TimeInterval = 40
+    func setMakingPatience(_ seconds: TimeInterval) { makingPatience = seconds }
     /// The modules whose revision is stored and whose project has not followed
     /// yet, with the step it stands at: finished at the module's next call.
     var unfinished: [SHA256Digest: UnfinishedPublish] = [:]
@@ -446,6 +470,7 @@ public actor GhidraHost {
     /// A read call of the bridge (`/v1/hello`, `/v1/function/0x…`), starting
     /// the module's owner when none runs.
     public func read(_ module: SHA256Digest, _ path: String, holder: String? = nil) async throws -> Data {
+        try await untilMade(module)
         beginCall(module)
         defer { endCall(module) }
         try tellClosed(module, holder: holder)
@@ -570,6 +595,7 @@ public actor GhidraHost {
     /// registry's mark — made inside a call that has been allowed already.
     public func write(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil,
                       byHost: Bool = false) async throws -> Data {
+        try await untilMade(module)
         beginCall(module)
         defer { endCall(module) }
         // The EC step works out its body itself, from the module's image.
@@ -983,7 +1009,8 @@ public actor GhidraHost {
     /// already pays; this one pays it to look first.
     public func preview(_ module: SHA256Digest, entryReasons: [String: String] = [:],
                         holder: String? = nil) async throws -> Data {
-        try await Self.$readings.withValue(ExportReadings()) {
+        try await untilMade(module)
+        return try await Self.$readings.withValue(ExportReadings()) {
             defer { sayStages("dry run", module) }
             return try await previewBody(module, entryReasons: entryReasons, holder: holder)
         }
@@ -1082,6 +1109,7 @@ public actor GhidraHost {
 
     @discardableResult
     public func forget(_ module: SHA256Digest, holder: String? = nil) async throws -> Forgotten {
+        try await untilMade(module)
         // Another holder's module is not let go under it; the holder's own
         // lease goes with the project.
         if let held = leaseBook.leases[module.hex], held.holder != holderName(holder) {
@@ -1092,6 +1120,10 @@ public actor GhidraHost {
             throw GhidraHostError(.project, "no project for \(module.hex): nothing to forget", status: 404)
         }
         _ = await stop(module)
+        // Taken while the owner stopped: that holder's work is not thrown away.
+        if let held = leaseBook.leases[module.hex], held.holder != holderName(holder) {
+            throw Self.heldByAnother(held)
+        }
         leases[module] = nil
         try dropLease(module, reason: "forgotten")
         let trashed = try Platform.trash(project.folder)
@@ -1109,6 +1141,7 @@ public actor GhidraHost {
 
     /// The module's running owner, or a new one.
     func owner(of module: SHA256Digest) async throws -> OwnerRecord {
+        try await untilMade(module)
         while stopping.contains(module) { try await Task.sleep(nanoseconds: 100_000_000) }
         let project = self.project(module)
         if !project.exists { try await restoreProject(module) }
@@ -1179,8 +1212,14 @@ public actor GhidraHost {
             leases[project.module] = nil
             return nil
         }
+        // The jar is compiled here when it is missing, away from the host.
+        var current: Int?
+        if replacingStale, let install = try? ghidra() {
+            let sources = configuration.sources
+            current = try? await Task.detached { try OwnerBuild.build(for: install, sources: sources) }.value
+        }
         guard let hello = try? await Self.call(record.port, "GET", "/v1/hello", timeout: 5) else { return nil }
-        guard replacingStale, !publishing, let current = try? OwnerBuild.build(for: ghidra(), sources: configuration.sources) else {
+        guard replacingStale, !publishing, let current else {
             return record
         }
         // An owner of another schema answers what this host cannot read: it is
@@ -1213,7 +1252,10 @@ public actor GhidraHost {
 
     private func startOnce(_ project: GhidraProject) async throws -> OwnerRecord {
         let install = try ghidra()
-        let jar = try OwnerBuild.jar(for: install, sources: configuration.sources)
+        // Compiled away from the host: the first owner after an install takes
+        // seconds, and nothing else waits for them.
+        let sources = configuration.sources
+        let jar = try await Task.detached { try OwnerBuild.jar(for: install, sources: sources) }.value
         let (state, archive) = try await openingArchive(project, try project.state())
         let temporary = try OwnerTemporaryFolder(project: project.folder)
         var started: Spawned?

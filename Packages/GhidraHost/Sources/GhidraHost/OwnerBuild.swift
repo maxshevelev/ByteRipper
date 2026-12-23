@@ -183,6 +183,27 @@ enum Subprocess {
         return process.status
     }
 
+    /// `run` for a caller others wait on: it suspends while the program runs.
+    static func finish(_ executable: URL, _ arguments: [String], log: URL, timeout: TimeInterval,
+                       environment: [String: String]? = nil) async throws -> Int32 {
+        let process = try spawn(executable, arguments, log: log, environment: environment, ownSession: false)
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning {
+            if Date() > deadline {
+                process.terminate()
+                throw GhidraHostError(.install, "\(executable.lastPathComponent) did not finish within "
+                                      + "\(Int(timeout)) s; log: \(log.path)")
+            }
+            do {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            } catch {
+                process.terminate()
+                throw error
+            }
+        }
+        return process.status
+    }
+
     /// A running program. With `ownSession` it is the leader of a session of
     /// its own, so the server's Ctrl-C or its exit does not reach it: an
     /// owner saves and exits on its own terms.

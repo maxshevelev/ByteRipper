@@ -231,7 +231,7 @@ enum GhidraRoutes {
             let source = ProjectState.Source(path: nil, document: request.query["document"], node: request.query["node"])
             let state = try await answer {
                 try await host.create(module: image, name: name, source: source, phase: phase,
-                                      uefi: request.query["uefi"] != "0")
+                                      uefi: request.query["uefi"] != "0", patience: await host.makingPatience)
             }
             let module = GhidraHost.moduleDigest(of: image)
             // The owner's hello, as a host on this Mac answers `ghidra_create`:

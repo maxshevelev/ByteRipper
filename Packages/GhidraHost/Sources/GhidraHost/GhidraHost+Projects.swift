@@ -162,7 +162,7 @@ extension GhidraHost {
     /// the next publish. Refused while the module is in work, since the
     /// holder's publish would carry the name it opened with in mind. Answers
     /// the name it had.
-    public func renameModule(_ module: SHA256Digest, to name: String) throws -> String {
+    public func renameModule(_ module: SHA256Digest, to name: String) async throws -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 64,
               name.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0)
@@ -170,6 +170,7 @@ extension GhidraHost {
             throw GhidraHostError(.refused, "a module's name is 1 to 64 letters, digits, `.`, `_` or `-`, "
                                   + "as a file of the firmware names it", status: 400)
         }
+        try await untilMade(module)
         if let held = workLease(module) {
             throw GhidraHostError(.refused, "\(module.hex) is in work by \(held.holder): rename it once it is given back",
                                   status: 409)

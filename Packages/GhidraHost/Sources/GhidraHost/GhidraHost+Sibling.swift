@@ -29,6 +29,7 @@ extension GhidraHost {
         guard target != source else {
             throw GhidraHostError(.refused, "the source and the target are the same module", status: 400)
         }
+        try await untilMade(target, source)
         let targetProject = project(target), sourceProject = project(source)
         guard targetProject.exists else { throw GhidraHostError(.project, "\(target.hex) has no project", status: 404) }
         guard sourceProject.exists else { throw GhidraHostError(.project, "\(source.hex) has no project", status: 404) }
@@ -382,6 +383,7 @@ extension GhidraHost {
     func pairsPairing(target: SHA256Digest, source: SHA256Digest, list: [String: Any]) async throws
         -> (pairing: SiblingPairing, pairs: SiblingPairs, downgrades: [SiblingPairs.Downgrade], digest: String,
             targetUnpublished: Bool) {
+        try await untilMade(target, source)
         let targetProject = project(target), sourceProject = project(source)
         guard targetProject.exists else { throw GhidraHostError(.project, "\(target.hex) has no project", status: 404) }
         guard sourceProject.exists else { throw GhidraHostError(.project, "\(source.hex) has no project", status: 404) }

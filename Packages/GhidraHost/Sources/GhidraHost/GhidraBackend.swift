@@ -278,7 +278,8 @@ extension GhidraHost: GhidraBackend {
 
     public func openImage(_ image: Data, name: String, document: String?, node: String?,
                           origin: CatalogOrigin?) async throws -> Data {
-        let state = try await create(module: image, name: name, source: .init(document: document, node: node))
+        let state = try await create(module: image, name: name, source: .init(document: document, node: node),
+                                     patience: makingPatience)
         let module = Self.moduleDigest(of: image)
         let hello = try await read(module, "/v1/hello")
         guard let origin else { return hello }

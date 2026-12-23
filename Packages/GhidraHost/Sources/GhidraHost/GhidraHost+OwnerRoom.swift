@@ -46,30 +46,35 @@ extension GhidraHost {
     /// they hold unpublished writes.
     func runningOwners(besides module: SHA256Digest) async -> [RunningOwner] {
         var running: [RunningOwner] = []
-        var ask: [SHA256Digest] = []
+        var ask: [(module: SHA256Digest, pid: pid_t, used: Date)] = []
         for (each, used) in ownerUsed where each != module {
             let project = self.project(each)
             guard let data = try? Data(contentsOf: project.ownerURL),
                   let record = try? JSONDecoder().decode(OwnerRecord.self, from: data),
                   Self.ownerLives(record, of: project) || publishingOwners[each] == record.pid else {
                 ownerUsed[each] = nil
+                ownersWithWrites[each] = nil
                 continue
             }
-            running.append(RunningOwner(module: each, lastUsed: used, held: heldNow(each)))
-            if !heldNow(each) { ask.append(each) }
+            let known = ownersWithWrites[each]
+            let holdsWrites = known?.pid == record.pid && known?.used == used
+            running.append(RunningOwner(module: each, lastUsed: used, held: heldNow(each) || holdsWrites))
+            if !heldNow(each), !holdsWrites { ask.append((each, record.pid, used)) }
         }
-        let free = await withTaskGroup(of: (SHA256Digest, Bool).self) { group -> Set<SHA256Digest> in
-            for each in ask {
-                group.addTask {
-                    // A lease that ended without a publish leaves its writes in
-                    // the project: an owner is never stopped over them (BdsDxe
-                    // once lost writes when its owner ended).
-                    guard await self.runningOwner(self.project(each)) != nil else { return (each, false) }
-                    return (each, await !self.holdsUnpublishedWrites(each))
+        for each in ask { ownersAsked[each.module, default: 0] += 1 }
+        let free = await withTaskGroup(of: (SHA256Digest, OwnerAnswer).self) { group -> Set<SHA256Digest> in
+            for each in ask.map(\.module) { group.addTask { (each, await self.whetherFree(each)) } }
+            var free: Set<SHA256Digest> = []
+            for await (each, answer) in group {
+                switch answer {
+                case .free: free.insert(each)
+                case .holdsWrites:
+                    if let asked = ask.first(where: { $0.module == each }) {
+                        ownersWithWrites[each] = (asked.pid, asked.used)
+                    }
+                case .silent: break
                 }
             }
-            var free: Set<SHA256Digest> = []
-            for await (each, isFree) in group where isFree { free.insert(each) }
             return free
         }
         for index in running.indices where !free.contains(running[index].module) { running[index].held = true }
@@ -104,6 +109,55 @@ extension GhidraHost {
                                       status: 503)
             }
         }
+    }
+
+    enum OwnerAnswer: Sendable { case free, holdsWrites, silent }
+
+    /// A lease that ended without a publish leaves its writes in the project:
+    /// an owner is never stopped over them (BdsDxe once lost writes when its
+    /// owner ended).
+    private func whetherFree(_ module: SHA256Digest) async -> OwnerAnswer {
+        if let ownerAnswers { return ownerAnswers(module) }
+        guard await runningOwner(project(module)) != nil else { return .silent }
+        return await holdsUnpublishedWrites(module) ? .holdsWrites : .free
+    }
+
+    /// What the host sees of the owners without asking them: the places given
+    /// to ones still starting, and of each running one when it was last used,
+    /// whether something holds it, whether its process lives.
+    struct OwnersSeen: Equatable {
+        var starting: Set<SHA256Digest>
+        var running: [SHA256Digest: OwnerSeen]
+    }
+
+    struct OwnerSeen: Equatable {
+        var used: Date
+        var held: Bool
+        var lives: Bool
+    }
+
+    func ownersSeen() -> OwnersSeen {
+        var seen: [SHA256Digest: OwnerSeen] = [:]
+        for (each, used) in ownerUsed {
+            let project = self.project(each)
+            let record = (try? Data(contentsOf: project.ownerURL))
+                .flatMap { try? JSONDecoder().decode(OwnerRecord.self, from: $0) }
+            seen[each] = OwnerSeen(used: used, held: heldNow(each),
+                                   lives: record.map { Self.ownerLives($0, of: project) } ?? false)
+        }
+        return OwnersSeen(starting: roomTaken, running: seen)
+    }
+
+    /// Waits until a refusal of room may have changed: until the owners are
+    /// seen otherwise than in `seen`, taken before the room was asked for.
+    /// They are only looked at: a question is a request, and an owner that
+    /// holds unpublished writes leaves by itself only after half an hour
+    /// without one. One that did not answer is asked again after that time.
+    func untilOwnersChange(from seen: OwnersSeen) async throws {
+        let again = Date().addingTimeInterval(TimeInterval(configuration.idle) + 300)
+        repeat {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        } while ownersSeen() == seen && Date() < again
     }
 
     /// The owners that outlived a restart, counted from their records: they
@@ -144,6 +198,7 @@ extension GhidraHost {
 
     /// A running module as the busy answer names it: its name and who holds it.
     func ownerHolder(_ module: SHA256Digest) -> String {
+        if let making = creating[module] { return "\(making.name), being analysed" }
         let name = (try? project(module).state().module.name) ?? String(module.hex.prefix(8))
         if let holder = leaseBook.leases[module.hex]?.holder { return "\(name) by \(holder)" }
         if leases[module] != nil || unfinished[module] != nil || publishingOwners[module] != nil {

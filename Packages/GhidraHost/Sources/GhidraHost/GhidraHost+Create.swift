@@ -2,6 +2,14 @@ import CodeAnalysis
 import ECImage
 import Foundation
 
+/// A module being made: its import and Ghidra's analysis.
+struct ModuleMaking {
+    let id = UUID()
+    let name: String
+    let since = Date()
+    let task: Task<ProjectState, Error>
+}
+
 extension GhidraHost {
     /// PEI or DXE, when the caller does not say: a TE image is a PEIM, and so,
     /// on a PC, is a 32-bit PE; a 64-bit one is a DXE driver.
@@ -53,11 +61,108 @@ extension GhidraHost {
     /// stands for — Ghidra's analysis and, with `uefi`, the UEFI pass, in one
     /// `analyzeHeadless` run that keeps the project; then `state.json`. A
     /// module that already has a project is left as it is.
+    /// With `patience`, a caller that would wait longer is told `busy`; the
+    /// module is made all the same (M13).
     @discardableResult
     public func create(module blob: Data, name: String, source: ProjectState.Source? = nil,
-                       phase: Phase? = nil, uefi: Bool = true,
+                       phase: Phase? = nil, uefi: Bool = true, patience: TimeInterval? = nil,
                        progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> ProjectState {
         let digest = Self.moduleDigest(of: blob)
+        // A module that is there after all — brought back from the store — is
+        // opened, whatever an earlier making of it came to.
+        if creating[digest] == nil, let failure = unheardFailures.removeValue(forKey: digest),
+           !project(digest).exists { throw failure }
+        createsWaiting[digest, default: 0] += 1
+        defer {
+            let left = (createsWaiting[digest] ?? 1) - 1
+            createsWaiting[digest] = left > 0 ? left : nil
+        }
+        let making = creating[digest] ?? begin(blob, digest: digest, name: name, source: source, phase: phase, uefi: uefi,
+                                               progress: progress)
+        if let patience { try await wait(for: making, of: digest, patience: patience) }
+        return try await making.task.value
+    }
+
+    /// Starts making a module, in a task of its own: a caller that hangs up or
+    /// is told `busy` does not stop the module, and the next call joins it.
+    private func begin(_ blob: Data, digest: SHA256Digest, name: String, source: ProjectState.Source?,
+                       phase: Phase?, uefi: Bool, progress: @escaping @Sendable (String) -> Void) -> ModuleMaking {
+        let making = ModuleMaking(name: name, task: Task {
+            defer { creating[digest] = nil }
+            do {
+                return try await make(module: blob, digest: digest, name: name, source: source, phase: phase,
+                                      uefi: uefi, progress: progress)
+            } catch {
+                // Every create was told `busy` and left: kept for the next, or
+                // an analysis that fails late would be repeated for ever.
+                if createsWaiting[digest] == nil { unheardFailures[digest] = error }
+                throw error
+            }
+        })
+        creating[digest] = making
+        return making
+    }
+
+    /// Waits for a module being made, as long as an agent's call may; at once
+    /// for any other. How the making ended is for the caller to find: a failed
+    /// one left no module.
+    /// Several modules share the one limit.
+    func untilMade(_ modules: SHA256Digest...) async throws {
+        let deadline = Date().addingTimeInterval(makingPatience)
+        for module in modules {
+            guard let making = creating[module] else { continue }
+            try await wait(for: making, of: module, patience: max(0, deadline.timeIntervalSinceNow))
+        }
+    }
+
+    private func wait(for making: ModuleMaking, of module: SHA256Digest, patience: TimeInterval) async throws {
+        let deadline = Date().addingTimeInterval(patience)
+        while creating[module]?.id == making.id {
+            guard Date() < deadline else {
+                let seconds = Int(Date().timeIntervalSince(making.since))
+                let ahead = creating.values.filter { $0.since < making.since }.count
+                throw GhidraHostError(.owner, "busy: \(making.name) is still being analysed, \(seconds) s so far"
+                                      + (ahead == 0 ? "" : ", with \(ahead) other new module(s) before it")
+                                      + (analysisWaitsForOwner ? ", waiting for a Ghidra process: all \(maxOwners) are "
+                                         + "held by modules in work" : "")
+                                      + ". The analysis goes on: wait a little and send the same call again. "
+                                      + "This is not a defect to report", status: 503)
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    /// Ghidra's analysis of a new module, while the host goes on answering
+    /// (M13): it takes minutes for a large driver, and a wait that held the
+    /// host stopped the catalogue and every other module. One at a time, in
+    /// the order they came, and counted as an owner, so that no more Ghidra
+    /// processes run than owners may (M10).
+    private func analyze(_ module: SHA256Digest, _ install: GhidraInstall, _ arguments: [String],
+                         log: URL) async throws -> Int32 {
+        let turn = UUID()
+        analysisLine.append(turn)
+        defer { analysisLine.removeAll { $0 == turn } }
+        while analysisLine.first != turn { try await Task.sleep(nanoseconds: 100_000_000) }
+        // With every owner held it keeps its place in the line and asks again.
+        while true {
+            let seen = ownersSeen()
+            do {
+                try await makeRoomForOwner(module)
+                break
+            } catch let error as GhidraHostError where error.status == 503 {
+                analysisWaitsForOwner = true
+                defer { analysisWaitsForOwner = false }
+                try await untilOwnersChange(from: seen)
+            }
+        }
+        defer { roomTaken.remove(module) }
+        return try await Subprocess.finish(install.analyzeHeadless, arguments, log: log, timeout: 1800,
+                                           environment: install.environment)
+    }
+
+    private func make(module blob: Data, digest: SHA256Digest, name: String, source: ProjectState.Source?,
+                      phase: Phase?, uefi: Bool, progress: @escaping @Sendable (String) -> Void) async throws
+        -> ProjectState {
         // The module's bytes go into the store, which reads its tables from
         // them for the code index — an EC image's as its module is named.
         // Not having them costs the tables' values, not the module.
@@ -117,8 +222,7 @@ extension GhidraHost {
             arguments += ["-postScript", "ApplyUefi.java", pass.gdt.path, pass.guids.path, chosen.rawValue]
         }
         let log = project.folder.appendingPathComponent("analyze.log")
-        let status = try Subprocess.run(install.analyzeHeadless, arguments, log: log, timeout: 1800,
-                                        environment: install.environment)
+        let status = try await analyze(digest, install, arguments, log: log)
         // A script that does not compile is skipped with an error in the log,
         // and the run still exits 0: a project without the UEFI pass would be
         // recorded as having had one.
@@ -227,8 +331,7 @@ extension GhidraHost {
         // the Keil switches (ApplyIte8051 `post`).
         arguments += ["-postScript", pass, layoutURL.path, "post"]
         let log = project.folder.appendingPathComponent("analyze.log")
-        let status = try Subprocess.run(install.analyzeHeadless, arguments, log: log, timeout: 1800,
-                                        environment: install.environment)
+        let status = try await analyze(digest, install, arguments, log: log)
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
         guard status == 0, !text.contains("SCRIPT ERROR"), text.contains(pass == Self.ecPass ? "ApplyItEc done" : "ApplyIte8051 done"),
               pass == Self.ecPass || text.contains("ApplyIte8051 post done"),

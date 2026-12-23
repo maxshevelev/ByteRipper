@@ -271,6 +271,25 @@ repeat the call, not to report it. On
 2026-12-20 a loop over 246 modules' type lists started one owner each until the
 server was killed for memory.
 
+**M13. Making a module holds up that module alone.** Ghidra's analysis of a new module
+takes from seconds to minutes. While it runs, every call for another module, the
+catalogue and the lists are answered as at any time; so it is with any long call of
+one module's owner. The analyses run one at a time, in the order they came, and each
+counts as an owner under M10: no more Ghidra processes run than `maxOwners`. An
+analysis that finds every owner held waits in its turn and starts when one is free. A
+call for the module being made waits for it up to 40 s, less than a client gives a
+call, and is then answered as if it had come after. Past that it is `busy`, nothing
+written; its text says for how long the module has been in the making, how many are
+before it, whether it waits for an owner, and to repeat the call. The analysis goes
+on, and a repeated create joins it. A second create shares the analysis; its own
+source and `catalog` are recorded and answered as §20.2 says. A finished analysis is
+kept when no owner can start for it: the create is `busy`, and the repeat opens the
+module without analysing it again. When the analysis fails, every create waiting for
+it gets that failure and any other call is told there is no such module. A failure no
+create was waiting for is kept and given to the next create of that module. The create
+after a failure was given starts anew. On 2026-12-23 an analysis of 141 s held every
+`ghidra_` call and the catalogue for as long.
+
 ## 5. One schema between the parts
 
 Today the host reads the owner's answers with 363 unchecked casts, and the owner
