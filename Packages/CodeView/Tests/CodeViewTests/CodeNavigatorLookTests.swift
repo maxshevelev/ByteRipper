@@ -64,4 +64,19 @@ final class CodeNavigatorLookTests: XCTestCase {
         XCTAssertEqual(outline.rowHeight, CodePaneView.navigatorRowHeight)
         XCTAssertEqual(outline.style, .inset)
     }
+
+    /// The catalogue names its column with the navigator's own header, at
+    /// the navigator's row height.
+    func testTheHeaderIsTheNavigatorsAndKeepsItsHeight() {
+        let outline = NSOutlineView()
+        let column = NSTableColumn(identifier: .init("catalog"))
+        column.title = "Catalogue"
+        outline.addTableColumn(column)
+        outline.headerView = CodeNavigatorLook.header()
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        scroll.documentView = outline
+        CodeNavigatorLook.dress(outline, in: scroll)
+        XCTAssertTrue(outline.headerView is CodeNavigatorHeader)
+        XCTAssertEqual(outline.headerView?.frame.height, max(CodePaneView.navigatorRowHeight, 17))
+    }
 }

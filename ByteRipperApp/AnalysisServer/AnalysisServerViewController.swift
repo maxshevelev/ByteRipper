@@ -88,7 +88,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         column.resizingMask = .autoresizingMask
         outline.addTableColumn(column)
         outline.outlineTableColumn = column
-        outline.headerView = nil
+        column.title = L("Catalogue")
+        outline.headerView = CodeNavigatorLook.header()
         outline.dataSource = self
         outline.delegate = self
         outline.target = self

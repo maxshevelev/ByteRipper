@@ -33,14 +33,23 @@ public enum CodeNavigatorLook {
     /// than growing to the widest row a branch opens — there is no sideways
     /// scroll, a long name is cut short instead.
     public static func dress(_ outline: NSOutlineView, in scroll: NSScrollView) {
+        // The navigator's lists have no header, and its dress takes one
+        // away; a list given the navigator's own header keeps it.
+        let header = outline.headerView as? CodeNavigatorHeader
         CodeNavigatorCell.dress(outline)
+        if let header { outline.headerView = header }
         outline.indentationPerLevel = indentation
         outline.autoresizesOutlineColumn = false
         outline.tableColumns.first?.resizingMask = .autoresizingMask
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.horizontalScrollElasticity = .none
+        header?.zoomChanged()
     }
+
+    /// The navigator's own column header — its font, height and colours —
+    /// for a list that names its column. `dress` keeps it at the zoom's size.
+    public static func header() -> NSTableHeaderView { CodeNavigatorHeader() }
 
     /// A level's step: AppKit's own, as the UEFI tree — the other inset
     /// outline with AppKit's triangles — has it.

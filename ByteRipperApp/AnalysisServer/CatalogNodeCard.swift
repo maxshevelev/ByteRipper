@@ -42,7 +42,9 @@ final class CatalogNodeCard: NSView {
     private let fieldsHolder = NSStackView()
     private let sentence = NSTextField(wrappingLabelWithString: "")
     // help: window.analysis-server.card.open
-    private let openButton = NSButton(title: L("Open with Code"), target: nil, action: nil)
+    // The default button, as the module popover's: it wears the accent
+    // colour, and Return in the tree opens the module chosen.
+    private lazy var openButton = ToolPanelPopover.action(L("Open with Code"), target: self, action: #selector(openCode))
     private let codeNote = NSTextField(wrappingLabelWithString: "")
     private let descriptionReader = CodeDescriptionReader()
     private let body = NSStackView()
@@ -64,8 +66,6 @@ final class CatalogNodeCard: NSView {
         fieldsHolder.orientation = .vertical
         fieldsHolder.alignment = .leading
         sentence.textColor = .secondaryLabelColor
-        openButton.target = self
-        openButton.action = #selector(openCode)
         openButton.isEnabled = false
         ControlHelp.describe(openButton, L("Opens the module's code, read from the analysis server"))
         codeNote.textColor = .secondaryLabelColor
@@ -109,12 +109,18 @@ final class CatalogNodeCard: NSView {
             hint.centerYAnchor.constraint(equalTo: centerYAnchor),
             hint.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -40)
         ])
-        zoomWatch = ToolPanelFont.observeZoom(whileShowing: self) { [weak self] in self?.draw() }
+        zoomWatch = ToolPanelFont.observeZoom(whileShowing: self) { [weak self] in self?.render() }
         show(nil)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The pane's ordinary background, as a document's: white in light mode.
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
 
     // MARK: - What it shows
 
@@ -125,7 +131,7 @@ final class CatalogNodeCard: NSView {
         openButton.isEnabled = false
         codeNote.stringValue = ""
         descriptionReader.clear()
-        draw()
+        render()
     }
 
     /// Adds or replaces a field once it has been read: where a module stands.
@@ -137,7 +143,7 @@ final class CatalogNodeCard: NSView {
             content.fields.append((label, value))
         }
         self.content = content
-        draw()
+        render()
     }
 
     /// Whether the module's code can be opened from here, and why not.
@@ -159,7 +165,7 @@ final class CatalogNodeCard: NSView {
 
     // MARK: - Drawing
 
-    private func draw() {
+    private func render() {
         let font = ToolPanelFont.body()
         hint.font = font
         guard let content else {
