@@ -408,9 +408,9 @@ import Localization
         // form, a dialog — acts on its own text, and only a dump with the focus
         // acts on bytes (MainViewController answers them there).
         // help: menu.edit.undo
-        add(L("Undo"), #selector(MainViewController.undo(_:)), MenuCommandID.undo)
+        add(L("Undo"), #selector(SurfaceCommands.undo(_:)), MenuCommandID.undo)
         // help: menu.edit.redo
-        add(L("Redo"), #selector(MainViewController.redo(_:)), MenuCommandID.redo)
+        add(L("Redo"), #selector(SurfaceCommands.redo(_:)), MenuCommandID.redo)
         editMenu.addItem(.separator())
         // Text only: a dump answers no `cut:`, since cutting bytes would
         // shorten the file, so the item is dimmed there.
@@ -426,15 +426,15 @@ import Localization
         // help: menu.edit.paste
         add(L("Paste"), #selector(NSText.paste(_:)), MenuCommandID.paste)
         // help: menu.edit.paste-insert
-        add(L("Paste Insert…"), #selector(MainViewController.pasteInsert), MenuCommandID.pasteInsert)
+        add(L("Paste Insert…"), #selector(SurfaceCommands.pasteInsert), MenuCommandID.pasteInsert)
         // help: menu.edit.delete-bytes
-        add(L("Delete Bytes…"), #selector(MainViewController.deleteBytes), MenuCommandID.deleteBytes)
+        add(L("Delete Bytes…"), #selector(SurfaceCommands.deleteBytes), MenuCommandID.deleteBytes)
         // A checked toggle, not a one-shot command: it flips the typing mode for
         // both panes (see `toggleInsertMode`). Bound to ⌥⌘I — a mode switch the
         // user reaches often, so it earns a shortcut (Option keeps it clear of
         // the plain-⌘ single-letter command space).
         // help: menu.edit.insert-mode
-        add(L("Insert Mode"), #selector(MainViewController.toggleInsertMode), MenuCommandID.insertMode)
+        add(L("Insert Mode"), #selector(SurfaceCommands.toggleInsertMode), MenuCommandID.insertMode)
         editMenu.addItem(.separator())
         // Copy and Paste in one step, without the clipboard: the selection goes
         // to the same addresses in the other pane. ⌥ over the ⌘C it stands in for.
@@ -446,7 +446,7 @@ import Localization
         // help: menu.edit.select-block
         add(L("Select Block…"), #selector(MainViewController.selectBlock), MenuCommandID.selectBlock)
         // help: menu.edit.fill
-        add(L("Fill Selection with…"), #selector(MainViewController.fillSelectionWithBytes), MenuCommandID.fill)
+        add(L("Fill Selection with…"), #selector(SurfaceCommands.fillSelectionWithBytes), MenuCommandID.fill)
         // help: menu.edit.select-all
         // The standard action, not one of the dump's own: the menu sends it to
         // the first responder, so a text field being typed in selects its own

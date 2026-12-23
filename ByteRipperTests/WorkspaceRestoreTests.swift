@@ -75,7 +75,7 @@ final class WorkspaceRestoreTests: XCTestCase {
         let paneB = source.windowModel.pane2
         paneB.select(range: 0x4010..<0x4020)
         paneB.setInputRegion(.ascii)
-        source.flipInsertMode(of: paneB)
+        paneB.flipInsertMode()
         source.comparisonView?.setFraction(0.3)
         source.filePaneView(for: paneB)?.scrollRowToTop(containing: 0x4000)
         source.activatePane(at: 1)

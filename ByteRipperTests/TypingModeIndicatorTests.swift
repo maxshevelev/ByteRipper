@@ -252,12 +252,12 @@ final class TypingModeIndicatorTests: XCTestCase {
         defer { wc.close() }
         let controller = try XCTUnwrap(wc.mainViewController)
 
-        controller.toggleInsertMode(nil)
+        controller.frontSurface.commands.toggleInsertMode(nil)
 
         XCTAssertTrue(controller.windowModel.pane1.status.isInsertMode, "the active pane")
         XCTAssertFalse(controller.windowModel.pane2.status.isInsertMode, "the other one")
 
-        controller.toggleInsertMode(nil)
+        controller.frontSurface.commands.toggleInsertMode(nil)
 
         XCTAssertFalse(controller.windowModel.pane1.status.isInsertMode)
         XCTAssertFalse(controller.windowModel.pane2.status.isInsertMode)

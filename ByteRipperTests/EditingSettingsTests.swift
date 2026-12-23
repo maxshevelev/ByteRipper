@@ -136,11 +136,11 @@ final class EditingSettingsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         pane.select(range: 1..<3)
 
-        controller.deleteBytes()
+        controller.frontSurface.commands.deleteBytes()
         XCTAssertEqual(pane.fileSize, 4, "the confirmation was cancelled, so nothing went")
 
         EditingSettings.set(warnsBeforeShiftingEdits: false)
-        controller.deleteBytes()
+        controller.frontSurface.commands.deleteBytes()
         XCTAssertEqual(pane.fileSize, 2, "no confirmation, straight to the delete")
         XCTAssertEqual(pane.hexByteStates(in: 0..<2).map(\.byte), [0x11, 0x44])
     }
@@ -149,7 +149,7 @@ final class EditingSettingsTests: XCTestCase {
     func testInsertModeTypingAsksUntilTheWarningsAreOff() throws {
         let (controller, pane, url) = try makeController([0x11, 0x22])
         defer { try? FileManager.default.removeItem(at: url) }
-        controller.toggleInsertMode(nil)          // also wires the warning
+        controller.frontSurface.commands.toggleInsertMode(nil)          // also wires the warning
         XCTAssertTrue(pane.isInsertMode)
         pane.moveCaret(to: 0)
 
@@ -172,11 +172,11 @@ final class EditingSettingsTests: XCTestCase {
         pasteboard.setString("AA BB", forType: .string)
         pane.moveCaret(to: 1)
 
-        controller.pasteInsert()
+        controller.frontSurface.commands.pasteInsert()
         XCTAssertEqual(pane.fileSize, 2, "cancelled")
 
         EditingSettings.set(warnsBeforeShiftingEdits: false)
-        controller.pasteInsert()
+        controller.frontSurface.commands.pasteInsert()
         XCTAssertEqual(pane.fileSize, 4, "no confirmation, the bytes go in")
     }
 }

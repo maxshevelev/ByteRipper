@@ -12,8 +12,8 @@ final class EditMenuFocusTests: XCTestCase {
     private let selectAll = #selector(NSText.selectAll(_:))
     private let copy = #selector(NSText.copy(_:))
     private let cut = #selector(NSText.cut(_:))
-    private let undo = #selector(MainViewController.undo(_:))
-    private let redo = #selector(MainViewController.redo(_:))
+    private let undo = #selector(SurfaceCommands.undo(_:))
+    private let redo = #selector(SurfaceCommands.redo(_:))
 
     private var savedPasteboard: String?
 

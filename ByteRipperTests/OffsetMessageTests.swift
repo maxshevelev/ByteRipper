@@ -47,7 +47,7 @@ final class OffsetMessageTests: XCTestCase {
 
     func testTheDeleteConfirmationQuotesTheOffset() throws {
         let (controller, pane, messages) = try makeController(caret: 0x24)
-        controller.deleteBytes()
+        controller.frontSurface.commands.deleteBytes()
         XCTAssertEqual(messages(), ["Bytes from offset 0x24 will be removed. Subsequent offsets will shift "
                                     + "— the file structure may be affected."])
         XCTAssertEqual(pane.fileSize, 0x40, "cancelled")
@@ -55,7 +55,7 @@ final class OffsetMessageTests: XCTestCase {
 
     func testTheInsertWarningQuotesTheOffset() throws {
         let (controller, pane, messages) = try makeController(caret: 0x24)
-        controller.flipInsertMode(of: pane)
+        pane.flipInsertMode()
         _ = pane.confirmInsertModeWarning?()
         XCTAssertEqual(messages(), ["Inserting at offset 0x24 shifts every byte from here on "
                                     + "— the file structure may be affected."])
@@ -72,7 +72,7 @@ final class OffsetMessageTests: XCTestCase {
         pasteboard.clearContents()
         pasteboard.setString("DE AD", forType: .string)
 
-        controller.pasteInsert()
+        controller.frontSurface.commands.pasteInsert()
         XCTAssertEqual(messages(), ["Insert 2 byte(s) at offset 0x24. Existing bytes from this offset on will shift."])
         XCTAssertEqual(pane.fileSize, 0x40, "cancelled")
     }

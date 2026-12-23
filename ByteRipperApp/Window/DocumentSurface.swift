@@ -32,6 +32,11 @@ import CodeView
     /// answer to.
     private(set) weak var host: (any SurfaceHost)?
 
+    /// The pane the surface's commands act on.
+    var commandPane: PaneViewModel? { pinnedPane ?? host?.activeFilePaneModel }
+
+    private(set) lazy var commands = SurfaceCommands(surface: self)
+
     /// The vertical split sharing the width between the tool panel and the
     /// content. The content is the `.fill` pane and the tool panel a `.fixed`
     /// one, so the panel keeps the width the user chose while the content

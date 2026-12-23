@@ -380,6 +380,30 @@ final class LinkedPartTests: XCTestCase {
         return (first, second, one, bytes)
     }
 
+    /// The commands of a pane go to the surface in front: the tab's own, and a
+    /// panel's while one is up; and what they edit is that pane's document.
+    func testThePanesCommandsGoToTheSurfaceInFront() async throws {
+        let controller = try makeController(opening: [UInt8](repeating: 0xAA, count: 0x300))
+        let file = controller.windowModel.pane1
+        func target(_ action: Selector) -> SurfaceCommands? {
+            XCTAssertTrue(controller.responds(to: action), "\(action)")
+            return controller.forwardingTarget(for: action) as? SurfaceCommands
+        }
+        for action in SurfaceCommands.actions {
+            XCTAssertTrue(target(action)?.pane === file, "\(action)")
+            XCTAssertFalse(NSViewController.instancesRespond(to: action), "\(action) would never be forwarded")
+        }
+
+        await controller.openPart(named: "part", from: file, source: 0x100..<0x200, codec: CopyPartCodec())?.value
+        let part = try XCTUnwrap(controller.fragments.frontPane)
+        for action in SurfaceCommands.actions { XCTAssertTrue(target(action)?.pane === part, "\(action)") }
+        XCTAssertTrue(controller.tryToPerform(#selector(SurfaceCommands.selectAll(_:)), with: nil))
+        XCTAssertEqual(part.hexSelection().count, 0x100, "the panel's bytes are selected")
+        XCTAssertTrue(file.hexSelection().isEmpty, "and none of the file behind it")
+        let fill = NSMenuItem(title: "", action: #selector(SurfaceCommands.fillSelectionWithBytes), keyEquivalent: "")
+        XCTAssertTrue(controller.validateMenuItem(fill))
+    }
+
     /// Two analyses asked for one after the other: the later one stays,
     /// whichever the store answers first.
     func testTheAnalysisAskedForLastIsTheOneShown() async throws {

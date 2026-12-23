@@ -3572,7 +3572,7 @@ final class MainViewController: NSViewController {
         // Rule 5: same file already open in the target pane → reload/no-op.
         if pane.isOpen, FileIdentity(url: url) == pane.document?.identity {
             if pane.status.isDirty {
-                let response = confirmAlert(title: L("Reload file?"),
+                let response = AppAlert.confirm(title: L("Reload file?"),
                                             message: L("“%1$@” has unsaved changes. Reload and discard them?", url.lastPathComponent),
                                             confirmTitle: L("Reload"),
                                             destructive: true)
@@ -3587,7 +3587,7 @@ final class MainViewController: NSViewController {
                 _ = RecentFilesStore.record(url)
                 return true
             } catch {
-                presentError(L("Could not reload file."), error)
+                AppAlert.error(L("Could not reload file."), error)
                 return false
             }
         }
@@ -3637,7 +3637,7 @@ final class MainViewController: NSViewController {
                 try pane.save()
                 return true
             } catch {
-                presentError(L("Save failed."), error)
+                AppAlert.error(L("Save failed."), error)
                 return false
             }
         case .alertSecondButtonReturn:  // Replace Without Saving
@@ -3850,7 +3850,7 @@ final class MainViewController: NSViewController {
             }
             return
         } catch {
-            presentError(L("Could not join the pane."), error)
+            AppAlert.error(L("Could not join the pane."), error)
             return
         }
 
@@ -4123,7 +4123,7 @@ final class MainViewController: NSViewController {
         }
         guard pane.isOpen, !pane.isUntitled else { return }  // nothing on disk to revert to
         if pane.status.isDirty {
-            let response = confirmAlert(
+            let response = AppAlert.confirm(
                 title: L("Revert to saved version?"),
                 message: L("All unsaved changes will be discarded."),
                 confirmTitle: L("Revert"),
@@ -4144,7 +4144,7 @@ final class MainViewController: NSViewController {
     private func revertToOriginal(_ pane: PaneViewModel) {
         guard let origin = pane.origin else { return }
         if pane.status.isDirty {
-            let response = confirmAlert(
+            let response = AppAlert.confirm(
                 title: L("Revert to the original bytes?"),
                 message: L("Every change made since “%1$@” was opened from %2$@ will be discarded.", origin.partName, origin.parentName),
                 confirmTitle: L("Revert"),
@@ -4959,67 +4959,10 @@ final class MainViewController: NSViewController {
 
     // MARK: - Edit commands (§7, §12)
 
-    /// Edit ▸ Undo (⌘Z), the standard `undo:`. This controller sits in the
-    /// chain ahead of the window, which is what answers `undo:` for text, so
-    /// it reaches here for a field being typed in too: that field's typing is
-    /// undone, through its own undo manager, and only otherwise the active
-    /// pane's last edit.
-    @objc func undo(_ sender: Any?) {
-        if let text = editedText {
-            text.undoManager?.undo()
-            return
-        }
-        _ = try? activePane.undo()
-    }
-
-    /// Edit ▸ Redo (⇧⌘Z), the standard `redo:` — routed as Undo is.
-    @objc func redo(_ sender: Any?) {
-        if let text = editedText {
-            text.undoManager?.redo()
-            return
-        }
-        _ = try? activePane.redo()
-    }
-
-    /// The text being edited in this window — a field's editor, or any
-    /// editable text view — when it has the focus, or nil when it does not.
-    private var editedText: NSTextView? {
-        guard let text = viewIfLoaded?.window?.firstResponder as? NSTextView,
-              text.isEditable else { return nil }
-        return text
-    }
-
-    /// Edit ▸ Select All (⌘A) with a dump in focus: every byte of the active
-    /// pane. A text field in focus answers the same action itself first and
-    /// selects its own text, so this is reached only when no field is edited.
-    @objc override func selectAll(_ sender: Any?) {
-        activePane.selectAll()
-        focusActiveHexView()
-    }
-
-    /// Edit ▸ Copy (⌘C), the standard `copy:`, with the dump in focus: the
-    /// ACTIVE pane's selection. Text in focus — a field, a tool panel's
-    /// details rows — answers `copy:` itself first and copies its own text.
-    @objc func copy(_ sender: Any?) {
-        copySelectionBytes(of: activePane)
-    }
-
     /// Context menu > Copy: copies the RIGHT-CLICKED pane's selection (§10.2).
     @objc func copyPaneSelection(_ sender: Any?) {
         guard let target = offsetContextTarget(from: sender), target.pane.isOpen else { return }
-        copySelectionBytes(of: target.pane)
-    }
-
-    /// Copies `pane`'s selection to the clipboard: raw bytes (primary, §12.1)
-    /// plus uppercase hex text.
-    private func copySelectionBytes(of pane: PaneViewModel) {
-        guard let doc = pane.document, !doc.selection.isEmpty else { return }
-        let range = doc.selection.start..<doc.selection.end
-        guard let bytes = try? doc.read(at: range.lowerBound, length: Int(range.count)) else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setData(Data(bytes), forType: .rawBytes)  // raw bytes: primary (§12.1)
-        pasteboard.setString(ClipboardCodec.hexText(from: bytes), forType: .string)
+        SurfaceCommands.copySelection(of: target.pane)
     }
 
     /// Edit ▸ Copy to Other Pane (⌥⌘C): the active pane's selection, written
@@ -5070,7 +5013,7 @@ final class MainViewController: NSViewController {
             else { return }
             try destination.applyToolWrites([(range.lowerBound, bytes)], named: name)
         } catch {
-            presentError(name, error)
+            AppAlert.error(name, error)
             return
         }
         // The copy is shown where it landed, selected, so the reader can see
@@ -5226,81 +5169,12 @@ final class MainViewController: NSViewController {
         return "\(stem)_\(zoneName).bin"
     }
 
-    /// The standard "Paste" menu item (⌘V → `paste:`) dispatches through the
-    /// responder chain (§11). A focused text field's editor implements
-    /// `paste:` and pastes text, so the message only reaches this controller
-    /// when the first responder has no text-paste of its own — i.e. the hex
-    /// view. Paste-write into the dump therefore happens only while a hex
-    /// pane holds focus; everywhere else ⌘V is the standard system paste.
-    @objc func paste(_ sender: Any?) {
-        guard view.window?.firstResponder is HexView, activePane.isOpen else { return }
-        pasteWrite()
-    }
-
-    @objc func pasteWrite() {
-        let pane = activePane
-        guard pane.isOpen else { return }
-        do {
-            let bytes = try pasteboardBytes()
-            try pane.pasteWrite(bytes)
-        } catch {
-            presentError(L("Paste"), error)
-        }
-    }
-
-    @objc func pasteInsert() {
-        let pane = activePane
-        guard pane.isOpen else { return }
-        let bytes: [UInt8]
-        do {
-            bytes = try pasteboardBytes()
-        } catch {
-            presentError(L("Paste Insert"), error)
-            return
-        }
-        guard !bytes.isEmpty else { return }
-        let offset = pane.caretOffset
-        let response = confirmAlert(
-            title: L("Paste Insert?"),
-            message: L("Insert %1$@ byte(s) at offset %2$@. Existing bytes from this offset on will shift.",
-                       bytes.count, offset.hexNumber),
-            confirmTitle: L("Insert"),
-            destructive: true,
-            suppressible: true
-        )
-        guard response == .alertFirstButtonReturn else { return }
-        do {
-            try pane.pasteInsert(bytes)
-        } catch {
-            presentError(L("Paste Insert failed."), error)
-        }
-    }
-
-    /// Edit > Fill Selection with…: fills the ACTIVE pane's selection.
-    @objc func fillSelectionWithBytes() {
-        presentFillSheet(for: activePane)
-    }
-
     /// Context menu > Fill Selection with…: fills the RIGHT-CLICKED pane's
     /// selection (§10.2). The sheet's completion captures that pane directly, so
     /// a selection in a non-active pane is still the one that gets filled.
     @objc func fillPaneSelection(_ sender: Any?) {
         guard let target = offsetContextTarget(from: sender), target.pane.isOpen else { return }
-        presentFillSheet(for: target.pane)
-    }
-
-    private func presentFillSheet(for pane: PaneViewModel) {
-        guard pane.isOpen, !pane.hexSelection().isEmpty else { return }
-        let sheet = FillSheetController(selectionCount: pane.hexSelection().count) { pattern in
-            pane.fillSelection(with: pattern)
-        }
-        presentAsSheet(sheet)
-    }
-
-    /// Edit > Delete Bytes…: deletes the ACTIVE pane's selection, or the caret
-    /// byte when the selection is empty.
-    @objc func deleteBytes() {
-        deleteSelectionOrCaret(in: activePane)
+        frontSurface.commands.presentFillSheet(for: target.pane)
     }
 
     /// Context menu > Delete Bytes…: deletes the RIGHT-CLICKED pane's selection
@@ -5308,65 +5182,7 @@ final class MainViewController: NSViewController {
     /// caret fallback never applies here.
     @objc func deletePaneSelection(_ sender: Any?) {
         guard let target = offsetContextTarget(from: sender), target.pane.isOpen else { return }
-        deleteSelectionOrCaret(in: target.pane)
-    }
-
-    private func deleteSelectionOrCaret(in pane: PaneViewModel) {
-        guard pane.isOpen else { return }
-        let selection = pane.hexSelection()
-        let start = selection.start
-        let count = selection.isEmpty ? 1 : selection.count
-        let response = confirmAlert(
-            title: L("Delete %1$@ byte(s)?", count),
-            message: L("Bytes from offset %1$@ will be removed. Subsequent offsets will shift — the file structure may be affected.",
-                       start.hexNumber),
-            confirmTitle: L("Delete"),
-            destructive: true,
-            suppressible: true
-        )
-        guard response == .alertFirstButtonReturn else { return }
-        do {
-            try pane.deleteBytes(in: start..<(start + count))
-        } catch {
-            presentError(L("Delete failed."), error)
-        }
-    }
-
-    /// Edit > Insert Mode: flips the typing mode of the ACTIVE pane. The mode is
-    /// per pane and never persisted — one file can be typed into while the other
-    /// is being read, and each pane's status bar says which mode it is in (§7.6).
-    ///
-    /// When on, typing inserts a byte at the caret and shifts the tail right; the
-    /// caret becomes a red vertical line at the byte boundary. The one-time
-    /// "this shifts the file" warning is injected here rather than at pane
-    /// creation, which guarantees the callback exists before any insert-mode
-    /// keystroke; it is mode-independent, so re-enabling after a toggle-off never
-    /// re-arms it within the same file.
-    @objc func toggleInsertMode(_ sender: Any?) {
-        flipInsertMode(of: activePane)
-    }
-
-    /// Flips the typing mode of `pane` — the Edit menu acts on the active one, a
-    /// click on a pane's status-bar indicator on the pane that was clicked
-    /// (§7.6). The mode is per pane either way, and the pane whose mode changed
-    /// is the one that redraws its OVR/INS indicator.
-    func flipInsertMode(of pane: PaneViewModel) {
-        pane.isInsertMode.toggle()
-        pane.confirmInsertModeWarning = { [weak self, weak pane] in
-            guard let self, let pane else { return true }
-            let offset = pane.caretOffset
-            let response = self.confirmAlert(
-                title: L("Insert?"),
-                message: L("Inserting at offset %1$@ shifts every byte from here on — the file structure may be affected.",
-                           offset.hexNumber),
-                // Typing, not pasting: English says "Insert" for both, and a
-                // language that does not has somewhere to say so.
-                confirmTitle: L("Insert", context: "typing"),
-                destructive: true,
-                suppressible: true
-            )
-            return response == .alertFirstButtonReturn
-        }
+        frontSurface.commands.deleteSelectionOrCaret(in: target.pane)
     }
 
     /// Adds or removes the toolbar's Prev/Next Difference block to match the
@@ -5714,7 +5530,7 @@ final class MainViewController: NSViewController {
             self?.makeStatusOffsetMenu(digits: digits) ?? NSMenu()
         }
         paneView.onTypingModeToggle = { [weak self] in
-            self?.flipInsertMode(of: pane)
+            pane.flipInsertMode()
         }
     }
 
@@ -6309,7 +6125,7 @@ final class MainViewController: NSViewController {
                 piece.label, FilePaneView.friendlySize(pieceLength),
                 sourceName, FilePaneView.friendlySize(sourceLength),
                 FilePaneView.friendlySize(shift))
-        return confirmAlert(title: title, message: message, confirmTitle: confirmTitle)
+        return AppAlert.confirm(title: title, message: message, confirmTitle: confirmTitle)
             == .alertFirstButtonReturn
     }
 
@@ -6753,33 +6569,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Alerts
 
-    @discardableResult
-    private func confirmAlert(title: String, message: String, confirmTitle: String,
-                              destructive: Bool = false,
-                              suppressible: Bool = false) -> NSApplication.ModalResponse {
-        // A suppressible confirmation is one of the §7.2 shifting-edit warnings.
-        // With the warnings switched off it does not appear at all and the edit
-        // proceeds: the user has said, once, that they know what these edits do.
-        if suppressible, !EditingSettings.warnsBeforeShiftingEdits {
-            return .alertFirstButtonReturn
-        }
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: confirmTitle)
-        alert.addButton(withTitle: L("Cancel"))
-        if destructive {
-            alert.buttons.first?.hasDestructiveAction = true
-        }
-        if suppressible {
-            alert.showsSuppressionButton = true
-            alert.suppressionButton?.title = L("Do not ask again")
-        }
-        let response = Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn)  // Cancel in tests
-        if suppressible { Self.applySuppression(of: alert) }
-        return response
-    }
-
     /// Honours an alert's "Do not ask again" checkbox by switching the
     /// shifting-edit warnings off — the same switch as Settings ▸ Editing.
     /// Whichever button dismissed the alert: ticking the box and then cancelling
@@ -6847,14 +6636,6 @@ final class MainViewController: NSViewController {
         alert.beginSheetModal(for: window)
     }
 
-    private func presentError(_ title: String, _ error: Error) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = error.localizedDescription
-        alert.alertStyle = .critical
-        Self.presentModal(alert, defaultInTest: .alertFirstButtonReturn)  // OK in tests, result ignored
-    }
-
     /// Shows a file-operation error, upgrading a permission denial to an
     /// alert that says where permission comes from (§16 access denied).
     ///
@@ -6868,7 +6649,7 @@ final class MainViewController: NSViewController {
             presentAlert(title: L("Access denied"),
                          message: L("ByteRipper has no permission to access “%1$@”. Check the file’s permissions (Finder ▸ Get Info), and whether ByteRipper is allowed its folder under System Settings ▸ Privacy & Security ▸ Files and Folders.", name))
         } else {
-            presentError(title, error)
+            AppAlert.error(title, error)
         }
     }
 
@@ -7331,8 +7112,25 @@ extension MainViewController: MinimapHost {
     }
 }
 
+extension MainViewController {
+    /// The commands of a pane go to the front surface's own responder — the
+    /// action here, the question whether it is enabled in `validateMenuItem` —
+    /// so the menu, the shortcuts and the toolbar reach a panel in any tab the
+    /// same way (`Design/FRAGMENT_PANELS_PLAN.md`, DK5).
+    override func responds(to selector: Selector!) -> Bool {
+        SurfaceCommands.handles(selector) || super.responds(to: selector)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        SurfaceCommands.handles(selector) ? frontSurface.commands : super.forwardingTarget(for: selector)
+    }
+}
+
 extension MainViewController: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if SurfaceCommands.handles(menuItem.action) {
+            return frontSurface.commands.validateMenuItem(menuItem)
+        }
         switch menuItem.action {
         case #selector(activateTool(_:)):
             // A radio group: the active tool-module is checked, and a
@@ -7364,40 +7162,13 @@ extension MainViewController: NSMenuItemValidation {
             guard mode != .empty else { return false }
             menuItem.title = frontSurface.minimapPanelVisible ? L("Hide Minimap") : L("Show Minimap")
             return minimapAllowed
-        case #selector(toggleInsertMode):
-            // A checked toggle reading the ACTIVE pane's mode: the mode is per
-            // pane (§7.6), so the checkmark follows the pane the keys go to.
-            // Always enabled — it is a mode switch, meaningful even with no file
-            // open.
-            menuItem.state = activePane.isInsertMode ? .on : .off
-            return true
-        case #selector(undo(_:)) where editedText != nil:
-            let undo = editedText?.undoManager
-            menuItem.title = undo?.undoMenuItemTitle ?? L("Undo")
-            return undo?.canUndo ?? false
-        case #selector(redo(_:)) where editedText != nil:
-            let undo = editedText?.undoManager
-            menuItem.title = undo?.redoMenuItemTitle ?? L("Redo")
-            return undo?.canRedo ?? false
-        case #selector(undo(_:)):
-            // A step made on the user's behalf by something with a name of its
-            // own says what it was — "Undo Add Microcode" (§26). Ordinary
-            // editing has no name, and the item stays the bare verb.
-            menuItem.title = activePane.undoLabel.map { L("Undo %1$@", $0) } ?? L("Undo")
-            return activePane.isOpen
-        case #selector(redo(_:)):
-            menuItem.title = activePane.redoLabel.map { L("Redo %1$@", $0) } ?? L("Redo")
-            return activePane.isOpen
         case #selector(saveDocument),
              #selector(saveDocumentAs),
-             #selector(pasteInsert),
-             #selector(deleteBytes),
              #selector(selectBlock),
              #selector(goToPosition),
              #selector(findPattern),
              #selector(findNextMatch),
-             #selector(findPreviousMatch),
-             #selector(selectAll(_:)):
+             #selector(findPreviousMatch):
             return activePane.isOpen
         case #selector(findInFunctions):
             // Only a code pane has functions to search.
@@ -7545,31 +7316,17 @@ extension MainViewController: NSMenuItemValidation {
             // menu would renumber it (§21.3).
             guard let target = menuItem.representedObject as? SegmentMenuTarget else { return false }
             return target.pane.isOpen && target.pieceIndex < target.pane.segmentStore.segments.count
-        case #selector(fillSelectionWithBytes):
-            let pane = activePane
-            return pane.isOpen && !pane.hexSelection().isEmpty
         case #selector(copyToOtherPane):
             return canCopyToOtherPane(from: windowModel.activePane)
         case #selector(copyPaneSelectionToOtherPane(_:)):
             guard let target = menuItem.representedObject as? OffsetContextTarget else { return false }
             return canCopyToOtherPane(from: target.pane)
-        case #selector(copy(_:)),
-             #selector(useSelectionForFind):
-            // Both act on the selection, so both are dimmed without one: ⌘E
-            // with nothing selected would have nothing to take (§11).
-            if menuItem.action == #selector(useSelectionForFind), let code = frontFind.searchedCode() {
-                return code.findSelection != nil
-            }
+        case #selector(useSelectionForFind):
+            // It acts on the selection, so it is dimmed without one: ⌘E with
+            // nothing selected would have nothing to take (§11).
+            if let code = frontFind.searchedCode() { return code.findSelection != nil }
             let pane = activePane
             return pane.isOpen && !pane.hexSelection().isEmpty
-        case #selector(NSText.paste(_:)):
-            // ⌘V pastes text into a focused field editor (standard system
-            // paste) or, when the hex dump holds focus, writes bytes into
-            // the active pane via HexView.paste(_:) (§11). Everywhere else
-            // the item is disabled, so paste never fires on the wrong target.
-            if viewIfLoaded?.window?.firstResponder is NSTextView { return true }
-            if viewIfLoaded?.window?.firstResponder is HexView { return activePane.isOpen }
-            return false
         case #selector(navigateBack):
             return canNavigateBack
         case #selector(navigateForward):
@@ -7615,37 +7372,6 @@ extension MainViewController: NSMenuItemValidation {
             return true
         }
     }
-}
-
-// MARK: - Clipboard
-
-enum PasteError: LocalizedError {
-    case noClipboardData
-
-    var errorDescription: String? {
-        switch self {
-        case .noClipboardData:
-            return L("The clipboard does not contain raw bytes or a valid hex byte sequence.")
-        }
-    }
-}
-
-/// Custom pasteboard type carrying raw bytes (§12.1). `public.data` is not a
-/// defined PasteboardType member, and system types like `public.utf8-plain-text`
-/// are interpreted by other apps as text, not bytes.
-extension NSPasteboard.PasteboardType {
-    static let rawBytes = NSPasteboard.PasteboardType("dev.maxik.ByteRipper.rawBytes")
-}
-
-private func pasteboardBytes() throws -> [UInt8] {
-    let pasteboard = NSPasteboard.general
-    if let data = pasteboard.data(forType: .rawBytes) {
-        return [UInt8](data)
-    }
-    if let text = pasteboard.string(forType: .string) {
-        return try ClipboardCodec.bytes(fromHexText: text)
-    }
-    throw PasteError.noClipboardData
 }
 
 /// Boxes the pane and clicked offset carried by a "Select Block from Here at «address»"

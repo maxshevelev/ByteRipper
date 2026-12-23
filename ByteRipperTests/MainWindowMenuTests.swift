@@ -30,7 +30,7 @@ final class MainWindowMenuTests: XCTestCase {
         XCTAssertNil(paste?.target,
                      "paste: must go to the first responder, not a fixed target")
 
-        XCTAssertNil(menu.items.first { $0.action == #selector(MainViewController.pasteWrite) },
+        XCTAssertNil(menu.items.first { $0.action == #selector(SurfaceCommands.pasteWrite) },
                      "Paste Write is redundant: Paste (⌘V) already overwrites bytes in the dump")
 
         let titles = menu.items.map(\.title)
@@ -65,7 +65,7 @@ final class MainWindowMenuTests: XCTestCase {
     func testEditMenuHasInsertModeToggle() {
         let item = makeEditMenu().items.first { $0.title == "Insert Mode" }
         XCTAssertNotNil(item, "the Edit menu should offer an Insert Mode toggle")
-        XCTAssertEqual(item?.action, #selector(MainViewController.toggleInsertMode))
+        XCTAssertEqual(item?.action, #selector(SurfaceCommands.toggleInsertMode))
         XCTAssertEqual(item?.keyEquivalent, "i")
         XCTAssertEqual(item?.keyEquivalentModifierMask, [.command, .option])
     }
@@ -79,7 +79,7 @@ final class MainWindowMenuTests: XCTestCase {
         let controller = try XCTUnwrap(wc.mainViewController)
         let editMenu = MainMenu.makeEditMenu()
         let item = try XCTUnwrap(editMenu.items.first {
-            $0.action == #selector(MainViewController.toggleInsertMode)
+            $0.action == #selector(SurfaceCommands.toggleInsertMode)
         }, "an Edit item toggling insert mode")
 
         XCTAssertTrue(controller.validateMenuItem(item))
@@ -87,7 +87,7 @@ final class MainWindowMenuTests: XCTestCase {
         XCTAssertFalse(controller.windowModel.pane1.isInsertMode)
         XCTAssertFalse(controller.windowModel.pane2.isInsertMode)
 
-        controller.toggleInsertMode(nil)
+        controller.frontSurface.commands.toggleInsertMode(nil)
 
         XCTAssertTrue(controller.validateMenuItem(item))
         XCTAssertEqual(item.state, .on)

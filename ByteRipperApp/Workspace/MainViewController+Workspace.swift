@@ -591,7 +591,7 @@ extension MainViewController {
         let restore = PaneRestore(state, size: pane.fileSize, unchanged: unchanged)
         pane.select(range: restore.selection)
         pane.setInputRegion(restore.inputRegion == .text ? .ascii : .hex)
-        if restore.insertMode != pane.isInsertMode { flipInsertMode(of: pane) }
+        if restore.insertMode != pane.isInsertMode { pane.flipInsertMode() }
         if let segments = state.segments, segments.applies(toSize: pane.fileSize, unchanged: unchanged) {
             pane.restoreSegments(segments)
         }

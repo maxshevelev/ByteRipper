@@ -357,6 +357,8 @@ window's.
     not answer a command it does not handle, so that goes on up the chain, and
     never enables one. A text field with the keyboard still answers Copy, Paste,
     Select All and Undo first, as now.
+    A tab with no panes of its own answers for these commands only while a
+    panel is up: with none there is nothing to forward them to.
   - **The keyboard.** While a panel is up, what it covers does not have the
     keyboard: raising takes it, and neither a click nor Tab gives it back. Where
     Tab reaches a covered pane of the dump tab today, this changes that, and it

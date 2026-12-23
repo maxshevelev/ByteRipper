@@ -59,7 +59,7 @@ final class FillSelectionTests: XCTestCase {
             selection: SelectionModel(start: 1, end: 5, fileSize: 6))
         defer { cleanup(controller, url) }
 
-        controller.fillSelectionWithBytes()
+        controller.frontSurface.commands.fillSelectionWithBytes()
 
         let (field, ok) = try sheetControls(window)
         XCTAssertEqual(field.stringValue, "FF")
@@ -78,7 +78,7 @@ final class FillSelectionTests: XCTestCase {
             selection: SelectionModel(start: 0, end: 5, fileSize: 5))
         defer { cleanup(controller, url) }
 
-        controller.fillSelectionWithBytes()
+        controller.frontSurface.commands.fillSelectionWithBytes()
 
         let (field, ok) = try sheetControls(window)
         field.stringValue = "DE AD"
@@ -97,7 +97,7 @@ final class FillSelectionTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         // First fill uses "DE AD", which becomes the remembered pattern.
-        controller.fillSelectionWithBytes()
+        controller.frontSurface.commands.fillSelectionWithBytes()
         var (field, ok) = try sheetControls(window)
         field.stringValue = "DE AD"
         ok.performClick(nil)
@@ -107,7 +107,7 @@ final class FillSelectionTests: XCTestCase {
         // Reopening the dialog pre-fills the field with the remembered pattern.
         // (The fill consumed the selection, so select a fresh range first.)
         controller.windowModel.pane1.setSelection(SelectionModel(start: 0, end: 2, fileSize: 5))
-        controller.fillSelectionWithBytes()
+        controller.frontSurface.commands.fillSelectionWithBytes()
         (field, _) = try sheetControls(window)
         XCTAssertEqual(field.stringValue, "DE AD")
     }
@@ -119,7 +119,7 @@ final class FillSelectionTests: XCTestCase {
             selection: SelectionModel(start: 0, end: 2, fileSize: 3))
         defer { cleanup(controller, url) }
 
-        controller.fillSelectionWithBytes()
+        controller.frontSurface.commands.fillSelectionWithBytes()
 
         let (field, ok) = try sheetControls(window)
         field.stringValue = "XY"
@@ -140,7 +140,7 @@ final class FillSelectionTests: XCTestCase {
             selection: SelectionModel.empty(at: 0, fileSize: 3))
         defer { cleanup(controller, url) }
 
-        let item = NSMenuItem(title: "Fill Selection with…", action: #selector(MainViewController.fillSelectionWithBytes), keyEquivalent: "")
+        let item = NSMenuItem(title: "Fill Selection with…", action: #selector(SurfaceCommands.fillSelectionWithBytes), keyEquivalent: "")
         XCTAssertFalse(controller.validateMenuItem(item), "fill must be disabled with no selection")
 
         // And the other half, without which a permanently disabled Fill would
