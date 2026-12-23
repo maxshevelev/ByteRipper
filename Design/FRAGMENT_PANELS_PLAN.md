@@ -433,6 +433,9 @@ reader sees.
    listens to: a mark added there is drawn at once.
    The tab registers its dock itself, and its own strip has a way up when a
    panel is dragged: neither comes from the list of dump tabs.
+   Whoever has a part's parent on screen (`hostShowing`, `revealOrigin`) is
+   asked of the registry of docks too: a parent whose panel stands in this tab
+   is in no dump tab.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
 

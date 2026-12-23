@@ -100,7 +100,7 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         select(2..<5, region: .hex, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertTrue(try bar(window).isHidden, "⌘E must not open the Find bar")
         XCTAssertEqual(try bar(window).stagedPatternForTests,
@@ -108,7 +108,7 @@ final class UseSelectionForFindTests: XCTestCase {
         XCTAssertNil(controller.transientNotice,
                      "and it passes silently: no plate over the dump")
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         XCTAssertFalse(try bar(window).isHidden)
         XCTAssertEqual(try bar(window).patternTextForTests, "DE AD BE",
                        "the bar opens on the pattern ⌘E loaded")
@@ -124,7 +124,7 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         select(0..<2, region: .hex, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertNil(controller.windowModel.pane1.matchSet,
                      "⌘E states what to look for; it does not look")
@@ -141,7 +141,7 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         select(0..<4, region: .hex, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertEqual(controller.stagedFindPatternForTests,
                        SelectionFindPattern(text: "42 49 4F 53", encoding: .hex))
@@ -154,7 +154,7 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         select(4..<8, region: .ascii, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertEqual(controller.stagedFindPatternForTests,
                        SelectionFindPattern(text: "BIOS", encoding: .utf8))
@@ -168,7 +168,7 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         select(0..<3, region: .ascii, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertEqual(controller.stagedFindPatternForTests,
                        SelectionFindPattern(text: "FF FF FE", encoding: .hex))
@@ -182,7 +182,7 @@ final class UseSelectionForFindTests: XCTestCase {
             [0x41, 0x42, 0x41, 0x42, 0xDE, 0xAD])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let openBar = try bar(window)
         openBar.setPatternForTests("41")
         openBar.setEncodingForTests(.hex)
@@ -191,7 +191,7 @@ final class UseSelectionForFindTests: XCTestCase {
                       "the first search must land, so there is a count to drop")
 
         select(4..<6, region: .hex, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertFalse(try bar(window).isHidden, "an open bar stays open")
         XCTAssertEqual(try bar(window).patternTextForTests, "DE AD",
@@ -210,8 +210,8 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         select(2..<4, region: .hex, in: controller)
-        controller.useSelectionForFind()
-        controller.findPattern()
+        controller.frontSurface.commands.useSelectionForFind()
+        controller.frontSurface.commands.findPattern()
 
         let openBar = try bar(window)
         typePattern("41 42", in: openBar)
@@ -225,20 +225,20 @@ final class UseSelectionForFindTests: XCTestCase {
     /// quietly truncated: a shortened pattern would find places the user never
     /// asked about (§11).
     func testAnOverlongSelectionIsRefused() throws {
-        let size = Int(MainViewController.maxSelectionFindBytes) + 16
+        let size = Int(SurfaceCommands.maxSelectionFindBytes) + 16
         let (controller, window, url) = try makeController(Array(repeating: 0xFF, count: size))
         defer { cleanup(controller, url) }
 
         select(0..<UInt64(size), region: .hex, in: controller)
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertNil(try bar(window).stagedPatternForTests, "nothing was loaded")
         XCTAssertEqual(controller.transientNotice?.lines.first,
                        "Selection too long to search for")
 
         // And the limit itself is usable: one byte less is taken.
-        select(0..<MainViewController.maxSelectionFindBytes, region: .hex, in: controller)
-        controller.useSelectionForFind()
+        select(0..<SurfaceCommands.maxSelectionFindBytes, region: .hex, in: controller)
+        controller.frontSurface.commands.useSelectionForFind()
         XCTAssertNotNil(try bar(window).stagedPatternForTests,
                         "the limit is a length that works, not one that fails")
     }
@@ -250,7 +250,7 @@ final class UseSelectionForFindTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         let item = try XCTUnwrap(MainMenu.makeEditMenu().items.first {
-            $0.action == #selector(MainViewController.useSelectionForFind)
+            $0.action == #selector(SurfaceCommands.useSelectionForFind)
         }, "the Edit menu must offer Use Selection for Find")
 
         XCTAssertFalse(controller.validateMenuItem(item), "no selection, nothing to take")
@@ -265,7 +265,7 @@ final class UseSelectionForFindTests: XCTestCase {
     func testTheEditMenuCarriesTheCommand() throws {
         let items = MainMenu.makeEditMenu().items
         let item = try XCTUnwrap(items.first { $0.title == "Use Selection for Find" })
-        XCTAssertEqual(item.action, #selector(MainViewController.useSelectionForFind))
+        XCTAssertEqual(item.action, #selector(SurfaceCommands.useSelectionForFind))
         XCTAssertEqual(item.keyEquivalent, "e")
         XCTAssertEqual(item.keyEquivalentModifierMask, [.command])
 

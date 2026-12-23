@@ -74,11 +74,11 @@ final class ZoneSketchFlowTests: XCTestCase {
         controller.filePaneView(for: controller.windowModel.pane1)?.focusHexView()
         let item = NSMenuItem()
         item.representedObject = ZoneSketchModule.identifier
-        controller.activateTool(item)
+        controller.frontSurface.commands.activateTool(item)
         window.layoutIfNeeded()
         XCTAssertTrue(window.firstResponder === (try table()), "the panel's table has the keyboard")
 
-        controller.activateTool(NSMenuItem())
+        controller.frontSurface.commands.activateTool(NSMenuItem())
         XCTAssertTrue(window.firstResponder is HexView, "None hands it back to the dump")
     }
 

@@ -213,7 +213,7 @@ import Localization
         defer { if appliesShortcuts { KeyboardShortcuts.apply(to: toolsMenu) } }
         // help: menu.tools.none
         command(toolsMenu.addItem(withTitle: L("None"),
-                                  action: #selector(MainViewController.activateTool(_:)),
+                                  action: #selector(SurfaceCommands.activateTool(_:)),
                                   keyEquivalent: ""), MenuCommandID.noTool)
         guard !ToolRegistry.modules.isEmpty else { return toolsMenu }
         toolsMenu.addItem(.separator())
@@ -221,7 +221,7 @@ import Localization
         // out at nine (`ShortcutCatalog.bindings`).
         for module in ToolRegistry.modules {
             let item = toolsMenu.addItem(withTitle: module.title,
-                                         action: #selector(MainViewController.activateTool(_:)),
+                                         action: #selector(SurfaceCommands.activateTool(_:)),
                                          keyEquivalent: "")
             item.representedObject = module.identifier
             command(item, MenuCommandID.tool(module.identifier))
@@ -247,12 +247,12 @@ import Localization
         // equivalent and a discoverable home. The title flips with the panel's
         // state, the way Show/Hide items do elsewhere on the platform.
         // help: menu.view.minimap
-        add(L("Show Minimap"), #selector(MainViewController.toggleMinimap), MenuCommandID.minimap)
+        add(L("Show Minimap"), #selector(SurfaceCommands.toggleMinimap), MenuCommandID.minimap)
         // Whole-file overview vs the detail window around the caret (§19.4). A
         // checked item, not a flipping title: both modes show a minimap, so the
         // check reads as "which one" rather than "on or off".
         // help: menu.view.minimap-overview
-        add(L("Minimap Overview"), #selector(MainViewController.toggleMinimapOverview), MenuCommandID.minimapOverview)
+        add(L("Minimap Overview"), #selector(SurfaceCommands.toggleMinimapOverview), MenuCommandID.minimapOverview)
         viewMenu.addItem(.separator())
         // Back and Forward walk the places the tab's jumps left (§10.6), on
         // the keys a browser and Finder use for them.
@@ -454,25 +454,25 @@ import Localization
         add(L("Select All"), #selector(NSText.selectAll(_:)), MenuCommandID.selectAll)
         editMenu.addItem(.separator())
         // help: menu.edit.find
-        add(L("Find"), #selector(MainViewController.findPattern), MenuCommandID.find)
+        add(L("Find"), #selector(SurfaceCommands.findPattern), MenuCommandID.find)
         // ⌘G and ⇧⌘G, where every Mac app has them: the next and the previous
         // match of the find string — the one ⌘E and every search put on the
         // system's find pasteboard, so a string searched for in another app,
         // or in the UEFI tree, is the one found here (§11).
         // help: menu.edit.find-next
-        add(L("Find Next"), #selector(MainViewController.findNextMatch), MenuCommandID.findNext)
+        add(L("Find Next"), #selector(SurfaceCommands.findNextMatch), MenuCommandID.findNext)
         // help: menu.edit.find-previous
-        add(L("Find Previous"), #selector(MainViewController.findPreviousMatch), MenuCommandID.findPrevious)
+        add(L("Find Previous"), #selector(SurfaceCommands.findPreviousMatch), MenuCommandID.findPrevious)
         // ⌘E beside Find, where every Mac app puts it: it loads the pattern the
         // next Find will use and does nothing else — no bar, no search (§11).
         // help: menu.edit.use-selection
-        add(L("Use Selection for Find"), #selector(MainViewController.useSelectionForFind),
+        add(L("Use Selection for Find"), #selector(SurfaceCommands.useSelectionForFind),
             MenuCommandID.useSelectionForFind)
         // ⇧⌘F, as editors have it, after the commands that search one place:
         // a search of every function of the code pane in front, in its
         // navigator's Search tab (#41).
         // help: menu.edit.find-in-functions
-        add(L("Find in All Functions"), #selector(MainViewController.findInFunctions),
+        add(L("Find in All Functions"), #selector(SurfaceCommands.findInFunctions),
             MenuCommandID.findInFunctions)
         // ⌘D marks (or unmarks) the caret's row — the gesture that has to cost
         // nothing on a bench (§20). It sits beside Go To: mark where you are,

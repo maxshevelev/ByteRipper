@@ -151,7 +151,7 @@ final class ToolbarItemsTests: XCTestCase {
         defer { wc.close() }
         let expected: [(NSToolbarItem.Identifier, Selector)] = [
             (.goTo, #selector(MainViewController.goToPosition)),
-            (.find, #selector(MainViewController.toggleFindBar)),
+            (.find, #selector(SurfaceCommands.toggleFindBar)),
             (.segments, #selector(MainViewController.showSegments)),
             (.wordSize, #selector(MainViewController.setWordSize(_:))),
             (.paneLayout, #selector(MainViewController.togglePaneLayout)),

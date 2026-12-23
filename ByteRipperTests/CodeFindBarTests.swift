@@ -98,7 +98,7 @@ final class CodeFindBarTests: XCTestCase {
     /// not across the surface.
     func testTheBarOfACodeTabStandsOverTheCode() throws {
         let (controller, code) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = controller.findBar
         XCTAssertEqual(bar.profile, .code)
         XCTAssertFalse(bar.isHidden)
@@ -111,7 +111,7 @@ final class CodeFindBarTests: XCTestCase {
     /// through the rest, wraps round to the first, and the count follows.
     func testReturnAndFindNextStepThroughTheCAndWrap() async throws {
         let (controller, code) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = controller.findBar
         bar.wholeWordRule = true
         bar.setPatternTextForTests("Status")
@@ -121,11 +121,11 @@ final class CodeFindBarTests: XCTestCase {
         XCTAssertEqual(CodeFindHistoryStore.recent.first?.pattern, "Status", "a search that found is kept")
 
         for ordinal in 2...4 {
-            controller.findNextMatch()
+            controller.frontSurface.commands.findNextMatch()
             try await waitUntil({ bar.countTextForTests == L("%1$@ of %2$@", "\(ordinal)", "4") },
                                "step to \(ordinal)")
         }
-        controller.findNextMatch()
+        controller.frontSurface.commands.findNextMatch()
         try await waitUntil({ bar.countTextForTests == L("%1$@ of %2$@", "1", "4") }, "wrapped to the first")
         XCTAssertEqual(code.findSelection, "Status")
     }
@@ -133,7 +133,7 @@ final class CodeFindBarTests: XCTestCase {
     /// A text the C does not hold: the count says so.
     func testNothingFoundIsSaidInTheCount() async throws {
         let (controller, _) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = controller.findBar
         bar.setPatternTextForTests("NoSuchName")
         bar.pressFindForTests(.forward)
@@ -145,7 +145,7 @@ final class CodeFindBarTests: XCTestCase {
     /// "Status" an earlier search selected is no answer to it.
     func testASearchThatFindsNothingLetsTheOldMatchGo() async throws {
         let (controller, code) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = controller.findBar
         bar.setPatternTextForTests("status")
         bar.pressFindForTests(.forward)
@@ -159,7 +159,7 @@ final class CodeFindBarTests: XCTestCase {
     /// Done takes the bar away and the code gets its height back.
     func testDoneTakesTheBarAway() async throws {
         let (controller, code) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = controller.findBar
         bar.setPatternTextForTests("Read")
         bar.pressFindForTests(.forward)
@@ -173,13 +173,13 @@ final class CodeFindBarTests: XCTestCase {
     /// ⌘E over the code takes the selected C, not the module's bytes.
     func testUseSelectionForFindTakesTheSelectedC() async throws {
         let (controller, code) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = controller.findBar
         bar.setPatternTextForTests("Check")
         bar.pressFindForTests(.forward)
         try await waitUntil({ code.findSelection == "Check" }, "found")
         bar.setPatternTextForTests("something else")
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
         XCTAssertEqual(bar.patternTextForTests, "Check")
     }
 
@@ -211,7 +211,7 @@ final class CodeFindBarTests: XCTestCase {
         let code = try XCTUnwrap(controller.fragments.codePane(id))
         let surface = try XCTUnwrap(controller.fragments.surface(id))
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         XCTAssertTrue(controller.frontFind === surface.find, "the panel in front has the keyboard's bar")
         XCTAssertEqual(surface.find.bar.profile, .code)
         XCTAssertTrue(surface.find.bar.isDescendant(of: code))
@@ -225,9 +225,9 @@ final class CodeFindBarTests: XCTestCase {
     /// Return lists every occurrence, and a search that found is kept.
     func testFindInAllFunctionsSearchesWithTheBarsPattern() async throws {
         let (controller, code) = try codeTab()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         controller.findBar.setPatternTextForTests("Status")
-        controller.findInFunctions()
+        controller.frontSurface.commands.findInFunctions()
         XCTAssertTrue(code.showsSearchTab)
         let query = controller.frontFind.navigatorQuery
         XCTAssertEqual(query.text, "Status", "one pattern for the function and for every function")
@@ -248,11 +248,11 @@ final class CodeFindBarTests: XCTestCase {
     /// pasteboard, as every field's.
     func testTheSearchTabsPatternIsTheBars() throws {
         let (controller, _) = try codeTab()
-        controller.findInFunctions()
+        controller.frontSurface.commands.findInFunctions()
         let query = controller.frontFind.navigatorQuery
         query.text = "Check"
         query.onSubmit?()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         XCTAssertEqual(controller.findBar.query.text, "Check", "a shut bar, as it opens")
 
         query.text = "Read"
@@ -263,9 +263,9 @@ final class CodeFindBarTests: XCTestCase {
     /// A pattern searched for in the bar is in the Search tab's field at once.
     func testTheBarsPatternIsTheSearchTabs() throws {
         let (controller, _) = try codeTab()
-        controller.findInFunctions()
+        controller.frontSurface.commands.findInFunctions()
         let query = controller.frontFind.navigatorQuery
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         controller.findBar.setPatternTextForTests("Check")
         controller.findBar.pressFindForTests(.forward)
         XCTAssertEqual(query.text, "Check")
@@ -284,7 +284,7 @@ final class CodeFindBarTests: XCTestCase {
             try? FileManager.default.removeItem(at: url)
             window.close()
         }
-        let item = NSMenuItem(title: "", action: #selector(MainViewController.findInFunctions), keyEquivalent: "")
+        let item = NSMenuItem(title: "", action: #selector(SurfaceCommands.findInFunctions), keyEquivalent: "")
         XCTAssertFalse(controller.validateMenuItem(item))
         let (code, _) = try codeTab()
         XCTAssertTrue(code.validateMenuItem(item))

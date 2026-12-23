@@ -80,7 +80,7 @@ final class FindPasteboardTests: XCTestCase {
         pane.setSelection(SelectionModel(start: 2, end: 5, fileSize: pane.fileSize))
         pane.setInputRegion(.hex)
 
-        controller.useSelectionForFind()
+        controller.frontSurface.commands.useSelectionForFind()
 
         XCTAssertEqual(findString, "DE AD BE")
     }
@@ -89,7 +89,7 @@ final class FindPasteboardTests: XCTestCase {
     func testASearchFromTheBarPutsItsPatternOnThePasteboard() throws {
         let (controller, window, url) = try makeController(Array("xxBIOSxx".utf8))
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try bar(window).setPatternTextForTests("BIOS")
 
         try bar(window).pressFindForTests(.forward)
@@ -106,7 +106,7 @@ final class FindPasteboardTests: XCTestCase {
         defer { cleanup(controller, url) }
         writeElsewhere("BIOS")
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         XCTAssertEqual(try bar(window).patternTextForTests, "BIOS")
     }
@@ -117,10 +117,10 @@ final class FindPasteboardTests: XCTestCase {
         let (controller, window, url) = try makeController(Array("xxBIOSxxEFIxx".utf8))
         defer { cleanup(controller, url) }
         writeElsewhere("BIOS")
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try bar(window).setPatternTextForTests("EFI")
 
-        controller.findNextMatch()
+        controller.frontSurface.commands.findNextMatch()
 
         XCTAssertEqual(try bar(window).patternTextForTests, "EFI",
                        "the find string has not changed since the bar took it")
@@ -135,7 +135,7 @@ final class FindPasteboardTests: XCTestCase {
     func testAnOpenBarTakesAStringSearchedForElsewhereAtOnce() throws {
         let (controller, window, url) = try makeController(Array("xxBIOSxx".utf8))
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try bar(window).setPatternTextForTests("EFI")
 
         FindPasteboard.write("BIOS")
@@ -148,7 +148,7 @@ final class FindPasteboardTests: XCTestCase {
     func testAnOpenBarTakesAnotherAppsStringOnReturn() throws {
         let (controller, window, url) = try makeController(Array("xxBIOSxx".utf8))
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try bar(window).setPatternTextForTests("EFI")
         writeElsewhere("BIOS")
 
@@ -164,7 +164,7 @@ final class FindPasteboardTests: XCTestCase {
         defer { cleanup(controller, url) }
         FindPasteboard.write("BIOS")
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         XCTAssertEqual(try bar(window).patternTextForTests, "BIOS")
     }
@@ -180,7 +180,7 @@ final class FindPasteboardTests: XCTestCase {
         window.makeFirstResponder(hex)
         writeElsewhere("BIOS")
 
-        controller.findNextMatch()
+        controller.frontSurface.commands.findNextMatch()
 
         let pane = controller.windowModel.pane1
         XCTAssertTrue(pumpUntil(5) { pane.hexSelection().start == 2 && pane.hexSelection().end == 6 },
@@ -189,9 +189,9 @@ final class FindPasteboardTests: XCTestCase {
         XCTAssertEqual(try bar(window).patternTextForTests, "BIOS")
         XCTAssertTrue(window.firstResponder === hex, "the keyboard stays in the dump")
 
-        controller.findNextMatch()
+        controller.frontSurface.commands.findNextMatch()
         XCTAssertTrue(pumpUntil(5) { pane.hexSelection().start == 8 }, "the next one")
-        controller.findPreviousMatch()
+        controller.frontSurface.commands.findPreviousMatch()
         XCTAssertTrue(pumpUntil(5) { pane.hexSelection().start == 2 }, "and back")
         XCTAssertTrue(window.firstResponder === hex)
     }
@@ -201,11 +201,11 @@ final class FindPasteboardTests: XCTestCase {
     func testTheEditMenuCarriesFindNextAndPrevious() throws {
         let items = MainMenu.makeEditMenu().items
         let next = try XCTUnwrap(items.first { $0.title == "Find Next" })
-        XCTAssertEqual(next.action, #selector(MainViewController.findNextMatch))
+        XCTAssertEqual(next.action, #selector(SurfaceCommands.findNextMatch))
         XCTAssertEqual(next.keyEquivalent, "g")
         XCTAssertEqual(next.keyEquivalentModifierMask, [.command])
         let previous = try XCTUnwrap(items.first { $0.title == "Find Previous" })
-        XCTAssertEqual(previous.action, #selector(MainViewController.findPreviousMatch))
+        XCTAssertEqual(previous.action, #selector(SurfaceCommands.findPreviousMatch))
         XCTAssertEqual(previous.keyEquivalent, "G", "⇧⌘G")
 
         let titles = items.map(\.title)

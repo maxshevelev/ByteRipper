@@ -775,24 +775,7 @@ final class MainViewController: NSViewController {
     ///
     /// A panel covers the tab's own tool panel, so the one the commands act on
     /// is always the one on screen — there is never a choice of two.
-    var frontTools: ToolController { fragments.frontSurface?.tools ?? surface.tools }
-
-    /// Whether a tool-module may be chosen for what is in front. A code screen
-    /// is a fixed reader — its function list is the screen's own structure —
-    /// so the Tools menu and the toolbar's tool popup are disabled over one.
-    var toolSelectionAllowed: Bool {
-        // A panel in front answers for itself; with none up, the tab does.
-        if fragments.frontSurface != nil { return !fragments.frontIsCode }
-        return codeScreenView == nil && surface.tools.allowsSelection
-    }
-
-    /// Whether the minimap may be shown for what is in front. A code screen is
-    /// functions and code; the dump below is a reference strip, and a map of it
-    /// would be a third view of the same bytes.
-    var minimapAllowed: Bool {
-        if fragments.frontSurface != nil { return !fragments.frontIsCode }
-        return codeScreenView == nil
-    }
+    var frontTools: ToolController { frontSurface.tools }
 
     /// The tool-module reading `pane`: a part's panel has its own, and a zone
     /// picked in a part belongs to the tool that drew it there.
@@ -2012,28 +1995,6 @@ final class MainViewController: NSViewController {
         }
     }
 
-    /// Tools ▸ ⟨module⟩ and Tools ▸ None. The item carries the tool-module's
-    /// identifier in `representedObject`, and None carries nothing, so one
-    /// action serves every row.
-    ///
-    /// The keyboard goes with the choice: to the panel's table when a panel
-    /// opens, so the arrow keys walk its rows at once, and back to the dump the
-    /// panel read when None closes it.
-    @objc func activateTool(_ sender: NSMenuItem) {
-        guard toolSelectionAllowed else { return }
-        let tools = frontTools
-        let reading = tools.boundPane
-        tools.activate(sender.representedObject as? String)
-        if let tool = sender.representedObject as? String {
-            Analytics.shared.record(.toolOpened(tool: tool, via: UsageStatistics.toolRoute(of: sender)))
-        }
-        if tools.session != nil {
-            tools.session?.focusChoice()
-        } else if let reading {
-            filePaneView(for: reading)?.focusHexView()
-        }
-    }
-
     // MARK: - Files, for a tool-module (Design/TOOL_MODULES_PLAN.md)
 
     /// The largest file a tool-module may be handed. A component to place
@@ -2359,15 +2320,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Minimap (§19)
 
-    /// Toggles the right-hand minimap panel (the toolbar button). The panel is
-    /// hidden by default and animated in/out; the split's divider keeps the
-    /// user's chosen width between shows.
-    @objc func toggleMinimap() {
-        guard minimapAllowed else { return }
-        frontSurface.minimap.togglePanel(animated: true)
-        revalidateToolbar()
-    }
-
     /// The surface the commands about "the minimap" mean: the fragment panel in
     /// front when one is up, the tab's otherwise. A panel covers the tab's own
     /// map, so the one the button toggles is always the one on screen.
@@ -2462,8 +2414,6 @@ final class MainViewController: NSViewController {
 
     // MARK: - Minimap overview (§19.4)
 
-
-
     /// The mode the file(s) now open call for: detail for a file small enough
     /// that it is the more informative view, overview for a dump detail could
     /// only ever show a sliver of (§19.4). Nothing is remembered — every open
@@ -2488,22 +2438,6 @@ final class MainViewController: NSViewController {
     func setMinimapRenderModeForTesting(_ mode: MinimapView.RenderMode) {
         surface.minimap.setRenderMode(mode)
     }
-
-    /// Toggles between the whole-file overview and the detail window. The choice
-    /// holds until the open files change, which decides afresh (§19.4). The map
-    /// is the front surface's: a panel that is up covers the tab's.
-    @objc func toggleMinimapOverview() {
-        let surface = frontSurface
-        guard minimapAllowed,
-              surface.minimapView.renderMode == .overview
-                || surface.minimapView.overviewIsInformative()
-        else { return }
-        surface.minimap.setRenderMode(surface.minimapView.renderMode == .overview ? .detail : .overview)
-    }
-
-
-
-
 
     override func viewDidLayout() {
         super.viewDidLayout()
@@ -2579,15 +2513,7 @@ final class MainViewController: NSViewController {
         return zeros | ones
     }
 
-
-
     // MARK: - Minimap data (§19)
-
-
-
-
-
-
 
     // MARK: - The segment strip's legend (§19.4.4, §21.3)
 
@@ -5759,103 +5685,8 @@ final class MainViewController: NSViewController {
         presentAsSheet(sheet)
     }
 
-    /// Edit > Find (Cmd+F): shows the non-modal Find bar at the top of the
-    /// window (§11).
-    @objc func findPattern() {
-        guard activePane.isOpen else { return }
-        frontFind.show()
-    }
-
-    /// The longest selection that can become a find pattern (§11).
-    ///
-    /// A pattern is a thing to compare a file against, not a piece of the file:
-    /// past a kilobyte the field holds three thousand characters of hex that
-    /// nobody can read, correct or keep, and the command has stopped being
-    /// "search for this". A Select All followed by ⌘E is the case this catches,
-    /// and it is answered in words rather than by quietly searching for the
-    /// first kilobyte of it — a truncated pattern would find places the user
-    /// never asked about.
-    static let maxSelectionFindBytes: UInt64 = 1024
-
-    /// Edit > Use Selection for Find (⌘E): the selection becomes the pattern to
-    /// search for, and that is all it does — the bar is deliberately **not**
-    /// opened, no search is run, and the focus stays in the dump (§11).
-    ///
-    /// The column the selection was made in is the whole question. In the hex
-    /// column the pattern is the bytes, written as a dump writes them; in the
-    /// decoded-text column it is the text they read as — and where they read as
-    /// no text at all, the bytes again, because a pattern of replacement
-    /// characters finds nothing that is in the file. Both readings belong to
-    /// `SelectionFindPattern`, which is pure and tested on its own.
-    ///
-    /// It says nothing while it works. The command is a preparation, run by a
-    /// reader who is going on reading, and a plate over the dump for it would
-    /// be the effect that ⌘E exists not to have — the field is where the answer
-    /// is, for anyone who opens the bar to look.
-    @objc func useSelectionForFind() {
-        // Over a code pane the bar reads text: the selection in the C or the
-        // description is what is taken, never the module's bytes (#41).
-        if frontFind.searchedCode() != nil {
-            _ = frontFind.stageCodeSelection()
-            return
-        }
-        let pane = activePane
-        guard pane.isOpen, let doc = pane.document else { return }
-        let selection = doc.selection
-        guard !selection.isEmpty else { return }
-        guard selection.count <= Self.maxSelectionFindBytes else {
-            showNotice(symbol: "exclamationmark.triangle", lines: [
-                L("Selection too long to search for"),
-                L("Up to %1$@ bytes can be used as a find pattern.", Self.maxSelectionFindBytes),
-            ])
-            return
-        }
-        guard let bytes = try? doc.read(at: selection.start, length: Int(selection.count)) else {
-            return
-        }
-        // Where the caret was typing is where the selection was made (§7): the
-        // hex column asks about bytes, the decoded-text column about text.
-        let pattern = pane.inputRegion == .ascii
-            ? SelectionFindPattern.forText(bytes)
-            : SelectionFindPattern.forBytes(bytes)
-        findBar.stage(pattern)
-    }
-
-    /// Edit ▸ Find in All Functions (⇧⌘F): the code pane's Search tab, its
-    /// field ready to type in (#41).
-    @objc func findInFunctions() {
-        frontFind.showSearchInFunctions(window: view.window)
-    }
-
-    /// Edit ▸ Find Next (⌘G): the next match of what the Find bar holds — or
-    /// of the find pasteboard's string, when another search put a new one
-    /// there (`FindPasteboard`). A closed bar opens, so what is being looked
-    /// for is on screen, and the keyboard stays where it was.
-    @objc func findNextMatch() { findAgain(.forward) }
-
-    /// Edit ▸ Find Previous (⇧⌘G).
-    @objc func findPreviousMatch() { findAgain(.backward) }
-
-    private func findAgain(_ direction: SearchDirection) {
-        guard activePane.isOpen else { return }
-        frontFind.findAgain(direction, window: view.window)
-    }
-
     /// The pattern ⌘E loaded, for tests.
     var stagedFindPatternForTests: SelectionFindPattern? { findBar.stagedPatternForTests }
-
-    /// The toolbar's Find button, which is a switch rather than a command: it
-    /// is a thing on screen that is either pressed or not, and pressing it
-    /// again is Done.
-    ///
-    /// ⌘F deliberately does not do this. On an open bar it means "take me to
-    /// the field" — the keystroke a reader presses to get back to a pattern
-    /// they are editing — and a ⌘F that closed the bar instead would make the
-    /// second press undo the first.
-    @objc func toggleFindBar() {
-        guard activePane.isOpen else { return }
-        frontFind.toggle()
-    }
 
     /// The tab's Find bar's pattern while the bar is open, for the workspace.
     var openFindPattern: (text: String, encoding: SearchEncoding)? { surface.find.openPattern }
@@ -6379,6 +6210,9 @@ extension MainViewController: NSToolbarItemValidation {
     /// asks for it. That makes this the natural place for the state a control
     /// displays as well, the way `validateMenuItem` sets the checkmarks.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if SurfaceCommands.handles(item.action) {
+            return frontSurface.commands.validateToolbarItem(item)
+        }
         switch item.action {
         case #selector(navigateBack):
             return canNavigateBack
@@ -6389,44 +6223,16 @@ extension MainViewController: NSToolbarItemValidation {
         case #selector(previousDifference):
             return windowPanesAreReachable && diffNavigationState.previousDifference
         case #selector(goToPosition),
-             #selector(findPattern),
-             #selector(toggleFindBar),
              #selector(showSegments):
             // The document commands need a dump to act on, exactly like the menu
             // items they mirror (§24.1).
             return activePane.isOpen
-        case #selector(activateTool(_:)):
-            // The pull-down's first row is what it displays, so the name of the
-            // tool-module in force is written there rather than selected
-            // (Design/TOOL_MODULES_PLAN.md). Re-sized when it changes: the
-            // toolbar lays a view-backed item out at the view's own width.
-            if let button = item.view as? NSPopUpButton, let title = button.menu?.items.first {
-                let name = frontTools.activeModule?.title ?? MainWindowController.noToolTitle
-                if title.title != name {
-                    title.title = name
-                    button.sizeToFit()
-                    button.invalidateIntrinsicContentSize()
-                }
-            }
-            // A code screen has no room for a tool-module: its own function
-            // list is the structure.
-            return activePane.isOpen && toolSelectionAllowed
         case #selector(setWordSize(_:)):
             // The button names the size in force, the way the View > Word Size
             // items carry the radio check (§6). Always enabled: a view setting,
             // not something done to a file (§24.2).
             (item.view as? NSPopUpButton)?.selectItem(withTag: WordSize.current.rawValue)
             return true
-        case #selector(toggleMinimap):
-            // The icon says whether the map in front is showing — the panel's
-            // when one is up, the tab's otherwise — since that is the one the
-            // click toggles. No file open, no map to show: the empty window's
-            // panel is hidden and the toggle has nothing to switch (§19). A
-            // code screen has no map at all.
-            let shown = frontSurface.minimapPanelVisible
-            item.image = NSImage(systemSymbolName: shown ? "rectangle.righthalf.inset.filled" : "sidebar.right",
-                                 accessibilityDescription: shown ? L("Hide Minimap") : L("Show Minimap"))
-            return mode != .empty && minimapAllowed
         case #selector(togglePaneLayout):
             // The icon names the arrangement the click will produce, the way the
             // Show/Hide Minimap item's title names its act (§24.3): stacked
@@ -6515,45 +6321,9 @@ extension MainViewController: NSMenuItemValidation {
             return frontSurface.commands.validateMenuItem(menuItem)
         }
         switch menuItem.action {
-        case #selector(activateTool(_:)):
-            // A radio group: the active tool-module is checked, and a
-            // tool-module needs a file to work on. None is always available —
-            // it is how the panel is closed. Over a code screen there is no
-            // choice at all: the screen is the tool.
-            guard toolSelectionAllowed else {
-                menuItem.state = .off
-                return false
-            }
-            let (enabled, state) = frontTools.menuState(for: menuItem.representedObject as? String,
-                                                        fileIsOpen: activePane.isOpen)
-            menuItem.state = state
-            return enabled
-        case #selector(toggleMinimapOverview):
-            // A check, because both modes are a minimap. Disabled with no file
-            // open (nothing to overview), and for a file the overview could only
-            // magnify — the same rule that greys out the header switch's Overview
-            // half (§19.4).
-            guard mode != .empty else { return false }
-            let frontMap = frontSurface.minimapView
-            menuItem.state = frontMap.renderMode == .overview ? .on : .off
-            return minimapAllowed
-                && (frontMap.renderMode == .overview || frontMap.overviewIsInformative())
-        case #selector(toggleMinimap):
-            // A Show/Hide item names what it will do, so the title flips with
-            // the panel's state (§19). Disabled with no file open: the empty
-            // window's panel is hidden and the item has nothing to toggle (§19).
-            guard mode != .empty else { return false }
-            menuItem.title = frontSurface.minimapPanelVisible ? L("Hide Minimap") : L("Show Minimap")
-            return minimapAllowed
         case #selector(selectBlock),
-             #selector(goToPosition),
-             #selector(findPattern),
-             #selector(findNextMatch),
-             #selector(findPreviousMatch):
+             #selector(goToPosition):
             return activePane.isOpen
-        case #selector(findInFunctions):
-            // Only a code pane has functions to search.
-            return frontFind.searchedCode() != nil
         case #selector(toggleBookmark):
             // The title says what ⌘D will do to the caret's row: add a mark,
             // or delete the one that is there.
@@ -6698,12 +6468,6 @@ extension MainViewController: NSMenuItemValidation {
         case #selector(copyPaneSelectionToOtherPane(_:)):
             guard let target = menuItem.representedObject as? OffsetContextTarget else { return false }
             return canCopyToOtherPane(from: target.pane)
-        case #selector(useSelectionForFind):
-            // It acts on the selection, so it is dimmed without one: ⌘E with
-            // nothing selected would have nothing to take (§11).
-            if let code = frontFind.searchedCode() { return code.findSelection != nil }
-            let pane = activePane
-            return pane.isOpen && !pane.hexSelection().isEmpty
         case #selector(navigateBack):
             return canNavigateBack
         case #selector(navigateForward):
@@ -6788,8 +6552,6 @@ private final class ToolDumpActionTarget: NSObject {
         self.action = action
     }
 }
-
-
 
 /// How an operation ended, for the icon its alert wears: a green check for what
 /// was done, a red octagon for what was refused or failed. An alert that only

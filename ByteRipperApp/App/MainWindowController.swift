@@ -520,7 +520,7 @@ final class MainWindowController: NSWindowController {
         item.paletteLabel = L("Tools")
         ControlHelp.describe(item, L("The tool-module this tab is working with"))
         item.target = target
-        item.action = #selector(MainViewController.activateTool(_:))
+        item.action = #selector(SurfaceCommands.activateTool(_:))
         return item
     }
 
@@ -701,7 +701,7 @@ extension MainWindowController {
     static func makeFindItem(target: AnyObject?) -> NSToolbarItem {
         makeCommandItem(.find, symbol: "magnifyingglass", label: L("Find"),
                         toolTip: L("Find bytes or text"),
-                        action: #selector(MainViewController.toggleFindBar), target: target)
+                        action: #selector(SurfaceCommands.toggleFindBar), target: target)
     }
 
     static func makeSegmentsItem(target: AnyObject?) -> NSToolbarItem {
@@ -718,7 +718,7 @@ extension MainWindowController {
         item.paletteLabel = L("Minimap")
         ControlHelp.describe(item, L("Show or hide the minimap"))
         item.target = target
-        item.action = #selector(MainViewController.toggleMinimap)
+        item.action = #selector(SurfaceCommands.toggleMinimap)
         return item
     }
 

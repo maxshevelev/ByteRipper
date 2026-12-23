@@ -48,7 +48,7 @@ final class FragmentToolTests: XCTestCase {
     private func activateToolFromTheMenu(_ controller: MainViewController) {
         let item = NSMenuItem()
         item.representedObject = StubToolA.identifier
-        controller.activateTool(item)
+        controller.frontSurface.commands.activateTool(item)
     }
 
     /// Tools ▸ ⟨module⟩ with a panel up opens the tool on the panel, not on the

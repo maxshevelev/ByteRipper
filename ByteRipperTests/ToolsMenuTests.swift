@@ -70,7 +70,7 @@ final class ToolsMenuTests: XCTestCase {
         let none = try item(menu, "None")
         let stubA = try item(menu, "Stub A")
 
-        controller.activateTool(stubA)
+        controller.frontSurface.commands.activateTool(stubA)
 
         _ = controller.validateMenuItem(none)
         _ = controller.validateMenuItem(stubA)
@@ -84,9 +84,9 @@ final class ToolsMenuTests: XCTestCase {
         let (controller, _, url) = try makeController(open: true)
         defer { controller.windowModel.pane1.close(); try? url.map(FileManager.default.removeItem(at:)) }
         let menu = MainMenu.makeToolsMenu()
-        controller.activateTool(try item(menu, "Stub A"))
+        controller.frontSurface.commands.activateTool(try item(menu, "Stub A"))
 
-        controller.activateTool(try item(menu, "None"))
+        controller.frontSurface.commands.activateTool(try item(menu, "None"))
 
         XCTAssertNil(controller.tools.activeIdentifier)
     }

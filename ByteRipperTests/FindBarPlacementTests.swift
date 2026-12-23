@@ -66,7 +66,7 @@ final class FindBarPlacementTests: XCTestCase {
         controller.surface.minimap.setPanelVisible(true, animated: false)
         window.layoutIfNeeded()
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         window.layoutIfNeeded()
 
         let bar = inWindow(try shownBar(window))
@@ -92,11 +92,11 @@ final class FindBarPlacementTests: XCTestCase {
         defer { cleanup(controller, url) }
         let before = inWindow(controller.paneHost)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         window.layoutIfNeeded()
         XCTAssertLessThan(inWindow(controller.paneHost).height, before.height, "the bar took its height")
 
-        controller.toggleFindBar()
+        controller.frontSurface.commands.toggleFindBar()
         window.layoutIfNeeded()
         XCTAssertEqual(inWindow(controller.paneHost), before, "and gave it back")
     }
@@ -112,7 +112,7 @@ final class FindBarPlacementTests: XCTestCase {
         let panel = try XCTUnwrap(controller.fragments.surface(id))
         window.layoutIfNeeded()
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         window.layoutIfNeeded()
 
         let bar = try shownBar(window)

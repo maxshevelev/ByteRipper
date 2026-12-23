@@ -50,7 +50,7 @@ final class EditMenuFocusTests: XCTestCase {
     /// after its third character.
     private func editFindField(_ controller: MainViewController, _ window: NSWindow,
                                text: String) throws -> NSTextView {
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let field = try XCTUnwrap(descendants(of: window.contentView!, FindBarView.self).first
             .flatMap { descendants(of: $0, NSTextField.self).first { $0.isEditable } },
             "the find bar's pattern field")

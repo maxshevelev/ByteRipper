@@ -91,7 +91,7 @@ final class SmartSearchFlowTests: XCTestCase {
     func testTheToggleIsOnByDefaultAndRemembered() throws {
         let (controller, window, _) = try makeController([0x41])
         defer { cleanup(controller) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
 
         XCTAssertTrue(bar.smartSearchOnForTests, "on until the user says otherwise")
@@ -106,7 +106,7 @@ final class SmartSearchFlowTests: XCTestCase {
         // And restored when the bar is opened again.
         let (_, _, done, _) = try barControls(window)
         done.performClick(nil)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         XCTAssertFalse(try findBar(window).smartSearchOnForTests)
     }
 
@@ -116,7 +116,7 @@ final class SmartSearchFlowTests: XCTestCase {
     func testTheCaseToggleStaysWhileSmartSearchIsOn() throws {
         let (controller, window, _) = try makeController([0x41])
         defer { cleanup(controller) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let popup = try encodingPopup(window)
         popup.selectItem(at: SearchEncoding.allCases.firstIndex(of: .hex)!)
@@ -152,7 +152,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("boot", in: window)
 
         XCTAssertTrue(pumpUntil(5) { pane.hexSelection().start == 64 },
@@ -174,7 +174,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("DE AD", in: window)
 
         XCTAssertTrue(pumpUntil(5) { pane.hexSelection().start == 32 })
@@ -192,7 +192,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("boot", in: window)
 
         XCTAssertTrue(pumpUntil(5) { pane.matchSet?.isComplete == true },
@@ -216,7 +216,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("DE AD", in: window)
         XCTAssertTrue(pumpUntil(5) { pane.currentMatchRange == 32..<34 }, "the hex pattern is found")
         XCTAssertEqual(try encodingPopup(window).titleOfSelectedItem, "Hex bytes")
@@ -244,7 +244,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("DE AD", in: window)
         XCTAssertTrue(pumpUntil(5) { pane.currentMatchRange == 32..<34 }, "the hex pattern first")
 
@@ -269,7 +269,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let field = try combo(window)
         field.stringValue = "DE AD"
         field.sendAction(field.action, to: field.target)   // Return
@@ -301,7 +301,7 @@ final class SmartSearchFlowTests: XCTestCase {
         // The pattern was last found as UTF-16 LE.
         FindHistoryStore.record(pattern: "boot", encoding: .utf16LE)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         XCTAssertEqual(bar.preferredEncodingForTests, .utf16LE,
                        "the bar opens on the last search, encoding and all")
@@ -324,7 +324,7 @@ final class SmartSearchFlowTests: XCTestCase {
         let pane = controller.windowModel.pane1
         FindHistoryStore.record(pattern: "boot", encoding: .utf16LE)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let field = try combo(window)
         // Typed over — the same text, which is the sharpest form of the case:
@@ -350,7 +350,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let field = try combo(window)
         field.stringValue = "beef"
         NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
@@ -378,7 +378,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         XCTAssertFalse(bar.caseButton.state == .on, "the premise: case-insensitive")
         try search("FF 33", in: window)
@@ -411,7 +411,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("windows", in: window)
         XCTAssertTrue(pumpUntil(5) { pane.currentMatchRange == 64..<71 }, "the ASCII copy first")
         XCTAssertEqual(try encodingPopup(window).titleOfSelectedItem, "ASCII")
@@ -440,7 +440,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("windows", in: window)
         XCTAssertTrue(pumpUntil(5) { pane.currentMatchRange == 64..<71 })
         XCTAssertTrue(pumpUntil(3) { pane.matchSet?.isComplete == true })
@@ -469,7 +469,7 @@ final class SmartSearchFlowTests: XCTestCase {
         defer { cleanup(controller) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let field = try combo(window)
         field.stringValue = "windows"
         NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
@@ -508,7 +508,7 @@ final class SmartSearchFlowTests: XCTestCase {
         let (controller, window, _) = try makeController([UInt8](repeating: 0xFF, count: 256))
         defer { cleanup(controller) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("boot", in: window)
 
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil },
@@ -531,7 +531,7 @@ final class SmartSearchFlowTests: XCTestCase {
         let (controller, window, _) = try makeController([UInt8](repeating: 0x41, count: 256))
         defer { cleanup(controller) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("DE AD", in: window)
 
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil })
@@ -547,7 +547,7 @@ final class SmartSearchFlowTests: XCTestCase {
         let (controller, window, _) = try makeController([UInt8](repeating: 0xFF, count: 256))
         defer { cleanup(controller) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("boot", in: window)
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil })
         window.layoutIfNeeded()
@@ -586,7 +586,7 @@ final class SmartSearchFlowTests: XCTestCase {
         TransientNoticeView.holdDuration = 5
         defer { TransientNoticeView.holdDuration = 0.05 }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("nowhere", in: window)
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil }, "the premise")
 
@@ -608,7 +608,7 @@ final class SmartSearchFlowTests: XCTestCase {
         TransientNoticeView.holdDuration = 5
         defer { TransientNoticeView.holdDuration = 0.05 }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("nowhere", in: window)
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil }, "the premise")
         let plate = try XCTUnwrap(controller.transientNotice)
@@ -625,7 +625,7 @@ final class SmartSearchFlowTests: XCTestCase {
         let (controller, window, _) = try makeController([UInt8](repeating: 0xFF, count: 256))
         defer { cleanup(controller) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("boot", in: window)
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil })
         let notice = try XCTUnwrap(controller.transientNotice)
@@ -640,7 +640,7 @@ final class SmartSearchFlowTests: XCTestCase {
         let (controller, window, _) = try makeController([UInt8](repeating: 0xFF, count: 256))
         defer { cleanup(controller) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try search("boot", in: window)
         XCTAssertTrue(pumpUntil(5) { controller.transientNotice != nil })
         let notice = try XCTUnwrap(controller.transientNotice)

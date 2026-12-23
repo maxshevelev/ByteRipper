@@ -746,8 +746,8 @@ final class WorkspaceRestoreTests: XCTestCase {
         let restored = try XCTUnwrap(target.fragments.codePane(restoredID))
         XCTAssertTrue(restored.showsDecompiledC)
         XCTAssertEqual(restored.selectedFunction?.name, "entry")
-        XCTAssertFalse(target.toolSelectionAllowed)
-        XCTAssertFalse(target.minimapAllowed)
+        XCTAssertFalse(target.frontSurface.commands.toolSelectionAllowed)
+        XCTAssertFalse(target.frontSurface.commands.minimapAllowed)
         // The panel is a panel like any other: it stops at the dock, rather
         // than standing over it.
         target.view.layoutSubtreeIfNeeded()
@@ -866,9 +866,9 @@ final class WorkspaceRestoreTests: XCTestCase {
                                  on: source.windowModel.pane1)
         source.apply(mode: .singleFile)
         let code = try XCTUnwrap(source.codeScreenView)
-        source.findPattern()
+        source.frontSurface.commands.findPattern()
         source.findBar.setPatternTextForTests("return")
-        source.findInFunctions()
+        source.frontSurface.commands.findInFunctions()
         let field = source.frontFind.navigatorQuery
         field.text = "Status"
         field.caseRule = true

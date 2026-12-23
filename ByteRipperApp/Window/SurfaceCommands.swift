@@ -1,3 +1,4 @@
+import Analytics
 import AppKit
 import Localization
 import ByteRipperCore
@@ -34,7 +35,16 @@ import ByteRipperCore
         #selector(saveDocument),
         #selector(saveDocumentAs),
         #selector(revertDocument),
-        #selector(updateInParent)
+        #selector(updateInParent),
+        #selector(findPattern),
+        #selector(toggleFindBar),
+        #selector(useSelectionForFind),
+        #selector(findInFunctions),
+        #selector(findNextMatch),
+        #selector(findPreviousMatch),
+        #selector(activateTool(_:)),
+        #selector(toggleMinimap),
+        #selector(toggleMinimapOverview)
     ]
 
     nonisolated static func handles(_ selector: Selector?) -> Bool {
@@ -246,6 +256,157 @@ import ByteRipperCore
         item.title = L("Update in “%1$@”", origin.parentName)
         return pane.isOpen && origin.state != .parentClosed && origin.hasChanges(in: pane)
     }
+
+    // MARK: - Find (§11)
+
+    private var find: SurfaceFindController? { surface?.find }
+
+    /// Edit > Find (Cmd+F): shows the non-modal Find bar at the top of the
+    /// window (§11).
+    @objc func findPattern() {
+        guard pane?.isOpen == true else { return }
+        find?.show()
+    }
+
+    /// The longest selection that can become a find pattern (§11).
+    ///
+    /// A pattern is a thing to compare a file against, not a piece of the file:
+    /// past a kilobyte the field holds three thousand characters of hex that
+    /// nobody can read, correct or keep, and the command has stopped being
+    /// "search for this". A Select All followed by ⌘E is the case this catches,
+    /// and it is answered in words rather than by quietly searching for the
+    /// first kilobyte of it — a truncated pattern would find places the user
+    /// never asked about.
+    static let maxSelectionFindBytes: UInt64 = 1024
+
+    /// Edit > Use Selection for Find (⌘E): the selection becomes the pattern to
+    /// search for, and that is all it does — the bar is deliberately **not**
+    /// opened, no search is run, and the focus stays in the dump (§11).
+    ///
+    /// The column the selection was made in is the whole question. In the hex
+    /// column the pattern is the bytes, written as a dump writes them; in the
+    /// decoded-text column it is the text they read as — and where they read as
+    /// no text at all, the bytes again, because a pattern of replacement
+    /// characters finds nothing that is in the file. Both readings belong to
+    /// `SelectionFindPattern`, which is pure and tested on its own.
+    ///
+    /// It says nothing while it works. The command is a preparation, run by a
+    /// reader who is going on reading, and a plate over the dump for it would
+    /// be the effect that ⌘E exists not to have — the field is where the answer
+    /// is, for anyone who opens the bar to look.
+    @objc func useSelectionForFind() {
+        // Over a code pane the bar reads text: the selection in the C or the
+        // description is what is taken, never the module's bytes (#41).
+        if find?.searchedCode() != nil {
+            _ = find?.stageCodeSelection()
+            return
+        }
+        guard let pane, pane.isOpen, let doc = pane.document else { return }
+        let selection = doc.selection
+        guard !selection.isEmpty else { return }
+        guard selection.count <= Self.maxSelectionFindBytes else {
+            surface?.host?.showNotice(symbol: "exclamationmark.triangle", lines: [
+                L("Selection too long to search for"),
+                L("Up to %1$@ bytes can be used as a find pattern.", Self.maxSelectionFindBytes),
+            ])
+            return
+        }
+        guard let bytes = try? doc.read(at: selection.start, length: Int(selection.count)) else {
+            return
+        }
+        // Where the caret was typing is where the selection was made (§7): the
+        // hex column asks about bytes, the decoded-text column about text.
+        let pattern = pane.inputRegion == .ascii
+            ? SelectionFindPattern.forText(bytes)
+            : SelectionFindPattern.forBytes(bytes)
+        find?.bar.stage(pattern)
+    }
+
+    /// Edit ▸ Find in All Functions (⇧⌘F): the code pane's Search tab, its
+    /// field ready to type in (#41).
+    @objc func findInFunctions() {
+        find?.showSearchInFunctions(window: surface?.viewIfLoaded?.window)
+    }
+
+    /// Edit ▸ Find Next (⌘G): the next match of what the Find bar holds — or
+    /// of the find pasteboard's string, when another search put a new one
+    /// there (`FindPasteboard`). A closed bar opens, so what is being looked
+    /// for is on screen, and the keyboard stays where it was.
+    @objc func findNextMatch() { findAgain(.forward) }
+
+    /// Edit ▸ Find Previous (⇧⌘G).
+    @objc func findPreviousMatch() { findAgain(.backward) }
+
+    private func findAgain(_ direction: SearchDirection) {
+        guard pane?.isOpen == true else { return }
+        find?.findAgain(direction, window: surface?.viewIfLoaded?.window)
+    }
+
+    /// The toolbar's Find button, which is a switch rather than a command: it
+    /// is a thing on screen that is either pressed or not, and pressing it
+    /// again is Done.
+    ///
+    /// ⌘F deliberately does not do this. On an open bar it means "take me to
+    /// the field" — the keystroke a reader presses to get back to a pattern
+    /// they are editing — and a ⌘F that closed the bar instead would make the
+    /// second press undo the first.
+    @objc func toggleFindBar() {
+        guard pane?.isOpen == true else { return }
+        find?.toggle()
+    }
+
+    // MARK: - The tool-module and the map
+
+    /// Whether a tool-module may be chosen here. A code screen is a fixed
+    /// reader — its function list is the screen's own structure — so the Tools
+    /// menu and the toolbar's tool popup are disabled over one.
+    var toolSelectionAllowed: Bool { surface?.tools.allowsSelection == true }
+
+    /// Whether the minimap may be shown here. A code screen is functions and
+    /// code; the dump below is a reference strip, and a map of it would be a
+    /// third view of the same bytes.
+    var minimapAllowed: Bool { toolSelectionAllowed }
+
+    /// Tools ▸ ⟨module⟩ and Tools ▸ None. The item carries the tool-module's
+    /// identifier in `representedObject`, and None carries nothing, so one
+    /// action serves every row.
+    ///
+    /// The keyboard goes with the choice: to the panel's table when a panel
+    /// opens, so the arrow keys walk its rows at once, and back to the dump the
+    /// panel read when None closes it.
+    @objc func activateTool(_ sender: NSMenuItem) {
+        guard toolSelectionAllowed, let tools = surface?.tools else { return }
+        let reading = tools.boundPane
+        tools.activate(sender.representedObject as? String)
+        if let tool = sender.representedObject as? String {
+            Analytics.shared.record(.toolOpened(tool: tool, via: UsageStatistics.toolRoute(of: sender)))
+        }
+        if tools.session != nil {
+            tools.session?.focusChoice()
+        } else if let reading {
+            surface?.host?.filePaneView(for: reading)?.focusHexView()
+        }
+    }
+
+    /// Toggles the right-hand minimap panel (the toolbar button). The panel is
+    /// hidden by default and animated in/out; the split's divider keeps the
+    /// user's chosen width between shows.
+    @objc func toggleMinimap() {
+        guard minimapAllowed, let surface else { return }
+        surface.minimap.togglePanel(animated: true)
+        surface.host?.revalidateToolbar()
+    }
+
+    /// Toggles between the whole-file overview and the detail window. The choice
+    /// holds until the open files change, which decides afresh (§19.4). The map
+    /// is the front surface's: a panel that is up covers the tab's.
+    @objc func toggleMinimapOverview() {
+        guard let surface, minimapAllowed,
+              surface.minimapView.renderMode == .overview
+                || surface.minimapView.overviewIsInformative()
+        else { return }
+        surface.minimap.setRenderMode(surface.minimapView.renderMode == .overview ? .detail : .overview)
+    }
 }
 
 // MARK: - Validation
@@ -284,8 +445,47 @@ extension SurfaceCommands: NSMenuItemValidation {
             menuItem.title = pane.redoLabel.map { L("Redo %1$@", $0) } ?? L("Redo")
             return pane.isOpen
         case #selector(pasteInsert), #selector(deleteBytes), #selector(selectAll(_:)),
-             #selector(saveDocument), #selector(saveDocumentAs):
+             #selector(saveDocument), #selector(saveDocumentAs),
+             #selector(findPattern), #selector(findNextMatch), #selector(findPreviousMatch):
             return pane.isOpen
+        case #selector(activateTool(_:)):
+            // A radio group: the active tool-module is checked, and a
+            // tool-module needs a file to work on. None is always available —
+            // it is how the panel is closed. Over a code screen there is no
+            // choice at all: the screen is the tool.
+            guard toolSelectionAllowed else {
+                menuItem.state = .off
+                return false
+            }
+            guard let tools = surface?.tools else { return false }
+            let (enabled, state) = tools.menuState(for: menuItem.representedObject as? String,
+                                                   fileIsOpen: pane.isOpen)
+            menuItem.state = state
+            return enabled
+        case #selector(toggleMinimapOverview):
+            // A check, because both modes are a minimap. Disabled with no file
+            // open (nothing to overview), and for a file the overview could only
+            // magnify — the same rule that greys out the header switch's Overview
+            // half (§19.4).
+            guard pane.isOpen, let frontMap = surface?.minimapView else { return false }
+            menuItem.state = frontMap.renderMode == .overview ? .on : .off
+            return minimapAllowed
+                && (frontMap.renderMode == .overview || frontMap.overviewIsInformative())
+        case #selector(toggleMinimap):
+            // A Show/Hide item names what it will do, so the title flips with
+            // the panel's state (§19). Disabled with no file open: the empty
+            // window's panel is hidden and the item has nothing to toggle (§19).
+            guard pane.isOpen, let surface else { return false }
+            menuItem.title = surface.minimapPanelVisible ? L("Hide Minimap") : L("Show Minimap")
+            return minimapAllowed
+        case #selector(findInFunctions):
+            // Only a code pane has functions to search.
+            return find?.searchedCode() != nil
+        case #selector(useSelectionForFind):
+            // It acts on the selection, so it is dimmed without one: ⌘E with
+            // nothing selected would have nothing to take (§11).
+            if let code = find?.searchedCode() { return code.findSelection != nil }
+            return pane.isOpen && !pane.hexSelection().isEmpty
         case #selector(revertDocument):
             return Self.validateRevert(menuItem, for: pane)
         case #selector(updateInParent):
@@ -361,4 +561,43 @@ private func pasteboardBytes() throws -> [UInt8] {
         return try ClipboardCodec.bytes(fromHexText: text)
     }
     throw PasteError.noClipboardData
+}
+
+extension SurfaceCommands: NSToolbarItemValidation {
+    /// The toolbar's items for what is in front: whether each is enabled, and
+    /// the state it shows. The tab's own validation hands these over.
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        switch item.action {
+        case #selector(toggleFindBar):
+            return pane?.isOpen == true
+        case #selector(activateTool(_:)):
+            // The pull-down's first row is what it displays, so the name of the
+            // tool-module in force is written there rather than selected
+            // (Design/TOOL_MODULES_PLAN.md). Re-sized when it changes: the
+            // toolbar lays a view-backed item out at the view's own width.
+            if let button = item.view as? NSPopUpButton, let title = button.menu?.items.first {
+                let name = surface?.tools.activeModule?.title ?? MainWindowController.noToolTitle
+                if title.title != name {
+                    title.title = name
+                    button.sizeToFit()
+                    button.invalidateIntrinsicContentSize()
+                }
+            }
+            // A code screen has no room for a tool-module: its own function
+            // list is the structure.
+            return pane?.isOpen == true && toolSelectionAllowed
+        case #selector(toggleMinimap):
+            // The icon says whether the map in front is showing — the panel's
+            // when one is up, the tab's otherwise — since that is the one the
+            // click toggles. No file open, no map to show: the empty window's
+            // panel is hidden and the toggle has nothing to switch (§19). A
+            // code screen has no map at all.
+            let shown = surface?.minimapPanelVisible == true
+            item.image = NSImage(systemSymbolName: shown ? "rectangle.righthalf.inset.filled" : "sidebar.right",
+                                 accessibilityDescription: shown ? L("Hide Minimap") : L("Show Minimap"))
+            return pane?.isOpen == true && minimapAllowed
+        default:
+            return true
+        }
+    }
 }

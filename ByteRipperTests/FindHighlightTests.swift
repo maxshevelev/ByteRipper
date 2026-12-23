@@ -57,7 +57,7 @@ final class FindHighlightTests: XCTestCase {
     /// Runs a search through the real bar and waits for the set to land.
     private func search(_ pattern: String, in controller: MainViewController,
                         _ window: NSWindow) throws {
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try descendant(FindBarView.self, of: window.contentView!)
         let combo = try XCTUnwrap(descendants(of: bar, NSSearchField.self).first)
         combo.stringValue = pattern

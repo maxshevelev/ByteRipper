@@ -45,6 +45,9 @@ import UEFIImage
     /// the tab's history (§10.6).
     func recordJump(in pane: PaneViewModel, byTool: Bool, top: UInt64?)
 
+    /// What a toolbar item shows or allows has changed.
+    func revalidateToolbar()
+
     // MARK: The tool panel
 
     func toolZonesChanged(of surface: DocumentSurface?)

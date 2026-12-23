@@ -135,11 +135,11 @@ final class LinkedPartTests: XCTestCase {
         XCTAssertNotNil(controller.fragments.codePane(id))
         let surface = try XCTUnwrap(controller.fragments.surface(id))
         XCTAssertFalse(surface.minimapPanelVisible, "the code screen has no minimap")
-        XCTAssertFalse(controller.minimapAllowed, "and the map commands are off")
+        XCTAssertFalse(controller.frontSurface.commands.minimapAllowed, "and the map commands are off")
         XCTAssertFalse(surface.tools.isPanelVisible, "the code screen has no tool strip")
         XCTAssertFalse(surface.tools.allowsSelection,
                        "and no tool-module may be chosen on it")
-        XCTAssertFalse(controller.toolSelectionAllowed,
+        XCTAssertFalse(controller.frontSurface.commands.toolSelectionAllowed,
                        "a code screen has no room for a tool-module")
         // The screen's own place travels too: here the C side of the switch.
         controller.fragments.codePane(id)?.restore(function: 0, instruction: 0, showsC: true)
@@ -184,10 +184,10 @@ final class LinkedPartTests: XCTestCase {
         })
         XCTAssertTrue(close.isHidden, "the window's own close is the only one")
         XCTAssertFalse(tab.surface.minimapPanelVisible, "and still has no minimap")
-        XCTAssertFalse(tab.minimapAllowed, "and still refuses a map")
+        XCTAssertFalse(tab.frontSurface.commands.minimapAllowed, "and still refuses a map")
         XCTAssertFalse(tab.surface.tools.isPanelVisible, "and still has no tool strip")
         XCTAssertFalse(tab.surface.tools.allowsSelection, "and still refuses a tool-module")
-        XCTAssertFalse(tab.toolSelectionAllowed, "and the menu agrees")
+        XCTAssertFalse(tab.frontSurface.commands.toolSelectionAllowed, "and the menu agrees")
         let savedTab = tab.workspaceTab()
         XCTAssertTrue(savedTab.code?.showsC ?? false, "the workspace remembers the screen")
 

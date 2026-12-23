@@ -118,8 +118,8 @@ final class FragmentMinimapTests: XCTestCase {
         window.layoutIfNeeded()
 
         let item = NSToolbarItem(itemIdentifier: .toggleMinimap)
-        item.action = #selector(MainViewController.toggleMinimap)
-        let menuItem = NSMenuItem(title: "", action: #selector(MainViewController.toggleMinimap),
+        item.action = #selector(SurfaceCommands.toggleMinimap)
+        let menuItem = NSMenuItem(title: "", action: #selector(SurfaceCommands.toggleMinimap),
                                   keyEquivalent: "")
         func reads() -> (button: String?, menu: String) {
             _ = controller.validateToolbarItem(item)
@@ -130,10 +130,10 @@ final class FragmentMinimapTests: XCTestCase {
         XCTAssertEqual(reads().button, L("Show Minimap"), "the panel's map is hidden")
         XCTAssertEqual(reads().menu, L("Show Minimap"))
 
-        controller.toggleMinimap()
+        controller.frontSurface.commands.toggleMinimap()
         XCTAssertEqual(reads().button, L("Hide Minimap"), "the panel's map is shown")
 
-        controller.toggleMinimap()
+        controller.frontSurface.commands.toggleMinimap()
         controller.fragments.collapse(animated: false)
         XCTAssertEqual(reads().button, L("Hide Minimap"), "folded: the tab's map, which is on")
         XCTAssertEqual(reads().menu, L("Hide Minimap"))
@@ -149,13 +149,13 @@ final class FragmentMinimapTests: XCTestCase {
         window.layoutIfNeeded()
         let surface = try XCTUnwrap(controller.fragments.surface(id))
 
-        controller.toggleMinimap()
+        controller.frontSurface.commands.toggleMinimap()
 
         XCTAssertTrue(surface.minimapPanelVisible, "the panel's map opened")
         XCTAssertFalse(controller.minimapPanelVisible, "the tab's did not")
 
         controller.fragments.collapse(animated: false)
-        controller.toggleMinimap()
+        controller.frontSurface.commands.toggleMinimap()
         XCTAssertTrue(controller.minimapPanelVisible, "with nothing in front, the tab's own")
         XCTAssertTrue(surface.minimapPanelVisible, "and the panel kept its own")
     }
@@ -174,11 +174,11 @@ final class FragmentMinimapTests: XCTestCase {
         controller.surface.minimap.setRenderMode(.detail)
         surface.minimap.setRenderMode(.detail)
 
-        controller.toggleMinimapOverview()
+        controller.frontSurface.commands.toggleMinimapOverview()
 
         XCTAssertEqual(surface.minimapView.renderMode, .overview, "the panel's map switched")
         XCTAssertEqual(controller.surface.minimapView.renderMode, .detail, "the tab's did not")
-        let item = NSMenuItem(title: "", action: #selector(MainViewController.toggleMinimapOverview),
+        let item = NSMenuItem(title: "", action: #selector(SurfaceCommands.toggleMinimapOverview),
                               keyEquivalent: "")
         XCTAssertTrue(controller.validateMenuItem(item))
         XCTAssertEqual(item.state, .on, "the check reads the panel's map")

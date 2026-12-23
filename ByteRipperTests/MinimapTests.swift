@@ -428,7 +428,7 @@ final class MinimapTests: XCTestCase {
         let toggle = toolbar.items.first { $0.itemIdentifier == .toggleMinimap }
         XCTAssertNotNil(toggle?.image, "the toggle shows the sidebar-right icon")
         XCTAssertEqual(toggle?.target as? MainViewController, wc.mainViewController)
-        XCTAssertEqual(toggle?.action, #selector(MainViewController.toggleMinimap),
+        XCTAssertEqual(toggle?.action, #selector(SurfaceCommands.toggleMinimap),
                        "the toggle drives the controller's minimap show/hide")
 
         // The gap before the toggle is a system space item, not a custom empty
@@ -492,7 +492,7 @@ final class MinimapTests: XCTestCase {
         let (controller, window) = try makeController()
         let (split, panel) = try minimapViews(window)
 
-        controller.toggleMinimap()
+        controller.frontSurface.commands.toggleMinimap()
         // The real user path animates; assert the flag flips and the panel opens
         // even before the animation finishes (the divider is already moving).
         XCTAssertTrue(split.minimapPanelVisible, "the toolbar action flips the visible flag")
@@ -1518,7 +1518,7 @@ final class MinimapTests: XCTestCase {
         let controller = try XCTUnwrap(wc.mainViewController)
         let viewMenu = MainMenu.makeViewMenu()
         let item = try XCTUnwrap(viewMenu.items.first {
-            $0.action == #selector(MainViewController.toggleMinimap)
+            $0.action == #selector(SurfaceCommands.toggleMinimap)
         }, "a View item toggling the minimap")
 
         XCTAssertEqual(item.keyEquivalent, "M")
@@ -1537,7 +1537,7 @@ final class MinimapTests: XCTestCase {
         XCTAssertEqual(item.title, "Show Minimap")
 
         // Shown: the item offers to hide it.
-        controller.toggleMinimap()
+        controller.frontSurface.commands.toggleMinimap()
         XCTAssertTrue(controller.validateMenuItem(item))
         XCTAssertEqual(item.title, "Hide Minimap")
     }
@@ -1839,7 +1839,7 @@ final class MinimapTests: XCTestCase {
     func testAModeChoiceHoldsForTheFileAndIsNotRemembered() throws {
         let (controller, window, panel) = try makeSingleFileWindow([UInt8](repeating: 0x41, count: 256 * 1024))
         controller.setMinimapRenderModeForTesting(.overview)
-        controller.toggleMinimapOverview()
+        controller.frontSurface.commands.toggleMinimapOverview()
         XCTAssertEqual(panel.renderMode, .detail, "the toggle switches to detail")
 
         // Another dump: the size decides again, the earlier choice is gone.
@@ -1863,11 +1863,11 @@ final class MinimapTests: XCTestCase {
         XCTAssertFalse(chrome.modeSwitch.isEnabled(forSegment: 1),
                        "the Overview half of the switch is greyed out")
         let item = NSMenuItem(title: "Minimap Overview",
-                              action: #selector(MainViewController.toggleMinimapOverview),
+                              action: #selector(SurfaceCommands.toggleMinimapOverview),
                               keyEquivalent: "")
         XCTAssertFalse(controller.validateMenuItem(item), "and so is the menu item")
 
-        controller.toggleMinimapOverview()
+        controller.frontSurface.commands.toggleMinimapOverview()
         XCTAssertEqual(panel.renderMode, .detail, "the command cannot enter it either")
     }
 
@@ -1878,7 +1878,7 @@ final class MinimapTests: XCTestCase {
         XCTAssertTrue(panel.overviewIsInformative())
         XCTAssertTrue(chrome.modeSwitch.isEnabled(forSegment: 1))
         let item = NSMenuItem(title: "Minimap Overview",
-                              action: #selector(MainViewController.toggleMinimapOverview),
+                              action: #selector(SurfaceCommands.toggleMinimapOverview),
                               keyEquivalent: "")
         XCTAssertTrue(controller.validateMenuItem(item))
     }
@@ -2234,7 +2234,7 @@ final class MinimapTests: XCTestCase {
         let controller = try XCTUnwrap(wc.mainViewController)
         let viewMenu = MainMenu.makeViewMenu()
         let item = try XCTUnwrap(viewMenu.items.first {
-            $0.action == #selector(MainViewController.toggleMinimapOverview)
+            $0.action == #selector(SurfaceCommands.toggleMinimapOverview)
         }, "a View item switching the minimap's mode")
         XCTAssertEqual(item.keyEquivalent, "m")
         XCTAssertEqual(item.keyEquivalentModifierMask, [.command, .option])
@@ -3135,7 +3135,7 @@ final class MinimapTests: XCTestCase {
         control.sendAction(control.action, to: control.target)
         XCTAssertEqual(panel.renderMode, .overview, "the switch drives the map")
 
-        controller.toggleMinimapOverview()
+        controller.frontSurface.commands.toggleMinimapOverview()
         XCTAssertEqual(panel.renderMode, .detail)
         XCTAssertEqual(chrome.modeSwitch.selectedSegment, 0,
                        "the menu item moves the switch with it")

@@ -89,7 +89,7 @@ final class SearchResultsToggleTests: XCTestCase {
     func testTheButtonFollowsTheActivePanesPanel() throws {
         let (controller, window) = try makeComparison()
         let panes = try paneViews(window)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         // Pane 2 gets a list; pane 1 has none.
         try activate(panes[1], in: window)
@@ -117,7 +117,7 @@ final class SearchResultsToggleTests: XCTestCase {
     func testClosingOnePanelLeavesTheOthersReadingAlone() throws {
         let (controller, window) = try makeComparison()
         let panes = try paneViews(window)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         for index in [0, 1] {
             try activate(panes[index], in: window)

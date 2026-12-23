@@ -123,7 +123,7 @@ final class FindFlowTests: XCTestCase {
         made.apply(mode: .singleFile)
         window.layoutIfNeeded()
 
-        made.findPattern()
+        made.frontSurface.commands.findPattern()
         window.layoutIfNeeded()
 
         var wanted: CGColor?
@@ -269,7 +269,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
         try clickFindNext(window)
@@ -287,13 +287,13 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        controller.toggleFindBar()
+        controller.frontSurface.commands.toggleFindBar()
         XCTAssertFalse(try findBarEvenIfHidden(window).isHidden, "the first press opens it")
 
-        controller.toggleFindBar()
+        controller.frontSurface.commands.toggleFindBar()
         XCTAssertTrue(try findBarEvenIfHidden(window).isHidden, "the second press is Done")
 
-        controller.toggleFindBar()
+        controller.frontSurface.commands.toggleFindBar()
         XCTAssertFalse(try findBarEvenIfHidden(window).isHidden, "and it opens again")
     }
 
@@ -303,8 +303,8 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         XCTAssertFalse(try findBar(window).isHidden,
                        "a second Cmd+F focuses the field, it does not close the bar")
@@ -318,7 +318,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         controller.windowModel.pane1.moveCaret(to: 4)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindPrevious(window)
@@ -336,7 +336,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "FF FF FF FF FF"
         try clickFindNext(window)
@@ -357,7 +357,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -377,7 +377,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -399,7 +399,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -420,7 +420,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -439,7 +439,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -460,7 +460,7 @@ final class FindFlowTests: XCTestCase {
         let bytes: [UInt8] = [0xAA, 0x00, 0xAA, 0x00, 0xAA]
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         XCTAssertEqual(bar.countTextForTests, "", "before a search the bar stays quiet")
 
@@ -485,7 +485,7 @@ final class FindFlowTests: XCTestCase {
     func testNotFoundDisablesTheStepperUntilThePatternChanges() throws {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43, 0x44])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let (combo, _, _, _) = try barControls(window)
         XCTAssertTrue(bar.navControlEnabledForTests,
@@ -515,7 +515,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -532,7 +532,7 @@ final class FindFlowTests: XCTestCase {
     func testTheCountDoesNotMoveTheStepper() throws {
         let (controller, window, url) = try makeController([0x41, 0x42])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         _ = try barControls(window)
 
@@ -553,7 +553,7 @@ final class FindFlowTests: XCTestCase {
     func testTheCountAreaAppearsWithTheSearchAndCollapsesWithout() throws {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x41])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let (combo, _, _, _) = try barControls(window)
 
@@ -594,7 +594,7 @@ final class FindFlowTests: XCTestCase {
     func testAnInvalidPatternIsReportedWhereTheCountGoes() throws {
         let (controller, window, url) = try makeController([0xDE, 0xAD, 0xDE, 0xAD])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let bar = try findBar(window)
         let (combo, encoding, _, _) = try barControls(window)
@@ -636,7 +636,7 @@ final class FindFlowTests: XCTestCase {
                              0xB9, 0x7C, 0xB3, 0x11, 0x86, 0x06, 0x49, 0x90]
         let (controller, window, url) = try makeController([0x00, 0x11] + guid + [0x22])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let (combo, encoding, _, _) = try barControls(window)
 
@@ -668,7 +668,7 @@ final class FindFlowTests: XCTestCase {
         bytes.replaceSubrange(26..<30, with: Array("$DMX".utf8))
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let (combo, _, _, _) = try barControls(window)
 
@@ -689,7 +689,7 @@ final class FindFlowTests: XCTestCase {
         let bytes: [UInt8] = [0x00] + [UInt8](repeating: 0xFF, count: 5) + [0x00]
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let (combo, _, _, _) = try barControls(window)
         let pane = controller.windowModel.pane1
@@ -716,7 +716,7 @@ final class FindFlowTests: XCTestCase {
         for at in [4, 20, 40] { bytes.replaceSubrange(at..<at + 2, with: [0xAB, 0xCD]) }
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         let pane = controller.windowModel.pane1
 
@@ -732,7 +732,7 @@ final class FindFlowTests: XCTestCase {
     func testHalfAByteIsRefusedWithItsOwnReason() throws {
         let (controller, window, url) = try makeController([0x24, 0x44, 0x4D, 0x49])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let bar = try findBar(window)
         let (combo, encoding, _, _) = try barControls(window)
@@ -756,7 +756,7 @@ final class FindFlowTests: XCTestCase {
     func testEditingThePatternClearsTheComplaint() throws {
         let (controller, window, url) = try makeController([0xDE, 0xAD])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let bar = try findBar(window)
         let (combo, _, _, _) = try barControls(window)
@@ -781,7 +781,7 @@ final class FindFlowTests: XCTestCase {
     func testAnEmptyPatternIsNotReportedInTheBar() throws {
         let (controller, window, url) = try makeController([0xDE, 0xAD])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let (combo, _, _, _) = try barControls(window)
 
@@ -800,7 +800,7 @@ final class FindFlowTests: XCTestCase {
     func testTheBarWarnsWhenThereAreTooManyToList() throws {
         let (controller, window, url) = try makeController([0x41, 0x42])
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         _ = try barControls(window)
 
@@ -825,7 +825,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([UInt8](repeating: 0xAA, count: count))
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -842,7 +842,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -864,7 +864,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -876,7 +876,7 @@ final class FindFlowTests: XCTestCase {
         XCTAssertNil(pane.currentMatchIndex)
 
         // And Escape, which is the other way out of the bar.
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (reopened, _, _, _) = try barControls(window)
         reopened.stringValue = "AA"
         try clickFindNext(window)
@@ -900,7 +900,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -922,7 +922,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
         // Focus the pattern field as the user would.
@@ -956,7 +956,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        let item = NSMenuItem(title: "Find", action: #selector(MainViewController.findPattern), keyEquivalent: "f")
+        let item = NSMenuItem(title: "Find", action: #selector(SurfaceCommands.findPattern), keyEquivalent: "f")
         item.target = nil  // responder-chain, exactly as the app builds it
 
         window.makeFirstResponder(window.contentView)
@@ -980,7 +980,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (field, _, _, _) = try barControls(window)
         XCTAssertNotNil((field.cell as? NSSearchFieldCell)?.cancelButtonCell,
                         "the premise: the field carries the clear control Escape is for")
@@ -1014,7 +1014,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "AA"
         try clickFindNext(window)
@@ -1055,7 +1055,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         var (combo, _, done, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
         try clickFindNext(window)
@@ -1064,7 +1064,7 @@ final class FindFlowTests: XCTestCase {
 
         // Reopen: the last search is offered by default.
         done.performClick(nil)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         (combo, _, _, _) = try barControls(window)
         XCTAssertEqual(combo.stringValue, "DE AD BE")
     }
@@ -1075,7 +1075,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         var (combo, encoding, done, _) = try barControls(window)
         encoding.selectItem(at: SearchEncoding.allCases.firstIndex(of: .utf8)!)
@@ -1091,7 +1091,7 @@ final class FindFlowTests: XCTestCase {
 
         // Reopen: the encoding popup is restored to UTF-8.
         done.performClick(nil)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         (_, encoding, _, _) = try barControls(window)
         XCTAssertEqual(encoding.titleOfSelectedItem, "UTF-8")
     }
@@ -1104,7 +1104,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (_, encoding, _, _) = try barControls(window)
 
         XCTAssertEqual(encoding.itemTitles, ["Hex bytes", "GUID", "ASCII", "UTF-8", "UTF-16 LE", "UTF-16 BE"])
@@ -1133,7 +1133,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let (combo, encoding, _, _) = try barControls(window)
         XCTAssertEqual(combo.stringValue, "DE AD", "most recent search must be the default")
@@ -1172,7 +1172,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD, 0x00])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         XCTAssertEqual(combo.stringValue, "DE AD", "the premise: the bar opens on the last search")
 
@@ -1184,7 +1184,7 @@ final class FindFlowTests: XCTestCase {
                      "nothing was found, so nothing was recorded")
 
         // ⌘F again, to correct that pattern.
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         XCTAssertEqual(combo.stringValue, "zzzz",
                        "the pattern being corrected must survive the press")
@@ -1200,12 +1200,12 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD, 0x00])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, done, _) = try barControls(window)
         combo.stringValue = "zzzz"
         done.performClick(nil)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         let (reopened, encoding, _, _) = try barControls(window)
         XCTAssertEqual(reopened.stringValue, "DE AD")
@@ -1225,7 +1225,7 @@ final class FindFlowTests: XCTestCase {
 
         for smart in [true, false] {
             FindHistoryStore.clear()
-            controller.findPattern()
+            controller.frontSurface.commands.findPattern()
             if smart {
                 XCTAssertTrue(try findBar(window).smartSearchOnForTests, "the premise")
             } else {
@@ -1266,7 +1266,7 @@ final class FindFlowTests: XCTestCase {
     func testFindAllRemembersOnlyWhatItFound() throws {
         let fruitless = try makeController([0xDE, 0xAD, 0x00, 0xDE, 0xAD])
         defer { cleanup(fruitless.0, fruitless.2) }
-        fruitless.0.findPattern()
+        fruitless.0.frontSurface.commands.findPattern()
         try withoutSmartSearch(fruitless.1)
         let (combo, _, _, _) = try barControls(fruitless.1)
         combo.stringValue = "11 22"
@@ -1277,7 +1277,7 @@ final class FindFlowTests: XCTestCase {
 
         let found = try makeController([0xDE, 0xAD, 0x00, 0xDE, 0xAD])
         defer { cleanup(found.0, found.2) }
-        found.0.findPattern()
+        found.0.frontSurface.commands.findPattern()
         try withoutSmartSearch(found.1)
         _ = try runSearchAll("DE AD", in: found.1)
 
@@ -1332,7 +1332,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
 
         // First search finds the first match.
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, done, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
         try clickFindNext(window)
@@ -1341,7 +1341,7 @@ final class FindFlowTests: XCTestCase {
         // Reopen: the last pattern is pre-filled, but the bar must stay open and
         // the selection must not move until the user explicitly searches.
         done.performClick(nil)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         XCTAssertTrue(pumpUntil(2) { descendants(of: window.contentView!, FindBarView.self).first?.isHidden == false })
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))  // let any stray focus-time action fire
         XCTAssertFalse(try findBar(window).isHidden, "reopening Find must not auto-search and dismiss itself")
@@ -1360,7 +1360,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
 
@@ -1440,7 +1440,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
         try clickFindNext(window)
@@ -1463,7 +1463,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let (combo, encoding, _, caseToggle) = try barControls(window)
         encoding.selectItem(at: SearchEncoding.allCases.firstIndex(of: .utf8)!)
@@ -1500,7 +1500,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, encoding, _, caseToggle) = try barControls(window)
         XCTAssertEqual(encoding.titleOfSelectedItem, "Hex bytes")
         XCTAssertEqual(caseToggle.state, .off, "case-insensitive is the default for text — but hex must ignore it")
@@ -1525,7 +1525,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let (combo, encoding, _, caseToggle) = try barControls(window)
 
@@ -1546,7 +1546,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         var (_, encoding, done, caseToggle) = try barControls(window)
         encoding.selectItem(at: SearchEncoding.allCases.firstIndex(of: .utf8)!)
         encoding.sendAction(encoding.action, to: encoding.target)
@@ -1554,7 +1554,7 @@ final class FindFlowTests: XCTestCase {
         XCTAssertTrue(caseToggle.state == .on)
 
         done.performClick(nil)
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         (_, encoding, _, caseToggle) = try barControls(window)
         XCTAssertEqual(caseToggle.state, .on, "the case toggle must persist across reopen")
     }
@@ -1569,7 +1569,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD BE"
         try clickFindNext(window)
@@ -1627,7 +1627,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
 
@@ -1659,7 +1659,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
 
         XCTAssertEqual(view.tableView.numberOfRows, 4,
@@ -1683,7 +1683,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let bar = try findBar(window)
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
@@ -1703,7 +1703,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD, 0x00, 0xDE, 0xAD])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 2)
         XCTAssertEqual(headerText(of: view), "Search results (2)")
@@ -1717,7 +1717,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 1)
 
@@ -1755,7 +1755,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 1)
 
@@ -1784,7 +1784,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 3)
 
@@ -1809,7 +1809,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "FF FF FF"
@@ -1838,7 +1838,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD"
         try clickFindNext(window)
@@ -1866,7 +1866,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         // A half-built index: two matches found, the file covered to byte 6.
         let pattern = SearchPattern(bytes: [0xDE, 0xAD], encoding: .hex)
@@ -1901,7 +1901,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
 
         // Covered to byte 8, so the match at 128 is not in the index yet.
         let pattern = SearchPattern(bytes: [0xDE, 0xAD], encoding: .hex)
@@ -1935,7 +1935,7 @@ final class FindFlowTests: XCTestCase {
         TransientNoticeView.glyphHoldDuration = 0.05
         defer { TransientNoticeView.glyphHoldDuration = 0.9 }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD"
         try clickFindNext(window)
@@ -1984,7 +1984,7 @@ final class FindFlowTests: XCTestCase {
         defer { TransientNoticeView.glyphHoldDuration = 0.9 }
         pane.moveCaret(to: 2048)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD"
         try clickFindNext(window)
@@ -2012,7 +2012,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD BE EF"
         try clickFindNext(window)
@@ -2041,7 +2041,7 @@ final class FindFlowTests: XCTestCase {
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD"
         try clickFindNext(window)
@@ -2062,7 +2062,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD, 0x00, 0xDE, 0xAD])
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.content, .matches(total: 2), "the premise: a finished search")
 
@@ -2091,7 +2091,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.listedMatchesForTesting, [0..<2, 3..<5], "the premise")
 
@@ -2114,7 +2114,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD, 0x00, 0xDE, 0xAD])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 2)
 
@@ -2148,7 +2148,7 @@ final class FindFlowTests: XCTestCase {
         }
         FilePaneView.defaults.removeObject(forKey: FilePaneView.searchResultsHeightDefaultsKey)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
         let split = paneView.searchResultsSplit
@@ -2194,7 +2194,7 @@ final class FindFlowTests: XCTestCase {
         }
         FilePaneView.defaults.set(120.0, forKey: FilePaneView.searchResultsHeightDefaultsKey)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
         window.layoutIfNeeded()
@@ -2215,7 +2215,7 @@ final class FindFlowTests: XCTestCase {
         }
         FilePaneView.defaults.set(10_000.0, forKey: FilePaneView.searchResultsHeightDefaultsKey)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
         window.layoutIfNeeded()
@@ -2243,7 +2243,7 @@ final class FindFlowTests: XCTestCase {
         }
         FilePaneView.defaults.set(10_000.0, forKey: FilePaneView.searchResultsHeightDefaultsKey)
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
         window.layoutIfNeeded()
@@ -2284,7 +2284,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController([0xDE, 0xAD])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
         let split = paneView.searchResultsSplit
@@ -2344,7 +2344,7 @@ final class FindFlowTests: XCTestCase {
             try? FileManager.default.removeItem(at: url)
         }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "FF FF"
         try clickFindNext(window)
@@ -2392,7 +2392,7 @@ final class FindFlowTests: XCTestCase {
         let bytes: [UInt8] = [0x41, 0x42]
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         try withoutSmartSearch(window)
         let (_, encoding, _, caseToggle) = try barControls(window)
         XCTAssertEqual(caseToggle.state, .off, "case-insensitive must be the default")
@@ -2417,7 +2417,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(text + u4100)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, encoding, _, caseToggle) = try barControls(window)
         encoding.selectItem(at: SearchEncoding.allCases.firstIndex(of: .utf16LE)!)
         encoding.sendAction(encoding.action, to: encoding.target)
@@ -2447,7 +2447,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(text)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let (combo, encoding, _, _) = try barControls(window)
         encoding.selectItem(at: SearchEncoding.allCases.firstIndex(of: .utf16LE)!)
         encoding.sendAction(encoding.action, to: encoding.target)
@@ -2469,7 +2469,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("41 42", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, limit, "every match is listed")
         XCTAssertEqual(headerText(of: view), "Search results (\(grouped(limit)))")
@@ -2484,7 +2484,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("41 42", in: window)
         XCTAssertEqual(view.content, .tooMany(total: limit + 1))
         XCTAssertEqual(view.tableView.numberOfRows, 0, "nothing is listed")
@@ -2512,7 +2512,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 2)
 
@@ -2536,7 +2536,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         XCTAssertEqual(view.listedMatchesForTesting, [0..<2, 3..<5], "the premise")
 
@@ -2561,7 +2561,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         try clickFindNext(window)
         let pane = controller.windowModel.pane1
@@ -2586,7 +2586,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let (_, _, done, _) = try barControls(window)
         done.performClick(nil)
@@ -2636,7 +2636,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         clickResultRow(1, in: view)
 
@@ -2668,7 +2668,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD", in: window)
         let (combo, _, _, _) = try barControls(window)
         combo.stringValue = "DE AD B"
@@ -2690,7 +2690,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         _ = try runSearchAll("DE AD", in: window)
         let paneView = try XCTUnwrap(descendants(of: window.contentView!, FilePaneView.self).first)
         let bar = try findBar(window)
@@ -2726,7 +2726,7 @@ final class FindFlowTests: XCTestCase {
         let (controller, window, url) = try makeController(bytes)
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         let view = try runSearchAll("DE AD BE EF", in: window)
         XCTAssertEqual(view.tableView.numberOfRows, 1)
 

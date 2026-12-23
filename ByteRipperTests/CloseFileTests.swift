@@ -61,7 +61,7 @@ final class CloseFileTests: XCTestCase {
         let (controller, window, url) = try makeController([0x41, 0x42, 0x43])
         defer { cleanup(controller, url) }
 
-        controller.findPattern()
+        controller.frontSurface.commands.findPattern()
         XCTAssertTrue(descendants(of: window.contentView!, FindBarView.self).first?.isHidden == false,
                       "precondition: the find bar is visible")
 

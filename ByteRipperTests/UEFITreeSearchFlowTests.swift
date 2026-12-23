@@ -168,7 +168,7 @@ final class UEFITreeSearchFlowTests: XCTestCase {
 
         // Down the responder chain from the tree, as the menu's ⌘F goes in a
         // key window: the panel answers before the window's own Find.
-        XCTAssertTrue(outline.tryToPerform(#selector(MainViewController.findPattern), with: nil))
+        XCTAssertTrue(outline.tryToPerform(#selector(SurfaceCommands.findPattern), with: nil))
         XCTAssertTrue(search.isOpen)
         let field = try XCTUnwrap(descendants(of: try panel, NSSearchField.self).first)
         XCTAssertFalse(field.isHiddenOrHasHiddenAncestor)
@@ -203,7 +203,7 @@ final class UEFITreeSearchFlowTests: XCTestCase {
         pasteboard.clearContents()
         pasteboard.setString("mydriver", forType: .string)
 
-        XCTAssertTrue(outline.tryToPerform(#selector(MainViewController.findNextMatch), with: nil),
+        XCTAssertTrue(outline.tryToPerform(#selector(SurfaceCommands.findNextMatch), with: nil),
                       "the panel answers before the window")
         XCTAssertTrue(search.isOpen)
         XCTAssertEqual(search.query.text, "mydriver")

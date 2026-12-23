@@ -113,10 +113,10 @@ final class HelpButtonWiringTests: XCTestCase {
         try controller.windowModel.pane1.open(url: url)
         controller.apply(mode: .singleFile)
 
-        controller.activateTool(menuItem(for: StubToolA.identifier))
+        controller.frontSurface.commands.activateTool(menuItem(for: StubToolA.identifier))
         XCTAssertEqual(controller.frontTools.panel.shownHelpTopic, StubToolA.helpTopic)
 
-        controller.activateTool(menuItem(for: StubToolB.identifier))
+        controller.frontSurface.commands.activateTool(menuItem(for: StubToolB.identifier))
         XCTAssertNil(controller.frontTools.panel.shownHelpTopic,
                      "the header must drop the page with the tool-module that named it")
     }
