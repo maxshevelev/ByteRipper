@@ -387,6 +387,20 @@ public struct ContentStore: Sendable {
         }
     }
 
+    /// One module's usable analyses, by the rule `usableAnalyses` keeps,
+    /// read from that module's folder alone: what a screen that shows one
+    /// module at a time asks, without decoding every manifest of the store.
+    public func usableAnalyses(of module: SHA256Digest) -> [AnalysisManifest] {
+        let folder = analysesURL.appendingPathComponent(module.hex, isDirectory: true)
+        return contents(of: folder).compactMap { recipe -> AnalysisManifest? in
+            let url = recipe.appendingPathComponent("manifest.json")
+            guard hasFile(url), let manifest = try? decodeManifest(at: url), manifest.module.sha256 == module,
+                  canRead(manifest.artifact.sha256),
+                  CodeArtifact.supportedScriptVersions.contains(manifest.recipe.exporter) else { return nil }
+            return manifest
+        }
+    }
+
     public func key(of manifest: AnalysisManifest) -> AnalysisKey? { manifest.key }
 
     /// The readings a bundle import kept aside, because another project's

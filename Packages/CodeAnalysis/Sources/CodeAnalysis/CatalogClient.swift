@@ -77,6 +77,33 @@ public struct CatalogClient: Sendable {
         return pages
     }
 
+    /// The ids of the firmware a module stands under, as the tree lists it:
+    /// those its links name (§20, `module`). A source — a dump it was found
+    /// in — ties nothing by itself. Empty for a module no board holds yet.
+    public func firmwareIDs(ofModule module: SHA256Digest) async throws -> Set<String> {
+        func once() async throws -> Set<String> {
+            var ids: Set<String> = []
+            var after: String?
+            repeat {
+                var request: [String: Any] = ["module": module.hex, "limit": 200]
+                if let after { request["after"] = after }
+                let data = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
+                let page = try JSONDecoder().decode(ModulePage.self, from: try await call(data))
+                guard page.catalogueVersion == CatalogBook.currentSchema else {
+                    throw OtherVersion(server: page.catalogueVersion, reader: CatalogBook.currentSchema)
+                }
+                ids.formUnion((page.links ?? []).compactMap(\.firmware?.id))
+                after = page.next
+            } while after != nil
+            return ids
+        }
+        do {
+            return try await once()
+        } catch where isStalePage(error) {
+            return try await once()
+        }
+    }
+
     // MARK: - The answer
 
     /// A firmware's modules by readiness.
@@ -101,6 +128,18 @@ public struct CatalogClient: Sendable {
         public let model: String?
         public let title: String
         public let firmware: [Firmware]
+        /// The devices the board's firmware were read from: a laptop's maker
+        /// and model where the console was told them. Nil from a server that
+        /// does not say.
+        public let devices: [Device]?
+    }
+
+    /// A device a dump was read from.
+    public struct Device: Decodable, Equatable, Sendable {
+        public let id: String
+        public let vendor: String?
+        public let model: String?
+        public let note: String?
     }
 
     public struct Firmware: Decodable, Equatable, Sendable {
@@ -149,6 +188,21 @@ public struct CatalogClient: Sendable {
         }
 
         public var isEC: Bool { kind == "EC" }
+    }
+
+    /// A module's answer: its links, each naming a firmware.
+    struct ModulePage: Decodable {
+        struct Entry: Decodable {
+            struct Named: Decodable { let id: String }
+            let firmware: Named?
+        }
+        let catalogueVersion: Int
+        let links: [Entry]?
+        let next: String?
+
+        enum CodingKeys: String, CodingKey {
+            case catalogueVersion = "catalogue_version", links, next
+        }
     }
 
     struct Page: Decodable {

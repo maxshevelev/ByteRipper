@@ -47,11 +47,49 @@ final class CatalogClientTests: XCTestCase {
     }
 
     /// `nodeObject`: a board node with its firmware. `devices` empty, `model`
-    /// null where the board has none.
+    /// null where the board has none. `devices` nil leaves the key out, as an
+    /// older server that does not name the board's devices writes it.
     private func board(_ id: String, board: String, title: String, model: String? = nil,
-                       firmware: [[String: Any]]) -> [String: Any] {
-        var object: [String: Any] = ["id": id, "board": board, "title": title, "firmware": firmware, "devices": []]
+                       firmware: [[String: Any]], devices: [[String: Any]]? = []) -> [String: Any] {
+        var object: [String: Any] = ["id": id, "board": board, "title": title, "firmware": firmware]
+        if let devices { object["devices"] = devices }
         if let model { object["model"] = model } else { object["model"] = NSNull() }
+        return object
+    }
+
+    /// One device row of `nodeObject`: the id always, vendor/model/note null
+    /// where the console was not told them.
+    private func device(_ id: String, vendor: String? = nil, model: String? = nil,
+                        note: String? = nil) -> [String: Any] {
+        var object: [String: Any] = ["id": id]
+        object["vendor"] = vendor ?? NSNull()
+        object["model"] = model ?? NSNull()
+        object["note"] = note ?? NSNull()
+        return object
+    }
+
+    /// `namedObject` inside a link or source: the firmware it names, `devices`
+    /// empty and version null where those are unknown. The client reads only
+    /// the id.
+    private func named(_ id: String) -> [String: Any] {
+        ["id": id, "devices": [], "version": NSNull()]
+    }
+
+    /// One link of `catalogObject`: the firmware it names, the word null where
+    /// the link carries none. The client reads only the firmware's id.
+    private func link(_ firmwareId: String) -> [String: Any] {
+        ["firmware": named(firmwareId), "by": NSNull(), "account": NSNull(), "at": NSNull(), "quote": NSNull()]
+    }
+
+    /// One source of `catalogObject`: its dump and file, the firmware it came
+    /// from — null where the source names none — and the account that kept it.
+    private func source(_ firmwareId: String?, dump: String? = nil, file: String? = nil,
+                        by: String = "bench-1") -> [String: Any] {
+        var object: [String: Any] = [:]
+        object["dump"] = dump ?? NSNull()
+        object["file"] = file ?? NSNull()
+        object["firmware"] = firmwareId.map(named) ?? NSNull()
+        object["by"] = by
         return object
     }
 
@@ -83,6 +121,16 @@ final class CatalogClientTests: XCTestCase {
     private func unknownAnswer(_ modules: [[String: Any]],
                                version: Int = CatalogBook.currentSchema, next: String? = nil) -> Data {
         var object: [String: Any] = ["catalogue_version": version, "modules": modules]
+        object["next"] = next ?? NSNull()
+        return json(object)
+    }
+
+    /// The `.module` answer: `catalogObject`'s links and sources for the
+    /// module, and `next`. The client reads only the firmware ids they name.
+    private func moduleAnswer(_ module: SHA256Digest, links: [[String: Any]], sources: [[String: Any]],
+                              version: Int = CatalogBook.currentSchema, next: String? = nil) -> Data {
+        var object: [String: Any] = ["catalogue_version": version, "module": module.hex,
+                                     "links": links, "sources": sources]
         object["next"] = next ?? NSNull()
         return json(object)
     }
@@ -302,5 +350,135 @@ final class CatalogClientTests: XCTestCase {
         }
         let requests = await fake.requests()
         XCTAssertEqual(requests.count, 2, "no restart with the default isStalePage")
+    }
+
+    /// overview(): a board's devices — the maker and model where the console
+    /// was told them, null where it was not — read from the board object.
+    func testOverviewReadsTheDevicesOfABoard() async throws {
+        let node = board("board-1", board: "NM-D562", title: "NM-D562", firmware: [firmware("fw-1")],
+                         devices: [device("dev-1", vendor: "Lenovo", model: "ThinkPad X1"),
+                                   device("dev-2")])
+        let answer = overviewAnswer(boards: [node], unknown: counts())
+
+        let (boards, _) = try await client(answer).overview()
+
+        let parsed = try XCTUnwrap(boards.first)
+        XCTAssertEqual(parsed.devices, [CatalogClient.Device(id: "dev-1", vendor: "Lenovo",
+                                                             model: "ThinkPad X1", note: nil),
+                                        CatalogClient.Device(id: "dev-2", vendor: nil, model: nil, note: nil)])
+    }
+
+    /// A board from a server that does not name its devices: the key is not
+    /// there, and the board reads as having no devices rather than throwing.
+    func testABoardFromAnOlderServerHasNoDevices() async throws {
+        let node = board("board-1", board: "NM-D562", title: "NM-D562", firmware: [], devices: nil)
+        let answer = overviewAnswer(boards: [node], unknown: counts())
+
+        let (boards, _) = try await client(answer).overview()
+
+        XCTAssertNil(try XCTUnwrap(boards.first).devices, "an older server says nothing about the devices")
+    }
+
+    /// firmwareIDs(ofModule:): the firmware a module stands in, from its
+    /// links — a module linked to two firmware names both — and the request
+    /// carries the module's hex and the limit.
+    func testFirmwareIDsCollectsFromLinks() async throws {
+        let m = digest("module-in-two")
+        let fake = FakeCatalog([.page(moduleAnswer(m, links: [link("fw-one"), link("fw-two")], sources: []))])
+
+        let ids = try await client(fake).firmwareIDs(ofModule: m)
+
+        XCTAssertEqual(ids, ["fw-one", "fw-two"], "both firmware the module is linked to")
+        let requests = await fake.requests()
+        let request = try arguments(try XCTUnwrap(requests.first))
+        XCTAssertEqual(request["module"] as? String, m.hex, "firmwareIDs sends module: hex")
+        XCTAssertEqual(request["limit"] as? Int, 200)
+    }
+
+    /// A source names a firmware the module has no link to: the tree lists a
+    /// module only under the firmware it is linked to, so the read takes ids
+    /// from links alone and that firmware is not in the result.
+    func testASourceAloneDoesNotNameAFirmware() async throws {
+        let m = digest("module-source-only")
+        let answer = moduleAnswer(m, links: [link("fw-linked")], sources: [source("fw-source-only")])
+
+        let ids = try await client(answer).firmwareIDs(ofModule: m)
+
+        XCTAssertEqual(ids, ["fw-linked"], "the source's firmware, with no link to it, is not read")
+    }
+
+    /// firmwareIDs(ofModule:) pages: the first page's `next` "gen.1", the
+    /// second null. The firmware of both pages arrives once each; the second
+    /// request carries `after` "gen.1"; every request carries `limit`.
+    func testFirmwareIDSPagesWithAfter() async throws {
+        let m = digest("module-paged")
+        let first = moduleAnswer(m, links: [link("fw-1")], sources: [], next: "gen.1")
+        let second = moduleAnswer(m, links: [link("fw-2")], sources: [], next: nil)
+        let fake = FakeCatalog([.page(first), .page(second)])
+
+        let ids = try await client(fake).firmwareIDs(ofModule: m)
+
+        XCTAssertEqual(ids, ["fw-1", "fw-2"], "both pages' firmware, once each")
+        let requests = await fake.requests()
+        XCTAssertEqual(requests.count, 2, "two pages, two requests")
+        for request in requests {
+            XCTAssertEqual(try arguments(request)["limit"] as? Int, 200, "every request carries limit")
+        }
+        XCTAssertNil(try arguments(try XCTUnwrap(requests.first))["after"], "the first has no after")
+        XCTAssertEqual(try arguments(try XCTUnwrap(requests.last))["after"] as? String, "gen.1",
+                       "the second carries the first page's next as after")
+    }
+
+    /// A module no board holds yet: no links, no sources — an empty set, not
+    /// an error, and the request still carries the module's hex.
+    func testAModuleNoBoardHoldsHasNoFirmwareIDs() async throws {
+        let m = digest("module-unheld")
+        let fake = FakeCatalog([.page(moduleAnswer(m, links: [], sources: []))])
+
+        let ids = try await client(fake).firmwareIDs(ofModule: m)
+
+        XCTAssertTrue(ids.isEmpty, "a module no board holds stands in no firmware")
+        let requests = await fake.requests()
+        let request = try arguments(try XCTUnwrap(requests.first))
+        XCTAssertEqual(request["module"] as? String, m.hex)
+        XCTAssertEqual(request["limit"] as? Int, 200)
+    }
+
+    /// firmwareIDs(ofModule:) checks the catalogue version like the other
+    /// reads: a version this build does not read throws OtherVersion.
+    func testFirmwareIDsOfAnotherCatalogueVersionThrows() async throws {
+        let m = digest("module-other-version")
+        let newer = moduleAnswer(m, links: [], sources: [], version: CatalogBook.currentSchema + 1)
+        do {
+            _ = try await client(newer).firmwareIDs(ofModule: m)
+            XCTFail("a newer catalogue version must throw")
+        } catch let error as CatalogClient.OtherVersion {
+            XCTAssertEqual(error.server, CatalogBook.currentSchema + 1)
+            XCTAssertEqual(error.reader, CatalogBook.currentSchema)
+            XCTAssertTrue(error.serverIsNewer, "the server writes a newer catalogue")
+        }
+    }
+
+    /// A stale page in a firmwareIDs read: the read starts again from its
+    /// first page, once. Each firmware arrives once, from the restarted read
+    /// only, and the restarted first request carries no `after`.
+    func testAFirmwareIDsStalePageRestartsTheRead() async throws {
+        let m = digest("module-stale")
+        let firstPage = moduleAnswer(m, links: [link("fw-1")], sources: [], next: "gen.1")
+        let secondPage = moduleAnswer(m, links: [link("fw-2")], sources: [], next: nil)
+        // First read: page one, then a stale page. The restart reads both again.
+        let fake = FakeCatalog([.page(firstPage), .stale, .page(firstPage), .page(secondPage)])
+
+        let ids = try await client(fake, isStalePage: { $0 is StalePage }).firmwareIDs(ofModule: m)
+
+        XCTAssertEqual(ids, ["fw-1", "fw-2"], "each firmware once, from the restarted read")
+        let requests = await fake.requests()
+        XCTAssertEqual(requests.count, 4, "two reads of two pages")
+        // Guarded so a short list reports the count failure above, not a trap here.
+        if requests.count == 4 {
+            XCTAssertNil(try arguments(requests[2])["after"],
+                         "the restarted first request has no after")
+            XCTAssertEqual(try arguments(requests[3])["after"] as? String, "gen.1")
+        }
     }
 }

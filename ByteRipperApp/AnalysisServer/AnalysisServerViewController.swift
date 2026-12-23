@@ -35,8 +35,18 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private var observer: NSObjectProtocol?
     private var zoomWatch: NSObjectProtocol?
     private let scroll = NSScrollView()
-    private let hint = NSTextField(wrappingLabelWithString:
-        L("Double-click a module to open its code. The (i) after a module's name shows its summary."))
+    /// What the node chosen is, on the right.
+    let card = CatalogNodeCard()
+    /// The reads for the card of the module chosen; let go when another is.
+    private var cardReads: [Task<Void, Never>] = []
+    /// The node chosen before the catalogue was read again, by `choiceKey`,
+    /// until its branch is back: rows keep their place by index across a
+    /// reload, not by what they show.
+    private var pendingChoice: String?
+    /// Set while the tab itself moves the selection: a reload's, or
+    /// `chooseAgain`'s. Any other change is the person's, and drops the
+    /// pending choice.
+    private var choosingItself = false
     /// The popover a module's (i) opened, while it is the last one.
     private(set) var summaryPopover: ToolPanelModuleSummaryPopover?
 
@@ -90,19 +100,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
         messageLabel.alignment = .center
         messageLabel.textColor = .secondaryLabelColor
-        hint.alignment = .center
-        hint.textColor = .tertiaryLabelColor
-        let detail = NSView()
-        hint.translatesAutoresizingMaskIntoConstraints = false
-        detail.addSubview(hint)
-        NSLayoutConstraint.activate([
-            hint.centerXAnchor.constraint(equalTo: detail.centerXAnchor),
-            hint.centerYAnchor.constraint(equalTo: detail.centerYAnchor),
-            hint.widthAnchor.constraint(lessThanOrEqualTo: detail.widthAnchor, constant: -40)
-        ])
+        card.onOpenCode = { [weak self] in
+            guard let self, let module = self.module(at: self.outline.selectedRow) else { return }
+            self.open(module.module)
+        }
 
         split.addPane(scroll)
-        split.addPane(detail)
+        split.addPane(card)
         split.setPaneLayout(.fixed(380), at: 0)
         split.setPaneLayout(.fill, at: 1)
         split.translatesAutoresizingMaskIntoConstraints = false
@@ -198,7 +202,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     /// The words at the zoom's size: the state line, the messages, the hint.
     private func applyZoom() {
-        for label in [stateLabel, messageLabel, hint] { label.font = ToolPanelFont.body() }
+        for label in [stateLabel, messageLabel] { label.font = ToolPanelFont.body() }
     }
 
     /// View ▸ Zoom moved: the rows on screen are drawn again at the
@@ -238,12 +242,18 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 let overview = try await client.overview()
                 guard let self, !Task.isCancelled else { return }
                 let open = self.openFirmware()
+                let chosen = self.pendingChoice ?? self.choiceKey(ofRow: self.outline.selectedRow)
                 // "Unknown" only while it holds a module.
                 self.roots = overview.boards.map(CatalogTreeNode.init(board:))
                     + (overview.unknown.total > 0 ? [CatalogTreeNode(unknown: overview.unknown)] : [])
+                self.choosingItself = true
                 self.outline.reloadData()
+                self.outline.deselectAll(nil)
+                self.choosingItself = false
                 self.showTree()
                 self.reopen(open)
+                self.pendingChoice = chosen
+                self.chooseAgain()
             } catch let other as CatalogClient.OtherVersion {
                 // A read a later one replaced says nothing: the later one
                 // draws the tab (a cancelled request arrives as an error too).
@@ -327,6 +337,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             case .failure(let error): node.loadingChild = CatalogTreeNode(loadingText: Self.failure(error))
             }
             self.outline.reloadItem(node, reloadChildren: true)
+            self.chooseAgain()
         }
     }
 
@@ -344,6 +355,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
         (item as? CatalogTreeNode)?.isContainer ?? false
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        if !choosingItself { pendingChoice = nil }
+        showCard()
     }
 
     func outlineViewItemWillExpand(_ notification: Notification) {
@@ -376,6 +392,76 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         cell.mark = node.mark
         ControlHelp.describe(cell, node.detail)
         return cell
+    }
+
+    // MARK: - The card
+
+    /// What names a row across a reload: a board's, a firmware's or
+    /// Unknown's id, or a module's SHA-256 under the branch it stands in.
+    private func choiceKey(ofRow row: Int) -> String? {
+        guard row >= 0, let node = outline.item(atRow: row) as? CatalogTreeNode else { return nil }
+        if let id = node.containerID { return id }
+        guard case .module(let module) = node.kind else { return nil }
+        let parent = (outline.parent(forItem: node) as? CatalogTreeNode)?.containerID ?? ""
+        return parent + "/" + module.module.hex
+    }
+
+    /// Chooses again the node chosen before a reload, once its row is back;
+    /// while the branch it stands in is still being read, waits for it, and
+    /// when the node is gone, chooses nothing.
+    private func chooseAgain() {
+        guard let key = pendingChoice else { return }
+        for row in 0..<outline.numberOfRows where choiceKey(ofRow: row) == key {
+            pendingChoice = nil
+            choosingItself = true
+            outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            choosingItself = false
+            outline.scrollRowToVisible(row)
+            return
+        }
+        if let slash = key.firstIndex(of: "/") {
+            let parent = String(key[..<slash])
+            let waiting = (0..<outline.numberOfRows).contains { row in
+                guard let node = outline.item(atRow: row) as? CatalogTreeNode, node.containerID == parent else { return false }
+                return node.isLoading
+            }
+            if waiting { showCard(); return }
+        }
+        pendingChoice = nil
+        showCard()
+    }
+
+    /// The card of the node chosen: what the tree already knows at once, and
+    /// for a module what has to be read — where it stands, its description,
+    /// whether its code opens from here.
+    func showCard() {
+        for read in cardReads { read.cancel() }
+        cardReads = []
+        guard outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? CatalogTreeNode else {
+            card.show(nil)
+            return
+        }
+        let parent = outline.parent(forItem: node) as? CatalogTreeNode
+        card.show(node.card(parent: parent))
+        guard case .module(let module) = node.kind else { return }
+        let sha = module.module
+        let client = client
+        let boards = roots
+        // A moment's pause first: a run of arrow keys through a firmware's
+        // modules reads only the one it stops at.
+        cardReads.append(Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled else { return }
+            async let ids: Set<String>? = { guard let client else { return nil }
+                return try? await client.firmwareIDs(ofModule: sha) }()
+            async let text = CatalogModuleOpening.description(of: sha)
+            async let ready = CatalogModuleOpening.check(sha)
+            let (found, markdown, code) = await (ids, text, ready)
+            guard let self, !Task.isCancelled else { return }
+            if let found { self.card.setField(L("Listed under"), to: CatalogTreeNode.foundIn(found, boards: boards)) }
+            self.card.setDescription(markdown)
+            self.card.setCode(code)
+        })
     }
 
     // MARK: - A module
@@ -498,6 +584,86 @@ final class CatalogTreeNode {
         }
     }
 
+    /// The card's content for this node; `parent` is the node it stands
+    /// under. A module's place and description are read afterwards.
+    func card(parent: CatalogTreeNode?) -> CatalogNodeCard.Content? {
+        switch kind {
+        case .board(let board):
+            var fields: [(String, String)] = [(L("Board"), board.board)]
+            if let model = board.model { fields.append((L("Model"), model)) }
+            let devices = Self.deviceNames(board.devices ?? [])
+            if !devices.isEmpty { fields.append((L("Devices"), Self.lines(devices))) }
+            fields.append((L("Firmware"), Self.lines(board.firmware.map(Self.firmwareName))))
+            return .init(title: board.title, mark: .look(.board), fields: fields)
+        case .firmware(let firmware):
+            var fields: [(String, String)] = []
+            if case .board(let board)? = parent?.kind { fields.append((L("Board"), board.title)) }
+            fields.append((L("Version"), firmware.version ?? L("Not known")))
+            fields.append((L("Kind"), firmware.isEC ? L("EC firmware") : L("UEFI firmware")))
+            if firmware.isEC { fields.append((L("EC chip"), firmware.chip ?? L("Not known"))) }
+            fields.append((L("Modules"), Self.countLines(firmware.counts)))
+            return .init(title: Self.firmwareName(firmware), mark: .look(.firmware(isEC: firmware.isEC)),
+                         fields: fields)
+        case .unknown(let counts):
+            return .init(title: L("Unknown"), mark: .look(.unknown),
+                         fields: [(L("Modules"), Self.countLines(counts))],
+                         sentence: L("Published modules the catalogue does not yet tie to a board. The analysis server's administrator ties a module to its board on the console's Catalogue page."))
+        case .module(let module):
+            let readiness = ToolRowMarks.CodeReadiness(module.readiness)
+            var fields: [(String, String)] = [(L("Review"), readiness.words)]
+            fields.append((L("Kind"), module.isEC ? L("EC image") : L("UEFI module")))
+            if let revision = module.revision { fields.append((L("Revision"), String(revision))) }
+            fields.append(("SHA-256", module.module.hex))
+            return .init(title: module.name.isEmpty ? module.module.hex : module.name,
+                         mark: .readiness(readiness),
+                         fields: fields, isModule: true)
+        case .placeholder:
+            return nil
+        }
+    }
+
+    /// Where a module stands, a line per firmware: the board, then the
+    /// firmware's name.
+    static func foundIn(_ ids: Set<String>, boards: [CatalogTreeNode]) -> String {
+        var lines: [String] = []
+        for case .board(let board) in boards.map(\.kind) {
+            for firmware in board.firmware where ids.contains(firmware.id) {
+                lines.append("\(board.title) · \(firmwareName(firmware))")
+            }
+        }
+        return lines.isEmpty ? L("No board yet") : lines.joined(separator: "\n")
+    }
+
+    /// A firmware's name as the tree gives it, without the count.
+    static func firmwareName(_ firmware: CatalogClient.Firmware) -> String {
+        if let version = firmware.version { return firmware.isEC ? L("EC %1$@", version) : version }
+        return instanceName(firmware.instance, isEC: firmware.isEC)
+    }
+
+    /// The devices the board was read from: maker and model, each once.
+    static func deviceNames(_ devices: [CatalogClient.Device]) -> [String] {
+        var seen: [String] = []
+        for device in devices {
+            let name = [device.vendor, device.model].compactMap { $0 }.joined(separator: " ")
+            if !name.isEmpty, !seen.contains(name) { seen.append(name) }
+        }
+        return seen
+    }
+
+    /// A list, a line each, the first ten and how many more: a card has no
+    /// scroller of its own.
+    static func lines(_ items: [String]) -> String {
+        guard items.count > 10 else { return items.joined(separator: "\n") }
+        return (items.prefix(10) + [L("and %1$d more", items.count - 10)]).joined(separator: "\n")
+    }
+
+    /// How far a set of modules is reviewed, a line per level.
+    static func countLines(_ counts: CatalogClient.Counts) -> String {
+        [L("%1$d fully reviewed", counts.complete),
+         L("%1$d partly reviewed", counts.partial),
+         L("%1$d with Ghidra's analysis only", counts.mechanical)].joined(separator: "\n")
+    }
+
     var isPlaceholder: Bool {
         if case .placeholder = kind { return true }
         return false
@@ -532,7 +698,7 @@ final class CatalogTreeNode {
 
     /// The server names a firmware with no version in English; the tree says
     /// it in the reader's language.
-    private static func instanceName(_ instance: String?, isEC: Bool) -> String {
+    static func instanceName(_ instance: String?, isEC: Bool) -> String {
         switch instance {
         case "BIOS dump": return L("BIOS dump")
         case "EC dump": return L("EC dump")

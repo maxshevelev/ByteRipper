@@ -86,6 +86,30 @@ final class CodeAnalysisIndexTests: XCTestCase {
         XCTAssertTrue(CodeAnalysisIndex.load(from: directory).isEmpty)
     }
 
+    func testOneModulesIndexIsWhatTheWholeIndexHoldsForIt() throws {
+        let store = try ContentStore(root: directory)
+        let first = try put("one", in: store)
+        let older = try store.putAnalysis(module: module("one"), recipe: recipe("code-v1-ghidra-12.1.2"),
+                                          artifact: Data("{\"script_version\":2,\"x\":1}".utf8))
+        let second = try put("two", in: store)
+        let unread = try put("three", in: store)
+        try FileManager.default.removeItem(at: store.objectURL(unread.artifact.sha256))
+
+        let whole = CodeAnalysisIndex.load(from: directory)
+        for module in [first.module.sha256, second.module.sha256, unread.module.sha256] {
+            let own = CodeAnalysisIndex.load(from: directory, module: module)
+            XCTAssertEqual(Set(own.manifests(for: module).map(\.recipe.id)),
+                           Set(whole.manifests(for: module).map(\.recipe.id)), module.hex)
+            XCTAssertEqual(own.newest(for: module), whole.newest(for: module), module.hex)
+            XCTAssertTrue(own.manifests.allSatisfy { $0.module.sha256 == module })
+        }
+        XCTAssertEqual(store.recipes(ofModule: first.module.sha256).count, 2)
+        XCTAssertFalse(CodeAnalysisIndex.load(from: directory, module: first.module.sha256).isEmpty)
+        XCTAssertNotNil(older.key)
+        XCTAssertTrue(CodeAnalysisIndex.load(from: directory.appendingPathComponent("missing"),
+                                             module: first.module.sha256).isEmpty)
+    }
+
     func testTheDefaultRootIsTheSkillsStore() {
         XCTAssertTrue(CodeAnalysisPaths.defaultRoot.path.hasSuffix("/ByteRipper/Analysis"))
     }

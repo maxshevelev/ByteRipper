@@ -25,7 +25,7 @@ struct CatalogModuleOpening {
     static func load(_ module: SHA256Digest, root: URL? = nil) async throws -> CatalogModuleOpening {
         let root = root ?? CodeAnalysisStore.root
         return try await Task.detached(priority: .userInitiated) { () throws -> CatalogModuleOpening in
-            guard let manifest = CodeAnalysisIndex.load(from: root).newest(for: module),
+            guard let manifest = CodeAnalysisIndex.load(from: root, module: module).newest(for: module),
                   let store = try? ContentStore(root: root, create: false) else {
                 throw Failure(message: L("The store holds no analysis of this module."))
             }
@@ -46,7 +46,7 @@ struct CatalogModuleOpening {
     @MainActor static func check(_ module: SHA256Digest, root: URL? = nil) async -> Result<Void, Failure> {
         let root = root ?? CodeAnalysisStore.root
         let local = await Task.detached(priority: .userInitiated) { () -> Result<Bool, Failure> in
-            guard CodeAnalysisIndex.load(from: root).newest(for: module) != nil,
+            guard CodeAnalysisIndex.load(from: root, module: module).newest(for: module) != nil,
                   let store = try? ContentStore(root: root, create: false) else {
                 return .failure(Failure(message: L("The store holds no analysis of this module.")))
             }
@@ -67,12 +67,16 @@ struct CatalogModuleOpening {
 
     /// The summary of the module's description; nil when it has none.
     static func summary(of module: SHA256Digest, root: URL? = nil) async -> String? {
+        guard let text = await description(of: module, root: root) else { return nil }
+        return ModuleSummary.of(description: text)
+    }
+
+    /// The module's description, the newest analysis's; nil when it has none.
+    static func description(of module: SHA256Digest, root: URL? = nil) async -> String? {
         let root = root ?? CodeAnalysisStore.root
         return await Task.detached(priority: .userInitiated) { () -> String? in
-            guard let manifest = CodeAnalysisIndex.load(from: root).newest(for: module),
-                  let text = (try? ContentStore(root: root, create: false).moduleDescription(for: manifest)) ?? nil
-            else { return nil }
-            return ModuleSummary.of(description: text)
+            guard let manifest = CodeAnalysisIndex.load(from: root, module: module).newest(for: module) else { return nil }
+            return (try? ContentStore(root: root, create: false).moduleDescription(for: manifest)) ?? nil
         }.value
     }
 }

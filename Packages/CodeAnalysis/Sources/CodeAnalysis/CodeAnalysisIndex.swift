@@ -58,6 +58,13 @@ public struct CodeAnalysisIndex: Equatable, Sendable {
         return CodeAnalysisIndex(manifests: store.usableAnalyses())
     }
 
+    /// One module's part of the index, read from its own folder: the same
+    /// `newest` as the whole index gives for it.
+    public static func load(from root: URL, module: SHA256Digest) -> CodeAnalysisIndex {
+        guard let store = try? ContentStore(root: root, create: false) else { return .empty }
+        return CodeAnalysisIndex(manifests: store.usableAnalyses(of: module))
+    }
+
     public var isEmpty: Bool { manifests.isEmpty }
 
     public func hasUsableAnalysis(for module: SHA256Digest) -> Bool {
