@@ -2451,7 +2451,6 @@
 "Published modules not yet tied to a board" = "Опубликованные модули, ещё не привязанные к плате";
 "Reading the catalogue…" = "Чтение каталога…";
 "Reading the modules…" = "Чтение модулей…";
-"Reads the catalogue from the server again" = "Заново читает каталог с сервера";
 "Set an analysis server in Settings ▸ Code Analysis to see its catalogue." = "Чтобы увидеть каталог, задайте сервер разборов в разделе Настройки ▸ Разбор кода.";
 "The analysis server keeps a newer catalogue than this version of ByteRipper reads. Update ByteRipper to see it." = "Сервер разборов ведёт каталог более новой версии, которую эта версия ByteRipper не читает. Чтобы увидеть каталог, обновите ByteRipper.";
 "The analysis server keeps an older catalogue than this version of ByteRipper reads. Update the server to see it." = "Сервер разборов ведёт каталог устаревшей версии, которую эта версия ByteRipper не читает. Чтобы увидеть каталог, обновите сервер.";
@@ -2461,7 +2460,7 @@
 "The module's code could not be read: %1$@" = "Не удалось прочитать код модуля: %1$@";
 "The store holds no analysis of this module." = "В хранилище нет разбора этого модуля.";
 "This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it." = "Этот сервер разборов не ведёт каталог: он старше этой версии ByteRipper. Чтобы увидеть каталог, обновите сервер.";
-"This firmware is no longer in the catalogue. Refresh the catalogue." = "Этой прошивки больше нет в каталоге. Обновите каталог.";
+"This firmware is no longer in the catalogue." = "Этой прошивки больше нет в каталоге.";
 "%1$@ fully reviewed" = "разобраны полностью: %1$@";
 "%1$@ partly reviewed" = "разобраны частично: %1$@";
 "%1$@ with Ghidra's analysis only" = "только анализ Ghidra: %1$@";

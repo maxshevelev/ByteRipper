@@ -39,6 +39,13 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// The read a feed step asked for, a second after the last step: a run
     /// of publishes is one read.
     private var feedRead: Task<Void, Never>?
+    /// A read again after a failed one, sooner first: 2 s, then twice as
+    /// long each time up to a minute, as the feed reconnects.
+    private var retry: Task<Void, Never>?
+    private var retryPause: UInt64 = 2
+    /// The last read of the catalogue, or of an open branch, failed: the
+    /// retry reads again, the open branches with it.
+    private var readFailed = false
     private var observer: NSObjectProtocol?
     private var zoomWatch: NSObjectProtocol?
     private let scroll = NSScrollView()
@@ -82,14 +89,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         // help: window.analysis-server.settings
         let settings = NSButton(title: L("Settings…"), target: self, action: #selector(openSettings))
         ControlHelp.describe(settings, L("Opens Settings ▸ Code Analysis, where the server and its token are set"))
-        // help: window.analysis-server.refresh
-        let refresh = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise",
-                                              accessibilityDescription: nil) ?? NSImage(),
-                               target: self, action: #selector(refreshCatalogue))
-        refresh.bezelStyle = .texturedRounded
-        ControlHelp.describe(refresh, L("Reads the catalogue from the server again"))
         let help = HelpButton.inline(for: .topic(.codeAnalyses))
-        let header = NSStackView(views: [stateLabel, NSView(), refresh, settings, help])
+        let header = NSStackView(views: [stateLabel, NSView(), settings, help])
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 8
@@ -192,6 +193,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     private func locationChanged() {
         let wasShowingTree = !split.isHidden
         if !isConnected { catalogueShown = false }
+        if isConnected { retryPause = 2 }
         showState()
         if isConnected, !wasShowingTree || roots.isEmpty { loadCatalogue() }
     }
@@ -251,14 +253,26 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     @objc private func openSettings() { showSettings?() }
 
-    @objc private func refreshCatalogue() { loadCatalogue() }
+    /// A failed read is tried again by itself, while the connection holds.
+    private func retryLater() {
+        retry?.cancel()
+        let pause = retryPause
+        retryPause = min(retryPause * 2, 60)
+        retry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: pause * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.isConnected, self.readFailed, self.loading == nil else { return }
+            self.loadCatalogue()
+        }
+    }
 
+    /// The server's feed said the catalogue may have changed. A tab showing
+    /// it reads it again; one showing a failed read tries again now.
     private func catalogueMayHaveChanged() {
-        guard catalogueShown else { return }
+        guard catalogueShown || (isConnected && loading == nil) else { return }
         feedRead?.cancel()
         feedRead = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !Task.isCancelled, let self, self.catalogueShown else { return }
+            guard !Task.isCancelled, let self, self.catalogueShown || self.isConnected else { return }
             self.loadCatalogue()
         }
     }
@@ -304,6 +318,8 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                     }
                 }
                 self.catalogueShown = true
+                self.readFailed = false
+                self.retryPause = 2
                 // A branch the person opened during the reads opens again
                 // too; its modules are read as it opens, as at any time.
                 self.swap(to: roots, open: open.union(self.openFirmware()))
@@ -318,11 +334,18 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                     ? L("The analysis server keeps a newer catalogue than this version of ByteRipper reads. Update ByteRipper to see it.")
                     : L("The analysis server keeps an older catalogue than this version of ByteRipper reads. Update the server to see it."))
             } catch {
-                guard !Task.isCancelled else { return }
-                self?.catalogueShown = false
-                self?.roots = []
-                self?.outline.reloadData()
-                self?.showMessage(Self.failure(error))
+                guard !Task.isCancelled, let self else { return }
+                self.readFailed = true
+                // A tree on screen stays as it is, branches, choice and
+                // scroll, while the read is tried again: a blip of the
+                // network does not take the person's place away. Only a
+                // read with nothing to show puts up the reason.
+                if !self.catalogueShown {
+                    self.roots = []
+                    self.outline.reloadData()
+                    self.showMessage(Self.failure(error))
+                }
+                self.retryLater()
             }
         }
     }
@@ -383,7 +406,7 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
                 // No route at all: a server from before the catalogue.
                 return L("This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it.")
             case "no_firmware", "no_board_node":
-                return L("This firmware is no longer in the catalogue. Refresh the catalogue.")
+                return L("This firmware is no longer in the catalogue.")
             default:
                 break
             }
@@ -438,7 +461,11 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
             node.loadingChild = nil
             switch result {
             case .success(let modules): node.children = modules.map(CatalogTreeNode.init(module:))
-            case .failure(let error): node.loadingChild = CatalogTreeNode(loadingText: Self.failure(error))
+            case .failure(let error):
+                node.loadingChild = CatalogTreeNode(loadingText: Self.failure(error))
+                // Read again with the catalogue, the branch open as it is.
+                self.readFailed = true
+                self.retryLater()
             }
             self.outline.reloadItem(node, reloadChildren: true)
             self.chooseAgain()

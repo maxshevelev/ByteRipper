@@ -1398,8 +1398,15 @@ manifests such as `recount-stats --apply` at an install — is in the step's `mo
 A publish that also links its module may come as two steps, the module's and then the
 book's, a moment apart; the tab shows the first and is right after the second. The app's Analysis Server tab reads the catalogue
 again on either, and on a resync, in place: the branches open stay open, the node chosen stays
-chosen. No polling: a server from before this field never says it, and the tab then follows the
-modules' changes alone; a book change shows at Refresh or at a new connection.
+chosen. No polling while reads succeed. A server from before this field never says it, and the tab then
+follows the modules' changes alone; a book change shows at a new connection, which is then the way
+to see it (every server installed since 2026-12-23 says the field). The tab has no Refresh button
+(the person's word, 2026-12-23): a failed read is tried again by itself while the connection holds —
+at the next step of the feed, when the tab comes forward, and after 2 s, then twice as long each time up to
+a minute. These retries run only after a failed read and stop at the first read that succeeds: they are
+no polling of a catalogue on screen. A failed read leaves a tree already on screen as it is — its
+branches, choice and scroll — while it is tried again; only a read with nothing to show puts up the
+reason. A branch whose modules could not be read is read again with it.
 
 **Takes** these arguments, all optional, at most one of the first four:
 
