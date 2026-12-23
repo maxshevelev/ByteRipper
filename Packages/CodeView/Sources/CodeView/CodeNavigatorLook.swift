@@ -22,17 +22,29 @@ public enum CodeNavigatorLook {
     /// The navigator's row height, for its font.
     public static var rowHeight: CGFloat { CodePaneView.navigatorRowHeight }
 
-    /// Dresses an outline as the navigator's list: the inset list with the
-    /// system's rounded selection, the navigator's rows, and no background of
-    /// its own — the navigator stands on the window's.
+    /// Dresses an outline as the navigator's lists are (`CodeNavigatorCell.dress`):
+    /// the inset list with the system's rounded selection, the navigator's
+    /// rows with no gaps between them — so the selection is the same band —
+    /// and no background of its own: the navigator stands on the window's.
+    ///
+    /// Two things differ, because this outline keeps AppKit's own disclosure
+    /// triangles where the navigator's cells draw theirs: a level is indented
+    /// by the outline, and the one column stays the width of the list rather
+    /// than growing to the widest row a branch opens — there is no sideways
+    /// scroll, a long name is cut short instead.
     public static func dress(_ outline: NSOutlineView, in scroll: NSScrollView) {
-        outline.style = .inset
-        outline.rowSizeStyle = .custom
-        outline.rowHeight = rowHeight
-        outline.backgroundColor = .clear
-        outline.usesAlternatingRowBackgroundColors = false
+        CodeNavigatorCell.dress(outline)
+        outline.indentationPerLevel = indentation
+        outline.autoresizesOutlineColumn = false
+        outline.tableColumns.first?.resizingMask = .autoresizingMask
         scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = false
+        scroll.horizontalScrollElasticity = .none
     }
+
+    /// A level's step: AppKit's own, as the UEFI tree — the other inset
+    /// outline with AppKit's triangles — has it.
+    static let indentation: CGFloat = NSOutlineView().indentationPerLevel
 
     /// A row's mark at the navigator's size; `selected` is the mark on a
     /// selected row, on its light plate.
