@@ -371,6 +371,30 @@ final class CodeRecordSectionViewTests: XCTestCase {
         XCTAssertEqual(panel.table.selectedRow, -1, "the row is gone")
     }
 
+    /// The GPIO link of a pin's popover names the pin alone (`GPA3`); the
+    /// row it opens is keyed `pin GPA3`.
+    func testAPinOpensItsGPIORowByItsValue() throws {
+        let gpio = try panel(["gpio": ["status": "complete", "rows": [
+            ["pin": "GPJ5", "direction": "in", "function": "Lid switch.", "group": "input", "confidence": "established"],
+            ["pin": "GPA3", "direction": "out", "function": "Power LED.", "confidence": "established"]]]], show: "gpio")
+        gpio.open("gpio", key: "GPA3")
+        XCTAssertEqual(gpio.listText(row: gpio.table.selectedRow), "GPA3  Power LED")
+        gpio.open("gpio", key: "pin GPJ5")
+        XCTAssertEqual(gpio.listText(row: gpio.table.selectedRow), "GPJ5  Lid switch", "the key's text still opens it")
+    }
+
+    /// Between two revisions the rows are let go before the new ones are
+    /// read: the row the reader had is chosen again when they come.
+    func testARevisionWhoseRowsComeLaterKeepsTheSelectedRow() throws {
+        let object: [String: Any] = ["ec_ram": ram]
+        let panel = try self.panel(object, show: "ec_ram")
+        try select(panel, "0x10  Power state")
+        panel.setRecords(nil, statuses: nil, profile: .ecIteNds32)
+        XCTAssertEqual(panel.table.numberOfRows, 0, "the new revision's rows are not read yet")
+        panel.setRecords(try records(object), statuses: nil, profile: .ecIteNds32)
+        XCTAssertEqual(panel.listText(row: panel.table.selectedRow), "0x10  Power state")
+    }
+
     /// Pictures for a person to look at, light and dark, at three widths.
     func testRenderPictures() throws {
         guard let folder = ProcessInfo.processInfo.environment["RECORDS_PNG_DIR"] else { return }

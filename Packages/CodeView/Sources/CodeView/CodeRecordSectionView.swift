@@ -97,7 +97,10 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
 
     /// Notes the shown record's selected row and scroll in `places`.
     private func rememberPlace() {
-        guard let recordID, record != nil else { return }
+        // A record with no rows on screen has no place to give: between two
+        // revisions the rows are let go before the new ones are read, and
+        // noting that empty list would lose the row the reader had.
+        guard let recordID, record != nil, !allRows.isEmpty else { return }
         let selected = table.selectedRowIndexes
         let key = selected.count == 1 ? values(atRow: selected.first!).map(section.keyText) : nil
         places[recordID] = (key, tableScroll.contentView.bounds.origin)
@@ -913,8 +916,16 @@ final class CodeRecordSectionView: CodeNavigatorTreePanel {
         return record.key.contains { row[$0]?.text == key }
     }
 
-    /// Opens record `id` at the row whose key is `key`.
-    func open(_ id: String, key: String) { showRef(id, key: key) }
+    /// Opens record `id` at the row whose key is `key` — the key's text
+    /// (`pin GPF0`), or a value of one of its key columns (`GPF0`).
+    func open(_ id: String, key: String) {
+        if let record = profile?.records.first(where: { $0.id == id }),
+           let row = records[id]?.rows.first(where: { keyMatches($0, key, in: id) }) {
+            showRef(id, key: ModuleRecords.rowKey(row, key: record.key))
+        } else {
+            showRef(id, key: key)
+        }
+    }
 
     private func showRef(_ target: String, key: String) {
         pendingSelection = key

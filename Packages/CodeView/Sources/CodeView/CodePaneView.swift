@@ -1384,9 +1384,16 @@ import ToolModuleKit
         chosenHeading = nil
         revealInNavigator(model.lines[line].function)
         let previous = state.function
+        let arriving = model.lines[line].function
+        if arriving != previous { keepTopLine(leaving: previous, for: arriving) }
         state.selectLine(line)
         syncModeToSelection()
         redrawCallTree(leaving: previous)
+        // A line of another function is that function arrived at: its own
+        // comparison, not the one of the function left behind.
+        if arriving != previous, state.function == arriving {
+            arrive(at: arriving, leaving: previous)
+        }
         drawSelection()
     }
 

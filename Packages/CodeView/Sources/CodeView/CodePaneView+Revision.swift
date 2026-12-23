@@ -234,18 +234,33 @@ extension CodePaneView {
         chosenHeading = nil
         if let node = state.node { leaveNode(node) }
         let previous = state.function
-        // The function being left keeps the line it was read at; the one
-        // arrived at is read from its own, in `updateC` and `updateDiff`.
-        if let previous, previous != index, model.functions.indices.contains(previous),
-           !model.isPending(previous), let line = currentTopLine() {
-            topLines[model.functions[previous].entry.description] = line
-        }
+        keepTopLine(leaving: previous, for: index)
         // A caller can point at a function the current search or list hides:
         // show Functions, with the filter cleared, before selecting it.
         revealInNavigator(index)
         state.selectFunction(index)
         syncModeToSelection()
         redrawCallTree(leaving: previous)
+        arrive(at: index, leaving: previous)
+        drawSelection()
+        if notify, let range = model.moduleRange(ofFunction: index) {
+            onFocusRange?(range)
+        }
+    }
+
+    /// The function being left keeps the line it was read at; the one
+    /// arrived at is read from its own, in `updateC` and `updateDiff`.
+    func keepTopLine(leaving previous: Int?, for index: Int?) {
+        if let previous, previous != index, model.functions.indices.contains(previous),
+           !model.isPending(previous), let line = currentTopLine() {
+            topLines[model.functions[previous].entry.description] = line
+        }
+    }
+
+    /// What arriving at function `index` from `previous` changes, however
+    /// the reader got there — the list, a link, Back, a search's line: the
+    /// marks seen, and the comparison the function itself is shown with.
+    func arrive(at index: Int, leaving previous: Int?) {
         noteSeen(index)
         // Arriving at a function a revision changed does not take its New
         // mark: the reader sees which function changed while reading it, and
@@ -266,10 +281,6 @@ extension CodePaneView {
         // mark is about even after further revisions have arrived.
         applyOpenComparison(for: index)
         updateProblemLine()
-        drawSelection()
-        if notify, let range = model.moduleRange(ofFunction: index) {
-            onFocusRange?(range)
-        }
     }
 
     /// The function on screen, by the entry that outlives a revision.

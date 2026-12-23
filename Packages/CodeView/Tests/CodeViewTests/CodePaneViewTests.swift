@@ -1978,6 +1978,30 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertTrue(view.diffText.contains("void Short(void)"), view.diffText)
     }
 
+    /// A line of another function — a link, Back, a search's line — is that
+    /// function arrived at: its own code, not the comparison of the function
+    /// left behind.
+    func testALineOfAnotherFunctionLeavesTheComparisonBehind() throws {
+        let current = try artifactForLines("void Long(void)\n{\n  A();\n}\n", "void Short(void)\n{\n  B();\n}\n")
+        let baseline = try artifactForLines("void Long(void)\n{\n  Old();\n}\n", "void Short(void)\n{\n  B();\n}\n")
+        let view = CodePaneView(manifest: manifest(), artifact: current,
+                                moduleBytes: teModule(), hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 300)
+        view.layoutSubtreeIfNeeded()
+        view.selectFunction(at: 0)
+        view.setComparisonRevision(54, artifact: baseline, pinned: true)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(view.showsRevisionDiff)
+        let line = try XCTUnwrap(view.model.lines.firstIndex { $0.function == 1 })
+        view.select(line: line)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.state.function, 1)
+        XCTAssertFalse(view.showsRevisionDiff, "Short has no comparison of its own")
+        view.select(line: try XCTUnwrap(view.model.lines.firstIndex { $0.function == 0 }))
+        view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(view.showsRevisionDiff, "back at Long, its own comparison")
+    }
+
     private func artifactForLines(_ long: String, _ short: String) throws -> CodeArtifact {
         let json: [String: Any] = [
             "script_version": 2, "program": ["image_base": "0x0"],
