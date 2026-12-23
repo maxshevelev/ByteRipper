@@ -202,11 +202,14 @@ body this module gives its entry (`recut`) is left for the next publish, since t
 not decided yet. A dry run works out the same settlement, lists it and changes nothing. A project of an older build is brought to these states once, when it is opened.
 
 A `candidate` whose body changed stays a candidate. An entry that was taken out and is
-restored links nothing by itself: it is listed in `to_link`.
+restored links nothing in a project by itself: it is listed in `to_link`. The stored analyses
+link at once (§7.7, S2).
 
 **M4. `linked` → `own` never leaves a function without text.** In F6, F8 and F9, if
 the project holds no text of its own for the function, it takes the entry's, as a
 starting text of the module. All transitions to `own` go through the same code.
+A publish that makes one names it in `library_unlinked` with the text it has now: `text: "project"`,
+the review's from before the link, or `text: "entry"`.
 
 **Tools that write many functions** — `ghidra_sibling_transfer` and
 `ghidra_similar_match` — use these transitions and no others. A function linked in the
@@ -258,7 +261,8 @@ A refusal carries: `code` (from the tool's list), `at` (address or name), `text`
 searching the owner's message for the words "untaken entry text at".
 
 **M9. An unexpected error is `failed`**, with the exception's name in the log and
-not presented as a refusal. An agent can then tell "you may not" from "we broke".
+not presented as a refusal. An agent can then tell "you may not" from "we broke". One failure
+has a code of its own, `store_unreadable` (§7.7, S3), because it names the file to repair.
 
 **M10. A loop of reads cannot exhaust the server.** Any read or write of a module
 runs its owner, a Ghidra process, until it has been idle for half an hour. The
@@ -382,8 +386,12 @@ Two cases are not decided by the facts alone, and neither links by itself:
    waits for it: a link leads to functions that are links themselves.
 7. **An entry recorded without its calls** stays possible but is only offered, as
    `calls_unknown`. Other callees are another function (the person, 2026-11), so what is
-   not known cannot be taken as agreement. A review that links it lets the next publish
-   complete the entry (§7.5).
+   not known cannot be taken as agreement. The calls are read from the entry's code, so a
+   store of form 2 (§7.7, S4) holds none such.
+
+Two facts of the entry itself decide last: its code gives the function's bytes at this module's
+addresses, and its library may call the library of every entry it calls (§7.6). Where one does
+not hold, the entry goes out and step 4 is done again, until no entry goes out.
 
 **R1. A mark chooses among entries the facts allow. It never overrules the facts.**
 
@@ -441,7 +449,7 @@ temporary in an entry others hold stays in the module and refuses nothing (the p
 2026-11-16).
 
 Two completions write to an entry with no new version, because they say nothing new of
-the function: the code, constants, equates and referenced bytes an older entry lacks,
+the function: the constants, equates and referenced bytes an older entry lacks,
 given by a module for which the entry is identified; and the same C printed anew by the
 module it came from. Both are part of the plan and listed in the answer.
 
@@ -455,6 +463,66 @@ constant; was not taken out.
 
 Candidates that call each other are judged together: the largest set that can enter
 enters in the plan, and the others are refused with the callee that stopped them.
+
+### 7.7 A function of a stored analysis is a link or the module's own
+
+(The person, 2026-12-23: "it is impossible, the store's structure does not allow it".)
+
+A function of a stored analysis is a **link** when §7.2 gives it one entry; the module then holds
+no text of it. Every other function is **the module's own**, and is not a library function,
+whatever its bytes. There is no third form: no library function with text of the module, and no
+link that leads nowhere. A link once made stays one until the module's own publish decides about
+it again (F8, F9): a registry that learns more meanwhile never puts text into a module.
+
+- **S1. One door.** A stored analysis and the registry's index are written through one function
+  of the store. It decides link or own for every function that comes with its text by §7.2, from the
+  registry as it will stand after the write. A link that stands is left, or moved by a split,
+  except in its module's own publish. A link that comes from outside, in a bundle, is taken only
+  where this registry has that entry or record for that body, with its code; otherwise that
+  analysis is skipped, with the reason. Every writer passes it, whatever it writes there: no other code has the
+  way to these files. A mirror is no such store: it copies what the served store decided, and
+  has no form (S6). A reading an import keeps aside is no stored analysis; it passes the door
+  when it is chosen.
+- **S2. One commit.** A write of the registry after which §7.2 gives an entry to a function
+  stored as a module's own makes that function a link in the same commit (P9), in every stored
+  analysis: the index and all of them, or nothing. So does a split, which moves links to the
+  entry that now holds their body. It is told by the effect, not by the kind of the write: an
+  entry added, restored or taken out, a body, code or referenced bytes learned. What §7.2 reads
+  is therefore in the index itself, the language of each entry and the table of libraries
+  included; a build that declares another table writes it as a change of the registry, before it
+  opens any route. The revision's number does not move, and `relinked_from` names what the
+  analysis was.
+- **S3. What cannot be read stops the write.** The index, a stored analysis that holds the
+  body or cannot say whether it does, an entry's code: the write is not made and answers
+  `store_unreadable`, which names the file and the module, and nothing is written. The analysis
+  the write itself replaces or removes does not stop it: that write is the repair. An index
+  that cannot be read is never an empty one. A store that has no index holds no entries.
+- **S4. An entry has its code.** The registry takes and restores no body without its code, so
+  whether a function is the entry can always be answered. What else an older entry lacks (its
+  referenced bytes, equates) may stay unknown, and §7.2 says what that decides.
+- **S5. What was taken out stays readable.** A body taken out leaves its entry, its text and its
+  code in the registry as a record nothing new links to. A link made before leads to the record
+  and is read with its text and code, so it is still a link and the module still holds no copy.
+  Every link is read as the entry or record it names, whatever the registry has learned since;
+  only the module's publish judges it again.
+  The module makes the function its own at its next publish (F8, M4), and so its callers where
+  the facts then refute them (F9). A restore makes the record an entry again: the links left are
+  links to it as they stand, and a function given back meanwhile is linked if §7.2 gives it the
+  entry (S2).
+- **S6. The store's form.** `store.json` says form 2, and a build writes only into the form it
+  knows. A store with neither an analysis nor a registry is new and starts in form 2; one that
+  has them and no `store.json`, or one that names no form 2, is of form 1; a `store.json` that cannot be read is an error, never
+  a new store. A build from before the form was checked finds a directory where its lock was, so
+  it reads such a store and cannot write it. A store of form 1 gets there once, with the server
+  stopped: the walk refuses to begin while a publish's journal is open, or when an
+  entry has no code that a stored analysis could give it, or a link leads to no entry and no
+  record, and names each: the body is taken out, or a module that has it published, with the
+  build before; it takes the old lock away
+  first and writes the form last, so that no build writes between, and it may be repeated. The way back is the backup from before it.
+  The command is deleted when the live store is through; the commit that still has it is named
+  here, for a backup of form 1.
+
+Nothing counts copies or repairs them afterwards: there is no such state to count.
 
 ## 8. `ghidra_publish`
 
@@ -472,7 +540,7 @@ enters in the plan, and the others are refused with the callee that stopped them
 - **P3.** The dry run and the publish make the same plan with the same code.
 - **P4.** The stored revision holds the links the plan named, no more and no fewer. So do
   the revisions of other modules that a new entry links.
-- **P5.** With no write since the last publish, and the same exporter, the revision is the same.
+- **P5.** With no write since the last publish, the same exporter and the same registry, the revision is the same.
 - **P6.** Once stored, it is finished even if the server or the owner stops.
 - **P7.** What a publish took is `linked` and published; what it did not take is as before.
 
@@ -588,6 +656,7 @@ was stored.
 | `replaces_type` | each type and who wrote it | align; or propose |
 | `entry_exists` | a candidate is identified as an entry | `library_apply` |
 | `reason_unused` | `entry_reasons` names an entry this publish does not move | drop it |
+| `store_unreadable` | a file the decision needs cannot be read (§7.7, S3); the file and the module. Of the class `failed`, before anything is written; every other writer of the registry or of an analysis answers it too | report |
 
 **P8.** `name_taken` can never name the entry the function is identified as: that case is
 `same`, `addition` or `replacement`. Six reports were exactly this contradiction.
@@ -606,8 +675,7 @@ revision is stored. All of them are kept, none takes another's place.
 | Code | What was not done |
 |---|---|
 | `library_settle` | the module's links were not settled with the registry: before the export of a publish, or as `ghidra_create` opened the module |
-| `library_relink` | the other modules holding a body were not linked to it |
-| `library_facts` | an entry did not learn its equates or the bytes it reads |
+| `library_facts` | an entry did not learn its equates |
 | `library_marks` | the project was not told which entries its functions are |
 | `types_merge` | the review's types were not merged into the shared archive |
 | `project_kept` | the project was not packed into the store |
@@ -701,6 +769,7 @@ and refusal codes that no case names, and fails when there is one.
 | Identity | each step of §7.2: agrees, differs, unknown on either side; one, several, none left; with a right, a refuted and no mark, and two marks that contradict each other; normal and short body; an entry without calls; a callee with several entries; thunk and external callees; self-call, tail jump, two functions calling each other, a chain of three; each language |
 | Identity is one | the same program asked through `ghidra_library`, apply, dry run, publish and the stored revision gives the same entry for every function |
 | Function states | every transition F1–F14; every event in every state it is not for, refused with nothing changed |
+| Link or own | for each writer of S1: a library function arrives as text and is stored as a link; the index, another module's analysis and an entry's code unreadable, each answered with nothing written, and the write that replaces the unreadable analysis taken; a taken-out body read through its link, then published, then restored; a split; an entry that learns the bytes that decide between two; a bundle's link to an entry this registry lacks; a caller that waits for a short body; the registry changed between the plan and the commit; stopped after each file of the commit; every stored analysis read afterwards holds links and own functions only |
 | Verdicts | every row of §7.5, from the entry's module and from another; decided by proposal, by origin, not decided; the entry changed since the review |
 | Admission | every rule of §7.6, alone and for a group of candidates where one fails |
 | Publish | first, unchanged, changed; every refusal alone; several at once; with and without review, description, types |

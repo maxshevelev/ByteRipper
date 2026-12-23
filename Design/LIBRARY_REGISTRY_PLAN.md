@@ -324,14 +324,14 @@ place exists, and the structure, not a rule, is what says so.
 - **Bringing an existing store to this form.** `byteripper-cas relink-modules --apply`, with
   the server stopped, and `library-holdings` to count before and after. No Ghidra is run.
   The registry's index changes once: every body the registry holds without code learns it
-  from a stored analysis, the entry's source module first. No number or version moves. A store-wide count afterwards is `library_registry`
-  `show: "modules"`.
+  from a stored analysis, the entry's source module first. No number or version moves. (The stored form is `TOOL_CONTRACTS.md` §7.7 now; both
+  commands go when the live store has been brought to form 2.)
 - **What stays transitional, and until when.** Only an old project's marks: `retireLibraryTags`
   and the tag fallback in `markKind` read a kept project's old tags once. They go when every
   kept project has published once under this code. The decoder has no transitional line.
 - **Known consequences.** An app older than this form cannot decode a link row, so the app and
-  the server ship together. A taken-out link reads as a `FUN_` placeholder, with the registry's
-  instructions, until its project publishes again. A function whose project holds a mark but
+  the server ship together. A taken-out link reads with the text and code the
+  registry keeps of it, until its project publishes again (`TOOL_CONTRACTS.md` §7.7, S5). A function whose project holds a mark but
   whose code does not bind becomes the module's at the next publish, with the entry's name and
   no text. The registry's own review (the entry object) still records the instructions of the
   review it came from; the panel and the tools read the code object.
