@@ -117,9 +117,12 @@ final class CatalogNodeCard: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     /// The pane's ordinary background, as a document's: white in light mode.
+    /// Within the card's bounds only: since macOS 14 a view does not clip to
+    /// its bounds, and the rect to draw may reach over its neighbours — a
+    /// fill of all of it covered the catalogue tree and the state line.
     override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
-        dirtyRect.fill()
+        dirtyRect.intersection(bounds).fill()
     }
 
     // MARK: - What it shows
