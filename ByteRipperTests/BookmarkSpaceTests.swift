@@ -219,9 +219,9 @@ final class BookmarkSpaceTests: XCTestCase {
     func testTheBookmarkCommandsAreOffInADecompressedPart() throws {
         let part = try makePart(at: 0x100, length: 0x40, kind: .decompressed)
         part.controller.fragments.expand(part.id, animated: false)
-        let toggle = NSMenuItem(title: "", action: #selector(MainViewController.toggleBookmark),
+        let toggle = NSMenuItem(title: "", action: #selector(SurfaceCommands.toggleBookmark),
                                 keyEquivalent: "")
-        let edit = NSMenuItem(title: "", action: #selector(MainViewController.editBookmark),
+        let edit = NSMenuItem(title: "", action: #selector(SurfaceCommands.editBookmark),
                               keyEquivalent: "")
 
         XCTAssertTrue(part.pane === part.controller.activePane, "the panel is in front")
@@ -259,14 +259,14 @@ final class BookmarkSpaceTests: XCTestCase {
         let part = try makePart(at: 0x100, length: 0x40)
         part.controller.fragments.expand(part.id, animated: false)
         var forms: [GoToBookmarksController] = []
-        part.controller.goToFormPresenter = { form in
+        part.controller.dialogs.goToFormPresenter = { form in
             form.loadViewIfNeeded()
             form.dismissForm = {}
             forms.append(form)
         }
         part.controller.windowModel.bookmarkStore.add(rowContaining: 0x120, name: "inside")
 
-        part.controller.goToPosition()
+        part.controller.frontSurface.commands.goToPosition()
 
         let form = try XCTUnwrap(forms.first)
         XCTAssertNil(form.unavailable)
@@ -280,14 +280,14 @@ final class BookmarkSpaceTests: XCTestCase {
         let part = try makePart(at: 0x100, length: 0x40, kind: .decompressed)
         part.controller.fragments.expand(part.id, animated: false)
         var forms: [GoToBookmarksController] = []
-        part.controller.goToFormPresenter = { form in
+        part.controller.dialogs.goToFormPresenter = { form in
             form.loadViewIfNeeded()
             form.dismissForm = {}
             forms.append(form)
         }
         part.controller.windowModel.bookmarkStore.add(rowContaining: 0x120, name: "inside")
 
-        part.controller.goToPosition()
+        part.controller.frontSurface.commands.goToPosition()
 
         let form = try XCTUnwrap(forms.first)
         let message = try XCTUnwrap(form.unavailable)

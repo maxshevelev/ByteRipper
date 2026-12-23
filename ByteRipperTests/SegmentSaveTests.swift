@@ -63,9 +63,9 @@ final class SegmentSaveTests: XCTestCase {
     /// returns it — the test drives its `saveAll`/`savePiece` closures directly.
     private func capturedForm(_ controller: MainViewController) throws -> SegmentsFormController {
         var captured: SegmentsFormController?
-        controller.segmentsFormPresenter = { captured = $0 }
-        controller.showSegments()
-        controller.segmentsFormPresenter = nil
+        controller.dialogs.segmentsFormPresenter = { captured = $0 }
+        controller.frontSurface.commands.showSegments()
+        controller.dialogs.segmentsFormPresenter = nil
         return try XCTUnwrap(captured, "showSegments must present the form")
     }
 
@@ -74,19 +74,19 @@ final class SegmentSaveTests: XCTestCase {
     /// write runs inline (any error captured).
     private func wire(_ controller: MainViewController, _ capture: SaveCapture,
                       directory: URL, file: URL? = nil) {
-        controller.segmentDirectoryPanel = { panel in
+        controller.dialogs.segmentDirectoryPanel = { panel in
             capture.directoryPanel = panel
             return directory
         }
-        controller.segmentSavePanel = { panel in
+        controller.dialogs.segmentSavePanel = { panel in
             capture.savePanel = panel
             return file
         }
-        controller.segmentWriteConfirm = { alert in
+        controller.dialogs.segmentWriteConfirm = { alert in
             capture.alert = alert
             return .alertFirstButtonReturn  // Save
         }
-        controller.segmentWriteRunner = { parts, storage, dir in
+        controller.dialogs.segmentWriteRunner = { parts, storage, dir in
             do { try SegmentWriter.write(parts, from: storage, to: dir) }
             catch { capture.writeError = error }
         }
@@ -206,12 +206,12 @@ final class SegmentSaveTests: XCTestCase {
         let directory = try makeOutputDirectory()
         let form = try capturedForm(controller)
         let capture = SaveCapture()
-        controller.segmentDirectoryPanel = { _ in directory }
-        controller.segmentWriteConfirm = { alert in
+        controller.dialogs.segmentDirectoryPanel = { _ in directory }
+        controller.dialogs.segmentWriteConfirm = { alert in
             capture.alert = alert
             return .alertSecondButtonReturn  // Cancel
         }
-        controller.segmentWriteRunner = { parts, storage, dir in
+        controller.dialogs.segmentWriteRunner = { parts, storage, dir in
             do { try SegmentWriter.write(parts, from: storage, to: dir) }
             catch { capture.writeError = error }
         }

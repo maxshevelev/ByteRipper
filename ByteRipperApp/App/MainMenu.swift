@@ -444,7 +444,7 @@ import Localization
         // Select Block leads the selection block: it selects a named block from
         // the caret, alongside Fill and Select All.
         // help: menu.edit.select-block
-        add(L("Select Block…"), #selector(MainViewController.selectBlock), MenuCommandID.selectBlock)
+        add(L("Select Block…"), #selector(SurfaceCommands.selectBlock), MenuCommandID.selectBlock)
         // help: menu.edit.fill
         add(L("Fill Selection with…"), #selector(SurfaceCommands.fillSelectionWithBytes), MenuCommandID.fill)
         // help: menu.edit.select-all
@@ -480,14 +480,14 @@ import Localization
         // Add Bookmark on a row with no mark, Delete Bookmark on one that has
         // (set as the menu is validated).
         // help: menu.edit.bookmark-toggle
-        add(L("Add Bookmark"), #selector(MainViewController.toggleBookmark), MenuCommandID.toggleBookmark)
+        add(L("Add Bookmark"), #selector(SurfaceCommands.toggleBookmark), MenuCommandID.toggleBookmark)
         // ⇧⌘D edits the caret's row's mark — its address and its name. Making one
         // is ⌘D's job, which opens the same popover, so this command only ever
         // edits, and is greyed out on a row that carries no mark (§20.3).
         // help: menu.edit.bookmark-edit
-        add(L("Edit Bookmark…"), #selector(MainViewController.editBookmark), MenuCommandID.editBookmark)
+        add(L("Edit Bookmark…"), #selector(SurfaceCommands.editBookmark), MenuCommandID.editBookmark)
         // help: menu.edit.go-to
-        add(L("Go To Position…"), #selector(MainViewController.goToPosition), MenuCommandID.goTo)
+        add(L("Go To Position…"), #selector(SurfaceCommands.goToPosition), MenuCommandID.goTo)
         // The segment pair (§21.3). No key equivalents: both are deliberate acts
         // reached from a menu, and the fast path is Split Here at «address» in the dump's own
         // context menu. Add Cut… opens the offset-and-description popover;
@@ -496,15 +496,15 @@ import Localization
         // validation to name the piece and its neighbour ("Merge S1 into S0").
         editMenu.addItem(.separator())
         // help: menu.edit.add-cut
-        add(L("Add Cut…"), #selector(MainViewController.addCut), MenuCommandID.addCut)
+        add(L("Add Cut…"), #selector(SurfaceCommands.addCut), MenuCommandID.addCut)
         // help: menu.edit.merge
-        add(L("Merge"), #selector(MainViewController.removeSegment(_:)), MenuCommandID.merge)
+        add(L("Merge"), #selector(SurfaceCommands.removeSegment(_:)), MenuCommandID.merge)
         // Segments…: the partition's own form (§21.4) — the list the two
         // commands above edit, with a row editor and the Save All button.
         // ⌥⌘S opens it: ⌘S is Save and ⇧⌘S is Save As, so the form takes the
         // Option variant.
         // help: menu.edit.segments
-        add(L("Segments…"), #selector(MainViewController.showSegments), MenuCommandID.segments)
+        add(L("Segments…"), #selector(SurfaceCommands.showSegments), MenuCommandID.segments)
         return editMenu
     }
 }

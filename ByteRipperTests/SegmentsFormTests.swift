@@ -76,7 +76,7 @@ final class SegmentsFormTests: XCTestCase {
             wc.close()
         }
         var forms: [SegmentsFormController] = []
-        controller.segmentsFormPresenter = { form in
+        controller.dialogs.segmentsFormPresenter = { form in
             form.loadViewIfNeeded()
             form.dismissForm = {}
             forms.append(form)
@@ -521,7 +521,7 @@ final class SegmentsFormTests: XCTestCase {
         let pane = controller.windowModel.pane1
         pane.segmentStore.addCut(at: 8)
 
-        controller.showSegments()
+        controller.frontSurface.commands.showSegments()
         let form = try XCTUnwrap(forms().first)
         XCTAssertEqual(form.segments.map(\.range), [0..<8, 8..<0x100])
         form.selectSegment(atIndex: 0)

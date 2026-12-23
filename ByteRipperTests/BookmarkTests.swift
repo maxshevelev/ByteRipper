@@ -446,7 +446,7 @@ final class BookmarkTests: XCTestCase {
         let controller = try XCTUnwrap(wc.mainViewController)
         let editMenu = MainMenu.makeEditMenu()
         let item = try XCTUnwrap(editMenu.items.first {
-            $0.action == #selector(MainViewController.toggleBookmark)
+            $0.action == #selector(SurfaceCommands.toggleBookmark)
         }, "an Edit item toggling a bookmark")
 
         XCTAssertFalse(controller.validateMenuItem(item), "no file open → disabled")
@@ -867,9 +867,9 @@ final class BookmarkTests: XCTestCase {
     /// popover: one anchored in a window that is never on screen closes the
     /// instant it opens, and what these tests are about is the commands.
     private func captureEditing(_ controller: MainViewController)
-        -> () -> [MainViewController.BookmarkEditRequest] {
-        var requests: [MainViewController.BookmarkEditRequest] = []
-        controller.bookmarkEditPresenter = { request in
+        -> () -> [PaneDialogs.BookmarkEditRequest] {
+        var requests: [PaneDialogs.BookmarkEditRequest] = []
+        controller.dialogs.bookmarkEditPresenter = { request in
             requests.append(request)
             return {}      // dismissing a captured request needs no popover
         }
@@ -889,7 +889,7 @@ final class BookmarkTests: XCTestCase {
         let requests = captureEditing(controller)
         controller.windowModel.pane1.moveCaret(to: 20)
 
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         XCTAssertEqual(store.bookmarks.map(\.row), [16], "the mark appears before the name")
         XCTAssertEqual(requests().count, 1)
         let request = try XCTUnwrap(requests().first)
@@ -903,7 +903,7 @@ final class BookmarkTests: XCTestCase {
 
         // ⌘D, a name, Return: the mark keeps what was typed, trimmed.
         controller.windowModel.pane1.moveCaret(to: 40)
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         XCTAssertEqual(requests().count, 2, "the second ⌘D asked for a name of its own")
         let named = try XCTUnwrap(requests().last)
         named.commit(named.row, "  ME region ")
@@ -913,7 +913,7 @@ final class BookmarkTests: XCTestCase {
 
         // ⌘D, correct the address, Return: the new mark moves before it is named.
         controller.windowModel.pane1.moveCaret(to: 0x50)
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         try XCTUnwrap(requests().last).commit(0x80, "vendor block")
         XCTAssertEqual(store.bookmarks, [Bookmark(row: 16, name: ""),
                                          Bookmark(row: 32, name: "ME region"),
@@ -937,7 +937,7 @@ final class BookmarkTests: XCTestCase {
 
         // Double-clicking the address on row 5 (offset 0x50) marks that row and
         // opens the naming popover. The caret does not move while it is up.
-        controller.handleOffsetDoubleClick(in: pane, rowContaining: 0x50)
+        controller.dialogs.handleOffsetDoubleClick(in: pane, rowContaining: 0x50)
         XCTAssertEqual(controller.windowModel.bookmarkStore.bookmarks.map(\.row), [0x50],
                        "the mark landed on the double-clicked row")
         XCTAssertEqual(pane.hexSelection().start, 0,
@@ -958,7 +958,7 @@ final class BookmarkTests: XCTestCase {
         let requests = captureEditing(controller)
         controller.windowModel.pane1.moveCaret(to: 20)
 
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         try XCTUnwrap(requests().first).cancel()
         XCTAssertTrue(store.bookmarks.isEmpty, "Esc undoes the marking too")
     }
@@ -973,7 +973,7 @@ final class BookmarkTests: XCTestCase {
         controller.windowModel.pane1.moveCaret(to: 20)
         store.add(rowContaining: 20, name: "ME region")
 
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         XCTAssertTrue(store.bookmarks.isEmpty)
         XCTAssertTrue(requests().isEmpty, "removing a mark asks nothing")
     }
@@ -988,7 +988,7 @@ final class BookmarkTests: XCTestCase {
         controller.windowModel.pane1.moveCaret(to: 20)
         store.add(rowContaining: 20, name: "ME region")
 
-        controller.editBookmark()
+        controller.frontSurface.commands.editBookmark()
         try XCTUnwrap(requests().first).commit(0x60, "ME region")
 
         XCTAssertEqual(store.bookmarks, [Bookmark(row: 0x60, name: "ME region")],
@@ -1007,7 +1007,7 @@ final class BookmarkTests: XCTestCase {
         controller.windowModel.pane1.moveCaret(to: 20)
         store.add(rowContaining: 20, name: "ME region")
 
-        controller.editBookmark()
+        controller.frontSurface.commands.editBookmark()
         let request = try XCTUnwrap(requests().first)
         let delete = try XCTUnwrap(request.delete, "editing an existing mark can remove it")
         delete()
@@ -1016,7 +1016,7 @@ final class BookmarkTests: XCTestCase {
 
         // The row is bare again, so ⌘D makes a new mark — which is offered no
         // Delete at all.
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         XCTAssertEqual(requests().count, 2, "⌘D asked to name the new mark")
         XCTAssertNil(try XCTUnwrap(requests().last).delete,
                      "a mark still being named has no Delete: Esc is its way out")
@@ -1032,13 +1032,13 @@ final class BookmarkTests: XCTestCase {
         controller.windowModel.pane1.moveCaret(to: 20)
         store.add(rowContaining: 20, name: "ME region")
 
-        controller.editBookmark()
+        controller.frontSurface.commands.editBookmark()
         let first = try XCTUnwrap(requests().first)
         XCTAssertEqual(first.existingName, "ME region")
         first.commit(first.row, "descriptor")
         XCTAssertEqual(store.bookmarks, [Bookmark(row: 16, name: "descriptor")])
 
-        controller.editBookmark()
+        controller.frontSurface.commands.editBookmark()
         try XCTUnwrap(requests().last).cancel()
         XCTAssertEqual(store.bookmarks, [Bookmark(row: 16, name: "descriptor")],
                        "Esc keeps the name the bookmark had")
@@ -1052,7 +1052,7 @@ final class BookmarkTests: XCTestCase {
         let requests = captureEditing(controller)
         controller.windowModel.pane1.moveCaret(to: 20)
 
-        controller.editBookmark()
+        controller.frontSurface.commands.editBookmark()
         XCTAssertTrue(requests().isEmpty)
         XCTAssertTrue(controller.windowModel.bookmarkStore.bookmarks.isEmpty)
     }
@@ -1062,9 +1062,9 @@ final class BookmarkTests: XCTestCase {
         let (controller, close) = try makeControllerWithFile()
         defer { close() }
         let toggleItem = NSMenuItem(title: "Add Bookmark",
-                                    action: #selector(MainViewController.toggleBookmark), keyEquivalent: "d")
+                                    action: #selector(SurfaceCommands.toggleBookmark), keyEquivalent: "d")
         let renameItem = NSMenuItem(title: "Edit Bookmark…",
-                                    action: #selector(MainViewController.editBookmark), keyEquivalent: "D")
+                                    action: #selector(SurfaceCommands.editBookmark), keyEquivalent: "D")
         controller.windowModel.pane1.moveCaret(to: 20)
 
         XCTAssertTrue(controller.validateMenuItem(toggleItem), "a file is open")
@@ -1084,12 +1084,12 @@ final class BookmarkTests: XCTestCase {
     /// The Edit menu's two bookmark commands and their keys.
     func testEditMenuHasBothBookmarkCommands() throws {
         let items = MainMenu.makeEditMenu().items
-        let toggle = try XCTUnwrap(items.first { $0.action == #selector(MainViewController.toggleBookmark) })
+        let toggle = try XCTUnwrap(items.first { $0.action == #selector(SurfaceCommands.toggleBookmark) })
         XCTAssertEqual(toggle.title, "Add Bookmark", "until validation names it for the caret's row")
         XCTAssertEqual(toggle.keyEquivalent, "d")
         XCTAssertEqual(toggle.keyEquivalentModifierMask, [.command])
 
-        let rename = try XCTUnwrap(items.first { $0.action == #selector(MainViewController.editBookmark) })
+        let rename = try XCTUnwrap(items.first { $0.action == #selector(SurfaceCommands.editBookmark) })
         XCTAssertEqual(rename.title, "Edit Bookmark…", "the ellipsis says a dialog follows")
         // An upper-case key equivalent is how AppKit spells ⇧ — the menu shows
         // ⇧⌘D and matches shift+D, with no `.shift` in the mask (as Save As…).
@@ -1104,16 +1104,16 @@ final class BookmarkTests: XCTestCase {
         let (controller, close) = try makeControllerWithFile()
         defer { close() }
         var dismissals = 0
-        controller.bookmarkEditPresenter = { _ in { dismissals += 1 } }
+        controller.dialogs.bookmarkEditPresenter = { _ in { dismissals += 1 } }
         controller.windowModel.pane1.moveCaret(to: 20)
 
-        controller.toggleBookmark()
-        XCTAssertEqual(controller.editingRow, 16, "the popover is open on the new mark")
+        controller.frontSurface.commands.toggleBookmark()
+        XCTAssertEqual(controller.dialogs.editingRow, 16, "the popover is open on the new mark")
 
-        controller.toggleBookmark()      // ⌘D again: the mark goes
+        controller.frontSurface.commands.toggleBookmark()      // ⌘D again: the mark goes
         XCTAssertTrue(controller.windowModel.bookmarkStore.bookmarks.isEmpty)
         XCTAssertEqual(dismissals, 1, "and the popover goes with it")
-        XCTAssertNil(controller.editingRow)
+        XCTAssertNil(controller.dialogs.editingRow)
     }
 
     /// A change to a DIFFERENT row leaves the popover alone — it is still naming
@@ -1122,13 +1122,13 @@ final class BookmarkTests: XCTestCase {
         let (controller, close) = try makeControllerWithFile()
         defer { close() }
         var dismissals = 0
-        controller.bookmarkEditPresenter = { _ in { dismissals += 1 } }
+        controller.dialogs.bookmarkEditPresenter = { _ in { dismissals += 1 } }
         controller.windowModel.pane1.moveCaret(to: 20)
 
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         controller.windowModel.bookmarkStore.add(rowContaining: 40, name: "elsewhere")
         XCTAssertEqual(dismissals, 0)
-        XCTAssertEqual(controller.editingRow, 16)
+        XCTAssertEqual(controller.dialogs.editingRow, 16)
     }
 
     /// ⌘D on another row while a popover is open opens the new one and closes the
@@ -1138,14 +1138,14 @@ final class BookmarkTests: XCTestCase {
         let (controller, close) = try makeControllerWithFile()
         defer { close() }
         var dismissals = 0
-        controller.bookmarkEditPresenter = { _ in { dismissals += 1 } }
+        controller.dialogs.bookmarkEditPresenter = { _ in { dismissals += 1 } }
         controller.windowModel.pane1.moveCaret(to: 20)
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
 
         controller.windowModel.pane1.moveCaret(to: 40)
-        controller.toggleBookmark()
+        controller.frontSurface.commands.toggleBookmark()
         XCTAssertEqual(dismissals, 1, "the first popover was closed")
-        XCTAssertEqual(controller.editingRow, 32, "and the second is open on its own row")
+        XCTAssertEqual(controller.dialogs.editingRow, 32, "and the second is open on its own row")
         XCTAssertEqual(controller.windowModel.bookmarkStore.bookmarks.map(\.row), [16, 32],
                        "both marks stand: the first one was named, not abandoned")
     }
@@ -1176,7 +1176,7 @@ final class BookmarkTests: XCTestCase {
         let requests = captureEditing(controller)
         let pane = controller.windowModel.pane1
 
-        controller.handleOffsetDoubleClick(in: pane, rowContaining: 0x2A)
+        controller.dialogs.handleOffsetDoubleClick(in: pane, rowContaining: 0x2A)
         XCTAssertEqual(store.bookmarks.map(\.row), [0x20], "the clicked row is marked")
         let request = try XCTUnwrap(requests().first, "and named in the same popover as ⌘D's")
         XCTAssertEqual(request.row, 0x20)
@@ -1196,7 +1196,7 @@ final class BookmarkTests: XCTestCase {
         let requests = captureEditing(controller)
         store.add(rowContaining: 0x20, name: "ME region")
 
-        controller.handleOffsetDoubleClick(in: controller.windowModel.pane1, rowContaining: 0x2A)
+        controller.dialogs.handleOffsetDoubleClick(in: controller.windowModel.pane1, rowContaining: 0x2A)
 
         XCTAssertEqual(store.bookmarks, [Bookmark(row: 0x20, name: "ME region")],
                        "the mark and its name survive the click itself")

@@ -44,7 +44,14 @@ import ByteRipperCore
         #selector(findPreviousMatch),
         #selector(activateTool(_:)),
         #selector(toggleMinimap),
-        #selector(toggleMinimapOverview)
+        #selector(toggleMinimapOverview),
+        #selector(goToPosition),
+        #selector(selectBlock),
+        #selector(toggleBookmark),
+        #selector(editBookmark),
+        #selector(showSegments),
+        #selector(addCut),
+        #selector(removeSegment(_:))
     ]
 
     nonisolated static func handles(_ selector: Selector?) -> Bool {
@@ -407,6 +414,79 @@ import ByteRipperCore
         else { return }
         surface.minimap.setRenderMode(surface.minimapView.renderMode == .overview ? .detail : .overview)
     }
+
+    // MARK: - Places, bookmarks and segments (§10, §20, §21)
+
+    private var dialogs: PaneDialogs? { surface?.host?.dialogs }
+
+    /// ⌘L: the Go To / Bookmarks form with the offset field focused — the fast
+    /// path is unchanged, ⌘L, type, Return (§10.1). Tab moves the keyboard to
+    /// the bookmark list, the other half of the same window (§20.5).
+    @objc func goToPosition() {
+        if let pane { dialogs?.presentGoToForm(for: pane, focus: .offsetField) }
+    }
+
+    @objc func selectBlock() {
+        guard let pane, pane.isOpen else { return }
+        let sheet = SelectBlockSheetController(fileSize: pane.fileSize) { [weak self] selection in
+            self?.surface?.host?.recordJump(in: pane, byTool: false, top: nil)
+            pane.setSelection(selection)
+            // §10.2: show the block's START mid-pane, the way the Find bar
+            // centres a match — the block begins where the user looks.
+            self?.surface?.host?.filePaneView(for: pane)?.revealOffsetCentered(selection.start)
+        }
+        surface?.host?.presentAsSheet(sheet)
+    }
+
+    /// ⌘D: the active pane's caret row.
+    @objc func toggleBookmark() {
+        if let pane { dialogs?.toggleBookmarkInPane(pane, rowContaining: pane.hexSelection().start) }
+    }
+
+    /// ⇧⌘D: edits the mark on the active pane's caret row — its address and its
+    /// name. Enabled only when that row carries one: ⌘D is how a mark is made,
+    /// and it opens the same popover, so this command only ever edits (§20.3).
+    @objc func editBookmark() {
+        if let pane { dialogs?.editBookmarkInPane(pane, rowContaining: pane.hexSelection().start) }
+    }
+
+    /// Segments…: the partition's own form — the pieces in a table with a row
+    /// editor, a +/− footer, and the Save All button (§21.4). Presented like
+    /// the Go To form: a modal window that follows the pane's store, so a cut
+    /// made under it from the dump's own context menu is seen in the list.
+    @objc func showSegments() {
+        if let pane { dialogs?.presentSegmentsForm(pane: pane) }
+    }
+
+    /// Edit ▸ Add Cut…: the caret's offset, in a popover with a description —
+    /// the cut for an offset you know as a number rather than as a position
+    /// (§21.3). No key equivalent: a deliberate act reached from the menu. The
+    /// popover is centred in the pane, not anchored to the caret: it is a dialog
+    /// pre-filled with a number, not a pointer at a byte.
+    @objc func addCut() {
+        guard let pane else { return }
+        dialogs?.presentCutEditPopover(in: pane, prefill: pane.caretOffset,
+                                       anchoredToOffset: false, landsCaretOnTheCut: true)
+    }
+
+    /// Merge: merges the piece a position sits in into its neighbour (§21.3). It
+    /// acts on a position *inside* a piece — the caret's, from the Edit menu; the
+    /// right-clicked byte or address, from the context menu — not on a cut point.
+    /// The bytes are untouched: merging a piece changes how the file is read, not
+    /// the file. The menu title names the piece and the neighbour it merges into
+    /// ("Merge S1 into S0"), so it is never confused with deleting data.
+    @objc func removeSegment(_ sender: Any?) {
+        let (pane, position): (PaneViewModel, UInt64)
+        if let target = (sender as? NSMenuItem)?.representedObject as? OffsetContextTarget {
+            (pane, position) = (target.pane, target.offset)
+        } else {
+            guard let front = self.pane else { return }
+            pane = front
+            position = pane.caretOffset
+        }
+        guard let piece = pane.segmentStore.segment(containing: position) else { return }
+        pane.segmentStore.removePiece(at: piece.index)
+    }
 }
 
 // MARK: - Validation
@@ -446,8 +526,45 @@ extension SurfaceCommands: NSMenuItemValidation {
             return pane.isOpen
         case #selector(pasteInsert), #selector(deleteBytes), #selector(selectAll(_:)),
              #selector(saveDocument), #selector(saveDocumentAs),
-             #selector(findPattern), #selector(findNextMatch), #selector(findPreviousMatch):
+             #selector(findPattern), #selector(findNextMatch), #selector(findPreviousMatch),
+             #selector(goToPosition), #selector(selectBlock):
             return pane.isOpen
+        case #selector(toggleBookmark):
+            // The title says what ⌘D will do to the caret's row: add a mark,
+            // or delete the one that is there.
+            let marked = pane.bookmarks?.bookmark(atRowContaining: pane.hexSelection().start) != nil
+            menuItem.title = marked ? L("Delete Bookmark") : L("Add Bookmark")
+            // Nothing to mark where the pane has no list: a decompressed body's
+            // rows are at no address in the file the marks belong to (§20.7).
+            return pane.isOpen && pane.bookmarks != nil
+        case #selector(editBookmark):
+            // There is nothing to edit on a row that carries no mark, and ⌘D is
+            // what makes one (§20.3).
+            return pane.isOpen
+                && pane.bookmarks?
+                    .bookmark(atRowContaining: pane.hexSelection().start) != nil
+        case #selector(addCut):
+            // A cut needs bytes to split: an empty pane has none (§21.3).
+            return pane.isOpen && pane.fileSize > 0
+        case #selector(removeSegment(_:)):
+            // A piece can be removed only when there is a neighbour to merge it
+            // into (§21.3) — the first piece into the one below, any other into
+            // the one above. The position is the right-clicked one from the
+            // context menu, or the caret from the Edit menu.
+            let front = pane
+            let (pane, position): (PaneViewModel, UInt64)
+            if let target = menuItem.representedObject as? OffsetContextTarget {
+                (pane, position) = (target.pane, target.offset)
+            } else {
+                pane = front
+                position = pane.caretOffset
+            }
+            guard pane.isOpen else { return false }
+            let piece = pane.segmentStore.segment(containing: position)
+            // Name the piece and the neighbour it merges into, so the menu says
+            // what it will do (§21.3) — "Merge S1 into S0", not a bare "Merge".
+            menuItem.title = piece.map { $0.mergeTitle } ?? L("Merge")
+            return piece != nil && pane.segmentStore.current.pieces.count > 1
         case #selector(activateTool(_:)):
             // A radio group: the active tool-module is checked, and a
             // tool-module needs a file to work on. None is always available —
@@ -568,7 +685,9 @@ extension SurfaceCommands: NSToolbarItemValidation {
     /// the state it shows. The tab's own validation hands these over.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         switch item.action {
-        case #selector(toggleFindBar):
+        case #selector(toggleFindBar), #selector(goToPosition), #selector(showSegments):
+            // The document commands need a dump to act on, exactly like the menu
+            // items they mirror (§24.1).
             return pane?.isOpen == true
         case #selector(activateTool(_:)):
             // The pull-down's first row is what it displays, so the name of the

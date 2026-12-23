@@ -60,11 +60,11 @@ final class SegmentCommandsTests: XCTestCase {
     /// never on screen closes the instant it opens, so the tests capture the
     /// request instead — the command's own behaviour is what is under test.
     private func capturedSplitRequest(_ controller: MainViewController, _ item: NSMenuItem) throws
-        -> MainViewController.CutEditRequest {
-        var captured: MainViewController.CutEditRequest?
-        controller.cutEditPresenter = { captured = $0 }
+        -> PaneDialogs.CutEditRequest {
+        var captured: PaneDialogs.CutEditRequest?
+        controller.dialogs.cutEditPresenter = { captured = $0 }
         controller.splitHere(item)
-        controller.cutEditPresenter = nil
+        controller.dialogs.cutEditPresenter = nil
         return try XCTUnwrap(captured, "Split Here must present the cut popover")
     }
 
@@ -99,10 +99,10 @@ final class SegmentCommandsTests: XCTestCase {
         let pane = controller.windowModel.pane1
         pane.setSelection(SelectionModel.empty(at: 5, fileSize: 16))
 
-        var captured: MainViewController.CutEditRequest?
-        controller.cutEditPresenter = { captured = $0 }
-        controller.addCut()
-        controller.cutEditPresenter = nil
+        var captured: PaneDialogs.CutEditRequest?
+        controller.dialogs.cutEditPresenter = { captured = $0 }
+        controller.frontSurface.commands.addCut()
+        controller.dialogs.cutEditPresenter = nil
 
         let request = try XCTUnwrap(captured, "Add Cut… must present the cut popover")
         XCTAssertFalse(request.anchoredToOffset,
@@ -121,10 +121,10 @@ final class SegmentCommandsTests: XCTestCase {
         let pane = controller.windowModel.pane1
         pane.setSelection(SelectionModel.empty(at: 0, fileSize: 4096))
 
-        var captured: MainViewController.CutEditRequest?
-        controller.cutEditPresenter = { captured = $0 }
-        controller.addCut()
-        controller.cutEditPresenter = nil
+        var captured: PaneDialogs.CutEditRequest?
+        controller.dialogs.cutEditPresenter = { captured = $0 }
+        controller.frontSurface.commands.addCut()
+        controller.dialogs.cutEditPresenter = nil
         let request = try XCTUnwrap(captured, "Add Cut… must present the cut popover")
 
         request.commit(0x800, "")
@@ -187,7 +187,7 @@ final class SegmentCommandsTests: XCTestCase {
     /// Add Cut… needs bytes to split: an empty pane has none, so the item is
     /// disabled there and enabled once a file is open.
     func testAddCutRequiresAnOpenPane() throws {
-        let item = NSMenuItem(title: "Add Cut…", action: #selector(MainViewController.addCut), keyEquivalent: "")
+        let item = NSMenuItem(title: "Add Cut…", action: #selector(SurfaceCommands.addCut), keyEquivalent: "")
 
         let emptyController = MainViewController()
         XCTAssertFalse(emptyController.validateMenuItem(item), "no file, no cut")
@@ -206,7 +206,7 @@ final class SegmentCommandsTests: XCTestCase {
         let (controller, window, url) = try makeController([UInt8](repeating: 0x11, count: 16))
         defer { cleanup(controller, url) }
         let pane = controller.windowModel.pane1
-        let item = NSMenuItem(title: "Merge", action: #selector(MainViewController.removeSegment(_:)), keyEquivalent: "")
+        let item = NSMenuItem(title: "Merge", action: #selector(SurfaceCommands.removeSegment(_:)), keyEquivalent: "")
 
         // No cuts yet: one piece, nothing to merge into, so the command is off.
         XCTAssertFalse(controller.validateMenuItem(item), "a single piece has no neighbour to merge into")
@@ -239,7 +239,7 @@ final class SegmentCommandsTests: XCTestCase {
         func removeItem(at offset: UInt64) throws -> NSMenuItem {
             let menu = controller.makeOffsetMenu(for: pane, offset: offset)
             return try XCTUnwrap(
-                menu.items.first { $0.action == #selector(MainViewController.removeSegment(_:)) },
+                menu.items.first { $0.action == #selector(SurfaceCommands.removeSegment(_:)) },
                 "the offset menu must offer Merge")
         }
 
@@ -294,7 +294,7 @@ final class SegmentCommandsTests: XCTestCase {
         // Three pieces: [0,4) [4,8) [8,16). The caret in the middle piece.
         pane.setSelection(SelectionModel.empty(at: 6, fileSize: 16))
 
-        controller.removeSegment(nil)
+        controller.frontSurface.commands.removeSegment(nil)
 
         // The cut at 4 (the middle piece's start) is gone; the cut at 8 remains.
         XCTAssertEqual(pane.segmentStore.cuts, [8], "the caret's piece merges with the one above it")
@@ -314,7 +314,7 @@ final class SegmentCommandsTests: XCTestCase {
         // The caret in S0.
         pane.setSelection(SelectionModel.empty(at: 4, fileSize: 16))
 
-        controller.removeSegment(nil)
+        controller.frontSurface.commands.removeSegment(nil)
 
         // S0 is gone; what was S1 reopens at 0 and is now S0, keeping its name.
         XCTAssertEqual(pane.segmentStore.cuts, [], "S0 removed, the file is one piece again")

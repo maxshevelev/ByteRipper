@@ -547,11 +547,11 @@ final class OffsetContextMenuTests: XCTestCase {
             .appendingPathComponent("segment-save-\(UUID().uuidString).bin")
         defer { try? FileManager.default.removeItem(at: destination) }
         let controller = MainViewController()   // active pane is empty
-        controller.segmentSavePanel = { _ in destination }
+        controller.dialogs.segmentSavePanel = { _ in destination }
         // Synchronous write, the way the strip's tests pin it: the real runner
         // writes off the main actor, and the assertion would race it.
         var writeError: Error?
-        controller.segmentWriteRunner = { parts, storage, dir in
+        controller.dialogs.segmentWriteRunner = { parts, storage, dir in
             do { try SegmentWriter.write(parts, from: storage, to: dir) }
             catch { writeError = error }
         }
@@ -578,7 +578,7 @@ final class OffsetContextMenuTests: XCTestCase {
         try Data([UInt8](repeating: 0xAB, count: 8)).write(to: donor)
         defer { try? FileManager.default.removeItem(at: donor) }
         let controller = MainViewController()   // active pane is empty
-        controller.segmentOpenPanel = { _ in donor }
+        controller.dialogs.segmentOpenPanel = { _ in donor }
 
         let menu = controller.makeOffsetMenu(for: pane, offset: 12)   // a byte in S1
         let item = try XCTUnwrap(menu.items.first { $0.title == "Replace Segment S1 from File…" })

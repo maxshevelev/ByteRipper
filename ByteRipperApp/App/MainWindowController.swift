@@ -695,7 +695,7 @@ extension MainWindowController {
     static func makeGoToItem(target: AnyObject?) -> NSToolbarItem {
         makeCommandItem(.goTo, symbol: "dot.scope", label: L("Go To"),
                         toolTip: L("Go to an offset or a bookmark"),
-                        action: #selector(MainViewController.goToPosition), target: target)
+                        action: #selector(SurfaceCommands.goToPosition), target: target)
     }
 
     static func makeFindItem(target: AnyObject?) -> NSToolbarItem {
@@ -707,7 +707,7 @@ extension MainWindowController {
     static func makeSegmentsItem(target: AnyObject?) -> NSToolbarItem {
         makeCommandItem(.segments, symbol: "square.stack.3d.up", label: L("Segments"),
                         toolTip: L("The file's cuts and pieces"),
-                        action: #selector(MainViewController.showSegments), target: target)
+                        action: #selector(SurfaceCommands.showSegments), target: target)
     }
 
     static func makeMinimapItem(target: AnyObject?) -> NSToolbarItem {

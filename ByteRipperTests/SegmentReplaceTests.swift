@@ -56,16 +56,16 @@ final class SegmentReplaceTests: XCTestCase {
     /// returns it — the test drives its `replacePiece` closure directly.
     private func capturedForm(_ controller: MainViewController) throws -> SegmentsFormController {
         var captured: SegmentsFormController?
-        controller.segmentsFormPresenter = { captured = $0 }
-        controller.showSegments()
-        controller.segmentsFormPresenter = nil
+        controller.dialogs.segmentsFormPresenter = { captured = $0 }
+        controller.frontSurface.commands.showSegments()
+        controller.dialogs.segmentsFormPresenter = nil
         return try XCTUnwrap(captured, "showSegments must present the form")
     }
 
     /// Wires the controller's open-panel seam to return `donor` (capturing the
     /// panel it configured).
     private func wire(_ controller: MainViewController, _ capture: ReplaceCapture, donor: URL) {
-        controller.segmentOpenPanel = { panel in
+        controller.dialogs.segmentOpenPanel = { panel in
             capture.openPanel = panel
             return donor
         }

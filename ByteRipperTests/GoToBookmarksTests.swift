@@ -862,7 +862,7 @@ final class GoToBookmarksTests: XCTestCase {
     private func captureForms(_ controller: MainViewController)
         -> () -> [GoToBookmarksController] {
         var forms: [GoToBookmarksController] = []
-        controller.goToFormPresenter = { form in
+        controller.dialogs.goToFormPresenter = { form in
             form.loadViewIfNeeded()
             form.dismissForm = {}
             forms.append(form)
@@ -873,7 +873,7 @@ final class GoToBookmarksTests: XCTestCase {
     func testCmdLOpensTheFormOnTheField() throws {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
 
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
 
         XCTAssertEqual(forms().count, 1)
         XCTAssertEqual(forms().first?.focus, .offsetField)
@@ -881,7 +881,7 @@ final class GoToBookmarksTests: XCTestCase {
 
     func testTheFormGoesToATypedOffset() throws {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
 
         form.offsetCombo.stringValue = "0x40"
@@ -894,7 +894,7 @@ final class GoToBookmarksTests: XCTestCase {
     /// rather than refusing to move.
     func testAnOffsetPastTheEndAlertsAndLandsAtTheEnd() throws {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
 
         form.offsetCombo.stringValue = "0x5000"
@@ -908,7 +908,7 @@ final class GoToBookmarksTests: XCTestCase {
     /// the file's size as the count of bytes it says it is.
     func testThePastTheEndAlertQuotesALargeOffsetWhole() throws {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
 
         form.offsetCombo.stringValue = "0x123456780"
@@ -925,7 +925,7 @@ final class GoToBookmarksTests: XCTestCase {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
         let id = try XCTUnwrap(controller.openFragment([UInt8](0..<32), named: "part", animated: false))
         addTeardownBlock { @MainActor in controller.fragments.close(id, animated: false) }
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
 
         form.offsetCombo.stringValue = "0x123456780"
@@ -956,7 +956,7 @@ final class GoToBookmarksTests: XCTestCase {
         let forms = captureForms(controller)
         controller.windowModel.bookmarkStore.add(rowContaining: 0x120, name: "EC table")
 
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
         form.bookmarkTable.selectRowIndexes([0], byExtendingSelection: false)
         form.goToSelectedBookmark()
@@ -987,7 +987,7 @@ final class GoToBookmarksTests: XCTestCase {
         controller.windowModel.bookmarkStore.add(rowContaining: 0x20)
 
         controller.windowModel.setActivePane(1)
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
 
         XCTAssertEqual(try nameField(form, row: 0).placeholderAttributedString?.string.prefix(5),
@@ -998,7 +998,7 @@ final class GoToBookmarksTests: XCTestCase {
     /// form is up shows up in it, without the form having to ask.
     func testTheOpenFormFollowsTheStore() throws {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
         XCTAssertTrue(form.bookmarks.isEmpty)
 
@@ -1018,7 +1018,7 @@ final class GoToBookmarksTests: XCTestCase {
     func testRemovingTheLastBookmarkBringsBackTheEmptyState() throws {
         let (controller, forms) = try makeController(bytes: [UInt8](repeating: 0x11, count: 0x100))
         controller.windowModel.bookmarkStore.add(rowContaining: 0x30)
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
         let form = try XCTUnwrap(forms().first)
         form.bookmarkTable.selectRowIndexes([0], byExtendingSelection: false)
 
@@ -1034,7 +1034,7 @@ final class GoToBookmarksTests: XCTestCase {
         addTeardownBlock { @MainActor in wc.close() }
         let forms = captureForms(controller)
 
-        controller.goToPosition()
+        controller.frontSurface.commands.goToPosition()
 
         XCTAssertTrue(forms().isEmpty, "there is nothing to navigate")
     }
@@ -1044,7 +1044,7 @@ final class GoToBookmarksTests: XCTestCase {
     func testTheEditMenuOffersGoToWithNoSeparateBookmarksItem() {
         let menu = MainMenu.makeEditMenu()
 
-        let goTo = menu.items.first { $0.action == #selector(MainViewController.goToPosition) }
+        let goTo = menu.items.first { $0.action == #selector(SurfaceCommands.goToPosition) }
         XCTAssertEqual(goTo?.title, "Go To Position…")
         XCTAssertEqual(goTo?.keyEquivalent, "l")
         XCTAssertEqual(goTo?.keyEquivalentModifierMask, [.command])
@@ -1059,7 +1059,7 @@ final class GoToBookmarksTests: XCTestCase {
         let controller = try XCTUnwrap(wc.mainViewController)
         addTeardownBlock { @MainActor in wc.close() }
 
-        let item = NSMenuItem(title: "", action: #selector(MainViewController.goToPosition),
+        let item = NSMenuItem(title: "", action: #selector(SurfaceCommands.goToPosition),
                               keyEquivalent: "")
         XCTAssertFalse(controller.validateMenuItem(item),
                        "go to needs a file to navigate")

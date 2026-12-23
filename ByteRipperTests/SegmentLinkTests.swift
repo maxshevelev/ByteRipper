@@ -468,7 +468,7 @@ final class SegmentLinkCommandTests: XCTestCase {
             return .alertSecondButtonReturn   // Cancel, if it is ever reached
         }
 
-        XCTAssertTrue(controller.revertPiece(pane.segmentStore.segments[1], of: pane))
+        XCTAssertTrue(controller.dialogs.revertPiece(pane.segmentStore.segments[1], of: pane))
 
         XCTAssertEqual(asked, 0, "the lengths agree, so there is nothing to ask")
         XCTAssertEqual(try pane.document?.read(at: 20, length: 1), [0xBB])
@@ -486,7 +486,7 @@ final class SegmentLinkCommandTests: XCTestCase {
             return .alertSecondButtonReturn   // Cancel
         }
 
-        XCTAssertFalse(controller.revertPiece(pane.segmentStore.segments[1], of: pane))
+        XCTAssertFalse(controller.dialogs.revertPiece(pane.segmentStore.segments[1], of: pane))
 
         XCTAssertEqual(asked, 1, "the piece is a byte longer than its source, so it asks once")
         XCTAssertEqual(pane.fileSize, 25, "and a Cancel moves nothing")
@@ -499,7 +499,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         try pane.pasteInsert([0x03])
         MainViewController.modalResponder = { _ in .alertFirstButtonReturn }   // Restore Length
 
-        XCTAssertTrue(controller.revertPiece(pane.segmentStore.segments[1], of: pane))
+        XCTAssertTrue(controller.dialogs.revertPiece(pane.segmentStore.segments[1], of: pane))
 
         XCTAssertEqual(pane.fileSize, 24)
         XCTAssertEqual(pane.segmentStore.segments[1].range, 16..<24)
@@ -515,7 +515,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         let source = try XCTUnwrap(pane.segmentStore.segments[1].link).source
         pane.segmentSources.invalidate(source)
 
-        controller.presentSegmentSourceChange(for: pane, source: source)
+        controller.dialogs.presentSegmentSourceChange(for: pane, source: source)
 
         XCTAssertEqual(try pane.document?.read(at: 16, length: 1), [0xBB],
                        "Keep leaves the dump's own bytes alone")
@@ -531,7 +531,7 @@ final class SegmentLinkCommandTests: XCTestCase {
         pane.segmentSources.invalidate(source)
         MainViewController.modalResponder = { _ in .alertFirstButtonReturn }   // Reload
 
-        controller.presentSegmentSourceChange(for: pane, source: source)
+        controller.dialogs.presentSegmentSourceChange(for: pane, source: source)
 
         XCTAssertEqual(try pane.document?.read(at: 16, length: 8),
                        [UInt8](repeating: 0xCC, count: 8))
@@ -627,8 +627,8 @@ final class SegmentSourceWriteGuardTests: XCTestCase {
     /// The form's save seams, with the write captured rather than run.
     private func wire(_ controller: MainViewController,
                       _ written: @escaping ([SegmentWriter.Part], URL) -> Void) {
-        controller.segmentWriteConfirm = { _ in .alertFirstButtonReturn }
-        controller.segmentWriteRunner = { parts, _, directory in written(parts, directory) }
+        controller.dialogs.segmentWriteConfirm = { _ in .alertFirstButtonReturn }
+        controller.dialogs.segmentWriteRunner = { parts, _, directory in written(parts, directory) }
     }
 
     /// Save Segment… onto a segment's source is refused and the panel opens
@@ -642,7 +642,7 @@ final class SegmentSourceWriteGuardTests: XCTestCase {
         // First the donor's own name — which no write may take — then a free one.
         var answers = [donorURL, directory.appendingPathComponent("half.bin")]
         var asked = 0
-        controller.segmentSavePanel = { _ in
+        controller.dialogs.segmentSavePanel = { _ in
             asked += 1
             return answers.isEmpty ? nil : answers.removeFirst()
         }
@@ -663,7 +663,7 @@ final class SegmentSourceWriteGuardTests: XCTestCase {
         var wrote = false
         wire(controller) { _, _ in wrote = true }
         var answers: [URL?] = [donorURL, nil]
-        controller.segmentSavePanel = { _ in answers.isEmpty ? nil : answers.removeFirst() }
+        controller.dialogs.segmentSavePanel = { _ in answers.isEmpty ? nil : answers.removeFirst() }
 
         let form = try XCTUnwrap(presentedForm(controller))
         XCTAssertEqual(form.savePiece?(pane.segmentStore.segments[1]), false)
@@ -687,7 +687,7 @@ final class SegmentSourceWriteGuardTests: XCTestCase {
         wire(controller) { _, dir in writtenTo = dir }
         var answers = [clash, free]
         var asked = 0
-        controller.segmentDirectoryPanel = { _ in
+        controller.dialogs.segmentDirectoryPanel = { _ in
             asked += 1
             return answers.isEmpty ? nil : answers.removeFirst()
         }
@@ -702,13 +702,13 @@ final class SegmentSourceWriteGuardTests: XCTestCase {
     /// The form the controller would present, captured rather than shown.
     private func presentedForm(_ controller: MainViewController) -> SegmentsFormController? {
         var captured: SegmentsFormController?
-        controller.segmentsFormPresenter = { form in
+        controller.dialogs.segmentsFormPresenter = { form in
             form.loadViewIfNeeded()
             form.dismissForm = {}
             captured = form
         }
-        controller.showSegments()
-        controller.segmentsFormPresenter = nil
+        controller.frontSurface.commands.showSegments()
+        controller.dialogs.segmentsFormPresenter = nil
         return captured
     }
 }

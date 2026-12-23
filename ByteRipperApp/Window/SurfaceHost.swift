@@ -41,6 +41,11 @@ import UEFIImage
     var lastAlert: AlertRecord? { get set }
     func askToKeepPattern(_ entry: SearchPatternEntry)
 
+    /// The popovers and forms about a pane's bookmarks and segments.
+    var dialogs: PaneDialogs { get }
+    /// Go To's jump in the host's own file panes: both of them in a comparison.
+    func goToInFilePanes(offset: UInt64)
+
     /// The view is about to leave where it is in `pane`: the place goes into
     /// the tab's history (§10.6).
     func recordJump(in pane: PaneViewModel, byTool: Bool, top: UInt64?)
