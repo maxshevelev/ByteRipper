@@ -123,7 +123,7 @@ extension Console {
             }
         }
         log("console: the first administrator is \(account.login)")
-        return Self.signedIn(try authorizer.startSession(of: account.id))
+        return Self.signedIn(try authorizer.startSession(of: account.id), request)
     }
 
     private func signIn(_ request: HTTPRequest) async throws -> HTTPResponse {
@@ -135,17 +135,22 @@ extension Console {
                 : "This page is from an earlier version of the server. Reload it.")
         }
         let authorizer = self.authorizer
-        return Self.signedIn(try await gate.attempt { try authorizer.signIn(login: login, password: password) })
+        return Self.signedIn(try await gate.attempt { try authorizer.signIn(login: login, password: password) }, request)
     }
 
     /// Max-Age: the browser keeps the session when it closes, as the server
-    /// does when it restarts.
-    private static func signedIn(_ session: (id: String, csrf: String)) -> HTTPResponse {
+    /// does when it restarts. `Secure` where the browser came by HTTPS, as the
+    /// proxy in front says; on a private network's plain HTTP a browser would
+    /// drop such a cookie. One name of the server is used by one scheme: a
+    /// browser signed in over HTTPS drops the cookies a plain answer under the
+    /// same name sets, and asks to sign in again.
+    private static func signedIn(_ session: (id: String, csrf: String), _ request: HTTPRequest) -> HTTPResponse {
         let lifetime = Int(ConsoleSessions.lifetime)
+        let secure = request.headers["x-forwarded-proto"]?.lowercased() == "https" ? "; Secure" : ""
         var response = json(["signed_in": true])
         response.cookies = [
-            "\(AdminCookie.session)=\(session.id); Path=/admin; Max-Age=\(lifetime); HttpOnly; SameSite=Strict",
-            "\(AdminCookie.csrf)=\(session.csrf); Path=/admin; Max-Age=\(lifetime); SameSite=Strict"
+            "\(AdminCookie.session)=\(session.id); Path=/admin; Max-Age=\(lifetime); HttpOnly; SameSite=Strict\(secure)",
+            "\(AdminCookie.csrf)=\(session.csrf); Path=/admin; Max-Age=\(lifetime); SameSite=Strict\(secure)"
         ]
         return response
     }
@@ -186,7 +191,7 @@ extension Console {
         try await gate.attempt {
             try Self.refusing { try authorizer.accounts.changePassword(account, from: change.old, to: change.new) }
         }
-        return Self.signedIn(try authorizer.startSession(of: account))
+        return Self.signedIn(try authorizer.startSession(of: account), request)
     }
 
     // MARK: - Tokens

@@ -433,6 +433,25 @@ final class HTTPServerTests: XCTestCase {
         XCTAssertEqual(granted.status, .ok)
     }
 
+    /// Nobody's request is held in memory: an open route takes a body only
+    /// when it names how much, and a route behind a token keeps the default.
+    func testAnOpenRouteTakesNoBodyItDidNotName() {
+        var router = HTTPRouter()
+        router.add("GET", "/page", access: .open) { _ in .json(["ok": true]) }
+        router.add("POST", "/sign-in", maxBodyBytes: 4096, access: .open) { _ in .json(["ok": true]) }
+        router.add("GET", "/data") { _ in .json(["ok": true]) }
+        func limit(_ method: String, _ path: String) -> Int?? {
+            let head = HTTPRequest(method: method, path: path, headers: ["authorization": "Bearer t"])
+            guard case .admit(let limit, _) = HTTPServer.admit(head, router: router,
+                                                               authorizer: StaticAuthorizer(token: "t")) else { return nil }
+            return .some(limit)
+        }
+        XCTAssertEqual(limit("GET", "/page"), .some(0))
+        XCTAssertEqual(limit("HEAD", "/page"), .some(0))
+        XCTAssertEqual(limit("POST", "/sign-in"), .some(4096))
+        XCTAssertEqual(limit("GET", "/data"), .some(nil))
+    }
+
     /// The screen is asked before the route and the authorizer, an open
     /// route included: what the console's `Host` check stands on.
     func testTheScreenRefusesBeforeAnyRoute() {
@@ -446,7 +465,7 @@ final class HTTPServerTests: XCTestCase {
         XCTAssertEqual(refused, .refuse(HTTPError(.forbidden, "not this name")))
         let admitted = HTTPServer.admit(HTTPRequest(method: "GET", path: "/admin/login", headers: ["host": "127.0.0.1"]),
                                         router: router, authorizer: StaticAuthorizer(token: "t"), screen: screen)
-        XCTAssertEqual(admitted, .admit(maxBodyBytes: nil, principal: nil))
+        XCTAssertEqual(admitted, .admit(maxBodyBytes: 0, principal: nil))
     }
 
     /// Two cookies are two `Set-Cookie` lines, never one joined header.

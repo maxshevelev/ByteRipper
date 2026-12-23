@@ -172,6 +172,30 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(status3, 401)
     }
 
+    /// The router reads `//admin` as `/admin`, so the screen has to as well.
+    func testAConsolePathWrittenOtherwiseIsScreened() {
+        let names = ConsoleNames(listens: ["127.0.0.1"], serverNames: [], interfaces: { [] })
+        for path in ["/admin", "//admin", "//admin/api/welcome", "/admin//login", "///admin/login"] {
+            XCTAssertNotNil(names.screen(HTTPRequest(method: "GET", path: path, headers: ["host": "evil.example"])), path)
+        }
+        for path in ["/administrator", "/cas/v1/hello", "/cas/admin", "/"] {
+            XCTAssertNil(names.screen(HTTPRequest(method: "GET", path: path, headers: ["host": "evil.example"])), path)
+        }
+    }
+
+    /// Behind an HTTPS proxy the browser is told to send the cookies over
+    /// HTTPS alone; on a private network's plain HTTP it would drop such ones.
+    func testTheCookiesAreSecureBehindHTTPS() async throws {
+        let account = ["login": "max", "password": Self.password]
+        for (proto, secure) in [("https", true), ("http", false), (nil, false)] as [(String?, Bool)] {
+            let answer = try await call("POST", "/admin/login", json: account,
+                                        headers: proto.map { ["X-Forwarded-Proto": $0] } ?? [:])
+            XCTAssertEqual(answer.status, 200)
+            let set = try XCTUnwrap(answer.response.value(forHTTPHeaderField: "Set-Cookie"))
+            XCTAssertEqual(set.components(separatedBy: "; Secure").count - 1, secure ? 2 : 0, set)
+        }
+    }
+
     /// Decision 19: a console request under a name this server does not
     /// own is refused before any route — the open sign-in first of all.
     func testAnUnlistedHostOrOriginIsRefused() async throws {

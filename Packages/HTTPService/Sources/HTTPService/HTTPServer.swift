@@ -165,7 +165,9 @@ public final class HTTPServer: @unchecked Sendable {
         if let refusal = screen?(head) { return .refuse(refusal) }
         let route = router.route(method: head.method, path: head.path)
         if route?.access == .open {
-            return .admit(maxBodyBytes: route?.maxBodyBytes, principal: nil)
+            // The body would be held in memory for anybody at all, so an open
+            // route takes none it did not name a limit for.
+            return .admit(maxBodyBytes: route?.maxBodyBytes ?? 0, principal: nil)
         }
         do {
             return .admit(maxBodyBytes: route?.maxBodyBytes, principal: try authorizer.principal(for: head))

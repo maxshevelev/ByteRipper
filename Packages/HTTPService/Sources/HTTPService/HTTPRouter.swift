@@ -26,7 +26,8 @@ public struct HTTPRouter: Sendable {
     /// `maxBodyBytes` gives this route a body limit of its own, in place of the
     /// server's rather than in addition to it — an upload route exists to take
     /// more than every other route does (`Design/SERVER_HEADLESS_PLAN.md`
-    /// decision 12). `access` is who may call it: any token by default, the
+    /// decision 12). An `.open` route that names none takes no body.
+    /// `access` is who may call it: any token by default, the
     /// rights it names, or — for the console's sign-in alone — nobody's.
     public mutating func add(_ method: String, _ pattern: String, maxBodyBytes: Int? = nil,
                              access: HTTPAccess = .token, _ handler: @escaping Handler) {

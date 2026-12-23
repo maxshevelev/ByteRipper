@@ -91,8 +91,10 @@ public final class ServerAuthorizer: HTTPAuthorizer, Sendable {
                              permissions: Set(permissions.map(\.rawValue)))
     }
 
+    /// By the path's first segment, as the router reads it: `//admin` reaches
+    /// the console's routes too.
     public static func isConsole(_ path: String) -> Bool {
-        path == "/admin" || path.hasPrefix("/admin/")
+        path.split(separator: "/").first == "admin"
     }
 
     /// The methods that change nothing: GET, HEAD and a CORS preflight's
