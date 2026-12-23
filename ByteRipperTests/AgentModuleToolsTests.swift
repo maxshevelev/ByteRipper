@@ -307,7 +307,7 @@ final class AgentModuleToolsTests: XCTestCase {
         XCTAssertEqual(selected["selected"]?["id"]?.stringValue, id)
         let chosen = try await client.answer("uefi_selection")
         XCTAssertEqual(chosen["selected"]?["name"], "MyDriver")
-        XCTAssertTrue(controller.canNavigateBack, "the agent's choice is a step the reader can undo")
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateBack, "the agent's choice is a step the reader can undo")
     }
 
     func testAnUnknownModuleIsRefusedWithTheOnesThereAre() async throws {

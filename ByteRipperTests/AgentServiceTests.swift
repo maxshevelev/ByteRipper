@@ -219,8 +219,8 @@ final class AgentServiceTests: XCTestCase {
         let onScreen = try XCTUnwrap(controller.filePaneView(for: pane)).visibleOffsets
         XCTAssertTrue(onScreen.contains(0x8000), "the place is on screen: \(onScreen)")
 
-        XCTAssertTrue(controller.canNavigateBack)
-        controller.navigateBack()
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateBack)
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.caretOffset, 0x40)
 
     }

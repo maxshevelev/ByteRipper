@@ -46,9 +46,22 @@ import UEFIImage
     /// Go To's jump in the host's own file panes: both of them in a comparison.
     func goToInFilePanes(offset: UInt64)
 
-    /// The view is about to leave where it is in `pane`: the place goes into
-    /// the tab's history (§10.6).
-    func recordJump(in pane: PaneViewModel, byTool: Bool, top: UInt64?)
+    // MARK: Back and Forward (§10.6)
+
+    var history: TabHistory { get }
+    /// The code pane that has the keyboard, or the one in front.
+    func focusedCodePane() -> CodePaneView?
+    /// The tool-module reading `pane`.
+    func tools(reading pane: PaneViewModel) -> ToolController
+    /// Whether `pane` is still in this tab, in front or not.
+    func isShowing(_ pane: PaneViewModel) -> Bool
+    /// The panes a jump in `pane` moves with it: the other one of a comparison.
+    func panesMoving(with pane: PaneViewModel) -> [PaneViewModel]
+    /// The panel holding `pane` raised, or, for the tab's own pane, whatever
+    /// stands over it put away.
+    func bringForward(_ pane: PaneViewModel)
+    /// Back or Forward has put a place back.
+    func placeWasPutBack()
 
     /// What a toolbar item shows or allows has changed.
     func revalidateToolbar()
@@ -88,8 +101,24 @@ import UEFIImage
     // MARK: Annotations
 
     func annotateCode(of pane: PaneViewModel, at location: CodeLocation, suggesting name: String)
-    /// Shows the Annotations window, a step Back returns from to `pane`.
-    func showNotesWindow(leaving pane: PaneViewModel)
+}
+
+extension SurfaceHost {
+    /// The view is about to leave where it is in `pane`: the place goes into
+    /// the tab's history.
+    func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil) {
+        history.recordJump(in: pane, byTool: byTool, top: top)
+    }
+
+    /// The Annotations window shown after a step out of this tab — a note
+    /// made on `pane`: the place left is where its Back returns to.
+    func showNotesWindow(leaving pane: PaneViewModel) {
+        guard pane.isOpen else {
+            NotesWindowController.instance.show(tabbedWith: view.window)
+            return
+        }
+        NotesWindowController.instance.cameForward(from: self, leaving: history.navigationPlace(of: pane))
+    }
 }
 
 extension MainViewController: SurfaceHost {

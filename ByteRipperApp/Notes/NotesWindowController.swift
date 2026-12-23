@@ -75,7 +75,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     }()
     /// A place in a tab the window was come to from, or goes on to.
     struct Stop {
-        weak var controller: MainViewController?
+        weak var controller: (any SurfaceHost)?
         let place: NavigationPlace
     }
     /// Back: the places in the tabs the window was come to from, the last
@@ -216,7 +216,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
 
     /// The window comes after `place` in `controller`'s tab — a note made
     /// there, or the tab's Forward: its Back returns there.
-    func cameForward(from controller: MainViewController, leaving place: NavigationPlace) {
+    func cameForward(from controller: any SurfaceHost, leaving place: NavigationPlace) {
         backStops.append(Stop(controller: controller, place: place))
         forwardStops = []
         show(tabbedWith: controller.view.window)
@@ -224,7 +224,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
 
     /// The tab's Back has come here from `place`: the window's Forward goes
     /// there again.
-    func cameBack(from controller: MainViewController, leaving place: NavigationPlace) {
+    func cameBack(from controller: any SurfaceHost, leaving place: NavigationPlace) {
         forwardStops.append(Stop(controller: controller, place: place))
         show(tabbedWith: controller.view.window)
     }
@@ -233,7 +233,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     /// from.
     @objc func navigateBack() {
         guard let stop = Self.pop(&backStops) else { return }
-        stop.controller?.arriveFromNotes(at: stop.place, back: true)
+        stop.controller?.history.arriveFromNotes(at: stop.place, back: true)
         window?.toolbar?.validateVisibleItems()
     }
 
@@ -241,7 +241,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
     /// came from.
     @objc func navigateForward() {
         guard let stop = Self.pop(&forwardStops) else { return }
-        stop.controller?.arriveFromNotes(at: stop.place, back: false)
+        stop.controller?.history.arriveFromNotes(at: stop.place, back: false)
         window?.toolbar?.validateVisibleItems()
     }
 
@@ -359,7 +359,7 @@ final class NotesWindowController: NSWindowController, NSWindowDelegate {
         Analytics.shared.record(.noteAction(action: .reveal))
         store.show(id)
         // A step out of the window: Back in that tab comes here again.
-        store.place(of: note)?.controller?.recordStepFromNotes()
+        store.place(of: note)?.controller?.history.recordStepFromNotes()
     }
 
     // MARK: - A tab among the dumps' tabs

@@ -15,18 +15,6 @@ final class WindowViewModel {
     /// session-only — they outlive a file being closed and reopened.
     let bookmarkStore = BookmarkStore()
 
-    /// Where the tab's jumps have been, for Back and Forward (§10.6). The
-    /// tab's, not a pane's: a jump in a comparison moves both panes, and Back
-    /// puts both back.
-    var navigationHistory = NavigationHistory<NavigationPlace>()
-    /// Whether the place the tab stands on was come to by a step in a tool's
-    /// table — a click on a row — or by Back or Forward to such a place. What
-    /// the place is marked with when it is left (`NavigationPlace.isToolStep`).
-    var arrivedByToolStep = false
-    /// True while Back or Forward puts a place back: the scrolls and
-    /// selections that does record nothing.
-    var isWalkingHistory = false
-
     /// The window's own view of a bookmark change, after the panes have been
     /// told: what the controller watches, for the things that are neither pane's
     /// business — a naming popover that must not outlive the mark it is naming

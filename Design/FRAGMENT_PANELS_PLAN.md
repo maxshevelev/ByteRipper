@@ -436,6 +436,9 @@ reader sees.
    Whoever has a part's parent on screen (`hostShowing`, `revealOrigin`) is
    asked of the registry of docks too: a parent whose panel stands in this tab
    is in no dump tab.
+   Back and Forward work with every panel folded, as in the dump tab: they
+   raise the panel the place is in. The tab has no pane of its own to start
+   from, so `TabHistory` needs a start without one.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
 

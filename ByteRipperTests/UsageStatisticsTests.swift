@@ -130,7 +130,7 @@ final class UsageStatisticsTests: XCTestCase {
     }
 
     func testAToolbarActionIsNamedByTheMenuBarsCommand() {
-        XCTAssertEqual(UsageStatistics.commandID(for: #selector(MainViewController.navigateBack)), MenuCommandID.back)
+        XCTAssertEqual(UsageStatistics.commandID(for: #selector(SurfaceCommands.navigateBack)), MenuCommandID.back)
         XCTAssertNil(UsageStatistics.commandID(for: #selector(NSObject.description)))
     }
 }

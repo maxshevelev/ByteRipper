@@ -5034,6 +5034,7 @@ final class MainViewController: NSViewController {
 
     /// The window's notices, one at a time.
     private(set) lazy var dialogs = PaneDialogs(host: self)
+    private(set) lazy var history = TabHistory(host: self)
     private(set) lazy var notices = TransientNoticePresenter(host: view)
 
     /// The notice on screen, if any — for tests.
@@ -5451,10 +5452,6 @@ extension MainViewController: NSToolbarItemValidation {
             return frontSurface.commands.validateToolbarItem(item)
         }
         switch item.action {
-        case #selector(navigateBack):
-            return canNavigateBack
-        case #selector(navigateForward):
-            return canNavigateForward
         case #selector(nextDifference):
             return windowPanesAreReachable && diffNavigationState.nextDifference
         case #selector(previousDifference):
@@ -5662,10 +5659,6 @@ extension MainViewController: NSMenuItemValidation {
         case #selector(copyPaneSelectionToOtherPane(_:)):
             guard let target = menuItem.representedObject as? OffsetContextTarget else { return false }
             return canCopyToOtherPane(from: target.pane)
-        case #selector(navigateBack):
-            return canNavigateBack
-        case #selector(navigateForward):
-            return canNavigateForward
         case #selector(nextDifference):
             return windowPanesAreReachable && diffNavigationState.nextDifference
         case #selector(previousDifference):
@@ -5762,104 +5755,31 @@ enum AlertOutcome {
     }
 }
 
-// MARK: - Navigation history (§10.6)
+// MARK: - What the history of jumps asks (§10.6)
 
 extension MainViewController {
-    /// View ▸ Back (⌘[): the place the last jump left.
-    @objc func navigateBack() {
-        // In a code screen Back walks the code's own jumps first — a call
-        // followed, a caller chosen — and the tab's places after them.
-        if let code = focusedCodePane(), code.canGoBack {
-            code.goBack()
-            return
-        }
-        var current = navigationPlace(of: activePane)
-        current.isToolStep = windowModel.arrivedByToolStep
-        guard let place = windowModel.navigationHistory.goBack(
-            from: current, isReachable: isReachable) else { return }
-        if place.isNotes {
-            NotesWindowController.instance.cameBack(from: self, leaving: current)
-            return
-        }
-        go(to: place)
+    func isShowing(_ pane: PaneViewModel) -> Bool {
+        pane === windowModel.pane1 || pane === windowModel.pane2 || fragments.panel(holding: pane) != nil
     }
 
-    /// View ▸ Forward (⌘]): the place Back left.
-    @objc func navigateForward() {
-        if let code = focusedCodePane(), code.canGoForward {
-            code.goForward()
-            return
-        }
-        var current = navigationPlace(of: activePane)
-        current.isToolStep = windowModel.arrivedByToolStep
-        guard let place = windowModel.navigationHistory.goForward(
-            from: current, isReachable: isReachable) else { return }
-        if place.isNotes {
-            NotesWindowController.instance.cameForward(from: self, leaving: current)
-            return
-        }
-        go(to: place)
+    func panesMoving(with pane: PaneViewModel) -> [PaneViewModel] {
+        guard mode == .comparison, pane === windowModel.pane1 || pane === windowModel.pane2 else { return [] }
+        return [pane === windowModel.pane1 ? windowModel.pane2 : windowModel.pane1]
     }
 
-    /// The Annotations window shown after a step out of this tab — a note
-    /// made on `pane`: the place left is where its Back returns to.
-    func showNotesWindow(leaving pane: PaneViewModel) {
-        guard pane.isOpen else {
-            NotesWindowController.instance.show(tabbedWith: view.window)
-            return
-        }
-        NotesWindowController.instance.cameForward(from: self, leaving: navigationPlace(of: pane))
-    }
-
-    /// The Annotations window's Back or Forward come to this tab at `place`:
-    /// the tab brought forward and put on it. Back came — so this tab's
-    /// Forward goes to the window again; or Forward came — so its Back does.
-    func arriveFromNotes(at place: NavigationPlace, back: Bool) {
-        view.window?.makeKeyAndOrderFront(nil)
-        if back {
-            windowModel.navigationHistory.pushForward(.notes)
+    func bringForward(_ pane: PaneViewModel) {
+        if let panel = fragments.panel(holding: pane) {
+            if fragments.expanded != panel { fragments.expand(panel, animated: false) }
         } else {
-            windowModel.navigationHistory.record(leaving: .notes)
+            if fragments.expanded != nil { fragments.collapse(animated: false) }
+            if mode == .comparison {
+                let index = pane === windowModel.pane1 ? 0 : 1
+                if index != windowModel.activePaneIndex { activatePane(at: index) }
+            }
         }
-        if isReachable(place) { go(to: place) }
-        revalidateToolbar()
     }
 
-    /// A card of the Annotations window took this tab to its place: Back
-    /// goes to the window again.
-    func recordStepFromNotes() {
-        windowModel.navigationHistory.record(leaving: .notes)
-        revalidateToolbar()
-    }
-
-    var canNavigateBack: Bool {
-        if focusedCodePane()?.canGoBack == true { return true }
-        return activePane.isOpen && windowModel.navigationHistory.canGoBack(
-            from: navigationPlace(of: activePane), isReachable: isReachable)
-    }
-
-    var canNavigateForward: Bool {
-        if focusedCodePane()?.canGoForward == true { return true }
-        return activePane.isOpen && windowModel.navigationHistory.canGoForward(
-            from: navigationPlace(of: activePane), isReachable: isReachable)
-    }
-
-    /// A jump is about to move `pane`: the place it leaves goes into the
-    /// history. Called by every jump the app makes on the user's behalf — and
-    /// by nothing the caret does a row at a time. `byTool` for a step the
-    /// tool's table made (`ToolHost.noteNavigationStep`): the place it leaves
-    /// and the place it comes to are both the table's steps, so Back and
-    /// Forward give the keyboard to the table there.
-    func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil) {
-        guard pane.isOpen, !windowModel.isWalkingHistory else { return }
-        var place = navigationPlace(of: pane)
-        if let top { place.top = top }
-        place.isToolStep = byTool || windowModel.arrivedByToolStep
-        windowModel.navigationHistory.record(leaving: place)
-        windowModel.arrivedByToolStep = byTool
-        filePaneView(for: pane)?.forgetCaretOnScreen()
-        revalidateToolbar()
-    }
+    func placeWasPutBack() { refreshDiffNavigation() }
 
     /// The view of `pane` has moved so that its caret is off screen — a
     /// scroll, Page Up/Down, Home/End, a tool's zone shown — and the place it
@@ -5871,93 +5791,6 @@ extension MainViewController {
         recordJump(in: pane, top: top)
     }
 
-    /// Where `pane` stands: its selection and the first byte on screen — and,
-    /// in a comparison, the other pane's selection too, since a jump moves
-    /// both — and what the tool reading it has chosen.
-    func navigationPlace(of pane: PaneViewModel) -> NavigationPlace {
-        var panes = [pane]
-        if mode == .comparison, pane === windowModel.pane1 || pane === windowModel.pane2 {
-            panes.append(pane === windowModel.pane1 ? windowModel.pane2 : windowModel.pane1)
-        }
-        let spots = panes.compactMap { pane -> NavigationPlace.Spot? in
-            guard let document = pane.document else { return nil }
-            return NavigationPlace.Spot(pane: pane, document: document,
-                                        selection: document.selection)
-        }
-        let top = filePaneView(for: pane)?.firstVisibleOffset ?? pane.caretOffset
-        let tools = tools(reading: pane)
-        var tool: NavigationPlace.ToolChoice?
-        if tools.boundPane === pane, let module = tools.activeModule,
-           let mark = tools.session?.navigationMark {
-            tool = NavigationPlace.ToolChoice(module: module.identifier, mark: mark)
-        } else if tools.session == nil, let closed = tools.closedChoice, closed.pane === pane {
-            tool = NavigationPlace.ToolChoice(module: closed.module, mark: closed.mark)
-        }
-        return NavigationPlace(spots: spots, top: top, tool: tool)
-    }
-
-    /// A place can be gone back to while every pane it names is still in this
-    /// tab and still holds the document it was in.
-    private func isReachable(_ place: NavigationPlace) -> Bool {
-        if place.isNotes { return NotesWindowController.shared != nil }
-        return !place.spots.isEmpty && place.spots.allSatisfy { spot in
-            guard let pane = spot.pane, pane.isOpen,
-                  pane.document.map(ObjectIdentifier.init) == spot.documentID else { return false }
-            if pane === windowModel.pane1 || pane === windowModel.pane2 { return true }
-            return fragments.panel(holding: pane) != nil
-        }
-    }
-
-    /// Puts the tab back on `place`: the panel it was in brought to the front
-    /// — or put away, for a place in the tab's own panes — the selections as
-    /// they were and the view scrolled where it was.
-    private func go(to place: NavigationPlace) {
-        guard let first = place.spots.first?.pane else { return }
-        // What putting the place back moves is not a step of its own.
-        windowModel.isWalkingHistory = true
-        defer { windowModel.isWalkingHistory = false }
-        if let panel = fragments.panel(holding: first) {
-            if fragments.expanded != panel { fragments.expand(panel, animated: false) }
-        } else {
-            if fragments.expanded != nil { fragments.collapse(animated: false) }
-            if mode == .comparison {
-                let index = first === windowModel.pane1 ? 0 : 1
-                if index != windowModel.activePaneIndex { activatePane(at: index) }
-            }
-        }
-        // The tool's choice first: choosing it publishes its zones, and the
-        // host may scroll to them — which the place's own view then replaces.
-        // A place whose tool is no longer the one open on the pane gives back
-        // the dump alone.
-        let tools = tools(reading: first)
-        var choiceShown = false
-        if let choice = place.tool, tools.boundPane === first,
-           tools.activeModule?.identifier == choice.module {
-            tools.session?.showNavigationMark(choice.mark)
-            choiceShown = true
-        } else if tools.session == nil {
-            // No tool to choose it in: the choice is carried, so the place
-            // Back or Forward leaves next still has it.
-            tools.closedChoice = place.tool.map {
-                ToolController.ClosedChoice(module: $0.module, pane: first, mark: $0.mark)
-            }
-        }
-        for spot in place.spots {
-            spot.pane?.select(range: spot.start..<spot.end)
-        }
-        let view = filePaneView(for: first)
-        view?.scrollRowToTop(containing: place.top)
-        // The keyboard goes to the tool's table for a step made in it, so the
-        // arrow keys go on from the row it chose; to the dump otherwise.
-        windowModel.arrivedByToolStep = place.isToolStep
-        if choiceShown, place.isToolStep {
-            tools.session?.focusChoice()
-        } else {
-            view?.focusHexView()
-        }
-        refreshDiffNavigation()
-        revalidateToolbar()
-    }
 }
 
 extension MainViewController {

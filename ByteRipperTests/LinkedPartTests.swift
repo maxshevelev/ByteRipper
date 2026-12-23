@@ -250,7 +250,7 @@ final class LinkedPartTests: XCTestCase {
         code.goToUse(2)
         XCTAssertEqual(code.selectedFunction?.name, "B")
         XCTAssertTrue(code.canGoBack)
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(code.selectedFunction?.name, "A", "back where the popover was opened")
     }

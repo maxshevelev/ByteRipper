@@ -381,10 +381,10 @@ final class MainWindowController: NSWindowController {
         group.subitems = [
             navItem(.navigateBack, "chevron.left", L("Back"),
                     L("Go back to where the last jump left"),
-                    #selector(MainViewController.navigateBack)),
+                    #selector(SurfaceCommands.navigateBack)),
             navItem(.navigateForward, "chevron.right", L("Forward"),
                     L("Go forward to where Back left"),
-                    #selector(MainViewController.navigateForward)),
+                    #selector(SurfaceCommands.navigateForward)),
         ]
         group.label = L("Back/Forward")
         group.paletteLabel = L("Back/Forward")

@@ -257,9 +257,9 @@ import Localization
         // Back and Forward walk the places the tab's jumps left (§10.6), on
         // the keys a browser and Finder use for them.
         // help: menu.view.back
-        add(L("Back"), #selector(MainViewController.navigateBack), MenuCommandID.back)
+        add(L("Back"), #selector(SurfaceCommands.navigateBack), MenuCommandID.back)
         // help: menu.view.forward
-        add(L("Forward"), #selector(MainViewController.navigateForward), MenuCommandID.forward)
+        add(L("Forward"), #selector(SurfaceCommands.navigateForward), MenuCommandID.forward)
         viewMenu.addItem(.separator())
         // help: menu.view.next-difference
         add(L("Next Difference"), #selector(MainViewController.nextDifference), MenuCommandID.nextDifference)

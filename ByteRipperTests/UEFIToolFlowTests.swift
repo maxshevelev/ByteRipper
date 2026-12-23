@@ -314,29 +314,29 @@ final class UEFIToolFlowTests: XCTestCase {
         click(0)
         click(1)
         click(0)
-        XCTAssertEqual(controller.windowModel.navigationHistory.backStack.count, 3)
+        XCTAssertEqual(controller.history.places.backStack.count, 3)
 
         // The keyboard is somewhere else when Back is pressed: it comes back
         // to the table the steps were made in.
         let hexView = try XCTUnwrap(descendants(of: try XCTUnwrap(window?.contentView), HexView.self).first)
         window?.makeFirstResponder(hexView)
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         XCTAssertTrue(pumpUntil(2) { chosen() == "0.1" }, "back to the second click's row")
         XCTAssertEqual(zoned(), "0.1", "its zones drawn again")
         XCTAssertTrue(window?.firstResponder === tree, "the table has the keyboard")
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         XCTAssertTrue(pumpUntil(2) { chosen() == "0.0" })
         XCTAssertEqual(zoned(), "0.0")
-        controller.navigateForward()
+        controller.frontSurface.commands.navigateForward()
         XCTAssertTrue(pumpUntil(2) { chosen() == "0.1" })
         XCTAssertEqual(zoned(), "0.1")
 
         // A selection that moves with no click — an arrow key — is no step.
-        let steps = controller.windowModel.navigationHistory.backStack.count
+        let steps = controller.history.places.backStack.count
         tree.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         followUEFISelection(controller)
         XCTAssertEqual(chosen(), "0.0")
-        XCTAssertEqual(controller.windowModel.navigationHistory.backStack.count, steps)
+        XCTAssertEqual(controller.history.places.backStack.count, steps)
     }
 
     /// The tool closed and opened again on the same file: the places clicked
@@ -373,8 +373,8 @@ final class UEFIToolFlowTests: XCTestCase {
         if walkingWhileClosed {
             // The places left on the way keep the row they had, and where
             // the keyboard was.
-            controller.navigateBack()
-            controller.navigateBack()
+            controller.frontSurface.commands.navigateBack()
+            controller.frontSurface.commands.navigateBack()
         }
         controller.tools.activate(UEFIToolModule.identifier, animated: false)
         window?.layoutIfNeeded()
@@ -386,7 +386,7 @@ final class UEFIToolFlowTests: XCTestCase {
         func zoned() -> String? { pane.zones.focus.flatMap(UEFIPresenter.nodeID(ofZone:))?.description }
         func step(_ forward: Bool, to row: String, line: UInt = #line) {
             window?.makeFirstResponder(hexView)
-            if forward { controller.navigateForward() } else { controller.navigateBack() }
+            if forward { controller.frontSurface.commands.navigateForward() } else { controller.frontSurface.commands.navigateBack() }
             XCTAssertTrue(pumpUntil(2) { chosen() == row }, "row \(String(describing: chosen()))", line: line)
             XCTAssertEqual(zoned(), row, line: line)
             XCTAssertTrue(window?.firstResponder === tree, "the tree has the keyboard", line: line)

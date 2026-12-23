@@ -253,11 +253,11 @@ final class CodeAgentTests: XCTestCase {
         XCTAssertEqual(pane.selectedFunction?.name, "FUN_00000220")
 
         controller.view.window?.makeFirstResponder(nil)
-        XCTAssertTrue(controller.canNavigateBack)
-        controller.navigateBack()
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateBack)
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.selectedFunction?.name, "entry", "back in the code, not in the dump")
-        XCTAssertTrue(controller.canNavigateForward)
-        controller.navigateForward()
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateForward)
+        controller.frontSurface.commands.navigateForward()
         XCTAssertEqual(pane.selectedFunction?.name, "FUN_00000220")
     }
 
@@ -315,20 +315,20 @@ final class CodeAgentTests: XCTestCase {
         pane.go(to: CodeLocation(function: CodeAddress(0x220)))
         controller.view.window?.makeFirstResponder(pane)
 
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.selectedFunction?.name, "entry")
         XCTAssertFalse(pane.canGoBack)
-        for _ in 0..<4 where controller.fragments.expanded != nil && controller.canNavigateBack {
-            controller.navigateBack()
+        for _ in 0..<4 where controller.fragments.expanded != nil && controller.frontSurface.commands.canNavigateBack {
+            controller.frontSurface.commands.navigateBack()
         }
         XCTAssertNil(controller.fragments.expanded, "a place in the dump puts the panel away")
 
-        for _ in 0..<4 where controller.fragments.expanded == nil && controller.canNavigateForward {
-            controller.navigateForward()
+        for _ in 0..<4 where controller.fragments.expanded == nil && controller.frontSurface.commands.canNavigateForward {
+            controller.frontSurface.commands.navigateForward()
         }
         XCTAssertEqual(controller.fragments.expanded, panel, "the panel is back")
         XCTAssertTrue(pane.canGoForward)
-        controller.navigateForward()
+        controller.frontSurface.commands.navigateForward()
         XCTAssertEqual(pane.selectedFunction?.name, "FUN_00000220", "and its own jump after it")
     }
 

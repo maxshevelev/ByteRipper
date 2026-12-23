@@ -51,7 +51,9 @@ import ByteRipperCore
         #selector(editBookmark),
         #selector(showSegments),
         #selector(addCut),
-        #selector(removeSegment(_:))
+        #selector(removeSegment(_:)),
+        #selector(navigateBack),
+        #selector(navigateForward)
     ]
 
     nonisolated static func handles(_ selector: Selector?) -> Bool {
@@ -415,6 +417,23 @@ import ByteRipperCore
         surface.minimap.setRenderMode(surface.minimapView.renderMode == .overview ? .detail : .overview)
     }
 
+    // MARK: - Back and Forward (§10.6)
+
+    private var history: TabHistory? { surface?.host?.history }
+
+    /// View ▸ Back (⌘[): the place the last jump left.
+    @objc func navigateBack() {
+        if let pane { history?.goBack(from: pane) }
+    }
+
+    /// View ▸ Forward (⌘]): the place Back left.
+    @objc func navigateForward() {
+        if let pane { history?.goForward(from: pane) }
+    }
+
+    var canNavigateBack: Bool { pane.map { history?.canGoBack(from: $0) == true } ?? false }
+    var canNavigateForward: Bool { pane.map { history?.canGoForward(from: $0) == true } ?? false }
+
     // MARK: - Places, bookmarks and segments (§10, §20, §21)
 
     private var dialogs: PaneDialogs? { surface?.host?.dialogs }
@@ -595,6 +614,10 @@ extension SurfaceCommands: NSMenuItemValidation {
             guard pane.isOpen, let surface else { return false }
             menuItem.title = surface.minimapPanelVisible ? L("Hide Minimap") : L("Show Minimap")
             return minimapAllowed
+        case #selector(navigateBack):
+            return canNavigateBack
+        case #selector(navigateForward):
+            return canNavigateForward
         case #selector(findInFunctions):
             // Only a code pane has functions to search.
             return find?.searchedCode() != nil
@@ -685,6 +708,10 @@ extension SurfaceCommands: NSToolbarItemValidation {
     /// the state it shows. The tab's own validation hands these over.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         switch item.action {
+        case #selector(navigateBack):
+            return canNavigateBack
+        case #selector(navigateForward):
+            return canNavigateForward
         case #selector(toggleFindBar), #selector(goToPosition), #selector(showSegments):
             // The document commands need a dump to act on, exactly like the menu
             // items they mirror (§24.1).

@@ -595,7 +595,7 @@ final class AgentAnnotationTests: XCTestCase {
         service.annotationTools.show("a1")
         let selection = pane.hexSelection()
         XCTAssertEqual(selection.start..<selection.end, 0x8000..<0x8008)
-        XCTAssertTrue(controller.canNavigateBack)
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateBack)
     }
 
     func testRevealBringsThePlaceOnScreen() async throws {
@@ -1081,8 +1081,8 @@ final class AgentAnnotationTests: XCTestCase {
         XCTAssertEqual(shown(), dumps)
         XCTAssertEqual(notesWindow.window?.titleVisibility, .hidden)
         let history = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .historyNavigation } as? NSToolbarItemGroup)
-        XCTAssertEqual(history.subitems.map(\.action), [#selector(MainViewController.navigateBack),
-                                                         #selector(MainViewController.navigateForward)])
+        XCTAssertEqual(history.subitems.map(\.action), [#selector(SurfaceCommands.navigateBack),
+                                                         #selector(SurfaceCommands.navigateForward)])
         XCTAssertTrue(history.subitems.allSatisfy { $0.target === notesWindow })
         let help = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == .help } as? NSMenuToolbarItem)
         XCTAssertNotNil(help.menu, "the help book's menu")
@@ -1141,15 +1141,15 @@ final class AgentAnnotationTests: XCTestCase {
         notesWindow.navigateBack()
         let selection = pane.hexSelection()
         XCTAssertEqual(selection.start..<selection.end, 0x30..<0x38, "back where the note was made")
-        XCTAssertTrue(controller.canNavigateForward, "the tab's Forward goes to the window again")
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateForward, "the tab's Forward goes to the window again")
         XCTAssertTrue(notesWindow.canNavigateForward == false && !notesWindow.canNavigateBack)
 
-        controller.navigateForward()
+        controller.frontSurface.commands.navigateForward()
         XCTAssertTrue(NotesWindowController.isInView || notesWindow.window?.isVisible == true)
         XCTAssertTrue(notesWindow.canNavigateBack, "and its Back to the tab once more")
         notesWindow.navigateBack()
-        XCTAssertTrue(controller.canNavigateForward)
-        controller.navigateForward()
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateForward)
+        controller.frontSurface.commands.navigateForward()
         XCTAssertTrue(notesWindow.canNavigateBack)
     }
 

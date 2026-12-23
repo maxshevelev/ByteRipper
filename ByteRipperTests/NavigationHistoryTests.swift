@@ -112,24 +112,24 @@ final class NavigationHistoryFlowTests: XCTestCase {
         let pane = controller.windowModel.pane1
         pane.moveCaret(to: 0x40, center: false)
         let topBefore = try top(controller, pane)
-        XCTAssertFalse(controller.canNavigateBack, "nothing to go back to before a jump")
+        XCTAssertFalse(controller.frontSurface.commands.canNavigateBack, "nothing to go back to before a jump")
 
         controller.goToForTesting(offset: 0x8000)
         XCTAssertEqual(pane.caretOffset, 0x8000)
         let topAfter = try top(controller, pane)
-        XCTAssertTrue(controller.canNavigateBack)
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateBack)
 
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.caretOffset, 0x40)
         XCTAssertEqual(try top(controller, pane), topBefore, "the same rows on screen")
         XCTAssertTrue(controller.view.window?.firstResponder is HexView, "a jump in the dump: the dump has the keyboard")
-        XCTAssertFalse(controller.canNavigateBack)
-        XCTAssertTrue(controller.canNavigateForward)
+        XCTAssertFalse(controller.frontSurface.commands.canNavigateBack)
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateForward)
 
-        controller.navigateForward()
+        controller.frontSurface.commands.navigateForward()
         XCTAssertEqual(pane.caretOffset, 0x8000)
         XCTAssertEqual(try top(controller, pane), topAfter)
-        XCTAssertFalse(controller.canNavigateForward)
+        XCTAssertFalse(controller.frontSurface.commands.canNavigateForward)
     }
 
     /// An arrow key is not a jump: the history is not filled a row at a time,
@@ -139,11 +139,11 @@ final class NavigationHistoryFlowTests: XCTestCase {
         let pane = controller.windowModel.pane1
         controller.goToForTesting(offset: 0x4000)
         for _ in 0..<5 { pane.moveCaret(by: 16, center: false) }
-        XCTAssertEqual(controller.windowModel.navigationHistory.backStack.count, 1)
-        controller.navigateBack()
+        XCTAssertEqual(controller.history.places.backStack.count, 1)
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.caretOffset, 0)
         // Forward goes back to where the walk ended, not to where the jump landed.
-        controller.navigateForward()
+        controller.frontSurface.commands.navigateForward()
         XCTAssertEqual(pane.caretOffset, 0x4000 + 5 * 16)
     }
 
@@ -155,11 +155,11 @@ final class NavigationHistoryFlowTests: XCTestCase {
         let (controller, _) = try openSingle([UInt8](repeating: 0x11, count: 0x10000))
         let pane = controller.windowModel.pane1
         controller.revealForTool(0x1000..<0x1010, in: pane, select: false)
-        XCTAssertTrue(controller.windowModel.navigationHistory.backStack.isEmpty)
+        XCTAssertTrue(controller.history.places.backStack.isEmpty)
         controller.showZoneStartForTool(0x8000, in: pane)
         controller.showZoneStartForTool(0xC000, in: pane)
-        XCTAssertEqual(controller.windowModel.navigationHistory.backStack.count, 1)
-        controller.navigateBack()
+        XCTAssertEqual(controller.history.places.backStack.count, 1)
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.caretOffset, 0x1000)
     }
 
@@ -174,16 +174,16 @@ final class NavigationHistoryFlowTests: XCTestCase {
         let (controller, _) = try openSingle([UInt8](repeating: 0x11, count: 0x40000))
         let pane = controller.windowModel.pane1
         controller.goToForTesting(offset: 0x1000)
-        controller.windowModel.navigationHistory.removeAll()
+        controller.history.removeAll()
         let topBefore = try top(controller, pane)
         let hex = try hexView(controller, pane)
 
         for _ in 0..<6 { hex.scrollViewportByPage(down: true) }
         XCTAssertFalse(hex.visibleByteRange().contains(0x1000), "the premise: the caret is off screen")
-        XCTAssertEqual(controller.windowModel.navigationHistory.backStack.count, 1)
+        XCTAssertEqual(controller.history.places.backStack.count, 1)
         XCTAssertEqual(pane.caretOffset, 0x1000, "paging leaves the caret where it is")
 
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(pane.caretOffset, 0x1000)
         XCTAssertTrue(hex.visibleByteRange().contains(0x1000), "the caret is on screen again")
         XCTAssertLessThanOrEqual(try top(controller, pane), 0x1000)
@@ -201,7 +201,7 @@ final class NavigationHistoryFlowTests: XCTestCase {
             clip.setBoundsOrigin(NSPoint(x: 0, y: max(0, clip.bounds.origin.y + points)))
             hex.enclosingScrollView?.reflectScrolledClipView(clip)
         }
-        let history = { controller.windowModel.navigationHistory.backStack.count }
+        let history = { controller.history.places.backStack.count }
 
         pane.moveCaret(to: 0x100, center: false)
         scroll(by: 5)
@@ -221,12 +221,12 @@ final class NavigationHistoryFlowTests: XCTestCase {
     func testAPlaceInAReplacedFileIsSkipped() throws {
         let (controller, window) = try openSingle([UInt8](repeating: 0x11, count: 0x10000))
         controller.goToForTesting(offset: 0x4000)
-        XCTAssertTrue(controller.canNavigateBack)
+        XCTAssertTrue(controller.frontSurface.commands.canNavigateBack)
         let other = try tempFile([UInt8](repeating: 0x22, count: 0x10000))
         urls.append(other)
         try controller.windowModel.pane1.open(url: other)
         settle(window)
-        XCTAssertFalse(controller.canNavigateBack)
+        XCTAssertFalse(controller.frontSurface.commands.canNavigateBack)
     }
 
     /// In a comparison a jump moves both panes, and Back puts both back.
@@ -249,7 +249,7 @@ final class NavigationHistoryFlowTests: XCTestCase {
         XCTAssertTrue(pumpUntil(5) { controller.windowModel.pane1.caretOffset == 1600 })
         XCTAssertEqual(controller.windowModel.pane2.caretOffset, 1600)
 
-        controller.navigateBack()
+        controller.frontSurface.commands.navigateBack()
         XCTAssertEqual(controller.windowModel.pane1.caretOffset, 0)
         XCTAssertEqual(controller.windowModel.pane2.caretOffset, 0)
     }
@@ -258,8 +258,8 @@ final class NavigationHistoryFlowTests: XCTestCase {
     /// toolbar, both following whether there is anywhere to go.
     func testTheMenuItemsAndTheToolbarFollowTheHistory() throws {
         let menu = MainMenu.makeViewMenu()
-        let back = try XCTUnwrap(menu.items.first { $0.action == #selector(MainViewController.navigateBack) })
-        let forward = try XCTUnwrap(menu.items.first { $0.action == #selector(MainViewController.navigateForward) })
+        let back = try XCTUnwrap(menu.items.first { $0.action == #selector(SurfaceCommands.navigateBack) })
+        let forward = try XCTUnwrap(menu.items.first { $0.action == #selector(SurfaceCommands.navigateForward) })
         XCTAssertEqual(back.keyEquivalent, "[")
         XCTAssertEqual(forward.keyEquivalent, "]")
         XCTAssertEqual(back.keyEquivalentModifierMask, [.command])
@@ -271,7 +271,7 @@ final class NavigationHistoryFlowTests: XCTestCase {
         XCTAssertFalse(controller.validateMenuItem(forward))
 
         let item = NSToolbarItem(itemIdentifier: .navigateBack)
-        item.action = #selector(MainViewController.navigateBack)
+        item.action = #selector(SurfaceCommands.navigateBack)
         XCTAssertTrue(controller.validateToolbarItem(item))
     }
 }
