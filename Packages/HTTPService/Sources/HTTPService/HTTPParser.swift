@@ -44,6 +44,15 @@ public struct HTTPParser: Sendable {
         self.admit = admit
     }
 
+    /// What the bytes still to come belong to, after `next` said `needMore`.
+    enum Awaited: Equatable { case request, headers, body(known: Bool) }
+
+    /// `known`: the body is a request's whose sender the server knows.
+    var awaited: Awaited {
+        if case .admit(_, let principal) = admitted { return .body(known: principal != nil) }
+        return buffer.isEmpty ? .request : .headers
+    }
+
     public mutating func feed(_ data: Data) {
         buffer.append(data)
     }

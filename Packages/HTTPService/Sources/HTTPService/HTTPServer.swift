@@ -25,6 +25,7 @@ public final class HTTPServer: @unchecked Sendable {
         /// Where a check that no route may skip lives, such as the console's
         /// `Host` and `Origin` (`Design/SERVER_HEADLESS_PLAN.md` decision 19).
         public var screen: (@Sendable (HTTPRequest) -> HTTPError?)?
+        public var patience = Patience()
 
         public init(host: String = "127.0.0.1", port: UInt16 = 8765,
                     authorizer: any HTTPAuthorizer,
@@ -52,6 +53,32 @@ public final class HTTPServer: @unchecked Sendable {
                       maxBodyBytes: maxBodyBytes, log: log, onRequest: onRequest)
         }
 
+    }
+
+    /// How long, in seconds, a connection may keep the server waiting for bytes
+    /// before it is closed. No limit runs while a route works, an answer is
+    /// being sent or a stream is written.
+    public struct Patience: Sendable {
+        /// For a request's headers from their first byte, and for everything of
+        /// a sender the server does not know: a new connection's first byte, a
+        /// body, the next request.
+        public var stranger: TimeInterval = 30
+        /// For the next piece of a known sender's body, however long the whole.
+        public var body: TimeInterval = 60
+        /// For the next request of a known sender.
+        public var idle: TimeInterval = 300
+
+        public init() {}
+    }
+
+    /// One connection's waiting. Touched on the server's queue alone.
+    private final class Waiting: @unchecked Sendable {
+        /// Whether the last request was a known sender's.
+        var known = false
+        /// When the request begun has to be in.
+        var due: DispatchTime?
+        /// Counts the reads: a timer closes only the read it was set for.
+        var read = 0
     }
 
     /// The address a host name stands for, as a literal the listener can bind
@@ -153,7 +180,7 @@ public final class HTTPServer: @unchecked Sendable {
         let screen = configuration.screen
         receive(on: connection, parser: HTTPParser(
             maxBodyBytes: configuration.maxBodyBytes,
-            admit: { Self.admit($0, router: router, authorizer: authorizer, screen: screen) }))
+            admit: { Self.admit($0, router: router, authorizer: authorizer, screen: screen) }), waiting: Waiting())
     }
 
     /// Who a request is, decided from its headers before its body is read: an
@@ -178,26 +205,31 @@ public final class HTTPServer: @unchecked Sendable {
         }
     }
 
-    private func receive(on connection: any HTTPTransportConnection, parser: HTTPParser) {
+    private func receive(on connection: any HTTPTransportConnection, parser: HTTPParser, waiting: Waiting) {
         var parser = parser
         switch parser.next() {
         case .request(let request):
-            answer(request, on: connection, parser: parser)
+            waiting.due = nil
+            waiting.known = request.principal != nil
+            answer(request, on: connection, parser: parser, waiting: waiting)
             return
         case .refused(let status, let message):
-            send(.error(HTTPError(status, message)), on: connection, keepAlive: false)
+            send(.error(HTTPError(status, message)), on: connection)
             return
         case .denied(let request, let error, let canContinue):
+            waiting.due = nil
+            waiting.known = false
             report(HTTPActivity(method: request.method, path: request.path, status: error.status,
                                 duration: 0, principal: request.principal, peer: connection.peer))
             let keepAlive = canContinue && request.headers["connection"]?.lowercased() != "close"
-            send(.error(error), on: connection, keepAlive: keepAlive)
-            if keepAlive { receive(on: connection, parser: parser) }
+            send(.error(error), on: connection, next: keepAlive ? (parser, waiting) : nil)
             return
         case .needMore:
             break
         }
+        closeUnlessRead(connection, by: due(parser.awaited, waiting), waiting)
         connection.receive(atMost: 1 << 20) { [weak self, parser] read in
+            waiting.read += 1
             guard let self else { return }
             guard case .bytes(let data, let isLast) = read, !(isLast && data.isEmpty) else {
                 connection.close()
@@ -205,11 +237,35 @@ public final class HTTPServer: @unchecked Sendable {
             }
             var fed = parser
             fed.feed(data)
-            self.receive(on: connection, parser: fed)
+            self.receive(on: connection, parser: fed, waiting: waiting)
         }
     }
 
-    private func answer(_ request: HTTPRequest, on connection: any HTTPTransportConnection, parser: HTTPParser) {
+    /// When the read about to be asked for has to bring something.
+    private func due(_ awaited: HTTPParser.Awaited, _ waiting: Waiting) -> DispatchTime {
+        let patience = configuration.patience
+        switch awaited {
+        case .request:
+            return .now() + (waiting.known ? patience.idle : patience.stranger)
+        case .body(known: true):
+            return .now() + patience.body
+        case .headers, .body(known: false):
+            // One time for the whole of it: a byte now and then buys no more.
+            let due = waiting.due ?? .now() + patience.stranger
+            waiting.due = due
+            return due
+        }
+    }
+
+    private func closeUnlessRead(_ connection: any HTTPTransportConnection, by due: DispatchTime, _ waiting: Waiting) {
+        let read = waiting.read
+        queue.asyncAfter(deadline: due) { [weak connection] in
+            if waiting.read == read { connection?.close() }
+        }
+    }
+
+    private func answer(_ request: HTTPRequest, on connection: any HTTPTransportConnection, parser: HTTPParser,
+                        waiting: Waiting) {
         let keepAlive = request.headers["connection"]?.lowercased() != "close"
         let router = self.router
         let id = UUID()
@@ -232,8 +288,7 @@ public final class HTTPServer: @unchecked Sendable {
                     self.send(stream, head: response.streamHead(), on: connection)
                     return
                 }
-                self.send(response, on: connection, keepAlive: keepAlive)
-                if keepAlive { self.receive(on: connection, parser: parser) }
+                self.send(response, on: connection, next: keepAlive ? (parser, waiting) : nil)
             }
         }
     }
@@ -249,9 +304,14 @@ public final class HTTPServer: @unchecked Sendable {
         configuration.onRequest?(activity)
     }
 
-    private func send(_ response: HTTPResponse, on connection: any HTTPTransportConnection, keepAlive: Bool) {
-        connection.send(response.serialized(keepAlive: keepAlive)) { _ in
-            if !keepAlive { connection.close() }
+    /// With `next` the connection goes on once the answer has gone, and not
+    /// before: the wait for another request does not run against a client
+    /// still reading this one's. Without it the connection is closed.
+    private func send(_ response: HTTPResponse, on connection: any HTTPTransportConnection,
+                      next: (parser: HTTPParser, waiting: Waiting)? = nil) {
+        connection.send(response.serialized(keepAlive: next != nil)) { [weak self] went in
+            guard went, let next, let self else { return connection.close() }
+            self.receive(on: connection, parser: next.parser, waiting: next.waiting)
         }
     }
 

@@ -172,6 +172,131 @@ final class HTTPServerTests: XCTestCase {
         return ((response as! HTTPURLResponse).statusCode, data)
     }
 
+    /// Sends each piece after its pause and reads until the server closes or
+    /// `limit` seconds pass: what was answered, and when it closed, if it did.
+    private func talk(to base: URL, _ pieces: [(after: TimeInterval, text: String)],
+                      limit: TimeInterval) async -> (text: String, closedAfter: TimeInterval?) {
+        let port = UInt16(base.port!)
+        return await Task.detached {
+            let fd = socket(AF_INET, Platform.streamSocketType, 0)
+            defer { close(fd) }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            _ = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            var short = timeval(tv_sec: 0, tv_usec: 20_000)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &short, socklen_t(MemoryLayout<timeval>.size))
+            let started = Date()
+            var left = pieces[...], sent = started, text = ""
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while Date().timeIntervalSince(started) < limit {
+                if let next = left.first, Date().timeIntervalSince(sent) >= next.after {
+                    // A closed connection is seen by the read: no SIGPIPE here.
+                    _ = next.text.withCString { write(fd, $0, strlen($0)) }
+                    left.removeFirst()
+                    sent = Date()
+                }
+                let count = recv(fd, &buffer, buffer.count, 0)
+                if count > 0 {
+                    text += String(decoding: buffer[0..<count], as: UTF8.self)
+                } else if count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                    return (text, Date().timeIntervalSince(started))
+                }
+            }
+            return (text, nil)
+        }.value
+    }
+
+    /// Nobody holds a connection by saying nothing, or by saying it slowly; a
+    /// slow route and a known client between its requests are left alone.
+    func testAConnectionThatKeepsTheServerWaitingIsClosed() async throws {
+        signal(SIGPIPE, SIG_IGN)
+        var router = HTTPRouter()
+        router.add("POST", "/open", maxBodyBytes: 100, access: .open) { _ in .json(["ok": true]) }
+        router.add("POST", "/echo") { .bytes($0.body) }
+        router.add("GET", "/slow") { _ in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            return .bytes(Data("slow".utf8))
+        }
+        var configuration = HTTPServer.Configuration(port: 0, token: "s3cret")
+        configuration.patience.stranger = 0.5
+        configuration.patience.body = 1
+        configuration.patience.idle = 3
+        let server = HTTPServer(configuration: configuration, router: router)
+        let base = URL(string: "http://127.0.0.1:\(try await server.start())")!
+        defer { server.stop() }
+        let known = "Host: a\r\nAuthorization: Bearer s3cret\r\n"
+
+        let silent = await talk(to: base, [], limit: 5)
+        XCTAssertNotNil(silent.closedAfter, "nothing sent")
+        let trickle = await talk(to: base, [(0, "GET /slow HTTP/1.1\r\n")] + (0..<40).map { _ in (0.1, "A: b\r\n") }, limit: 5)
+        XCTAssertLessThan(try XCTUnwrap(trickle.closedAfter, "headers a line at a time"), 3)
+        let body = await talk(to: base, [(0, "POST /open HTTP/1.1\r\nContent-Length: 90\r\n\r\n")]
+                              + (0..<40).map { _ in (0.1, "x") }, limit: 5)
+        XCTAssertLessThan(try XCTUnwrap(body.closedAfter, "a stranger's body a byte at a time"), 3)
+
+        // Longer in all than any one limit, never silent for as long.
+        let upload = await talk(to: base, [(0, "POST /echo HTTP/1.1\r\n\(known)Content-Length: 8\r\n\r\n")]
+                                + (0..<8).map { _ in (0.2, "y") }, limit: 2.5)
+        XCTAssertTrue(upload.text.hasSuffix("yyyyyyyy"), upload.text)
+        XCTAssertNil(upload.closedAfter)
+        let stalled = await talk(to: base, [(0, "POST /echo HTTP/1.1\r\n\(known)Content-Length: 8\r\n\r\nyy")], limit: 5)
+        XCTAssertNotNil(stalled.closedAfter, "a known client's body that stopped")
+        XCTAssertEqual(stalled.text, "")
+        let slow = await talk(to: base, [(0, "GET /slow HTTP/1.1\r\n\(known)\r\n"), (2.2, "GET /slow HTTP/1.1\r\n\(known)\r\n")],
+                              limit: 4.5)
+        XCTAssertEqual(slow.text.components(separatedBy: "slow").count - 1, 2, slow.text)
+        XCTAssertNil(slow.closedAfter)
+    }
+
+    /// The wait for the next request does not run while an answer is read: a
+    /// download over a slow line arrives whole.
+    func testASlowReaderGetsTheWholeAnswer() async throws {
+        let size = 48 << 20
+        var router = HTTPRouter()
+        router.add("GET", "/large") { _ in .bytes(Data(repeating: 0x41, count: size)) }
+        var configuration = HTTPServer.Configuration(port: 0, token: "s3cret")
+        configuration.patience.idle = 0.5
+        let server = HTTPServer(configuration: configuration, router: router)
+        let port = try await server.start()
+        defer { server.stop() }
+        let got = await Task.detached { () -> Int in
+            let fd = socket(AF_INET, Platform.streamSocketType, 0)
+            defer { close(fd) }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            _ = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            var timeout = timeval(tv_sec: 5, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            let request = "GET /large HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer s3cret\r\n\r\n"
+            _ = request.withCString { write(fd, $0, strlen($0)) }
+            var buffer = [UInt8](repeating: 0, count: 1 << 20)
+            var total = 0, rested = 0
+            // Until the server closes, which it does when it has waited.
+            while true {
+                let count = recv(fd, &buffer, buffer.count, 0)
+                guard count > 0 else { return total }
+                total += count
+                if total >> 20 > rested {
+                    rested = total >> 20
+                    usleep(40_000)
+                }
+            }
+        }.value
+        XCTAssertGreaterThan(got, size, "the answer and its head")
+    }
+
     /// A stream reaches the client piece by piece, while it runs, and ends at
     /// its next write once the client has gone.
     func testAStreamArrivesAsItIsWrittenAndEndsWithItsClient() async throws {
