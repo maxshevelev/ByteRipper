@@ -2437,3 +2437,29 @@
 "What did not open stays in the saved workspace, and the next launch tries again." = "То, что не открылось, остаётся в сохранённой рабочей сессии, и при следующем запуске выполняется новая попытка.";
 "The workspace as it was saved before this launch is copied to:" = "Рабочая сессия в том виде, в каком она была сохранена до этого запуска, скопирована сюда:";
 "Forget What Did Not Open" = "Забыть неоткрывшееся";
+
+/* Window ▸ Analysis Server: the server's catalogue, board ▸ firmware ▸ module */
+"Analysis Server" = "Сервер разборов";
+"BIOS dump" = "Дамп BIOS";
+"Chip: %1$@" = "Чип: %1$@";
+"Double-click a module to open its code. The (i) after a module's name shows its summary." = "Дважды кликните по модулю, чтобы открыть его код. Значок (i) после имени модуля показывает краткое изложение.";
+"EC %1$@" = "EC %1$@";
+"EC dump" = "Дамп EC";
+"Modules: %1$d fully reviewed, %2$d partly reviewed, %3$d with Ghidra's analysis only" = "Модули: полностью разобраны — %1$d, частично — %2$d, только с анализом Ghidra — %3$d";
+"No analysis server is set: the analyses are kept on this Mac." = "Сервер разборов не задан: разборы хранятся на этом Mac.";
+"Not identified" = "Не определена";
+"Opens Settings ▸ Code Analysis, where the server and its token are set" = "Открывает Настройки ▸ Разбор кода, где задаются сервер и его токен";
+"Published modules not yet tied to a board" = "Опубликованные модули, ещё не привязанные к плате";
+"Reading the catalogue…" = "Чтение каталога…";
+"Reading the modules…" = "Чтение модулей…";
+"Reads the catalogue from the server again" = "Заново читает каталог с сервера";
+"Set an analysis server in Settings ▸ Code Analysis to see its catalogue." = "Чтобы увидеть каталог, задайте сервер разборов в разделе Настройки ▸ Разбор кода.";
+"The analysis server keeps a newer catalogue than this version of ByteRipper reads. Update ByteRipper to see it." = "Сервер разборов ведёт каталог более новой версии, которую эта версия ByteRipper не читает. Чтобы увидеть каталог, обновите ByteRipper.";
+"The analysis server keeps an older catalogue than this version of ByteRipper reads. Update the server to see it." = "Сервер разборов ведёт каталог устаревшей версии, которую эта версия ByteRipper не читает. Чтобы увидеть каталог, обновите сервер.";
+"The analysis server keeps no bytes of this module. Open it from a dump that holds it." = "На сервере разборов нет байтов этого модуля. Откройте модуль из дампа, в котором он есть.";
+"The catalogue could not be read: %1$@" = "Не удалось прочитать каталог: %1$@";
+"The module's code could not be opened" = "Не удалось открыть код модуля";
+"The module's code could not be read: %1$@" = "Не удалось прочитать код модуля: %1$@";
+"The store holds no analysis of this module." = "В хранилище нет разбора этого модуля.";
+"This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it." = "Этот сервер разборов не ведёт каталог: он старше этой версии ByteRipper. Чтобы увидеть каталог, обновите сервер.";
+"This firmware is no longer in the catalogue. Refresh the catalogue." = "Этой прошивки больше нет в каталоге. Обновите каталог.";

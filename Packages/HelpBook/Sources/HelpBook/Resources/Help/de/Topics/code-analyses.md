@@ -1,4 +1,4 @@
-@source-sha 9e23dafca9fd67ff320454abdf163293de2a958c9bf45ecd0c202f86466059f4
+@source-sha f92128a1e1ee746b9ec5e9acb8b84707581c0db4f0232a7234b36850175ba989
 # Codeanalysen und der Analyseserver
 
 > Eine Codeanalyse ist das, was Ghidra in einem PEI- oder DXE-Modul oder in der Firmware eines Embedded Controllers (EC) gefunden hat: seine Funktionen, Befehle und den dekompilierten C-Code sowie die Namen, die eine Durchsicht ihnen gegeben hat. ByteRipper liest Analysen aus einem Speicher — einem Ordner auf diesem Mac oder einem Analyseserver, den alle Macs eines Netzwerks gemeinsam nutzen.
@@ -58,6 +58,14 @@ Die Zeile unter den Feldern zeigt, ob der Server erreichbar ist. Weist der Serve
 
 - **Neue Analysen erscheinen von selbst.** Der Server meldet jede Änderung sofort; eine von einem beliebigen Rechner gespeicherte Analyse oder veröffentlichte Durchsicht erscheint daher binnen ein bis zwei Sekunden auf allen Macs, und eine offene Codepalette wird an derselben Stelle neu aus ihr aufgebaut.
 - **Bereits Gelesenes bleibt lesbar.** Dieser Mac behält eine Kopie dessen, was er vom Server gelesen hat. Der Code einer Funktion wird gelesen, wenn sie angezeigt wird; von einer früheren Revision, mit der eine Funktion verglichen wird, wird nur diese Funktion gelesen. Die Suche durchläuft den gesamten Code des Moduls und liest deshalb zuerst die übrigen Funktionen. Ist der Server nicht erreichbar, meldet die Zeile in den Einstellungen dies. Bereits Gelesenes wird weiter gezeigt; eine noch nicht gelesene Funktion steht mit ihrem Namen in der Liste, und die Palette meldet, dass ihr Code nicht verfügbar ist. Die Suche erfasst dann nur die bereits gelesenen Funktionen. Die Verbindung wird selbsttätig erneut aufgebaut.
+
+## Der Tab „Analyseserver“
+
+**Fenster ▸ Analyseserver** oder ein Klick auf die Wolke des Servers in der Symbolleiste öffnet einen Tab mit dem Katalog des Servers: zu welchen Platinen und Firmware-Images der Server analysierte Module hat. Die obere Zeile zeigt die Adresse des Servers und ob er erreichbar ist; **Einstellungen…** öffnet **Einstellungen ▸ Codeanalyse**. Solange der Server nicht erreichbar ist, zeigt der Tab anstelle des Katalogs den Grund.
+
+Der Katalog ist ein Baum. Die oberste Ebene bilden die Platinen, mit ihrem Namen oder, wo sich die Firmware einer Platine zwischen den Modellen unterscheidet, mit Platine und Modell. Unter einer Platine stehen ihre Firmware-Images, nach ihrer Version benannt; ein Firmware-Image ohne bekannte Version heißt **BIOS-Dump** oder **EC-Dump**. Die Zahl hinter einem Firmware-Image ist die Anzahl seiner Module. **Unbekannt**, der letzte Knoten, enthält die veröffentlichten Module, die noch keiner Platine zugeordnet sind.
+
+Die Module eines Firmware-Images werden vom Server gelesen, wenn es aufgeklappt wird. Jedes Modul trägt hinter seinem Namen den Kreis des Analysestands und das **(i)**. Das **(i)** zeigt die Kurzbeschreibung aus der Beschreibung des Moduls, und **Mit Code öffnen** darunter öffnet den Code des Moduls in einem eigenen Tab; ein Doppelklick auf das Modul bewirkt dasselbe. Ein Dump ist dafür nicht nötig: Code und Bytes des Moduls werden vom Server gelesen. Ein Modul, von dem der Server keine Bytes hat, weil es analysiert wurde, bevor der Server sie aufbewahrte, lässt sich nur aus einem Dump öffnen, der es enthält, wie oben beschrieben. Die Schaltfläche zum Aktualisieren liest den Katalog erneut.
 
 ## Durchsicht durch einen Agenten
 

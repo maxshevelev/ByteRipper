@@ -146,6 +146,19 @@ final class MainViewController: NSViewController {
     /// command that needs one is disabled.
     var makeSiblingTab: (() -> MainViewController?)?
 
+    /// The module of the analysis server's catalogue this tab was opened on,
+    /// with no dump behind it.
+    weak var catalogueDocument: BinaryDocument?
+
+    /// The tab still shows that module, and nothing else: the workspace does
+    /// not keep it, as it does not keep the Analysis Server tab
+    /// (`Design/CATALOG.md`, C12). A file opened into the tab since is kept.
+    var isCatalogueCode: Bool {
+        guard let catalogueDocument else { return false }
+        return windowModel.pane1.document === catalogueDocument && !windowModel.pane2.isOpen
+            && fragments.dock.panels.isEmpty
+    }
+
     /// Whether the app has a dump tab besides this one. Set by the app
     /// delegate, which owns the windows; nil reads as "no", so a controller
     /// built on its own never closes its window by itself.

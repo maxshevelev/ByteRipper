@@ -10,9 +10,9 @@ import Symbols
 /// report a failed read come only when something was asked of the server; this
 /// is its state at any moment. With the analyses kept on this Mac there is no
 /// server to speak of, and the toolbar has no such item
-/// (`NSToolbar.syncAnalysisServerItem`). A click opens Settings on the Code
-/// Analysis tab, where the server is chosen: the cloud looks like a button,
-/// so it is one.
+/// (`NSToolbar.syncAnalysisServerItem`). A click opens the Analysis Server
+/// tab — the connection's state, a way to Settings, the server's catalogue:
+/// the cloud looks like a button, so it is one.
 // help: toolbar.server
 final class CodeServerIndicator: NSImageView {
     /// The size at which a symbol in a view of its own is as large as those
@@ -43,7 +43,7 @@ final class CodeServerIndicator: NSImageView {
 
     /// What a click asks for: the app delegate's, found along the responder
     /// chain, so a test can stand in.
-    static let clickAction = #selector(AppDelegate.showCodeAnalysisSettings(_:))
+    static let clickAction = #selector(AppDelegate.showAnalysisServerWindow(_:))
 
     // An image view takes no click of its own: the cloud does, on the way
     // up, as a button does.

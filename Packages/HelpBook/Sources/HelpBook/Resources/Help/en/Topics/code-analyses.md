@@ -12,6 +12,11 @@
 @covers panel.uefi.module-summary
 @covers panel.uefi.ec-image
 @covers panel.uefi.ec-runtime-data
+@covers window.analysis-server
+@covers menu.window.analysis-server
+@covers window.analysis-server.settings
+@covers window.analysis-server.refresh
+@covers window.analysis-server.module-summary
 
 An analysis is made on an analysis server, with the Ghidra installed there; ByteRipper itself does not analyse modules. It reads the stored result: a module of a UEFI tree with a stored analysis carries a code badge, and **Open with Code** shows its code beside its bytes; the panel is described on [[topic:code-panel|Code Panel]]. The badge stands after the name of the module's file, collapsed or expanded, and the section that holds the module's image carries it too. A row that holds the files of further modules, such as a volume or a compressed section, carries no badge, collapsed or expanded: the circle stands only on a module's own rows. An analysis is keyed by the module's bytes, not by the dump, so the same module in another dump opens the same analysis.
 
@@ -68,6 +73,14 @@ The line below the fields says whether the server is reached. A token the server
 
 - **New analyses appear by themselves.** The server reports every change as it happens, so an analysis stored or a review published from any machine appears on every Mac within a second or two, and an open Code panel is drawn again from it at the same place.
 - **What has been read stays readable.** This Mac keeps a copy of what it has read from the server. A function's code is read when the function is shown; of an earlier revision compared with a function, only that function is read. The search goes through all the code of the module, so it reads the remaining functions first. When the server cannot be reached, the line in the settings says so. What has been read is still shown; a function not yet read is listed by name, and the panel states that its code cannot be obtained. The search then covers only the functions already read. The connection is retried by itself.
+
+## The Analysis Server tab
+
+**Window ▸ Analysis Server**, or a click on the server's cloud in the toolbar, opens a tab with the server's catalogue: which boards and firmware the server has reviewed modules of. The top line shows the server's address and whether it is reachable; **Settings…** opens **Settings ▸ Code Analysis**. While the server cannot be reached, the tab shows the reason in place of the catalogue.
+
+The catalogue is a tree. The top level is the board: by its name, or by the board and the model where firmware for one board differs between models. Under a board are its firmware, named by the version; a firmware whose version is not known is named **BIOS dump** or **EC dump**. The number after a firmware is the number of its modules. **Unknown**, the last node, holds the published modules not yet tied to any board.
+
+The modules of a firmware are read from the server when the firmware is expanded. Each module carries the readiness circle after its name and the **(i)**. The **(i)** shows the summary of the module's description, and **Open with Code** under it opens the module's code in a tab of its own; a double click on a module does the same. No dump is needed: the code and the module's bytes are read from the server. A module the server holds no bytes of, analysed before the server began keeping them, opens only from a dump that contains it, as described above. The refresh button reads the catalogue again.
 
 ## A review by an agent
 

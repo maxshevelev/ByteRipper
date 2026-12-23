@@ -124,6 +124,11 @@ import Localization
                                     action: #selector(AppDelegate.showCPUIDLookupWindow(_:)), keyEquivalent: "")
         lookupItem.target = appTarget
         windowMenu.addItem(command(lookupItem, MenuCommandID.cpuidLookup))
+        // help: menu.window.analysis-server
+        let serverItem = NSMenuItem(title: L("Analysis Server"),
+                                    action: #selector(AppDelegate.showAnalysisServerWindow(_:)), keyEquivalent: "")
+        serverItem.target = appTarget
+        windowMenu.addItem(command(serverItem, MenuCommandID.analysisServer))
         windowItem.submenu = windowMenu
 
         // Help menu

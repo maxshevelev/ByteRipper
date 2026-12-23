@@ -310,6 +310,9 @@ final class WorkspaceRecorder {
                     placed += 1
                     continue
                 }
+                // A catalogue module's code tab is read from the server, not
+                // kept (`Design/CATALOG.md`, C12).
+                if controller(of: tabWindow)?.mainViewController.isCatalogueCode == true { continue }
                 guard let tab = controller(of: tabWindow)?.mainViewController
                         .workspaceTab(keeper: keeper, ids: ids),
                       !tab.isEmpty else { continue }

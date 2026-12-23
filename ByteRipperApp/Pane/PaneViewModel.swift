@@ -701,13 +701,17 @@ final class PaneViewModel: HexViewDataSource {
     ///
     /// `origin` links the pane back to where the bytes were taken from
     /// (`DocumentOrigin`).
-    func openBytes(_ bytes: [UInt8], named name: String?, origin: DocumentOrigin? = nil) {
+    ///
+    /// `readOnly` opens bytes nobody is to change — a module read from the
+    /// analysis server — and takes them as their own saved state.
+    func openBytes(_ bytes: [UInt8], named name: String?, origin: DocumentOrigin? = nil,
+                   readOnly: Bool = false) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(name ?? "Untitled")
         let doc = BinaryDocument(
             storage: EditOverlayStorage(base: MemoryBackedStorage(bytes: bytes)),
             url: url,
-            readOnly: false
+            readOnly: readOnly
         )
         document = doc
         // After the document: replacing it is what clears a link.

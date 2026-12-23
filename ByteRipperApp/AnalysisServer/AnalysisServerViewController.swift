@@ -1,0 +1,522 @@
+import ALSplitView
+import AppPalette
+import Cocoa
+import CodeAnalysis
+import GhidraHost
+import HelpUI
+import Localization
+import ToolModuleCore
+import ToolModuleKit
+
+/// The Analysis Server tab's content (`Design/CATALOG.md`, C12): the
+/// connection's state with a way to Settings, and the catalogue as a tree on
+/// the left — board → firmware → module, and "Unknown" last.
+///
+/// The tree reads only what it shows. The boards and their firmware come
+/// with counts; a firmware's modules, with their names and readiness, when
+/// the firmware is opened; what a module is — its summary, its code — when
+/// its (i) is clicked or it is opened.
+// help: window.analysis-server
+@MainActor
+final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate,
+                                          ToolPanelModuleInfoResponder {
+    private let location: CodeAnalysisLocation
+    /// Opens a module's code in a tab of its own; the app delegate's.
+    var openCode: ((CatalogModuleOpening) -> Void)?
+    var showSettings: (() -> Void)?
+
+    private let stateLabel = NSTextField(wrappingLabelWithString: "")
+    private let messageLabel = NSTextField(wrappingLabelWithString: "")
+    private let outline = NSOutlineView()
+    private let split = ALSplitView()
+    private var roots: [CatalogTreeNode] = []
+    private var loading: Task<Void, Never>?
+    private var observer: NSObjectProtocol?
+    /// The popover a module's (i) opened, while it is the last one.
+    private(set) var summaryPopover: ToolPanelModuleSummaryPopover?
+
+    init(location: CodeAnalysisLocation = .shared) {
+        self.location = location
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    override func loadView() {
+        let root = NSView()
+
+        stateLabel.font = .systemFont(ofSize: NSFont.systemFontSize)
+        stateLabel.textColor = .secondaryLabelColor
+        stateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // help: window.analysis-server.settings
+        let settings = NSButton(title: L("Settings…"), target: self, action: #selector(openSettings))
+        ControlHelp.describe(settings, L("Opens Settings ▸ Code Analysis, where the server and its token are set"))
+        // help: window.analysis-server.refresh
+        let refresh = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise",
+                                              accessibilityDescription: nil) ?? NSImage(),
+                               target: self, action: #selector(refreshCatalogue))
+        refresh.bezelStyle = .texturedRounded
+        ControlHelp.describe(refresh, L("Reads the catalogue from the server again"))
+        let help = HelpButton.inline(for: .topic(.codeAnalyses))
+        let header = NSStackView(views: [stateLabel, NSView(), refresh, settings, help])
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 8
+        header.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        header.translatesAutoresizingMaskIntoConstraints = false
+
+        let column = NSTableColumn(identifier: .init("catalog"))
+        column.resizingMask = .autoresizingMask
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        outline.headerView = nil
+        outline.dataSource = self
+        outline.delegate = self
+        outline.rowSizeStyle = .custom
+        outline.rowHeight = 20
+        outline.style = .sourceList
+        outline.target = self
+        outline.doubleAction = #selector(openClickedModule)
+        let scroll = NSScrollView()
+        scroll.documentView = outline
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+
+        messageLabel.alignment = .center
+        messageLabel.textColor = .secondaryLabelColor
+        let hint = NSTextField(wrappingLabelWithString:
+            L("Double-click a module to open its code. The (i) after a module's name shows its summary."))
+        hint.alignment = .center
+        hint.textColor = .tertiaryLabelColor
+        let detail = NSView()
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        detail.addSubview(hint)
+        NSLayoutConstraint.activate([
+            hint.centerXAnchor.constraint(equalTo: detail.centerXAnchor),
+            hint.centerYAnchor.constraint(equalTo: detail.centerYAnchor),
+            hint.widthAnchor.constraint(lessThanOrEqualTo: detail.widthAnchor, constant: -40)
+        ])
+
+        split.addPane(scroll)
+        split.addPane(detail)
+        split.setPaneLayout(.fixed(380), at: 0)
+        split.setPaneLayout(.fill, at: 1)
+        split.translatesAutoresizingMaskIntoConstraints = false
+
+        let rule = NSBox()
+        rule.boxType = .separator
+        rule.translatesAutoresizingMaskIntoConstraints = false
+        messageLabel.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(header)
+        root.addSubview(rule)
+        root.addSubview(split)
+        root.addSubview(messageLabel)
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            rule.topAnchor.constraint(equalTo: header.bottomAnchor),
+            rule.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            rule.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            split.topAnchor.constraint(equalTo: rule.bottomAnchor),
+            split.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            split.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            messageLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            messageLabel.centerYAnchor.constraint(equalTo: split.centerYAnchor),
+            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -80)
+        ])
+        view = root
+        observer = NotificationCenter.default.addObserver(
+            forName: CodeAnalysisLocation.didChange, object: location, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.locationChanged() }
+        }
+        showState()
+    }
+
+    /// The tab was brought forward: the catalogue is read again, as it is now.
+    func refresh() {
+        loadViewIfNeeded()
+        showState()
+        loadCatalogue()
+    }
+
+    // MARK: - The connection
+
+    private var isConnected: Bool {
+        if case .connected = location.state { return true }
+        return false
+    }
+
+    private func locationChanged() {
+        let wasShowingTree = !split.isHidden
+        showState()
+        if isConnected, !wasShowingTree || roots.isEmpty { loadCatalogue() }
+    }
+
+    private func showState() {
+        switch location.state {
+        case .local:
+            stateLabel.stringValue = L("No analysis server is set: the analyses are kept on this Mac.")
+            showMessage(L("Set an analysis server in Settings ▸ Code Analysis to see its catalogue."))
+        case .connecting:
+            stateLabel.stringValue = L("Connecting to the analysis server…")
+            showMessage(L("Connecting to the analysis server…"))
+        case .connected:
+            stateLabel.stringValue = location.isServerDoubtful
+                ? L("The analysis server's heartbeat is late: %1$@", location.serverAddress)
+                : L("The analysis server is available: %1$@", location.serverAddress)
+            if messageLabel.isHidden == false, !roots.isEmpty { showTree() }
+        case .refused(let reason), .unreachable(let reason):
+            stateLabel.stringValue = L("The analysis server is not available. %1$@", reason)
+            showMessage(L("The analysis server is not available. %1$@", reason))
+        }
+    }
+
+    private func showMessage(_ text: String) {
+        loading?.cancel()
+        summaryPopover?.close()
+        messageLabel.stringValue = text
+        messageLabel.isHidden = false
+        split.isHidden = true
+    }
+
+    private func showTree() {
+        messageLabel.isHidden = true
+        split.isHidden = false
+    }
+
+    @objc private func openSettings() { showSettings?() }
+
+    @objc private func refreshCatalogue() { loadCatalogue() }
+
+    // MARK: - The catalogue
+
+    private var client: CatalogClient? {
+        guard isConnected, let server = location.server else { return nil }
+        let remote = GhidraRemote(base: server.url, token: server.token)
+        return CatalogClient(call: { arguments in try await remote.catalog(arguments) },
+                             isStalePage: { ($0 as? GhidraHostError)?.code == "stale_page" })
+    }
+
+    private func loadCatalogue() {
+        guard let client else { return }
+        loading?.cancel()
+        if roots.isEmpty { showMessage(L("Reading the catalogue…")) }
+        loading = Task { [weak self] in
+            do {
+                let overview = try await client.overview()
+                guard let self, !Task.isCancelled else { return }
+                let open = self.openFirmware()
+                self.roots = overview.boards.map(CatalogTreeNode.init(board:))
+                    + [CatalogTreeNode(unknown: overview.unknown)]
+                self.outline.reloadData()
+                self.showTree()
+                self.reopen(open)
+            } catch let other as CatalogClient.OtherVersion {
+                // A read a later one replaced says nothing: the later one
+                // draws the tab (a cancelled request arrives as an error too).
+                guard !Task.isCancelled else { return }
+                self?.roots = []
+                self?.outline.reloadData()
+                self?.showMessage(other.serverIsNewer
+                    ? L("The analysis server keeps a newer catalogue than this version of ByteRipper reads. Update ByteRipper to see it.")
+                    : L("The analysis server keeps an older catalogue than this version of ByteRipper reads. Update the server to see it."))
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.roots = []
+                self?.outline.reloadData()
+                self?.showMessage(Self.failure(error))
+            }
+        }
+    }
+
+    private static func failure(_ error: Error) -> String {
+        if let error = error as? GhidraHostError, error.status == 404 {
+            switch error.code {
+            case nil:
+                // No route at all: a server from before the catalogue.
+                return L("This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it.")
+            case "no_firmware", "no_board_node":
+                return L("This firmware is no longer in the catalogue. Refresh the catalogue.")
+            default:
+                break
+            }
+        }
+        return L("The catalogue could not be read: %1$@", "\(error)")
+    }
+
+    /// The firmware open now, by id, to open again after a reload.
+    private func openFirmware() -> Set<String> {
+        var open: Set<String> = []
+        func walk(_ nodes: [CatalogTreeNode]) {
+            for node in nodes where outline.isItemExpanded(node) {
+                if let id = node.containerID { open.insert(id) }
+                walk(node.children ?? [])
+            }
+        }
+        walk(roots)
+        return open
+    }
+
+    private func reopen(_ open: Set<String>) {
+        guard !open.isEmpty else { return }
+        func walk(_ nodes: [CatalogTreeNode]) {
+            for node in nodes {
+                guard let id = node.containerID, open.contains(id) else { continue }
+                outline.expandItem(node)
+                walk(node.children ?? [])
+            }
+        }
+        walk(roots)
+    }
+
+    /// A firmware's or "Unknown"'s modules, read the first time it is opened.
+    private func loadModules(of node: CatalogTreeNode) {
+        guard node.children == nil, !node.isLoading, let client else { return }
+        node.isLoading = true
+        node.loadingChild = CatalogTreeNode(loadingText: L("Reading the modules…"))
+        outline.reloadItem(node, reloadChildren: true)
+        Task { [weak self, weak node] in
+            let result: Result<[CatalogClient.Module], Error>
+            do {
+                switch node?.kind {
+                case .firmware(let firmware): result = .success(try await client.modules(ofFirmware: firmware.id))
+                case .unknown: result = .success(try await client.unknownModules())
+                default: return
+                }
+            } catch {
+                result = .failure(error)
+            }
+            guard let self, let node else { return }
+            node.isLoading = false
+            node.loadingChild = nil
+            switch result {
+            case .success(let modules): node.children = modules.map(CatalogTreeNode.init(module:))
+            case .failure(let error): node.loadingChild = CatalogTreeNode(loadingText: Self.failure(error))
+            }
+            self.outline.reloadItem(node, reloadChildren: true)
+        }
+    }
+
+    // MARK: - The outline
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        guard let node = item as? CatalogTreeNode else { return roots.count }
+        return node.shownChildren.count
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        guard let node = item as? CatalogTreeNode else { return roots[index] }
+        return node.shownChildren[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? CatalogTreeNode)?.isContainer ?? false
+    }
+
+    func outlineViewItemWillExpand(_ notification: Notification) {
+        guard let node = notification.userInfo?["NSObject"] as? CatalogTreeNode else { return }
+        if node.loadsModules { loadModules(of: node) }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let node = item as? CatalogTreeNode else { return nil }
+        if case .module(let module) = node.kind {
+            let identifier = NSUserInterfaceItemIdentifier("module")
+            let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
+                ?? ToolPanelTable.makeCell(identifier: identifier, badges: true)
+            cell.textField?.stringValue = module.name.isEmpty ? module.module.hex : module.name
+            cell.textField?.textColor = .labelColor
+            ToolPanelTable.setBadges([.codeAnalysis(.init(module.readiness))], on: cell)
+            if let info = cell.viewWithTag(ToolPanelTable.codeInfoTag) as? ToolPanelModuleInfoButton {
+                info.isECImage = module.isEC
+                info.isHidden = false
+            }
+            ControlHelp.describe(cell, module.module.hex)
+            return cell
+        }
+        let identifier = NSUserInterfaceItemIdentifier("group")
+        let cell = outlineView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView
+            ?? ToolPanelTable.makeCell(identifier: identifier)
+        cell.textField?.stringValue = node.title
+        cell.textField?.textColor = node.isPlaceholder ? .secondaryLabelColor : .labelColor
+        ControlHelp.describe(cell, node.detail)
+        return cell
+    }
+
+    // MARK: - A module
+
+    private func module(at row: Int) -> CatalogClient.Module? {
+        guard row >= 0, let node = outline.item(atRow: row) as? CatalogTreeNode,
+              case .module(let module) = node.kind else { return nil }
+        return module
+    }
+
+    @objc private func openClickedModule() {
+        guard let module = module(at: outline.clickedRow) else { return }
+        open(module.module)
+    }
+
+    private func presentFailure(_ error: Error) {
+        guard let window = view.window else { return }
+        let alert = NSAlert()
+        alert.messageText = L("The module's code could not be opened")
+        alert.informativeText = (error as? CatalogModuleOpening.Failure)?.message ?? "\(error)"
+        alert.beginSheetModal(for: window)
+    }
+
+    // help: window.analysis-server.module-summary
+    func showModuleInfo(_ sender: NSButton) {
+        guard let module = module(at: outline.row(for: sender)) else { return }
+        summaryPopover?.close()
+        let popover = ToolPanelModuleSummaryPopover(name: module.name.isEmpty ? module.module.hex : module.name)
+        summaryPopover = popover
+        popover.show(relativeTo: sender.bounds, of: sender)
+        Task { [weak self, weak popover] in
+            let loaded = await CatalogModuleOpening.summary(of: module.module)
+            guard self != nil, let popover else { return }
+            popover.showSummary(loaded ?? L("The module's description has no summary."))
+        }
+        Task { [weak self, weak popover] in
+            // Only what the button needs to be offered: the code and the
+            // bytes are read when it is pressed, so looking down a
+            // firmware's (i)s downloads nothing of the modules.
+            let ready = await CatalogModuleOpening.check(module.module)
+            guard self != nil, let popover else { return }
+            switch ready {
+            case .success:
+                popover.codeReady { [weak self] in
+                    self?.summaryPopover?.close()
+                    self?.open(module.module)
+                }
+            case .failure(let failure):
+                popover.codeFailed(failure.message)
+            }
+        }
+    }
+
+    private func open(_ module: SHA256Digest) {
+        Task { [weak self] in
+            do {
+                let opening = try await CatalogModuleOpening.load(module)
+                self?.openCode?(opening)
+            } catch {
+                self?.presentFailure(error)
+            }
+        }
+    }
+}
+
+/// A row of the catalogue's tree. A class: an outline view tells its items
+/// apart by identity.
+@MainActor
+final class CatalogTreeNode {
+    enum Kind {
+        case board(CatalogClient.Board)
+        case firmware(CatalogClient.Firmware)
+        case unknown(CatalogClient.Counts)
+        case module(CatalogClient.Module)
+        case placeholder(String)
+    }
+
+    let kind: Kind
+    /// Nil until read: a firmware's modules, read when it is opened.
+    var children: [CatalogTreeNode]?
+    var isLoading = false
+    var loadingChild: CatalogTreeNode?
+
+    init(board: CatalogClient.Board) {
+        kind = .board(board)
+        children = board.firmware.map(CatalogTreeNode.init(firmware:))
+    }
+
+    init(firmware: CatalogClient.Firmware) { kind = .firmware(firmware) }
+    init(unknown: CatalogClient.Counts) { kind = .unknown(unknown) }
+    init(module: CatalogClient.Module) { kind = .module(module) }
+    init(loadingText: String) { kind = .placeholder(loadingText) }
+
+    var shownChildren: [CatalogTreeNode] {
+        if let loadingChild { return [loadingChild] }
+        return children ?? []
+    }
+
+    var isContainer: Bool {
+        switch kind {
+        case .board, .firmware, .unknown: return true
+        case .module, .placeholder: return false
+        }
+    }
+
+    var loadsModules: Bool {
+        switch kind {
+        case .firmware, .unknown: return true
+        default: return false
+        }
+    }
+
+    var isPlaceholder: Bool {
+        if case .placeholder = kind { return true }
+        return false
+    }
+
+    /// What a reload finds the node by, to open it again.
+    var containerID: String? {
+        switch kind {
+        case .board(let board): return "board:" + board.id
+        case .firmware(let firmware): return "firmware:" + firmware.id
+        case .unknown: return "unknown"
+        default: return nil
+        }
+    }
+
+    var title: String {
+        switch kind {
+        case .board(let board): return board.title
+        case .firmware(let firmware):
+            let name: String
+            if let version = firmware.version {
+                name = firmware.isEC ? L("EC %1$@", version) : version
+            } else {
+                name = Self.instanceName(firmware.instance, isEC: firmware.isEC)
+            }
+            return "\(name) (\(firmware.counts.total))"
+        case .unknown(let counts): return "\(L("Unknown")) (\(counts.total))"
+        case .module(let module): return module.name
+        case .placeholder(let text): return text
+        }
+    }
+
+    /// The server names a firmware with no version in English; the tree says
+    /// it in the reader's language.
+    private static func instanceName(_ instance: String?, isEC: Bool) -> String {
+        switch instance {
+        case "BIOS dump": return L("BIOS dump")
+        case "EC dump": return L("EC dump")
+        case "Not identified": return L("Not identified")
+        case let other?: return other
+        case nil: return isEC ? L("EC dump") : L("BIOS dump")
+        }
+    }
+
+    /// The row's tooltip.
+    var detail: String? {
+        switch kind {
+        case .firmware(let firmware):
+            var lines = [L("Modules: %1$d fully reviewed, %2$d partly reviewed, %3$d with Ghidra's analysis only",
+                           firmware.counts.complete, firmware.counts.partial, firmware.counts.mechanical)]
+            if let chip = firmware.chip { lines.insert(L("Chip: %1$@", chip), at: 0) }
+            return lines.joined(separator: "\n")
+        case .unknown:
+            return L("Published modules not yet tied to a board")
+        default:
+            return nil
+        }
+    }
+}

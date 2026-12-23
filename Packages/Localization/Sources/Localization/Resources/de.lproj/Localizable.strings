@@ -2437,3 +2437,29 @@
 "What did not open stays in the saved workspace, and the next launch tries again." = "Was sich nicht öffnen ließ, bleibt im gespeicherten Arbeitsbereich, und beim nächsten Start wird es erneut versucht.";
 "The workspace as it was saved before this launch is copied to:" = "Der Arbeitsbereich, wie er vor diesem Start gespeichert war, ist kopiert nach:";
 "Forget What Did Not Open" = "Nicht Geöffnetes vergessen";
+
+/* Window ▸ Analysis Server: the server's catalogue, board ▸ firmware ▸ module */
+"Analysis Server" = "Analyseserver";
+"BIOS dump" = "BIOS-Dump";
+"Chip: %1$@" = "Chip: %1$@";
+"Double-click a module to open its code. The (i) after a module's name shows its summary." = "Auf ein Modul doppelklicken, um seinen Code zu öffnen. Das (i) hinter dem Namen eines Moduls zeigt seine Kurzbeschreibung.";
+"EC %1$@" = "EC %1$@";
+"EC dump" = "EC-Dump";
+"Modules: %1$d fully reviewed, %2$d partly reviewed, %3$d with Ghidra's analysis only" = "Module: %1$d vollständig analysiert, %2$d teilweise analysiert, %3$d nur mit der Analyse von Ghidra";
+"No analysis server is set: the analyses are kept on this Mac." = "Kein Analyseserver eingerichtet: Die Analysen liegen auf diesem Mac.";
+"Not identified" = "Nicht erkannt";
+"Opens Settings ▸ Code Analysis, where the server and its token are set" = "Öffnet Einstellungen ▸ Codeanalyse, wo der Server und sein Token eingerichtet werden";
+"Published modules not yet tied to a board" = "Veröffentlichte Module, die noch keiner Platine zugeordnet sind";
+"Reading the catalogue…" = "Katalog wird gelesen…";
+"Reading the modules…" = "Module werden gelesen…";
+"Reads the catalogue from the server again" = "Liest den Katalog erneut vom Server";
+"Set an analysis server in Settings ▸ Code Analysis to see its catalogue." = "Richten Sie unter Einstellungen ▸ Codeanalyse einen Analyseserver ein, um seinen Katalog zu sehen.";
+"The analysis server keeps a newer catalogue than this version of ByteRipper reads. Update ByteRipper to see it." = "Der Analyseserver führt seinen Katalog in einer neueren Version, die diese Version von ByteRipper nicht lesen kann. Aktualisieren Sie ByteRipper, um ihn zu sehen.";
+"The analysis server keeps an older catalogue than this version of ByteRipper reads. Update the server to see it." = "Der Analyseserver führt seinen Katalog in einer älteren Version, die diese Version von ByteRipper nicht lesen kann. Aktualisieren Sie den Server, um ihn zu sehen.";
+"The analysis server keeps no bytes of this module. Open it from a dump that holds it." = "Der Analyseserver hat keine Bytes dieses Moduls. Öffnen Sie es aus einem Dump, der es enthält.";
+"The catalogue could not be read: %1$@" = "Der Katalog konnte nicht gelesen werden: %1$@";
+"The module's code could not be opened" = "Der Code des Moduls konnte nicht geöffnet werden";
+"The module's code could not be read: %1$@" = "Der Code des Moduls konnte nicht gelesen werden: %1$@";
+"The store holds no analysis of this module." = "Der Speicher enthält keine Analyse dieses Moduls.";
+"This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it." = "Dieser Analyseserver führt keinen Katalog: Er ist älter als diese Version von ByteRipper. Aktualisieren Sie den Server, um ihn zu sehen.";
+"This firmware is no longer in the catalogue. Refresh the catalogue." = "Dieses Firmware-Image ist nicht mehr im Katalog. Aktualisieren Sie den Katalog.";

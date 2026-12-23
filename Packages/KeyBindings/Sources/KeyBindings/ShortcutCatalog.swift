@@ -82,6 +82,7 @@ public enum MenuCommandID {
     public static let agent = "menu.window.agent"
     public static let notes = "menu.window.notes"
     public static let cpuidLookup = "menu.window.cpuid-lookup"
+    public static let analysisServer = "menu.window.analysis-server"
 
     // Help
     public static let helpBook = "menu.help.book"

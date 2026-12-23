@@ -681,7 +681,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var openAppTabWindows: [NSWindow] {
         let windows = [NotesWindowController.shared?.window,
                        agentWindowMade ? agentWindowController.window : nil,
-                       cpuidLookupWindowMade ? cpuidLookupWindowController.window : nil]
+                       cpuidLookupWindowMade ? cpuidLookupWindowController.window : nil,
+                       analysisServerWindowMade ? analysisServerWindowController.window : nil]
         return windows.compactMap { $0 }.filter { AppTabWindow.isOpen($0) }
     }
 
@@ -718,9 +719,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         settingsWindowController.showAgent(sender)
     }
 
-    /// A click on the analysis server's cloud in a toolbar.
+    /// Settings ▸ Code Analysis, where the server and its token are set.
     @objc func showCodeAnalysisSettings(_ sender: Any?) {
         settingsWindowController.showCodeAnalysis(sender)
+    }
+
+    /// The one Analysis Server window, made the first time it is asked for.
+    private lazy var analysisServerWindowController: AnalysisServerWindowController = {
+        analysisServerWindowMade = true
+        let controller = AnalysisServerWindowController()
+        controller.serverController.showSettings = { [weak self] in self?.showCodeAnalysisSettings(nil) }
+        controller.serverController.openCode = { [weak self] opening in self?.openCodeTab(opening) }
+        return controller
+    }()
+    private var analysisServerWindowMade = false
+
+    /// Window ▸ Analysis Server, and a click on the server's cloud in a
+    /// toolbar: the connection's state and the server's catalogue, as a tab
+    /// beside the dump in front, or brought forward where it is.
+    @objc func showAnalysisServerWindow(_ sender: Any?) {
+        analysisServerWindowController.present(tabbedWith: appTabAnchor)
+    }
+
+    /// A module of the catalogue opened with its code, in a tab of its own:
+    /// the code screen over the module's bytes, read from the store, with no
+    /// dump behind it.
+    func openCodeTab(_ opening: CatalogModuleOpening) {
+        let pane = PaneViewModel()
+        pane.openBytes([UInt8](opening.bytes), named: opening.name, readOnly: true)
+        let screen = CodeScreen(manifest: opening.manifest, artifact: opening.artifact, bytes: opening.bytes)
+        let tab = makeWindow(tabbedWith: appTabAnchor)
+        tab.mainViewController.catalogueDocument = pane.document
+        tab.mainViewController.adoptPanel(PanelContent(pane: pane, bookmarks: [], screen: .code(screen)))
+        tab.window?.makeKeyAndOrderFront(nil)
     }
 
     /// Every item of the Help menu, and the ⌘? that opens the first of them.
