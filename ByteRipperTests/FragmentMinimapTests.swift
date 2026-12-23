@@ -160,6 +160,34 @@ final class FragmentMinimapTests: XCTestCase {
         XCTAssertTrue(surface.minimapPanelVisible, "and the panel kept its own")
     }
 
+    /// The overview switch means the map in front too, and so does its check:
+    /// it used to change the tab's map, which the panel covers.
+    func testTheOverviewSwitchMeansThePanelWhileItIsUp() throws {
+        let (controller, window, url) = try makeController()
+        defer { cleanup(controller, url) }
+        controller.surface.minimap.setPanelVisible(true, animated: false)
+        let id = try XCTUnwrap(controller.openFragment([UInt8](repeating: 0, count: 0x8000),
+                                                       named: "part", animated: false))
+        let surface = try XCTUnwrap(controller.fragments.surface(id))
+        surface.minimap.setPanelVisible(true, animated: false)
+        window.layoutIfNeeded()
+        controller.surface.minimap.setRenderMode(.detail)
+        surface.minimap.setRenderMode(.detail)
+
+        controller.toggleMinimapOverview()
+
+        XCTAssertEqual(surface.minimapView.renderMode, .overview, "the panel's map switched")
+        XCTAssertEqual(controller.surface.minimapView.renderMode, .detail, "the tab's did not")
+        let item = NSMenuItem(title: "", action: #selector(MainViewController.toggleMinimapOverview),
+                              keyEquivalent: "")
+        XCTAssertTrue(controller.validateMenuItem(item))
+        XCTAssertEqual(item.state, .on, "the check reads the panel's map")
+
+        controller.fragments.collapse(animated: false)
+        _ = controller.validateMenuItem(item)
+        XCTAssertEqual(item.state, .off, "folded: the tab's map again")
+    }
+
     /// The panel's map marks the panel's own list. A part's offsets are its
     /// own, so the dump's marks would be marks in the wrong file.
     func testThePanelsMapMarksTheSharedListAtThePartsOffsets() throws {

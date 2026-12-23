@@ -3260,8 +3260,10 @@ final class MainViewController: NSViewController {
     }
 
     /// Toggles between the whole-file overview and the detail window. The choice
-    /// holds until the open files change, which decides afresh (§19.4).
+    /// holds until the open files change, which decides afresh (§19.4). The map
+    /// is the front surface's: a panel that is up covers the tab's.
     @objc func toggleMinimapOverview() {
+        let surface = frontSurface
         guard minimapAllowed,
               surface.minimapView.renderMode == .overview
                 || surface.minimapView.overviewIsInformative()
@@ -7767,10 +7769,10 @@ extension MainViewController: NSMenuItemValidation {
             // magnify — the same rule that greys out the header switch's Overview
             // half (§19.4).
             guard mode != .empty else { return false }
-            menuItem.state = surface.minimapView.renderMode == .overview ? .on : .off
+            let frontMap = frontSurface.minimapView
+            menuItem.state = frontMap.renderMode == .overview ? .on : .off
             return minimapAllowed
-                && (surface.minimapView.renderMode == .overview
-                    || surface.minimapView.overviewIsInformative())
+                && (frontMap.renderMode == .overview || frontMap.overviewIsInformative())
         case #selector(toggleMinimap):
             // A Show/Hide item names what it will do, so the title flips with
             // the panel's state (§19). Disabled with no file open: the empty
