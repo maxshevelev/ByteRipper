@@ -667,14 +667,14 @@ final class CatalogTreeNode {
     /// scroller of its own.
     static func lines(_ items: [String]) -> String {
         guard items.count > 10 else { return items.joined(separator: "\n") }
-        return (items.prefix(10) + [L("and %1$d more", items.count - 10)]).joined(separator: "\n")
+        return (items.prefix(10) + [L("and %1$@ more", items.count - 10)]).joined(separator: "\n")
     }
 
     /// How far a set of modules is reviewed, a line per level.
     static func countLines(_ counts: CatalogClient.Counts) -> String {
-        [L("%1$d fully reviewed", counts.complete),
-         L("%1$d partly reviewed", counts.partial),
-         L("%1$d with Ghidra's analysis only", counts.mechanical)].joined(separator: "\n")
+        [L("%1$@ fully reviewed", counts.complete),
+         L("%1$@ partly reviewed", counts.partial),
+         L("%1$@ with Ghidra's analysis only", counts.mechanical)].joined(separator: "\n")
     }
 
     var isPlaceholder: Bool {
@@ -725,7 +725,7 @@ final class CatalogTreeNode {
     var detail: String? {
         switch kind {
         case .firmware(let firmware):
-            var lines = [L("Modules: %1$d fully reviewed, %2$d partly reviewed, %3$d with Ghidra's analysis only",
+            var lines = [L("Modules: %1$@ fully reviewed, %2$@ partly reviewed, %3$@ with Ghidra's analysis only",
                            firmware.counts.complete, firmware.counts.partial, firmware.counts.mechanical)]
             if let chip = firmware.chip { lines.insert(L("Chip: %1$@", chip), at: 0) }
             return lines.joined(separator: "\n")

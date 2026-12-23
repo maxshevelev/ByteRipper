@@ -2000,7 +2000,7 @@
 "PMC and CPU soft straps" = "Программные страпы PMC и CPU";
 "PMC straps" = "Страпы PMC";
 "Block" = "Блок";
-"Block %1$d" = "Блок %1$d";
+"Block %1$@" = "Блок %1$@";
 "SPHY OEM configuration" = "Конфигурация SPHY OEM";
 "CSME straps" = "Страпы CSME";
 "PMC SoC straps" = "Страпы PMC SoC";
@@ -2444,7 +2444,7 @@
 "Chip: %1$@" = "Чип: %1$@";
 "EC %1$@" = "EC %1$@";
 "EC dump" = "Дамп EC";
-"Modules: %1$d fully reviewed, %2$d partly reviewed, %3$d with Ghidra's analysis only" = "Модули: полностью разобраны — %1$d, частично — %2$d, только с анализом Ghidra — %3$d";
+"Modules: %1$@ fully reviewed, %2$@ partly reviewed, %3$@ with Ghidra's analysis only" = "Модули: полностью разобраны — %1$@, частично — %2$@, только с анализом Ghidra — %3$@";
 "No analysis server is set: the analyses are kept on this Mac." = "Сервер разборов не задан: разборы хранятся на этом Mac.";
 "Not identified" = "Не определена";
 "Opens Settings ▸ Code Analysis, where the server and its token are set" = "Открывает Настройки ▸ Разбор кода, где задаются сервер и его токен";
@@ -2462,9 +2462,9 @@
 "The store holds no analysis of this module." = "В хранилище нет разбора этого модуля.";
 "This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it." = "Этот сервер разборов не ведёт каталог: он старше этой версии ByteRipper. Чтобы увидеть каталог, обновите сервер.";
 "This firmware is no longer in the catalogue. Refresh the catalogue." = "Этой прошивки больше нет в каталоге. Обновите каталог.";
-"%1$d fully reviewed" = "разобраны полностью: %1$d";
-"%1$d partly reviewed" = "разобраны частично: %1$d";
-"%1$d with Ghidra's analysis only" = "только анализ Ghidra: %1$d";
+"%1$@ fully reviewed" = "разобраны полностью: %1$@";
+"%1$@ partly reviewed" = "разобраны частично: %1$@";
+"%1$@ with Ghidra's analysis only" = "только анализ Ghidra: %1$@";
 "Choose a board, a firmware or a module to see what it is. Double-click a module to open its code." = "Выберите плату, прошивку или модуль, чтобы увидеть сведения о них. Чтобы открыть код модуля, дважды кликните по нему.";
 "Devices" = "Устройства";
 "EC firmware" = "Прошивка EC";
@@ -2478,5 +2478,5 @@
 "UEFI firmware" = "Прошивка UEFI";
 "UEFI module" = "Модуль UEFI";
 "EC chip" = "Чип EC";
-"and %1$d more" = "и ещё %1$d";
+"and %1$@ more" = "и ещё %1$@";
 "Catalogue" = "Каталог";

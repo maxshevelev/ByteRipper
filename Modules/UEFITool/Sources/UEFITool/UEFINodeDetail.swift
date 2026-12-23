@@ -1679,7 +1679,7 @@ public enum UEFIDetail {
         switch type {
         case 0: return L("CSE DbC configuration", in: language)
         case 1: return L("PMC and CPU soft straps", in: language)
-        default: return L("Block %1$d", in: language, type)
+        default: return L("Block %1$@", in: language, type)
         }
     }
 

@@ -147,4 +147,19 @@ final class CatalogueTests: XCTestCase {
         let catalogue = Catalogue.load(language: .russian, bundle: nil)
         XCTAssertEqual(catalogue.string("Some sentence"), "Some sentence")
     }
+
+    /// `L` fills `%1$@` alone: a `%1$d` stays on screen as it is written (the
+    /// catalogue card's counts did). No key or translation may hold one.
+    func testEveryPlaceholderIsTheOneLFills() {
+        let printf = try! NSRegularExpression(pattern: #"%[0-9]+\$[^@]"#)
+        for language in [AppLanguage.russian, .german, .ukrainian] {
+            let catalogue = Catalogue.load(language: language, bundle: Localization.resources)
+            for key in Localization.keys(in: language) {
+                for text in [key, catalogue.string(key)] {
+                    let range = NSRange(text.startIndex..., in: text)
+                    XCTAssertNil(printf.firstMatch(in: text, range: range), "\(language): \(text)")
+                }
+            }
+        }
+    }
 }

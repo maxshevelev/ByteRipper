@@ -2000,7 +2000,7 @@
 "PMC and CPU soft straps" = "PMC- und CPU-Softstraps";
 "PMC straps" = "PMC-Straps";
 "Block" = "Block";
-"Block %1$d" = "Block %1$d";
+"Block %1$@" = "Block %1$@";
 "SPHY OEM configuration" = "SPHY-OEM-Konfiguration";
 "CSME straps" = "CSME-Straps";
 "PMC SoC straps" = "PMC-SoC-Straps";
@@ -2444,7 +2444,7 @@
 "Chip: %1$@" = "Chip: %1$@";
 "EC %1$@" = "EC %1$@";
 "EC dump" = "EC-Dump";
-"Modules: %1$d fully reviewed, %2$d partly reviewed, %3$d with Ghidra's analysis only" = "Module: %1$d vollständig analysiert, %2$d teilweise analysiert, %3$d nur mit der Analyse von Ghidra";
+"Modules: %1$@ fully reviewed, %2$@ partly reviewed, %3$@ with Ghidra's analysis only" = "Module: %1$@ vollständig analysiert, %2$@ teilweise analysiert, %3$@ nur mit der Analyse von Ghidra";
 "No analysis server is set: the analyses are kept on this Mac." = "Kein Analyseserver eingerichtet: Die Analysen liegen auf diesem Mac.";
 "Not identified" = "Nicht erkannt";
 "Opens Settings ▸ Code Analysis, where the server and its token are set" = "Öffnet Einstellungen ▸ Codeanalyse, wo der Server und sein Token eingerichtet werden";
@@ -2462,9 +2462,9 @@
 "The store holds no analysis of this module." = "Der Speicher enthält keine Analyse dieses Moduls.";
 "This analysis server keeps no catalogue: it is older than this version of ByteRipper. Update the server to see it." = "Dieser Analyseserver führt keinen Katalog: Er ist älter als diese Version von ByteRipper. Aktualisieren Sie den Server, um ihn zu sehen.";
 "This firmware is no longer in the catalogue. Refresh the catalogue." = "Dieses Firmware-Image ist nicht mehr im Katalog. Aktualisieren Sie den Katalog.";
-"%1$d fully reviewed" = "%1$d vollständig analysiert";
-"%1$d partly reviewed" = "%1$d teilweise analysiert";
-"%1$d with Ghidra's analysis only" = "%1$d nur mit der Analyse von Ghidra";
+"%1$@ fully reviewed" = "%1$@ vollständig analysiert";
+"%1$@ partly reviewed" = "%1$@ teilweise analysiert";
+"%1$@ with Ghidra's analysis only" = "%1$@ nur mit der Analyse von Ghidra";
 "Choose a board, a firmware or a module to see what it is. Double-click a module to open its code." = "Wählen Sie eine Platine, ein Firmware-Image oder ein Modul aus, um zu sehen, was es ist. Ein Doppelklick auf ein Modul öffnet seinen Code.";
 "Devices" = "Geräte";
 "EC firmware" = "EC-Firmware";
@@ -2478,5 +2478,5 @@
 "UEFI firmware" = "UEFI-Firmware";
 "UEFI module" = "UEFI-Modul";
 "EC chip" = "EC-Chip";
-"and %1$d more" = "und %1$d weitere";
+"and %1$@ more" = "und %1$@ weitere";
 "Catalogue" = "Katalog";
