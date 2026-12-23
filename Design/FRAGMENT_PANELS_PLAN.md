@@ -411,9 +411,9 @@ reader sees.
 
 0. **An existing slip, on its own.** The minimap's overview switch acts on the
    tab's map under a raised panel; it follows the front surface.
-1. **The dock on its own.** `PanelDock`, a view controller with the strip, the
-   area and `FragmentPanels`; `PanelDockTab`; the registry of docks; the
-   panel's wiring and closing move into it out of `MainViewController`.
+1. **The dock on its own.** `FragmentPanels` is the component: it owns the
+   strip and the area, and the panel's wiring and closing move into it out of
+   `MainViewController`; `PanelDockTab`; the registry of docks.
    `DocumentSurface`, the Find bar, the map, the tool controller,
    `PaneToolHost` and the code screen's wiring ask small protocols instead of
    `MainViewController`. The pane's menus stay built by the tab until stage 2,
@@ -424,6 +424,10 @@ reader sees.
    the dump tab.
 3. **Analysis Server.** The dock over the tab, Open with Code into it
    (DK7–DK10), its toolbar, the help in four languages, `CATALOG.md` C12.
+   Until here the New Tab strip stays the dump tab's; now it becomes the
+   dock's (DK1), with the modal helper the closing questions use. A list of
+   marks the dock makes for a panel, in a tab with none, is one the dock
+   listens to: a mark added there is drawn at once.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
 

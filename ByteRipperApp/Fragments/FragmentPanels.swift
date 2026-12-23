@@ -9,11 +9,10 @@ import ToolModuleKit
 /// and the slide that raises one and folds another
 /// (`Design/FRAGMENT_PANELS_PLAN.md`).
 ///
-/// It lives here rather than in `MainViewController` for the ordinary reason —
-/// that file is long enough — and for the same specific one the tool controller
-/// was moved out for: a panel has a life of its own, from the bytes it was
-/// opened with to the pill it folds into, and the tab's part in it is one
-/// stored property.
+/// It is a component any tab may lay over its content (DK1): it owns the strip
+/// with the pills and the area the panels slide in, wires the panels and asks
+/// the questions closing one raises, and asks its tab only what is the tab's
+/// (`PanelDockTab`).
 @MainActor final class FragmentPanels {
     /// A multiplier on every panel animation, for watching one in detail:
     ///
@@ -74,28 +73,144 @@ import ToolModuleKit
     private var flying: Set<FragmentDock.PanelID> = []
     private var entries: [FragmentDock.PanelID: Entry] = [:]
 
-    private weak var host: MainViewController?
-    private let container: FragmentPanelHost
-    private let strip: FragmentDockStrip
+    private(set) weak var tab: (any PanelDockTab)?
+    /// Where the panels slide in: exactly the area of the content the dock lies
+    /// over, so a panel never covers what the tab keeps above it, nor the dock.
+    private let container = FragmentPanelHost()
+    /// The dock along the bottom: one pill per panel.
+    let strip = FragmentDockStrip()
+    /// Zero until the tab has a panel.
+    private var stripHeight: NSLayoutConstraint?
 
-    init(host: MainViewController, container: FragmentPanelHost, strip: FragmentDockStrip) {
-        self.host = host
-        self.container = container
-        self.strip = strip
+    /// What the question a panel with something to put back asks answers with.
+    /// Swappable so the suite does not have to drive a modal.
+    var closeConfirm: ((NSAlert) -> NSApplication.ModalResponse)?
+
+    init(tab: any PanelDockTab) {
+        self.tab = tab
         container.isHidden = true
         container.onLayout = { [weak self] in self?.layoutPanels() }
         container.onBackgroundClick = { [weak self] in self?.collapse() }
         strip.onSelect = { [weak self] id in self?.toggle(id) }
-        // Through the tab, not straight to `close`: a pill's ✕ has to ask the
+        // Not straight to `close`: a pill's ✕ has to ask the
         // same question ⌘W does about bytes the parent has not got back.
-        strip.onClose = { [weak self] id in self?.host?.closeFragment(id) }
-        strip.onTearOff = { [weak self] id in self?.host?.tearOffFragment(id) }
+        strip.onClose = { [weak self] id in self?.askAndClose(id) }
+        strip.onTearOff = { [weak self] id in self?.tearOff(id) }
         // The pill carries off the panel's pane exactly as its header does:
         // the same session, so every destination already knows what it is.
         strip.onDrag = { [weak self] id, event, pill in
             self?.entries[id]?.paneView.beginPaneDrag(with: event, from: pill)
         }
         refreshDock()
+    }
+
+    // MARK: - In the tab
+
+    /// Lays the dock over `content`, a view already in `area`: the strip along
+    /// the bottom of `area`, the panels over exactly what `content` covers. The
+    /// caller pins the content's other three edges.
+    ///
+    /// The strip takes its own height rather than lying over the content: a
+    /// dock drawn over a pane's status bar would hide the one line that says
+    /// where the caret is.
+    func install(in area: NSView, over content: NSView) {
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        area.addSubview(strip)
+        // Over the content, under nothing: added after it, so a panel is drawn
+        // on top of what it covers.
+        container.translatesAutoresizingMaskIntoConstraints = false
+        area.addSubview(container)
+        let height = strip.heightAnchor.constraint(equalToConstant: 0)
+        stripHeight = height
+        NSLayoutConstraint.activate([
+            content.bottomAnchor.constraint(equalTo: strip.topAnchor),
+            strip.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            strip.bottomAnchor.constraint(equalTo: area.bottomAnchor),
+            height,
+            container.topAnchor.constraint(equalTo: content.topAnchor),
+            container.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+        ])
+    }
+
+    /// Puts the dock at the height it is about to have and lays the tab out
+    /// now, before a panel is placed or flown.
+    ///
+    /// The first panel of a tab is raised while the dock is still growing from
+    /// nothing, so the stage it was measured against was a dock taller than the
+    /// one it ended up on and the panel sat a dock's height too high. The dock
+    /// arrives first, with its pill, and only then does the panel fly out of
+    /// it — which is also the order the flight tells a story in.
+    private func settleStrip() {
+        guard let stripHeight else { return }
+        let target: CGFloat = isEmpty ? 0 : FragmentDockStrip.height
+        guard stripHeight.constant != target else { return }
+        stripHeight.constant = target
+        strip.superview?.layoutSubtreeIfNeeded()
+    }
+
+    /// Gives the dock its height, or takes it away when the last panel closes.
+    /// A change made without animation sets the height at once.
+    private func setStripVisible(_ visible: Bool, animated: Bool) {
+        guard let stripHeight else { return }
+        let target: CGFloat = visible ? FragmentDockStrip.height : 0
+        guard stripHeight.constant != target else { return }
+        guard animated else {
+            stripHeight.constant = target
+            strip.superview?.layoutSubtreeIfNeeded()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = visible ? 0.12 : 0.10
+            context.allowsImplicitAnimation = true
+            stripHeight.animator().constant = target
+            strip.superview?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// The view of a panel's pane: the dock builds it with the panel and lets
+    /// go of it with the panel.
+    func paneView(holding pane: PaneViewModel) -> FilePaneView? {
+        dock.panels.lazy.compactMap { self.entries[$0] }.first { $0.pane === pane }?.paneView
+    }
+
+    private func makePaneView(for pane: PaneViewModel) -> FilePaneView {
+        let view = FilePaneView(viewModel: pane)
+        view.onDragSessionChanged = { [weak self, weak pane] active in
+            self?.tab?.panelDragChanged(active ? pane?.dragID : nil)
+        }
+        // A panel's pill is named after its pane and marked when the parent has
+        // not got its bytes back, so it follows the very signal the header does.
+        view.onHeaderChanged = { [weak self] in self?.refreshDock() }
+        // Containment is what makes the results panel's appear and disappear
+        // callbacks fire; where its view stands is the pane's business.
+        tab?.addChild(view.searchResults)
+        return view
+    }
+
+    /// Moves a panel out into a tab beside this one: the menu's form of dragging
+    /// it onto the New Tab strip, and the only form a folded panel has, since a
+    /// pill has no header to drag.
+    func tearOff(_ id: FragmentDock.PanelID) {
+        tab?.putPanelInNewTab { release(id) }
+    }
+
+    /// The panel that has just been raised takes the keyboard; with none up it
+    /// goes back to what the dock lies over.
+    ///
+    /// Without this the dump behind a panel kept the first responder: every
+    /// keystroke, every arrow, everything ⌘Z means went into the file the
+    /// reader could not see.
+    private func focusChanged() {
+        if let up = dock.expanded, let entry = entries[up] {
+            entry.paneView.focusHexView()
+        } else {
+            tab?.takeKeyboardBack()
+        }
+        // The minimap button reads the map in front, which has just changed.
+        tab?.revalidateToolbar()
     }
 
     // MARK: - What is open
@@ -226,17 +341,17 @@ import ToolModuleKit
 
     func adopt(_ pane: PaneViewModel, screen: PanelContent.Screen,
                animated: Bool) -> FragmentDock.PanelID? {
-        guard let host else { return nil }
-        pane.bookmarks = bookmarkSpace(for: pane, in: host)
+        guard let tab else { return nil }
+        pane.bookmarks = bookmarkSpace(for: pane, in: tab)
         pane.panelBadge = screen.isCode ? .code : nil
-        let surface = DocumentSurface(host: host)
+        let surface = DocumentSurface(host: tab)
         // The panel's tool-module reads the part, not whatever the tab's active
         // pane is — the panel is a surface with exactly one pane.
         surface.pinnedPane = pane
         // The panel's side margins come out of its tool panel, not its dump.
         surface.toolPanelWidthAllowance = FragmentPanelLayout.sideInset * 2
-        host.addChild(surface)
-        let paneView = host.paneView(for: pane)
+        tab.addChild(surface)
+        let paneView = makePaneView(for: pane)
         let codePane: CodePaneView?
         if case .code(let code) = screen {
             codePane = CodePaneView(manifest: code.manifest, artifact: code.artifact,
@@ -260,8 +375,7 @@ import ToolModuleKit
             surface.minimap.setPanelVisible(false, animated: false)
             surface.setContent(codePane)
         } else {
-            // The map is the tab's, for a part that is an ordinary dump.
-            host.prepareFragmentMinimap(of: surface, pane: pane, paneView: paneView)
+            prepareMinimap(of: surface, pane: pane, paneView: paneView)
             surface.setContent(paneView)
         }
         // The panel's own Find bar, over its content, parked hidden until ⌘F
@@ -270,7 +384,7 @@ import ToolModuleKit
         // A panel's bar starts with the case rule of the bar it was taken out
         // under: the parent's panel, or the tab's for a part of File A or B.
         if let parent = pane.origin?.parent {
-            surface.find.caseSensitive = (self.surface(holding: parent) ?? host.surface).find.caseSensitive
+            surface.find.caseSensitive = self.surface(holding: parent)?.find.caseSensitive ?? tab.findIsCaseSensitive
         }
         // The pane's title bar goes across the whole panel, over the tool and
         // the map as well as the dump.
@@ -281,18 +395,17 @@ import ToolModuleKit
                                    screen: screen, view: view)
         // After the id exists: the ✕ closes *this* panel, and the tool that
         // hears about an edit is this surface's.
-        host.wireFragmentPaneView(paneView, for: pane, panel: opened.id, surface: surface)
+        wirePaneView(paneView, for: pane, panel: opened.id, surface: surface, tab: tab)
         if let codePane {
             // The code pane and the part's hex view are two views of one
             // selection: an instruction selects its bytes, a byte selection
             // shows the instruction that holds it.
-            wireCodeScreen(codePane, to: pane, owner: host) { [weak pane, weak host] range in
-                guard let pane else { return }
-                host?.filePaneView(for: pane)?.revealOffsetCentered(range.lowerBound)
+            wireCodeScreen(codePane, to: pane, owner: tab) { [weak paneView] range in
+                paneView?.revealOffsetCentered(range.lowerBound)
             }
             if case .code(let code) = screen { presentCodeScreen(code, on: codePane) }
-            host.applyCodeNotes()
-            host.followCodeStore()
+            tab.applyCodeNotes()
+            tab.followCodeStore()
             codePane.focusSelectedFunction()
         }
         // The tool panel's header is a handle too, when the panel has one open.
@@ -319,11 +432,12 @@ import ToolModuleKit
     /// not reach them and a mark in either place would mean nothing in the
     /// other.
     private func bookmarkSpace(for pane: PaneViewModel,
-                               in host: MainViewController) -> BookmarkSpace? {
+                               in tab: any PanelDockTab) -> BookmarkSpace? {
         guard let origin = pane.origin else {
             // Not a part of anything: it reads the window's list as the dump
-            // does, at the dump's own offsets.
-            return BookmarkSpace(store: host.windowModel.bookmarkStore)
+            // does, at the dump's own offsets — or a list of its own in a tab
+            // that has none.
+            return BookmarkSpace(store: tab.panelBookmarks ?? BookmarkStore())
         }
         guard origin.codec.keepsOffsets, let parent = origin.parent?.bookmarks else { return nil }
         return BookmarkSpace(store: parent.store,
@@ -341,7 +455,7 @@ import ToolModuleKit
             guard let entry = entries[id], let space = entry.pane.bookmarks,
                   let local = space.localRow(forStoreRow: row) else { continue }
             entry.pane.onBookmarksChanged?(local)
-            host?.syncFragmentMinimapBookmarks(of: entry.surface)
+            entry.surface.minimap.syncBookmarks()
         }
     }
 
@@ -514,7 +628,7 @@ import ToolModuleKit
         codePane.adoptReading(manifest: screen.manifest,
                               model: CodeModel(artifact: screen.artifact, moduleBytes: screen.bytes))
         codePane.loadModuleDescription()
-        host?.applyCodeNotes()
+        tab?.applyCodeNotes()
         // A later revision of the same reading: the functions it changed wear
         // New until opened. Another recipe is a different reading.
         var previousRevision: (revision: Int, artifact: CodeArtifact)?
@@ -662,10 +776,10 @@ import ToolModuleKit
         // panel is measured against is the one it will stand on.
         refreshDock(animated: animated)
         if transition.raising != nil {
-            host?.settleFragmentDock()
+            settleStrip()
             // A panel coming up is what the reader is to look at: the large
             // view of a row's details, standing over the window, folds.
-            NotificationCenter.default.post(name: .fragmentPanelRaised, object: host?.view.window)
+            NotificationCenter.default.post(name: .fragmentPanelRaised, object: tab?.view.window)
         }
         let span = duration ?? Self.slideDuration
         // The scrim follows the stage: up while any panel is up, clear once the
@@ -737,7 +851,7 @@ import ToolModuleKit
         invalidateCursors()
         // The panel in front takes the keyboard; folding the last one gives it
         // back to the dump. Without it the file behind kept the caret.
-        host?.fragmentFocusChanged()
+        focusChanged()
     }
 
     /// Lets go of everything behind a panel that has left the dock.
@@ -746,7 +860,6 @@ import ToolModuleKit
         entry.view.removeFromSuperview()
         entry.surface.removeFromParent()
         entry.paneView.searchResults.removeFromParent()
-        host?.forgetPaneView(of: entry.pane)
         // The panel's own tool-module has nothing left to read: end it the way
         // a pane closing or leaving a tab ends the tab's.
         if closesDocument {
@@ -973,7 +1086,7 @@ import ToolModuleKit
                 isUp: dock.expanded == id,
                 hasChanges: entry.pane.origin?.hasChanges(in: entry.pane)
                     ?? entry.pane.status.isDirty,
-                canTearOff: host?.canTearOffFragment ?? false,
+                canTearOff: tab?.canPutPanelsInTabs ?? false,
                 transform: panel?.text.text ?? transform?.text,
                 transformExplanation: panel?.explanation.text ?? transform?.explanation,
                 transformSymbol: panel?.symbolName,
@@ -981,10 +1094,10 @@ import ToolModuleKit
                     && entry.pane.origin?.codec.transform != nil
             )
         })
-        host?.setFragmentDockVisible(!dock.isEmpty, animated: animated)
+        setStripVisible(!dock.isEmpty, animated: animated)
         // The Tools popup names the tool-module of whatever is in front, so
         // raising or folding a panel changes what it should read.
-        host?.revalidateToolbar()
+        tab?.revalidateToolbar()
     }
 
     /// The codec `pane`'s bytes went through on their way out of the file,

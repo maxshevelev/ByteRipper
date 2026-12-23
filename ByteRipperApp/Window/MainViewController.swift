@@ -203,119 +203,6 @@ final class MainViewController: NSViewController {
         movePaneToNewTab(at: paneIndex(pane))
     }
 
-    /// Gives a fragment panel's pane view the wiring `apply(mode:)` gives the
-    /// tab's own panes: the header's ✕ and its link to the parent, the two
-    /// context menus, the status bar, and what a tool-module and the search
-    /// have to hear about an edit.
-    ///
-    /// Written out here rather than shared with `apply(mode:)` because every
-    /// target differs: the ✕ closes a panel rather than a pane, the tool that
-    /// hears about an edit is the panel's own, and the pill in the dock has to
-    /// be re-read for the dot that says the parent has not got these bytes.
-    ///
-    /// What is deliberately **not** here is the minimap's: its feed is still
-    /// the tab's one map pair, so a minimap opened on a panel would draw
-    /// nothing. That is the next piece of work, not an omission.
-    func wireFragmentPaneView(_ view: FilePaneView, for pane: PaneViewModel,
-                              panel: FragmentDock.PanelID, surface: DocumentSurface) {
-        view.paneMenu = makePaneMenu(for: pane)
-        view.offsetMenuProvider = { [weak self] offset in
-            self?.makeOffsetMenu(for: pane, offset: offset) ?? NSMenu()
-        }
-        wireBookmarkDoubleClick(view, for: pane)
-        wireStatusBar(view, for: pane)
-        // Instant, where the fold beside it is not: a close takes the pill with
-        // it, so there is nothing for the panel to fly into. The fold keeps its
-        // flight — the pill stays, and watching the panel fall into it is what
-        // says where the panel went.
-        view.onClose = { [weak self] in self?.closeFragment(panel, animated: false) }
-        // What the pull-down gesture does, as a button. The gesture is better
-        // and stays; a button beside the ✕ is what says the panel can be put
-        // away at all — and the web edition has no gesture to offer.
-        view.onCollapse = { [weak self] in self?.fragments.collapse() }
-        // The pill's Open in New Tab, on the panel that is up: a window that
-        // cannot make a tab beside itself gets no button.
-        if canTearOffFragment {
-            view.onOpenInTab = { [weak self] in self?.tearOffFragment(panel) }
-        }
-        // The header is also the panel's handle: pulled down it moves the panel
-        // rather than carrying the pane off to a tab.
-        view.onHeaderPulledDown = { [weak self] event in
-            self?.fragments.beginPullDown(panel, from: event)
-        }
-        view.onRevealOrigin = { [weak self] in self?.revealOrigin(of: pane) }
-        view.onUpdateInParent = { [weak self] in self?.performUpdateInParent(of: pane) }
-        view.onSearchResultsClose = { [weak surface] _ in surface?.find.sync() }
-        view.onWillJump = { [weak self] in self?.recordJump(in: pane) }
-        view.onCaretLeftView = { [weak self] top in self?.caretLeftView(of: pane, top: top) }
-        // The surface weakly: a panel whose surface has already gone leaves the
-        // question to the tab's own map, which by then is the only one there is.
-        view.onMatchesChanged = { [weak self, weak surface] in
-            self?.searchAppearanceChanged(on: surface)
-        }
-        // The pane is captured weakly by the closures it holds itself: a
-        // strong one is a ring the pane can never get out of, and a panel
-        // closed but never freed goes on being somebody's parent.
-        pane.onEdit = { [weak self, weak surface, weak pane] edit in
-            guard let surface, let pane else { return }
-            self?.invalidateMatches(in: pane)
-            surface.tools.paneEdited(pane, edit)
-            surface.minimap.repaint(after: edit, mapIndex: 0)
-            // The pill's dot is "the parent has not got this", which an edit is
-            // exactly what changes.
-            self?.fragments.refreshDock()
-        }
-        pane.onFullInvalidation = { [weak self, weak surface, weak pane] in
-            guard let surface, let pane else { return }
-            surface.tools.paneReloaded(pane)
-            self?.invalidateMatches(in: pane)
-            surface.minimapView.invalidateCells()
-            surface.minimap.refreshMaps()
-            self?.fragments.refreshDock()
-        }
-        pane.onSavedStateChanged = { [weak self, weak surface] in
-            if let surface {
-                surface.minimapView.invalidateCells()
-                surface.minimap.refreshMaps()
-            }
-            self?.fragments.refreshDock()
-        }
-        pane.onCaretChanged = { [weak surface] in
-            guard let surface else { return }
-            surface.minimap.updateSelections()
-        }
-        pane.onSegmentsChanged = { [weak surface] in
-            surface?.minimap.syncSegments()
-        }
-    }
-
-    /// Gives a fragment panel's surface a map of its own: what it maps, what it
-    /// scrolls, and the state it opens in (`Design/FRAGMENT_PANELS_PLAN.md`).
-    ///
-    /// The panel opens with its map hidden, whatever the tab's is. Opening a
-    /// part must not move the window: a map shown on the way in takes its
-    /// width from the window whenever the panel's dump has none to spare, and
-    /// the window grew by a minimap nobody asked for. The toolbar button shows
-    /// and hides the map of the panel in front.
-    func prepareFragmentMinimap(of surface: DocumentSurface, pane: PaneViewModel,
-                                paneView: FilePaneView) {
-        surface.panesInMapOrder = { [pane] }
-        surface.paneViewsInMapOrder = { [paneView] }
-        surface.minimap.wire()
-        surface.minimap.track(paneView)
-        surface.minimap.refreshMaps()
-        surface.minimap.updateLayout()
-        surface.minimap.updateViewports()
-        surface.minimap.syncBookmarks()
-        surface.minimap.syncSegments()
-        surface.minimap.syncZones()
-    }
-
-    /// A mark added or removed in a panel: its map's margin follows.
-    func syncFragmentMinimapBookmarks(of surface: DocumentSurface) {
-        surface.minimap.syncBookmarks()
-    }
-
     /// The fragment panel `pane` belongs to, for the commands that mean one
     /// thing in a panel and another — or nothing — among the tab's panes.
     ///
@@ -350,17 +237,8 @@ final class MainViewController: NSViewController {
         revealOrigin(of: pane)
     }
 
-    /// Whether a fragment panel has a window to be put in a tab beside.
-    var canTearOffFragment: Bool { makeSiblingTab != nil }
-
-    /// Moves a fragment panel out into a tab beside this window: the menu's
-    /// form of dragging it onto the New Tab strip, and the only form a folded
-    /// panel has, since a pill has no header to drag.
-    func tearOffFragment(_ panel: FragmentDock.PanelID) {
-        guard let tab = makeSiblingTab?(),
-              let content = fragments.release(panel) else { return }
-        tab.adoptPanel(content)
-    }
+    /// Moves a fragment panel out into a tab beside this window.
+    func tearOffFragment(_ panel: FragmentDock.PanelID) { fragments.tearOff(panel) }
 
     private func movePaneToNewTab(at index: Int) {
         guard mode == .comparison else { return }
@@ -776,18 +654,6 @@ final class MainViewController: NSViewController {
         pane === windowModel.pane2 ? 1 : 0
     }
 
-    /// This window's pane at `index`. The other half of `paneIndex(of:)`, and
-    /// the one place that knows pane 2 is the high index — so a caller that has
-    /// an index (the tool panel's selector) does not spell the same pair out
-    /// again.
-    func pane(at index: Int) -> PaneViewModel? {
-        switch index {
-        case 0: return windowModel.pane1
-        case 1: return windowModel.pane2
-        default: return nil
-        }
-    }
-
     /// The index of this window's pane with `dragID`, if either has it — the
     /// pane half of the registry's question, beside the file half below.
     /// Internal so the registry can ask it of every window.
@@ -970,18 +836,8 @@ final class MainViewController: NSViewController {
         surface.setMinimapPanelWidth(width, animated: animated, windowResize: windowResize)
     }
 
-    /// Where fragment panels slide in: exactly the area the panes occupy, so a
-    /// panel never covers the New Tab strip above it nor the dock below
-    /// (`Design/FRAGMENT_PANELS_PLAN.md`).
-    private let fragmentHost = FragmentPanelHost()
-    /// The dock along the bottom: one pill per fragment panel this tab holds.
-    private let fragmentDockStrip = FragmentDockStrip()
-    private var fragmentDockHeight: NSLayoutConstraint?
-
     /// The fragment panels this tab has open, and the dock they fold into.
-    private(set) lazy var fragments = FragmentPanels(host: self,
-                                                     container: fragmentHost,
-                                                     strip: fragmentDockStrip)
+    private(set) lazy var fragments = FragmentPanels(tab: self)
 
     /// The window-level drop target under the tab bar: a file let go there opens
     /// in a tab of its own (`Design/PANE_DRAG_PLAN.md`).
@@ -1261,18 +1117,7 @@ final class MainViewController: NSViewController {
         let stripHeight = newTabDropStrip.heightAnchor.constraint(equalToConstant: 0)
         newTabDropStripHeight = stripHeight
         contentContainer.addSubview(panelSplit)
-        // The dock takes its own height along the bottom rather than lying over
-        // the panes, the way the New Tab strip at the other end does: a dock
-        // drawn over a pane's status bar would hide the one line that says
-        // where the caret is. Zero-height until the tab has a panel.
-        fragmentDockStrip.translatesAutoresizingMaskIntoConstraints = false
-        contentContainer.addSubview(fragmentDockStrip)
-        let dockHeight = fragmentDockStrip.heightAnchor.constraint(equalToConstant: 0)
-        fragmentDockHeight = dockHeight
-        // Over the panes, under nothing: added after the split, so a panel is
-        // drawn on top of what it covers.
-        fragmentHost.translatesAutoresizingMaskIntoConstraints = false
-        contentContainer.addSubview(fragmentHost)
+        fragments.install(in: contentContainer, over: panelSplit)
         NSLayoutConstraint.activate([
             // Above everything, across the whole window: the strip is about the
             // window's tabs, so it spans the minimap as well as the panes.
@@ -1281,17 +1126,8 @@ final class MainViewController: NSViewController {
             newTabDropStrip.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
             stripHeight,
             panelSplit.topAnchor.constraint(equalTo: newTabDropStrip.bottomAnchor),
-            panelSplit.bottomAnchor.constraint(equalTo: fragmentDockStrip.topAnchor),
             panelSplit.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
             panelSplit.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            fragmentDockStrip.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
-            fragmentDockStrip.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            fragmentDockStrip.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
-            dockHeight,
-            fragmentHost.topAnchor.constraint(equalTo: panelSplit.topAnchor),
-            fragmentHost.bottomAnchor.constraint(equalTo: panelSplit.bottomAnchor),
-            fragmentHost.leadingAnchor.constraint(equalTo: panelSplit.leadingAnchor),
-            fragmentHost.trailingAnchor.constraint(equalTo: panelSplit.trailingAnchor),
         ])
         surface.minimap.wire()
         surface.paneViewsInMapOrder = { [weak self] in
@@ -1813,6 +1649,8 @@ final class MainViewController: NSViewController {
     /// thereafter — the view follows its model, so a mode change or pane
     /// re-ordering re-parents the same view instead of rebuilding it (§3.3).
     func paneView(for model: PaneViewModel) -> FilePaneView {
+        // A panel's pane has the view the dock built with the panel.
+        if let view = fragments.paneView(holding: model) { return view }
         let key = ObjectIdentifier(model)
         if let existing = paneViews[key] { return existing }
         let view = FilePaneView(viewModel: model)
@@ -1828,9 +1666,6 @@ final class MainViewController: NSViewController {
         // once, and there is no second list of places to remember.
         view.onHeaderChanged = { [weak self] in
             self?.updateWindowTitle()
-            // A fragment panel's pill is named after its pane and marked when
-            // the parent has not got its bytes back, so both follow the very
-            // signal the header follows.
             self?.fragments.refreshDock()
         }
         // The results panel is a child controller of this one: containment is
@@ -1841,13 +1676,6 @@ final class MainViewController: NSViewController {
         addChild(view.searchResults)
         paneViews[key] = view
         return view
-    }
-
-    /// Drops the view built for `model` — what a closed fragment panel leaves
-    /// behind. The window's own panes are persistent objects and never reach
-    /// this; a panel's pane goes when the panel does.
-    func forgetPaneView(of model: PaneViewModel) {
-        paneViews.removeValue(forKey: ObjectIdentifier(model))
     }
 
     /// What the window (and so its tab) is called: the files it holds.
@@ -2407,192 +2235,15 @@ final class MainViewController: NSViewController {
         fragments.open(bytes, named: name, origin: origin, code: code, animated: animated)
     }
 
-    /// What the question a panel with something to put back asks answers with.
-    /// Swappable so the suite does not have to drive a modal.
-    var fragmentCloseConfirm: ((NSAlert) -> NSApplication.ModalResponse)?
+    /// What a close's question answers with; see `FragmentPanels.closeConfirm`.
+    var fragmentCloseConfirm: ((NSAlert) -> NSApplication.ModalResponse)? {
+        get { fragments.closeConfirm }
+        set { fragments.closeConfirm = newValue }
+    }
 
     /// Closes a fragment panel, asking first if there is anything to lose.
-    ///
-    /// Two different questions, because there are two different losses. A part
-    /// that holds an edit its parent has not got back is offered the thing it
-    /// was opened for — Update in Parent — rather than a save panel for a file
-    /// nobody wants on disk. A part with nowhere to put its bytes back gets the
-    /// ordinary save/discard question.
-    ///
-    /// A close is one act however it is asked for — the header's ✕, ⌘W, the
-    /// header's Close, the pill's — and none of them animates: a close takes
-    /// the panel's pill with it, so the flight has nowhere to land — the panel
-    /// would fly at a pill that is leaving with it. The fold the collapse
-    /// button asks for is another thing: there the pill stays, and watching
-    /// the panel fall into it is what says where the panel went.
     func closeFragment(_ id: FragmentDock.PanelID, animated: Bool = false) {
-        guard let pane = fragments.pane(id) else { return }
-        // Parts taken out of this one lose their way back when it goes, and a
-        // link that dies without a word is a link the reader meets later, when
-        // Update in Parent refuses.
-        //
-        // One question at a time, in the order the consequences arrive: what
-        // closing does to other panels, then what it does to this one's bytes.
-        // Folded into one dialog they read as a single warning and the second
-        // half goes unread — which is the same as not asking.
-        let stranded = fragments.panelsLinked(to: pane).count
-        if stranded > 0, !confirmStranding(stranded, closing: pane.status.fileName) { return }
-        closeFragment(id, pane: pane, animated: animated)
-    }
-
-    /// Everything after the question about links: what closing does to this
-    /// panel's own bytes, and then the closing.
-    ///
-    /// `done` says whether the panel really went — false where the reader
-    /// cancelled. It does not run at all where the answer went to a sheet that
-    /// was then abandoned (a Save As backed out of), which leaves whatever was
-    /// waiting on it waiting, exactly as it does for a pane.
-    ///
-    /// Asked separately from the links question because closing the whole
-    /// window asks this of every panel and asks the other of none: nothing is
-    /// stranded when everything goes at once.
-    private func closeFragment(_ id: FragmentDock.PanelID, pane: PaneViewModel,
-                               animated: Bool = false,
-                               then done: ((Bool) -> Void)? = nil) {
-        if let origin = pane.origin, origin.hasChanges(in: pane) {
-            switch confirmClosingUnreturnedPart(origin) {
-            case .alertFirstButtonReturn:  // Update in Parent
-                if let task = performUpdateInParent(of: pane) {
-                    Task { [weak self] in
-                        await task.value
-                        self?.closeFragmentIfPutBack(id, pane: pane, origin: origin,
-                                                     animated: animated, then: done)
-                    }
-                    return
-                }
-                closeFragmentIfPutBack(id, pane: pane, origin: origin,
-                                       animated: animated, then: done)
-                return
-            case .alertSecondButtonReturn:  // Close Anyway
-                break
-            default:  // Cancel
-                done?(false)
-                return
-            }
-        }
-        if pane.status.isDirty, pane.origin == nil {
-            switch confirmSaveDiscardCancel() {
-            case .alertFirstButtonReturn:  // Save
-                savePane(pane, onSaved: { [weak self] in
-                    self?.fragments.close(id, animated: animated)
-                    done?(true)
-                }, onCancelled: { done?(false) })
-                return
-            case .alertSecondButtonReturn:  // Don't Save
-                break
-            default:  // Cancel
-                done?(false)
-                return
-            }
-        }
-        fragments.close(id, animated: animated)
-        done?(true)
-    }
-
-    /// Closes the panel only if the bytes really did go back. An update can be
-    /// refused — a parent that is read-only, a part whose length changed — and
-    /// it says so in an alert of its own; closing anyway would throw away the
-    /// bytes the reader has just been told could not be put back.
-    private func closeFragmentIfPutBack(_ id: FragmentDock.PanelID,
-                                        pane: PaneViewModel, origin: DocumentOrigin,
-                                        animated: Bool = false,
-                                        then done: ((Bool) -> Void)? = nil) {
-        guard !origin.hasChanges(in: pane) else {
-            fragments.refreshDock()
-            done?(false)
-            return
-        }
-        fragments.close(id, animated: animated)
-        done?(true)
-    }
-
-    /// Every panel of the tab, parts before the panels they came out of.
-    ///
-    /// The order is what makes Update in Parent mean anything while the window
-    /// is closing: a part put back into another panel has to find that panel
-    /// still open, and the panel it lands in is then asked about the bytes it
-    /// has just been handed.
-    private var fragmentsInnermostFirst: [FragmentDock.PanelID] {
-        let panels = fragments.dock.panels
-        func depth(_ id: FragmentDock.PanelID, seen: Int = 0) -> Int {
-            guard seen < panels.count, let parent = fragments.pane(id)?.origin?.parent,
-                  let above = fragments.panel(holding: parent)
-            else { return seen }
-            return depth(above, seen: seen + 1)
-        }
-        return panels.sorted { depth($0) > depth($1) }
-    }
-
-    /// Whether closing `id` without a word would lose something: bytes its
-    /// parent has not got back, or an edit to a part with nowhere to put it.
-    /// Exactly the two cases closing a panel asks about.
-    private func fragmentHasSomethingToLose(_ id: FragmentDock.PanelID) -> Bool {
-        guard let pane = fragments.pane(id) else { return false }
-        if let origin = pane.origin { return origin.hasChanges(in: pane) }
-        return pane.status.isDirty
-    }
-
-    /// Asks about every panel holding something a close would lose, innermost
-    /// first, and runs `done` once none is left. A cancelled question stops the
-    /// run: `done` never fires, and everything still open stays open.
-    ///
-    /// The next panel is picked after each one goes rather than listed up
-    /// front, because a panel put back into another hands that one bytes it did
-    /// not have — and the panel that has just been handed them is then asked
-    /// about them in its turn.
-    ///
-    /// Panels with nothing to lose are left where they are. They go with the
-    /// window, and closing them here would throw them away for nothing if the
-    /// question about the files is then cancelled.
-    private func closeFragmentsHoldingSomething(keeping kept: @escaping (PaneViewModel) -> Bool = { _ in false },
-                                                then done: @escaping () -> Void) {
-        guard let id = fragmentsInnermostFirst.first(where: { id in
-                  fragmentHasSomethingToLose(id) && !(fragments.pane(id).map(kept) ?? false)
-              }),
-              let pane = fragments.pane(id)
-        else {
-            done()
-            return
-        }
-        closeFragment(id, pane: pane) { [weak self] closed in
-            guard closed else { return }
-            self?.closeFragmentsHoldingSomething(keeping: kept, then: done)
-        }
-    }
-
-    private func confirmClosingUnreturnedPart(_ origin: DocumentOrigin) -> NSApplication.ModalResponse {
-        let alert = NSAlert()
-        alert.messageText = L("Put “%1$@” back into %2$@?", origin.partName, origin.parentName)
-        alert.informativeText = L("It has changes that are not in %1$@. If you close this panel without writing them back, they will be lost.", origin.parentName)
-        alert.addButton(withTitle: L("Update in Parent"))
-        alert.addButton(withTitle: L("Close Anyway"))
-        alert.addButton(withTitle: L("Cancel"))
-        if let fragmentCloseConfirm {
-            return fragmentCloseConfirm(alert)
-        }
-        // Cancel in tests.
-        return Self.presentModal(alert, defaultInTest: .alertThirdButtonReturn)
-    }
-
-    /// Moves the keyboard to the panel that has just been raised, or back to
-    /// the tab's own dump when the last one folds.
-    ///
-    /// Without this the dump behind a panel kept the first responder: every
-    /// keystroke, every arrow, everything ⌘Z means went into the file the
-    /// reader could not see (`Design/FRAGMENT_PANELS_PLAN.md`).
-    func fragmentFocusChanged() {
-        if let up = fragments.expanded, let pane = fragments.pane(up) {
-            paneView(for: pane).focusHexView()
-        } else {
-            activeFilePane?.focusHexView()
-        }
-        // The minimap button reads the map in front, which has just changed.
-        revalidateToolbar()
+        fragments.askAndClose(id, animated: animated)
     }
 
     /// Whether the tab's own panes are taking orders. They are not while a
@@ -2601,73 +2252,6 @@ final class MainViewController: NSViewController {
     /// looks like it did nothing.
     var windowPanesAreReachable: Bool { fragments.expanded == nil }
 
-    /// What the reader is told about the parts that were taken out of a panel
-    /// being closed.
-    static func strandingSentence(_ count: Int) -> String {
-        count == 1
-            ? L("One panel was opened from it and will lose the link to its source. Its bytes stay as they are; they can no longer be written back.")
-            : L("%1$@ panels were opened from it and will lose the link to their source. Their bytes stay as they are; they can no longer be written back.", count)
-    }
-
-    /// What the button that goes ahead with it says. Not "Close": the button
-    /// has to say what closing does that the reader would not have expected,
-    /// and what it does is break the way back for something else.
-    static func strandingCloseButton(_ count: Int) -> String {
-        count == 1 ? L("Close and Break Link") : L("Close and Break Links")
-    }
-
-    /// Asked before a panel that other panels came out of is closed. Their link
-    /// does not follow it anywhere: it simply stops leading somewhere, and
-    /// Update in Parent stops being on offer for them.
-    private func confirmStranding(_ count: Int, closing name: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = L("Close “%1$@”?", name)
-        alert.informativeText = Self.strandingSentence(count)
-        alert.addButton(withTitle: Self.strandingCloseButton(count))
-        alert.addButton(withTitle: L("Cancel"))
-        if let fragmentCloseConfirm {
-            return fragmentCloseConfirm(alert) == .alertFirstButtonReturn
-        }
-        // Cancel in tests.
-        return Self.presentModal(alert, defaultInTest: .alertSecondButtonReturn)
-            == .alertFirstButtonReturn
-    }
-
-    /// Puts the dock at the height it is about to have and lays the window out
-    /// now, before a panel is placed or flown.
-    ///
-    /// The first panel of a tab is raised while the dock is still growing from
-    /// nothing, so the stage it was measured against was a dock taller than the
-    /// one it ended up on and the panel sat a dock's height too high. The dock
-    /// arrives first, with its pill, and only then does the panel fly out of
-    /// it — which is also the order the flight tells a story in.
-    func settleFragmentDock() {
-        guard let dockHeight = fragmentDockHeight else { return }
-        let target: CGFloat = fragments.isEmpty ? 0 : FragmentDockStrip.height
-        guard dockHeight.constant != target else { return }
-        dockHeight.constant = target
-        contentContainer.layoutSubtreeIfNeeded()
-    }
-
-    /// Gives the dock its height, or takes it away when the last panel closes.
-    /// Called by the panels themselves, which know when that happens; a
-    /// change made without animation sets the height at once.
-    func setFragmentDockVisible(_ visible: Bool, animated: Bool = true) {
-        guard let dockHeight = fragmentDockHeight else { return }
-        let target: CGFloat = visible ? FragmentDockStrip.height : 0
-        guard dockHeight.constant != target else { return }
-        guard animated else {
-            dockHeight.constant = target
-            contentContainer.layoutSubtreeIfNeeded()
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = visible ? 0.12 : 0.10
-            context.allowsImplicitAnimation = true
-            dockHeight.animator().constant = target
-            contentContainer.layoutSubtreeIfNeeded()
-        }
-    }
 
     // MARK: - Update in Parent
 
@@ -4491,7 +4075,7 @@ final class MainViewController: NSViewController {
     /// (and `onSaved` has run); false when it is deferred to a sheet (the
     /// completion will call `onSaved`) or failed (error already shown).
     @discardableResult
-    private func savePane(_ pane: PaneViewModel, onSaved: @escaping () -> Void,
+    func savePane(_ pane: PaneViewModel, onSaved: @escaping () -> Void,
                           onCancelled: (() -> Void)? = nil) -> Bool {
         if pane.isUntitled {
             presentSaveAs(for: pane, onSaved: onSaved, onCancelled: onCancelled)
@@ -4750,7 +4334,7 @@ final class MainViewController: NSViewController {
         // the same question is asked here, and asked first, before the one
         // about this pane's own bytes.
         let stranded = fragments.panelsLinked(to: pane).count
-        if stranded > 0, !confirmStranding(stranded, closing: pane.status.fileName) { return }
+        if stranded > 0, !fragments.confirmStranding(stranded, closing: pane.status.fileName) { return }
         if pane.status.isDirty {
             switch confirmSaveDiscardCancel() {
             case .alertFirstButtonReturn:  // Save
@@ -5265,8 +4849,8 @@ final class MainViewController: NSViewController {
         // A fragment panel's pane is neither of the tab's two, and answering
         // with pane 2's view — which in single-file mode is nothing at all — is
         // how Rename in a panel came to do nothing. Its view is the one built
-        // for it, which is what `paneView(for:)` has been holding all along.
-        if fragmentPanel(of: pane) != nil { return paneViews[ObjectIdentifier(pane)] }
+        // with the panel, which the dock holds.
+        if let view = fragments.paneView(holding: pane) { return view }
         if pane === windowModel.pane1 { return comparisonView?.paneView1 ?? activeFilePane }
         return comparisonView?.paneView2
     }
@@ -7207,7 +6791,7 @@ final class MainViewController: NSViewController {
     }
 
     @discardableResult
-    private func confirmSaveDiscardCancel() -> NSApplication.ModalResponse {
+    func confirmSaveDiscardCancel() -> NSApplication.ModalResponse {
         let alert = NSAlert()
         alert.messageText = L("Save changes before closing?")
         alert.informativeText = L("Do you want to save the changes you made?")
@@ -7538,7 +7122,7 @@ extension MainViewController: NSWindowDelegate {
             .filter { $0.isOpen && $0.status.isDirty && !kept($0) }
             .count
         return files + fragments.dock.panels.filter { id in
-            fragmentHasSomethingToLose(id) && !(fragments.pane(id).map(kept) ?? false)
+            fragments.hasSomethingToLose(id) && !(fragments.pane(id).map(kept) ?? false)
         }.count
     }
 
@@ -7558,7 +7142,7 @@ extension MainViewController: NSWindowDelegate {
     /// only about changes to files on disk.
     func confirmClose(keeping kept: @escaping (PaneViewModel) -> Bool = { _ in false },
                       then done: @escaping (Bool) -> Void) {
-        closeFragmentsHoldingSomething(keeping: kept) { [weak self] in
+        fragments.closeHoldingSomething(keeping: kept) { [weak self] in
             guard let self else {
                 done(false)
                 return
@@ -8321,4 +7905,31 @@ extension MainViewController {
     func minimapWillJump(in pane: PaneViewModel) {
         recordJump(in: pane)
     }
+}
+
+// MARK: - The dock's tab
+
+/// What the dock of fragment panels asks of the tab with the two files
+/// (`PanelDockTab`).
+extension MainViewController: PanelDockTab {
+    var canPutPanelsInTabs: Bool { makeSiblingTab != nil }
+
+    func putPanelInNewTab(_ content: () -> PanelContent?) {
+        guard let tab = makeSiblingTab?(), let content = content() else { return }
+        tab.adoptPanel(content)
+    }
+
+    func panelDragChanged(_ dragID: UUID?) {
+        setNewTabStripVisibleEverywhere(dragID != nil)
+        showPaneDropZonesEverywhere(dragID)
+    }
+
+    var panelBookmarks: BookmarkStore? { windowModel.bookmarkStore }
+    var findIsCaseSensitive: Bool { surface.find.caseSensitive }
+
+    func putBackInParent(from pane: PaneViewModel) -> Task<Void, Never>? {
+        performUpdateInParent(of: pane)
+    }
+
+    func takeKeyboardBack() { activeFilePane?.focusHexView() }
 }

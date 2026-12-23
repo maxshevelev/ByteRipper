@@ -873,6 +873,30 @@ final class FragmentPanelTests: XCTestCase {
         XCTAssertEqual(tab.paneDropOutcome(draggedPaneID: UUID(), onPaneAt: 1, band: .addSecond), .none)
     }
 
+    /// A panel let go on the free half of its own tab: the pane gets a view of
+    /// the tab's, not the one the dock built for the panel, which goes with it.
+    func testAPanelLetGoOnItsOwnTabGetsTheTabsView() throws {
+        let (controller, window) = try makeControllerWithAPart(at: 0x10, length: 0x20)
+        defer { cleanup(controller) }
+        let id = try XCTUnwrap(controller.fragments.dock.panels.first)
+        let part = try XCTUnwrap(controller.fragments.pane(id))
+        let inPanel = controller.paneView(for: part)
+        controller.fragments.collapse(animated: false)
+
+        XCTAssertEqual(controller.paneDropOutcome(draggedPaneID: part.dragID, onPaneAt: 1, band: .addSecond),
+                       .move(intoPane: 1))
+        controller.performPaneDrop(draggedPaneID: part.dragID, onPaneAt: 1, band: .addSecond)
+        window.layoutIfNeeded()
+
+        XCTAssertTrue(controller.fragments.isEmpty)
+        XCTAssertTrue(controller.windowModel.pane2 === part)
+        let inTab = controller.paneView(for: part)
+        XCTAssertFalse(inTab === inPanel, "the panel's view went with the panel")
+        XCTAssertTrue(inTab.window === window)
+        XCTAssertTrue(inTab.searchResults.parent === controller, "its results panel can open")
+        XCTAssertNil(inPanel.searchResults.parent)
+    }
+
     /// With Option held the second panel is copied into the tab and stays.
     func testOptionLettingAPanelGoOnATabsFreeHalfCopiesIt() throws {
         let (controller, _) = makeController()
