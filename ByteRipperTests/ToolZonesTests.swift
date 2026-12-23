@@ -252,7 +252,7 @@ final class ToolZonesTests: XCTestCase {
         let host = try host(controller)
         host.publish(ZoneMap(zones: [Zone(id: "fv", name: "FFSv2", range: 0x100..<0x200)]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x180)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x180)
 
         XCTAssertTrue(menu.items.contains { $0.title == "Select Zone “FFSv2”" })
     }
@@ -264,7 +264,7 @@ final class ToolZonesTests: XCTestCase {
         let host = try host(controller)
         host.publish(ZoneMap(zones: [Zone(id: "fv", name: "FFSv2", range: 0x100..<0x200)]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x300)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x300)
 
         XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("Select Zone") })
     }
@@ -280,7 +280,7 @@ final class ToolZonesTests: XCTestCase {
             Zone(id: "row", name: "#1 Microcode", range: 0x110..<0x120)
         ]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x118)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x118)
         let parent = try XCTUnwrap(menu.items.first { $0.title == "Select Zone" })
 
         XCTAssertEqual(parent.submenu?.items.map(\.title), ["#1 Microcode", "FIT table"])
@@ -297,7 +297,7 @@ final class ToolZonesTests: XCTestCase {
         let host = try host(controller)
         host.publish(ZoneMap(zones: [Zone(id: "fv", name: "FFSv2", range: 0x100..<0x180)]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x120)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x120)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Open Zone “FFSv2”" })
 
         _ = item.target?.perform(item.action, with: item)
@@ -321,7 +321,7 @@ final class ToolZonesTests: XCTestCase {
             Zone(id: "row", name: "#1 Microcode", range: 0x110..<0x120)
         ]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x118)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x118)
         let parent = try XCTUnwrap(menu.items.first { $0.title == "Open Zone" })
 
         XCTAssertEqual(parent.submenu?.items.map(\.title), ["#1 Microcode", "FIT table"])
@@ -360,7 +360,7 @@ final class ToolZonesTests: XCTestCase {
         let host = try host(controller)
         host.publish(ZoneMap(zones: [Zone(id: "fv", name: "FFSv2", range: 0x100..<0x200)]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x180)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x180)
 
         XCTAssertTrue(menu.items.contains { $0.title == "Save Zone “FFSv2” as…" })
     }
@@ -375,7 +375,7 @@ final class ToolZonesTests: XCTestCase {
             Zone(id: "row", name: "#1 Microcode", range: 0x110..<0x120)
         ]))
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x118)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x118)
         let parent = try XCTUnwrap(menu.items.first { $0.title == "Save Zone as…" })
         XCTAssertEqual(parent.submenu?.items.map(\.title), ["#1 Microcode", "FIT table"])
     }
@@ -392,12 +392,12 @@ final class ToolZonesTests: XCTestCase {
             .appendingPathComponent("zone-save-\(UUID().uuidString).bin")
         files.append(destination)
         var suggested: String?
-        controller.selectionSavePanel = { panel in
+        controller.menus.selectionSavePanel = { panel in
             suggested = panel.nameFieldStringValue
             return destination
         }
 
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x140)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x140)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Save Zone “FFSv2” as…" })
         let dispatched = NSApp.sendAction(item.action!, to: item.target, from: item)
         XCTAssertTrue(dispatched, "the context Save Zone must dispatch")
@@ -417,10 +417,10 @@ final class ToolZonesTests: XCTestCase {
         let (controller, _) = try makeController()
         let host = try host(controller)
         host.publish(ZoneMap(zones: [Zone(id: "fv", name: "FFSv2", range: 0x100..<0x200)]))
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x180)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x180)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Select Zone “FFSv2”" })
 
-        controller.selectZone(item)
+        controller.menus.selectZone(item)
 
         let selection = controller.windowModel.pane1.hexSelection()
         XCTAssertEqual(selection.start..<selection.end, 0x100..<0x200)

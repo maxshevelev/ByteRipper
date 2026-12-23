@@ -643,7 +643,7 @@ final class LinkedPartTests: XCTestCase {
         let controller = try makeController(opening: [UInt8](repeating: 0xAA, count: 0x400))
         try host(controller).publish(
             ZoneMap(zones: [Zone(id: "fv", name: "FFSv2", range: 0x100..<0x180)]))
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x120)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x120)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Open Zone “FFSv2”" })
         _ = item.target?.perform(item.action, with: item)
         let id = try XCTUnwrap(controller.fragments.expanded, "the part opens in a panel, raised")
@@ -1144,7 +1144,7 @@ final class LinkedPartTests: XCTestCase {
             tree.expand(NodeID.root.child(0)) { _ in done.resume() }
         }
         parentHost.publish(ZoneMap(zones: [Zone(id: "0.0", name: "MyDriver", range: 0x48..<0x8C)]))
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x50)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x50)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Open Zone “MyDriver”" })
         _ = item.target?.perform(item.action, with: item)
         let part = try openedPart(in: controller)
@@ -1178,7 +1178,7 @@ final class LinkedPartTests: XCTestCase {
             tree.expand(NodeID.root.child(0)) { _ in done.resume() }
         }
         parentHost.publish(ZoneMap(zones: [Zone(id: "0.0", name: "MyDriver", range: 0x48..<0x8C)]))
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x50)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x50)
         let item = try XCTUnwrap(menu.items.first { $0.title == "Open Zone “MyDriver”" })
         _ = item.target?.perform(item.action, with: item)
         let part = try openedPart(in: controller)

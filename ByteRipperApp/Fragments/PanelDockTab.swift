@@ -46,7 +46,4 @@ import Cocoa
     // MARK: The pane's menus, until its commands are the surface's
 
     func makePaneMenu(for pane: PaneViewModel) -> NSMenu
-    func makeOffsetMenu(for pane: PaneViewModel, offset: UInt64) -> NSMenu
-    func wireBookmarkDoubleClick(_ paneView: FilePaneView, for pane: PaneViewModel)
-    func wireStatusBar(_ paneView: FilePaneView, for pane: PaneViewModel)
 }

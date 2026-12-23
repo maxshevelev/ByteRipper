@@ -377,8 +377,8 @@ final class AgentAnnotationTests: XCTestCase {
     func testThePersonsNoteIsMadeOnTheSelectionInTheirHue() async throws {
         let controller = try open()
         pane.select(range: 0x30..<0x38)
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x31)
-        let item = try XCTUnwrap(menu.items.first { $0.action == #selector(MainViewController.addNoteToSelection(_:)) })
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x31)
+        let item = try XCTUnwrap(menu.items.first { $0.action == #selector(PaneMenus.addNoteToSelection(_:)) })
         XCTAssertEqual(item.title, "Add Annotation…")
 
         let id = try await service.annotationTools.addNote(title: "Board ID", note: "Checked by hand.",
@@ -1160,23 +1160,23 @@ final class AgentAnnotationTests: XCTestCase {
         let controller = try open()
         _ = try await client.answer("annotate", ["offset": "0x10", "length": 0x20, "title": "Table"])
         _ = try await client.answer("annotate", ["offset": "0x10", "length": 4, "title": "Signature"])
-        let opening = controller.makeOffsetMenu(for: pane, offset: 0x12).items
-            .filter { $0.action == #selector(MainViewController.openNoteFromMenu(_:)) }
+        let opening = controller.menus.makeOffsetMenu(for: pane, offset: 0x12).items
+            .filter { $0.action == #selector(PaneMenus.openNoteFromMenu(_:)) }
         XCTAssertEqual(opening.map(\.title), ["Open Annotation “Signature”", "Open Annotation “Table”"])
         // Under Add Annotation…, with the selection; first, without one.
         pane.select(range: 0x10..<0x14)
-        let items = controller.makeOffsetMenu(for: pane, offset: 0x12).items
-        let add = try XCTUnwrap(items.firstIndex { $0.action == #selector(MainViewController.addNoteToSelection(_:)) })
+        let items = controller.menus.makeOffsetMenu(for: pane, offset: 0x12).items
+        let add = try XCTUnwrap(items.firstIndex { $0.action == #selector(PaneMenus.addNoteToSelection(_:)) })
         XCTAssertEqual(items[add + 1].title, "Open Annotation “Signature”")
         XCTAssertEqual(items[add + 2].title, "Open Annotation “Table”")
         XCTAssertTrue(items[add + 3].isSeparatorItem)
         pane.select(range: 0x30..<0x31)
-        let plain = controller.makeOffsetMenu(for: pane, offset: 0x12).items
+        let plain = controller.menus.makeOffsetMenu(for: pane, offset: 0x12).items
         XCTAssertEqual(plain.prefix(3).map(\.title), ["Open Annotation “Signature”", "Open Annotation “Table”", ""])
-        XCTAssertTrue(controller.makeOffsetMenu(for: pane, offset: 0x40).items
-            .allSatisfy { $0.action != #selector(MainViewController.openNoteFromMenu(_:)) }, "none off the notes")
+        XCTAssertTrue(controller.menus.makeOffsetMenu(for: pane, offset: 0x40).items
+            .allSatisfy { $0.action != #selector(PaneMenus.openNoteFromMenu(_:)) }, "none off the notes")
 
-        controller.openNoteFromMenu(try XCTUnwrap(opening.last))
+        controller.menus.openNoteFromMenu(try XCTUnwrap(opening.last))
         let notesWindow = try XCTUnwrap(NotesWindowController.shared)
         XCTAssertTrue(notesWindow.window?.isVisible == true)
         XCTAssertEqual(notesWindow.cards.selectedIDs, ["a1"])

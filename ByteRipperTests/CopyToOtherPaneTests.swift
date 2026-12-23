@@ -146,7 +146,7 @@ final class CopyToOtherPaneTests: XCTestCase {
 
     private func contextItem(_ controller: MainViewController, _ pane: PaneViewModel,
                              at offset: UInt64) -> NSMenuItem? {
-        controller.makeOffsetMenu(for: pane, offset: offset).items.first {
+        controller.menus.makeOffsetMenu(for: pane, offset: offset).items.first {
             $0.action == #selector(MainViewController.copyPaneSelectionToOtherPane(_:))
         }
     }
@@ -158,7 +158,7 @@ final class CopyToOtherPaneTests: XCTestCase {
         let a = controller.windowModel.pane1
         a.select(range: 16..<32)
 
-        let titles = controller.makeOffsetMenu(for: a, offset: 20).items.map(\.title)
+        let titles = controller.menus.makeOffsetMenu(for: a, offset: 20).items.map(\.title)
         XCTAssertEqual(Array(titles.prefix(2)), ["Copy", "Copy to Other Pane"])
         XCTAssertNil(contextItem(controller, a, at: 40), "outside the selection: not offered")
     }

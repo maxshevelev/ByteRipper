@@ -50,7 +50,7 @@ final class SegmentCommandsTests: XCTestCase {
 
     /// The "Split Here at «address»" item of the offset menu for `pane` at `offset`.
     private func splitItem(for pane: PaneViewModel, offset: UInt64) throws -> NSMenuItem {
-        let menu = MainViewController().makeOffsetMenu(for: pane, offset: offset)
+        let menu = MainViewController().menus.makeOffsetMenu(for: pane, offset: offset)
         return try XCTUnwrap(menu.items.first { $0.title == "Split Here at \(offset.bareAddress)" },
                              "the offset menu must offer Split Here at \(offset.bareAddress)")
     }
@@ -63,7 +63,7 @@ final class SegmentCommandsTests: XCTestCase {
         -> PaneDialogs.CutEditRequest {
         var captured: PaneDialogs.CutEditRequest?
         controller.dialogs.cutEditPresenter = { captured = $0 }
-        controller.splitHere(item)
+        controller.menus.splitHere(item)
         controller.dialogs.cutEditPresenter = nil
         return try XCTUnwrap(captured, "Split Here must present the cut popover")
     }
@@ -237,7 +237,7 @@ final class SegmentCommandsTests: XCTestCase {
         let controller = MainViewController()
 
         func removeItem(at offset: UInt64) throws -> NSMenuItem {
-            let menu = controller.makeOffsetMenu(for: pane, offset: offset)
+            let menu = controller.menus.makeOffsetMenu(for: pane, offset: offset)
             return try XCTUnwrap(
                 menu.items.first { $0.action == #selector(SurfaceCommands.removeSegment(_:)) },
                 "the offset menu must offer Merge")
@@ -268,7 +268,7 @@ final class SegmentCommandsTests: XCTestCase {
 
         func valid(_ offset: UInt64) -> Bool {
             let item = try! splitItem(for: pane, offset: offset)
-            return controller.validateMenuItem(item)
+            return controller.menus.validateMenuItem(item)
         }
 
         XCTAssertTrue(valid(0), "the file start is offered; the popover refuses it")

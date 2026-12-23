@@ -16,10 +16,10 @@ extension FragmentPanels {
                       panel: FragmentDock.PanelID, surface: DocumentSurface, tab: any PanelDockTab) {
         view.paneMenu = tab.makePaneMenu(for: pane)
         view.offsetMenuProvider = { [weak self] offset in
-            self?.tab?.makeOffsetMenu(for: pane, offset: offset) ?? NSMenu()
+            self?.tab?.menus.makeOffsetMenu(for: pane, offset: offset) ?? NSMenu()
         }
-        tab.wireBookmarkDoubleClick(view, for: pane)
-        tab.wireStatusBar(view, for: pane)
+        tab.menus.wireBookmarkDoubleClick(view, for: pane)
+        tab.menus.wireStatusBar(view, for: pane)
         // Instant, where the fold beside it is not: a close takes the pill with
         // it, so there is nothing for the panel to fly into. The fold keeps its
         // flight — the pill stays, and watching the panel fall into it is what

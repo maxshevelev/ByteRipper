@@ -511,13 +511,13 @@ final class FITToolFlowTests: XCTestCase {
     func testPickingTheTablesZoneInTheDumpFocusesTheTable() throws {
         let controller = try open(FITTestImage.make())
         let pane = controller.windowModel.pane1
-        XCTAssertNil(controller.makeOffsetMenu(for: pane, offset: 0x2000).items
+        XCTAssertNil(controller.menus.makeOffsetMenu(for: pane, offset: 0x2000).items
             .first { $0.title.hasPrefix("Select Zone") }, "the microcode is not outlined")
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x1010)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x1010)
         let item = try XCTUnwrap(menu.items.first { $0.title.hasPrefix("Select Zone") })
 
         XCTAssertEqual(item.title, "Select Zone “FIT table”")
-        controller.selectZone(item)
+        controller.menus.selectZone(item)
 
         XCTAssertEqual(pane.zones.focus, "fit.table")
         XCTAssertEqual(try entriesTable().selectedRow, -1)

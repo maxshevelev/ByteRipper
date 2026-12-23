@@ -108,7 +108,7 @@ final class StatusLabel: NSTextField {
 
     /// Builds the right-click menu for the caret's offset, given the address as
     /// the bar draws it — which is what the item copies. Set by
-    /// MainViewController, for the same reason as `sizeMenuProvider`.
+    /// `PaneMenus`, for the same reason as `sizeMenuProvider`.
     var offsetMenuProvider: ((String) -> NSMenu)?
 
     /// The size the bar is showing, and the line it is showing it in, kept so

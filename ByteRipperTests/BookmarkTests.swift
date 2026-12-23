@@ -1258,7 +1258,7 @@ final class BookmarkTests: XCTestCase {
         let pane = controller.windowModel.pane1
 
         // A byte in the middle of row 0x10, so the row address has to be derived.
-        let unmarked = controller.makeOffsetMenu(for: pane, offset: 0x1B).items.map(\.title)
+        let unmarked = controller.menus.makeOffsetMenu(for: pane, offset: 0x1B).items.map(\.title)
         XCTAssertTrue(unmarked.contains("Add Bookmark at 00000010"),
                       "the row's address, not the clicked byte's: \(unmarked)")
         XCTAssertFalse(unmarked.contains { $0.hasPrefix("Delete Bookmark") }, "nothing to delete")
@@ -1266,7 +1266,7 @@ final class BookmarkTests: XCTestCase {
                        "nothing to rename on an unmarked row")
 
         controller.windowModel.bookmarkStore.add(rowContaining: 0x1B, name: "ME region")
-        let marked = controller.makeOffsetMenu(for: pane, offset: 0x1B).items.map(\.title)
+        let marked = controller.menus.makeOffsetMenu(for: pane, offset: 0x1B).items.map(\.title)
         XCTAssertTrue(marked.contains("Delete Bookmark at 00000010"), "\(marked)")
         XCTAssertFalse(marked.contains { $0.hasPrefix("Add Bookmark") }, "nothing to add: \(marked)")
         XCTAssertTrue(marked.contains("Edit Bookmark…"))
@@ -1283,10 +1283,10 @@ final class BookmarkTests: XCTestCase {
         let store = controller.windowModel.bookmarkStore
         let requests = captureEditing(controller)
 
-        let addItem = try XCTUnwrap(controller.makeOffsetMenu(for: pane, offset: 0x2A).items
-            .first { $0.action == #selector(MainViewController.addBookmarkAtOffset(_:)) })
-        XCTAssertTrue(addItem.target === controller)
-        controller.addBookmarkAtOffset(addItem)
+        let addItem = try XCTUnwrap(controller.menus.makeOffsetMenu(for: pane, offset: 0x2A).items
+            .first { $0.action == #selector(PaneMenus.addBookmarkAtOffset(_:)) })
+        XCTAssertTrue(addItem.target === controller.menus)
+        controller.menus.addBookmarkAtOffset(addItem)
         XCTAssertEqual(store.bookmarks.map(\.row), [0x20], "the clicked byte's row is marked")
 
         let request = try XCTUnwrap(requests().first, "the menu's toggle names the mark it makes")
@@ -1295,9 +1295,9 @@ final class BookmarkTests: XCTestCase {
         XCTAssertEqual(store.bookmarks, [Bookmark(row: 0x20, name: "vendor block")])
 
         // The menu on the marked row deletes it, with nothing to dismiss.
-        let deleteItem = try XCTUnwrap(controller.makeOffsetMenu(for: pane, offset: 0x2A).items
-            .first { $0.action == #selector(MainViewController.deleteBookmarkAtOffset(_:)) })
-        controller.deleteBookmarkAtOffset(deleteItem)
+        let deleteItem = try XCTUnwrap(controller.menus.makeOffsetMenu(for: pane, offset: 0x2A).items
+            .first { $0.action == #selector(PaneMenus.deleteBookmarkAtOffset(_:)) })
+        controller.menus.deleteBookmarkAtOffset(deleteItem)
         XCTAssertTrue(store.bookmarks.isEmpty)
         XCTAssertEqual(requests().count, 1, "removing asks nothing")
     }

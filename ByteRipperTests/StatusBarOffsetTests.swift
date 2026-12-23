@@ -178,12 +178,12 @@ final class StatusBarOffsetTests: XCTestCase {
         let controller = MainViewController()
         let digits = "0002E6"
 
-        let item = try XCTUnwrap(controller.makeStatusOffsetMenu(digits: digits).items.first)
+        let item = try XCTUnwrap(controller.menus.makeStatusOffsetMenu(digits: digits).items.first)
         XCTAssertEqual(item.title, "Copy offset \(digits)")
-        XCTAssertEqual(controller.makeStatusOffsetMenu(digits: digits).numberOfItems, 1,
+        XCTAssertEqual(controller.menus.makeStatusOffsetMenu(digits: digits).numberOfItems, 1,
                        "copying is all this menu does — the dump's own menu is where blocks live (§10.2)")
 
-        controller.copyStatusValue(item)
+        controller.menus.copyStatusValue(item)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "0002E6")
     }
 
@@ -229,7 +229,7 @@ final class StatusBarOffsetTests: XCTestCase {
             .items.first, "the pane wired the controller's menu onto the bar")
         XCTAssertEqual(item.title, "Copy offset 000")
 
-        controller.copyStatusValue(item)
+        controller.menus.copyStatusValue(item)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "000")
     }
 }

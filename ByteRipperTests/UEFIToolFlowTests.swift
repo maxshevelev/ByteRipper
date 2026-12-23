@@ -1174,13 +1174,13 @@ final class UEFIToolFlowTests: XCTestCase {
         followUEFISelection(controller)
 
         // 0x60 is the first byte of the file's body (the file is 0x48..<0x8C).
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x60)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x60)
         let parent = try XCTUnwrap(menu.items.first { $0.title == "Select Zone" })
         let submenu = try XCTUnwrap(parent.submenu, "two zones cover the byte")
         XCTAssertEqual(submenu.items.map(\.title), ["MyDriver body", "MyDriver"],
                        "the innermost zone is offered first")
 
-        controller.selectZone(submenu.items[0])
+        controller.menus.selectZone(submenu.items[0])
         XCTAssertEqual(pane.zones.focus, "0.0#body")
         XCTAssertEqual(outline.selectedRow, 1)
         var selection = pane.hexSelection()
@@ -1188,7 +1188,7 @@ final class UEFIToolFlowTests: XCTestCase {
                        "the body's bytes, not the whole file's")
 
         // The node's own zone from the same menu: the same row, the whole of it.
-        controller.selectZone(submenu.items[1])
+        controller.menus.selectZone(submenu.items[1])
         XCTAssertEqual(outline.selectedRow, 1)
         selection = pane.hexSelection()
         XCTAssertEqual(selection.start..<selection.end, 0x48..<0x8C)
@@ -1279,11 +1279,11 @@ final class UEFIToolFlowTests: XCTestCase {
         let pane = controller.windowModel.pane1
         pane.moveCaret(to: 0x800)
 
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x4A)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x4A)
         let show = try XCTUnwrap(try toolItem(in: menu).submenu?.items.first)
         XCTAssertEqual(show.title, "Show in Tree")
         XCTAssertTrue(controller.validateMenuItem(show))
-        controller.performToolDumpAction(show)
+        controller.menus.performToolDumpAction(show)
 
         XCTAssertTrue(pumpUntil(5) { outline.selectedRow >= 0 }, "the command selected a row")
         XCTAssertEqual(try node(atRow: outline.selectedRow).id.description, "0.0",
@@ -1294,7 +1294,7 @@ final class UEFIToolFlowTests: XCTestCase {
     func testWithoutAToolTheDumpsMenuOffersNoToolItem() throws {
         let controller = try open(UEFITestImage.make())
         controller.tools.activate(nil, animated: false)
-        let menu = controller.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x4A)
+        let menu = controller.menus.makeOffsetMenu(for: controller.windowModel.pane1, offset: 0x4A)
         XCTAssertFalse(menu.items.contains { $0.title == "UEFI Structure" })
     }
 

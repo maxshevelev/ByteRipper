@@ -3813,7 +3813,7 @@ final class MinimapTests: XCTestCase {
         // Each item carries the piece it acts on — S1, the piece under the
         // pointer — in its representedObject.
         for item in menu.items where !item.title.isEmpty {
-            let target = try XCTUnwrap(item.representedObject as? MainViewController.SegmentMenuTarget,
+            let target = try XCTUnwrap(item.representedObject as? PaneMenus.SegmentMenuTarget,
                                        "\(item.title) carries its piece")
             XCTAssertEqual(target.pieceIndex, 1, "\(item.title) acts on S1, the piece under the pointer")
         }

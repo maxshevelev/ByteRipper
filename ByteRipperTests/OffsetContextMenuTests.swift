@@ -299,7 +299,7 @@ final class OffsetContextMenuTests: XCTestCase {
         let pane = PaneViewModel()
         pane.bookmarks = BookmarkSpace(store: BookmarkStore())
         try pane.open(url: url)
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x24)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x24)
 
         // The pane has no cuts, so the segment block is Split Here alone —
         // no Merge (there is no neighbour) and no piece items, which work on
@@ -309,11 +309,11 @@ final class OffsetContextMenuTests: XCTestCase {
                         "Select Block from Here at 00000024", "",
                         "Split Here at 00000024", "",
                         "Add Bookmark at 00000020"])
-        XCTAssertEqual(menu.items[0].action, #selector(MainViewController.copyOffset(_:)))
-        XCTAssertEqual(menu.items[2].action, #selector(MainViewController.selectBlockFromHere(_:)))
+        XCTAssertEqual(menu.items[0].action, #selector(PaneMenus.copyOffset(_:)))
+        XCTAssertEqual(menu.items[2].action, #selector(PaneMenus.selectBlockFromHere(_:)))
         // The segment block: with no cuts it is the one position item.
         XCTAssertEqual(menu.items[4].title, "Split Here at 00000024")
-        XCTAssertEqual(menu.items[4].action, #selector(MainViewController.splitHere(_:)))
+        XCTAssertEqual(menu.items[4].action, #selector(PaneMenus.splitHere(_:)))
 
         // Snapshot the clipboard so the test leaves it untouched. Restore by
         // re-writing the string — resurrecting `pasteboardItems` throws
@@ -332,13 +332,13 @@ final class OffsetContextMenuTests: XCTestCase {
                        "the copied offset must carry no 0x prefix")
 
         // Zero is neither padded nor prefixed either.
-        let zero = controller.makeOffsetMenu(for: PaneViewModel(), offset: 0)
+        let zero = controller.menus.makeOffsetMenu(for: PaneViewModel(), offset: 0)
         NSApp.sendAction(zero.items[0].action!, to: zero.items[0].target, from: zero.items[0])
         XCTAssertEqual(pasteboard.string(forType: .string), "0",
                        "offset zero copies as \"0\", unpadded")
 
         // An offset past 4 GB copies whole, not cut to its low 32 bits.
-        let far = controller.makeOffsetMenu(for: PaneViewModel(), offset: 0x1_2345_6780)
+        let far = controller.menus.makeOffsetMenu(for: PaneViewModel(), offset: 0x1_2345_6780)
         NSApp.sendAction(far.items[0].action!, to: far.items[0].target, from: far.items[0])
         XCTAssertEqual(pasteboard.string(forType: .string), "123456780")
     }
@@ -354,7 +354,7 @@ final class OffsetContextMenuTests: XCTestCase {
         pane.setSelection(SelectionModel(start: 0x10, end: 0x20, fileSize: 48))
 
         let controller = MainViewController()
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x14)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x14)
         let titles = menu.items.map(\.title)
         XCTAssertEqual(titles,
                        ["Copy", "Save Selection as…", "Fill Selection with…", "Delete Bytes…",
@@ -371,11 +371,11 @@ final class OffsetContextMenuTests: XCTestCase {
 
         // The selection items act on the pane they were built for.
         let copy = menu.items[0]
-        XCTAssertEqual(copy.action, #selector(MainViewController.copyPaneSelection(_:)))
-        XCTAssertTrue(copy.target === controller)
-        XCTAssertEqual(menu.items[1].action, #selector(MainViewController.savePaneSelectionAs(_:)))
-        XCTAssertEqual(menu.items[2].action, #selector(MainViewController.fillPaneSelection(_:)))
-        XCTAssertEqual(menu.items[3].action, #selector(MainViewController.deletePaneSelection(_:)))
+        XCTAssertEqual(copy.action, #selector(PaneMenus.copyPaneSelection(_:)))
+        XCTAssertTrue(copy.target === controller.menus)
+        XCTAssertEqual(menu.items[1].action, #selector(PaneMenus.savePaneSelectionAs(_:)))
+        XCTAssertEqual(menu.items[2].action, #selector(PaneMenus.fillPaneSelection(_:)))
+        XCTAssertEqual(menu.items[3].action, #selector(PaneMenus.deletePaneSelection(_:)))
         XCTAssertTrue(menu.items[4].isSeparatorItem)
         XCTAssertTrue(menu.items[6].isSeparatorItem)
     }
@@ -389,14 +389,14 @@ final class OffsetContextMenuTests: XCTestCase {
         pane.setSelection(SelectionModel(start: 0x10, end: 0x20, fileSize: 48))
 
         let controller = MainViewController()
-        let inside = controller.makeOffsetMenu(for: pane, offset: 0x10)
+        let inside = controller.menus.makeOffsetMenu(for: pane, offset: 0x10)
         XCTAssertEqual(inside.items.map(\.title)[0], "Copy",
                        "the selection start byte is inside the selection")
 
         // 0x20 is `end` itself — one past the last selected byte — and 0x24 is
         // well clear of it; both keep the plain menu.
         for outside: UInt64 in [0x20, 0x24] {
-            let menu = controller.makeOffsetMenu(for: pane, offset: outside)
+            let menu = controller.menus.makeOffsetMenu(for: pane, offset: outside)
             XCTAssertEqual(menu.items.map(\.title),
                            ["Copy offset", "", "Select Block from Here at \(outside.bareAddress)", "",
                             "Split Here at \(outside.bareAddress)", "",
@@ -414,7 +414,7 @@ final class OffsetContextMenuTests: XCTestCase {
         pane.setSelection(SelectionModel(start: 0, end: 0x10, fileSize: 32))
 
         let controller = MainViewController()
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x04)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x04)
         let copyItem = try XCTUnwrap(menu.items.first { $0.title == "Copy" })
 
         let pasteboard = NSPasteboard.general
@@ -446,12 +446,12 @@ final class OffsetContextMenuTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: destination) }
         var suggested: String?
         let controller = MainViewController()
-        controller.selectionSavePanel = { panel in
+        controller.menus.selectionSavePanel = { panel in
             suggested = panel.nameFieldStringValue
             return destination
         }
 
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x06)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x06)
         let saveItem = try XCTUnwrap(menu.items.first { $0.title == "Save Selection as…" })
         let dispatched = NSApp.sendAction(saveItem.action!, to: saveItem.target, from: saveItem)
         XCTAssertTrue(dispatched, "the context Save Selection must dispatch")
@@ -474,9 +474,9 @@ final class OffsetContextMenuTests: XCTestCase {
             .appendingPathComponent("selection-cancel-\(UUID().uuidString).bin")
         defer { try? FileManager.default.removeItem(at: destination) }
         let controller = MainViewController()
-        controller.selectionSavePanel = { _ in nil }
+        controller.menus.selectionSavePanel = { _ in nil }
 
-        let menu = controller.makeOffsetMenu(for: pane, offset: 0x02)
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 0x02)
         let saveItem = try XCTUnwrap(menu.items.first { $0.title == "Save Selection as…" })
         _ = NSApp.sendAction(saveItem.action!, to: saveItem.target, from: saveItem)
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
@@ -503,7 +503,7 @@ final class OffsetContextMenuTests: XCTestCase {
         let controller = MainViewController()
 
         func pieceItem(_ title: String, at offset: UInt64) throws -> NSMenuItem {
-            let menu = controller.makeOffsetMenu(for: pane, offset: offset)
+            let menu = controller.menus.makeOffsetMenu(for: pane, offset: offset)
             return try XCTUnwrap(menu.items.first { $0.title == title },
                                  "the offset menu must offer \(title)")
         }
@@ -512,17 +512,17 @@ final class OffsetContextMenuTests: XCTestCase {
         for title in ["Save Segment S1…", "Replace Segment S1 from File…",
                       "Select Segment S1", "Edit Segment S1"] {
             let item = try pieceItem(title, at: 12)
-            let target = try XCTUnwrap(item.representedObject as? MainViewController.SegmentMenuTarget,
+            let target = try XCTUnwrap(item.representedObject as? PaneMenus.SegmentMenuTarget,
                                        "\(title) carries its piece")
             XCTAssertEqual(target.pieceIndex, 1,
                            "\(title) acts on S1, the piece the byte sits in")
-            XCTAssertTrue(controller.validateMenuItem(item), "\(title) is enabled for an open pane")
+            XCTAssertTrue(controller.menus.validateMenuItem(item), "\(title) is enabled for an open pane")
         }
         // A byte in S0: the same items name S0.
         for title in ["Save Segment S0…", "Replace Segment S0 from File…",
                       "Select Segment S0", "Edit Segment S0"] {
             let item = try pieceItem(title, at: 4)
-            let target = try XCTUnwrap(item.representedObject as? MainViewController.SegmentMenuTarget)
+            let target = try XCTUnwrap(item.representedObject as? PaneMenus.SegmentMenuTarget)
             XCTAssertEqual(target.pieceIndex, 0, "\(title) acts on S0, the piece the byte sits in")
         }
 
@@ -556,7 +556,7 @@ final class OffsetContextMenuTests: XCTestCase {
             catch { writeError = error }
         }
 
-        let menu = controller.makeOffsetMenu(for: pane, offset: 12)   // a byte in S1
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 12)   // a byte in S1
         let item = try XCTUnwrap(menu.items.first { $0.title == "Save Segment S1…" })
         _ = NSApp.sendAction(item.action!, to: item.target, from: item)
         XCTAssertNil(writeError, "the write must not fail")
@@ -580,7 +580,7 @@ final class OffsetContextMenuTests: XCTestCase {
         let controller = MainViewController()   // active pane is empty
         controller.dialogs.segmentOpenPanel = { _ in donor }
 
-        let menu = controller.makeOffsetMenu(for: pane, offset: 12)   // a byte in S1
+        let menu = controller.menus.makeOffsetMenu(for: pane, offset: 12)   // a byte in S1
         let item = try XCTUnwrap(menu.items.first { $0.title == "Replace Segment S1 from File…" })
         _ = NSApp.sendAction(item.action!, to: item.target, from: item)
 

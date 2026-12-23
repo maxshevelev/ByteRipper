@@ -19,54 +19,6 @@ extension MainViewController {
         NotesWindowController.instance.show(tabbedWith: view.window)
     }
 
-    /// The offset menu's *Open Annotation “title”* for every annotation whose
-    /// place holds the clicked byte, the innermost — the shortest — first,
-    /// under Add Annotation… where that is. Whether there were any.
-    // help: menu.offset.open-note
-    @discardableResult
-    func addNoteMenuItems(to menu: NSMenu, for pane: PaneViewModel, offset: UInt64) -> Bool {
-        let here = pane.agentAnnotations
-            .filter { $0.range?.contains(offset) == true }
-            .sorted { ($0.range?.count ?? 0) < ($1.range?.count ?? 0) }
-        guard !here.isEmpty else { return false }
-        for annotation in here {
-            let item = menu.addItem(withTitle: L("Open Annotation “%1$@”", annotation.title),
-                                    action: #selector(openNoteFromMenu(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = NoteMenuTarget(pane: pane, id: annotation.id)
-        }
-        return true
-    }
-
-    /// Offset menu ▸ Open Annotation “title”: the Annotations window, its card
-    /// selected — a step its Back returns from to the bytes clicked.
-    @objc func openNoteFromMenu(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? NoteMenuTarget else { return }
-        showNotesWindow(leaving: target.pane)
-        NotesWindowController.instance.cards.select(target.id)
-    }
-
-    /// Offset menu ▸ Add Annotation…: asks for a title and a note and puts them on
-    /// the pane's selection.
-    // help: menu.offset.note
-    @objc func addNoteToSelection(_ sender: NSMenuItem) {
-        guard let pane = sender.representedObject as? PaneViewModel else { return }
-        let selection = pane.hexSelection()
-        guard !selection.isEmpty else { return }
-        let range = selection.start..<selection.end
-        NoteForm.ask(L("Add Annotation"),
-                     L("The annotation is drawn over the selected bytes and listed in the Annotations window."),
-                     button: L("Add"), in: view.window) { title, note in
-            Task { @MainActor [weak self] in
-                guard (try? await AgentAnnotationTools.current?.addNote(title: title, note: note, on: range,
-                                                                       of: pane)) != nil else { return }
-                Analytics.shared.record(.noteAction(action: .add))
-                // The note is seen made: the Annotations window comes up, a
-                // step its Back returns from to the bytes it was made on.
-                self?.showNotesWindow(leaving: pane)
-            }
-        }
-    }
 }
 
 extension MainViewController {
@@ -91,17 +43,6 @@ extension MainViewController {
                 }
             }
         }
-    }
-}
-
-/// What an Open Annotation item carries: the pane clicked, and the note.
-final class NoteMenuTarget: NSObject {
-    let pane: PaneViewModel
-    let id: String
-
-    init(pane: PaneViewModel, id: String) {
-        self.pane = pane
-        self.id = id
     }
 }
 

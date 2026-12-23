@@ -234,7 +234,7 @@ final class BookmarkSpaceTests: XCTestCase {
     func testTheOffsetMenuHasNoBookmarkBlockInADecompressedPart() throws {
         let part = try makePart(at: 0x100, length: 0x40, kind: .decompressed)
 
-        let titles = part.controller.makeOffsetMenu(for: part.pane, offset: 0x10).items.map(\.title)
+        let titles = part.controller.menus.makeOffsetMenu(for: part.pane, offset: 0x10).items.map(\.title)
 
         XCTAssertFalse(titles.contains { $0.contains("Bookmark at") }, "\(titles)")
         XCTAssertFalse(titles.contains("Edit Bookmark…"), "\(titles)")
@@ -245,7 +245,7 @@ final class BookmarkSpaceTests: XCTestCase {
     func testTheOffsetMenuKeepsTheBookmarkBlockInACopiedPart() throws {
         let part = try makePart(at: 0x100, length: 0x40)
 
-        let titles = part.controller.makeOffsetMenu(for: part.pane, offset: 0x1B).items.map(\.title)
+        let titles = part.controller.menus.makeOffsetMenu(for: part.pane, offset: 0x1B).items.map(\.title)
 
         XCTAssertTrue(titles.contains("Add Bookmark at 00000010"),
                       "the part's own address, which is the one drawn beside it: \(titles)")

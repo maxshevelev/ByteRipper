@@ -408,15 +408,15 @@ final class StatusBarSizeTests: XCTestCase {
         let controller = MainViewController()
         let size: UInt64 = 2 * 1024 * 1024
 
-        let hexItem = try? XCTUnwrap(controller.makeSizeMenu(size: size, form: .hex).items.first)
+        let hexItem = try? XCTUnwrap(controller.menus.makeSizeMenu(size: size, form: .hex).items.first)
         XCTAssertEqual(hexItem?.title, "Copy hex size 200000")
-        controller.copyStatusValue(hexItem)
+        controller.menus.copyStatusValue(hexItem)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "200000")
 
         let decimalItem = try? XCTUnwrap(
-            controller.makeSizeMenu(size: size, form: .decimal).items.first)
+            controller.menus.makeSizeMenu(size: size, form: .decimal).items.first)
         XCTAssertEqual(decimalItem?.title, "Copy size 2097152")
-        controller.copyStatusValue(decimalItem)
+        controller.menus.copyStatusValue(decimalItem)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "2097152")
     }
 

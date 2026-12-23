@@ -46,6 +46,12 @@ import UEFIImage
     /// Go To's jump in the host's own file panes: both of them in a comparison.
     func goToInFilePanes(offset: UInt64)
 
+    // MARK: The panes' menus
+
+    var menus: PaneMenus { get }
+    /// The surface `pane` is shown on: a panel's, or the tab's own.
+    func surface(of pane: PaneViewModel) -> DocumentSurface?
+
     // MARK: Back and Forward (§10.6)
 
     var history: TabHistory { get }
@@ -104,6 +110,15 @@ import UEFIImage
 }
 
 extension SurfaceHost {
+    func minimapSegmentMenu(on surface: DocumentSurface, mapIndex: Int,
+                            pieceIndex: Int, point: NSPoint) -> NSMenu? {
+        menus.makeMinimapSegmentMenu(on: surface, mapIndex: mapIndex, pieceIndex: pieceIndex, point: point)
+    }
+
+    func minimapZoneMenu(on surface: DocumentSurface, mapIndex: Int, zoneID: Zone.ID) -> NSMenu? {
+        menus.makeMinimapZoneMenu(on: surface, mapIndex: mapIndex, zoneID: zoneID)
+    }
+
     /// The view is about to leave where it is in `pane`: the place goes into
     /// the tab's history.
     func recordJump(in pane: PaneViewModel, byTool: Bool = false, top: UInt64? = nil) {

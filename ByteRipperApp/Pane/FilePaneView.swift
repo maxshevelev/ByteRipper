@@ -353,7 +353,7 @@ final class FilePaneView: NSView {
     /// Builds the status bar's right-click menu for the caret's offset — the
     /// "Copy" item that puts the address, as the bar draws it, on the clipboard
     /// — resolving THIS pane even when it is not the active one (§3.4). Set by
-    /// MainViewController, for the same reason as `statusSizeMenuProvider`.
+    /// `PaneMenus`, for the same reason as `statusSizeMenuProvider`.
     var statusOffsetMenuProvider: ((String) -> NSMenu)? {
         didSet { statusLabel.offsetMenuProvider = statusOffsetMenuProvider }
     }
