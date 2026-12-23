@@ -8,6 +8,29 @@ final class LineDiffTests: XCTestCase {
         lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
     }
 
+    func testPastItsBudgetTheDiffKeepsTheCommonEndsAndReplacesTheMiddle() {
+        let old = (["head", "same"] + (0..<300).map { "old \($0)" } + ["tail"]).joined(separator: "\n")
+        let new = (["head", "same"] + (0..<300).map { "new \($0)" } + ["tail"]).joined(separator: "\n")
+        // Enough for a few rounds only: the 600 changed lines need 600.
+        let diff = LineDiff.between(old, new, budget: 10 * (2 * 606 + 1))
+        XCTAssertEqual(diff.rows.first, .same(old: 1, new: 1, text: "head"))
+        XCTAssertEqual(diff.rows[1], .same(old: 2, new: 2, text: "same"))
+        XCTAssertEqual(diff.rows.last, .same(old: 303, new: 303, text: "tail"))
+        XCTAssertEqual(diff.removed, 300)
+        XCTAssertEqual(diff.added, 300)
+        XCTAssertEqual(diff.rows[2], .removed(old: 3, text: "old 0"))
+        XCTAssertEqual(diff.rows[302], .added(new: 3, text: "new 0"))
+        // Within the budget the same texts diff exactly as before.
+        XCTAssertEqual(LineDiff.between(old, new).rows.count, diff.rows.count)
+    }
+
+    func testWithinItsBudgetTheShortestScriptIsKept() {
+        let old = "a\nb\nc\nd", new = "a\nx\nc\nd"
+        XCTAssertEqual(LineDiff.between(old, new, budget: 1_000).rows,
+                       LineDiff.between(old, new).rows)
+        XCTAssertEqual(LineDiff.between(old, new).removed, 1)
+    }
+
     func testTheSameTextIsAllShared() {
         let diff = LineDiff.between(text(["a", "b"]), text(["a", "b"]))
         XCTAssertEqual(diff.rows, [.same(old: 1, new: 1, text: "a"), .same(old: 2, new: 2, text: "b")])

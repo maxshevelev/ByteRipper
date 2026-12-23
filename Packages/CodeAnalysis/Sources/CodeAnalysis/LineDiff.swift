@@ -31,13 +31,14 @@ public struct LineDiff: Equatable, Sendable {
         self.removed = removed
     }
 
-    /// The diff from `old` to `new`, line by line.
-    public static func between(_ old: String, _ new: String) -> LineDiff {
+    /// The diff from `old` to `new`, line by line; `budget` bounds the
+    /// search's memory (`matches`).
+    public static func between(_ old: String, _ new: String, budget: Int = 4_000_000) -> LineDiff {
         let a = lines(old), b = lines(new)
         var rows: [Row] = []
         var added = 0, removed = 0
         var i = 0, j = 0
-        for (x, y) in matches(a, b) {
+        for (x, y) in matches(a, b, budget: budget) {
             while i < x {
                 rows.append(.removed(old: i + 1, text: a[i]))
                 removed += 1
@@ -74,17 +75,37 @@ public struct LineDiff: Equatable, Sendable {
         return result
     }
 
+    /// The lines `a` and `b` begin with and end with alike, paired.
+    static func coarse(_ a: [String], _ b: [String]) -> [(Int, Int)] {
+        var head = 0
+        while head < a.count, head < b.count, a[head] == b[head] { head += 1 }
+        var tail = 0
+        while tail < a.count - head, tail < b.count - head,
+              a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+        return (0..<head).map { ($0, $0) }
+            + (0..<tail).reversed().map { (a.count - 1 - $0, b.count - 1 - $0) }
+    }
+
     /// The pairs of lines, in order, the two texts share: Myers' shortest
     /// edit script, kept only along its diagonals.
-    static func matches(_ a: [String], _ b: [String]) -> [(Int, Int)] {
+    ///
+    /// The search keeps one state per round, `2 (n + m) + 1` integers each,
+    /// and runs one round per line changed, so a long function rewritten
+    /// almost whole would cost hundreds of megabytes. Past `budget`
+    /// integers the search stops, and the diff is the coarse one: the lines
+    /// both texts begin and end with, and everything between them removed
+    /// and added.
+    static func matches(_ a: [String], _ b: [String], budget: Int = 4_000_000) -> [(Int, Int)] {
         let n = a.count, m = b.count
         guard n > 0, m > 0 else { return [] }
         let max = n + m
+        let rounds = Swift.max(1, budget / (2 * max + 1))
         var v = [Int](repeating: 0, count: 2 * max + 1)
         var trace: [[Int]] = []
         var d = 0
         var done = false
         while !done, d <= max {
+            guard d < rounds else { return coarse(a, b) }
             trace.append(v)
             var k = -d
             while k <= d {
