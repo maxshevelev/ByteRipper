@@ -1358,11 +1358,9 @@ import ToolModuleKit
             if let range = model.moduleRange(of: address, count: 1) { onSelectRange?(range) }
             return
         }
-        jump {
-            state.selectLine(line)
-            syncModeToSelection()
-            drawSelection()
-        }
+        // A list's row (a POST or status code) names a line of any function:
+        // that function is arrived at, with the list kept in front.
+        jump { select(line: line, revealing: false) }
         selectSiteInC(address)
         notifyInstruction()
         flashArrival()
@@ -1380,9 +1378,13 @@ import ToolModuleKit
     }
 
     /// Shows the function holding `line` and selects that instruction.
-    func select(line: Int) {
-        chosenHeading = nil
-        revealInNavigator(model.lines[line].function)
+    /// `revealing: false` keeps the navigator as it is — a list in front
+    /// stays in front — but the function is arrived at all the same.
+    func select(line: Int, revealing: Bool = true) {
+        if revealing {
+            chosenHeading = nil
+            revealInNavigator(model.lines[line].function)
+        }
         let previous = state.function
         let arriving = model.lines[line].function
         if arriving != previous { keepTopLine(leaving: previous, for: arriving) }
@@ -2695,11 +2697,7 @@ import ToolModuleKit
         }
         guard let line = model.line(at: address) else { return showSite(address) }
         if !showsDecompiledC { showDecompiledC(true) }
-        jump {
-            state.selectLine(line)
-            syncModeToSelection()
-            drawSelection()
-        }
+        jump { select(line: line, revealing: false) }
         // A comparison on screen in place of the C: the statement is
         // selected and flashed in the current revision's side of it.
         if showsRevisionDiff {

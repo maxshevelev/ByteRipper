@@ -2004,6 +2004,28 @@ final class CodePaneViewTests: XCTestCase {
         XCTAssertTrue(view.showsRevisionDiff, "back at Long, its own comparison")
     }
 
+    /// A list's row (a POST or status code) opens a line of another function
+    /// as a link does: that function's own comparison, the list still in front.
+    func testASiteOfAnotherFunctionLeavesTheComparisonBehind() throws {
+        let current = try artifactForLines("void Long(void)\n{\n  A();\n}\n", "void Short(void)\n{\n  B();\n}\n")
+        let baseline = try artifactForLines("void Long(void)\n{\n  Old();\n}\n", "void Short(void)\n{\n  OldB();\n}\n")
+        let view = CodePaneView(manifest: manifest(), artifact: current,
+                                moduleBytes: teModule(), hexView: NSView())
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 300)
+        view.layoutSubtreeIfNeeded()
+        view.selectFunction(at: 0)
+        view.setComparisonRevision(54, artifact: baseline, pinned: true)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(view.showsRevisionDiff)
+        view.selectList(.postCodes)
+        let line = try XCTUnwrap(view.model.lines.firstIndex { $0.function == 1 })
+        view.showSite(view.model.lines[line].instruction.address)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.state.function, 1)
+        XCTAssertFalse(view.showsRevisionDiff, "Short has no comparison of its own")
+        XCTAssertEqual(view.state.list, .postCodes, "the list stays in front")
+    }
+
     private func artifactForLines(_ long: String, _ short: String) throws -> CodeArtifact {
         let json: [String: Any] = [
             "script_version": 2, "program": ["image_base": "0x0"],
