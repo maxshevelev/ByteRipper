@@ -601,6 +601,23 @@ public struct CodeReaderState: Sendable {
         return rows
     }
 
+    /// The row of the heading `row` stands under: a library's for its types
+    /// and functions, Shared Libraries' for a library and for a type with no
+    /// library named; nil for a row under no heading. A library and a node
+    /// are set in alike, so a library's row is known by what it is.
+    func headingRow(over row: Int) -> Int? {
+        guard let item = functionRow(at: row), item.level > 0 else { return nil }
+        let above = (0..<row).reversed().first { index in
+            guard let other = functionRow(at: index), other.node == nil else { return false }
+            return other.level < item.level || (other.section != nil && item.section == nil)
+        }
+        guard let above, let heading = functionRow(at: above), heading.isHeading else { return nil }
+        // A module with no groups lists its own nodes under no heading, after
+        // the peripherals' (`oneGroupRows`).
+        if let kind = heading.nodeKind, let node = item.node, nodes.nodes[node].kind != kind { return nil }
+        return above
+    }
+
     /// Whether a node is a library's — its library named or not yet — and so
     /// listed in Shared Libraries, never among the module's own (§16.1 L4).
     public func isSharedLibraryNode(_ index: Int) -> Bool {

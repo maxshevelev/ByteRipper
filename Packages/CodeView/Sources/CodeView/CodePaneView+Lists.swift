@@ -637,9 +637,7 @@ extension CodePaneView: NSTableViewDataSource, NSTableViewDelegate {
             }
             return true
         }
-        guard !right, item.level > 0,
-              let above = (0..<row).reversed().first(where: { (state.functionRow(at: $0)?.level ?? 0) < item.level }),
-              let heading = state.functionRow(at: above), heading.isHeading else { return false }
+        guard !right, let above = state.headingRow(over: row) else { return false }
         functionTable.selectRowIndexes(IndexSet(integer: above), byExtendingSelection: false)
         functionTable.scrollRowToVisible(above)
         return true

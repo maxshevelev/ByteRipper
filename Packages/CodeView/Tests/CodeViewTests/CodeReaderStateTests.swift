@@ -291,6 +291,8 @@ final class CodeReaderStateTests: XCTestCase {
         ])
         XCTAssertEqual(state.groupCount(at: 2), 4)
         XCTAssertEqual(state.groupCount(at: 3), 2, "a library counts its types and its functions")
+        XCTAssertEqual((0..<10).map { state.headingRow(over: $0) }, [nil, nil, nil, 2, 3, 3, 2, 6, 2, 8],
+                       "← goes from a type or a function to its library, and from a library to Shared Libraries")
 
         state.show(.address)
         XCTAssertEqual(Array(state.functionRows.prefix(4)), [
@@ -304,12 +306,31 @@ final class CodeReaderStateTests: XCTestCase {
         XCTAssertTrue(state.functionRows.contains(.node(1)))
 
         state.show(.calls)
+        XCTAssertTrue((0..<state.rowCount).allSatisfy { state.headingRow(over: $0) == nil }, "no headings by calls")
         XCTAssertFalse(state.functionRows.contains { if case .node = $0 { return true }; if case .nodeKind = $0 { return true }; return false },
                        "the call tree lists functions only: \(state.functionRows)")
         XCTAssertFalse(state.functionRows.contains(.section(.amd)), "no library type heading by calls")
         state.search("amd")
         XCTAssertFalse(state.functionRows.contains(.node(1)), "nor with a search")
         XCTAssertNil(state.row(ofNode: 0), "a node chosen by calls has no row")
+    }
+
+    /// A module with no review groups lists its own types after the
+    /// peripherals, under no heading: ← on one does not go to Peripherals.
+    func testATypeAfterThePeripheralsIsNotUnderThem() throws {
+        let artifact = try throughARegistry("""
+        {"script_version":8,
+         "functions":[{"entry":"0x500","name":"Mine","review_level":"full","instructions":[]}]}
+        """)
+        var state = CodeReaderState(model: CodeModel(artifact: artifact, moduleBytes: nil))
+        state.setNodes(CodeNodes(nodes: [
+            CodeNodes.Node(kind: .peripheral, name: "GPIO", c: "", level: .full, gaps: [], address: nil),
+            CodeNodes.Node(kind: .type, name: "OWN_T", c: "typedef int OWN_T;", level: .full, gaps: [], address: nil)
+        ], registerNames: []))
+        state.show(.groups)
+        if !state.functionRows.contains(.node(0)) { state.toggleKindExpanded(.peripheral) }
+        XCTAssertEqual(Array(state.functionRows.prefix(3)), [.nodeKind(.peripheral), .node(0), .node(1)])
+        XCTAssertEqual((0..<3).map { state.headingRow(over: $0) }, [nil, 0, nil])
     }
 
     /// TOOL_CONTRACTS §16.1 L4: a shared type with no library named is in
