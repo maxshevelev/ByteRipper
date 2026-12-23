@@ -165,7 +165,7 @@ final class AgentAnnotationTools {
         PaneViewModel.annotationGeneration += 1
         for place in desk.places() { place.pane.annotationsChanged() }
         onChange()
-        for tab in desk.tabs { tab.notesChanged() }
+        for tab in desk.tabs { (tab as? MainViewController)?.notesChanged() }
         NotesWindowController.shared?.refresh()
         scheduleSave()
     }
@@ -174,7 +174,7 @@ final class AgentAnnotationTools {
     func markSeen() {
         guard !unseen.isEmpty else { return }
         unseen = []
-        for tab in desk.tabs { tab.notesChanged() }
+        for tab in desk.tabs { (tab as? MainViewController)?.notesChanged() }
         scheduleSave()
     }
 
@@ -855,14 +855,14 @@ final class AgentAnnotationTools {
     }
 
     /// Goes to the annotation's place in `place`, its tree read where it has one.
-    private func go(to annotation: AgentAnnotation, at place: AgentDesk.Place, in controller: MainViewController) {
+    private func go(to annotation: AgentAnnotation, at place: AgentDesk.Place, in controller: any PanelDockTab) {
         // A file the tree reads as nothing but padding is no firmware: its
         // place is shown in the dump alone.
         let isFirmware = place.pane.uefiState.tree.map { tree in
             tree.isReady && tree.image().allNodes.contains { $0.kind != .padding }
         } ?? false
-        if isFirmware || annotation.decoded != nil, let match = Self.match(of: annotation) {
-            let tools = controller.tools(reading: place.pane) ?? controller.tools
+        if isFirmware || annotation.decoded != nil, let match = Self.match(of: annotation),
+           let tools = controller.tools(reading: place.pane) {
             if tools.activeIdentifier != ToolRegistry.uefiStructure {
                 tools.activate(ToolRegistry.uefiStructure, animated: false)
             }
@@ -878,14 +878,14 @@ final class AgentAnnotationTools {
                 } else {
                     // The place is in the tab's own panes: a fragment panel
                     // up over them is folded, or the selection lands behind it.
-                    if controller.fragments.expanded != nil { controller.fragments.collapse() }
+                    if controller.fragments.expanded != nil, controller.fragments.frontPane !== place.pane { controller.fragments.collapse() }
                     session.goTo(match)
                 }
                 return
             }
         }
         guard let range = annotation.range else { return }
-        if controller.fragments.expanded != nil { controller.fragments.collapse() }
+        if controller.fragments.expanded != nil, controller.fragments.frontPane !== place.pane { controller.fragments.collapse() }
         controller.revealForTool(range, in: place.pane, select: !range.isEmpty)
     }
 
@@ -1096,7 +1096,7 @@ final class AgentAnnotationTools {
     /// its branch opened, and the window says so in a sheet that can be
     /// cancelled.
     private func openCode(of annotation: AgentAnnotation, at place: AgentDesk.Place,
-                          in controller: MainViewController) {
+                          in controller: any PanelDockTab) {
         guard let code = annotation.code, let node = annotation.node,
               let id = try? UEFIAgentQueries.nodeID(node) else { return }
         let host = PaneToolHost(pane: place.pane, owner: controller, tools: nil)

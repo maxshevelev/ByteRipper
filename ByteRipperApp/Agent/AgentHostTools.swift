@@ -41,7 +41,8 @@ final class AgentHostTools {
                 or a part opened over its parent file ("part", with the parent's id, the bytes of the \
                 parent it came from, and `decoded` — what the part's bytes are to those: `LZMA`, `XOR 77`, \
                 `Read-only`…, absent for a plain copy — and `keeps_offsets`, whether byte n of the part is \
-                byte n of the source). A part is read, searched and analysed by every tool as a file of its \
+                byte n of the source; a "part" with no parent is a module whose code was opened from the analysis \
+                server's catalogue). A part is read, searched and analysed by every tool as a file of its \
                 own, from address 0, in its decoded form, and its tool panel is its own. The document the reader is in comes first and is marked \
                 `focused`. Ids last as long as the file stays open.
                 """
@@ -118,8 +119,8 @@ final class AgentHostTools {
         if let view = controller.filePaneView(for: pane) {
             answer["on_screen"] = Self.range(view.visibleOffsets)
         }
-        let model = controller.windowModel
-        if controller.mode == .comparison, place.slot != "part" {
+        if let tab = place.dumpTab, tab.mode == .comparison, place.slot != "part" {
+            let model = tab.windowModel
             let other = pane === model.pane1 ? model.pane2 : model.pane1
             if let document = other.document { answer["compared_with"] = .string(desk.id(of: document)) }
         }

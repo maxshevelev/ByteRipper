@@ -27,7 +27,7 @@ struct AgentNodeLinks {
     private struct Related {
         let id: String
         let pane: PaneViewModel
-        let controller: MainViewController?
+        let controller: (any PanelDockTab)?
         /// The answer's addresses that are this document's too.
         let covers: Range<UInt64>
         /// What to add to an address of the answer's document to get this one's.
@@ -148,7 +148,7 @@ struct AgentNodeLinks {
     /// The id of the innermost node of `pane` whose bytes are exactly
     /// `start..<end`, or nil when its tree has none — a stretch of a part
     /// that its own tree reads differently.
-    private func node(in pane: PaneViewModel, controller: MainViewController?,
+    private func node(in pane: PaneViewModel, controller: (any PanelDockTab)?,
                       start: UInt64, end: UInt64) async -> JSONValue? {
         let host = PaneToolHost(pane: pane, owner: controller, tools: nil)
         guard start < host.contentSize, let tree = try? await UEFIAgentQueries.readyTree(host) else { return nil }

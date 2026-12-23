@@ -12,6 +12,11 @@ import CodeView
     func unsavedDocumentCount(keeping kept: (PaneViewModel) -> Bool) -> Int
     func confirmClose(keeping kept: @escaping (PaneViewModel) -> Bool, then done: @escaping (Bool) -> Void)
 
+    /// The code screen `pane` is drawn as, in a panel or as the tab's own, and
+    /// the view that draws it. By default a panel's.
+    func codeScreen(for pane: PaneViewModel) -> CodeScreen?
+    func codePaneView(for pane: PaneViewModel) -> CodePaneView?
+
     // MARK: A tab beside this one
 
     /// Makes a tab beside this one and hands back its controller. Nil in a tab

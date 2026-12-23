@@ -84,14 +84,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             keyController: { [weak self] in self?.tabsFrontmostFirst().first }),
         defaults: AppDefaults.store)
 
-    /// Every tab's controller, the one in front first — the order an agent is
-    /// told about them in. A tab that is not the selected one of its window is
+    /// Every tab that holds documents (`tabsWithPanels`), the one in front
+    /// first — the order an agent is told about them in. A tab that is not the selected one of its window is
     /// not on screen and so not in `orderedWindows`; it follows the rest.
-    private func tabsFrontmostFirst() -> [MainViewController] {
-        let onScreen = NSApp.orderedWindows.compactMap { window in
-            windowControllers.first { $0.window === window }?.mainViewController
+    func tabsFrontmostFirst() -> [any PanelDockTab] {
+        // The Analysis Server's tab only while it is open: closed, its
+        // controller stays, and is no tab a file could open beside.
+        let open = openAppTabWindows
+        let tabs = tabsWithPanels.filter { controller in
+            controller is MainViewController || open.contains { $0 === controller.viewIfLoaded?.window }
         }
-        let rest = windowControllers.map(\.mainViewController).filter { controller in
+        let onScreen = NSApp.orderedWindows.compactMap { window in
+            tabs.first { $0.viewIfLoaded?.window === window }
+        }
+        let rest = tabs.filter { controller in
             !onScreen.contains { $0 === controller }
         }
         return onScreen + rest
@@ -407,6 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 made = analysisServerWindowController.window
                 // It reads the server's catalogue as when it is first shown.
                 analysisServerWindowController.serverController.refresh()
+                analysisServerWindowController.serverController.restorePanels(state.codePanels ?? [])
             }
             guard let tab = made else { continue }
             let group = anchor.map { $0.tabGroup?.windows ?? [$0] } ?? []

@@ -15,6 +15,11 @@ import UniformTypeIdentifiers
 /// DK1–DK3): opening a part or a code out of a pane, showing a place, a
 /// tool-module's files, the notices. A tab writes only what is its own.
 extension PanelDockTab {
+    func codeScreen(for pane: PaneViewModel) -> CodeScreen? { fragments.codeScreen(holding: pane) }
+    func codePaneView(for pane: PaneViewModel) -> CodePaneView? {
+        fragments.panel(holding: pane).flatMap { fragments.codePane($0) }
+    }
+
     // MARK: Closing the tab
 
     func unsavedDocumentCount(keeping kept: (PaneViewModel) -> Bool) -> Int {

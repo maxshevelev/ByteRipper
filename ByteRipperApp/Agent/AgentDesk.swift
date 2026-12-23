@@ -16,10 +16,11 @@ import ToolModuleKit
 /// into the same pane later is a new document with a new id.
 @MainActor
 final class AgentDesk: AgentDocumentSet {
-    /// Every tab's controller, frontmost first.
-    private let controllers: () -> [MainViewController]
+    /// Every tab with a dock, frontmost first: the dumps', and the Analysis
+    /// Server's (`Design/FRAGMENT_PANELS_PLAN.md`, DK12).
+    private let controllers: () -> [any PanelDockTab]
     /// The tab the reader is in.
-    private let keyController: () -> MainViewController?
+    private let keyController: () -> (any PanelDockTab)?
 
     private let ids = NSMapTable<BinaryDocument, NSString>.weakToStrongObjects()
     /// A background document keeps its id when it is read again after a
@@ -33,8 +34,8 @@ final class AgentDesk: AgentDocumentSet {
     /// The files an agent opened by path, with no window.
     let background = AgentBackgroundDocuments()
 
-    init(controllers: @escaping () -> [MainViewController],
-         keyController: @escaping () -> MainViewController?) {
+    init(controllers: @escaping () -> [any PanelDockTab],
+         keyController: @escaping () -> (any PanelDockTab)?) {
         self.controllers = controllers
         self.keyController = keyController
         background.onRelease = { [unowned self] entry in
@@ -43,14 +44,14 @@ final class AgentDesk: AgentDocumentSet {
     }
 
     /// Every tab, frontmost first.
-    var tabs: [MainViewController] { controllers() }
+    var tabs: [any PanelDockTab] { controllers() }
 
     /// One open document: the pane it is in and the tab that holds the pane —
     /// none for a background document.
     struct Place: AgentDocument {
         let id: String
         let pane: PaneViewModel
-        let controller: MainViewController?
+        let controller: (any PanelDockTab)?
         /// "A" or "B" for one of the tab's own panes, "part" for a fragment
         /// panel, "background" for a file opened by path with no window.
         let slot: String
@@ -59,6 +60,9 @@ final class AgentDesk: AgentDocumentSet {
         var label = ""
 
         var isOnScreen: Bool { controller != nil }
+
+        /// The tab as a dump's, for what only File A and File B have.
+        @MainActor var dumpTab: MainViewController? { controller as? MainViewController }
 
         /// A host that reads and nothing else: no session is behind it, and
         /// a query must not draw zones or put up sheets on a panel that is
@@ -69,7 +73,7 @@ final class AgentDesk: AgentDocumentSet {
 
         /// The tab, for a tool that shows something; a background document
         /// is refused with the way to put it on screen.
-        func onScreen() throws -> MainViewController {
+        func onScreen() throws -> any PanelDockTab {
             guard let controller else {
                 throw AgentToolError("\(named) is open in the background, not on screen. "
                     + "Call `show` to open it in a tab first.")
@@ -112,10 +116,11 @@ final class AgentDesk: AgentDocumentSet {
             ordered.insert(ordered.remove(at: index), at: 0)
         }
         for controller in ordered where seen.insert(ObjectIdentifier(controller)).inserted {
-            let model = controller.windowModel
-            for (pane, slot) in [(model.pane1, "A"), (model.pane2, "B")] {
-                if let document = pane.document {
-                    result.append(Place(id: id(of: document), pane: pane, controller: controller, slot: slot))
+            if let model = (controller as? MainViewController)?.windowModel {
+                for (pane, slot) in [(model.pane1, "A"), (model.pane2, "B")] {
+                    if let document = pane.document {
+                        result.append(Place(id: id(of: document), pane: pane, controller: controller, slot: slot))
+                    }
                 }
             }
             for panel in controller.fragments.dock.panels {
@@ -177,17 +182,19 @@ final class AgentDesk: AgentDocumentSet {
     }
 
     /// The tab in front: where a file the agent puts on screen opens beside.
-    func keyTab() -> MainViewController? {
+    func keyTab() -> (any PanelDockTab)? {
         keyController() ?? controllers().first
     }
 
     /// The document the reader is in: the active pane of the frontmost tab —
     /// a fragment panel when one is up, as every command aimed at "the
-    /// active pane" takes it.
+    /// active pane" takes it. The Analysis Server's tab with no panel up has
+    /// no document to be in, and is passed over for the tab behind it.
     func focused() -> Place? {
-        guard let controller = keyController() ?? controllers().first else { return nil }
-        let pane = controller.activePane
-        guard let document = pane.document else { return nil }
+        let ordered = [keyController()].compactMap { $0 } + controllers()
+        guard let controller = ordered.first(where: { $0 is MainViewController || $0.fragments.frontPane != nil }),
+              let pane = (controller as? MainViewController)?.activePane ?? controller.fragments.frontPane,
+              let document = pane.document else { return nil }
         return places().first { $0.pane === pane && $0.pane.document === document }
     }
 
@@ -259,7 +266,7 @@ final class AgentDesk: AgentDocumentSet {
         // the caret a difference is looked for from, and a tool opened next
         // all go to the file the agent is showing.
         if place.slot == "A" || place.slot == "B" {
-            controller.activateOwnPane(place.pane)
+            place.dumpTab?.activateOwnPane(place.pane)
         }
     }
 }

@@ -83,6 +83,7 @@ extension AnalysisServerViewController: PanelDockTab {
     func tabIsClosing() {
         openingTask?.cancel()
         openingTask = nil
+        dropWaitingPanels()
         for id in fragments.dock.panels { fragments.close(id, animated: false) }
         history.removeAll()
     }

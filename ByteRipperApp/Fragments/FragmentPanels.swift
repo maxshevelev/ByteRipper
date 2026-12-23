@@ -468,6 +468,18 @@ import ToolModuleKit
                      fromCatalogue: true, animated: animated)
     }
 
+    /// A panel of the catalogue the session brings back: `screen`, or the bytes
+    /// alone when its analysis is gone, with its marks — up or as a pill
+    /// (DK11). Its keyboard, and whatever is up, are left alone for a pill.
+    @discardableResult
+    func reopen(module bytes: Data, named name: String, screen: CodeScreen?, marks: [Bookmark],
+                raising: Bool) -> FragmentDock.PanelID? {
+        let pane = PaneViewModel()
+        pane.openBytes([UInt8](bytes), named: name, readOnly: true)
+        return adopt(pane, screen: screen.map { .code($0) } ?? .bytes, fromCatalogue: true, marks: marks,
+                     raising: raising, animated: false)
+    }
+
     /// The Code panel of module `module` opened over `parent`, when one is; nil
     /// for the panel of a module that was never a part of anything.
     func codePanel(module: SHA256Digest, over parent: PaneViewModel?) -> FragmentDock.PanelID? {
@@ -488,9 +500,12 @@ import ToolModuleKit
     }
 
     func adopt(_ pane: PaneViewModel, screen: PanelContent.Screen, fromCatalogue: Bool = false,
-               animated: Bool) -> FragmentDock.PanelID? {
+               marks: [Bookmark] = [], raising: Bool = true, animated: Bool) -> FragmentDock.PanelID? {
         guard let tab else { return nil }
         pane.bookmarks = bookmarkSpace(for: pane, in: tab)
+        // Before the views are made, so they draw them from the start: a
+        // seeded store reports nothing.
+        if !marks.isEmpty { pane.bookmarks?.store.seed(marks) }
         pane.panelBadge = screen.isCode ? .code : nil
         let surface = DocumentSurface(host: tab)
         // The panel's tool-module reads the part, not whatever the tab's active
@@ -534,7 +549,9 @@ import ToolModuleKit
         // The pane's title bar goes across the whole panel, over the tool and
         // the map as well as the dump.
         let view = FragmentPanelView(header: paneView.hoistHeader(), content: surface.view)
-        let opened = dock.open()
+        let opened = dock.open(raising: raising)
+        // Laid out at the size it will have, so its screen comes to its place.
+        if !raising { view.frame = FragmentPanelView.restingFrame(in: container) }
         entries[opened.id] = Entry(id: opened.id, pane: pane, surface: surface,
                                    paneView: paneView, codePane: codePane,
                                    screen: screen, view: view, fromCatalogue: fromCatalogue)

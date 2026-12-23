@@ -8,20 +8,20 @@ import XCTest
 /// and a screen written before them read through its scope.
 final class WorkspaceSearchPlacesTests: XCTestCase {
     func testPlacesAreKeptByNameWithTheNearestScope() {
-        XCTAssertEqual(MainViewController.searchPlaceNames(.all), ["description", "code", "comments"])
-        XCTAssertEqual(MainViewController.searchPlaceNames([.comments]), ["comments"])
-        XCTAssertEqual(MainViewController.searchScope(.all), "everywhere")
-        XCTAssertEqual(MainViewController.searchScope(.description), "description")
-        XCTAssertEqual(MainViewController.searchScope([.code]), "functions")
-        XCTAssertEqual(MainViewController.searchScope([.description, .comments]), "everywhere",
+        XCTAssertEqual(CodeScreenState.searchPlaceNames(.all), ["description", "code", "comments"])
+        XCTAssertEqual(CodeScreenState.searchPlaceNames([.comments]), ["comments"])
+        XCTAssertEqual(CodeScreenState.searchScope(.all), "everywhere")
+        XCTAssertEqual(CodeScreenState.searchScope(.description), "description")
+        XCTAssertEqual(CodeScreenState.searchScope([.code]), "functions")
+        XCTAssertEqual(CodeScreenState.searchScope([.description, .comments]), "everywhere",
                        "nothing ticked is left out")
-        XCTAssertEqual(MainViewController.searchScope([.code, .comments]), "functions")
-        XCTAssertEqual(MainViewController.searchScope([]), "everywhere")
+        XCTAssertEqual(CodeScreenState.searchScope([.code, .comments]), "functions")
+        XCTAssertEqual(CodeScreenState.searchScope([]), "everywhere")
     }
 
     func testPlacesComeBackAndAnOldScopeReadsAsItsPlaces() {
         func places(scope: String, _ names: [String]?) -> CodeSearchPlaces {
-            MainViewController.searchPlaces(CodeScreenState.Search(pattern: "x", scope: scope, places: names))
+            CodeScreenState.searchPlaces(CodeScreenState.Search(pattern: "x", scope: scope, places: names))
         }
         XCTAssertEqual(places(scope: "functions", ["description", "comments"]), [.description, .comments])
         XCTAssertEqual(places(scope: "everywhere", []), [])

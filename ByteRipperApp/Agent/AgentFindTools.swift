@@ -218,7 +218,7 @@ final class AgentFindTools {
     /// A second call for the same part raises that panel instead of opening a
     /// copy beside it — a copy the reader has to close, and edits that would
     /// then be in one of two places.
-    private func reusedPart(_ controller: MainViewController, _ place: AgentDesk.Place, source: Range<UInt64>,
+    private func reusedPart(_ controller: any PanelDockTab, _ place: AgentDesk.Place, source: Range<UInt64>,
                             layout: UEFIRootLayout, codec: any PartCodec, defaultName: String,
                             acceptsEarlierName: Bool)
         -> (id: FragmentDock.PanelID, pane: PaneViewModel)? {
@@ -243,7 +243,7 @@ final class AgentFindTools {
         "\(source.lowerBound.hexNumber)-\(source.upperBound.hexNumber)"
     }
 
-    private func reuse(_ part: (id: FragmentDock.PanelID, pane: PaneViewModel), controller: MainViewController,
+    private func reuse(_ part: (id: FragmentDock.PanelID, pane: PaneViewModel), controller: any PanelDockTab,
                        answer: [String: JSONValue]) -> AgentAnswer {
         var answer = answer
         controller.fragments.expand(part.id)
@@ -257,7 +257,7 @@ final class AgentFindTools {
     /// Which tool panel the part's panel shows, and, when none, how to open
     /// one on the part — not on the parent, whose tree numbers the same nodes
     /// otherwise and whose bytes may be the encoded ones.
-    private func toolPanel(of id: FragmentDock.PanelID, controller: MainViewController,
+    private func toolPanel(of id: FragmentDock.PanelID, controller: any PanelDockTab,
                            document: JSONValue?) -> [String: JSONValue] {
         let active = controller.fragments.surface(id)?.tools.activeIdentifier
         guard let active else {
@@ -311,7 +311,7 @@ final class AgentFindTools {
                         codec: LenovoDMIBlockCodec(block: block.block), size: block.block.range.upperBound - block.block.range.lowerBound)
     }
 
-    private func finishOpening(_ opening: Task<Void, Never>?, controller: MainViewController,
+    private func finishOpening(_ opening: Task<Void, Never>?, controller: any PanelDockTab,
                                place: AgentDesk.Place, before: Set<FragmentDock.PanelID>,
                                answer: [String: JSONValue]) async throws -> AgentAnswer {
         var answer = answer

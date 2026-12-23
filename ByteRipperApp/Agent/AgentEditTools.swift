@@ -120,9 +120,8 @@ final class AgentEditTools {
 
     private func copyToOtherPane(_ arguments: AgentArguments) async throws -> AgentAnswer {
         let source = try resolve(arguments.optionalString("document"))
-        let controller = try source.onScreen()
-        let model = controller.windowModel
-        guard source.slot == "A" || source.slot == "B" else {
+        _ = try source.onScreen()
+        guard source.slot == "A" || source.slot == "B", let model = source.dumpTab?.windowModel else {
             throw AgentToolError("\(source.named) is a part over a file, not one of a tab's two files; it has no "
                 + "pane beside it. Use `write`, or copy in the tab's own files.")
         }
@@ -166,7 +165,7 @@ final class AgentEditTools {
             "length": .string(length.hexNumber),
             "changed": .int(Int64(changed))
         ]
-        let host = PaneToolHost(pane: source.pane, owner: controller, tools: nil)
+        let host = PaneToolHost(pane: source.pane, owner: source.controller, tools: nil)
         let places = await locate(host, range)
         if !places.isEmpty { answer["where"] = .array(places) }
         guard changed > 0 else {

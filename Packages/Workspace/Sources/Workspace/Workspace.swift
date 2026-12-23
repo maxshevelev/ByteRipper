@@ -148,11 +148,36 @@ public struct AppTabState: Codable, Equatable, Sendable {
     public var position: Int
     /// Whether it was the tab on screen.
     public var isSelected: Bool
+    /// The Analysis Server tab's panels, in the order of its dock. Nil for a
+    /// tab with none, and in a file from before they were kept.
+    public var codePanels: [CatalogPanelState]?
 
-    public init(kind: String, position: Int, isSelected: Bool) {
+    public init(kind: String, position: Int, isSelected: Bool, codePanels: [CatalogPanelState]? = nil) {
         self.kind = kind
         self.position = position
         self.isSelected = isSelected
+        self.codePanels = codePanels
+    }
+}
+
+/// A module's code opened from the analysis server's catalogue, in a panel of
+/// the Analysis Server tab. The module is named by its SHA-256 and its bytes
+/// are not kept: the analysis store holds them under that name.
+public struct CatalogPanelState: Codable, Equatable, Sendable {
+    /// The SHA-256 of the module's bytes, as hex text.
+    public var module: String
+    /// The analysis drawn beside the bytes, and the place in it.
+    public var code: CodeScreenState
+    /// The panel's own bookmarks, by row.
+    public var bookmarks: [BookmarkState]
+    /// Whether it was the panel that was up; at most one of a tab's is.
+    public var isRaised: Bool
+
+    public init(module: String, code: CodeScreenState, bookmarks: [BookmarkState] = [], isRaised: Bool = false) {
+        self.module = module
+        self.code = code
+        self.bookmarks = bookmarks
+        self.isRaised = isRaised
     }
 }
 

@@ -68,10 +68,13 @@ struct FragmentDock: Equatable {
     /// Raising it is not a choice the caller gets: a part you asked to open and
     /// that appears only as a pill is a part you cannot see, and every route
     /// into this — a zone, a decompressed body, a tool-module handing bytes
-    /// over — is someone asking to look at something.
-    mutating func open() -> (id: PanelID, transition: Transition) {
+    /// over — is someone asking to look at something. The one exception is a
+    /// panel the session brings back later than the rest (DK11): nobody asked
+    /// for it just now, so `raising` is false and nothing on the stage moves.
+    mutating func open(raising: Bool = true) -> (id: PanelID, transition: Transition) {
         let id = PanelID()
         panels.append(id)
+        guard raising else { return (id, .none) }
         let folding = expanded
         expanded = id
         return (id, Transition(folding: folding, raising: id))

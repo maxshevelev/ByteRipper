@@ -115,6 +115,31 @@ final class WorkspaceVersionTests: XCTestCase {
                        "a surface without one writes what version 4 wrote")
     }
 
+    /// The Analysis Server tab's panels are an added optional field: read from
+    /// a file that has them, nil in one from before, and not written for a tab
+    /// with none.
+    func testTheAnalysisServerTabsPanelsAreAnOptionalField() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "v4-server-panels", withExtension: nil,
+                                                  subdirectory: "Fixtures"))
+        let tab = AppTabState(kind: "analysisServer", position: 0, isSelected: true, codePanels: [
+            CatalogPanelState(module: String(repeating: "ab", count: 32),
+                              code: CodeScreenState(manifest: "{}",
+                                                    place: .init(function: "0x1F2C0", instruction: "0x1F2C8"),
+                                                    showsC: true),
+                              bookmarks: [BookmarkState(row: 0x100, name: "entry")]),
+            CatalogPanelState(module: String(repeating: "cd", count: 32),
+                              code: CodeScreenState(manifest: "{}"), isRaised: true),
+        ])
+        let read = try WorkspaceFolder.project(at: url).load().get()
+        XCTAssertEqual(read.windows.first?.appTabs, [tab])
+        XCTAssertEqual(try JSONDecoder().decode(AppTabState.self, from: JSONEncoder().encode(tab)), tab)
+
+        let earlier = Data(#"{"kind": "analysisServer", "position": 0, "isSelected": true}"#.utf8)
+        let none = try JSONDecoder().decode(AppTabState.self, from: earlier)
+        XCTAssertNil(none.codePanels)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(none), as: UTF8.self).contains("codePanels"))
+    }
+
     // MARK: - The chain
 
     private func json(_ object: [String: Any]) throws -> Data {

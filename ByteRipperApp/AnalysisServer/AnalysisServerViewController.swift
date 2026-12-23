@@ -8,6 +8,7 @@ import HelpUI
 import Localization
 import ToolModuleCore
 import ToolModuleKit
+import Workspace
 
 /// The Analysis Server tab's content (`Design/CATALOG.md`, C12): the
 /// connection's state with a way to Settings, and the catalogue as a tree on
@@ -46,10 +47,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     private let stateLabel = NSTextField(wrappingLabelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
-    private let outline = NSOutlineView()
+    let outline = NSOutlineView()
     private let split = ALSplitView()
-    private var roots: [CatalogTreeNode] = []
-    private var loading: Task<Void, Never>?
+    private(set) var roots: [CatalogTreeNode] = []
+    private(set) var loading: Task<Void, Never>?
     /// The catalogue on screen is the server's, read in full: bringing the
     /// tab forward again does not read it again.
     private var catalogueShown = false
@@ -64,6 +65,15 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
     /// The last read of the catalogue, or of an open branch, failed: the
     /// retry reads again, the open branches with it.
     private var readFailed = false
+    /// The session's panels that have not opened yet (DK11), and the task
+    /// reading them.
+    var waitingPanels: [CatalogPanelState] = []
+    var panelsReading: Task<Void, Never>?
+    /// Something changed while they were read: they are tried again.
+    var panelsAskedAgain = false
+    /// The panels whose analysis is gone, shown as bytes: what the session
+    /// said of each, written again.
+    var shownAsBytes: [(pane: PaneViewModel, state: CatalogPanelState)] = []
     private var observer: NSObjectProtocol?
     private var zoomWatch: NSObjectProtocol?
     private let scroll = NSScrollView()
@@ -197,7 +207,10 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         catalogueObserver = NotificationCenter.default.addObserver(
             forName: CodeAnalysisLocation.catalogueMayHaveChanged, object: location, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.catalogueMayHaveChanged() }
+            MainActor.assumeIsolated {
+                self?.catalogueMayHaveChanged()
+                self?.openWaitingPanels()
+            }
         }
         // The tree follows View ▸ Zoom, as the code navigator does.
         // Only while the tab is in front: a tab behind another catches up
@@ -223,12 +236,17 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
         return false
     }
 
+    /// The server, or with none set the store on this Mac, says what there is;
+    /// while it is being reached or is out of reach, nobody does.
+    var storeHasAnswered: Bool { isConnected || location.state == .local }
+
     private func locationChanged() {
         let wasShowingTree = !split.isHidden
         if !isConnected { catalogueShown = false }
         if isConnected { retryPause = 2 }
         showState()
         if isConnected, !wasShowingTree || roots.isEmpty { loadCatalogue() }
+        if isConnected { openWaitingPanels() }
     }
 
     private func showState() {
@@ -312,14 +330,18 @@ final class AnalysisServerViewController: NSViewController, NSOutlineViewDataSou
 
     // MARK: - The catalogue
 
+    /// A test's catalogue, in place of the server's.
+    var clientForTesting: CatalogClient?
+
     private var client: CatalogClient? {
+        if let clientForTesting { return clientForTesting }
         guard isConnected, let server = location.server else { return nil }
         let remote = GhidraRemote(base: server.url, token: server.token)
         return CatalogClient(call: { arguments in try await remote.catalog(arguments) },
                              isStalePage: { ($0 as? GhidraHostError)?.code == "stale_page" })
     }
 
-    private func loadCatalogue() {
+    func loadCatalogue() {
         guard let client else { return }
         loading?.cancel()
         if roots.isEmpty { showMessage(L("Reading the catalogue…")) }

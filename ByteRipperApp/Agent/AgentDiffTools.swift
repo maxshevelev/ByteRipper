@@ -27,7 +27,7 @@ final class AgentDiffTools {
     var openPairInNewTab: (URL, URL) -> Void
     /// The tab a pair of copies opens in, beside the given one. Swappable for
     /// the tests, whose windows have no tab group.
-    var tabForCopies: (MainViewController) -> MainViewController? = { $0.makeSiblingTab?() }
+    var tabForCopies: (any PanelDockTab) -> MainViewController? = { $0.makeSiblingTab?() }
 
     nonisolated static let defaultMergeGap: UInt64 = 0x10
 
@@ -315,7 +315,7 @@ final class AgentDiffTools {
         }
         let firstURL = try url(of: place)
         let secondURL = try url(of: other)
-        if let controller = place.controller, place.slot == "A", !controller.windowModel.pane2.isOpen {
+        if let controller = place.dumpTab, place.slot == "A", !controller.windowModel.pane2.isOpen {
             try reopenable(other)
             desk.bringForward(place)
             Analytics.shared.withoutRecording {
@@ -382,7 +382,7 @@ final class AgentDiffTools {
         let places = desk.places().filter { $0.slot == "A" || $0.slot == "B" }
         for a in places where a.slot == "A" {
             guard let b = places.first(where: { $0.slot == "B" && $0.controller === a.controller }),
-                  a.controller?.mode == .comparison else { continue }
+                  a.dumpTab?.mode == .comparison else { continue }
             if (a.pane === first && b.pane === second) || (a.pane === second && b.pane === first) {
                 return Pair(a: a, b: b)
             }
@@ -446,8 +446,8 @@ final class AgentDiffTools {
         let place = try resolve(arguments.optionalString("document"))
         let direction = try arguments.has("direction") ? arguments.choice("direction", from: ["next", "previous"]) : "next"
         let from = try arguments.optionalOffset("from")
-        let controller = try place.onScreen()
-        guard place.slot == "A" || place.slot == "B", controller.mode == .comparison,
+        _ = try place.onScreen()
+        guard let controller = place.dumpTab, place.slot == "A" || place.slot == "B", controller.mode == .comparison,
               controller.windowModel.pane1.isOpen, controller.windowModel.pane2.isOpen else {
             throw AgentToolError("\(place.named) is not one of a pair shown side by side. `compare` shows it beside another.")
         }

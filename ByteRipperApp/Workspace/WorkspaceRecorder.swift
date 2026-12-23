@@ -306,7 +306,9 @@ final class WorkspaceRecorder {
                 }
                 if let appTab = appTabWindows.first(where: { $0.window === tabWindow }) {
                     appTabStates.append(AppTabState(kind: appTab.kind, position: placed,
-                                                    isSelected: tabWindow === shown))
+                                                    isSelected: tabWindow === shown,
+                                                    codePanels: (tabWindow.contentViewController
+                                                        as? AnalysisServerViewController)?.sessionPanels()))
                     placed += 1
                     continue
                 }

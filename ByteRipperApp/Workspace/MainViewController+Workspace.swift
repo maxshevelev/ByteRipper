@@ -16,6 +16,9 @@ import Workspace
 /// Why a code panel did not come back, in the words of the warning.
 struct CodeRestoreFailure: Error {
     let reason: String
+    /// The server did not answer, or the store could not be opened: the
+    /// analysis may be there another time. Otherwise it is gone.
+    var mayComeBack = false
 }
 
 /// A code panel the restore could not show, written down again as it was read.
@@ -90,14 +93,14 @@ extension MainViewController {
             panes: panes, activePane: windowModel.activePaneIndex, dividerFraction: fraction,
             bookmarks: windowModel.bookmarkStore.bookmarks.map { BookmarkState(row: $0.row, name: $0.name) },
             surface: workspaceSurface(surface))
-        state.code = currentCodeScreen().flatMap(workspaceCodeScreen)
+        state.code = currentCodeScreen().flatMap(CodeScreenState.init)
             ?? (mode == .comparison ? nil : heldCode(of: windowModel.pane1))
         var expanded: Int?
         for id in fragments.dock.panels {
             guard let pane = fragments.pane(id), let surface = fragments.surface(id),
                   let paneState = workspacePane(of: pane, keeper: keeper, ids: ids) else { continue }
             if fragments.expanded == id { expanded = state.fragments.count }
-            let code = fragments.content(id)?.code.flatMap(workspaceCodeScreen) ?? heldCode(of: pane)
+            let code = fragments.content(id)?.code.flatMap(CodeScreenState.init) ?? heldCode(of: pane)
             state.fragments.append(FragmentState(pane: paneState,
                                                  surface: workspaceSurface(surface),
                                                  code: code))
@@ -117,66 +120,6 @@ extension MainViewController {
                             tool: workspaceTool(surface.tools))
     }
 
-    /// A code screen as the workspace writes it down: the manifest as text
-    /// (the Workspace package does not read the analysis model), and the place
-    /// the reader left in it. Its bytes come back with the panel's own pane.
-    private func workspaceCodeScreen(_ code: CodeScreen) -> CodeScreenState? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(code.manifest),
-              let manifest = String(data: data, encoding: .utf8)
-        else { return nil }
-        let place = code.place.map {
-            CodeScreenState.Place(function: $0.function?.description,
-                                  instruction: $0.address?.description)
-        }
-        return CodeScreenState(manifest: manifest,
-                               selectedFunction: code.selectedFunction,
-                               selectedInstruction: code.selectedInstruction,
-                               place: place,
-                               showsC: code.showsC,
-                               topLines: code.topLines,
-                               search: code.search.map {
-                                   CodeScreenState.Search(pattern: $0.query?.text,
-                                                          caseSensitive: $0.query?.caseSensitive ?? false,
-                                                          wholeWord: $0.query?.wholeWord ?? false,
-                                                          scope: Self.searchScope($0.places),
-                                                          places: Self.searchPlaceNames($0.places))
-                               })
-    }
-
-    /// The places the Search tab looks in, by name, as the workspace keeps them.
-    static func searchPlaceNames(_ places: CodeSearchPlaces) -> [String] {
-        [(CodeSearchPlaces.description, "description"), (.code, "code"), (.comments, "comments")]
-            .filter { places.contains($0.0) }.map(\.1)
-    }
-
-    /// The places as a build before them reads them: the scope nearest that
-    /// leaves none of them out — the description with anything else is
-    /// everywhere.
-    static func searchScope(_ places: CodeSearchPlaces) -> String {
-        if places == .description { return "description" }
-        if places.contains(.description) || places.isEmpty { return "everywhere" }
-        return "functions"
-    }
-
-    /// The places a kept search looks in: its names, or the scope of a
-    /// screen written before them.
-    static func searchPlaces(_ search: CodeScreenState.Search) -> CodeSearchPlaces {
-        guard let names = search.places else {
-            switch search.scope {
-            case "functions": return [.code, .comments]
-            case "description": return .description
-            default: return .all
-            }
-        }
-        var places: CodeSearchPlaces = []
-        if names.contains("description") { places.insert(.description) }
-        if names.contains("code") { places.insert(.code) }
-        if names.contains("comments") { places.insert(.comments) }
-        return places
-    }
-
     /// The analysis a code screen was drawn from, read back from the store
     /// its manifest names. A failure says why: the panel comes back as the part
     /// it holds rather than not at all.
@@ -186,71 +129,7 @@ extension MainViewController {
         guard let document = pane.document,
               let bytes = try? document.read(at: 0, length: Int(document.size))
         else { return .failure(CodeRestoreFailure(reason: L("The module's bytes could not be read."))) }
-        return await restoredCodeScreen(state, bytes: bytes)
-    }
-
-    /// The same screen for bytes that are not in a pane yet — a part being
-    /// opened for the first time by a restore.
-    @MainActor
-    func restoredCodeScreen(_ state: CodeScreenState, bytes: [UInt8]) async -> Result<CodeScreen, CodeRestoreFailure> {
-        guard let text = state.manifest.data(using: .utf8),
-              let saved = try? JSONDecoder().decode(AnalysisManifest.self, from: text)
-        else { return .failure(CodeRestoreFailure(reason: L("The saved description of the analysis could not be read."))) }
-        let root = CodeAnalysisStore.root
-        let loaded = await Task.detached(priority: .userInitiated)
-        { () -> Result<(manifest: AnalysisManifest, artifact: CodeArtifact), CodeRestoreFailure> in
-            let store: ContentStore
-            do {
-                store = try ContentStore(root: root, create: false)
-            } catch {
-                return .failure(CodeRestoreFailure(reason: L("The analysis store could not be opened: %1$@", String(describing: error))))
-            }
-            // The analysis as the store holds it now: a review published
-            // again while the session was closed is what the screen shows,
-            // not the revision the session saw last.
-            let current = saved.key.flatMap { try? store.analysis(module: $0.module, recipe: $0.recipe) }
-            var found: (AnalysisManifest, CodeArtifact)?
-            var failure: Error?
-            for manifest in [current, saved].compactMap({ $0 }) {
-                do {
-                    found = (manifest, try store.artifactToShow(for: manifest))
-                    break
-                } catch {
-                    failure = error
-                }
-            }
-            guard var (manifest, artifact) = found else {
-                return .failure(CodeRestoreFailure(reason: L("The analysis could not be read: %1$@",
-                                                             failure.map { String(describing: $0) } ?? "")))
-            }
-            let index = CodeAnalysisIndex(manifests: store.usableAnalyses())
-            // A later revision published through a newer exporter sits under
-            // another recipe; the screen follows its reading there.
-            let latest = index.latestReading(of: manifest)
-            if latest != manifest, let later = try? store.artifactToShow(for: latest) {
-                (manifest, artifact) = (latest, later)
-            }
-            return .success((manifest, artifact))
-        }.value
-        return loaded.map { loaded in
-            CodeScreen(manifest: loaded.manifest, artifact: loaded.artifact, bytes: Data(bytes),
-                       selectedFunction: state.selectedFunction,
-                       selectedInstruction: state.selectedInstruction,
-                       place: state.place.map {
-                           CodeLocation(function: $0.function.flatMap(CodeAddress.init(hex:)),
-                                        address: $0.instruction.flatMap(CodeAddress.init(hex:)))
-                       },
-                       showsC: state.showsC,
-                       topLines: state.topLines ?? [:],
-                       search: state.search.map {
-                           CodePaneView.SearchTabState(
-                               query: $0.pattern.map {
-                                   TextQuery(text: $0, caseSensitive: state.search?.caseSensitive ?? false,
-                                             wholeWord: state.search?.wholeWord ?? false)
-                               },
-                               places: Self.searchPlaces($0))
-                       })
-        }
+        return await state.screen(bytes: bytes)
     }
 
     /// A code panel that did not come back. The system log keeps why, and the
@@ -424,7 +303,7 @@ extension MainViewController {
             // reports it.
             let restored: CodeScreen?
             if let saved = code {
-                restored = try? await restoredCodeScreen(saved, bytes: shown).get()
+                restored = try? await saved.screen(bytes: shown).get()
             } else {
                 restored = nil
             }
