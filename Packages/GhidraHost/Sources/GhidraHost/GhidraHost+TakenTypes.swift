@@ -349,7 +349,9 @@ extension GhidraHost {
 // MARK: - The writer's way (TOOL_CONTRACTS §16.1 L2)
 
 extension GhidraHost {
-    /// The type a `taken_type` refusal names: its sentence begins with it.
+    /// The writes that edit a type, whose `writer_edit` only the host may give.
+    nonisolated static let writersWayPaths: Set<String> = ["/v1/type", "/v1/set/equate"]
+
     nonisolated static func withoutWriterEdit(_ body: Data) -> Data {
         guard var object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               object["writer_edit"] != nil else { return body }

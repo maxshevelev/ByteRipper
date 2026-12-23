@@ -83,6 +83,9 @@ public enum UEFIAgentQueries {
         if id == .root {
             answer["image"] = .string(UEFITreeDisplay.summary(of: tree.image(), in: .english))
         } else {
+            // The id is of an earlier answer; the containers above it may be
+            // closed since: a server started anew opens each at its first use.
+            _ = await reachable(id, in: tree)
             guard let node = tree.node(id) else { throw unknownNode(id) }
             answer["node"] = summary(of: node, in: tree)
         }

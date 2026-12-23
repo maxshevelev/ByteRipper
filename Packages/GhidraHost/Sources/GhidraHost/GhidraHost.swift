@@ -553,7 +553,14 @@ public actor GhidraHost {
         beginCall(module)
         defer { endCall(module) }
         let record = try await owner(of: module)
-        return try await Self.call(record.port, "POST", path, body: body).data
+        let asked = Self.withoutWriterEdit(body)
+        do {
+            return try await Self.call(record.port, "POST", path, body: asked).data
+        } catch let error as GhidraHostError where error.code == "taken_type" && error.writersWay && !error.names.isEmpty {
+            // The same decision the call gets (M6): its writer's way too.
+            try await openWritersWay(module, refusal: error)
+            return try await Self.call(record.port, "POST", path, body: Self.withWriterEdit(asked, names: error.names)).data
+        }
     }
 
     /// A call of the owner on the shared types: under the module's lease, which
@@ -613,7 +620,7 @@ public actor GhidraHost {
             return try await withdrawSharedType(module, body: body)
         }
         // `writer_edit` is the host's word alone (§16.1 L2): one a call brings is dropped.
-        if path == "/v1/type", !byHost { body = Self.withoutWriterEdit(body) }
+        if Self.writersWayPaths.contains(path), !byHost { body = Self.withoutWriterEdit(body) }
         // The owner first: opening one may finish the module's last publish,
         // which keeps the writes out and waits for those that run.
         let project = self.project(module)
@@ -643,7 +650,8 @@ public actor GhidraHost {
                     lapsed = true
                     leases[module] = nil
                     token = try await lease(module, record)
-                } catch let error as GhidraHostError where !byHost && !writerAsked && path == "/v1/type"
+                } catch let error as GhidraHostError where !byHost && !writerAsked
+                            && Self.writersWayPaths.contains(path)
                             && error.code == "taken_type" && error.writersWay && !error.names.isEmpty {
                     // The writer's way (§16.1 L2): the module that wrote the
                     // archive's version, while no other module of its width

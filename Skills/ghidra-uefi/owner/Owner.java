@@ -983,6 +983,7 @@ public class Owner {
         JsonArray notImmediate = new JsonArray();
         JsonArray stackAdjust = new JsonArray();
         int droppedReferences = 0;
+        JsonObject edited = new JsonObject();
         ghidra.program.model.symbol.EquateTable table = program.getEquateTable();
         for (Function function : functions) {
             InstructionIterator instructions = program.getListing().getInstructions(function.getBody(), true);
@@ -1021,6 +1022,8 @@ public class Owner {
                         skipped.add(item);
                         continue;
                     }
+                    // Asked once, at the first place: a value found nowhere edits nothing.
+                    if (applied.isEmpty()) editHeldEnums(java.util.List.of(body), body, edited, dryRun);
                     JsonObject item = new JsonObject();
                     item.addProperty("address", hex(at));
                     item.addProperty("text", instruction.toString());
@@ -1044,6 +1047,7 @@ public class Owner {
         answer.addProperty("value", valueText);
         answer.addProperty("functions", functions.size());
         if (dryRun) answer.addProperty("dry_run", true);
+        for (Map.Entry<String, JsonElement> said : edited.entrySet()) answer.add(said.getKey(), said.getValue());
         answer.add("applied", applied);
         answer.add("skipped", skipped);
         if (notImmediate.size() > 0) answer.add("not_immediate", notImmediate);
@@ -5653,6 +5657,21 @@ public class Owner {
                     one.remove("uses");
                     one.addProperty("address", hex(at));
                     one.addProperty("operand", operand);
+                    // An entry is no edit of the type: of a library's enum it
+                    // takes the name alone, and a member the enum lacks is said.
+                    String enumName = string(one, "enum", null);
+                    if (enumName != null) {
+                        DataType type = find(program.getDataTypeManager(), enumName);
+                        boolean held = type == null || !heldNames(enumName).isEmpty();
+                        ghidra.program.model.data.Enum values = enumOf(type == null ? sharedEnum(enumName) : type);
+                        if (held && values != null) {
+                            if (!values.contains(string(one, "name", ""))) {
+                                throw new Failure(409, "the shared enum " + enumName + " has no such member");
+                            }
+                            one.remove("comment");
+                            one.remove("enum_comment");
+                        }
+                    }
                     applyEquate(one);
                 } catch (Exception error) {
                     differences.add("equate " + string(equate, "name", "") + ": " + error.getMessage());
@@ -8904,10 +8923,17 @@ public class Owner {
     private JsonObject setEquateItems(JsonObject body) throws Exception {
         JsonArray answers = new JsonArray();
         java.util.Map<String, java.util.List<Address>> places = new java.util.LinkedHashMap<>();
+        java.util.List<JsonObject> items = new java.util.ArrayList<>();
         for (JsonElement element : body.getAsJsonArray("items")) {
             JsonObject one = body.deepCopy();
             one.remove("items");
             for (Map.Entry<String, JsonElement> field : element.getAsJsonObject().entrySet()) one.add(field.getKey(), field.getValue());
+            items.add(one);
+        }
+        // All items together, so that a refusal names every held enum they edit.
+        JsonObject edited = new JsonObject();
+        editHeldEnums(items, body, edited, false);
+        for (JsonObject one : items) {
             JsonObject answer = applyEquate(one);
             answer.addProperty("address", required(one, "address"));
             String name = string(one, "name", "");
@@ -8918,6 +8944,7 @@ public class Owner {
             answers.add(answer);
         }
         JsonObject answer = identity();
+        for (Map.Entry<String, JsonElement> said : edited.entrySet()) answer.add(said.getKey(), said.getValue());
         answer.add("items", answers);
         JsonArray notInC = new JsonArray();
         for (Map.Entry<String, java.util.List<Address>> place : places.entrySet()) {
@@ -9099,6 +9126,7 @@ public class Owner {
         }
 
         // A name the program's enums already hold is that member.
+        editHeldEnums(java.util.List.of(body), body, answer, false);
         ghidra.program.model.data.Enum owner = null;
         if (enumName != null) {
             owner = enumFor(enumName, held);
@@ -9124,7 +9152,11 @@ public class Owner {
             }
             long member = member(owner, name, stored, storedSigned, comment);
             describeEnum(owner, enumComment);
-            Harvest.recordType(program, owner.getName(), ExportCode.typeC(owner));
+            // A held enum an equate only names a member of stays the library's.
+            if (heldNames(owner.getName()).isEmpty()) {
+                Harvest.recordType(program, owner.getName(), ExportCode.typeC(owner));
+                recordOtherName(owner);
+            }
             String formatted = ghidra.program.database.symbol.EquateManager
                 .formatNameForEquate(owner.getUniversalID(), member);
             placed = standsAlone(table, at, operand, formatted);
@@ -9173,6 +9205,97 @@ public class Owner {
         answer.addProperty("name", equate.getDisplayName());
         answer.addProperty("references", equate.getReferenceCount());
         return answer;
+    }
+
+    /**
+     * The names under which the program holds a type of the shared archive. A
+     * typedef and its tag are one type (§16.1 L2): held under either, or both.
+     */
+    private java.util.List<String> heldNames(String name) {
+        String other = name.startsWith("_") ? name.substring(1) : "_" + name;
+        java.util.List<String> held = new java.util.ArrayList<>(java.util.List.of(name, other));
+        held.retainAll(Harvest.takenTypes(program));
+        return held;
+    }
+
+    /** The shared archive's enum of that name, or its typedef of one; null when it has none. */
+    private DataType sharedEnum(String name) throws Exception {
+        if (reviewImports() == null) return null;
+        DataType shared = find(reviewImports(), name);
+        return enumOf(shared) == null ? null : shared;
+    }
+
+    private static ghidra.program.model.data.Enum enumOf(DataType type) {
+        DataType base = type instanceof ghidra.program.model.data.TypeDef def ? def.getBaseDataType() : type;
+        return base instanceof ghidra.program.model.data.Enum values ? values : null;
+    }
+
+    /**
+     * An equate that would give an enum held from the shared archive a member,
+     * a comment or a description it lacks edits that type, as `/v1/type` does:
+     * refused in a UEFI module before anything changes, unless the server
+     * opened the writer's way; the module's own from now on in an EC one
+     * (TOOL_CONTRACTS §16.1 L2, L5). Accepted silently, it was lost at the next
+     * publish, which brings the archive's version back. Naming a constant with
+     * a member the enum has edits nothing.
+     *
+     * `asks` is a preview's: it refuses as the call would, and changes nothing.
+     */
+    private void editHeldEnums(java.util.List<JsonObject> equates, JsonObject body, JsonObject answer,
+                               boolean asks) throws Exception {
+        java.util.Set<String> held = new java.util.TreeSet<>(), edits = new java.util.TreeSet<>();
+        boolean way = true;
+        for (JsonObject one : equates) {
+            String name = string(one, "name", ""), enumName = string(one, "enum", null);
+            if (name.isEmpty()) continue;
+            if (enumName == null) {
+                // A name the program's enums already hold is that member.
+                for (DataType type : allTypes()) {
+                    if (!(type instanceof ghidra.program.model.data.Enum values) || !values.contains(name)) continue;
+                    enumName = values.getName();
+                    break;
+                }
+                if (enumName == null) continue;
+            }
+            DataType type = find(program.getDataTypeManager(), enumName);
+            java.util.List<String> names = heldNames(enumName);
+            if (type == null) {
+                // Taken from the archive by its name: a type not held until now
+                // has no writer's way, as in `/v1/type`.
+                type = sharedEnum(enumName);
+                if (type == null) continue;
+                names = java.util.List.of(enumName);
+            } else if (names.isEmpty()) {
+                continue;
+            }
+            ghidra.program.model.data.Enum values = enumOf(type);
+            if (values == null) continue;
+            String comment = string(one, "comment", null), description = string(one, "enum_comment", null);
+            String edit = null;
+            if (!values.contains(name)) {
+                edit = "the member " + name + " is new";
+            } else if (comment != null && !comment.equals(java.util.Objects.toString(values.getComment(name), ""))) {
+                edit = "the comment of " + name + " is another";
+            } else if (description != null && !(description.isBlank() ? "" : description)
+                    .equals(java.util.Objects.toString(values.getDescription(), ""))) {
+                edit = "the description is another";
+            }
+            if (edit == null) continue;
+            if (find(program.getDataTypeManager(), enumName) == null) {
+                way = false;
+                if (!asks) enumFor(enumName, 0);
+            }
+            held.addAll(names);
+            edits.add(enumName + ": " + edit);
+        }
+        if (!held.isEmpty()) types.editHeld(java.util.List.copyOf(held), String.join("; ", edits), body, answer, way, asks);
+        if (asks) return;
+        // The module's own from here, under every name it was held by: the write
+        // renews the text of each once the member is in.
+        for (String name : held) {
+            DataType type = find(program.getDataTypeManager(), name);
+            if (type != null) Harvest.recordType(program, type.getName(), ExportCode.typeC(type));
+        }
     }
 
     /** The enum's comment as the call gives it; the one it has already is no change. */
@@ -9386,6 +9509,7 @@ public class Owner {
             answer.addProperty("removed", true);
             return answer;
         }
+        editHeldEnums(java.util.List.of(body), body, answer, false);
         ghidra.program.model.data.Enum owner = null;
         if (enumName != null) {
             owner = enumFor(enumName, value);
@@ -9408,7 +9532,11 @@ public class Owner {
             }
             long member = member(owner, name, value, value, comment);
             describeEnum(owner, enumComment);
-            Harvest.recordType(program, owner.getName(), ExportCode.typeC(owner));
+            // A held enum an equate only names a member of stays the library's.
+            if (heldNames(owner.getName()).isEmpty()) {
+                Harvest.recordType(program, owner.getName(), ExportCode.typeC(owner));
+                recordOtherName(owner);
+            }
             String formatted = ghidra.program.database.symbol.EquateManager
                 .formatNameForEquate(owner.getUniversalID(), member);
             placed = standsOnC(table, constant, formatted);
@@ -9492,10 +9620,12 @@ public class Owner {
     private ghidra.program.model.data.Enum enumFor(String name, long held) throws Exception {
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         DataType found = find(manager, name);
-        if (found == null && reviewImports() != null) {
-            DataType shared = find(reviewImports(), name);
-            if (shared instanceof ghidra.program.model.data.Enum) {
+        if (found == null) {
+            DataType shared = sharedEnum(name);
+            if (shared != null) {
                 found = manager.resolve(shared, DataTypeConflictHandler.DEFAULT_HANDLER);
+                // Taken by its name: the library's (§16.1 L2).
+                Harvest.recordTaken(program, name);
             }
         }
         if (found == null) {

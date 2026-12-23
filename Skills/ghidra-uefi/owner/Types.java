@@ -198,6 +198,20 @@ final class Types {
         if (!open.containsAll(held)) throw takenType(held, true);
     }
 
+    /**
+     * An edit of the held types `names` by another call than `/v1/type`: the
+     * same rule, the same answer. `edits` says what the call would change,
+     * `way` whether the writer's way may open; `asks` only looks.
+     */
+    void editHeld(List<String> names, String edits, JsonObject body, JsonObject answer, boolean way, boolean asks)
+            throws Owner.Failure {
+        if (!owner.boardTypes() && !(way && writerEdit(body).containsAll(names))) throw takenType(names, way, edits);
+        for (String name : names) {
+            sayEdited(name, answer, body);
+            if (!asks) Harvest.forgetTaken(program, name);
+        }
+    }
+
     /** The names the server opened the writer's way for. */
     private static java.util.Set<String> writerEdit(JsonObject body) {
         java.util.Set<String> names = new java.util.HashSet<>();
@@ -217,8 +231,13 @@ final class Types {
      * is its writer's change, which its next publish offers (L2).
      */
     private void heldEdited(String name, JsonObject answer, JsonObject body) throws Owner.Failure {
+        sayEdited(name, answer, body);
+        Harvest.forgetTaken(program, name);
+    }
+
+    /** What the answer says of it; refused where the edit is. */
+    private void sayEdited(String name, JsonObject answer, JsonObject body) throws Owner.Failure {
         if (!owner.boardTypes() && writerEdit(body).contains(name)) {
-            Harvest.forgetTaken(program, name);
             JsonArray names = answer.has("writer_edit") ? answer.getAsJsonArray("writer_edit") : new JsonArray();
             names.add(name);
             answer.add("writer_edit", names);
@@ -227,13 +246,14 @@ final class Types {
             return;
         }
         if (!owner.boardTypes()) throw takenType(List.of(name), true);
-        Harvest.forgetTaken(program, name);
         JsonArray names = answer.has("no_longer_shared") ? answer.getAsJsonArray("no_longer_shared") : new JsonArray();
         names.add(name);
         answer.add("no_longer_shared", names);
         answer.addProperty("no_longer_shared_note", "the edited types are no longer the shared archive's but this "
             + "module's own (TOOL_CONTRACTS §16.1 L5): the next publish lists the ones that differ in `type_conflicts`, "
-            + "and the archive's version stays as it is");
+            + "and the archive's version stays as it is, unless this module wrote it and no other module of its width "
+            + "holds it: then the publish takes the change into the archive (L2). A change that is true of the chip or "
+            + "the standard, not of this board alone, belongs to every board: propose it with `ghidra_type_propose`");
     }
 
     /** An edit of a type the program took from the shared archive (§16.1 L2). */
@@ -241,12 +261,15 @@ final class Types {
      * `names`, the held types the call edits, go as a field too: the server
      * checks each for the writer's way when `way` (§16.1 L2).
      */
-    private static Owner.Failure takenType(List<String> names, boolean way) {
+    private static Owner.Failure takenType(List<String> names, boolean way) { return takenType(names, way, null); }
+
+    /** `edits`: what the call would change in them, when it says more than the names do. */
+    private static Owner.Failure takenType(List<String> names, boolean way, String edits) {
         String said = String.join(", ", names);
         Owner.Failure failure = new Owner.Failure(409, "taken_type", said + (names.size() == 1 ? " is a shared type" : " are shared types")
             + " this module took from the archive, not this review's: its copy here is put back to the archive's at "
             + "every publish. Propose the change with `ghidra_type_propose`, where the modules that use it agree on "
-            + "it; nothing was changed");
+            + "it; nothing was changed" + (edits == null ? "" : ". What the call would change: " + edits));
         JsonArray listed = new JsonArray();
         for (String name : names) listed.add(name);
         failure.with("names", listed);

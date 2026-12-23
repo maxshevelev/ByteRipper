@@ -404,6 +404,24 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.code, "taken_type", error.message)
         }
+        // Nor to an equate; as `items`, whose enums are looked at before any operand.
+        try await host.take(taker)
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef enum _WRITTEN_IDS { WRITTEN_ONE = 1 } WRITTEN_IDS;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "WRITTEN_IDS", "take_shared": true]))
+        let functions = try json(await host.read(taker, "/v1/functions"))["functions"] as? [[String: Any]]
+        let entry = try XCTUnwrap(functions?.first?["entry"] as? String)
+        let edit: [String: Any] = ["address": entry, "name": "WRITTEN_TWO", "value": "0x2", "enum": "WRITTEN_IDS"]
+        do {
+            _ = try await host.write(taker, "/v1/set/equate", body: try JSONSerialization.data(withJSONObject: [
+                "items": [edit], "writer_edit": ["WRITTEN_IDS", "_WRITTEN_IDS"]]))
+            XCTFail("writer_edit from an equate was taken")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.code, "taken_type", error.message)
+            XCTAssertTrue(error.message.contains("was written by module"), error.message)
+        }
         shared = try json(await host.read(writer, "/v1/type?name=WRITTEN_PPI"))["shared"] as? [String: Any]
         XCTAssertFalse((shared?["c"] as? String ?? "").contains("Mode"), "\(String(describing: shared))")
     }

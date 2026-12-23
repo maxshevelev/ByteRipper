@@ -1196,11 +1196,14 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
   (L6) is proposed with that revision and compared with it; a proposal that names no revision for a
   name the module holds at one is refused.
 - *By its writer alone.* The module that wrote the archive's current version, while no other module
-  of its width holds it, changes it with `ghidra_type`. Its next publish offers the change as a
+  of its width holds it, changes it with `ghidra_type` or
+  `ghidra_equate`. Its next publish offers the change as a
   replacement that §7.5 decides by its writer, and does not bring the archive's version back over
   it first (L3). A `taken_type` refusal says whether this way is open, and why not.
 
-In a UEFI module any other edit of a library's type is refused (`taken_type`), naming
+In a UEFI module any other edit of a library's type, by whichever call — a member, a comment or a
+description `ghidra_equate` would give a held enum too; naming a constant with a member the enum
+has is no edit — is refused (`taken_type`), naming
 `ghidra_type_propose` — an EC module's goes as L5 says — since the next publish would put the archive's version back over it and the fix would be lost. A field's
 comment is part of the type's C, after the field (`UINT32 PeimCount; // …`).
 
@@ -1289,7 +1292,8 @@ L2; nothing of it is lost on the way.
   writes or edits that differs from the archive's — a held type too — is not refused but is the
   module's own, listed in `type_conflicts`; only a new or an identical type is shared, a new one
   with its library (L1). An edit of a held type takes it off the module's held types at once, so L3
-  does not put the archive's version back over it, and the `ghidra_type` answer says that the type
+  does not put the archive's version back over it, and the answer of the call, `ghidra_type` or
+  `ghidra_equate`, says that the type
   is no longer the archive's but the module's own. The writer's way of L2 is the exception: an EC
   module that wrote the archive's current version, while no other module of its width holds it,
   changes it as L2 says, and its publish takes the change into the archive. The types an

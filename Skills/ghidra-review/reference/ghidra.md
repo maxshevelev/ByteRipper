@@ -67,6 +67,12 @@ named: say it in the end-of-line comment. Every port write gets one: which
 register, which bits, and the source of the names (a PPR, coreboot, EDK2), or
 that they are not known.
 
+`ghidra_equate` names a constant with a member its enum already has. In a UEFI
+module it does not extend a shared enum: a new member, a member's comment or the
+enum's description goes through `ghidra_type_propose` with the whole enum.
+Otherwise the next publish brings the archive's version back and the addition is
+lost; a dry run shows such an enum under `types_refresh.updated`.
+
 A name is a member of an enum that groups it — `enum: "FCH_IO_PORT"` for the
 legacy ports, `AMD_MSR` for MSR numbers, `LPC_DECODE_BITS` for a register's
 bits — with a `comment` that says what it stands for and where that is known

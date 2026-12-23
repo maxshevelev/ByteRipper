@@ -15,7 +15,10 @@ final class SharedTypeCases {
     static Bench x64(File types) throws Exception {
         Bench writer = new Bench("x86:LE:64:default", 0x1000, new byte[0x1000], types);
         writer.module(WRITER);
-        Bench bench = new Bench("x86:LE:64:default", 0x1000, new byte[0x1000], types);
+        byte[] code = new byte[0x1000];
+        // MOV ECX,0x1c2 at 0x1000, for the equates.
+        code[0] = (byte) 0xB9; code[1] = (byte) 0xC2; code[2] = 0x01;
+        Bench bench = new Bench("x86:LE:64:default", 0x1000, code, types);
         bench.module(MODULE);
 
         bench.test("L1 a type without a library is not shared", b -> {
@@ -259,6 +262,82 @@ final class SharedTypeCases {
             Bench.has(b.refused("taken_type", x -> x.define("typedef struct _LE { int A; int B; } LE;")), "ghidra_type_propose");
             b.refused("taken_type", x -> x.type("{\"name\": \"LE\", \"comments\": {\"A\": \"of A\"}}"));
         });
+        bench.test("L2 an equate adds no member to a held enum, and names the one it has", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _LQ { LQ_ONE = 1, LQ_MSR = 0x1c2 } LQ;");
+            b.type(Bench.body("name", "LQ", "take_shared", true));
+            String before = b.c("LQ");
+            for (String edit : new String[] {
+                "{\"address\": \"0x1000\", \"name\": \"LQ_NEW\", \"enum\": \"LQ\"}",
+                "{\"address\": \"0x1000\", \"name\": \"LQ_MSR\", \"enum\": \"LQ\", \"comment\": \"Mine.\"}",
+                "{\"address\": \"0x1000\", \"name\": \"LQ_MSR\", \"enum\": \"LQ\", \"enum_comment\": \"Mine.\"}",
+                "{\"items\": [{\"address\": \"0x1000\", \"name\": \"LQ_NEW\", \"enum\": \"LQ\"}]}"}) {
+                Bench.has(b.refused("taken_type", x -> equate(x, edit)), "ghidra_type_propose");
+            }
+            Bench.same(b.c("LQ"), before);
+            JsonObject named = equate(b, "{\"address\": \"0x1000\", \"name\": \"LQ_MSR\", \"enum\": \"LQ\"}");
+            Bench.has(named.toString(), "LQ_MSR");
+            listed(b.taken(), "LQ", true);
+            listed(b.own(), "LQ", false);
+        });
+        bench.test("L2 an equate that takes an enum from the archive by its name may not add to it either", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _LR { LR_MSR = 0x1c2 } LR;");
+            b.refused("taken_type", x -> equate(x, "{\"address\": \"0x1000\", \"name\": \"LR_NEW\", \"enum\": \"LR\"}"));
+            listed(b.taken(), "LR", false);
+            equate(b, "{\"address\": \"0x1000\", \"name\": \"LR_MSR\", \"enum\": \"LR\"}");
+            listed(b.taken(), "LR", true);
+        });
+        bench.test("L2 the writer's way is open to an equate too", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _LS { LS_ONE = 1 } LS;");
+            b.type(Bench.body("name", "LS", "take_shared", true));
+            JsonObject edited = equate(b, "{\"address\": \"0x1000\", \"name\": \"LS_MSR\", \"enum\": \"LS\", \"writer_edit\": [\"LS\"]}");
+            Bench.has(edited.toString(), "writer_edit_note");
+            listed(b.own(), "LS", true);
+            listed(b.taken(), "LS", false);
+        });
+        bench.test("L2 an equate's writer edit takes a typedef and its tag off the held list together", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _LT { LT_ONE = 1 } LT;");
+            b.type(Bench.body("name", "LT", "take_shared", true));
+            hold(b, "_LT");
+            listed(b.taken(), "_LT", true);
+            JsonObject edited = equate(b, "{\"address\": \"0x1000\", \"name\": \"LT_MSR\", \"enum\": \"LT\", \"writer_edit\": [\"LT\", \"_LT\"]}");
+            Bench.has(edited.toString(), "writer_edit_note");
+            for (String name : new String[] {"LT", "_LT"}) {
+                listed(b.own(), name, true);
+                listed(b.taken(), name, false);
+                Bench.has(b.c(name), "LT_MSR");
+            }
+        });
+        bench.test("L2 the dry run of an equate refuses as the call does, and changes nothing", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _LU { LU_ONE = 1 } LU;");
+            b.type(Bench.body("name", "LU", "take_shared", true));
+            make(b);
+            String call = "\"functions\": [\"0x1000\"], \"value\": \"0x1c2\", \"name\": \"LU_MSR\", \"enum\": \"LU\"";
+            for (String dry : new String[] {"", ", \"dry_run\": true"}) {
+                Bench.has(b.refused("taken_type", x -> equate(x, "{" + call + dry + "}")), "LU_MSR is new");
+            }
+            JsonObject open = equate(b, "{" + call + ", \"dry_run\": true, \"writer_edit\": [\"LU\"]}");
+            Bench.has(open.toString(), "writer_edit_note");
+            listed(b.taken(), "LU", true);
+        });
+        bench.test("L2 a registry entry's equate names a held enum's member and edits nothing", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _LO { LO_MSR = 0x1c2 } LO;");
+            b.type(Bench.body("name", "LO", "take_shared", true));
+            make(b);
+            String before = b.c("LO");
+            Bench.same(entry(b, "LO_MSR"), "[]");
+            Bench.same(b.c("LO"), before);
+            listed(b.taken(), "LO", true);
+            JsonObject gone = equate(b, "{\"address\": \"0x1000\", \"name\": \"\"}");
+            Bench.check(gone.get("removed").getAsBoolean(), "the entry named the constant: " + gone);
+            Bench.has(entry(b, "LO_NEW"), "no such member");
+            listed(b.taken(), "LO", true);
+        });
         bench.test("L3 a publish takes the archive's newer version and says what moved", b -> {
             File archive = shared(writer, b, "typedef struct _LF { int A; } LF;");
             b.type(Bench.body("name", "LF", "take_shared", true));
@@ -392,7 +471,6 @@ final class SharedTypeCases {
         return bench;
     }
 
-    /** A new archive holding `c` as the writer's, of the library intel, that `bench` reads. */
     /**
      * An EC group's archive (§16.1 L5): a board's type that differs is the
      * module's own, an edit of a held one included, never refused.
@@ -400,9 +478,29 @@ final class SharedTypeCases {
     static Bench nds32() throws Exception {
         Bench writer = new Bench("NDS32:LE:32:default", 0x1000, new byte[0x1000], null);
         writer.module(WRITER);
-        Bench bench = new Bench("NDS32:LE:32:default", 0x1000, new byte[0x1000], null);
+        byte[] code = new byte[0x1000];
+        // movi55 a0,1 at 0x1000, for the equates.
+        code[0] = (byte) 0x84; code[1] = 0x01;
+        Bench bench = new Bench("NDS32:LE:32:default", 0x1000, code, null);
         bench.module(MODULE);
 
+        bench.test("L5 an equate that adds to a held enum makes it the EC module's own, one that names does not", b -> {
+            decode(b);
+            shared(writer, b, "typedef enum _EQ { EQ_ONE = 1, EQ_TWO = 2 } EQ;");
+            b.type(Bench.body("name", "EQ", "take_shared", true));
+            JsonObject named = equate(b, "{\"address\": \"0x1000\", \"name\": \"EQ_ONE\", \"enum\": \"EQ\"}");
+            Bench.hasNot(named.toString(), "no_longer_shared");
+            listed(b.taken(), "EQ", true);
+            JsonObject edited = equate(b, "{\"address\": \"0x1000\", \"name\": \"EQ_ONE\", \"enum\": \"EQ\", \"comment\": \"This board's.\"}");
+            Bench.has(edited.toString(), "no_longer_shared");
+            Bench.has(edited.toString(), "ghidra_type_propose");
+            listed(b.taken(), "EQ", false);
+            listed(b.own(), "EQ", true);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            // `diverged` names it, as any own type the archive holds otherwise.
+            Bench.check(!String.valueOf(refreshed.get("updated")).contains("\"EQ\""), "the edit is put back: " + refreshed);
+            Bench.has(b.c("EQ"), "This board's.");
+        });
         bench.test("L5 an EC module's edit of a held type makes it its own, and says so", b -> {
             File archive = shared(writer, b, "typedef struct _EA { int A; } EA;");
             b.type(Bench.body("name", "EA", "take_shared", true));
@@ -429,6 +527,54 @@ final class SharedTypeCases {
         return bench;
     }
 
+    private static ghidra.program.model.listing.Function make(Bench b) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        ghidra.program.model.address.Address at = program.getAddressFactory().getDefaultAddressSpace().getAddress(0x1000);
+        int change = program.startTransaction("case");
+        new ghidra.app.cmd.function.CreateFunctionCmd(at).applyTo(program);
+        program.endTransaction(change, true);
+        return program.getFunctionManager().getFunctionAt(at);
+    }
+
+    /** Whether the list, as Bench prints it, has that name whole: `LT` is no part of `_LT`. */
+    private static void listed(String list, String name, boolean there) {
+        boolean has = java.util.Arrays.asList(list.replaceAll("[\\[\\]]", "").split(", ")).contains(name);
+        Bench.check(has == there, name + (there ? " is not in " : " is in ") + list);
+    }
+
+    private static void hold(Bench b, String name) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        int change = program.startTransaction("case");
+        Harvest.recordTaken(program, name);
+        program.endTransaction(change, true);
+    }
+
+    /** A registry entry's equate, with a comment that is not the enum's, applied; its differences. */
+    private static String entry(Bench b, String member) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        JsonObject entry = com.google.gson.JsonParser.parseString("{\"equates\": [{\"name\": \"" + member
+            + "\", \"value\": \"0x1c2\", \"enum\": \"LO\", \"comment\": \"The entry's.\", \"uses\": [[\"+0x0\", 1]]}]}").getAsJsonObject();
+        com.google.gson.JsonArray differences = new com.google.gson.JsonArray();
+        int change = program.startTransaction("case");
+        b.call("applyEntryEquates", make(b), entry, differences);
+        program.endTransaction(change, true);
+        return differences.toString();
+    }
+
+    /** The instruction at 0x1000, which the equates name. */
+    private static void decode(Bench b) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        int change = program.startTransaction("case");
+        new ghidra.app.cmd.disassemble.DisassembleCommand(program.getAddressFactory().getDefaultAddressSpace()
+            .getAddress(0x1000), null, true).applyTo(program);
+        program.endTransaction(change, true);
+    }
+
+    private static JsonObject equate(Bench b, String json) throws Exception {
+        return b.owner("/v1/set/equate", "setEquate", com.google.gson.JsonParser.parseString(json).getAsJsonObject());
+    }
+
+    /** A new archive holding `c` as the writer's, of the library intel, that `bench` reads. */
     private static File shared(Bench writer, Bench bench, String c) throws Exception {
         File archive = bench.newArchive();
         writer.shareIn(archive);

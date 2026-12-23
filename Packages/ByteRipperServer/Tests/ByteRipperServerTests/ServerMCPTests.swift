@@ -199,6 +199,23 @@ final class ServerMCPTests: XCTestCase {
         XCTAssertFalse(bytes["rows"]?.arrayValue?.isEmpty ?? true, "\(read)")
     }
 
+    /// An id outlives a restart: the first question of a server started anew is
+    /// about a node inside containers nobody has opened since.
+    func testTheTreeOpensTheWayToANodeAfterARestart() async throws {
+        let found = try await tool("uefi_find", tools()).run(AgentCall(
+            tool: "uefi_find", arguments: AgentArguments(["document": "d1", "type": "Section"])))
+        guard case .json(.object(let answer)) = found else { return XCTFail("\(found)") }
+        let section = try XCTUnwrap(answer["matches"]?.arrayValue?.first?["id"]?.stringValue, "\(found)")
+
+        registry = DocumentRegistry(uploads: directory.appendingPathComponent("Uploads"),
+                                    file: directory.appendingPathComponent("documents.json"))
+        try await registry.restore()
+        let tree = try await tool("uefi_tree", tools()).run(AgentCall(
+            tool: "uefi_tree", arguments: AgentArguments(["document": "d1", "node": .string(section)])))
+        guard case .json(.object(let members)) = tree else { return XCTFail("\(tree)") }
+        XCTAssertEqual(members["node"]?["id"]?.stringValue, section, "\(tree)")
+    }
+
     /// A search of the stored bytes: ascii, utf16le and hex with `??`, paged
     /// by `after`.
     func testFindBytesSearchesTheSnapshot() async throws {
