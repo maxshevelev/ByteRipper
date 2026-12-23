@@ -281,10 +281,6 @@ is not a tab. G4 unblocks.
 3. **The panel and the dock** — geometry, shadow, animation, pills.
 4. **Re-aim the commands**, rename the seam, update `Modules/UEFITool`'s titles
    and tests, and settle the 63 `activePane` sites.
-   Done 2026-12-23: `AnalysisServerViewController+Session.swift`,
-   `AppTabState.codePanels`, `CodeScreenState+Screen.swift`; `AgentDesk` asks
-   the tabs with a dock, the server's only while it is open. A panel comes back
-   up only when its module was already on this Mac and nothing else is up.
 5. **Tear-off to a tab** through the New Tab strip.
 6. **Port**, closing G4.
 
@@ -455,6 +451,10 @@ reader sees.
    `PanelDockTab+Shared.swift`, the answers every tab with a dock gives alike.
 4. **The session and the agent** (DK11, DK12), with a fixture of the added
    fields.
+   Done 2026-12-23: `AnalysisServerViewController+Session.swift`,
+   `AppTabState.codePanels`, `CodeScreenState+Screen.swift`; `AgentDesk` asks
+   the tabs with a dock, the server's only while it is open. A panel comes back
+   up only when its module was already on this Mac and nothing else is up.
 
 Cases that fail before the code:
 - a dock in a tab that is not a dump's opens, folds, raises, closes and tears
