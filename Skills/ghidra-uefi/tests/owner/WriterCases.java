@@ -74,9 +74,10 @@ final class WriterCases {
         put(bytes, 0x00, 0x31, 0xC0, 0x90, 0xC3);                         // First: xor eax,eax; nop; ret
         put(bytes, 0x10, 0xB8, 0xF8, 0x0C, 0, 0, 0xC3);                   // Second: mov eax,0xcf8; ret
         put(bytes, 0x20, 0x31, 0xC9, 0x90, 0xEB, 0xEB);                   // Third: xor ecx,ecx; nop; jmp Second
+        put(bytes, 0x40, 0x4C, 0x8D, 0x05, 0xB9, 0xFF, 0xFF, 0xFF, 0x41, 0xB8, 0x10, 0x10, 0, 0, 0xC3); // Gives: lea r8,[First]; mov r8d,0x1010; ret
         Bench bench = new Bench("x86:LE:64:default", 0x1000, bytes, null);
         int transaction = bench.program.startTransaction("functions");
-        for (long entry : new long[] {0x1000, 0x1010, 0x1020}) {
+        for (long entry : new long[] {0x1000, 0x1010, 0x1020, 0x1040}) {
             var decode = new DisassembleCommand(at(bench, entry), null, true);
             var make = new CreateFunctionCmd(at(bench, entry));
             Bench.check(decode.applyTo(bench.program, TaskMonitor.DUMMY) && make.applyTo(bench.program, TaskMonitor.DUMMY)
@@ -111,6 +112,25 @@ final class WriterCases {
                 });
             }
         }
+        // Issue 16e70f04: a callback's address is a call of it, and a number
+        // that happens to be a function's address is not (§7.1).
+        bench.test("the facts name a function whose address is taken as called", b -> {
+            // The references Ghidra's analysis makes for the two operands.
+            int marking = b.program.startTransaction("references");
+            for (long[] each : new long[][] {{0x1040, 0x1000}, {0x1047, 0x1010}}) {
+                b.program.getReferenceManager().addMemoryReference(at(b, each[0]), at(b, each[1]),
+                    ghidra.program.model.symbol.RefType.DATA, ghidra.program.model.symbol.SourceType.ANALYSIS, 1);
+            }
+            b.program.endTransaction(marking, true);
+            OwnerCalls.FactsRequest asked = new OwnerCalls.FactsRequest();
+            asked.constantsOf = new java.util.ArrayList<>();
+            String said = "";
+            for (OwnerCalls.FunctionFact fact : ((OwnerCalls.Facts) b.call("facts", asked)).functions) {
+                if (!fact.address.equals("0x1040")) continue;
+                for (OwnerCalls.FactCall call : fact.calls) said += call.place + ">" + call.to + " ";
+            }
+            Bench.same(said, "0>0x1000 ");
+        });
         bench.test("/v1/delete/function removes, /v1/create/function makes it again", b -> {
             b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1003'}"));
             Bench.same(b.program.getFunctionManager().getFunctionAt(at(b, 0x1000)), null);

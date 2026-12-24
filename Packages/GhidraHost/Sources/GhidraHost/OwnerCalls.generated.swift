@@ -222,7 +222,7 @@ enum OwnerCalls {
         }
     }
 
-    /// A call or a jump out of the body by the number of its instruction: the callee behind every thunk, or an external function's library and name.
+    /// A call or a jump out of the body, or a function's address taken, by the number of its instruction: the callee behind every thunk, or an external function's library and name.
     struct FactCall: OwnerMessage, Equatable {
         var place: Int
         var to: String?

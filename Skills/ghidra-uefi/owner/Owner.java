@@ -5083,6 +5083,7 @@ public class Owner {
             Function target = each.isThunk() ? each.getThunkedFunction(true) : each;
             JsonObject callee = new JsonObject();
             callee.addProperty("name", target.getName());
+            if (!target.isExternal()) callee.addProperty("address", hex(target.getEntryPoint()));
             ghidra.feature.fid.hash.FidHashQuad hash = target.isExternal() ? null : ExportCode.bodyHash(target);
             // A short body's bytes name no entry: the mark does.
             JsonObject linked = target.isExternal() ? null : libraryMark(target);
@@ -5437,6 +5438,17 @@ public class Owner {
                 } else {
                     call.to = hex(target != null ? target.getEntryPoint() : to);
                 }
+                if (called.add(call.to + " " + call.external)) fact.calls.add(call);
+            }
+            // A function's address taken, as for a callback, is a call of it:
+            // the registry's entry names it so (`libraryDependencies`).
+            for (Address to : ExportCode.outside(function, instruction)) {
+                Function target = program.getFunctionManager().getFunctionAt(to);
+                if (target != null && target.isThunk()) target = target.getThunkedFunction(true);
+                if (target == null || target.isExternal() || target.equals(function)) continue;
+                OwnerCalls.FactCall call = new OwnerCalls.FactCall();
+                call.place = place;
+                call.to = hex(target.getEntryPoint());
                 if (called.add(call.to + " " + call.external)) fact.calls.add(call);
             }
             if (rows) {

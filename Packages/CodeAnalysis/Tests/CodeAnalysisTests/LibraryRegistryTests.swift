@@ -1041,10 +1041,14 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertNotEqual(zeroID, twin.key)
 
         var pool = proposal("AllocateZeroPool", body: caller, address: "0xE9E4")
+        // Today the bytes of two entries name neither, and the caller waits (§7.6).
         pool.callees = calling("ZeroMem", twin.key, nil)
+        XCTAssertEqual(try store.putCodedEntries(module: first, rev: 12, by: "agent", proposals: [pool]).notLibrary?.map(\.why), ["callee"])
+        pool.callees = calling("ZeroMem", twin.key, zeroID)
         try store.putCodedEntries(module: first, rev: 12, by: "agent", proposals: [pool])
+        // What an earlier build recorded.
         var index = try store.libraryIndex()
-        XCTAssertEqual(index.entries[caller.key]?.variants.first?.callees, [twin.key])
+        index.entries[caller.key]?.variants[0].callees = [twin.key]
         let code: [String: Any] = ["base": "0xE9E4", "instructions": [
             ["address": "0xEA05", "text": "CALL 0xD3F4",
              "references": [["entry": zeroID, "to": "0xD3F4", "type": "UNCONDITIONAL_CALL"]]]]]

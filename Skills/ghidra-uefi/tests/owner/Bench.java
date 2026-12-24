@@ -146,7 +146,11 @@ final class Bench {
     void module(String module) throws Exception { ((Map<String, String>) get("options")).put("module", module); }
 
     /** A file for a case's own shared archive, not made yet. */
-    File newArchive() { return new File(folder, "review-types-" + (++archives) + ".gdt"); }
+    // Named as the host names one, with a capital: Ghidra locks an archive by
+    // its name with each capital written `_x`. A name without one gives its
+    // lock the name of the owner's own (`Owner.lockChannel`), and Ghidra then
+    // waits 15 seconds for that to expire.
+    File newArchive() { return new File(folder, "review-types-X64-" + (++archives) + ".gdt"); }
 
     /** A new shared archive that holds no type: one every type was withdrawn from. */
     File emptyArchive() throws Exception {

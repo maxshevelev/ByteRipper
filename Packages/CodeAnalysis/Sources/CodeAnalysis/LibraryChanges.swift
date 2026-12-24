@@ -82,11 +82,27 @@ public struct LibraryCallee: Codable, Equatable, Sendable {
     /// The registry entry the callee is linked to, by its mark; nil for one
     /// that is not, and from an owner that does not say.
     public var entry: String?
+    /// Where the callee is in the module; nil for an external, and from an
+    /// owner that does not say.
+    public var address: String?
 
-    public init(name: String, body: String?, entry: String? = nil) {
+    public init(name: String, body: String?, entry: String? = nil, address: String? = nil) {
+        self.address = address
         self.name = name
         self.body = body
         self.entry = entry
+    }
+}
+
+extension LibraryIndex {
+    /// What a callee that no publish offers is called: its standing mark, else
+    /// the entry of its bytes, else its body key.
+    func name(of callee: LibraryCallee) -> String {
+        if let id = callee.entry, entries[id] != nil { return id }
+        guard let key = callee.body else { return "name:" + callee.name }
+        if entries[key] != nil { return key }
+        let holders = holders(of: key)
+        return holders.count == 1 ? holders[0] : key
     }
 }
 
@@ -127,21 +143,25 @@ extension LibraryProposal {
     /// callee — the entry its mark names, or the one entry holding its body —
     /// and as its body key where it does not yet: sorted, each once. Nil from
     /// an owner that does not list callees.
-    public func calls(in index: LibraryIndex) -> [String]? {
-        guard let callees else { return nil }
-        // A call to itself is no callee: the code keeps it inside the body
-        // (`LibraryCode.build`), so it never names it (issue e4c7b60d).
+    /// `entering` says which entry each function offered in the same publish
+    /// is after the write.
+    public func calls(in index: LibraryIndex, entering: LibraryEntering = .init()) -> [String]? {
+        guard callees != nil else { return nil }
+        return Array(Set(calledOutside.map { callee -> String in
+            entering.id(of: callee, in: index) ?? index.name(of: callee)
+        })).sorted()
+    }
+
+    /// The callees without the function itself: the code keeps a call to
+    /// itself inside the body (`LibraryCode.build`), so it never names it
+    /// (issue e4c7b60d); another copy linked to the same entry is itself too.
+    /// An owner that gives no address says itself by the body.
+    var calledOutside: [LibraryCallee] {
         let own = Set([body.key, basedOn].compactMap { $0 })
-        let numbers = callees.filter { callee in
-            !own.contains(callee.entry ?? "") && !own.contains(callee.body ?? "")
-        }.map { callee -> String in
-            if let id = callee.entry, index.entries[id] != nil { return id }
-            guard let key = callee.body else { return "name:" + callee.name }
-            if index.entries[key] != nil { return key }
-            let holders = index.holders(of: key)
-            return holders.count == 1 ? holders[0] : key
+        return (callees ?? []).filter { callee in
+            if let there = callee.address { return there != address && (basedOn == nil || callee.entry != basedOn) }
+            return !own.contains(callee.entry ?? "") && !own.contains(callee.body ?? "")
         }
-        return Array(Set(numbers)).sorted()
     }
 
     /// The new bodies of one publish that can enter together: each one's

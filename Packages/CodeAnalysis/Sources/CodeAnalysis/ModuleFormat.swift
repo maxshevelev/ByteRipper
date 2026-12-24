@@ -135,6 +135,10 @@ public enum ModuleFormat {
         /// What each thunk stands for, its last target: the one function a call
         /// of it reaches (`Design/TOOL_CONTRACTS.md`, §7.1).
         var targets: [UInt64: UInt64] = [:]
+        /// Where the module has a function.
+        var entries: Set<UInt64> = []
+        /// The image is not based at zero: a number may be an address.
+        var absolute = false
 
         /// The function a call of `place` reaches.
         func callee(_ place: UInt64) -> UInt64 { targets[place] ?? place }
@@ -147,6 +151,8 @@ public enum ModuleFormat {
             let language = (object["program"] as? [String: Any])?["language"] as? String
             foreign = index.foreign(to: language.flatMap(LibraryIndex.languageGroup), groups: groups)
             targets = Self.thunkTargets(functions)
+            absolute = LibraryCode.address((object["program"] as? [String: Any])?["image_base"]).map { $0 >= 0x10000 } ?? false
+            entries = Set(functions.compactMap { LibraryCode.address($0["entry"]) })
             for function in functions {
                 guard let at = LibraryCode.address(function["entry"]) else { continue }
                 var mark = (function["library_entry"] as? [String: Any])?["id"] as? String ?? function["registry"] as? String
@@ -157,7 +163,7 @@ public enum ModuleFormat {
                 var calls: [FunctionFacts.Call]?
                 if let instructions = function["instructions"] as? [[String: Any]] {
                     whole[at] = function
-                    calls = LibraryCode.calls(instructions).map { .init(place: $0.place, to: callee($0.to)) }
+                    calls = LibraryCode.calls(instructions, functions: entries, absolute: absolute).map { .init(place: $0.place, to: callee($0.to)) }
                 } else {
                     // A link holds no instruction to read a call from, and no
                     // text to go back to. It was decided when it was stored, and
@@ -302,7 +308,7 @@ public enum ModuleFormat {
                   let at = LibraryCode.address(text), let number = numbers[at], let row = index.entries[number],
                   let key = function["body"] as? String,
                   let variant = index.variant(ofEntry: number, body: key), variant.code == nil,
-                  let code = LibraryCode.build(function: function, number: { place in
+                  let code = LibraryCode.build(function: function, absolute: rows.absolute, functions: rows.entries, number: { place in
                       numbers[rows.callee(place)].flatMap { callee in
                           index.entries[callee].flatMap { index.mayCall(row.kind, $0.kind) ? callee : nil }
                       }

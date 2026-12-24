@@ -49,6 +49,8 @@ final class OwnerCallsTests: XCTestCase {
         try process.run()
         let text = String(decoding: said.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
+        // The test container has no Python: `Scripts/linux/build.sh` checks before it.
+        try XCTSkipIf(process.terminationStatus == 127, "no python3 here")
         XCTAssertEqual(process.terminationStatus, 0, text)
     }
 

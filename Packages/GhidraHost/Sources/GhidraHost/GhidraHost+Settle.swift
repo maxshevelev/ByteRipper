@@ -51,13 +51,20 @@ extension GhidraHost {
         func offers(_ proposals: [LibraryProposal]) -> [LibraryProposal] {
             let gone = Set(leave.map { $0.address.lowercased() })
             let moved = Dictionary(move.map { ($0.address.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+            let marks = moved.merging(link.map { ($0.address.lowercased(), $0.id) }) { first, _ in first }
             return proposals.compactMap { proposal in
                 let at = proposal.address.lowercased()
-                guard proposal.basedOn != nil else { return proposal }
-                if gone.contains(at) { return nil }
-                guard let id = moved[at] else { return proposal }
+                if proposal.basedOn != nil, gone.contains(at) { return nil }
                 var proposal = proposal
-                proposal.basedOn = id
+                if proposal.basedOn != nil, let id = moved[at] { proposal.basedOn = id }
+                // What it calls has the links of after it too (§7.6).
+                proposal.callees = proposal.callees?.map { callee in
+                    guard let there = callee.address?.lowercased() else { return callee }
+                    var callee = callee
+                    if gone.contains(there) { callee.entry = nil }
+                    if let id = marks[there] { callee.entry = id }
+                    return callee
+                }
                 return proposal
             }
         }

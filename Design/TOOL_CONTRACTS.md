@@ -333,8 +333,16 @@ For each function the owner reports, from one reading of the program:
 `address`, `name`, whether it is a thunk or external, `body` (size, full, specific,
 short or not), the digest of the bytes its data references point at, the globals it
 reads (name, type, GUID or text), what it calls (the address of each callee and the
-place of the call; a jump to another function's entry is a call), the mark, the declined
-entries. A thunk stands for its last target; one that leads back to itself, or has no single direct
+place of the call; a jump to another function's entry is a call, and so is an instruction
+that takes a function's address, as for a callback), the mark, the declined entries. An address
+is taken by a memory operand that is that address alone, and in an image based at 0x10000 or
+above by any operand equal to it. In an image based at zero a plain number is a number, though a function
+starts there, so an address built from numbers (`PUSH imm32`, `sethi` and `ori`, `MOV DPTR`) is
+not seen there. **A gap, known and open:** two functions of such an image with the same bytes
+that hand over different callbacks by number are taken for one, so a wrong link is possible.
+The image's relocation table tells an address from a number, and neither side reads it yet.
+Such a reference is a call only, never referenced bytes; a function's address in
+a data table is data. A thunk stands for its last target; one that leads back to itself, or has no single direct
 target, stands for itself, and a call of it is a call of the thunk. An external function is named by its library
 and its name or ordinal.
 
@@ -463,6 +471,12 @@ constant; was not taken out.
 
 Candidates that call each other are judged together: the largest set that can enter
 enters in the plan, and the others are refused with the callee that stopped them.
+
+A new entry names each callee by the entry that callee is after the write. For a body of the
+same publish that is what §7.2 leaves of it: the entry that calls what it calls, or the new one
+it becomes; never an entry that only has the same bytes. Where §7.2 leaves several, or none for a
+callee that has an entry's bytes, the caller does not enter, and that callee is named. A new entry never takes the id of an entry, a record or
+a history, except of a history a stopped write left without its entry. So a new entry is always the entry of the function it was made from.
 
 ### 7.7 A function of a stored analysis is a link or the module's own
 

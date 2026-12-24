@@ -57,6 +57,14 @@ docker image inspect "$compiler" >/dev/null 2>&1 \
 
 told=()
 [ ! -f "$work/ghidra.env" ] || told=(--env-file "$work/ghidra.env")
+# The modules Ghidra analysed for a test, kept for the next run
+# (`TestProjectCache`): in the container they would go with it. One no test has
+# asked for in two weeks goes.
+mkdir -p "$work/test-projects"
+find "$work/test-projects" -maxdepth 1 -name '*.lock' -mtime +14 | while read -r lock; do
+    rm -rf "${lock%.lock}" "$lock"
+done
+told+=(--env BYTERIPPER_TEST_PROJECTS=/work/test-projects)
 failed=0
 for package in "$@"; do
     echo "##### $package"

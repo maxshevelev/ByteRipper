@@ -237,9 +237,34 @@ extension ContentStore {
         }
     }
 
+    /// An entry without code that names a callee by bytes an older entry has,
+    /// while its own module made another entry of those bytes: it calls that
+    /// one, since the older one gave it no code (issue f1cef2d6). The code it then takes proves it, or it stays a hindrance.
+    private func nameCalleesOfTheirOwnPublish(_ index: inout LibraryIndex) {
+        let before = index
+        for (id, entry) in before.entries {
+            for (position, variant) in entry.variants.enumerated() where variant.code == nil {
+                index.entries[id]?.variants[position].callees = variant.callees?.map { callee in
+                    let made = before.entries.filter { other, made in
+                        other != callee && other != id && LibraryIndex.bodyKey(ofEntry: other) == callee
+                            && made.variants.contains { $0.module == variant.module }
+                    }
+                    return made.count == 1 ? made.first?.key ?? callee : callee
+                }
+            }
+        }
+    }
+
     /// Every body the registry holds with no code takes it from a stored analysis
     /// that still has its instructions, its source module first. No version moves.
     private func learnCode(_ index: inout LibraryIndex) throws -> Int {
+        let learned = try learnCodeAsNamed(&index)
+        guard index.entries.values.contains(where: { $0.variants.contains { $0.code == nil } }) else { return learned }
+        nameCalleesOfTheirOwnPublish(&index)
+        return learned + (try learnCodeAsNamed(&index))
+    }
+
+    private func learnCodeAsNamed(_ index: inout LibraryIndex) throws -> Int {
         var learned = 0
         for onlySource in [true, false] {
             for analysis in analyses() where index.entries.values.contains(where: { $0.variants.contains { $0.code == nil } }) {

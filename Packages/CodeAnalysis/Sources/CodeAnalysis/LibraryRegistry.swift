@@ -1403,10 +1403,14 @@ extension ContentStore {
             for (key, count) in Dictionary(proposals.map { ($0.body.key, 1) }, uniquingKeysWith: +) where count > 1 {
                 ownIdentity[key] = nil
             }
+            let entering = LibraryEntering(proposals, in: index, isTaken: { id in
+                index.entries[id] != nil || index.bodies[id] != nil || index.takenOut?.values.contains { $0.id == id } == true
+                    || hasFile(libraryHistoryURL(id))
+            }, object: object)
             // A decision that names an entry this publish does not offer is a
             // typo, not a take: refused before anything is written.
             let named = take.ids.union(entryReasons.keys)
-            if let unknown = named.subtracting(Self.offeredIds(proposals, index))
+            if let unknown = named.subtracting(Self.offeredIds(proposals, index)).subtracting(entering.ids.values)
                 .subtracting(ownIdentity.values.map(\.key)).sorted().first {
                 throw CodeAnalysisError.analysisMismatch(
                     "no proposal in this publish carries the library entry \(unknown)")
@@ -1424,7 +1428,7 @@ extension ContentStore {
                         held.variants.append(LibraryVariant(body: proposal.body, module: module,
                                                             referenceBytes: proposal.referenceBytes,
                                                             code: dryRun ? nil : try proposal.code.map(putObject),
-                                                            callees: proposal.calls(in: index),
+                                                            callees: proposal.calls(in: index, entering: entering),
                                                             globals: LibraryGlobal.kept(proposal.globals)))
                         index.entries[id] = held
                         index.hold(proposal.body.key, by: id)
@@ -1453,7 +1457,7 @@ extension ContentStore {
                 // are another function (issue df8c0e9c), so a body none of them
                 // calls like is a new entry. An entry that does not say what it
                 // calls, or a proposal that does not, decides as the key alone.
-                let calls = proposal.calls(in: index).map { numbers in
+                let calls = proposal.calls(in: index, entering: entering).map { numbers in
                     Array(Set(numbers.map { ownIdentity[$0]?.key ?? $0 })).sorted()
                 }
                 func callsAgree(_ id: String) -> Bool {
@@ -1462,6 +1466,10 @@ extension ContentStore {
                     return theirs == calls
                 }
                 func holder() -> (id: String, entry: LibraryIndexEntry)? {
+                    if let id = entering.ids[proposal.address] {
+                        guard index.holders(of: proposal.body.key).contains(id) else { return nil }
+                        return index.entries[id].map { (id, $0) }
+                    }
                     // The entry the function was made on or is marked with, when it
                     // holds the body: what a module teaches an entry of its code
                     // names it so, and says nothing of its callees.
@@ -1480,6 +1488,14 @@ extension ContentStore {
                 if holder() == nil, let refusal = proposal.refusal(in: index, admitted: admitted, admittedKinds: Dictionary(proposals.map { ($0.body.key, $0.kind) }, uniquingKeysWith: { first, _ in first })) {
                     result.notLibrary = (result.notLibrary ?? []) + [refusal]
                     continue
+                }
+                if holder() == nil, !proposal.body.isShort {
+                    let open = entering.open(proposal, in: index)
+                    if !open.isEmpty {
+                        result.notLibrary = (result.notLibrary ?? []) + [.init(
+                            address: proposal.address, name: proposal.name, body: proposal.body.key, why: "callee", callees: open)]
+                        continue
+                    }
                 }
                 // A body applied as a variant joins its entry when the review
                 // is the entry's and the body differs only in its constants:
@@ -1575,8 +1591,12 @@ extension ContentStore {
                         continue
                     }
                     // A key another entry holds, calling other functions: an id of its own.
-                    let id = index.holders(of: proposal.body.key).isEmpty && index.entries[proposal.body.key] == nil
-                        ? proposal.body.key : LibraryIndex.calleeID(body: proposal.body.key, callees: calls ?? [])
+                    let id = entering.ids[proposal.address]
+                        ?? (index.holders(of: proposal.body.key).isEmpty && index.entries[proposal.body.key] == nil
+                            ? proposal.body.key : LibraryIndex.calleeID(body: proposal.body.key, callees: calls ?? []))
+                    guard index.entries[id] == nil else {
+                        throw CodeAnalysisError.analysisMismatch("the new entry \(proposal.name) would replace the entry \(id)")
+                    }
                     index.entries[id] = LibraryIndexEntry(
                         version: 1, entry: digest, name: proposal.name, kind: proposal.kind, source: source,
                         variants: [LibraryVariant(body: proposal.body, module: module,

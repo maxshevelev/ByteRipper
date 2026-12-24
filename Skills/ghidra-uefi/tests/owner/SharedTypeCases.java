@@ -290,12 +290,12 @@ final class SharedTypeCases {
         });
         bench.test("L2 the writer's way is open to an equate too", b -> {
             decode(b);
-            shared(writer, b, "typedef enum _LS { LS_ONE = 1 } LS;");
-            b.type(Bench.body("name", "LS", "take_shared", true));
-            JsonObject edited = equate(b, "{\"address\": \"0x1000\", \"name\": \"LS_MSR\", \"enum\": \"LS\", \"writer_edit\": [\"LS\"]}");
+            shared(writer, b, "typedef enum _LWE { LWE_ONE = 1 } LWE;");
+            b.type(Bench.body("name", "LWE", "take_shared", true));
+            JsonObject edited = equate(b, "{\"address\": \"0x1000\", \"name\": \"LWE_MSR\", \"enum\": \"LWE\", \"writer_edit\": [\"LWE\"]}");
             Bench.has(edited.toString(), "writer_edit_note");
-            listed(b.own(), "LS", true);
-            listed(b.taken(), "LS", false);
+            listed(b.own(), "LWE", true);
+            listed(b.taken(), "LWE", false);
         });
         bench.test("L2 an equate's writer edit takes a typedef and its tag off the held list together", b -> {
             decode(b);

@@ -381,7 +381,7 @@ R5).
    - `code_catalog` on the read-only list, and `code_catalog_link` on the
      review accounts'.
    - §8.5 by firmware (C10).
-   - The rules reach the reviewers with the tool: ghidra-review G7 (RM) and
+   - The rules reach the reviewers with the tool: ghidra-review G15 (RM) and
      ghidra-ec E1a (ECM), and the review kit on the server carries them.
 6. **Console.**
    - The form that adds a dump, and the dump's page, take its description

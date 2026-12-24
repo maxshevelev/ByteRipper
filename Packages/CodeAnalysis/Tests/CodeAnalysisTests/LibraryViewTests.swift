@@ -650,7 +650,7 @@ final class LibraryViewTests: XCTestCase {
         let c = LibraryBody(size: 0x22, full: "cceeddccbbaa9988", specific: "3366554433221100")
         func proposal(_ key: LibraryBody, _ name: String, calls: [LibraryCallee], data: [String] = []) throws -> LibraryProposal {
             let object = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": name, "kind": "edk2"], options: .sortedKeys)
-            return LibraryProposal(body: key, name: name, kind: "edk2", address: "0x1", entry: object,
+            return LibraryProposal(body: key, name: name, kind: "edk2", address: String(format: "0x%X", key.size * 0x10), entry: object,
                                    dataReferences: data, callees: calls)
         }
         // Each calls the other, and the third reads data: it is out, and so is whoever calls it.

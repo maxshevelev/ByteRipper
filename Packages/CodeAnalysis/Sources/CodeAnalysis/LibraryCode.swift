@@ -14,7 +14,10 @@ public enum LibraryCode {
     /// number of the function at an address, `label` a datum's name in the module
     /// where a review gave one. Nil when the function calls anything the registry
     /// does not hold: such a function is no library function.
-    public static func build(function: [String: Any], number: (UInt64) -> String?,
+    /// `absolute` says the image is not based at zero (`takesAddress`),
+    /// `functions` where the module has one.
+    public static func build(function: [String: Any], absolute: Bool = false, functions: Set<UInt64> = [],
+                             number: (UInt64) -> String?,
                              inImage: (UInt64) -> Bool, label: (UInt64) -> String?) -> Data? {
         guard let entry = address(function["entry"]),
               let instructions = function["instructions"] as? [[String: Any]], !instructions.isEmpty else { return nil }
@@ -33,6 +36,11 @@ public enum LibraryCode {
                 if !inside.contains(to) {
                     if isFlow(reference) {
                         guard let callee = number(to) else { return nil }
+                        row["entry"] = callee
+                    } else if functions.contains(to), takesAddress(to, instruction, absolute: absolute) {
+                        guard let callee = number(to) else { return nil }
+                        // A function's address taken, as for a callback, names
+                        // the function as a call does (§7.1).
                         row["entry"] = callee
                     } else if inImage(to), encoded(to, at: at, in: bytes) != nil {
                         let name = labels[to] ?? label(to) ?? String(format: "data_%llX", at &- entry)
@@ -105,14 +113,37 @@ public enum LibraryCode {
 
     /// What a module's instructions call or jump to outside themselves, as the
     /// identity rule reads it. A target inside is a branch.
-    static func calls(_ instructions: [[String: Any]]) -> [FunctionFacts.Call] {
+    /// An instruction that takes the address of one of `functions` calls it too
+    /// (§7.1), with a reference of Ghidra's or without one.
+    static func calls(_ instructions: [[String: Any]], functions: Set<UInt64> = [],
+                      absolute: Bool = false) -> [FunctionFacts.Call] {
         let inside = Set(instructions.compactMap { address($0["address"]) })
         return instructions.enumerated().flatMap { place, instruction in
-            (instruction["references"] as? [[String: Any]] ?? []).compactMap { reference in
-                guard isFlow(reference), let to = address(reference["to"]), !inside.contains(to) else { return nil }
-                return FunctionFacts.Call(place: place, to: to)
+            var reached = (instruction["references"] as? [[String: Any]] ?? []).compactMap { reference -> UInt64? in
+                isFlow(reference) ? address(reference["to"]) : nil
             }
+            if !functions.isEmpty {
+                reached += addressesTaken(instruction, absolute: absolute).filter { functions.contains($0) && !reached.contains($0) }
+            }
+            return reached.filter { !inside.contains($0) }.map { FunctionFacts.Call(place: place, to: $0) }
         }
+    }
+
+    /// The addresses an instruction names, as the owner reads them
+    /// (`ExportCode.outside`): in an image based at zero a plain number is a
+    /// constant, and only a memory operand with no register is an address.
+    private static func addressesTaken(_ instruction: [String: Any], absolute: Bool) -> [UInt64] {
+        guard let text = instruction["text"] as? String, text.contains(absolute ? "0x" : "[0x"), let token else { return [] }
+        return token.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let range = Range(match.range, in: text) else { return nil }
+            let isWhole = range.lowerBound > text.startIndex && text[text.index(before: range.lowerBound)] == "["
+                && range.upperBound < text.endIndex && text[range.upperBound] == "]"
+            return absolute || isWhole ? address(String(text[range])) : nil
+        }
+    }
+
+    private static func takesAddress(_ to: UInt64, _ instruction: [String: Any], absolute: Bool) -> Bool {
+        addressesTaken(instruction, absolute: absolute).contains(to)
     }
 
     /// The registry numbers the code calls: what a function of this body

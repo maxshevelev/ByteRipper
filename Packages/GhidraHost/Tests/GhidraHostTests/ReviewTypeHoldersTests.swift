@@ -255,11 +255,13 @@ final class OtherTypeHoldersTests: XCTestCase {
     /// The registry holding `ids`, each with one body, written by `author`.
     private func registry(_ ids: [String], author: SHA256Digest) throws {
         var index = LibraryIndex()
+        // An entry has its code (TOOL_CONTRACTS §7.7, S4).
+        let code = try store.putObject(Data(#"{"base":"0x1000","instructions":[]}"#.utf8))
         for id in ids {
             index.entries[id] = LibraryIndexEntry(
                 version: 1, entry: try store.putObject(Data("{}".utf8)), name: "Entry\(id)", kind: "library.edk2",
                 source: LibrarySource(module: author, address: "0x1000", rev: 1, by: "agent"),
-                variants: [LibraryVariant(body: Self.body(id), module: author)])
+                variants: [LibraryVariant(body: Self.body(id), module: author, code: code)])
             index.bodies[Self.body(id).key] = id
         }
         try FileManager.default.createDirectory(at: store.libraryURL, withIntermediateDirectories: true)

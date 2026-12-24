@@ -986,7 +986,8 @@ public actor GhidraHost {
                                              dataReferences: item["data_references"] as? [String],
                                              callees: (item["callees"] as? [[String: Any]])?.map {
                                                  LibraryCallee(name: $0["name"] as? String ?? "", body: $0["body"] as? String,
-                                                               entry: $0["entry"] as? String)
+                                                               entry: $0["entry"] as? String,
+                                                               address: $0["address"] as? String)
                                              },
                                              referenceBytes: item["reference_bytes"] as? String,
                                              globals: LibraryView.globals(item["globals"])).admittingGuids(guids).admittingStrings())
