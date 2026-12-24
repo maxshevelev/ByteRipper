@@ -109,7 +109,7 @@ absent  --create-->            kept
 kept    --take(h)-->           in_work(h)
 in_work(h) --take(h)-->        in_work(h)      the same lease, nothing changes
 in_work(h) --take(other)-->    refused, names h and since when
-in_work(h) --done-->           kept            publishes first; a refusal keeps in_work(h)
+in_work(h) --done-->           kept            publishes first; a refusal, and writes made after its snapshot (§8.6), keep in_work(h)
 in_work(h) --administrator closes--> closed(h) the unpublished changes go to the Trash
 closed(h)  --take(any)-->      in_work(any)    from the last published revision
 kept    --forget-->            absent, or kept in the store alone; the project goes to the Trash
@@ -227,7 +227,8 @@ except the two silent completions listed in §7.5.
 1. **Shape.** The arguments against the tool's schema. An unknown argument is
    refused, never dropped.
 2. **Object.** The module, the function, the entry, the type named exist.
-3. **Right.** The caller holds the module, if the call writes.
+3. **Right.** The caller holds the module, if the call writes. One exception: work
+   this call joins, or an answer kept for it (§8.6).
 4. **State.** The object is in a state this call is for (§2).
 5. **Change**, in one transaction.
 6. **Check.** The result is read back from the program and compared with what was
@@ -252,7 +253,7 @@ transactions, in the order given, and the answer's head says how many were refus
 | `invalid` | 400 | step 1 | corrects the call |
 | `not_found` | 404 | step 2 | corrects the name or address |
 | `refused` | 409 | steps 3, 4, 6, or a decision | what the refusal says |
-| `busy` | 503 | the owner or the store cannot answer now | repeats the same call |
+| `busy` | 503 | the owner or the store cannot answer now, or the work still runs (§8.6) | repeats the same call |
 | `failed` | 500 | a defect of ours | reports it |
 
 A refusal carries: `code` (from the tool's list), `at` (address or name), `text`
@@ -646,7 +647,8 @@ While a publish is unfinished:
   the module's next call. If it cannot, the module's writes, publishes and dry runs are
   `busy`; reading goes on. A step that failed is left alone for a few seconds, so that
   reads do not each wait for it to fail again;
-- *only the packing left*: nothing is held up, and a later publish of the module, which
+- *only the packing left*: nothing is held up but what would throw the project away
+  (§8.6, rule 8), and a later publish of the module, which
   packs the project as it then is, takes its place.
 
 The connection to the agent is not part of the publish: if it breaks, the publish goes
@@ -658,7 +660,7 @@ was stored.
 | Code | When | `next` |
 |---|---|---|
 | `not_in_work`, `held_by_another`, `lease_closed` | §2.1 | `ghidra_take` |
-| `publish_running` | this module is being published | wait |
+| `publish_running` | this module is being published (§8.6) | repeat the same call |
 | `older_tools` | the project was made with a patch this build lacks | report |
 | `short_of_bar` | an offer is not finished; the gaps are named | finish it, or remove the candidate |
 | `no_body`, `undecoded` | nothing to hold, or a jump into undecoded bytes | remove; `ghidra_redecode` |
@@ -721,13 +723,63 @@ last revision. The job stops after the first failure that is not a refusal —
 an owner that does not answer, a store error — and after a stop asked for; the rows so far say which modules were done. A module the job held when the server
 stopped is free again when it starts.
 
+### 8.6 A publish longer than a client waits
+
+**P16.** `ghidra_publish`, its dry run and `ghidra_done` answer within 40 s, less than a
+client gives a call (the person's decision of 2026-12-24).
+
+1. **The wait.** The 40 s hold everything the call waits for: the module being made (M13),
+   the owner's start, the turn, the store's lock. Past them the answer is
+   `publish_running`, of the class `busy`: for how long the work has run, in which phase,
+   that a revision may be stored already, and to repeat the same call at once, since the
+   repeat does the waiting. It refuses nothing: the work goes on, and M5 does not speak of
+   it. Where no owner can start because all are held, the answer is M10's.
+2. **The same call** is the same tool with the same arguments by the same holder; `full`
+   chooses only what is printed and does not count. It joins the work that runs, starts no
+   second one, and waits at most 40 s itself.
+3. **Other calls meanwhile.** While a publish or a done of the module runs, any other
+   publish, done or dry run of it, `discard` and `ghidra_forget` are answered
+   `publish_running` and change nothing. A dry run holds up no publish, done or
+   dry run of another, whoever made it; for writes §8.1 holds. A holder has one dry run of a module at a time; its next with other
+   arguments is answered `publish_running`.
+4. **A kept answer.** An answer, a refusal or a failure that no call was there to receive,
+   also because the client had hung up, is kept for its holder, and the holder's next same
+   call gets it, once. It says that it is a kept one and when it was planned: a refusal may
+   have been resolved since, and the call after it plans anew.
+5. **What drops it**: whatever makes the holder's call a new one — its new lease, a write
+   under its lease after the answer was made, another publish or done of its that starts — and a close by an administrator, a forget,
+   the server's stop. Another holder's take and writes do not, and a `take` by who already
+   holds the module changes nothing (§2.1).
+6. **Before the right.** Joining the work and getting a kept answer come before §3's step
+   3: a `ghidra_done` may have given the module back by then. Nothing is carried out.
+7. **Writes during the work** are allowed (P2). An answer says how many came after its
+   snapshot and are unpublished. With such writes a `ghidra_done` stores its revision,
+   keeps the module in work and says so. The count and the giving back are one step, with
+   the module's writes held; so it is for a done that finds nothing to publish.
+8. **A close by an administrator** ends the work before the journal is written, and the
+   holder is told `lease_closed`. From the journal on the close waits for the end of the
+   publish, the packing included: the next holder's program is the one packed in the
+   store. While a step stays open (§8.2) the project is not moved: the close is `busy`
+   and names the step. The same holds for `ghidra_done` with `discard`, and for an earlier
+   publish of which only the packing is left. `lease_closed` and `held_by_another` name
+   the last revision with its time.
+9. **`ghidra_unpublished`** says of a module `publish: running` with its phase, or how the
+   last publish or done ended: the revision with its warnings, or the refusal. Reading it
+   uses up no kept answer.
+10. **Work nobody waits for** counts as a running call: its owner is not stopped for M10.
+    The server's own republish (§8.5) is no client's call and waits to the end.
+
+On 2026-12-23 every publish and dry run of a module of 1200 functions timed out at the
+client: the revisions were stored, and nobody could read their refusals or type conflicts.
+
 ## 9. The other tools of this part
 
 ### 9.1 `ghidra_done`
 
 Publishes when `writes > published_through` or when the review grades stored for the
 module differ from today's grades, exactly as `ghidra_publish`, then gives the module back. A
-refusal is the publish's, and the module stays in work. With nothing to publish it gives
+refusal is the publish's, and the module stays in work; so do writes made after its
+snapshot keep it (§8.6, rule 7). With nothing to publish it gives
 back and makes no revision. With `discard` the changes go to the Trash. A change of the
 registry alone is no reason to publish: a link it refuted is listed by `ghidra_library` as
 `refuted`, and the next publish of the module settles it.
@@ -792,6 +844,7 @@ and refusal codes that no case names, and fails when there is one.
 | Writes during a publish | in each phase, on an offered function and on another one |
 | Stops | after each step of the commit and of the project phase, before and after the step is noted; the result compared with a publish that was not stopped |
 | Failures | each store and owner call failing once, and always |
+| Longer than a client waits (P16) | the repeat joins; a different call meanwhile; a write during a long done; a refusal kept, resolved by an agreed proposal, then the repeat and the call after it; a done repeated after the module was given back, after another holder took it, and before the work ended; a write between the snapshot and the giving back; a stranger's dry run beside the holder's publish; a close before the journal and after it; a close and a discard between the commit and the packing, and after a packing that failed: the next open has the program of the last revision; the making of the module and the publish within one 40 s |
 | Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |
 | `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |
