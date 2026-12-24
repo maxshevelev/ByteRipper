@@ -140,6 +140,12 @@ only.
 
 ## What is open to the internet
 
+> Do not point a public address at this server yet. The compose file and the
+> Caddyfile here publish the whole of it, the administration included; the
+> entrance meant for the internet is written down and not built
+> (`Design/SERVER_ACCOUNTS.md` §9). Until it is, the names in the Caddyfile
+> are for the home network and a tailnet.
+
 Only the proxy: ports 80 and 443. Every path the server answers asks for a
 token — the console's sign-in page and its assets alone do not — and `/mcp`
 takes only a token with the `agent` right. The console is reachable from

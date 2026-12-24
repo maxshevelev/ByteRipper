@@ -326,6 +326,8 @@ reaches the part of the site that is about them.
 
 ### What an observer does not see
 
+> Built on 2026-12-24.
+
 At the internal entrance too, the server leaves these out of what it answers to
 an account without `console.manage`; hiding them on the page is not enough:
 

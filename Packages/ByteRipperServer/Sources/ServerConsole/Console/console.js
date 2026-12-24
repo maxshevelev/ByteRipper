@@ -437,7 +437,7 @@
     "/admin/tokens": { needs: "tokens.own", title: "My tokens", subtitle: "What your Macs, scripts and agents connect with.", icon: "key", endpoint: "/admin/api/tokens", mount: mountTokens },
     "/admin/accounts": { needs: "accounts.manage", title: "Users", subtitle: "Who signs in here, and the tokens of everybody.", icon: "users", endpoint: "/admin/api/accounts", mount: mountAccounts },
     "/admin/catalogue": { needs: "tokens.own", title: "Catalogue", subtitle: "What this server reviewed, by board, firmware and module.", icon: "list", endpoint: "/admin/api/catalog/book", interval: 15000, mount: mountCatalogue },
-    "/admin/configuration": { needs: "console.read", title: "Configuration", subtitle: "How an agent on this machine connects to the server.", icon: "sliders", endpoint: "/admin/api/configuration", interval: 15000, mount: mountConfiguration },
+    "/admin/configuration": { needs: "console.manage", title: "Configuration", subtitle: "How an agent on this machine connects to the server.", icon: "sliders", endpoint: "/admin/api/configuration", interval: 15000, mount: mountConfiguration },
     "/admin/status": { needs: "console.read", title: "Status", subtitle: "The server, its roles, its limits.", icon: "gauge", endpoint: "/admin/api/status", mount: mountStatus },
   };
 
@@ -1413,8 +1413,8 @@
       if (!data.mcp.length) {
         fill(agents.body, empty("bot", "No local agent is at work",
           "An agent on this machine reaches the server through the relay; it appears here with its first call.",
-          h("div", { class: "empty-action" }, h("button", { class: "btn small", type: "button", onclick: () => go("/admin/configuration") },
-            icon("sliders", 15), "Agent configuration"))));
+          can("console.manage") ? h("div", { class: "empty-action" }, h("button", { class: "btn small", type: "button", onclick: () => go("/admin/configuration") },
+            icon("sliders", 15), "Agent configuration")) : null));
       } else {
         refill(agents.body, h("table", { class: "lines" },
           h("thead", {}, h("tr", {},
@@ -1561,7 +1561,7 @@
         what = pill("plain", "Unchanged", "Published, and nothing new: the revision stays");
         detail = e.revision ? `revision ${e.revision} stays` : "nothing new";
         break;
-      case "publish_refused": what = pill("danger", "Refused", "The publish was refused"); detail = e.reason || ""; break;
+      case "publish_refused": what = pill("danger", "Refused", "The publish was refused"); detail = e.reason || (can("console.manage") ? "" : "the reason is shown to an administrator"); break;
       case "lease_take": what = pill("plain", "Taken", "Taken into work"); break;
       case "lease_release":
         what = pill("plain", "Given back");
@@ -1919,9 +1919,10 @@
     const call = calls.find((c) => c.id === log.selected);
     if (!call) { fill(parts.detail); parts.detail.hidden = true; return; }
     parts.detail.hidden = false;
-    let pretty = call.arguments || "{}";
+    const hidden = !rest && !can("console.manage");
+    let pretty = hidden ? "Shown to an administrator." : call.arguments || "{}";
     if (rest) pretty = JSON.stringify(call.request, null, 2);
-    else try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch { /* cut short: shown as it is */ }
+    else if (!hidden) try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch { /* cut short: shown as it is */ }
     fill(parts.detail,
       h("div", { class: "detail-head" },
         h("code", { class: "detail-tool", text: call.tool }), outcomePill(call),
@@ -3057,7 +3058,7 @@
         ["Version", mono(data.version)],
         ["Process", mono(`PID ${data.pid}`)],
         ["Started", when(data.started)],
-        ["Accounts and tokens", mono(data.tokens_file)],
+        ...(data.tokens_file ? [["Accounts and tokens", mono(data.tokens_file)]] : []),
       ]);
       kv(network, [
         ["Listening", h("div", { class: "chips" }, data.addresses.map((a) => h("span", { class: "chip", text: a })))],
@@ -3067,7 +3068,7 @@
         ["Transport", h("span", { class: "pill warn", title: "Everything that crosses a LAN is readable: prefer loopback or a tailnet", text: "plain HTTP" })],
       ]);
       kv(roles, [
-        ["Store", h("div", {}, h("span", { class: "pill ok", text: "on" }), " ", mono(data.store))],
+        ["Store", h("div", {}, h("span", { class: "pill ok", text: "on" }), " ", data.store ? mono(data.store) : null)],
         ["Store id", data.store_id ? mono(data.store_id) : h("span", { class: "muted", text: "—" })],
         ["Ghidra", data.ghidra
           ? h("div", {}, h("span", { class: "pill ok", text: "on" }), " ", data.ghidra)
@@ -3077,7 +3078,8 @@
             text: a.present ? a.name : `${a.name}: ${a.absence}` })))]] : []),
         ["Roles", h("div", { class: "chips" }, data.roles.map((r) => h("span", { class: "chip", text: r })))],
       ]);
-      fill(mcp,
+      if (!data.socket) fill(mcp, h("p", { class: "hint", text: "Its socket and how an agent connects are shown to an administrator." }));
+      else fill(mcp,
         h("div", {}, h("div", { class: "label", text: "Socket" }), copyLine(data.socket, "the socket's path")),
         h("div", {}, h("button", { class: "btn small", type: "button", onclick: () => go("/admin/configuration") },
           icon("sliders", 15), "Agent configuration", icon("arrowRight", 14))),

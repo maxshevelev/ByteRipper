@@ -488,7 +488,7 @@ final class ServerConsoleTests: XCTestCase {
             ("GET", "session", 3), ("GET", "tokens", 3), ("GET", "tokens?all=1", 1),
             ("POST", "tokens/\(foreign)/account", 1),
             ("GET", "accounts", 1), ("POST", "accounts", 1), ("POST", "accounts/x", 1), ("POST", "accounts/x/password", 1),
-            ("GET", "documents", 2), ("GET", "activity", 2), ("GET", "events", 2), ("GET", "configuration", 2),
+            ("GET", "documents", 2), ("GET", "activity", 2), ("GET", "events", 2), ("GET", "configuration", 1),
             ("GET", "status", 2), ("GET", "type-proposals", 2), ("GET", "issues", 3), ("GET", "tickets", 3),
             ("POST", "leases/x/close", 1), ("POST", "issues/x/resolve", 1), ("POST", "issues/x/status", 1),
             ("POST", "tickets/x/force", 1), ("DELETE", "tickets/x", 1), ("POST", "type-proposals/x/decide", 1),
@@ -521,6 +521,75 @@ final class ServerConsoleTests: XCTestCase {
         }
         let byToken = try await call("POST", "/admin/api/password", bearer: admin, json: ["old": "a", "new": "b"]).status
         XCTAssertEqual(byToken, 403)
+    }
+
+    /// What was in other people's calls, where they connect from and where the
+    /// server keeps its files are not in an observer's answers (§9), and are in
+    /// an administrator's.
+    func testAnObserverIsNotGivenWorkAddressesOrPaths() throws {
+        // The row as the server makes it, so its names cannot drift from these.
+        let agents = ServerActivity()
+        agents.opened(number: 1, about: "test")
+        let started = Date()
+        agents.finished(AgentCallRecord(id: UUID(), client: "x", tool: "ghidra_rename", arguments: ["name": "SecretName"],
+                                        started: started, duration: .milliseconds(12), finished: started,
+                                        answerBytes: 5, outcome: .toolError("SecretName is taken")), connection: 1)
+        let row = Console.agent(try XCTUnwrap(agents.listed.first))
+        XCTAssertTrue(String(decoding: row.encoded(), as: UTF8.self).contains("SecretName is taken"), "an administrator's")
+        let request: JSONValue = ["id": "2", "method": "GET", "status": 200, "peer": "192.0.2.7:5000",
+                                  "path": "/ghidra/v1/live/ab/function/SecretName?name=SecretName"]
+        let activity = ConsoleObserver.activity([
+            "mcp": [row],
+            "rest": [["name": "studio", "last": "GET /ghidra/v1/live/ab/functions?search=SecretName", "log": [request]]],
+            "leases": [["module": "ab", "holder": "studio"]]
+        ])
+        let said = String(decoding: activity.encoded(), as: UTF8.self)
+        for hidden in ["SecretName", "192.0.2.7"] { XCTAssertFalse(said.contains(hidden), said) }
+        let shown = activity["mcp"]?.arrayValue?.first?["log"]?.arrayValue?.first
+        XCTAssertEqual(shown?["tool"], "ghidra_rename")
+        XCTAssertNotNil(shown?["outcome"])
+        XCTAssertNotNil(shown?["duration_ms"])
+        XCTAssertEqual(activity["rest"]?.arrayValue?.first?["last"], "GET /ghidra/v1/live/ab/functions")
+        XCTAssertEqual(activity["rest"]?.arrayValue?.first?["log"]?.arrayValue?.first?["path"], "/ghidra/v1/live/ab/function/:at")
+        XCTAssertEqual(activity["leases"]?.arrayValue?.first?["holder"], "studio")
+        XCTAssertEqual(ConsoleObserver.route("/ghidra/v1/live/ab/write/function/extend"), "/ghidra/v1/live/ab/write/function/extend")
+        XCTAssertEqual(ConsoleObserver.route("/cas/v1/refs/projects/SecretName"), "/cas/v1/refs/:name/:name")
+
+        let events = try JSONValue.parse(ConsoleObserver.events(Data(#"""
+            {"events":[{"seq":1,"kind":"publish_refused","name":"M","reason":"SecretName"},
+            {"seq":2,"kind":"a_later_kind","reason":"SecretName"},{"seq":3,"kind":"lease_release","reason":"discarded"}],"last":3}
+            """#.utf8)))
+        XCTAssertEqual(events["events"]?.arrayValue?.map { $0["reason"] }, [nil, nil, "discarded"])
+        XCTAssertEqual(events["events"]?.arrayValue?.first?["name"], "M")
+        XCTAssertEqual(events["last"], 3)
+
+        let status = ConsoleObserver.status(["version": "1", "store": "/data/store", "socket": "/data/s", "tokens_file": "/data/t",
+                                             "ghidra": "12.1.2 at /opt/ghidra", "sessions": 2])
+        XCTAssertEqual(status, ["version": "1", "ghidra": "12.1.2", "sessions": 2])
+        XCTAssertEqual(ConsoleObserver.status(["ghidra": "no Ghidra in /opt"])["ghidra"], "see the server's log")
+    }
+
+    /// The same through the routes: a known argument, address and path is
+    /// searched for in every answer an observer may ask for.
+    func testAnObserversAnswersHoldNoPathOrAddress() async throws {
+        let max = try await signIn()
+        let made = try await call("POST", "/admin/api/accounts", signed: max, json: ["login": "olga", "role": "observer"])
+        let temporary = try XCTUnwrap(made.body?["password"]?.stringValue)
+        let first = try await signIn("olga", temporary)
+        let olga = try signed(by: try await call("POST", "/admin/api/password", signed: first,
+                                                 json: ["old": temporary, "new": Self.password]).response)
+        _ = try await call("GET", "/cas/v1/hello?sought=SecretName", bearer: app)
+        for page in ["activity", "events", "status", "documents", "issues", "tickets"] {
+            let body = try await call("GET", "/admin/api/\(page)", signed: olga).body
+            let said = body.map { String(decoding: $0.encoded(), as: UTF8.self) } ?? ""
+            for hidden in ["SecretName", #""peer""#, #""tokens_file""#, #""socket""#, #""store""#, "127.0.0.1:"] {
+                if page == "status", hidden == "127.0.0.1:" { continue }  // The address it listens on.
+                XCTAssertFalse(said.contains(hidden), "\(page): \(hidden)")
+            }
+        }
+        let whole = try await call("GET", "/admin/api/status", signed: max).body
+        XCTAssertNotNil(whole?["store"])
+        XCTAssertNotNil(whole?["tokens_file"])
     }
 
     /// A REST client is a row per token; the console's own reads are not.

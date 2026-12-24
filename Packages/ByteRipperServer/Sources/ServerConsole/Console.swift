@@ -287,7 +287,7 @@ public struct Console: Sendable {
         // Activity.
         let rest = self.rest
         let mcp = self.mcp
-        add("GET", "/admin/api/activity", .permission(.consoleRead)) { _ in
+        add("GET", "/admin/api/activity", .permission(.consoleRead)) { request in
             let (agents, takes, uses) = await MainActor.run {
                 (mcp?.listed ?? [], mcp?.takes ?? [:], mcp?.lastUses ?? [:])
             }
@@ -308,11 +308,12 @@ public struct Console: Sendable {
                     return .object(members)
                 })
             }
-            return Self.json([
+            let answer: JSONValue = [
                 "mcp": .array(agents.map(Self.agent)),
                 "rest": .array(rest.listed.map(Self.client)),
                 "leases": modules
-            ])
+            ]
+            return Self.json(Self.allows(request, .consoleManage) ? answer : ConsoleObserver.activity(answer))
         }
 
         // The event log under the Activity page's cards, read on from the
@@ -322,27 +323,30 @@ public struct Console: Sendable {
             guard let events else { throw HTTPError(.notFound, "this server keeps no store, so no event log") }
             let after = Int(request.query["after"] ?? "") ?? 0
             let limit = min(2000, max(1, Int(request.query["limit"] ?? "") ?? 500))
-            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: events.after(after, limit))
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"],
+                                body: Self.allows(request, .consoleManage) ? events.after(after, limit)
+                                    : ConsoleObserver.events(events.after(after, limit)))
         }
 
-        // Configuration: how an agent's client connects, for each client.
+        // Configuration: how an agent's client connects, for each client. It is
+        // a command with the server's own paths, so not an observer's.
         let agent = self.agent
-        add("GET", "/admin/api/configuration", .permission(.consoleRead)) { _ in
+        add("GET", "/admin/api/configuration") { _ in
             Self.json(agent.map { ["agent": $0.json()] } ?? [:])
         }
 
         // Status.
         let status = self.status
         let sessions = authorizer.sessions
-        add("GET", "/admin/api/status", .permission(.consoleRead)) { _ in
+        add("GET", "/admin/api/status", .permission(.consoleRead)) { request in
             let now = await status()
             let held = await MainActor.run { () -> (DumpLimits, Int, Int, UInt64) in
                 let open = registry.rows.compactMap(\.host)
                 return (registry.limits, open.count, registry.rows.count - open.count,
                         open.reduce(0) { $0 + $1.contentSize })
             }
-            return Self.json(now.json(limits: held.0, sessions: try sessions.count(),
-                                      documents: (held.1, held.2, held.3)))
+            let answer = now.json(limits: held.0, sessions: try sessions.count(), documents: (held.1, held.2, held.3))
+            return Self.json(Self.allows(request, .consoleManage) ? answer : ConsoleObserver.status(answer))
         }
         return router
     }
