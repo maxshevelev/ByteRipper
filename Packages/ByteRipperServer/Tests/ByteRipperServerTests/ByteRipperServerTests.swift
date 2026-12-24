@@ -757,6 +757,12 @@ final class ServerTests: XCTestCase {
         let (_, reader) = try tokens.add(name: "reader", rights: TokenPreset.reader.rights)
         let (_, app) = try tokens.add(name: "app", rights: TokenPreset.app.rights)
         let (_, ghidraReader) = try tokens.add(name: "ghidra-reader", rights: [.ghidraUse])
+        // A module in work by `app`, as a server before this one left it.
+        let inWork = SHA256Digest(data: Data("in work".utf8)).hex
+        let leasesFile = directory.appendingPathComponent("store/private/leases.json")
+        try FileManager.default.createDirectory(at: leasesFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"leases":{"\#(inWork)":{"holder":"token app","since":"2026-12-24T10:00:00Z","writes":0,"publishes":0}},"closed":{}}"#.utf8)
+            .write(to: leasesFile)
         var configuration = ServerConfiguration()
         configuration.roles = [.cas, .ghidra]
         configuration.port = 0
@@ -817,7 +823,9 @@ final class ServerTests: XCTestCase {
             ("PUT", objectPath, object),
             ("POST", "cas/v1/analyses", Data(#"{"module":"\#(someModule)","recipe":"r","artifact":"\#(artifact.hex)"}"#.utf8)),
             ("POST", "cas/v1/reviews/\(someModule)", Data(#"{"reading":{"rev":1},"artifact":"\#(artifact.hex)","by":"test"}"#.utf8)),
-            ("POST", "cas/v1/import", Data("not a zip".utf8))
+            ("POST", "cas/v1/import", Data("not a zip".utf8)),
+            ("PUT", "cas/v1/refs/project-test", Data(#"{"analyses":[]}"#.utf8)),
+            ("DELETE", "cas/v1/refs/project-test", Data())
         ]
         for (method, path, body) in past {
             let (refused, words) = try await call(method, path, app, body: body)
@@ -826,8 +834,6 @@ final class ServerTests: XCTestCase {
             let reached = try await call(method, path, admin, body: body).0
             XCTAssertNotEqual(reached, 403, "\(method) \(path)")
         }
-        let reference = try await call("PUT", "cas/v1/refs/project-test", app, body: Data(#"{"analyses":[]}"#.utf8))
-        XCTAssertNotEqual(reference.0, 403, "a reference is still the app's: \(reference.1)")
         // A publish lacks two rights, and one refusal names both — through
         // the client the app relays Ghidra calls with, as values.
         do {
@@ -847,7 +853,23 @@ final class ServerTests: XCTestCase {
         // a lease is an administrator's, who hears there is none to close.
         let leases = try await call("GET", "ghidra/v1/leases", app)
         XCTAssertEqual(leases.0, 200, leases.1)
-        XCTAssertEqual(leases.1, "[]")
+        XCTAssertTrue(leases.1.contains(inWork), leases.1)
+        // Its Ghidra is stopped by its holder or an administrator.
+        let (stop, stopWords) = try await call("POST", "ghidra/v1/modules/\(inWork)/stop", ghidraReader)
+        XCTAssertEqual(stop, 409)
+        XCTAssertTrue(stopWords.contains("in work by token app"), stopWords)
+        for token in [app, admin] {
+            let (stopped, words) = try await call("POST", "ghidra/v1/modules/\(inWork)/stop", token)
+            XCTAssertEqual(stopped, 200, words)
+        }
+        // Letting a project go changes the store: `ghidra.use` alone is not enough.
+        let (forget, forgetWords) = try await call("DELETE", "ghidra/v1/modules/\(someModule)", ghidraReader)
+        XCTAssertEqual(forget, 403)
+        XCTAssertTrue(forgetWords.contains("cas.write"), forgetWords)
+        let nothing = try await call("DELETE", "ghidra/v1/modules/\(someModule)", app).0
+        XCTAssertEqual(nothing, 404, "no project to let go")
+        let free = try await call("POST", "ghidra/v1/modules/\(someModule)/stop", ghidraReader).0
+        XCTAssertEqual(free, 200, "nobody's")
         let (close, closeWords) = try await call("DELETE", "ghidra/v1/leases/\(someModule)", app)
         XCTAssertEqual(close, 403, closeWords)
         XCTAssertTrue(closeWords.contains("admin"), closeWords)

@@ -451,11 +451,10 @@ final class ServerConsoleTests: XCTestCase {
         let secret = try XCTUnwrap(mac.body?["secret"]?.stringValue)
         let admin = try await call("POST", "/admin/api/tokens", signed: ada, json: ["name": "x", "preset": "admin"]).status
         XCTAssertEqual(admin, 403)
-        let written = try await call("PUT", "/cas/v1/refs/x", bearer: secret, body: Data("x".utf8)).status
-        XCTAssertNotEqual(written, 403)
+        let whole = try await call("GET", "/admin/api/tokens", signed: ada)
+        XCTAssertEqual(whole.body?["tokens"]?.arrayValue?.count, 1)
+        XCTAssertNil(whole.body?["tokens"]?.arrayValue?.first?["withheld"])
         _ = try await call("POST", "/admin/api/accounts/\(id)", signed: max, json: ["level": "read"])
-        let refused = try await call("PUT", "/cas/v1/refs/x", bearer: secret, body: Data("x".utf8)).status
-        XCTAssertEqual(refused, 403)
         let read = try await call("GET", "/cas/v1/hello", bearer: secret).status
         XCTAssertEqual(read, 200)
         let shown = try await call("GET", "/admin/api/tokens", signed: ada)
@@ -468,8 +467,8 @@ final class ServerConsoleTests: XCTestCase {
         XCTAssertEqual(dead, 401)
     }
 
-    /// Every route of the console against every role. A route added without
-    /// its line here fails the count.
+    /// Every route listed here against every role. A new route needs its line:
+    /// nothing notices one that is missing.
     func testEachRoleOpensItsRoutesAndNoOther() async throws {
         let max = try await signIn()
         func account(_ login: String, _ role: String) async throws -> Signed {

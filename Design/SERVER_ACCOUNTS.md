@@ -33,7 +33,7 @@ permissions, and a user has those of the access level given to them (§8).
 
 | Permission | admin | observer | user |
 |---|---|---|---|
-| `console.read`: documents, activity, status, every issue and ticket | yes | yes | no |
+| `console.read`: documents, activity, status, every issue and ticket | yes | yes, less what §9 leaves out | no |
 | `console.manage`: every change the console makes | yes | no | no |
 | `accounts.manage`: accounts, and everybody's tokens | yes | no | no |
 | `tokens.own`: the account's own tokens | yes | yes | yes |
@@ -117,8 +117,8 @@ The server filters; a record that is not the account's is answered as not found.
 ## 8. Access levels (accepted on 2026-12-24)
 
 > Built: the levels on the server and in the console, with the move of the
-> database. Not built: the store's references changed with `admin`,
-> `agent_reads` and the app's part, the public card. Points marked *open* wait
+> database. The store's references are changed with `admin`.
+> Not built: `agent_reads` and the app's part, the public card. Points marked *open* wait
 > for the person's word.
 
 Module descriptions and facts are for everybody; decompiled code, and agents'
@@ -150,6 +150,12 @@ one before it.
   project is saved, and a collection that deletes unreferenced analyses no
   longer spares what only they named. `byteripper-cas --server` and the skill's
   script need an admin token for it.
+
+- A module in work is stopped by its holder or an administrator only.
+- The kept project of a published module is let go (`forget`) by an
+  administrator only, whoever holds the module or nobody (the person,
+  2026-12-24): the next review would begin anew. For a module never published
+  the rule stays as it was. *Not built.*
 
 ### An agent at `read`
 
@@ -189,8 +195,10 @@ one before it.
   cards, without who wrote them and without their evidence.
 - A record not complete is in the card, marked partial, with what is not
   checked. A module nobody has reviewed has no card.
-- *Open:* whether the descriptions of an EC module's functions (the plates) are
-  in the card. The comments inside a function never are.
+- The descriptions of an EC module's functions (the plates) are in the card; the
+  comments inside a function never are (the person's answer of 2026-12-24, as EC
+  Manager passed it on). The plates are free text like the records: they are
+  tested and read before a release in the same way.
 - It never holds C, disassembly, a module's bytes, a Ghidra project, the
   catalogue's notes, or the names of accounts, agents and uploaded files.
 - The nets of a board in `gpio` are in the card: a repair needs them, and the
@@ -228,3 +236,52 @@ one before it.
   when cards are first turned on. The console releases one or several at once.
 - Whether the cards are served from this server or copied to a site is decided
   apart from this.
+
+## 9. Two entrances (accepted on 2026-12-24)
+
+> Not built. Until it is, the server answers the same on every address, and no
+> address of it is opened to the internet. Opening one is a decision of its own.
+
+The administration is apart from the internet; a person with an account still
+reaches the part of the site that is about them.
+
+| | Public entrance | Internal entrance |
+|---|---|---|
+| Reached | through the internet, over HTTPS | from the home network and the tailnet |
+| Who signs in | any account | an administrator or an observer |
+| Issues and tickets | of the account's own agents, read only | all |
+| Tokens | the account's own | an administrator: everybody's |
+| Profile | the account's own: name, password, sign out everywhere | the same |
+| Catalogue of reviews | read | read; described and linked with `catalog` |
+| Documents, activity, status, configuration, accounts, every decision | not there | by §2 |
+| The app and agents, by token | within the account's level (§8) | the same, and `admin` tokens |
+
+- Each entrance is a listener of its own with a list of routes of its own, made
+  in the server's code. The proxy leads to the public one alone, and is not what
+  keeps them apart.
+- The public list names every route it has. A route added to the server is not
+  public until it is written there, and one that is not there is answered as not
+  found, whoever asks.
+- A role adds nothing at the public entrance: an administrator's or an
+  observer's session has `tokens.own` and `records.own` there and sees only its
+  own. A token with `admin` is refused there whole, and the first
+  administrator is not made there.
+- A session belongs to the entrance it was opened at and is not one at the other.
+- The public entrance limits the attempts to sign in, by account and by address,
+  and the requests of a sender. An address is taken from the proxy's header only
+  when the request comes from the proxy. A limit on an account must not let a
+  stranger keep its owner out.
+- The public card (§8), once built, is served at the public entrance.
+
+### What an observer does not see
+
+At the internal entrance too, the server leaves these out of what it answers to
+an account without `console.manage`; hiding them on the page is not enough:
+
+- the arguments of other people's calls and the texts of their errors, a refused
+  publish's reason among them: they hold work not yet published;
+- the network addresses clients connect from;
+- the server's paths: store, socket, database, and the commands that name them.
+
+An observer still sees who works on which module, which calls run, how long they
+take and whether they failed, and the documents, issues and tickets.

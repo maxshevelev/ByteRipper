@@ -357,6 +357,13 @@ enum GhidraRoutes {
 
         router.add("POST", "\(prefix)/modules/:module/stop", access: .rights([.ghidraUse])) { request in
             let module = try digest(request.parameters["module"])
+            // Another's module is not stopped under it: its calls would fail
+            // while the program closes. An administrator may.
+            if let held = await host.workLease(module), held.holder != holder(request),
+               request.principal?.rights.contains(.admin) != true {
+                throw HTTPError(.conflict, "the module is in work by \(held.holder) since \(held.since): only its "
+                    + "holder or an administrator stops its Ghidra")
+            }
             return .json(["stopped": await host.stop(module)])
         }
 
@@ -374,7 +381,8 @@ enum GhidraRoutes {
         // The kept project let go: the owner stopped, the folder and the
         // store's copy of the project moved to the Trash. The revisions, their
         // artifacts and the shared review types stay.
-        router.add("DELETE", "\(prefix)/modules/:module", access: .rights([.ghidraUse])) { request in
+        // `cas.write` too: the store's kept copy of the project goes with it.
+        router.add("DELETE", "\(prefix)/modules/:module", access: .rights([.ghidraUse, .casWrite])) { request in
             let module = try digest(request.parameters["module"])
             let forgotten = try await answer { try await host.forget(module, holder: holder(request)) }
             return .json(forgotten.answer)

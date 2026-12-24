@@ -36,8 +36,8 @@ public struct CASService: Sendable {
 
     /// Every route names its right (`Design/SERVER_HEADLESS_PLAN.md` §5):
     /// `cas.read` for what only reads — `export` among them, a POST only
-    /// because it carries a list — `cas.write` for the references, and
-    /// `admin` for what writes the store past a publish.
+    /// because it carries a list — and `admin` for what writes the store
+    /// past a publish.
     public func routes() -> HTTPRouter {
         var router = HTTPRouter()
         let prefix = ServedStoreProtocol.prefix
@@ -97,10 +97,12 @@ public struct CASService: Sendable {
             return .bytes(answer)
         }
         // The writes past a publish — an object, an analysis, a revision, the
-        // registry, a bundle — are an administrator's (`Design/SERVER_PLAN.md`
+        // registry, a bundle, a reference — are an administrator's (`Design/SERVER_PLAN.md`
         // stage 2.5): a client makes a revision by publishing through the
         // Ghidra role, which writes the store in this process and takes none
-        // of these routes. `cas.write` is left the references and that publish.
+        // of these routes. `cas.write` is left that publish and
+        // what else the Ghidra role changes in the store. A reference has no
+        // owner to check (`Design/SERVER_ACCOUNTS.md` §8).
         router.add("PUT", "\(prefix)/objects/:sha", access: .rights([.admin])) { request in
             let digest = try Self.digest(request.parameters["sha"])
             guard SHA256Digest(data: request.body) == digest else {
@@ -182,11 +184,11 @@ public struct CASService: Sendable {
         router.add("GET", "\(prefix)/conflicts", access: .rights([.casRead])) { _ in .json(store.conflicts()) }
 
         router.add("GET", "\(prefix)/refs", access: .rights([.casRead])) { _ in .json(store.refs()) }
-        router.add("PUT", "\(prefix)/refs/:name", access: .rights([.casWrite])) { request in
+        router.add("PUT", "\(prefix)/refs/:name", access: .rights([.admin])) { request in
             let set = try request.json(ServedStoreProtocol.SetRef.self)
             return .json(try Self.answer { try store.setRef(request.parameters["name"]!, analyses: set.analyses) })
         }
-        router.add("DELETE", "\(prefix)/refs/:name", access: .rights([.casWrite])) { request in
+        router.add("DELETE", "\(prefix)/refs/:name", access: .rights([.admin])) { request in
             guard try Self.answer({ try store.removeRef(request.parameters["name"]!) }) else {
                 throw HTTPError(.notFound, "no reference \(request.parameters["name"]!)")
             }

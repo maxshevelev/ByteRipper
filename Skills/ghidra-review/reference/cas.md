@@ -299,7 +299,7 @@ folder. Entries are written stored, not deflated, so the Swift store in
 ```bash
 python3 scripts/cas_cli.py list
 python3 scripts/cas_cli.py show <module-sha>
-python3 scripts/cas_cli.py ref add laptop <module-sha>/<recipe>
+python3 scripts/cas_cli.py ref add laptop <module-sha>/<recipe>   # with --server: an admin token
 python3 scripts/cas_cli.py ref list
 python3 scripts/cas_cli.py verify
 python3 scripts/cas_cli.py gc --apply
@@ -353,10 +353,10 @@ python3 scripts/cas_cli.py --store http://100.64.0.7:8765 list
   `BYTERIPPER_SERVER_TOKEN_FILE` names, or `…/ByteRipper/Server/token`.
 - The server's own tokens live in its database, `server.db` (0600, hashes
   only). A token made in the console belongs to an account, and its rights are
-  cut to what the account may (`Design/SERVER_ACCOUNTS.md`). Each carries rights: `cas.read` on every one, `cas.write` for the references
-  and for publishing through the server's Ghidra, `admin` for writing the
+  cut to what the account may (`Design/SERVER_ACCOUNTS.md`). Each carries rights: `cas.read` on every one, `cas.write`
+  for publishing, giving a module back and letting its project go through the server's Ghidra, `admin` for writing the
   store past a publish — an object, an analysis, a revision, the registry, a
-  bundle. The `app` preset has the first two and `ghidra.use`; a `reader` may
+  bundle, a reference. The `app` preset has the first two and `ghidra.use`; a `reader` may
   read and nothing else. A 403 names the right the token lacks.
 - Every address the server listens on requires a token, loopback included,
   and without an admin token it refuses to start. There is
@@ -456,8 +456,8 @@ its projects in `<Server>/GhidraProjects`, apart from the app's — and `--store
 names another directory; `cas_cli.py --store` reads the same one from the
 terminal. A publish through the server is the only way a client's work reaches
 that store: the store's write routes (`PUT objects`, `POST analyses`, `POST
-reviews/<module>`, `POST library`, `POST import`) take an `admin` token, and
-`cas.write` is left the references and the publish.
+reviews/<module>`, `POST library`, `POST import`, `PUT` and `DELETE refs`) take an `admin`
+token, and `cas.write` is left what the server's Ghidra changes in it.
 
 The app's store, and the scripts' on this Mac, is
 `~/Library/Application Support/ByteRipper/Analysis`, or wherever `--store`
