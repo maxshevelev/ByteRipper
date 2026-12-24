@@ -68,6 +68,11 @@ told+=(--env BYTERIPPER_TEST_PROJECTS=/work/test-projects)
 failed=0
 for package in "$@"; do
     echo "##### $package"
+    # Nearly each of its tests waits for a Ghidra of its own: several classes at a time.
+    if [ "$package" = Packages/GhidraHost ]; then
+        python3 -I "$repo/Scripts/test-package.py" --linux "$work" --image "$compiler" ${filter[@]+"${filter[@]}"} "$package" || failed=1
+        continue
+    fi
     # `--init`: a test that looks for a process that has gone needs its parent
     # to reap it, as a system's first process does.
     docker run --rm --init ${told[@]+"${told[@]}"} --mount "type=bind,source=$work,target=/work" "$compiler" \

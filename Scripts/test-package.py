@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Runs one package's tests, several classes at a time.
 
-    python3 Scripts/test-package.py Packages/GhidraHost [-j 4] [-o REGEX]
+    python3 Scripts/test-package.py Packages/GhidraHost [-j 4] [-o REGEX | --filter REGEX]
+    python3 Scripts/test-package.py --linux <work folder> Packages/GhidraHost …
 
 For a package whose tests spend their time waiting on processes of their own:
 GhidraHost's each start a Ghidra. `swift test --parallel` gives every test a
 process, which ends before its owner is stopped, and then waits five minutes for
-that owner. Here a class is a process, and what it leaves running is stopped when
-it ends. The longest classes of the
-last run go first. Logs: <package>/.build/test-classes/. Exit 1 when one failed.
+that owner. Here a class is a process, or a dozen tests of a long one, and what
+it leaves running is stopped when it ends. The longest of the last run go first.
+Logs: <package>/.build/test-classes/. Exit 1 when one failed.
+
+With `--linux` the classes run in Docker, on the sources `Scripts/linux/build.sh`
+put in its work folder; it calls this script. All in one container: a file lock
+does not hold between two, and the classes share the projects Ghidra analysed.
+Logs: <work folder>/build/<package>/test-classes/.
 """
 import argparse
 import atexit
@@ -30,7 +36,22 @@ import uuid
 
 NUMBERS = itertools.count(1)
 MARK = "BYTERIPPER_TEST_RUN"
-DONE = re.compile(r"Test Case '-\[(\S+) (\w+)\]' (passed|failed|skipped) \(([\d.]+) seconds\)")
+DONE = re.compile(r"Test Case '(?:-\[)?([\w.]+)[ .](\w+)\]?' (passed|failed|skipped) \(([\d.]+) seconds\)")
+# The most tests of one class that one process runs.
+PIECE = 12
+# One class in the container: a temporary folder of its own, and what it leaves
+# running stopped by its mark, as `run` does on the Mac.
+IN_CONTAINER = """
+export TMPDIR=/tmp/brt-$1; mkdir -m 700 "$TMPDIR"
+# The mark is the test's alone: with it, what looks for the marked finds itself.
+BYTERIPPER_TEST_RUN=$1 "$2" "$3"; code=$?
+left() { grep -lzx "BYTERIPPER_TEST_RUN=$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 | grep -vx "$$"; }
+for signal in TERM KILL; do
+    left "$1" | xargs -r kill -"$signal" 2>/dev/null
+    for _ in $(seq 50); do [ -n "$(left "$1")" ] || break; sleep 0.2; done
+done
+rm -rf "$TMPDIR"; exit $code
+"""
 
 
 def left_running(mark):
@@ -42,7 +63,7 @@ def left_running(mark):
     return [int(row.split(None, 1)[0]) for row in rows.splitlines() if f"{MARK}={mark}" in row.split()]
 
 
-def run(name, bundle, logs, cache):
+def run(name, asked, bundle, logs, cache):
     mark = uuid.uuid4().hex
     log = logs / f"{name}.log"
     started = time.time()
@@ -61,7 +82,7 @@ def run(name, bundle, logs, cache):
     # gives back (166 s of processor against 61 for the same ten tests).
     environment.setdefault("JAVA_TOOL_OPTIONS", "-XX:TieredStopAtLevel=1")
     with open(log, "wb") as out:
-        child = subprocess.Popen(["xcrun", "xctest", "-XCTest", name, str(bundle)], stdin=subprocess.DEVNULL,
+        child = subprocess.Popen(["xcrun", "xctest", "-XCTest", asked, str(bundle)], stdin=subprocess.DEVNULL,
                                  stdout=out, stderr=subprocess.STDOUT, env=environment)
         while True:
             keep_owner_logs(scratch, owner_logs)
@@ -134,40 +155,122 @@ def keep_owner_logs(scratch, kept):
             pass
 
 
+class Mac:
+    def __init__(self, package):
+        self.package = package
+        self.cache = pathlib.Path(os.environ.get("BYTERIPPER_TEST_PROJECTS")
+                                  or pathlib.Path(tempfile.gettempdir()) / "ByteRipperGhidraTestProjects")
+        self.logs = package / ".build/test-classes"
+        sweep_leftovers()
+        # SwiftPM leaves a folder or more at every call.
+        building = roots()[0] / f"brt-{os.getpid()}"
+        building.mkdir(mode=0o700)
+        atexit.register(shutil.rmtree, building, ignore_errors=True)
+        os.environ["TMPDIR"] = f"{building}/"
+
+    def swift(self, *words, **options):
+        return subprocess.run(["swift", *words], cwd=self.package, **options)
+
+    def bundle(self, products):
+        return next(pathlib.Path(products).glob("*.xctest"))
+
+    def run(self, name, asked, bundle):
+        return run(name, asked, bundle, self.logs, self.cache)
+
+    def sweep(self, whole, began):
+        # After a whole run what it did not use is of no use; after a part of one, what two days did not.
+        sweep_projects(self.cache, began - 60 if whole else began - 2 * 86400)
+
+
+class Linux:
+    """`build.sh` keeps the image, the sources and the analysed projects in order."""
+
+    def __init__(self, package, work, image):
+        self.package, self.work = package, work
+        self.scratch = f"/work/build/{package.name}"
+        self.logs = work / "build" / package.name / "test-classes"
+        self.container = f"byteripper-tests-{os.getpid()}"
+        told = ["--env-file", str(work / "ghidra.env")] if (work / "ghidra.env").exists() else []
+        subprocess.run(["docker", "run", "-d", "--rm", "--init",
+                        # In memory: each test's store flushes every file, and Docker's
+                        # disk may be a hard disk, where six at once only wait for it.
+                        "--tmpfs", "/tmp:exec,mode=1777,size=6g", "--name", self.container, *told,
+                        "--env", "BYTERIPPER_TEST_PROJECTS=/work/test-projects",
+                        "--env", "JAVA_TOOL_OPTIONS=-XX:TieredStopAtLevel=1",
+                        "--mount", f"type=bind,source={work},target=/work", image, "sleep", "infinity"],
+                       check=True, stdout=subprocess.DEVNULL)
+        atexit.register(self.end)
+        for each in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(each, self.stopped)
+
+    def end(self):
+        subprocess.run(["docker", "kill", self.container], capture_output=True)
+
+    def stopped(self, *_):
+        """At once: an ordinary exit waits for every class still in the line."""
+        self.end()
+        os._exit(1)
+
+    def swift(self, *words, **options):
+        at = 2 if words[:2] == ("test", "list") else 1
+        place = ["--package-path", f"Packages/{self.package.name}", "--scratch-path", self.scratch]
+        return subprocess.run(["docker", "exec", self.container, "swift", *words[:at], *place, *words[at:]], **options)
+
+    def bundle(self, products):
+        return f"{products}/{self.package.name}PackageTests.xctest"
+
+    def run(self, name, asked, bundle):
+        began, log = time.time(), self.logs / f"{name}.log"
+        with open(log, "wb") as out:
+            code = subprocess.run(["docker", "exec", self.container, "bash", "-c", IN_CONTAINER, "bash",
+                                   uuid.uuid4().hex, bundle, asked], stdin=subprocess.DEVNULL,
+                                  stdout=out, stderr=subprocess.STDOUT).returncode
+        return name, code, time.time() - began, log.read_text(errors="replace")
+
+    def sweep(self, whole, began):
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("package", type=pathlib.Path)
-    parser.add_argument("-j", type=int, default=4)
+    parser.add_argument("-j", type=int, help="processes at once: 4, and 6 with --linux")
     parser.add_argument("-o", default="", help="only the classes whose names match")
+    parser.add_argument("--filter", default="", help="only the tests whose `Module.Class/test` names match")
+    parser.add_argument("--linux", type=pathlib.Path, metavar="WORK", help="in Docker; called by Scripts/linux/build.sh")
+    parser.add_argument("--image", help="with --linux: the image")
     asked = parser.parse_args()
     package = asked.package.resolve()
-    cache = pathlib.Path(os.environ.get("BYTERIPPER_TEST_PROJECTS")
-                         or pathlib.Path(tempfile.gettempdir()) / "ByteRipperGhidraTestProjects")
-    sweep_leftovers()
-    # SwiftPM leaves a folder or more at every call.
-    building = roots()[0] / f"brt-{os.getpid()}"
-    building.mkdir(mode=0o700)
-    atexit.register(shutil.rmtree, building, ignore_errors=True)
-    os.environ["TMPDIR"] = f"{building}/"
-    if subprocess.run(["swift", "build", "--build-tests"], cwd=package).returncode:
+    place = Linux(package, asked.linux.resolve(), asked.image) if asked.linux else Mac(package)
+    if place.swift("build", "--build-tests").returncode:
         return 1
-    tests = subprocess.run(["swift", "test", "list", "--skip-build"], cwd=package, capture_output=True, text=True,
-                           check=True).stdout.split()
-    wanted = collections.Counter(test.split("/")[0] for test in tests if "/" in test)
-    names = [name for name in wanted if re.search(asked.o, name)]
-    if not names:
-        sys.exit("no class matches")
-    products = subprocess.run(["swift", "build", "--show-bin-path"], cwd=package, capture_output=True, text=True,
-                              check=True).stdout.strip()
-    bundle = next(pathlib.Path(products).glob("*.xctest"))
-    logs = package / ".build/test-classes"
+    tests = [test for test in place.swift("test", "list", "--skip-build", capture_output=True, text=True,
+                                          check=True).stdout.split() if "/" in test]
+    every = collections.Counter(test.split("/")[0] for test in tests)
+    chosen = [test for test in tests if re.search(asked.o, test.split("/")[0]) and re.search(asked.filter, test)]
+    if not chosen:
+        sys.exit("no test matches")
+    # The run's pieces, each a process: a class, or a part of one that is long.
+    arguments, wanted = {}, {}
+    for name in dict.fromkeys(test.split("/")[0] for test in chosen):
+        mine = [test for test in chosen if test.startswith(f"{name}/")]
+        parts = -(-len(mine) // PIECE)
+        for part in range(parts):
+            piece = f"{name}-{part + 1}" if parts > 1 else name
+            tests_of = mine[part::parts]
+            arguments[piece] = name if len(tests_of) == every[name] else ",".join(tests_of)
+            wanted[piece] = len(tests_of)
+    names = list(arguments)
+    products = place.swift("build", "--show-bin-path", capture_output=True, text=True, check=True).stdout.strip()
+    bundle = place.bundle(products)
+    logs = place.logs
     logs.mkdir(parents=True, exist_ok=True)
     times_file = logs / "times.json"
     times = json.loads(times_file.read_text()) if times_file.exists() else {}
     names.sort(key=lambda name: -times.get(name, 1e9))
     began, counts, bad = time.time(), collections.Counter(), []
-    with concurrent.futures.ThreadPoolExecutor(asked.j) as pool:
-        waiting = [pool.submit(run, name, bundle, logs, cache) for name in names]
+    with concurrent.futures.ThreadPoolExecutor(asked.j or (6 if asked.linux else 4)) as pool:
+        waiting = [pool.submit(place.run, name, arguments[name], bundle) for name in names]
         for number, future in enumerate(concurrent.futures.as_completed(waiting), 1):
             name, code, seconds, text = future.result()
             times[name] = seconds
@@ -182,8 +285,7 @@ def main():
                     if ": error:" in line:
                         print("   " + line[:400], flush=True)
             print(f"[{number}/{len(names)}] {name}: {len(found)} tests, {seconds:.0f} s", flush=True)
-    # After a whole run what it did not use is of no use; after a part of one, what two days did not.
-    sweep_projects(cache, began - 60 if not asked.o else began - 2 * 86400)
+    place.sweep(len(chosen) == len(tests), began)
     times_file.write_text(json.dumps(times, indent=1, sort_keys=True))
     print(f"{counts['passed']} passed, {counts['skipped']} skipped, {counts['failed']} failed "
           f"in {(time.time() - began) / 60:.1f} min" + (f"; failed: {', '.join(sorted(bad))}" if bad else ""))
