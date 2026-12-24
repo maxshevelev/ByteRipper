@@ -63,6 +63,23 @@ final class CatalogBookTests: XCTestCase {
         XCTAssertEqual(try store.catalogBook().sources.count, 1)
     }
 
+    /// C2: a module's boards are known before it is published, from its dump's
+    /// description; a source that names none adds none.
+    func testAModulesBoards() throws {
+        let module = digest("A"), dump = digest("bios"), bare = digest("other")
+        var book = try described(dump, bios("HHCN31WW"))
+        XCTAssertEqual(book.boards(of: module), [])
+        book.made(module, isEC: false, from: bare, cut: false)
+        XCTAssertEqual(book.boards(of: module), [])
+        book.made(module, isEC: false, from: dump, cut: false)
+        XCTAssertEqual(book.boards(of: module), ["nm-d562"])
+        for index in book.sources.indices where book.sources[index].dump == dump {
+            book.sources[index].firmware = nil
+            book.sources[index].withdrawn = ["fw1"]
+        }
+        XCTAssertEqual(book.boards(of: module), [], "withdrawn: the dump's description does not bring it back")
+    }
+
     func testTheFirstSchemasFixtureReads() throws {
         let book = try JSONDecoder().decode(CatalogBook.self, from: fixture("book-1"))
         XCTAssertEqual(book.schema, 1)

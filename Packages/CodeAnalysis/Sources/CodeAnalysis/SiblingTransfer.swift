@@ -109,6 +109,25 @@ public enum SiblingTransfer {
         }
     }
 
+    /// A library type the source's program holds (TOOL_CONTRACTS §16.1): it
+    /// is on no review's own list, so its C comes from the program.
+    public struct HeldFacts: Sendable, Equatable {
+        /// Its C, for the order members are taken in.
+        public var c: String?
+        /// The target's program has a type of this name.
+        public var inTarget: Bool
+        /// The target holds it as a library type already.
+        public var targetHolds: Bool
+        /// The target's type says what the source's does.
+        public var same: Bool
+        public init(c: String? = nil, inTarget: Bool = false, targetHolds: Bool = false, same: Bool = false) {
+            self.c = c
+            self.inTarget = inTarget
+            self.targetHolds = targetHolds
+            self.same = same
+        }
+    }
+
     /// What a `similar` pair carries between firmwares.
     public enum SimilarCarry: String, Sendable {
         /// Its name, signature and plate, and the comments the list's
@@ -139,6 +158,15 @@ public enum SiblingTransfer {
         /// does not say — an enum's width, the description — and, for one the
         /// review never defined itself, its C. Read from the source's program.
         public var types: [String: TypeFacts] = [:]
+        /// The library types the source holds, given only for a target of the
+        /// same board that finds no shared type by its name (an EC module):
+        /// those a carried item names are taken into it first.
+        public var held: [String: HeldFacts] = [:]
+        /// The library types the source holds that are not taken, with why:
+        /// one a carried item names is listed.
+        public var heldLeft: [String: String] = [:]
+        /// Both modules are of one board: its own types and wiring carry.
+        public var sameBoard = false
         /// Between two firmwares: the pairs that place everything, in place
         /// of the shift. Only what they name carries.
         public var pairs: SiblingPairs?
@@ -185,7 +213,11 @@ public enum SiblingTransfer {
                     recordShapes: [String: RecordShape] = [:], sourceLabel: String? = nil,
                     sourceSpaces: [Range<Int>] = [], boardRegisters: [Range<Int>] = [],
                     similar: SimilarCarry = .full, targetLocals: [Int: [[String: Any]]] = [:],
-                    targetLocalsUnread: Set<Int> = []) {
+                    targetLocalsUnread: Set<Int> = [], held: [String: HeldFacts] = [:],
+                    heldLeft: [String: String] = [:], sameBoard: Bool = false) {
+            self.held = held
+            self.heldLeft = heldLeft
+            self.sameBoard = sameBoard
             self.similar = similar
             self.targetLocals = targetLocals
             self.targetLocalsUnread = targetLocalsUnread
@@ -434,9 +466,29 @@ public enum SiblingTransfer {
         return (out, behind)
     }
 
+    /// Every identifier where a review names a type: more than the types, never fewer.
+    public static func namedTypes(in review: [String: Any]) -> Set<String> {
+        var found = Set<String>()
+        func walk(_ value: Any) {
+            if let list = value as? [Any] { list.forEach(walk) }
+            guard let object = value as? [String: Any] else { return }
+            for (key, value) in object {
+                if ["signature", "type", "enum", "c"].contains(key), let text = value as? String {
+                    found.formUnion(identifiers(in: text))
+                } else if key == "types", let names = value as? [String] {
+                    found.formUnion(names)
+                } else {
+                    walk(value)
+                }
+            }
+        }
+        for (key, value) in review where key != "held" && key != "comments" { walk(value) }
+        return found
+    }
+
     /// The types named for the source's board, and every type that holds one.
     static func boardTypes(_ input: Input) -> Set<String> {
-        guard let label = input.sourceLabel else { return [] }
+        guard let label = input.sourceLabel, !input.sameBoard else { return [] }
         let suffix = "_" + label.replacingOccurrences(of: "-", with: "_")
         var texts: [String: String] = [:]
         for type in input.source["types"] as? [[String: Any]] ?? [] {
@@ -858,6 +910,7 @@ public enum SiblingTransfer {
                 let typeWrites = plan.writes.filter { $0.path == "type" }
                 plan.writes = typeWrites + carried
             }
+            heldTypes()
             description()
             // The functions the target lacks first: everything else may stand on them.
             let creates = plan.created.map {
@@ -899,6 +952,55 @@ public enum SiblingTransfer {
                     return Write(path: "type", body: body, what: "type", place: name)
                 }
             }
+        }
+
+        /// The library types the carried writes name, taken from the shared
+        /// archive before anything that stands on them, members first. The
+        /// target's own type of that name gives way when it is the source's
+        /// already or what an earlier carry wrote; one its review changed is a
+        /// conflict. One that is there and on no list is left as it is.
+        mutating func heldTypes() {
+            guard !input.held.isEmpty || !input.heldLeft.isEmpty else { return }
+            var wanted = Set<String>()
+            for write in plan.writes {
+                for key in ["signature", "type", "enum", "c"] {
+                    if let text = write.body[key] as? String { wanted.formUnion(SiblingTransfer.identifiers(in: text)) }
+                }
+                wanted.formUnion(write.body["types"] as? [String] ?? [])
+            }
+            func own(_ document: [String: Any]?) -> [String: Any] {
+                Dictionary(array(document, "types").compactMap { item in
+                    (item["name"] as? String).map { ($0, item["c"] as Any) }
+                }, uniquingKeysWith: { a, _ in a })
+            }
+            for name in wanted.sorted() {
+                guard let reason = input.heldLeft[name] else { continue }
+                plan.unplaced.append(Unplaced(what: "type", source: name, reason: reason))
+            }
+            let target = own(input.target), previous = own(input.previous)
+            var texts: [String: String] = [:]
+            var work = Array(wanted.intersection(input.held.keys))
+            while let name = work.popLast() {
+                guard texts[name] == nil, let facts = input.held[name] else { continue }
+                texts[name] = facts.c ?? ""
+                work += SiblingTransfer.typeNames(in: facts.c ?? "").filter { input.held[$0] != nil }
+            }
+            var takes: [Write] = []
+            for name in SiblingTransfer.dependencyOrder(texts) {
+                guard let facts = input.held[name] else { continue }
+                if facts.targetHolds { plan.alreadyThere += 1; continue }
+                if facts.inTarget {
+                    guard let now = target[name] else { continue }
+                    let carried = previous[name].map { SiblingTransfer.equal($0, now) } ?? false
+                    guard facts.same || carried else {
+                        plan.conflicts.append(Conflict(what: "type", place: name, source: facts.c ?? "the shared type",
+                                                       target: SiblingTransfer.text(now)))
+                        continue
+                    }
+                }
+                takes.append(Write(path: "type", body: ["name": name, "take_shared": true], what: "type", place: name))
+            }
+            plan.writes = takes + plan.writes
         }
 
         /// Between firmwares, the types the carried writes name, and the
@@ -1524,6 +1626,11 @@ public enum SiblingTransfer {
         mutating func records() {
             func mapped(_ id: String, _ record: Any?) -> [String: Any]? {
                 guard var record = record as? [String: Any] else { return nil }
+                // What the owner works out itself is not written, and is no
+                // difference either.
+                if let shape = input.recordShapes[id], let rows = record["rows"] as? [[String: Any]] {
+                    record["rows"] = rows.map(shape.bare)
+                }
                 guard let rows = mappedRows(record["rows"], columns: input.addressColumns[id] ?? []) else { return nil }
                 if record["rows"] != nil { record["rows"] = rows }
                 return record
@@ -1537,7 +1644,13 @@ public enum SiblingTransfer {
                     continue
                 }
                 let before = mapped(id, previous[id])
-                offer("record", place: id, source: value, previous: before, target: target[id]) {
+                var now = target[id]
+                if var held = now as? [String: Any], let rows = held["rows"] as? [[String: Any]],
+                   let shape = input.recordShapes[id] {
+                    held["rows"] = rows.map(shape.bare)
+                    now = held
+                }
+                offer("record", place: id, source: value, previous: before, target: now) {
                     var body: [String: Any] = ["record": id]
                     for key in ["status", "note", "not_checked", "branch_notes", "rows"] {
                         if let field = value[key], !(field is NSNull) { body[key] = field }

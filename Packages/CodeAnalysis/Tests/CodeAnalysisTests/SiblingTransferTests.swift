@@ -254,6 +254,65 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(writes(SiblingTransfer.plan(given), "type").count, 3)
     }
 
+    /// Issue f22a7c32: a type the source published is held, not its own; an
+    /// EC target finds none by name, so the carry takes it first.
+    func testHeldTypesANamedItemNeedsAreTakenFirst() {
+        var given = input(source: [
+            "functions": ["0x400": ["signature": "void Send(CHAN_NM_D711 Channel)"]],
+            "types": [["name": "OWN", "c": "typedef struct _OWN { PORT_NM_D711 Port; } OWN;"]],
+            "held": ["CHAN_NM_D711", "PORT_NM_D711", "PIN_NM_D711", "UNUSED_NM_D711"]])
+        given.held = ["CHAN_NM_D711": .init(), "UNUSED_NM_D711": .init(), "PIN_NM_D711": .init(),
+                      "PORT_NM_D711": .init(c: "typedef struct _PORT_NM_D711 { PIN_NM_D711 Pins[2]; } PORT_NM_D711;")]
+        let plan = SiblingTransfer.plan(given)
+        let types = plan.writes.filter { $0.path == "type" }
+        XCTAssertEqual(types.map(\.place), ["CHAN_NM_D711", "PIN_NM_D711", "PORT_NM_D711", "OWN"])
+        XCTAssertEqual(types.prefix(3).map { $0.body["take_shared"] as? Bool }, [true, true, true])
+        let first = plan.writes.firstIndex { $0.path != "type" && $0.path != "create/function" } ?? 0
+        XCTAssertTrue(plan.writes[first...].allSatisfy { $0.path != "type" })
+    }
+
+    /// The target's old copy gives way when nobody changed it since a carry
+    /// wrote it, or when it says the same; a changed one is a conflict.
+    func testAHeldTypeMeetsTheTargetsOwn() {
+        let old = "typedef enum _K { A = 0x1 } K;", edited = "typedef enum _K { A = 0x1, B = 0x2 } K;"
+        let source: [String: Any] = ["functions": ["0x400": ["signature": "void F(K Key)"]], "held": ["K"]]
+        func plan(_ now: String?, previous: String?, _ facts: SiblingTransfer.HeldFacts) -> SiblingTransfer.Plan {
+            var given = input(source: source, target: now.map { ["types": [["name": "K", "c": $0]]] } ?? [:],
+                              previous: previous.map { ["types": [["name": "K", "c": $0]]] })
+            given.held = ["K": facts]
+            return SiblingTransfer.plan(given)
+        }
+        func takes(_ plan: SiblingTransfer.Plan) -> Int { writes(plan, "type").count }
+        XCTAssertEqual(takes(plan(old, previous: old, .init(inTarget: true))), 1)
+        XCTAssertEqual(takes(plan(edited, previous: nil, .init(inTarget: true, same: true))), 1)
+        let kept = plan(edited, previous: old, .init(inTarget: true))
+        XCTAssertEqual(takes(kept), 0)
+        XCTAssertEqual(kept.conflicts.map(\.place), ["K"])
+        XCTAssertEqual(takes(plan(nil, previous: nil, .init(inTarget: true, targetHolds: true))), 0)
+        XCTAssertEqual(takes(plan(nil, previous: nil, .init(inTarget: true))), 0)
+    }
+
+    /// What cannot be taken is listed once an item names it, with why.
+    func testAHeldTypeLeftBehindSaysWhy() {
+        var given = input(source: ["functions": ["0x400": ["signature": "void F(K_NM_D562 Key)"]], "held": ["K_NM_D562", "X"]])
+        given.heldLeft = ["K_NM_D562": "board_unknown", "X": "board_unknown"]
+        let left = SiblingTransfer.plan(given).unplaced.filter { $0.what == "type" }
+        XCTAssertEqual(left.map(\.source), ["K_NM_D562"])
+        XCTAssertEqual(left.map(\.reason), ["board_unknown"])
+    }
+
+    /// Issue cbde17d9: a column the owner computes is refused when written.
+    func testAComputedColumnIsNotWritten() {
+        let row: [String: Any] = ["offset": "0x10", "address": "0x80010", "name": "Flags"]
+        var given = input(source: ["records": ["ec_ram": ["status": "partial", "rows": [row]]]])
+        given.recordShapes = ["ec_ram": .init(key: ["offset"], computed: ["address"])]
+        let written = writes(SiblingTransfer.plan(given), "set/record").first?["rows"] as? [[String: Any]]
+        XCTAssertEqual(written?.first?.keys.sorted(), ["name", "offset"])
+        given.target = given.source
+        XCTAssertEqual(writes(SiblingTransfer.plan(given), "set/record").count, 0)
+        XCTAssertEqual(SiblingTransfer.plan(given).conflicts.count, 0)
+    }
+
     /// What the target's analysis named the same is already there; what it
     /// named otherwise is written over, not a conflict.
     func testTheTargetsAnalysisIsNotAReview() {

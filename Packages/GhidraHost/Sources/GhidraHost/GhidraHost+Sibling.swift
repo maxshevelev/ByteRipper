@@ -183,6 +183,24 @@ extension GhidraHost {
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         let types = try await typeFacts(sourceDocument, source: source, target: record.port)
 
+        let book = try catalogBook()
+        let boards = (source: book.boards(of: source), target: book.boards(of: target))
+        let sameBoard = !boards.source.isDisjoint(with: boards.target)
+        // Only an EC module needs its library types taken for it: a UEFI
+        // module finds a shared type by its name (T2). Between modules that
+        // share no board none is taken; whose each type is, its library says
+        // (§16.1 L7), which this does not ask yet.
+        var held: (facts: [String: SiblingTransfer.HeldFacts], left: [String: String]) = ([:], [:])
+        if Self.boardTypes(bits: Self.archiveBits(
+            language: (targetDocument["module"] as? [String: Any])?["language"] as? String ?? "")) {
+            if sameBoard {
+                held = try await heldFacts(sourceDocument, source: source, target: record.port)
+            } else {
+                let reason = boards.source.isEmpty || boards.target.isEmpty ? "board_unknown" : "boards_differ"
+                for name in sourceDocument["held"] as? [String] ?? [] { held.left[name] = reason }
+            }
+        }
+
         // Carried by names, a similar pair's locals go to the target's of the
         // same storage: its function's locals, read as the owner lists them.
         var targetLocals: [Int: [[String: Any]]] = [:]
@@ -210,10 +228,11 @@ extension GhidraHost {
             match: pairing.result, sizes: pairing.sizes, addressColumns: try addressColumns(target),
             carriedFrom: carriedFrom, previousCarriedFrom: previous == nil ? nil : earlier.map { carried($0.rev) },
             imageSize: pairing.imageSize, targetHeld: targetHeld, types: types, pairs: pairList?.pairs,
-            recordShapes: pairList == nil ? [:] : recordShapes(target),
+            recordShapes: recordShapes(target, sameBoard: sameBoard),
             sourceLabel: pairList == nil ? nil : Self.boardLabel(pairing.sourceName),
-            sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: pairList?.pairs.boardRegisters ?? [],
-            similar: similar, targetLocals: targetLocals, targetLocalsUnread: targetLocalsUnread))
+            sourceSpaces: pairList?.pairs.sourceSpaces ?? [], boardRegisters: sameBoard ? [] : pairList?.pairs.boardRegisters ?? [],
+            similar: similar, targetLocals: targetLocals, targetLocalsUnread: targetLocalsUnread,
+            held: held.facts, heldLeft: held.left, sameBoard: sameBoard))
         // Between firmwares an equate is the source's member only where the
         // target's operand holds the same number: read each from the live
         // program, one instruction at a time.
@@ -375,6 +394,57 @@ extension GhidraHost {
             }
         }
         return facts
+    }
+
+    /// The library types the source's review holds and its items name, with
+    /// what those are made of, beside what the target has under each name;
+    /// and those that cannot be taken, each with why. A read that fails ends
+    /// the transfer: taken for "not there", it would put the archive's text
+    /// over a type the target's review changed.
+    func heldFacts(_ review: [String: Any], source: SHA256Digest, target port: Int) async throws
+        -> (facts: [String: SiblingTransfer.HeldFacts], left: [String: String]) {
+        guard !(review["held"] as? [String] ?? []).isEmpty else { return ([:], [:]) }
+        beginCall(source)
+        defer { endCall(source) }
+        let sourcePort = try await owner(of: source).port
+        @Sendable func definition(_ port: Int, _ name: String) async throws -> Data {
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&=+")
+            let query = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
+            return try await Self.call(port, "GET", "/v1/type?name=\(query)").data
+        }
+        return try await Self.heldFacts(review, source: { try await definition(sourcePort, $0) },
+                                        target: { try await definition(port, $0) })
+    }
+
+    /// The same with the two owners' `/v1/type` given: each answers a name it
+    /// does not know with `program` null, not with an error.
+    static func heldFacts(_ review: [String: Any], source: (String) async throws -> Data,
+                          target: (String) async throws -> Data) async throws
+        -> (facts: [String: SiblingTransfer.HeldFacts], left: [String: String]) {
+        let held = Set(review["held"] as? [String] ?? [])
+        var asked = Set(SiblingTransfer.namedTypes(in: review)).intersection(held)
+        var work = asked.sorted()
+        var facts: [String: SiblingTransfer.HeldFacts] = [:]
+        var left: [String: String] = [:]
+        func read(_ data: Data) throws -> [String: Any] { try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:] }
+        while let name = work.popLast() {
+            let ours = try read(try await source(name))
+            guard let program = ours["program"] as? [String: Any], ours["shared"] is [String: Any] else {
+                left[name] = "not_shared"
+                continue
+            }
+            let c = program["c"] as? String
+            let theirs = try read(try await target(name))
+            // `same` is the owner's own comparison of the program's type with
+            // the archive's, which is what a take brings.
+            facts[name] = .init(c: c, inTarget: theirs["program"] is [String: Any],
+                                targetHolds: theirs["held"] as? Bool == true, same: theirs["same"] as? Bool == true)
+            for word in SiblingTransfer.typeNames(in: c ?? "") where held.contains(word) && asked.insert(word).inserted {
+                work.append(word)
+            }
+        }
+        return (facts, left)
     }
 
     /// The pairing a pair list gives, checked against both programs: each
@@ -540,13 +610,13 @@ extension GhidraHost {
 
     /// Per record of the target's profile, its shape as a carry between
     /// firmwares reads it.
-    func recordShapes(_ module: SHA256Digest) -> [String: SiblingTransfer.RecordShape] {
+    func recordShapes(_ module: SHA256Digest, sameBoard: Bool = false) -> [String: SiblingTransfer.RecordShape] {
         guard let profile = try? recordProfile(module) else { return [:] }
         let addresses = (try? addressColumns(module)) ?? [:]
         var out: [String: SiblingTransfer.RecordShape] = [:]
         for record in profile.records {
             var shape = SiblingTransfer.RecordShape(key: record.key, addresses: addresses[record.id] ?? [],
-                                                    board: Self.boardRecords.contains(record.id))
+                                                    board: !sameBoard && Self.boardRecords.contains(record.id))
             for column in record.columns {
                 if column.kind == .computed {
                     shape.computed.insert(column.id)

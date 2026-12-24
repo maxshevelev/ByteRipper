@@ -257,6 +257,22 @@ public struct CatalogBook: Codable, Equatable, Sendable {
         return sources(of: module).compactMap(\.firmware).filter { seen.insert($0).inserted }
     }
 
+    /// The boards known for a module (C2), published or not: of the firmware
+    /// its sources give and of their dumps' descriptions; a source whose
+    /// firmware was withdrawn has none, whatever its dump says (C3). Written
+    /// alike, so two names are compared as C3 says.
+    public func boards(of module: SHA256Digest) -> Set<String> {
+        var names: [String] = []
+        for source in sources(of: module) {
+            if let id = source.firmware, let known = firmware(id) {
+                names += known.devices.compactMap { device($0)?.board }
+            }
+            if source.firmware != nil || source.withdrawn.isEmpty,
+               let sha256 = source.dump, let board = dump(sha256)?.description?.board { names.append(board) }
+        }
+        return Set(names.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
+    }
+
     /// The modules standing under a firmware, each once.
     public func modules(in firmware: String) -> [SHA256Digest] {
         var seen = Set<SHA256Digest>()
