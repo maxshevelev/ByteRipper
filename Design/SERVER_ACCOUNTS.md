@@ -262,7 +262,8 @@ one before it.
 ### Making and releasing a card
 
 - Every free text of the card — the description, the records' rows and notes,
-  the groups — is tested for quoted C and for what names a customer's machine (a
+  the plates, the groups, the descriptions of its types and the comments of
+  their fields and values, the comments of its variables — is tested for quoted C and for what names a customer's machine (a
   serial number, a Windows key). One that fails makes no card. The publish
   succeeds all the same, and its answer names the passage.
 - The card is made after the publish's commit, so its failure undoes nothing.
@@ -280,6 +281,8 @@ one before it.
 - Whoever releases a card reads it for what a test does not find: values read
   from one machine's dump, names of files and people, and the review's working
   notes. These are put right in the review, by a new revision, not in the card.
+  A type's text from the shared archive is put right in the archive, and each
+  module that holds the type is published again.
   The records of NM-D562, NM-D711 and NM-E681 held such texts on 2026-12-24;
   their cards are not released before they are put right. The notes are not left
   out instead: they say what is not checked.
