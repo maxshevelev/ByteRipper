@@ -13,6 +13,9 @@
 # The first start makes the admin token and writes it to /data/admin-token.txt,
 # readable by the folder's owner only.
 #
+# It is to start as root, as compose.yaml has it: started as the server's user it
+# counts its own processes among those it waits for.
+#
 # BYTERIPPER_DOMAIN: the name, or names separated by commas, browsers reach the
 # console under — the HTTPS proxy's domain. Without it the console answers only
 # under the container's own addresses.
@@ -67,16 +70,28 @@ server=$!
 # The server's user's processes but this script, which runs as that user when
 # the container is not started as root.
 theirs() { pgrep -u "$user" | grep -vx "$$" || true; }
-stop() {
-    echo "stopping: the server and its Ghidra owners write their work out"
+# Tells them to stop and waits: an owner writes its program out first. Less than
+# the two minutes compose.yaml gives a stop, or Docker kills before the last line.
+finish() {
     theirs | xargs -r kill -TERM 2>/dev/null || true
-    while [ -n "$(theirs)" ]; do sleep 1; done
+    for (( second = 0; second < 110; second++ )); do
+        [ -n "$(theirs)" ] || return 0
+        sleep 1
+    done
+    echo "these did not end in time: $(theirs | tr '\n' ' ')"
+}
+stop() {
+    trap '' TERM INT
+    echo "stopping: the server and its Ghidra owners write their work out"
+    finish
     echo "stopped"
     exit 0
 }
 trap stop TERM INT
-wait "$server"
-status=$?
-# The server ended by itself: its owners are not left running without it.
-theirs | xargs -r kill -TERM 2>/dev/null || true
+# `||`: under `set -e` a server that was killed would end the script here, the
+# container with it, and every owner before it wrote anything out.
+status=0
+wait "$server" || status=$?
+echo "the server ended by itself with status $status: its Ghidra owners write their work out"
+finish
 exit "$status"
