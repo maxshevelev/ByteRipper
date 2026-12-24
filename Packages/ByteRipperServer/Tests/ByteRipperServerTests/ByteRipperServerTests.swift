@@ -825,7 +825,10 @@ final class ServerTests: XCTestCase {
             ("POST", "cas/v1/reviews/\(someModule)", Data(#"{"reading":{"rev":1},"artifact":"\#(artifact.hex)","by":"test"}"#.utf8)),
             ("POST", "cas/v1/import", Data("not a zip".utf8)),
             ("PUT", "cas/v1/refs/project-test", Data(#"{"analyses":[]}"#.utf8)),
-            ("DELETE", "cas/v1/refs/project-test", Data())
+            ("DELETE", "cas/v1/refs/project-test", Data()),
+            // Reads of the whole store.
+            ("POST", "cas/v1/export", Data(#"{"keys":[]}"#.utf8)),
+            ("GET", "cas/v1/verify", Data())
         ]
         for (method, path, body) in past {
             let (refused, words) = try await call(method, path, app, body: body)

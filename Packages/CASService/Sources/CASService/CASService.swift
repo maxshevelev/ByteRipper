@@ -1,6 +1,7 @@
 import CodeAnalysis
 import Foundation
 import HTTPService
+import PlatformKit
 
 /// The store's operations as routes under `/cas/v1` (`Design/SERVER_PLAN.md`
 /// §4). Every write is `ContentStore`'s own call, so what the server refuses
@@ -12,6 +13,7 @@ import HTTPService
 public struct CASService: Sendable {
     public let store: ContentStore
     public let feed: ChangeFeed
+    let wholeStore = WholeStoreReading()
     /// The longest a long poll is held, whatever the client asks.
     public var maxWait: TimeInterval = 60
     /// How often `heartbeat` writes; a test's own.
@@ -35,15 +37,15 @@ public struct CASService: Sendable {
     }
 
     /// Every route names its right (`Design/SERVER_HEADLESS_PLAN.md` §5):
-    /// `cas.read` for what only reads — `export` among them, a POST only
-    /// because it carries a list — and `admin` for what writes the store
-    /// past a publish.
+    /// `cas.read` for what only reads, `admin` for what writes the store past
+    /// a publish and for what reads all of it (`verify`, `export`).
     public func routes() -> HTTPRouter {
         var router = HTTPRouter()
         let prefix = ServedStoreProtocol.prefix
         let store = self.store
         let feed = self.feed
         let maxWait = self.maxWait
+        let wholeStore = self.wholeStore
         let heartbeatInterval = self.heartbeatInterval
 
         router.add("GET", "\(prefix)/hello", access: .rights([.casRead])) { _ in
@@ -204,16 +206,21 @@ public struct CASService: Sendable {
             await feed.rescan()
             return .json(report)
         }
-        router.add("POST", "\(prefix)/export", access: .rights([.casRead])) { request in
+        // The export and the check read every object they are asked for, the
+        // whole store if need be, and no client but the command line has a use
+        // for them: an administrator's.
+        router.add("POST", "\(prefix)/export", access: .rights([.admin])) { request in
             let export = try request.json(ServedStoreProtocol.Export.self)
-            return .bytes(try Self.withTemporaryFile(in: store, nil) { url in
-                try Self.answer { _ = try store.exportBundle(export.keys, to: url) }
-                return try Data(contentsOf: url)
+            return .bytes(try await wholeStore.read("an export") {
+                try Self.withTemporaryFile(in: store, nil) { url in
+                    try Self.answer { _ = try store.exportBundle(export.keys, to: url) }
+                    return try Data(contentsOf: url)
+                }
             }, type: "application/zip")
         }
 
-        router.add("GET", "\(prefix)/verify", access: .rights([.casRead])) { _ in
-            .json(ServedStoreProtocol.Problems(problems: store.verify()))
+        router.add("GET", "\(prefix)/verify", access: .rights([.admin])) { _ in
+            .json(ServedStoreProtocol.Problems(problems: try await wholeStore.read("the check of the store") { store.verify() }))
         }
 
         router.add("GET", "\(prefix)/changes", access: .rights([.casRead])) { request in
@@ -305,5 +312,25 @@ actor IndexMaking {
         making[artifact] = task
         defer { making[artifact] = nil }
         return try await task.value
+    }
+}
+
+/// The calls that read every object of the store, one at a time
+/// (`Design/TOOL_CONTRACTS.md` M14 rule 6): another is refused as busy at once.
+actor WholeStoreReading {
+    private var running: (what: String, since: Date)?
+
+    func read<T: Sendable>(_ what: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        if let running {
+            throw HTTPError(.unavailable, "\(running.what) has been running since "
+                + "\(ISO8601DateFormatter().string(from: running.since)): it reads the whole store, and one such call runs "
+                + "at a time. Nothing was read; send the same call again")
+        }
+        running = (what, Date())
+        defer {
+            running = nil
+            Platform.giveBackFreedMemory()
+        }
+        return try await Task.detached { try body() }.value
     }
 }

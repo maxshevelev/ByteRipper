@@ -15,6 +15,10 @@ public protocol PlatformServices {
     /// loop over every module of a store held gigabytes of it.
     static func step<T>(_ body: () throws -> T) rethrows -> T
 
+    /// Hands the memory this process has freed back to the system. After work
+    /// that parsed much, glibc keeps gigabytes for a next time.
+    static func giveBackFreedMemory()
+
     // MARK: Hashes
 
     static func hasher(_ algorithm: HashAlgorithm) -> any PlatformHasher

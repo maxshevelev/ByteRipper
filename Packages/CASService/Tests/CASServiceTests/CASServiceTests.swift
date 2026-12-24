@@ -512,6 +512,29 @@ final class CASServiceTests: XCTestCase {
 
     // MARK: - The catalogue book
 
+    /// TOOL_CONTRACTS M14 rule 6: what reads the whole store runs one at a
+    /// time, and a failed one frees the place too.
+    func testWhatReadsTheWholeStoreRunsOneAtATime() async throws {
+        let reading = service.wholeStore
+        let first = Task { try await reading.read("an export") { Thread.sleep(forTimeInterval: 0.5); return 1 } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        do {
+            _ = try await reading.read("the check of the store") { 2 }
+            XCTFail("two at once")
+        } catch let error as HTTPError {
+            XCTAssertEqual(error.status.code, 503)
+            XCTAssertTrue(error.message.hasPrefix("an export has been running since"), error.message)
+        }
+        let one = try await first.value
+        XCTAssertEqual(one, 1)
+        do {
+            _ = try await reading.read("an export") { () throws -> Int in throw CocoaError(.fileNoSuchFile) }
+            XCTFail("no failure")
+        } catch is CocoaError {}
+        let after = try await reading.read("the check of the store") { 3 }
+        XCTAssertEqual(after, 3)
+    }
+
     /// Writes the book straight into the store's catalogue folder, as a
     /// process outside the server does. The feed reads the file, whoever
     /// wrote it, so a write by any hand is a step.

@@ -17,12 +17,14 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../CodeAnalysis"),
-        .package(path: "../HTTPService")
+        .package(path: "../HTTPService"),
+        .package(path: "../PlatformKit")
     ],
     targets: [
         .target(name: "CASService", dependencies: [
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
-            .product(name: "HTTPService", package: "HTTPService")
+            .product(name: "HTTPService", package: "HTTPService"),
+            .product(name: "PlatformKit", package: "PlatformKit")
         ]),
         .testTarget(name: "CASServiceTests", dependencies: [
             "CASService",

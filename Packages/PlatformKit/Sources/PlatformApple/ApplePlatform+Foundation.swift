@@ -31,4 +31,7 @@ extension ApplePlatform {
 
 extension ApplePlatform {
     public static func step<T>(_ body: () throws -> T) rethrows -> T { try autoreleasepool(invoking: body) }
+
+    /// The system takes freed memory back by itself.
+    public static func giveBackFreedMemory() {}
 }

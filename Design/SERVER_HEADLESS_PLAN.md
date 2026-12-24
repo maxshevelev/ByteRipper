@@ -247,8 +247,9 @@ the seam without AppKit, so nothing the server links brings AppKit in.
   every one of them in the single answer, not one per attempt, so the app
   and the Ghidra client name them without reading the sentence (decision 4).
 - CAS: `cas.read` for the GETs (hello, objects, analyses, reviews, conflicts,
-  refs, verify, changes) and for `POST export`, which only reads; `admin`
-  for `PUT objects`, `POST analyses`/`reviews`/`import`, `PUT`/`DELETE refs`.
+  refs, changes); `admin` for `PUT objects`, `POST analyses`/`reviews`/`import`,
+  `PUT`/`DELETE refs`, and for `GET verify` and `POST export`, which read the whole
+  store.
 - Ghidra: `ghidra.use` for reads and edits; `publish`, `release` and `forget` need
   `ghidra.use` and `cas.write`. `/mcp`, until it goes (§9), needs both.
 - The console cookie is accepted **only** under `/admin`, so a browser session

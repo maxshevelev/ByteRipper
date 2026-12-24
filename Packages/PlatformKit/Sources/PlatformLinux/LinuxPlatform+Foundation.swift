@@ -127,4 +127,10 @@ private final class LineReader: NSObject, URLSessionDataDelegate, @unchecked Sen
 extension LinuxPlatform {
     /// Nothing is kept past its last use here.
     public static func step<T>(_ body: () throws -> T) rethrows -> T { try body() }
+
+    public static func giveBackFreedMemory() { _ = trimHeap(0) }
 }
+
+/// glibc's `malloc_trim`, whose header the Glibc module leaves out.
+@_silgen_name("malloc_trim")
+private func trimHeap(_ pad: Int) -> Int32
