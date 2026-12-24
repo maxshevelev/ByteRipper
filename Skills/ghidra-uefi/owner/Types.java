@@ -194,10 +194,14 @@ final class Types {
             boolean held = Owner.find(manager, name) != null;
             owner.importTypes(name);
             type = Owner.find(manager, name);
-            if (type == null) throw new Owner.Failure(404, "no type " + name + " in the program or its archives");
+            if (type == null) {
+                owner.refuseOtherBoards(name);
+                throw new Owner.Failure(404, "no type " + name + " in the program or its archives");
+            }
             // Taken from the shared archive by its name: the library's, as a
             // take is (§16.1 L2).
-            shared = !held && owner.reviewImports() != null && Owner.find(owner.reviewImports(), name) != null
+            DataTypeManager lookup = held ? null : owner.sharedLookup();
+            shared = lookup != null && Owner.find(lookup, name) != null
                 && !Harvest.reviewTypes(program).containsKey(name);
             if (shared && edits) throw takenType(List.of(name), false);
         }
@@ -751,7 +755,8 @@ final class Types {
         void read() throws Exception {
             List<DataTypeManager> lookups = new ArrayList<>();
             lookups.add(manager);
-            if (owner.reviewImports() != null) lookups.add(owner.reviewImports());
+            DataTypeManager shared = owner.sharedLookup();
+            if (shared != null) lookups.add(shared);
             if (owner.edk2Types() != null) lookups.add(owner.edk2Types());
             findStandIns(lookups);
             Set<String> bodies = new HashSet<>(declaredNames(c));
@@ -852,7 +857,7 @@ final class Types {
                 }
                 adoptPlace(each);
             }
-            mentioned.forEach(name -> fillMentioned(name, lookups));
+            for (String name : mentioned) fillMentioned(name, lookups);
             // Two archives' types of one path: the copy Ghidra set aside is
             // the one the text has, so that no second one reaches the program.
             List<DataType> all = new ArrayList<>();
@@ -865,10 +870,11 @@ final class Types {
             }
         }
 
-        private Owner.Failure refusal(String message) {
+        private Owner.Failure refusal(String message) throws Owner.Failure {
             String said = String.valueOf(message).replace(STAND_IN, "");
             Matcher missing = Pattern.compile("Undefined data type \"([A-Za-z_][A-Za-z0-9_]*)\"").matcher(String.valueOf(said));
-            if (!missing.find()) return new Owner.Failure(400, "invalid", "the C does not parse: " + said);
+            if (missing.find()) owner.refuseOtherBoards(missing.group(1));
+            else return new Owner.Failure(400, "invalid", "the C does not parse: " + said);
             return new Owner.Failure(400, "unknown_type", "the C names a type nobody holds: " + missing.group(1) + " ("
                 + said + "). " + owner.otherBoards(missing.group(1)) + "Nothing was changed");
         }
@@ -999,7 +1005,7 @@ final class Types {
         }
 
         /** A structure the text only points at, `struct _X *`: the one the program or an archive holds. */
-        private void fillMentioned(String name, List<DataTypeManager> lookups) {
+        private void fillMentioned(String name, List<DataTypeManager> lookups) throws Owner.Failure {
             DataType empty = lone.getDataType(CategoryPath.ROOT, name);
             if (!(empty instanceof Composite composite) || composite.getNumComponents() > 0) return;
             for (DataTypeManager each : lookups) {
@@ -1018,6 +1024,8 @@ final class Types {
                     return;
                 }
             }
+            // Left empty it would stand for the type the program may not take.
+            owner.refuseOtherBoards(name);
         }
 
         /** What the C does not say: kept from the program's type, or read beside the members. */
@@ -1896,6 +1904,8 @@ final class Types {
     DataType takeShared(String name, String revision, JsonObject said) throws Exception {
         DataType theirs = sharedNamed(name, revision), own = ownCopy(theirs);
         checked(own, theirs);
+        com.google.gson.JsonArray came = owner.comingAlong(theirs);
+        if (came.size() > 0) said.add("came_along", came);
         toCome.clear();
         along.clear();
         parts.clear();
@@ -1906,7 +1916,7 @@ final class Types {
         // What came along is the library's as well: held, so the next refresh
         // looks at it too. A part is its structure's.
         along.removeAll(parts);
-        for (String came : along) Harvest.recordTaken(program, came);
+        for (String each : along) Harvest.recordTaken(program, each);
         return taken;
     }
 
@@ -2067,6 +2077,9 @@ final class Types {
 
     /** The whole tree looked at first: every member of another size is named, since each has to be settled. */
     private void checked(DataType own, DataType theirs) throws Owner.Failure {
+        // Before the members: one of another board is not to be taken first.
+        List<JsonObject> others = owner.otherBoardsIn(theirs, own != null && isTaken(own));
+        if (!others.isEmpty()) throw owner.otherBoardRefusal(others);
         JsonArray members = new JsonArray();
         List<String> reasons = new ArrayList<>();
         check(own, theirs, new HashSet<>(), members, reasons);
@@ -2075,6 +2088,15 @@ final class Types {
             + (members.size() > 1 ? ": take them" : ": take " + members.get(0).getAsString())
             + " first, or settle which is right; nothing was changed").with("member", members.get(0));
         throw members.size() > 1 ? failure.with("members", members) : failure;
+    }
+
+    static boolean madeUp(String name) { return MADE_UP.matcher(name).matches(); }
+
+    /** Whether the program holds the type as the shared archive's, by its name or its tag's. */
+    private boolean isTaken(DataType own) {
+        java.util.Set<String> taken = Harvest.takenTypes(program);
+        String name = own.getName();
+        return taken.contains(name) || taken.contains(name.startsWith("_") ? name.substring(1) : "_" + name);
     }
 
     private DataType sharedNamed(String name, String revision) throws Exception {

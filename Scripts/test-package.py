@@ -37,8 +37,10 @@ import uuid
 NUMBERS = itertools.count(1)
 MARK = "BYTERIPPER_TEST_RUN"
 DONE = re.compile(r"Test Case '(?:-\[)?([\w.]+)[ .](\w+)\]?' (passed|failed|skipped) \(([\d.]+) seconds\)")
-# The most tests of one class that one process runs.
+# The most tests of one class that one process runs, and the seconds of the
+# last run from which a class is cut further: its parts then run side by side.
 PIECE = 12
+LONG = 90
 # One class in the container: a temporary folder of its own, and what it leaves
 # running stopped by its mark, as `run` does on the Mac.
 IN_CONTAINER = """
@@ -251,23 +253,30 @@ def main():
     if not chosen:
         sys.exit("no test matches")
     # The run's pieces, each a process: a class, or a part of one that is long.
-    arguments, wanted = {}, {}
+    logs = place.logs
+    logs.mkdir(parents=True, exist_ok=True)
+    times_file = logs / "times.json"
+    times = json.loads(times_file.read_text()) if times_file.exists() else {}
+    arguments, wanted, expected = {}, {}, {}
     for name in dict.fromkeys(test.split("/")[0] for test in chosen):
         mine = [test for test in chosen if test.startswith(f"{name}/")]
-        parts = -(-len(mine) // PIECE)
+        # Each test of a class counted at the class's mean: `per` seconds.
+        last = [each for each in times if re.fullmatch(re.escape(name) + r"(-\d+)?", each)]
+        per = sum(times[each] for each in last) / max(times.get("tests of " + name, every[name]), 1)
+        parts = min(len(mine), max(-(-len(mine) // PIECE), int(per * len(mine) // LONG)))
+        for each in last:
+            del times[each]
+        times["tests of " + name] = len(mine)
         for part in range(parts):
             piece = f"{name}-{part + 1}" if parts > 1 else name
             tests_of = mine[part::parts]
             arguments[piece] = name if len(tests_of) == every[name] else ",".join(tests_of)
             wanted[piece] = len(tests_of)
+            expected[piece] = per * len(tests_of) if last else 1e9
     names = list(arguments)
     products = place.swift("build", "--show-bin-path", capture_output=True, text=True, check=True).stdout.strip()
     bundle = place.bundle(products)
-    logs = place.logs
-    logs.mkdir(parents=True, exist_ok=True)
-    times_file = logs / "times.json"
-    times = json.loads(times_file.read_text()) if times_file.exists() else {}
-    names.sort(key=lambda name: -times.get(name, 1e9))
+    names.sort(key=lambda name: -expected[name])
     began, counts, bad = time.time(), collections.Counter(), []
     with concurrent.futures.ThreadPoolExecutor(asked.j or (6 if asked.linux else 4)) as pool:
         waiting = [pool.submit(place.run, name, arguments[name], bundle) for name in names]

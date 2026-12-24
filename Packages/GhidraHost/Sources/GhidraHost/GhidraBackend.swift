@@ -166,6 +166,7 @@ public struct PublishAnswer: Codable, Sendable {
     public var typesTakenAsOrigin: [String]?
     /// Taken types brought to the shared archive's version before the export.
     public var typesRefreshed: [GhidraHost.TakenRefreshed]?
+    public var typesCameAlong: [GhidraHost.CameAlong]?
     /// Taken types the archive no longer holds: the review's own again.
     public var typesReturned: [String]?
     public var typesAdopted: [String]?
@@ -221,6 +222,7 @@ public struct PublishAnswer: Codable, Sendable {
         typesVersion = publication?.typesVersion
         typesTakenAsOrigin = publication.flatMap { $0.typesTakenAsOrigin.isEmpty ? nil : $0.typesTakenAsOrigin }
         typesRefreshed = publication.flatMap { $0.typesRefreshed.isEmpty ? nil : $0.typesRefreshed }
+        typesCameAlong = publication.flatMap { $0.typesCameAlong.isEmpty ? nil : $0.typesCameAlong }
         typesReturned = publication.flatMap { $0.typesReturned.isEmpty ? nil : $0.typesReturned }
         typesAdopted = publication.flatMap { $0.typesAdopted.isEmpty ? nil : $0.typesAdopted }
         typesHeld = publication.flatMap { $0.typesHeld.isEmpty ? nil : $0.typesHeld }
@@ -252,6 +254,7 @@ public struct PublishAnswer: Codable, Sendable {
         case typesVersion = "types_version"
         case typesTakenAsOrigin = "types_taken_as_origin"
         case typesRefreshed = "types_refreshed"
+        case typesCameAlong = "types_came_along"
         case typesReturned = "types_returned"
         case typesAdopted = "types_adopted"
         case typesHeld = "types_held"

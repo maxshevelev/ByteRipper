@@ -62,6 +62,8 @@ final class Bench {
         decompiler.openProgram(program);
         set("decompiler", decompiler);
         set("decompilers", new ExportCode.Decompilers(program, decompiler));
+        // A module of no known board, until a case says its boards.
+        set("boards", new java.util.TreeSet<String>());
         if (types != null) set("archive", FileDataTypeManager.openFileArchive(types, false));
         Harvest.recordBaseline(program);
         program.endTransaction(transaction, true);
@@ -88,7 +90,7 @@ final class Bench {
 
     // MARK: - The owner's parts
 
-    private void set(String name, Object value) throws Exception {
+    void set(String name, Object value) throws Exception {
         Field field = Owner.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(owner, value);
@@ -302,6 +304,7 @@ final class Bench {
     void run(Pattern only) throws Exception {
         for (Named each : cases) {
             if (only != null && !only.matcher(each.name()).find()) continue;
+            if (met++ % parts != part) continue;
             long began = System.nanoTime();
             String wrong = null;
             try {
@@ -323,7 +326,14 @@ final class Bench {
         folder.delete();
     }
 
+    /** This process runs each case whose number among the chosen leaves `part` by `parts`. */
+    private static int part = 0, parts = 1, met = 0;
+
     public static void main(String[] args) throws Exception {
+        if (args.length > 3) {
+            part = Integer.parseInt(args[2]);
+            parts = Integer.parseInt(args[3]);
+        }
         long began = System.nanoTime();
         Application.initializeApplication(new GhidraApplicationLayout(), new HeadlessGhidraApplicationConfiguration());
         File types = args.length > 0 && !args[0].isEmpty() ? new File(args[0]) : null;
@@ -336,7 +346,8 @@ final class Bench {
         SharedTypeCases.nds32().run(only);
         SharedTypeCases.keil().run(only);
         System.out.printf("%d passed, %d failed in %.1f s%n", passed, failures.size(), (System.nanoTime() - began) / 1e9);
+        System.out.println("CASES " + part + " " + met + " " + passed + " " + failures.size());
         for (String name : failures) System.out.println("FAILED " + name);
-        System.exit(failures.isEmpty() && passed > 0 ? 0 : 1);
+        System.exit(failures.isEmpty() ? 0 : 1);
     }
 }

@@ -7,6 +7,16 @@ import Foundation
 /// verifier on its ticket.
 extension GhidraHost {
     /// One taken type a publish brought to the archive's version.
+    /// A type a take or a publish brought with another (§16.1 L7).
+    public struct CameAlong: Codable, Equatable, Sendable {
+        public var name: String
+        /// Nil when nobody has named one yet.
+        public var library: String?
+        public var broughtBy: String
+
+        private enum CodingKeys: String, CodingKey { case name, library, broughtBy = "brought_by" }
+    }
+
     public struct TakenRefreshed: Codable, Equatable, Sendable {
         public var name: String
         /// The size or a field's offset or size changed.
@@ -20,6 +30,7 @@ extension GhidraHost {
         public var renamedFields: [String]?
         /// The functions whose plates, comments or locals still name an old field.
         public var stillNamedIn: [String]?
+        public var cameAlong: [CameAlong]?
 
         public init(name: String, layoutChanged: Bool, oldLayout: String? = nil, newLayout: String? = nil,
                     uses: [String]? = nil, renamedFields: [String]? = nil, stillNamedIn: [String]? = nil) {
@@ -40,6 +51,7 @@ extension GhidraHost {
             case uses
             case renamedFields = "renamed_fields"
             case stillNamedIn = "still_named_in"
+            case cameAlong = "came_along"
         }
     }
 
@@ -97,9 +109,11 @@ extension GhidraHost {
     private struct NotTaken: Decodable {
         var name: String
         var reason: String
+        /// The refusal by name, where it has one of its own.
+        var code: String?
 
         var warning: PublishWarning {
-            PublishWarning(.typesRefresh, "\(name) was not brought to the shared archive's version: \(reason)")
+            PublishWarning(code == "other_board" ? .otherBoard : .typesRefresh, "\(name) was not brought to the shared archive's version: \(reason)")
         }
     }
 
@@ -227,6 +241,8 @@ extension GhidraHost {
               let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var preview: [String: Any] = [:]
         for key in ["renamed", "set_aside", "updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
+        let along = (preview["updated"] as? [[String: Any]] ?? []).flatMap { $0["came_along"] as? [Any] ?? [] }
+        if !along.isEmpty { preview["types_came_along"] = along }
         if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
         return preview
     }
@@ -403,7 +419,41 @@ extension GhidraHost {
         }
         try await refreshArchiveCopy(bits: bits)
         answer["version"] = version.version
+        do {
+            let left = try await boardMembers(bits: bits, names: changed)
+            if !left.isEmpty { answer["warnings"] = left.map { ["code": "board_member", "text": $0.text] } }
+        } catch {
+            answer["warnings"] = [["code": "board_member", "text": "whether one of these is now made of a board's type was not "
+                                   + "checked: \(error)"]]
+        }
         return try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+    }
+
+    /// Of the shared types as they are now: those `names` name, or that are
+    /// made of one of them, which are another library's made of a board's.
+    /// Only an owner reads an archive: a running one of the group, else one
+    /// started for it.
+    private func boardMembers(bits: String, names: [String]) async throws -> [BoardMember] {
+        let group = GhidraProject.all(in: configuration.projectsRoot).filter { project in
+            (try? project.state()).map { Self.typeGroup($0) == bits } == true
+        }
+        guard !group.isEmpty else { return [] }
+        let (folder, _) = try await archiveWorkingCopy(bits: bits)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let body = try JSONSerialization.data(withJSONObject: ["archive": folder.path, "names": names, "holders": true] as [String: Any])
+        // One that runs and has no call first, then the busy ones, then the rest;
+        // three tries, so that a store of broken projects is not opened whole.
+        func rank(_ project: GhidraProject) -> Int { livingOwner(project) == nil ? 2 : (inFlight[project.module] ?? 0) > 0 ? 1 : 0 }
+        var failure: Error?
+        for reader in group.sorted(by: { rank($0) < rank($1) }).prefix(3) {
+            beginCall(reader.module)
+            defer { endCall(reader.module) }
+            do {
+                let data = try await Self.call(try await owner(of: reader.module).port, "POST", "/v1/types/board-members", body: body).data
+                return BoardMember.read(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
+            } catch { failure = error }
+        }
+        throw failure ?? GhidraHostError(.owner, "no owner could read the shared types")
     }
 }
 

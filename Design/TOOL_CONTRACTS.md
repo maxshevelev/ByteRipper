@@ -768,7 +768,7 @@ was stored.
 | `reads_module_data` | each datum with address, name, type | name and type it, cite it, or remove |
 | `calls_outside`, `calls_wrong_library` | each callee | propose the callee first, or remove |
 | `taken_out` | with the reason and whose addresses it uses | remove |
-| `board_type` | an entry's text names a type of a board's library (§16.1 L7); each type and board. An entry the registry already holds stays and is listed only | name a type of the chip or a number; or correct the type's library |
+| `board_type` | an entry's text names a type of a board's library (§16.1 L7); each type and board. An entry the registry holds whose text names that type already stays and is listed only (§8.4); a change that brings one in is refused as a new entry is | name a type of the chip or a number; or correct the type's library |
 | `writes_lost` | writes made before were lost with their owner (§2.2, W3) | `ghidra_take` |
 | `name_taken` | another entry has the name; which one, and how it differs | another name, or link |
 | `replaces_entry` | the fields, the version, the module that wrote it, the holders | `take_text` and add; or propose |
@@ -800,6 +800,7 @@ revision is stored. All of them are kept, none takes another's place.
 | `project_kept` | the project was not packed into the store |
 | `other_board` | a held type stays at its version, since the newer one would bring another board's type (§16.1 L7) |
 | `board_member` | a type this publish shares is made of a board's (§16.1 L7) |
+| `board_type` | the text the registry holds of an offered entry names a board's type already: it stays (§7.6, §8.3) |
 
 **P12.** Which entry an offered function became is said by the registry's write, with the
 version, and by nothing else: the links of the stored revision and the project's marks are

@@ -105,7 +105,8 @@ extension GhidraHost {
     func refreshArchiveCopy(bits: String) async throws {
         guard let current = try await writer.readTypeArchive(bits: bits) else { return }
         try FileManager.default.createDirectory(at: configuration.projectsRoot, withIntermediateDirectories: true)
-        for (stored, local) in Self.archiveFileNames(bits: bits) {
+        // The records first: a type seen before its record would be no board's.
+        for (stored, local) in Self.archiveFileNames(bits: bits).sorted(by: { $0.key > $1.key }) {
             let source = current.folder.appendingPathComponent(stored)
             let target = configuration.projectsRoot.appendingPathComponent(local)
             let data = try Data(contentsOf: source)
@@ -137,6 +138,8 @@ extension GhidraHost {
         var layout: [String]
         /// Types an agreed description no longer fits: none was written.
         var moved: [String]
+        /// Types of another library this left made of a board's (§16.1 L7).
+        var boardMembers: [BoardMember]
 
         init(_ data: Data) {
             let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
@@ -149,12 +152,57 @@ extension GhidraHost {
             unlabelled = answer["unlabelled"] as? [String] ?? []
             layout = answer["layout"] as? [String] ?? []
             moved = answer["moved"] as? [String] ?? []
+            boardMembers = BoardMember.read(answer)
         }
 
         /// The conflicts that are a type the archive holds differently: a
-        /// withdrawn name stays in its program, as it did before versions.
-        var replacements: [String] {
-            conflicts.filter { !(origins[$0] ?? "").hasPrefix("withdrawn ") }
+        /// withdrawn name stays in its program, as it did before versions, and
+        /// so does one kept out by another board's name (§16.1 L7).
+        var replacements: [String] { conflicts.filter { !GhidraHost.staysInModule(origins[$0]) } }
+    }
+
+    /// Whether a type's `type_conflict_origins` says that it stays the module's
+    /// whatever it says: `withdrawn <name>`, `other_board <board> <name>`.
+    nonisolated static func staysInModule(_ origin: String?) -> Bool {
+        ["withdrawn ", "other_board "].contains { origin?.hasPrefix($0) == true }
+    }
+
+    /// A type whose library is no board's, made of a type that is a board's.
+    struct BoardMember: Decodable, Equatable, Sendable {
+        var name, library, member: String
+        var memberLibrary: String
+
+        private enum CodingKeys: String, CodingKey { case name, library, member, memberLibrary = "member_library" }
+
+        static func read(_ answer: [String: Any]) -> [BoardMember] {
+            guard let rows = answer["board_members"], let data = try? JSONSerialization.data(withJSONObject: rows) else { return [] }
+            return (try? JSONDecoder().decode([BoardMember].self, from: data)) ?? []
+        }
+
+        var text: String {
+            "\(name) (\(library)) is made of \(member), which is \(memberLibrary)'s: a module of another board will not be able to "
+                + "take it. Give it a type of the chip or a plain number in that place, or correct the library of one of the two "
+                + "(`ghidra_type_library`)"
+        }
+    }
+
+    /// Tells a running owner the boards its module is of, as the catalogue
+    /// knows them now (§16.1 L7); nothing when it was told the same. A
+    /// catalogue that cannot be read is not "no board", nor what it said last:
+    /// the owner is told so and refuses what depends on it.
+    func tellBoards(_ module: SHA256Digest, _ record: OwnerRecord) async {
+        do {
+            var boards: Set<String>?
+            do { boards = try catalogBook().boards(of: module) } catch {
+                configuration.log("the boards of \(module.hex.prefix(8)) cannot be read: \(error)")
+            }
+            if let boards, let told = boardsTold[module], told.owner == record, told.boards == boards { return }
+            boardsTold[module] = nil
+            _ = try await Self.call(record.port, "POST", "/v1/boards", body: try JSONSerialization.data(
+                withJSONObject: ["boards": boards.map { $0.sorted() as Any } ?? NSNull()]))
+            boardsTold[module] = boards.map { (record, $0) }
+        } catch {
+            configuration.log("the boards of \(module.hex.prefix(8)) were not told to its owner: \(error)")
         }
     }
 
@@ -169,6 +217,7 @@ extension GhidraHost {
         var refusal: String?
         /// Agreed proposals left out, and why.
         var warnings: [String] = []
+        var boardMembers: [BoardMember] = []
     }
 
     /// The publish's types decided while it holds the store: merged into a
@@ -246,7 +295,7 @@ extension GhidraHost {
                 : "taken from the module that wrote them, no other \(bits) module holding them: "
                     + takenAsOrigin.joined(separator: ", "))
         return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: takenAsOrigin,
-                             warnings: moved.warnings)
+                             warnings: moved.warnings, boardMembers: merged.boardMembers)
     }
 
     /// An EC module's types decided: nothing refuses, what differs stays the
@@ -309,7 +358,7 @@ extension GhidraHost {
                 : "taken from the module that wrote them, no other \(bits) module holding them: "
                     + origin.joined(separator: ", "))
         return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: origin,
-                             warnings: warnings)
+                             warnings: warnings, boardMembers: merged.boardMembers)
     }
 
     /// Whether every replaced type was written into the shared archive by

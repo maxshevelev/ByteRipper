@@ -1253,8 +1253,9 @@ public enum GhidraTools {
                     is named rather than guessed. Paged by `offset` and `limit`; `total` is how many \
                     match. With `contains`, `in_archives` lists what the review archive and EDK2 hold under that \
                     name and the program does not yet: it needs no definition, and is taken in when first used. \
-                    One with `other_board` describes another EC's board: check it with `ghidra_type_definition`, \
-                    and take it with `ghidra_type` and `take_shared`.
+                    One with `other_board` does not come by its name: in an EC module read it with \
+                    `ghidra_type_definition` and take it with `ghidra_type` and `take_shared`; in a UEFI module, and \
+                    where the take is refused, it is another board's or made of one.
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,
@@ -1874,7 +1875,9 @@ public enum GhidraTools {
                   + "have no place (`row_items_left_out`), an EC RAM offset placed through `data`; between "
                   + "boards gpio and smbus_peers are the board's wiring and do not carry; nor do a type named for the source's "
                   + "board (…_NM_D562) or holding one — a datum so typed carries its name — and the type and "
-                  + "comments of a GPIO port register (`unplaced`: board_type, board_wiring). The description "
+                  + "comments of a GPIO port register (`unplaced`: board_type, board_wiring). In any transfer a shared type "
+                  + "whose library is another board's than this module's stays behind too, listed as other_board; "
+                  + "what named it carries without it (board_type). The description "
                   + "and origin stay the "
                   + "module's own. A source address the pairs give no place is written with the source's board "
                   + "after it (\"0x23644 (NM-D562)\"). The answer adds `planned` (each write: what, place, its "
@@ -2206,7 +2209,8 @@ public enum GhidraTools {
                   + "library's: it is not this module's to offer back, each publish first brings it to the archive's "
                   + "version (`types_refreshed`), and in a UEFI module an edit of it here is refused (`taken_type`): "
                   + "change it with `ghidra_type_propose`. In an EC module the edit is kept and the type is the "
-                  + "module's own from then on (`no_longer_shared`). A type taken by its name is the same. Take a type another module wrote "
+                  + "module's own from then on (`no_longer_shared`). What came with it is in `came_along`. A type of "
+                  + "another board, or made of one, is refused (`other_board`), each named with its board and the way out. A type taken by its name is the same. Take a type another module wrote "
                   + "instead of defining it again; after an applied proposal, said on the ticket, nothing is to do.",
                   ["c": AgentSchema.string("The C text."),
                    "name": AgentSchema.string("Without `c`: the type to describe, comment or delete."),
@@ -2330,7 +2334,9 @@ public enum GhidraTools {
                 the publish takes it and says so in `types_taken_as_origin`; with another holder the refusal \
                 names it. A name withdrawn from \
                 the archive does not refuse: it is listed in `type_conflicts`, its `type_conflict_origins` \
-                saying `withdrawn`, and stays in this module only. \
+                saying `withdrawn`, and stays in this module only. So does an own type under a name the archive \
+                holds as another board's, and a type made of it (`other_board <board> <the type it is for>`): give it this \
+                board's suffix, or correct the library. \
                 An EC module's types describe its board, so none of them refuses: one that says \
                 anything else than the shared type of its name — another value, field, comment or \
                 description — or holds such a type stays in this module only and is listed in \

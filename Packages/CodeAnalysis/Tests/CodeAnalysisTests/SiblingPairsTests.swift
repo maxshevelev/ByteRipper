@@ -147,6 +147,55 @@ final class SiblingPairsTests: XCTestCase {
         XCTAssertTrue(again.isEmpty, "a re-run finds it there: \(again.map(\.body))")
     }
 
+    /// TOOL_CONTRACTS §16.1 L7: a shared type of another board's than the
+    /// target's stays behind and what names it carries without it, a second
+    /// time too; the source's name is no matter.
+    func testAnotherBoardsSharedTypeIsLeftOutOfEachRow() throws {
+        let source: [String: Any] = [
+            "held": ["PINS", "CHIP"],
+            "functions": ["0x100": ["name": "PwrTick", "signature": "void PwrTick(PINS *Pins, CHIP *Chip)",
+                                    "params": [["ordinal": 0, "name": "Pins", "type": "PINS *"], ["ordinal": 1, "name": "Chip", "type": "CHIP *"]]]],
+            "data": ["0x80010": ["name": "gPins", "type": "PINS"], "0x80410": ["name": "gUser", "type": "struct _PINS *"]],
+            "groups": [["name": "Pins", "description": "The pins.", "functions": ["0x100"], "types": ["PINS", "CHIP"]],
+                       ["name": "Only", "types": ["PINS"]]],
+            "equates": ["0x104": ["0": ["name": "PIN_A", "enum": "PINS", "value": "0x1"]]],
+            "types": [["name": "USER", "c": "typedef struct _USER {\n    PINS *P;\n} USER;"]]]
+        var given = try input(source)
+        given.sameBoard = true
+        given.held = ["CHIP": .init(c: "typedef struct _CHIP { int A; } CHIP;", inTarget: false, targetHolds: false, same: false)]
+        given.heldLeft = ["PINS": "other_board"]
+        let plan = SiblingTransfer.plan(given)
+        XCTAssertTrue(writes(plan, "set/signature").isEmpty)
+        let params = Dictionary(uniqueKeysWithValues: writes(plan, "rename/variable").map { ($0["name"] as? String ?? "", $0["type"] as? String) })
+        XCTAssertEqual(params, ["Pins": nil, "Chip": "CHIP *"])
+        XCTAssertEqual(writes(plan, "set/data").compactMap { $0["name"] as? String }.sorted(), ["gPins", "gUser"])
+        XCTAssertTrue(writes(plan, "set/data").allSatisfy { $0["type"] == nil })
+        XCTAssertTrue(writes(plan, "set/equate").isEmpty)
+        XCTAssertEqual(writes(plan, "type").compactMap { $0["name"] as? String }, ["CHIP"], "taken; USER is made of the board's")
+        XCTAssertEqual(plan.unplaced.filter { $0.reason == "other_board" }.map(\.source), ["PINS", "USER"])
+
+        let held: [String: Any] = [
+            "functions": ["0x300": ["name": "PwrTick", "params": [["ordinal": 0, "name": "Pins", "type": "uint"], ["ordinal": 1, "name": "Chip", "type": "CHIP *"]]]],
+            "data": ["0x80020": ["name": "gPins"], "0x80438": ["name": "gUser"]],
+            "groups": [["name": "Pins", "description": "The pins.", "functions": ["0x300"], "types": ["CHIP"]]]]
+        var again = try input(source, target: held, previous: source)
+        again.sameBoard = true
+        again.heldLeft = given.heldLeft
+        let second = SiblingTransfer.plan(again)
+        XCTAssertTrue(second.conflicts.isEmpty, "\(second.conflicts)")
+        XCTAssertTrue(writes(second, "set/data").isEmpty && writes(second, "rename/variable").isEmpty
+                      && writes(second, "set/group").isEmpty, "\(second.writes.map(\.body))")
+
+        // Groups carry between modules of one firmware line, without a pair list.
+        given.pairs = nil
+        let plain = SiblingTransfer.plan(given)
+        XCTAssertEqual(writes(plain, "set/group").map { $0["name"] as? String }, ["Pins"], "a group of the left type alone is none")
+        XCTAssertEqual(writes(plain, "set/group").first?["types"] as? [String], ["CHIP"])
+        XCTAssertTrue(plain.unplaced.contains { $0.what == "group type" && $0.source == "Pins" && $0.reason == "board_type" })
+        again.pairs = nil
+        XCTAssertTrue(writes(SiblingTransfer.plan(again), "set/group").isEmpty)
+    }
+
     func testTheSourceBoardsOwnStaysBehind() throws {
         let source: [String: Any] = [
             "functions": ["0x100": ["name": "PwrTick", "params": [["ordinal": 0, "name": "Flags", "type": "HOST_STATE *"]]]],

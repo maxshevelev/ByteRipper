@@ -128,7 +128,7 @@ extension GhidraHost {
         let (raw, headers) = try await Self.call(record.port, "POST", "/v1/publish?dry_run=1", timeout: 3600)
         let origins = Self.typeOrigins(headers["x-owner-type-origins"])
         let names = (headers["x-owner-type-conflicts"] ?? "").split(separator: ",").map(String.init)
-            .filter { !(origins[$0] ?? "").hasPrefix("withdrawn ") }
+            .filter { !Self.staysInModule(origins[$0]) }
         var moduleC: [String: String] = [:]
         var sharedC: [String: String] = [:]
         for name in names {
@@ -149,12 +149,10 @@ extension GhidraHost {
 
     /// TOOL_CONTRACTS §16.1 L2: why an EC module may not propose its own
     /// `name` over the archive's, or nil when it may. The archive's type must
-    /// have a library; a board's (`board:<board>`) only when the module is that
-    /// board's image — its name, which the person gave it, names the board, or,
-    /// when the name names none, it wrote or holds (`held`) a type of that board; any other library only
-    /// when the text names no board the archive knows.
-    nonisolated static func ecProposalRefusal(name: String, origins: [String: Any], module: String,
-                                              moduleName: String = "", held: [String] = [],
+    /// have a library; a board's (`board:<board>`) only when it is one of
+    /// `boards`, the module's own as the catalogue knows them (L7); any other
+    /// library only when the text names no board the archive knows.
+    nonisolated static func ecProposalRefusal(name: String, origins: [String: Any], boards own: Set<String>,
                                               text: String) -> String? {
         func entry(_ key: String) -> [String: Any]? { origins[key] as? [String: Any] }
         let twin = name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
@@ -169,29 +167,17 @@ extension GhidraHost {
             let pattern = "(?<![A-Za-z0-9])" + parts.joined(separator: "[-_]") + "(?![A-Za-z0-9])"
             return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }
-        let heldNames = Set(held.flatMap { [$0, $0.hasPrefix("_") ? String($0.dropFirst()) : "_" + $0] })
-        var boards: Set<String> = []
-        var ownBoards: Set<String> = []
-        for (key, value) in origins {
-            guard let record = value as? [String: Any], let other = record["library"] as? String,
-                  other.hasPrefix("board:") else { continue }
-            let board = String(other.dropFirst("board:".count))
-            boards.insert(board)
-            if (record["module"] as? String)?.lowercased() == module.lowercased() || heldNames.contains(key) {
-                ownBoards.insert(board)
-            }
+        func board(_ library: String) -> String? {
+            library.hasPrefix("board:") ? library.dropFirst("board:".count).trimmingCharacters(in: .whitespaces) : nil
         }
-        // The name the person gave decides when it names a board: a type of
-        // another board taken by mistake does not make the module its image.
-        let byName = boards.filter { names($0, in: moduleName) }
-        if !byName.isEmpty { ownBoards = byName }
-        if library.hasPrefix("board:") {
-            let board = String(library.dropFirst("board:".count))
-            if ownBoards.contains(board) { return nil }
-            return "\(name) is \(board)'s type (\(library)) and nothing says this module is that board's image — its name "
-                + "does not name the board and it neither wrote nor holds a type of it: a type that differs "
-                + "because the boards differ is no proposal but this board's own, under its suffix and `board:<board>` "
-                + "(ghidra-ec rule 2a)"
+        let boards = Set(origins.values.compactMap { (($0 as? [String: Any])?["library"] as? String).flatMap(board) })
+        if let board = board(library) {
+            if own.contains(board.lowercased()) { return nil }
+            return "\(name) is \(board)'s type (\(library)) and " + (own.isEmpty
+                ? "no board is known for this module: name it with `code_catalog_link`. Else "
+                : "this module's board is \(own.sorted().joined(separator: ", ").uppercased()): ")
+                + "a type that differs because the boards differ is no proposal but this board's own, under its suffix and "
+                + "`board:<board>` (TOOL_CONTRACTS §16.1 L7)"
         }
         let named = boards.sorted().filter { names($0, in: text) }
         guard named.isEmpty else {
@@ -232,16 +218,9 @@ extension GhidraHost {
             let sidecar = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
                 .first { $0.lastPathComponent.hasSuffix(".gdt.origin.json") }
             let origins = sidecar.flatMap { try? JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as? [String: Any] } ?? [:]
-            // What the module's last published review holds.
-            var held: [String] = []
-            if let review = (try? await writer.newestAnalyses())?.first(where: { $0.module.sha256 == module })?.reading?.review,
-               let data = try? await writer.readObject(review),
-               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-                held = object["held"] as? [String] ?? []
-            }
+            let boards = try catalogBook().boards(of: module)
             for name in moduleC.keys.sorted() {
-                if let why = Self.ecProposalRefusal(name: name, origins: origins, module: module.hex, moduleName: state.module.name,
-                                                    held: held, text: change.proposedText(of: name)) {
+                if let why = Self.ecProposalRefusal(name: name, origins: origins, boards: boards, text: change.proposedText(of: name)) {
                     throw GhidraHostError(.refused, why, status: 409)
                 }
             }
@@ -270,20 +249,23 @@ extension GhidraHost {
         /// The type its description is kept on; nil for a function type, and
         /// for a typedef that only gives another type a second name.
         var describedOn: String?
+        /// A take of it is refused for another board's type (§16.1 L7).
+        var otherBoard = false
     }
 
     func sharedDefinition(_ module: SHA256Digest, name: String) async throws -> SharedDefinition {
         beginCall(module)
         defer { endCall(module) }
         let record = try await owner(of: module)
-        let data = try await Self.call(record.port, "GET", "/v1/type?" + FormQuery.encode(["name": name])).data
+        let data = try await Self.call(record.port, "GET", "/v1/type?" + FormQuery.encode(["name": name, "other_boards": "1"])).data
         guard let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw GhidraHostError(.owner, "the owner's answer about \(name) is no object")
         }
         let program = answer["program"] as? [String: Any], shared = answer["shared"] as? [String: Any]
         return SharedDefinition(c: shared?["c"] as? String ?? "", description: shared?["description"] as? String ?? "",
                                 inProgram: !(program?["c"] as? String ?? "").isEmpty, revision: program?["revision"] as? String,
-                                describedOn: shared?["described_on"] as? String)
+                                describedOn: shared?["described_on"] as? String,
+                                otherBoard: (answer["other_boards"] as? [Any])?.isEmpty == false)
     }
 
     /// All descriptions of one proposal together, in bytes.
@@ -352,7 +334,7 @@ extension GhidraHost {
                 throw refused("the shared types hold no \(name): a type of this module's own is defined with "
                     + "`ghidra_type`, not proposed")
             }
-            if texts[name] == nil, !held.inProgram {
+            if texts[name] == nil, !held.inProgram, !held.otherBoard {
                 throw refused("this module neither holds \(name) nor has a type of that name: a proposal is about a type "
                     + "the module knows")
             }

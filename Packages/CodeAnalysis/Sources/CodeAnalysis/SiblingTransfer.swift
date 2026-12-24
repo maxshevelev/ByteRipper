@@ -191,13 +191,16 @@ public enum SiblingTransfer {
         /// does not say — an enum's width, the description — and, for one the
         /// review never defined itself, its C. Read from the source's program.
         public var types: [String: TypeFacts] = [:]
-        /// The library types the source holds, given only for a target of the
-        /// same board that finds no shared type by its name (an EC module):
+        /// The library types the source holds that are no other board's, given
+        /// only for a target that finds no shared type by its name (an EC module):
         /// those a carried item names are taken into it first.
         public var held: [String: HeldFacts] = [:]
         /// The library types the source holds that are not taken, with why:
         /// one a carried item names is listed.
         public var heldLeft: [String: String] = [:]
+        /// Of those, the ones that are another board's than the target's
+        /// (§16.1 L7): what names one carries without it.
+        var otherBoards: Set<String> { Set(heldLeft.filter { $0.value == "other_board" }.keys) }
         /// Both modules are of one board: its own types and wiring carry.
         public var sameBoard = false
         /// Between two firmwares: the pairs that place everything, in place
@@ -403,7 +406,7 @@ public enum SiblingTransfer {
     public static func plan(_ input: Input) -> Plan {
         var given = input
         var behind: [Unplaced] = []
-        if input.pairs != nil { (given, behind) = withoutTheBoard(input) }
+        if input.pairs != nil || !input.otherBoards.isEmpty { (given, behind) = withoutTheBoard(input) }
         var planner = Planner(given)
         planner.run()
         planner.plan.unplaced += behind
@@ -414,8 +417,10 @@ public enum SiblingTransfer {
     /// out of the source's review and the previous one before anything is
     /// compared, so a re-run finds what the first run wrote: a type named
     /// for the board (`…_NM_D562`) or holding one — a datum, a parameter, a
-    /// local keeps its name, a signature naming one is left whole — and the
-    /// type and comments of a register of the board's wiring.
+    /// local keeps its name, a signature naming one is left whole and its
+    /// parameters keep their names — and the type and comments of a register
+    /// of the board's wiring. Between any two modules, a shared type that is
+    /// another board's than the target's (§16.1 L7), and one made of it.
     static func withoutTheBoard(_ input: Input) -> (Input, [Unplaced]) {
         let board = boardTypes(input)
         func named(_ text: Any?) -> Bool {
@@ -426,7 +431,11 @@ public enum SiblingTransfer {
             guard let at = address(key) else { return false }
             return input.boardRegisters.contains { $0.contains(at) }
         }
-        var behind: [Unplaced] = []
+        var behind = input.otherBoards.sorted().map { Unplaced(what: "type", source: $0, reason: "other_board") }
+        // The source's own types that go with them; those of its board's name go unsaid, as before.
+        behind += board.subtracting(boardTypes(input, shared: [])).filter { !input.otherBoards.contains($0.hasPrefix("_") ? String($0.dropFirst()) : "_" + $0) }
+            .subtracting(input.otherBoards).sorted()
+            .map { Unplaced(what: "type", source: $0, reason: "other_board") }
         func clean(_ document: [String: Any]?, list: Bool) -> [String: Any]? {
             guard var document else { return nil }
             func note(_ what: String, _ at: String, _ reason: String) {
@@ -487,6 +496,18 @@ public enum SiblingTransfer {
                 }
                 document["equates"] = equates
             }
+            // A group without its last member is no group: the owner makes none.
+            if let groups = document["groups"] as? [[String: Any]] {
+                document["groups"] = groups.compactMap { group -> [String: Any]? in
+                    guard let types = group["types"] as? [String], types.contains(where: board.contains) else { return group }
+                    note("group type", group["name"] as? String ?? "", "board_type")
+                    var group = group
+                    let kept = types.filter { !board.contains($0) }
+                    group["types"] = kept
+                    let members = ["functions", "variables"].contains { (group[$0] as? [Any])?.isEmpty == false }
+                    return members || !kept.isEmpty ? group : nil
+                }
+            }
             if let types = document["types"] as? [[String: Any]] {
                 document["types"] = types.filter { !board.contains($0["name"] as? String ?? "") }
             }
@@ -519,16 +540,19 @@ public enum SiblingTransfer {
         return found
     }
 
-    /// The types named for the source's board, and every type that holds one.
-    static func boardTypes(_ input: Input) -> Set<String> {
-        guard let label = input.sourceLabel, !input.sameBoard else { return [] }
-        let suffix = "_" + label.replacingOccurrences(of: "-", with: "_")
+    /// The types named for the source's board, those `shared` names, and every type that holds one.
+    static func boardTypes(_ input: Input, shared: Set<String>? = nil) -> Set<String> {
+        let shared = shared ?? input.otherBoards
+        let suffix = input.sameBoard ? nil : input.sourceLabel.map { "_" + $0.replacingOccurrences(of: "-", with: "_") }
+        guard suffix != nil || !shared.isEmpty else { return [] }
         var texts: [String: String] = [:]
         for type in input.source["types"] as? [[String: Any]] ?? [] {
             if let name = type["name"] as? String, let c = type["c"] as? String { texts[name] = c }
         }
         for (name, facts) in input.types where texts[name] == nil { if let c = facts.c { texts[name] = c } }
-        var board = Set(texts.keys.filter { $0.hasSuffix(suffix) })
+        // A row may be written with the structure's tag, or with the typedef.
+        let twins = shared.map { $0.hasPrefix("_") ? String($0.dropFirst()) : "_" + $0 }
+        var board = shared.union(twins).union(texts.keys.filter { name in suffix.map(name.hasSuffix) ?? false })
         var grew = true
         while grew {
             grew = false

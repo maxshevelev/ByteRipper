@@ -21,6 +21,16 @@ final class SiblingHeldTypesTests: XCTestCase {
         }
     }
 
+    /// TOOL_CONTRACTS §16.1 L7: another board's type stays behind, by its library, not by the two modules' boards.
+    func testAnotherBoardsTypeIsLeftBehind() async throws {
+        let (facts, left) = try await GhidraHost.heldFacts(review, source: source) { name in
+            name == "PORT" ? Data(#"{"program": null, "other_boards": [{"name": "PIN", "board": "NM-D562", "brought_by": "PORT"}]}"#.utf8)
+                : Data(#"{"program": null, "other_boards": []}"#.utf8)
+        }
+        XCTAssertEqual(left["PORT"], "other_board")
+        XCTAssertNil(facts["PORT"])
+    }
+
     func testOnlyWhatIsNamedIsAskedWithItsMembers() async throws {
         let (facts, left) = try await GhidraHost.heldFacts(review, source: source) { name in
             // Another category and words, the same type to the owner.

@@ -186,19 +186,13 @@ extension GhidraHost {
         let book = try catalogBook()
         let boards = (source: book.boards(of: source), target: book.boards(of: target))
         let sameBoard = !boards.source.isDisjoint(with: boards.target)
-        // Only an EC module needs its library types taken for it: a UEFI
-        // module finds a shared type by its name (T2). Between modules that
-        // share no board none is taken; whose each type is, its library says
-        // (§16.1 L7), which this does not ask yet.
-        var held: (facts: [String: SiblingTransfer.HeldFacts], left: [String: String]) = ([:], [:])
-        if Self.boardTypes(bits: Self.archiveBits(
+        // Whose each library type is, its library says (§16.1 L7): another
+        // board's stays behind, and the rows go without it. Only an EC module
+        // needs the rest taken for it: a UEFI module finds them by name (T2).
+        var held = try await heldFacts(sourceDocument, source: source, target: record.port)
+        if !Self.boardTypes(bits: Self.archiveBits(
             language: (targetDocument["module"] as? [String: Any])?["language"] as? String ?? "")) {
-            if sameBoard {
-                held = try await heldFacts(sourceDocument, source: source, target: record.port)
-            } else {
-                let reason = boards.source.isEmpty || boards.target.isEmpty ? "board_unknown" : "boards_differ"
-                for name in sourceDocument["held"] as? [String] ?? [] { held.left[name] = reason }
-            }
+            held = ([:], held.left.filter { $0.value == "other_board" })
         }
 
         // Carried by names, a similar pair's locals go to the target's of the
@@ -411,7 +405,7 @@ extension GhidraHost {
             var allowed = CharacterSet.urlQueryAllowed
             allowed.remove(charactersIn: "&=+")
             let query = name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
-            return try await Self.call(port, "GET", "/v1/type?name=\(query)").data
+            return try await Self.call(port, "GET", "/v1/type?name=\(query)" + (port == sourcePort ? "" : "&other_boards=1")).data
         }
         return try await Self.heldFacts(review, source: { try await definition(sourcePort, $0) },
                                         target: { try await definition(port, $0) })
@@ -436,6 +430,10 @@ extension GhidraHost {
             }
             let c = program["c"] as? String
             let theirs = try read(try await target(name))
+            if let others = theirs["other_boards"] as? [Any], !others.isEmpty {
+                left[name] = "other_board"
+                continue
+            }
             // `same` is the owner's own comparison of the program's type with
             // the archive's, which is what a take brings.
             facts[name] = .init(c: c, inTarget: theirs["program"] is [String: Any],

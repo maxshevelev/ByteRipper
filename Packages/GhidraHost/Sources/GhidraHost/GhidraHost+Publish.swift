@@ -178,10 +178,12 @@ extension GhidraHost {
         await Self.readings?.ended("completions")
         var libraryRefusal = LibraryRefusal.refusal(completion.refused)
         var would: LibraryWriteResult?
+        var boards: (refused: [LibraryRefusal.Row], listed: [String]) = ([], [])
         if libraryRefusal == nil {
             would = offered.isEmpty ? nil : try await writer.previewLibraryEntries(
                 module: module, rev: next - 1, by: by, proposals: offered, take: take)
-            libraryRefusal = Self.offerRefusal(offer.shortfalls, would: would)
+            boards = try await boardTypesOffered(offered, would: would, types: seen.types, artifact: artifact, bits: Self.typeGroup(state))
+            libraryRefusal = Self.offerRefusal(offer.shortfalls, would: would, more: boards.refused)
         }
         libraryRefusal = libraryRefusal.map { $0 + Self.holdersNote(blocking) }
 
@@ -210,12 +212,14 @@ extension GhidraHost {
             typeConflictOrigins: types?.merged.origins ?? seen.typeConflictOrigins)
         journal.objects = [journal.exported, journal.document, journal.description]
         journal.writesAt = seen.writes
+        for each in boards.listed { journal.warn(.boardType, each) }
         journal.typesInOwner = false
         if let types {
             journal.typesBits = types.bits
             journal.typesVersion = types.version
             if !types.proposals.isEmpty { journal.typeProposals = types.proposals }
             for warning in types.warnings { journal.warn(.typesMerge, warning) }
+            for each in types.boardMembers { journal.warn(.boardMember, each.text) }
             for object in types.version?.files.values.sorted() ?? [] { journal.keep(object) }
         }
         let applying = Set(journal.typeProposals ?? []).union(agreed)
@@ -451,6 +455,7 @@ extension GhidraHost {
                                       staleLinks: await staleLinks(port: record.port))
         publication.warnings = settled.warnings + refreshed.warnings + (journal.warnings ?? [])
         publication.typesRefreshed = refreshed.updated
+        publication.typesCameAlong = refreshed.updated.flatMap { $0.cameAlong ?? [] }
         publication.typesReturned = refreshed.returned
         publication.typesAdopted = refreshed.adopted
         publication.typesHeld = refreshed.held

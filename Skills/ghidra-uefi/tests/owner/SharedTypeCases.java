@@ -253,6 +253,128 @@ final class SharedTypeCases {
             // Written already, by a publish that stopped after it: not moved.
             Bench.same(Bench.list(b.call("mergeReviewTypes", true, false, archive, java.util.Set.of(), first), "moved").toString(), "[]");
         });
+        bench.test("L7 another board's type is not taken, nor one made of it; one of the module's own board is", b -> {
+            boards(b, "nm-d711");
+            File archive = shared(writer, b, "typedef struct _LB_PINS { int A; } LB_PINS;"
+                + " typedef struct _LB_CHIP { LB_PINS *Pins; } LB_CHIP; typedef struct _LB_FAR { LB_CHIP *Chip; } LB_FAR;"
+                + " typedef struct _LB_OURS { int A; } LB_OURS; typedef struct _LB_PLAIN { int A; } LB_PLAIN;");
+            library(archive, "LB_PINS", "board:NM-D562");
+            library(archive, "LB_OURS", "board: NM-D711 ");
+            b.shareIn(archive);
+            for (String name : java.util.List.of("LB_PINS", "LB_CHIP", "LB_FAR")) {
+                b.refused("other_board", x -> x.type(Bench.body("name", name, "take_shared", true)));
+                Bench.same(b.held(name), null);
+            }
+            Bench.same(b.held("LB_PINS"), null);
+            for (String name : java.util.List.of("LB_OURS", "LB_PLAIN")) {
+                b.type(Bench.body("name", name, "take_shared", true));
+                Bench.has(b.taken(), name);
+            }
+            // The board of the module is not known: every board's type is another's.
+            boards(b);
+            b.refused("other_board", x -> x.type(Bench.body("name", "LB_PINS", "take_shared", true)));
+            // Defining the name is this module's own type.
+            b.define("typedef struct _LB_PINS { int Ours; } LB_PINS;");
+            Bench.has(b.own(), "LB_PINS");
+        });
+        bench.test("L7 a UEFI module's write finds no other board's type by its name, and EDK2's where it has one", b -> {
+            File archive = shared(writer, b, "typedef struct _LN_PINS { int A; } LN_PINS;"
+                + " typedef struct _LN_CHIP { LN_PINS *Pins; } LN_CHIP; typedef enum _LN_LINE { LN_A = 1 } LN_LINE;"
+                + " typedef struct _LN_PLAIN { int A; } LN_PLAIN;");
+            library(archive, "LN_PINS", "board:NM-D562");
+            library(archive, "LN_LINE", "board:NM-D562");
+            b.shareIn(archive);
+            for (String c : java.util.List.of("typedef struct _LN_X { LN_PINS P; } LN_X;", "typedef struct _LN_X { LN_CHIP *P; } LN_X;",
+                                              "typedef struct _LN_X { struct _LN_PINS *P; } LN_X;")) {
+                b.refused("other_board", x -> x.define(c));
+            }
+            b.refused("other_board", x -> x.type(Bench.body("name", "LN_CHIP")));
+            for (String none : java.util.List.of("LN_X", "LN_PINS", "_LN_PINS", "LN_CHIP")) Bench.same(b.held(none), null);
+            b.define("typedef struct _LN_Y { LN_PLAIN P; } LN_Y;");
+            Bench.check(b.held("LN_PLAIN") != null, "a type of no board came by its name");
+            b.define("typedef struct _LN_PINS { int Ours; } LN_PINS;");
+            b.define("typedef struct _LN_X { LN_PINS P; } LN_X;");
+            Bench.has(b.own(), "LN_PINS");
+        });
+        bench.test("L7 a library corrected in the records alone is seen by the next call, either way", b -> {
+            File archive = shared(writer, b, "typedef struct _LR_ONE { int A; } LR_ONE; typedef struct _LR_TWO { int A; } LR_TWO;");
+            library(archive, "LR_ONE", "board:NM-D562");
+            b.shareIn(archive);
+            b.refused("other_board", x -> x.type(Bench.body("name", "LR_ONE", "take_shared", true)));
+            library(archive, "LR_ONE", "ite");
+            library(archive, "LR_TWO", "board:NM-D562");
+            b.type(Bench.body("name", "LR_ONE", "take_shared", true));
+            b.refused("other_board", x -> x.type(Bench.body("name", "LR_TWO", "take_shared", true)));
+        });
+        bench.test("L7 an equate whose enum is another board's takes EDK2's of that name, and holds nothing shared", b -> {
+            File archive = shared(writer, b, "typedef enum _LQ_LINE { LQ_A = 0x1c2 } LQ_LINE;");
+            File edk2 = File.createTempFile("edk2-", ".gdt");
+            java.nio.file.Files.copy(archive.toPath(), edk2.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            library(archive, "LQ_LINE", "board:NM-D562");
+            b.shareIn(archive);
+            decode(b);
+            String line = "{\"address\": \"0x1000\", \"name\": \"LQ_A\", \"enum\": \"LQ_LINE\"}";
+            b.refused("other_board", x -> x.owner("/v1/set/equate", "setEquate", Bench.object(line)));
+            Bench.same(b.held("LQ_LINE"), null);
+            b.set("archive", ghidra.program.model.data.FileDataTypeManager.openFileArchive(edk2, false));
+            b.owner("/v1/set/equate", "setEquate", Bench.object(line));
+            Bench.check(b.held("LQ_LINE") != null, "EDK2's enum came");
+            Bench.check(!b.taken().contains("LQ_LINE"), "listed as taken: " + b.taken());
+        });
+        bench.test("L7 boards that cannot be read refuse what depends on them, and only that", b -> {
+            shared(writer, b, "typedef struct _LU_ONE { int A; } LU_ONE;");
+            JsonObject none = new JsonObject();
+            none.add("boards", com.google.gson.JsonNull.INSTANCE);
+            b.call("setBoards", none);
+            b.refused("store_unreadable", x -> x.type(Bench.body("name", "LU_ONE", "take_shared", true)));
+            boards(b);
+            b.type(Bench.body("name", "LU_ONE", "take_shared", true));
+        });
+        bench.test("L7 a publish leaves an own type under another board's name the module's, and one made of it", b -> {
+            File archive = shared(writer, b, "typedef struct _LO_PINS { int A; } LO_PINS;"
+                + " typedef struct _LO_CHIP { int A; } LO_CHIP;");
+            library(archive, "LO_PINS", "board:NM-D562");
+            b.shareIn(archive);
+            b.module("another");
+            b.type(Bench.body("c", "typedef struct _LO_PINS { int A; } LO_PINS; typedef struct _LO_USER { LO_PINS *P; } LO_USER;"
+                + " typedef struct _LO_CHIP { int A; } LO_CHIP; typedef struct _LO_FREE { int A; } LO_FREE;", "library", "intel"));
+            JsonObject dry = (JsonObject) b.call("refreshTaken", Bench.body("dry_run", true));
+            Bench.check(!String.valueOf(dry.get("adopted")).contains("LO_PINS"), "not adopted: " + dry);
+            b.call("adoptShared", Bench.object("{\"names\": [\"LO_PINS\"]}"));
+            Bench.has(b.own(), "LO_PINS");
+            Object merge = b.mergeTypes(true);
+            Bench.has(Bench.list(merge, "origins"), "LO_PINS=other_board NM-D562 LO_PINS");
+            Bench.has(Bench.list(merge, "origins"), "LO_USER=other_board NM-D562");
+            Bench.has(Bench.list(merge, "added"), "LO_FREE");
+            Bench.check(!Bench.list(merge, "added").contains("LO_USER"), "shared: " + Bench.list(merge, "added"));
+        });
+        bench.test("L7 a newer version that would bring another board's type is not taken, and the refusal says so", b -> {
+            File archive = shared(writer, b, "typedef struct _LV_CHIP { int A; } LV_CHIP;");
+            b.type(Bench.body("name", "LV_CHIP", "take_shared", true));
+            writer.type(Bench.body("c", "typedef struct _LV_PINS { int A; } LV_PINS;", "library", "board:NM-D562"));
+            writer.type(Bench.body("c", "typedef struct _LV_CHIP { int A; LV_PINS *Pins; } LV_CHIP;", "library", "intel"));
+            Object merge = writer.mergeTypes(true);
+            library(archive, "LV_PINS", "board:NM-D562");
+            b.shareIn(archive);
+            JsonObject said = (JsonObject) b.call("refreshTaken", new JsonObject());
+            Bench.has(String.valueOf(said.get("not_taken")), "\"code\":\"other_board\"");
+            Bench.has(String.valueOf(said.get("not_taken")), "\"brought_by\":\"");
+            Bench.same(b.held("LV_PINS"), null);
+            Bench.has(b.taken(), "LV_CHIP");
+        });
+        bench.test("L7 a take lists what came along with it, and a publish what it left made of a board's type", b -> {
+            File archive = shared(writer, b, "typedef struct _LW_END { int A; } LW_END;"
+                + " typedef struct _LW_MID { LW_END *E; } LW_MID; typedef struct _LW_TOP { LW_MID M; struct { int I; } Part; } LW_TOP;");
+            JsonObject said = b.type(Bench.body("name", "LW_TOP", "take_shared", true));
+            String came = String.valueOf(said.getAsJsonObject("taken").get("came_along"));
+            Bench.has(came, "{\"name\":\"LW_MID\",\"library\":\"intel\",\"brought_by\":\"LW_TOP\"}");
+            Bench.has(came, "{\"name\":\"LW_END\",\"library\":\"intel\",\"brought_by\":\"LW_MID\"}");
+            Bench.check(!came.contains("Part") && !came.contains("\"_LW"), "a part or a tag is listed: " + came);
+            writer.type(Bench.body("c", "typedef struct _LW_NET { int A; } LW_NET;", "library", "board:NM-D562"));
+            writer.type(Bench.body("c", "typedef struct _LW_CHIP { LW_NET *N; } LW_CHIP;", "library", "intel"));
+            Object merge = writer.mergeTypes(true);
+            Bench.has(Bench.list(merge, "boardMembers"), "\"name\":\"LW_CHIP\",\"library\":\"intel\",\"member\":\"LW_NET\"");
+        });
         bench.test("L2 an agreed change of a taken type is the module's again, offered with its structure's tag", b -> {
             shared(writer, b, "typedef struct _LY { int A; } LY;");
             b.type(Bench.body("name", "LY", "take_shared", true));
@@ -1501,5 +1623,26 @@ final class SharedTypeCases {
         filed.addProperty("was", was);
         if (c != null) filed.addProperty("c", c);
         return filed;
+    }
+
+    /** The module's boards, as the host tells an owner. */
+    private static void boards(Bench b, String... names) throws Exception {
+        com.google.gson.JsonArray boards = new com.google.gson.JsonArray();
+        for (String name : names) boards.add(name);
+        JsonObject body = new JsonObject();
+        body.add("boards", boards);
+        b.call("setBoards", body);
+    }
+
+    /** The library the archive's records give a type and its tag. */
+    private static void library(File archive, String name, String library) throws Exception {
+        java.nio.file.Path file = new File(archive.getPath() + ".origin.json").toPath();
+        JsonObject all = java.nio.file.Files.isRegularFile(file) ? Bench.object(java.nio.file.Files.readString(file)) : new JsonObject();
+        for (String each : java.util.List.of(name, "_" + name)) {
+            JsonObject record = all.has(each) ? all.getAsJsonObject(each) : new JsonObject();
+            record.addProperty("library", library);
+            all.add(each, record);
+        }
+        java.nio.file.Files.writeString(file, all.toString());
     }
 }

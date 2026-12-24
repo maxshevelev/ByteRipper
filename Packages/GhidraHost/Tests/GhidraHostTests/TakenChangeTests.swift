@@ -12,7 +12,8 @@ final class TakenChangeTests: XCTestCase {
         "_ONE": .init(c: "tag one", description: "Old one.", describedOn: "_ONE"),
         "ALIAS": .init(c: "typedef ONE ALIAS", description: "Old one."),
         "SAME": .init(c: "typedef struct _ONE SAME", describedOn: "_ONE"),
-        "OLD": .init(c: "old", revision: "edk2-stable202011"), "FAR": .init(c: "far", inProgram: false)
+        "OLD": .init(c: "old", revision: "edk2-stable202011"), "FAR": .init(c: "far", inProgram: false),
+        "KEPT_OUT": .init(c: "out", inProgram: false, describedOn: "_KEPT_OUT", otherBoard: true)
     ]
 
     private func change(_ texts: [String: String]? = nil, one: String? = nil,
@@ -49,6 +50,12 @@ final class TakenChangeTests: XCTestCase {
         XCTAssertEqual(made.descriptions, ["ONE": "What one is."])
         refused("one `description` is for the one type", status: 400) { try change(["ONE": "x", "TWO": "y"], one: "Both.") }
         refused("one `description` is for the one type", status: 400) { try change(one: "Which?") }
+    }
+
+    /// §16.1 L7: what a take refuses is put right by a proposal, so the module need not know it.
+    func testATypeATakeRefusedForAnotherBoardIsProposed() throws {
+        XCTAssertEqual(try change(say: ["KEPT_OUT": "The chip's."]).describedOnly, ["KEPT_OUT"])
+        XCTAssertEqual(try change(["KEPT_OUT": "plain"]).moduleC, ["KEPT_OUT": "plain"])
     }
 
     func testWhatIsRefused() {

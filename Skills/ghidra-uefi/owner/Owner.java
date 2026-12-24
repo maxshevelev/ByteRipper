@@ -488,6 +488,8 @@ public class Owner {
                     case "/v1/type" -> write(exchange, grouped(types::write, "types"));
                     case "/v1/types/refresh" -> write(exchange, this::refreshTaken);
                     case "/v1/types/adopt" -> write(exchange, this::adoptShared);
+                    case "/v1/types/board-members" -> boardMembersOf(body(exchange));
+                    case "/v1/boards" -> { setBoards(body(exchange)); yield identity(); }
                     case "/v1/types/restore" -> write(exchange, this::restoreOwn);
                     case "/v1/type/check" -> checked(exchange);
                     default -> null;
@@ -1661,7 +1663,7 @@ public class Owner {
      * time it is used (an EC's only with `take_shared`), so "none here" must not read as "define it": that is how
      * a duplicate of an archive's type gets written.
      */
-    private JsonArray archiveMatches(String contains) {
+    private JsonArray archiveMatches(String contains) throws Failure {
         String wanted = contains.toLowerCase(java.util.Locale.ROOT);
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         JsonArray found = new JsonArray();
@@ -1673,7 +1675,9 @@ public class Owner {
                 DataType type = all.next();
                 if (type instanceof ghidra.program.model.data.BuiltInDataType) continue;
                 if (!type.getName().toLowerCase(java.util.Locale.ROOT).contains(wanted)) continue;
-                if (!seen.add(type.getName())) continue;
+                // Another board's does not come by its name: EDK2's of that name does.
+                boolean others = source == reviewArchive && !otherBoardsIn(type, false).isEmpty();
+                if (seen.contains(type.getName()) || !others && !seen.add(type.getName())) continue;
                 java.util.List<DataType> held = new java.util.ArrayList<>();
                 Owner.findNamed(manager, type.getName(), held);
                 if (!held.isEmpty()) continue;
@@ -1683,7 +1687,7 @@ public class Owner {
                 item.addProperty("size", type.getLength());
                 item.addProperty("source", source == archive ? "edk2" : "review");
                 // A write that names it does not bring it in: see `reviewImports`.
-                if (source == reviewArchive && boardTypes()) item.addProperty("other_board", true);
+                if (source == reviewArchive && (boardTypes() || others)) item.addProperty("other_board", true);
                 found.add(item);
             }
         }
@@ -2287,6 +2291,7 @@ public class Owner {
         JsonArray moved = new JsonArray();
         for (String name : merge.moved) moved.add(name);
         if (moved.size() > 0) answer.add("moved", moved);
+        if (merge.boardMembers.size() > 0) answer.add("board_members", merge.boardMembers);
         return answer;
     }
 
@@ -2664,8 +2669,19 @@ public class Owner {
      */
     private void refreshReviewArchive() throws Exception {
         if (!isArchive(reviewTypes)) return;
+        File records = originFile(reviewTypes);
+        long recordsModified = records.lastModified(), recordsLength = records.length();
+        boolean sameRecords = recordsModified == reviewOriginsModified && recordsLength == reviewOriginsLength;
         if (reviewArchive != null && reviewTypes.lastModified() == reviewTypesModified
-                && reviewTypes.length() == reviewTypesLength) return;
+                && reviewTypes.length() == reviewTypesLength) {
+            // A type given a library changes its record alone.
+            if (!sameRecords) {
+                reviewOrigins = recordsOf(reviewTypes);
+                reviewOriginsModified = recordsModified;
+                reviewOriginsLength = recordsLength;
+            }
+            return;
+        }
         if (reviewTypesCopy == null) reviewTypesCopy = File.createTempFile("review-types-", ".gdt");
         long modified, length;
         try (FileChannel channel = lockChannel(); FileLock lock = channel.lock()) {
@@ -2674,10 +2690,279 @@ public class Owner {
             if (reviewArchive != null) reviewArchive.close();
             reviewArchive = null;
             Files.copy(reviewTypes.toPath(), reviewTypesCopy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            reviewOrigins = null;
+            reviewOrigins = recordsOf(reviewTypes);
         }
         reviewArchive = FileDataTypeManager.openFileArchive(reviewTypesCopy, false);
         reviewTypesModified = modified;
         reviewTypesLength = length;
+        // Of before the read: written during it, they are read again.
+        reviewOriginsModified = recordsModified;
+        reviewOriginsLength = recordsLength;
+    }
+
+    // MARK: - Another board's types (TOOL_CONTRACTS §16.1 L7)
+
+    /**
+     * The module's boards as the catalogue knows them, written alike; empty
+     * where none is known, null until the host has said. Told again whenever
+     * they change (`POST /v1/boards`), before the call they matter to.
+     */
+    private java.util.Set<String> boards;
+
+    /** The records of the shared types beside `reviewArchive`, read with it; null when they cannot be read. */
+    private JsonObject reviewOrigins;
+    private long reviewOriginsModified = -1, reviewOriginsLength = -1;
+
+    private JsonObject setBoards(JsonObject body) throws Exception {
+        if (body.get("boards").isJsonNull()) {
+            boards = null;
+            return identity();
+        }
+        java.util.Set<String> told = new java.util.TreeSet<>();
+        for (JsonElement each : body.getAsJsonArray("boards")) told.add(boardName(each.getAsString()));
+        boards = told;
+        return identity();
+    }
+
+    private static String boardName(String text) { return text.strip().toLowerCase(java.util.Locale.ROOT); }
+
+    /** The sidecar of the shared types; unreadable is no answer, not "no record". */
+    private static JsonObject recordsOf(File archive) {
+        File file = originFile(archive);
+        if (!file.isFile()) return new JsonObject();
+        try {
+            return com.google.gson.JsonParser.parseString(Files.readString(file.toPath())).getAsJsonObject();
+        } catch (Exception error) {
+            System.err.println("OWNER ORIGINS unreadable: " + error.getMessage());
+            return null;
+        }
+    }
+
+    /** The board whose type the shared `name` is, when that is none of this module's; else null. */
+    String otherBoard(String name) throws Failure {
+        if (reviewArchive == null) return null;
+        if (reviewOrigins == null) {
+            throw new Failure(500, "store_unreadable", "the records of the shared types cannot be read, so whose type "
+                + name + " is cannot be told; nothing was changed");
+        }
+        if (boards == null) {
+            throw new Failure(500, "store_unreadable", "the catalogue could not be read, so whose type " + name
+                + " is for this module's board cannot be told; nothing was changed");
+        }
+        return otherBoard(name, reviewArchive, reviewOrigins);
+    }
+
+    private String otherBoard(String name, FileDataTypeManager shared, JsonObject origins) {
+        String library = libraryOf(origins, name);
+        if (library.isEmpty()) library = libraryOf(origins, twin(name));
+        if (library.isEmpty()) library = libraryOfWhole(name, shared, origins);
+        if (!library.startsWith("board:")) return null;
+        String board = library.substring("board:".length()).strip();
+        return boards.contains(boardName(board)) ? null : board;
+    }
+
+    /** A part (`NAME_Member`) has no record of its own: the library of the structure it is a member of, by its name. */
+    private static String libraryOfWhole(String name, FileDataTypeManager shared, JsonObject origins) {
+        DataType part = find(shared, name);
+        if (part == null) return "";
+        for (int at = name.lastIndexOf('_'); at > 0; at = name.lastIndexOf('_', at - 1)) {
+            String stem = name.substring(0, at), library = libraryOf(origins, stem);
+            if (library.isEmpty()) library = libraryOf(origins, twin(stem));
+            DataType whole = library.isEmpty() ? null : find(shared, stem);
+            if (whole == null) continue;
+            if (whole instanceof ghidra.program.model.data.TypeDef def) whole = def.getBaseDataType();
+            for (DataType member : madeOf(whole)) if (member.getName().equals(name)) return library;
+        }
+        return "";
+    }
+
+    /**
+     * The other boards' types that `theirs`, a shared type, would put into the
+     * program: itself, unless `held`, and what comes along with it at any
+     * depth. A type the program has already does not come along, and neither
+     * does anything for it.
+     */
+    java.util.List<JsonObject> otherBoardsIn(DataType theirs, boolean held) throws Failure {
+        java.util.List<JsonObject> found = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<DataType> waiting = new java.util.ArrayDeque<>();
+        java.util.Map<String, String> bringer = new java.util.HashMap<>();
+        waiting.add(theirs);
+        while (!waiting.isEmpty()) {
+            DataType at = waiting.poll();
+            String name = at.getName();
+            if (name == null || !seen.add(name)) continue;
+            boolean root = at == theirs || name.equals(twin(theirs.getName()));
+            if (!root) {
+                java.util.List<DataType> here = new java.util.ArrayList<>();
+                findNamed(program.getDataTypeManager(), name, here);
+                if (!here.isEmpty()) continue;
+            }
+            String board = root && held ? null : otherBoard(name);
+            String by = bringer.get(name);
+            if (board != null) {
+                // A structure and its typedef are one type: named once.
+                if (found.stream().noneMatch(each -> each.get("name").getAsString().equals(twin(name)))) {
+                    JsonObject row = new JsonObject();
+                    row.addProperty("name", name);
+                    row.addProperty("board", board);
+                    if (by != null) row.addProperty("brought_by", by);
+                    found.add(row);
+                }
+                continue;
+            }
+            for (DataType part : madeOf(at)) {
+                if (!(part instanceof ghidra.program.model.data.BuiltInDataType)) bringer.putIfAbsent(part.getName(), name);
+                waiting.add(part);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * What a take of `theirs` brings that the program has not: each with its
+     * name, its library if it has one, and the type that brings it. A tag is
+     * its typedef's, and a part (`NAME_Member`) its structure's: not listed.
+     */
+    JsonArray comingAlong(DataType theirs) throws Failure {
+        otherBoard("");
+        JsonArray rows = new JsonArray();
+        java.util.Map<String, String> bringer = new java.util.HashMap<>();
+        java.util.Set<String> seen = new java.util.HashSet<>(java.util.List.of(theirs.getName(), twin(theirs.getName())));
+        java.util.ArrayDeque<DataType> waiting = new java.util.ArrayDeque<>(java.util.List.of(theirs));
+        while (!waiting.isEmpty()) {
+            DataType at = waiting.poll();
+            String holder = bringer.getOrDefault(at.getName(), at.getName());
+            for (DataType part : madeOf(at)) {
+                String name = part.getName();
+                if (part instanceof ghidra.program.model.data.BuiltInDataType) continue;
+                if (name.equals(twin(at.getName()))) { bringer.put(name, holder); if (seen.add(name + " tag")) waiting.add(part); continue; }
+                if (seen.contains(name) || seen.contains(twin(name))) continue;
+                java.util.List<DataType> here = new java.util.ArrayList<>();
+                findNamed(program.getDataTypeManager(), name, here);
+                if (!here.isEmpty()) continue;
+                seen.add(name);
+                waiting.add(part);
+                boolean itsPart = name.startsWith(holder + "_") || Types.madeUp(name);
+                bringer.put(name, itsPart ? holder : name);
+                if (itsPart) continue;
+                JsonObject row = new JsonObject();
+                row.addProperty("name", name);
+                String library = libraryOf(reviewOrigins, name);
+                if (library.isEmpty()) library = libraryOf(reviewOrigins, twin(name));
+                if (!library.isEmpty()) row.addProperty("library", library);
+                row.addProperty("brought_by", holder);
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * Those of `names` whose library is no board's and that are made of a
+     * board's type, at any depth: the next board's module cannot take one.
+     */
+    private static JsonArray boardMembers(FileDataTypeManager shared, JsonObject origins, java.util.Collection<String> names) {
+        JsonArray rows = new JsonArray();
+        java.util.Set<String> told = new java.util.HashSet<>();
+        for (String name : names) {
+            DataType type = find(shared, name);
+            String library = libraryOf(origins, name);
+            if (library.isEmpty()) library = libraryOf(origins, twin(name));
+            if (type == null || library.isEmpty() || library.startsWith("board:") || told.contains(twin(name))) continue;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            java.util.ArrayDeque<DataType> waiting = new java.util.ArrayDeque<>(madeOf(type));
+            while (!waiting.isEmpty()) {
+                DataType at = waiting.poll();
+                if (!seen.add(at.getPathName())) continue;
+                String theirs = libraryOf(origins, at.getName());
+                if (theirs.isEmpty()) theirs = libraryOf(origins, twin(at.getName()));
+                if (!theirs.startsWith("board:")) { waiting.addAll(madeOf(at)); continue; }
+                JsonObject row = new JsonObject();
+                row.addProperty("name", name);
+                row.addProperty("library", library);
+                row.addProperty("member", at.getName());
+                row.addProperty("member_library", theirs);
+                rows.add(row);
+                told.add(name);
+                break;
+            }
+        }
+        return rows;
+    }
+
+    /** `boardMembers` of an archive the call names, for a server that changed a library. */
+    private JsonObject boardMembersOf(JsonObject body) throws Exception {
+        File target = archiveNamed(body);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (JsonElement each : body.getAsJsonArray("names")) names.add(each.getAsString());
+        JsonObject origins = recordsOf(target);
+        if (origins == null) throw new Failure(500, "store_unreadable", "the records of the shared types cannot be read");
+        // A type that became a board's: whatever is made of it, too.
+        FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, false);
+        try {
+            java.util.Set<String> asked = new java.util.HashSet<>(names);
+            if (body.has("holders") && body.get("holders").getAsBoolean()) {
+                Iterator<DataType> all = shared.getAllDataTypes();
+                while (all.hasNext()) names.add(all.next().getName());
+            }
+            JsonArray rows = new JsonArray();
+            for (JsonElement each : boardMembers(shared, origins, new java.util.TreeSet<>(names))) {
+                JsonObject row = each.getAsJsonObject();
+                if (asked.contains(row.get("name").getAsString()) || asked.contains(row.get("member").getAsString())) rows.add(row);
+            }
+            JsonObject answer = identity();
+            answer.add("board_members", rows);
+            return answer;
+        } finally {
+            shared.close();
+        }
+    }
+
+    /**
+     * What keeps `own`, a type of the module's, out of the shared archive and
+     * the archive's out of it: `other_board <board> <type>`, where the archive
+     * holds that type's name as another board's and the module has its own under
+     * it — `own` itself, or one it is made of. `mine` is the names of the
+     * module's own types. Null when nothing does.
+     */
+    private String underOtherBoard(DataType own, java.util.Set<String> mine, FileDataTypeManager shared, JsonObject origins)
+        throws Failure {
+        // Asked for what it refuses: records or boards nobody told.
+        otherBoard("");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<DataType> waiting = new java.util.ArrayDeque<>();
+        waiting.add(own);
+        while (!waiting.isEmpty()) {
+            DataType at = waiting.poll();
+            String name = at.getName();
+            if (!seen.add(at.getPathName())) continue;
+            if (mine.contains(name) || mine.contains(twin(name))) {
+                String board = otherBoard(name, shared, origins);
+                if (board != null) return "other_board " + board + " " + name;
+            }
+            waiting.addAll(madeOf(at));
+        }
+        return null;
+    }
+
+    /** The refusal that names each such type, its board and the way out. */
+    Failure otherBoardRefusal(java.util.List<JsonObject> found) {
+        JsonArray rows = new JsonArray();
+        java.util.List<String> said = new java.util.ArrayList<>();
+        for (JsonObject each : found) {
+            rows.add(each);
+            said.add(each.get("name").getAsString() + " is " + each.get("board").getAsString() + "'s"
+                + (each.has("brought_by") ? " (brought by " + each.get("brought_by").getAsString() + ")" : ""));
+        }
+        String way = boards.isEmpty()
+            ? "no board is known for this module: name it with `code_catalog_link`"
+            : "this module's board is " + String.join(", ", boards).toUpperCase(java.util.Locale.ROOT);
+        return new Failure(409, "other_board", "another board's type: " + String.join("; ", said) + "; " + way
+            + ". If the type is not one board's, correct its library with `ghidra_type_library`; if a chip's, a standard's or a "
+            + "vendor's type is made of it, propose that one with a chip's type or a plain number in its place; else define this "
+            + "board's own type under its suffix. Nothing was changed").with("types", rows);
     }
 
     private static FileChannel lockChannel(File archive) throws Exception {
@@ -2704,6 +2989,8 @@ public class Owner {
         final java.util.TreeMap<String, String> origins = new java.util.TreeMap<>();
         /** The names withdrawn from the shared archive: a publish does not bring them back. */
         JsonObject withdrawn = new JsonObject();
+        /** The own types that stay the module's because of another board's name, each with `underOtherBoard`'s word (§16.1 L7). */
+        final java.util.Map<String, String> others = new java.util.HashMap<>();
         /** The types of an EC module the host lets replace the shared ones. */
         final java.util.Set<String> take = new java.util.HashSet<>();
         /** A shared type was added or replaced: the sidecar has something to record. */
@@ -2715,6 +3002,15 @@ public class Owner {
         /** The library each of the review's types goes into the archive with (§16.1 L1). */
         final java.util.Map<String, String> libraries = new java.util.HashMap<>();
         final java.util.List<String> amended = new java.util.ArrayList<>();
+        /** What this publish left in the archive under another library than a board's, made of a board's type (§16.1 L7). */
+        JsonArray boardMembers = new JsonArray();
+
+        void tellBoardMembers(FileDataTypeManager shared, JsonObject records) {
+            java.util.Set<String> put = new java.util.TreeSet<>(added);
+            put.addAll(amended);
+            put.addAll(taken);
+            boardMembers = Owner.boardMembers(shared, records, put);
+        }
     }
 
     /**
@@ -2813,6 +3109,8 @@ public class Owner {
                 row.addProperty("name", name);
                 row.addProperty("module_c", ExportCode.typeC(own));
                 row.addProperty("shared_c", ExportCode.typeC(theirs));
+                JsonArray along = comingAlong(theirs);
+                if (along.size() > 0) row.add("came_along", along);
                 updated.add(row);
             }
         }
@@ -2828,12 +3126,15 @@ public class Owner {
         JsonObject origins = readOrigins();
         String self = options.get("module");
         JsonArray diverged = new JsonArray(), adopted = new JsonArray();
-        for (String name : migrate ? Harvest.reviewTypes(program).keySet() : java.util.Set.<String>of()) {
+        java.util.Set<String> mine = Harvest.reviewTypes(program).keySet();
+        for (String name : migrate ? mine : java.util.Set.<String>of()) {
             String origin = originOf(origins, name);
             if (origin.isEmpty() || origin.equalsIgnoreCase(self) || record.wroteType(name)) continue;
             DataType own = find(manager, name);
             DataType theirs = own == null ? null : sharedOf(own, name);
             if (own == null || theirs == null) continue;
+            // Another board's name, or made of the module's own under one: stays its own (L7).
+            if (underOtherBoard(own, mine, reviewArchive, reviewOrigins) != null) continue;
             if (types.isTheirs(own, theirs)) {
                 if (!dry) Harvest.recordTaken(program, name);
                 adopted.add(name);
@@ -2938,7 +3239,8 @@ public class Owner {
             JsonObject row = new JsonObject();
             row.addProperty("name", name);
             row.addProperty("reason", failure.getMessage());
-            for (String key : new String[] {"member", "members"}) {
+            if (failure.code.equals("other_board")) row.addProperty("code", failure.code);
+            for (String key : new String[] {"member", "members", "types"}) {
                 if (failure.extra.has(key)) row.add(key, failure.extra.get(key));
             }
             return row;
@@ -3070,7 +3372,8 @@ public class Owner {
         for (JsonElement element : body.getAsJsonArray("names")) {
             String name = element.getAsString();
             DataType mine = find(program.getDataTypeManager(), name);
-            if (own.contains(name) && mine != null && sharedOf(mine, name) != null) names.add(name);
+            if (own.contains(name) && mine != null && sharedOf(mine, name) != null
+                && underOtherBoard(mine, own, reviewArchive, reviewOrigins) == null) names.add(name);
         }
         JsonArray refused = takeAll(names, updated);
         for (JsonElement each : refused) names.remove(each.getAsJsonObject().get("name").getAsString());
@@ -3275,9 +3578,15 @@ public class Owner {
             }
         }
         merge.libraries.putAll(effectiveLibraries(ours));
+        java.util.Set<String> ownNames = Harvest.reviewTypes(program).keySet();
+        for (java.util.Map.Entry<String, DataType> each : ours.entrySet()) {
+            String why = underOtherBoard(each.getValue(), ownNames, shared, origins);
+            if (why != null) merge.others.put(each.getKey(), why);
+        }
         if (boardTypes()) {
             if (mergeBoard(shared, ours, merge, origins, module)) changed = true;
             if (repairConflictNames(shared)) changed = true;
+            merge.tellBoardMembers(shared, origins);
             return changed;
         }
         // Read before the merge, which can settle comments into the archive:
@@ -3299,6 +3608,7 @@ public class Owner {
         if (repairConflictNames(shared)) changed = true;
         if (renameLibraries(shared, merge, origins, module, sameUnrecorded)) changed = true;
         if (recordUnrecorded(shared, origins, merge)) changed = true;
+        merge.tellBoardMembers(shared, origins);
         return changed;
     }
 
@@ -3482,6 +3792,12 @@ public class Owner {
         if (carried != null) {
             if (!merge.conflicts.contains(name)) merge.conflicts.add(name);
             merge.origins.put(name, "withdrawn " + carried);
+            return false;
+        }
+        // Nor, for the same reason, one under another board's name (L7).
+        if (merge.others.containsKey(name)) {
+            if (!merge.conflicts.contains(name)) merge.conflicts.add(name);
+            merge.origins.put(name, merge.others.get(name));
             return false;
         }
         if (isRevision(here)) return mergeRevision(shared, name, here, merge, origins, module);
@@ -4403,6 +4719,7 @@ public class Owner {
             String carried = withdrawnWithin(entry.getValue(), merge.withdrawn);
             DataType theirs = sharedNamed(shared, name);
             if (carried != null) kept.put(name, "withdrawn " + carried);
+            else if (merge.others.containsKey(name)) kept.put(name, merge.others.get(name));
             else if (theirs == null) missing.add(name);
             else if (!wholeText(entry.getValue()).equals(wholeText(theirs))) {
                 if (merge.take.contains(name)) taken.add(name);
@@ -8054,6 +8371,8 @@ public class Owner {
             // A publish's own last steps: no review wrote them.
             || path.equals("/v1/library/mark") || path.equals("/v1/library/release") || path.equals("/v1/types/merge")
             || path.equals("/v1/types/refresh") || path.equals("/v1/types/adopt")
+            // What the server tells and asks: nothing of the program changes.
+            || path.equals("/v1/boards") || path.equals("/v1/types/board-members")
             || path.equals("/v1/types/restore")
             // A check, always rolled back: nothing of it is a write.
             || path.equals("/v1/type/check")) return null;
@@ -9401,8 +9720,18 @@ public class Owner {
     /** The shared archive's enum of that name, or its typedef of one; null when it has none. */
     private DataType sharedEnum(String name) throws Exception {
         if (reviewImports() == null) return null;
+        // An equate names the type: made anew here, it would be a second one.
+        refuseOtherBoards(name);
         DataType shared = find(reviewImports(), name);
-        return enumOf(shared) == null ? null : shared;
+        return enumOf(shared) == null || !otherBoardsIn(shared, false).isEmpty() ? null : shared;
+    }
+
+    /** EDK2's enum of a name the shared archive holds as another board's: that one is passed over (§16.1 L7). */
+    private DataType enumBehindOtherBoards(String name) throws Failure {
+        DataType shared = reviewImports() == null ? null : find(reviewImports(), name);
+        if (shared == null || archive == null || otherBoardsIn(shared, false).isEmpty()) return null;
+        DataType theirs = find(archive, name);
+        return enumOf(theirs) == null ? null : theirs;
     }
 
     private static ghidra.program.model.data.Enum enumOf(DataType type) {
@@ -9806,6 +10135,9 @@ public class Owner {
                 found = manager.resolve(shared, DataTypeConflictHandler.DEFAULT_HANDLER);
                 // Taken by its name: the library's (§16.1 L2).
                 Harvest.recordTaken(program, name);
+            } else {
+                DataType edk2 = enumBehindOtherBoards(name);
+                if (edk2 != null) found = manager.resolve(edk2, DataTypeConflictHandler.DEFAULT_HANDLER);
             }
         }
         if (found == null) {
@@ -9974,8 +10306,9 @@ public class Owner {
                               + " " + twin + "; one value has one name in an enum");
         }
         String text = comment;
-        if (text == null && reviewImports() != null
-                && find(reviewImports(), owner.getName()) instanceof ghidra.program.model.data.Enum shared
+        ghidra.program.model.data.DataTypeManager lookup = text == null ? sharedLookup() : null;
+        if (lookup != null
+                && find(lookup, owner.getName()) instanceof ghidra.program.model.data.Enum shared
                 && shared.contains(name) && (shared.getValue(name) & mask) == narrow) {
             text = shared.getComment(name);
         }
@@ -10688,6 +11021,13 @@ public class Owner {
                 try {
                     inShared = findAny(shared, name, alternate);
                     answer.add("shared", TypeText.describe(inShared));
+                    // Asked for by a transfer: what of it is another board's (L7).
+                    if ("1".equals(query.get("other_boards")) && inShared != null && reviewArchive != null) {
+                        DataType theirs = findAny(reviewArchive, name, alternate);
+                        JsonArray others = new JsonArray();
+                        if (theirs != null) for (JsonObject each : otherBoardsIn(theirs, here != null)) others.add(each);
+                        answer.add("other_boards", others);
+                    }
                     // Which type a description of this name is kept on: none
                     // for a function type and for a typedef that only renames
                     // another type (§16.1 L2).
@@ -10863,6 +11203,62 @@ public class Owner {
         return boardTypes() ? null : reviewArchive;
     }
 
+    /**
+     * `reviewImports` as a write searches it by name (TOOL_CONTRACTS §16.1 L7):
+     * a type that is another board's, or would bring one along, is not there,
+     * so the next archive is asked; nor is a library's older revision (L6).
+     * Null where no type comes by its name.
+     */
+    ghidra.program.model.data.DataTypeManager sharedLookup() throws Failure {
+        FileDataTypeManager shared = reviewImports();
+        if (shared == null) return null;
+        // Asked first, so that nothing inside a search can fail for them.
+        otherBoard("");
+        return (ghidra.program.model.data.DataTypeManager) java.lang.reflect.Proxy.newProxyInstance(
+            Owner.class.getClassLoader(), new Class<?>[] {ghidra.program.model.data.DataTypeManager.class}, (proxy, method, values) -> {
+                Object answer;
+                try {
+                    answer = method.invoke(shared, values);
+                } catch (java.lang.reflect.InvocationTargetException error) {
+                    throw error.getCause();
+                }
+                if (method.getName().equals("findDataTypes")) {
+                    @SuppressWarnings("unchecked") java.util.List<DataType> found = (java.util.List<DataType>) values[1];
+                    for (java.util.Iterator<DataType> each = found.iterator(); each.hasNext();) {
+                        DataType type = each.next();
+                        if (type.getDataTypeManager() == shared && (isRevision(type) || !otherBoardsIn(type, false).isEmpty())) each.remove();
+                    }
+                } else if (answer instanceof DataType type && !otherBoardsIn(type, false).isEmpty()) {
+                    return null;
+                }
+                return answer;
+            });
+    }
+
+    /** The archives a write takes a type from by its name, in their order. */
+    private java.util.List<ghidra.program.model.data.DataTypeManager> lookups() throws Failure {
+        java.util.List<ghidra.program.model.data.DataTypeManager> all = new java.util.ArrayList<>();
+        ghidra.program.model.data.DataTypeManager shared = sharedLookup();
+        if (shared != null) all.add(shared);
+        if (archive != null) all.add(archive);
+        return all;
+    }
+
+    /** Refuses the write when `name` has no type but one this module may not take by its name. */
+    void refuseOtherBoards(String name) throws Failure {
+        if (reviewImports() == null || find(program.getDataTypeManager(), name) != null) return;
+        if (archive != null && find(archive, name) != null) return;
+        DataType there = find(reviewImports(), name);
+        java.util.List<JsonObject> found = there == null ? java.util.List.of() : otherBoardsIn(there, false);
+        if (!found.isEmpty()) throw otherBoardRefusal(found);
+    }
+
+    /** The same for each word of a text that did not parse. */
+    void refuseOtherBoardsIn(String text) throws Failure {
+        java.util.regex.Matcher words = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(text);
+        while (words.find()) refuseOtherBoards(words.group());
+    }
+
     /** The shared review types, also those of another board; null where this owner has none. */
     FileDataTypeManager reviewArchive() { return reviewArchive; }
 
@@ -10878,7 +11274,7 @@ public class Owner {
     /** What a refusal for an unknown type adds where another board shares one by that name; else nothing. */
     String otherBoards(String name) {
         if (!boardTypes() || reviewArchive == null || find(reviewArchive, name) == null) return "";
-        return "The shared review types hold a `" + name + "` of another board: read it with "
+        return "The shared review types hold a `" + name + "`: read it with "
             + "`ghidra_type_definition`, check its values and comments against this board, and take it with "
             + "`ghidra_type` and `take_shared` if they hold here too. ";
     }
@@ -10888,9 +11284,10 @@ public class Owner {
      * not hold but the EDK2 archive does — `VOID`, a protocol, a PI table —
      * so a signature or a variable can be written the way EDK2 spells it.
      */
-    void importTypes(String text) {
+    void importTypes(String text) throws Failure {
         ecBaseTypes();
-        if (archive == null && reviewImports() == null) return;
+        java.util.List<ghidra.program.model.data.DataTypeManager> sources = lookups();
+        if (sources.isEmpty()) return;
         java.util.regex.Matcher words = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(text);
         while (words.find()) {
             String word = words.group();
@@ -10898,8 +11295,7 @@ public class Owner {
             Owner.findNamed(program.getDataTypeManager(), word, here);
             if (!here.isEmpty()) continue;
             // Another review's type first, then EDK2's.
-            for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
-                if (source == null) continue;
+            for (ghidra.program.model.data.DataTypeManager source : sources) {
                 java.util.List<DataType> there = new java.util.ArrayList<>();
                 Owner.findNamed(source, word, there);
                 if (!there.isEmpty()) {
@@ -10925,12 +11321,13 @@ public class Owner {
     }
 
     /** The EDK2 base names a C parse can read in this program: held, or in an archive it imports from. */
-    private java.util.List<String> baseTypeNames() {
+    private java.util.List<String> baseTypeNames() throws Failure {
+        java.util.List<ghidra.program.model.data.DataTypeManager> sources = lookups();
         java.util.List<String> names = new java.util.ArrayList<>();
         for (String[] base : ApplyItEc.BASE_TYPES) {
             boolean known = find(program.getDataTypeManager(), base[0]) != null;
-            for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
-                if (!known && source != null) known = find(source, base[0]) != null;
+            for (ghidra.program.model.data.DataTypeManager source : sources) {
+                if (!known) known = find(source, base[0]) != null;
             }
             if (known) names.add(base[0]);
         }
@@ -10948,12 +11345,10 @@ public class Owner {
         "float", "double", "bool", "_Bool", "signed", "unsigned", "const", "volatile", "struct", "union", "enum");
 
     /** A type by that name in the program or an archive it imports from. */
-    private boolean knownType(String name) {
+    private boolean knownType(String name) throws Failure {
         if (C_WORDS.contains(name)) return true;
         if (find(program.getDataTypeManager(), name) != null) return true;
-        for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
-            if (source != null && find(source, name) != null) return true;
-        }
+        for (ghidra.program.model.data.DataTypeManager source : lookups()) if (find(source, name) != null) return true;
         return false;
     }
 
@@ -10976,7 +11371,8 @@ public class Owner {
         return found;
     }
 
-    String parseRefusal(String message, String text) {
+    String parseRefusal(String message, String text) throws Failure {
+        refuseOtherBoardsIn(text);
         String said = message == null ? "" : message.replaceAll("\\s+", " ").trim();
         java.util.regex.Matcher word = java.util.regex.Pattern
             .compile("<IDENTIFIER>\\W*\"\\s*([A-Za-z_][A-Za-z0-9_]*)").matcher(said);
@@ -11058,6 +11454,7 @@ public class Owner {
         } catch (Failure failure) {
             throw failure;
         } catch (Exception error) {
+            refuseOtherBoardsIn(text);
             throw new Failure(400, "no type " + text + ": " + ambiguity(text, error.getMessage()));
         }
     }
@@ -11073,12 +11470,15 @@ public class Owner {
         if (!parts.matches()) throw new Failure(400, "no type " + text);
         ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
         DataType type = manager.getDataType(parts.group(1));
-        for (FileDataTypeManager source : new FileDataTypeManager[] {reviewImports(), archive}) {
-            if (type != null || source == null) continue;
+        for (ghidra.program.model.data.DataTypeManager source : lookups()) {
+            if (type != null) continue;
             DataType there = source.getDataType(parts.group(1));
             if (there != null) type = manager.resolve(there, Types.STANDS);
         }
-        if (type == null) throw new Failure(400, "no type " + text);
+        if (type == null) {
+            refuseOtherBoards(parts.group(1).substring(parts.group(1).lastIndexOf('/') + 1));
+            throw new Failure(400, "no type " + text);
+        }
         for (char mark : parts.group(2).toCharArray()) {
             if (mark == '*') type = new ghidra.program.model.data.PointerDataType(type, manager);
         }

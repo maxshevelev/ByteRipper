@@ -259,6 +259,48 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         XCTAssertEqual(waiting["state"] as? String, "agreed", "\(waiting)")
     }
 
+    /// TOOL_CONTRACTS §16.1 L7 through the server: the module's board is the
+    /// catalogue's, told to a running owner when it changes. Real Ghidra: what
+    /// is tried is the way from the catalogue to the owner and back.
+    func testAModulesBoardIsReadFromTheCatalogueAtEachCall() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_MODULE"], !path.isEmpty else {
+            throw XCTSkip("GHIDRA_EC_MODULE names no module")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostBoardTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"), idle: 300,
+                                                   holder: "GhidraHostBoardTests", books: try ReviewBooks(in: directory)),
+                              writer: try ContentStore(root: directory.appendingPathComponent("store")))
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let module = GhidraHost.moduleDigest(of: image)
+        _ = try await host.createCached(module: image, name: "Board", source: .init(document: "dump", node: "0"))
+        defer { Task { await host.stop(module) } }
+        func type(_ body: [String: Any]) async throws {
+            _ = try await host.write(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: body))
+        }
+        try await host.take(module)
+        try await type(["c": "typedef struct _BRD_NET { int A; } BRD_NET;", "library": "board:NM-D562"])
+        try await type(["c": "typedef struct _BRD_CHIP { BRD_NET *Net; } BRD_CHIP;", "library": "ite"])
+        let first = try await host.publish(module, by: "agent")
+        XCTAssertEqual(first.warnings.filter { $0.code == .boardMember }.count, 1, "\(first.warnings)")
+
+        // No board is known: the type's name is another board's, whoever wrote it.
+        try await type(["c": "typedef struct _BRD_NET { int A; int B; } BRD_NET;"])
+        let second = try await host.publish(module, by: "agent")
+        XCTAssertTrue(second.typeConflicts.contains("BRD_NET"), "\(second.typeConflicts)")
+        XCTAssertTrue(second.typeConflictOrigins["BRD_NET"]?.hasPrefix("other_board NM-D562") == true, "\(second.typeConflictOrigins)")
+
+        _ = await host.recordCatalogSource(module: module, isEC: true, origin: CatalogOrigin(dump: SHA256Digest(data: image)))
+        _ = try await host.catalogLink(try GhidraHost.catalogLinkRequest(try JSONSerialization.data(withJSONObject: [
+            "module": module.hex, "device": ["board": "nm-d562"], "word": "person", "quote": "the board is NM-D562"])))
+        let third = try await host.publish(module, by: "agent")
+        XCTAssertFalse(third.typeConflicts.contains("BRD_NET"), "\(third.typeConflictOrigins)")
+        let shared = try json(await host.read(module, "/v1/type?name=BRD_NET"))["shared"] as? [String: Any]
+        XCTAssertTrue((shared?["c"] as? String ?? "").contains("B;"), "the board's own image writes it: \(String(describing: shared))")
+    }
+
     /// TOOL_CONTRACTS §16.1 L2: a module whose review keeps as its own an
     /// earlier version of the archive's type holds it, so the writer's way
     /// is closed while it waits for its next publish to bring the newer one

@@ -207,6 +207,8 @@ final class GhidraHostBoardTypesTests: XCTestCase {
 
         let later = newHost()
         defer { Task { await later.stop(module) } }
+        // As the server does when it starts: the move waits for no extract.
+        await later.prepareExtracts()
         func shared(_ name: String) async throws -> Bool {
             let answer = try JSONSerialization.jsonObject(with: await later.read(module, "/v1/type?name=\(name)")) as? [String: Any]
             return answer?["shared"] is [String: Any]

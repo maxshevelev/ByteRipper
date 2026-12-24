@@ -95,8 +95,8 @@ console: unpublished work is dropped and the next call says so. Never review in
 a Ghidra window of your own: nothing there reaches the store, and its lock keeps
 the owner out.
 
-- **G1.** Publish before a pause, a server update or the end of a session, and treat writes since the last publish as possibly lost.
-  Why: unpublished renames have vanished at an owner restart. `unpublished_writes` can read `false` after an owner reopens; trust it only right after a publish on the same owner.
+- **G1.** Publish before a pause, a server update or the end of a session. When a call answers `writes_lost`, the session that holds the module, never its subagent, takes it again (`ghidra_take`), passes the places it names on to whoever wrote them, reads those places and writes what is missing again (TOOL_CONTRACTS §2.2 W1 to W3).
+  Why: a write is saved within ten seconds, so a crash can lose the last ones; the server names them and refuses further writes until the holder has seen them.
 - **G2.** Prefer a plain `ghidra_publish` or `ghidra_done` over `discard: true`. After a discard, check names, types and links came back before writing again.
   Why: a discard can move the kept project to the Trash; the next open rebuilds only what was published.
 - **G3.** Do not expect a `ghidra_done` with no writes to make a revision or refresh the stored C. When a module's stored recipe differs from its siblings', say so.
@@ -398,7 +398,7 @@ strings, take-out, split, votes — is in `reference/library.md`.
   Why: the publish makes the plate an entry at once for every module with that body.
 - **L2.** After `library.added`, read `ghidra_function` on the source and quote its `library_entry` (`id`, `state`).
   Why: entries were "added" while their sources stayed unlinked.
-- **L4.** Keep an entry's text free of one module's addresses and callers.
+- **L4.** Keep an entry's text free of one module's addresses and callers, and of any type of one board: a new entry that names one is refused (`board_type`).
   Why: the entry shows in every module that links it.
 - **L5.** When a body differs from an entry only in its length, compare bytes, check the xref on its tail jump, and clear a `call_return` override with `ghidra_flow_override` `none`.
   Why: the override changes how the body is cut.
@@ -479,6 +479,10 @@ the library's structure under the library's name where its source has it.
   library, naming each one. Name their libraries and publish again: every
   type the module defines enters the shared archive, so there is no keeping
   one back unnamed.
+- **Another board's type enters no module** (TOOL_CONTRACTS §16.1 L7). A take
+  or a write that would bring one is refused (`other_board`), and names the
+  type, its board and the way out. Read `came_along` of each take and
+  `types_came_along` of each publish: what they list is in the module too.
 - **Take, do not define again.** A type the shared archive already holds is
   taken (`take_shared`), not written again. A type the module wrote is held
   the same way once its publish has shared it. A held type is not the

@@ -103,6 +103,12 @@ public actor GhidraHost {
             case typesMerge = "types_merge"
             /// The types taken from the shared archive could not be brought to its version.
             case typesRefresh = "types_refresh"
+            /// A held type's newer version would bring another board's type (TOOL_CONTRACTS §16.1 L7).
+            case otherBoard = "other_board"
+            /// A type of another library was left made of a board's (L7).
+            case boardMember = "board_member"
+            /// An entry the registry holds names a board's type (§7.6).
+            case boardType = "board_type"
             /// The kept project could not be packed into the store.
             case projectKept = "project_kept"
         }
@@ -137,6 +143,8 @@ public actor GhidraHost {
         /// The types the module took from the shared archive that this publish
         /// brought to the archive's version first (TOOL_CONTRACTS §16.1 L3).
         public var typesRefreshed: [TakenRefreshed] = []
+        /// What came along with them, or with an adopted type (§16.1 L7).
+        public var typesCameAlong: [CameAlong] = []
         /// Held types that had a name of Ghidra's, under their own again (L3).
         public var typesRenamed: [RenamedType] = []
         public var typesSetAside: [SetAsideType] = []
@@ -271,6 +279,8 @@ public actor GhidraHost {
     var lastTakenRefresh: [SHA256Digest: (adopted: [String], migration: String?)] = [:]
     /// When each owner this host started was last asked for (M10).
     var ownerUsed: [SHA256Digest: Date] = [:]
+    /// The boards each running owner was last told its module is of.
+    var boardsTold: [SHA256Digest: (owner: OwnerRecord, boards: Set<String>)] = [:]
     /// Calls going through each module's owner now (M10).
     var inFlight: [SHA256Digest: Int] = [:]
     /// Owners being stopped to make room: a call for one waits, then starts anew.
@@ -941,7 +951,8 @@ public actor GhidraHost {
     }
 
     /// What the registry would not take, and why.
-    static func offerRefusal(_ shortfalls: [LibraryShortfall], would: LibraryWriteResult?) -> String? {
+    static func offerRefusal(_ shortfalls: [LibraryShortfall], would: LibraryWriteResult?,
+                             more: [LibraryRefusal.Row] = []) -> String? {
         let below = shortfalls.map { shortfall -> LibraryRefusal.Row in
             let undecoded = shortfall.gaps.filter { $0.hasPrefix("undecoded ") }
                 .map { String($0.dropFirst("undecoded ".count)) }
@@ -959,7 +970,7 @@ public actor GhidraHost {
             }
             return LibraryRefusal.Row(address: shortfall.address, name: shortfall.name, why: why)
         }
-        return LibraryRefusal.refusal(below + (would.map(LibraryRefusal.rows(of:)) ?? []))
+        return LibraryRefusal.refusal(below + (would.map(LibraryRefusal.rows(of:)) ?? []) + more)
     }
 
     /// `guids` is the GUID registry: a GUID global under its name for the
@@ -1304,6 +1315,7 @@ public actor GhidraHost {
         while true {
             if let running = await runningOwner(project, replacingStale: true) {
                 ownerUsed[module] = Date()
+                await tellBoards(module, running)
                 await finishPublishes(module, record: running)
                 return running
             }
@@ -1325,7 +1337,10 @@ public actor GhidraHost {
         // anything suspends, so a second call for the module waits for it.
         let task = Task {
             try await self.makeRoomForOwner(module)
-            return try await self.start(project)
+            let record = try await self.start(project)
+            // Here, so that a call that waited for the start finds it told.
+            await self.tellBoards(module, record)
+            return record
         }
         starting[module] = task
         defer {

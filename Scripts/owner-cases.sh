@@ -19,6 +19,20 @@ mkdir "$out"
 scripts=Skills/ghidra-uefi/scripts
 "$java/javac" -proc:none -nowarn -encoding UTF-8 -d "$out" -cp "$jars" Skills/ghidra-uefi/owner/*.java \
     Skills/ghidra-uefi/tests/owner/*.java "$scripts"/{ExportCode,ApplyUefi,ApplyItEc,ApplyIte8051}.java 2>&1 | grep -E 'error' && exit 1
-"$java/java" -Xmx2G -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -cp "$out:$jars" Bench "$types" "${1:-}" \
-    | grep -v '^\(INFO\|WARN\)'
-exit "${PIPESTATUS[0]}"
+# In parts of every nth case, each a process of its own: a case leaves nothing
+# for the next. Each part says how many cases it met, so none is lost.
+parts="${GHIDRA_CASE_PARTS:-4}"
+began=$SECONDS
+for part in $(seq 0 $((parts - 1))); do
+    "$java/java" -Xmx2G -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -cp "$out:$jars" \
+        Bench "$types" "${1:-}" "$part" "$parts" > "$own_temp_folder/part-$part" 2>&1 &
+done
+wait
+cat "$own_temp_folder"/part-* | grep -v '^\(INFO\|WARN\|CASES\)' | grep -vE '^[0-9]+ passed, [0-9]+ failed' || true
+cat "$own_temp_folder"/part-* | awk -v parts="$parts" -v took=$((SECONDS - began)) '
+    /^CASES / { ended++; met = $3; passed += $4; failed += $5 }
+    END {
+        printf "%d passed, %d failed of %d in %d s\n", passed, failed, met, took
+        if (ended != parts) print "FAILED: " parts - ended " part(s) ended early"
+        exit !(ended == parts && failed == 0 && passed == met && met > 0)
+    }'
