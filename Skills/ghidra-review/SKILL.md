@@ -278,6 +278,14 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: plates are keyed by the module's hash and show in every firmware with those bytes.
 - **C4.** Before `ghidra_comment`, list the function's `comments` at that address; send a plate's full text.
   Why: a comment replaces the whole kind at that address.
+- **C5.** Everything a review writes describes the firmware and nothing else: plates, comments, names, the description, interface lists and an EC module's records (rows, notes, branch notes, `not_checked`). These texts are meant to be shown to people without an account. Never write:
+  - values from one dump or chip read (bytes, counts, "in the dump", "the chip read holds"): describe the area from the code that uses it;
+  - file names or paths (`.bin`, `.img`, boardview files, `results/…`);
+  - people, agents, roles, sessions, task or batch numbers;
+  - the review's history or process ("plate of 0x…", "per the description", "per the review report", "the earlier guess", "from memory", "Ghidra's C does not show"), or C operators (`|=`, `->`) where a word says it.
+
+  Say uncertainty plainly: "(inference)", "(not confirmed by the code)", "(datasheet value, not verified)". "Checked in the boardview" and "checked on a real board" stay: they tell a technician how far to trust a row.
+  Why: three EC modules held one unit's bytes, file names, people's names and about 70 remarks on the review itself, and their public texts were held back until new revisions cleaned them.
 
 ### Rules 5 and 6 in practice
 
