@@ -85,11 +85,16 @@ extension GhidraHost {
     /// `busy` when every running owner is held. Runs inside the start task
     /// `starting[module]` holds, so a second call for the module waits for it.
     func makeRoomForOwner(_ module: SHA256Digest) async throws {
+        // Owners that lived on after their stop: each is stopped once, and
+        // counts as held.
+        var staying: Set<SHA256Digest> = []
         while true {
             var running = await runningOwners(besides: module)
             // From here to the decision nothing suspends: what another call
             // took meanwhile — a lease, a read, a start given room — counts.
-            for index in running.indices where heldNow(running[index].module) { running[index].held = true }
+            for index in running.indices where heldNow(running[index].module) || staying.contains(running[index].module) {
+                running[index].held = true
+            }
             for each in roomTaken where each != module && !running.contains(where: { $0.module == each }) {
                 running.append(RunningOwner(module: each, lastUsed: Date(), held: true))
             }
@@ -102,7 +107,7 @@ extension GhidraHost {
                 // A call for it meanwhile waits for the stop and starts anew.
                 stopping.insert(idle)
                 _ = await stop(idle)
-                if livingOwner(project(idle)) == nil { ownerUsed[idle] = nil }
+                if livingOwner(project(idle)) == nil { ownerUsed[idle] = nil } else { staying.insert(idle) }
                 stopping.remove(idle)
             case .busy:
                 throw GhidraHostError(.owner, Self.busyText(running.map { ownerHolder($0.module) }, max: maxOwners),

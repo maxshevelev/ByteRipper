@@ -1136,7 +1136,7 @@ public actor GhidraHost {
     /// count of the last save, and a living owner may hold later writes.
     func unpublishedWrites(_ module: SHA256Digest, patience: TimeInterval = 60) async -> Int? {
         let project = self.project(module)
-        guard (try? project.state()) != nil else { return 0 }
+        guard (try? project.state()) != nil || livingOwner(project) != nil else { return 0 }
         let writes: Int
         switch await countedWrites(project, patience: patience) {
         case .some(let counted?): writes = counted
@@ -1145,6 +1145,7 @@ public actor GhidraHost {
             let text = (try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8)) ?? ""
             writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         }
+        // Read after the wait: a publish may have ended meanwhile.
         return max(0, writes - ((try? project.state())?.published?.writes ?? 0))
     }
 

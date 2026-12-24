@@ -212,6 +212,9 @@ final class GhidraHostCreateHoldsNothingTests: XCTestCase {
         let owner = try await standInOwner(other)
         defer { if owner.isRunning { owner.terminate() } }
         await host.setMaxOwners(1)
+        // How long it may be silent before it counts as held (P16), well within
+        // the time the create is waited for.
+        await host.setOwnerSilence(1)
         await host.countRunningOwners()
         try go()
         do {
