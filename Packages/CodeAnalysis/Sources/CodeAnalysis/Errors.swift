@@ -16,6 +16,9 @@ public enum CodeAnalysisError: Error, Equatable, Sendable, CustomStringConvertib
     case analysisMismatch(String)
     case bundleInvalid(String)
     case io(String)
+    /// A file of the store a write has to know and cannot read
+    /// (`Design/TOOL_CONTRACTS.md` §7.7, S3): nothing was written.
+    case storeUnreadable(file: String, module: String?, why: String)
     /// A code index made by another version of the indexer: a server older
     /// or newer than this reader.
     case indexVersion(found: Int, expected: Int)
@@ -42,6 +45,8 @@ public enum CodeAnalysisError: Error, Equatable, Sendable, CustomStringConvertib
             return "bundle: \(text)"
         case .io(let text):
             return text
+        case .storeUnreadable(let file, let module, let why):
+            return file + (module.map { " of module \($0)" } ?? "") + " cannot be read: \(why)"
         case .indexVersion(let found, let expected):
             return "the code index is version \(found), this reader reads version \(expected): update the server or the client"
         }

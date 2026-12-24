@@ -1,4 +1,4 @@
-import CodeAnalysis
+@testable import CodeAnalysis
 import Foundation
 import HTTPService
 import XCTest
@@ -256,9 +256,8 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(store.verify(), [])
     }
 
-    /// A project saved from a mirror holds what the mirror holds. It opens
-    /// without a server as far as that goes; a server takes it only when the
-    /// bundle and the server make the whole.
+    /// A project saved from a mirror holds what the mirror holds; a store takes
+    /// it only when the bundle and the store make the whole.
     func testAProjectBundleHoldsWhatTheMirrorHolds() async throws {
         let manifest = try await remote.putAnalysis(module: module("a"), recipe: recipe, artifact: artifact(3))
         let digest = manifest.artifact.sha256
@@ -276,23 +275,7 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.objectsURL.path).count, held,
                        "saving fetches nothing")
 
-        // Without a server: what was loaded reads, the rest is missing.
-        let alone = try ContentStore(root: directory.appendingPathComponent("alone"))
-        let report = try alone.importBundle(from: bundle, acceptingPartial: true)
-        XCTAssertEqual(report.imported.count, 1)
-        XCTAssertEqual(try alone.artifact(digest, function: entry),
-                       try CodeArtifact.decoding(whole, function: entry))
-        XCTAssertThrowsError(try alone.artifact(digest, function: functions[1].entry)) {
-            guard case CodeAnalysisError.objectMissing = $0 else { return XCTFail("\($0)") }
-        }
-        XCTAssertThrowsError(try alone.object(digest))
-        // The same project saved again from there still names what it has.
-        let onward = directory.appendingPathComponent("onward.bundle")
-        try alone.exportBundle([key], to: onward)
-        let further = try ContentStore(root: directory.appendingPathComponent("further"))
-        XCTAssertEqual(try further.importBundle(from: onward, acceptingPartial: true).imported.count, 1)
-
-        // A store that may not hold part of an artifact, with nothing to add to it.
+        // A store with nothing to add to it: a part of an artifact decides no link.
         let strict = try ContentStore(root: directory.appendingPathComponent("strict"))
         let refused = try strict.importBundle(from: bundle)
         XCTAssertEqual(refused.skipped.map(\.kind), [.incomplete])
@@ -423,7 +406,7 @@ final class CASServiceTests: XCTestCase {
     /// with its history, and the feed reports its change even with no module's.
     func testTheLibraryRegistryIsServedAndAChangeIsInTheFeed() async throws {
         let hello = try await remote.hello()
-        let added = try served.putLibraryEntries(module: module("czn").sha256, rev: 33, by: "agent",
+        let added = try served.putCodedEntries(module: module("czn").sha256, rev: 33, by: "agent",
                                                  proposals: [try libraryProposal("SetMem")])
         let id = try XCTUnwrap(added.added.first?.id)
         await service.feed.rescan()
@@ -433,7 +416,7 @@ final class CASServiceTests: XCTestCase {
         XCTAssertEqual(changes.library, true)
         XCTAssertEqual(changes.modules, [], "the registry changed, no module did")
 
-        try served.putLibraryEntries(module: module("rn").sha256, rev: 2, by: "agent",
+        try served.putCodedEntries(module: module("rn").sha256, rev: 2, by: "agent",
                                      proposals: [try libraryProposal("FillBytes")],
                                      take: .these([id: "the Renoir review names it as EDK2 does"]))
         let history = try await remote.libraryHistory(id: id)
@@ -446,7 +429,7 @@ final class CASServiceTests: XCTestCase {
     /// A mirror copies the index when it connects, and again when the feed
     /// says the registry changed.
     func testAMirrorFollowsTheLibraryRegistry() async throws {
-        try served.putLibraryEntries(module: module("czn").sha256, rev: 33, by: "agent",
+        try served.putCodedEntries(module: module("czn").sha256, rev: 33, by: "agent",
                                      proposals: [try libraryProposal("SetMem")])
         await service.feed.rescan()
         let mirror = StoreMirror(remote: remote, mirrorsRoot: directory.appendingPathComponent("mirrors"))
@@ -769,7 +752,7 @@ final class CASServiceTests: XCTestCase {
         let body = LibraryBody(size: 0x15, full: "00112233445566aa", specific: "0123456789abcdef")
         let entry = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": "SetMem", "kind": "edk2"], options: .sortedKeys)
         let module = SHA256Digest(data: Data("module".utf8))
-        let id = try XCTUnwrap(try local.putLibraryEntries(
+        let id = try XCTUnwrap(try local.putCodedEntries(
             module: module, rev: 1, by: "agent",
             proposals: [LibraryProposal(body: body, name: "SetMem", kind: "edk2", address: "0x1000", entry: entry)])
             .added.first?.id)

@@ -10,6 +10,11 @@ import FoundationNetworking
 /// spelled the same everywhere is made directly, or through `POSIX` where a
 /// method's own name would hide it.
 public protocol PlatformServices {
+    /// Runs one step of a long loop and lets go of what the system made for it.
+    /// Foundation's parsed JSON on Apple systems stays until a pool ends, and a
+    /// loop over every module of a store held gigabytes of it.
+    static func step<T>(_ body: () throws -> T) rethrows -> T
+
     // MARK: Hashes
 
     static func hasher(_ algorithm: HashAlgorithm) -> any PlatformHasher

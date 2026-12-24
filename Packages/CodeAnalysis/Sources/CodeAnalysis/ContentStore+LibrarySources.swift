@@ -53,7 +53,7 @@ extension ContentStore {
             }
             guard !dryRun else { return count }
             for (history, url) in histories { try atomicWrite(try encoder.encode(history), to: url) }
-            if indexChanged { try atomicWrite(try encoder.encode(index), to: libraryIndexURL) }
+            if indexChanged { try putLibraryIndex(index) }
             return count
         }
     }

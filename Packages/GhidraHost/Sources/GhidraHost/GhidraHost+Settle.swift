@@ -33,6 +33,9 @@ extension GhidraHost {
         public var version: Int
         public var by: String?
         public var why: String
+        /// Whose text the function has now (M4): `project`, the review's from
+        /// before the link, or `entry`. Nil where nothing was unlinked yet.
+        public var text: String?
     }
 
     struct LibrarySettlement: Equatable, Sendable {
@@ -161,7 +164,8 @@ extension GhidraHost {
                     let address = result["address"] as? String ?? ""
                     if let error = result["error"] as? String {
                         failed.append("\(address): \(error)")
-                    } else if let row = rows[address.lowercased()] {
+                    } else if var row = rows[address.lowercased()] {
+                        row.text = result["text"] as? String
                         unlinked.append(row)
                     }
                 }

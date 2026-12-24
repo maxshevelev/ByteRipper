@@ -25,15 +25,14 @@ final class RecoverPublishesTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try ContentStore(root: directory.appendingPathComponent("store"))
         let object = SHA256Digest(data: Data("object".utf8))
-        // Not JSON; then one whose next step has nothing to work on; then one
-        // with a step left that can be done.
+        // Not JSON; then one that names no files, as before the store's form 2;
+        // then one whose files are in their places.
         try store.putJournal(id: "1-unreadable", data: Data("{".utf8))
-        var failing = journal("2-failing", object: object)
-        failing.done = [.library]
+        let failing = journal("2-failing", object: object)
         try store.putJournal(id: failing.id, data: try JSONEncoder().encode(failing))
         var good = journal("3-good", object: object)
         good.decided = object
-        good.done = PublishJournal.Step.store.filter { $0 != .typeVersion }
+        good.files = []
         try store.putJournal(id: good.id, data: try JSONEncoder().encode(good))
 
         let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects")),
@@ -46,7 +45,7 @@ final class RecoverPublishesTests: XCTestCase {
         let left = try store.journals()
         XCTAssertEqual(left.map(\.id), ["1-unreadable", "2-failing", "3-good"], "each waits for its module's owner or a person")
         let after = try JSONDecoder().decode(PublishJournal.self, from: try XCTUnwrap(left.last).data)
-        XCTAssertTrue(after.storeDone)
+        XCTAssertTrue(after.did(.files))
         let unfinished = await host.unfinished
         XCTAssertEqual(unfinished.mapValues(\.step), [good.module: "marks"])
     }

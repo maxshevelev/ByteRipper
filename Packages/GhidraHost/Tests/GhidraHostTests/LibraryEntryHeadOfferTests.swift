@@ -84,7 +84,7 @@ final class LibraryEntryHeadOfferTests: XCTestCase {
         """
 
     func testAConventionOnlyChangeRecordsTheEntrysC() async throws {
-        let written = try await store.writeLibraryEntries(
+        let written = try store.putCodedEntries(
             module: source, rev: 1, by: "agent",
             proposals: [LibraryProposal(body: body, name: "InternalMathDivRemU64x64", kind: "edk2",
                                         address: "0x9DFC200", entry: try entry(convention: "unknown", c: heldC))],
@@ -106,7 +106,7 @@ final class LibraryEntryHeadOfferTests: XCTestCase {
 
         let taken = try await store.writeLibraryEntries(
             module: other, rev: 7, by: "agent", proposals: offered,
-            take: .these([id: "EFIAPI is __cdecl on IA32: the body ends in a plain RET"]))
+            take: .these([id: "EFIAPI is __cdecl on IA32: the body ends in a plain RET"]), language: nil)
         XCTAssertEqual(taken.updated.map(\.id), [id], "\(taken)")
         let index = try await store.readLibraryIndex()
         let held = try XCTUnwrap(index.entries[id])
@@ -136,7 +136,7 @@ final class LibraryEntryHeadOfferTests: XCTestCase {
         var bare = try XCTUnwrap(JSONSerialization.jsonObject(with: try entry(convention: "__cdecl", c: heldC))
                                  as? [String: Any])
         bare["function"] = nil
-        let written = try await store.writeLibraryEntries(
+        let written = try store.putCodedEntries(
             module: source, rev: 1, by: "agent",
             proposals: [LibraryProposal(body: body, name: "InternalMathDivRemU64x64", kind: "edk2", address: "0x9DFC200",
                                         entry: try JSONSerialization.data(withJSONObject: bare, options: [.sortedKeys]))],
@@ -149,7 +149,7 @@ final class LibraryEntryHeadOfferTests: XCTestCase {
             module: other, rev: 2, by: "agent",
             proposals: [LibraryProposal(body: body, name: "InternalMathDivRemU64x64", kind: "edk2", address: "0x9A1A8E0",
                                         entry: try entry(convention: "__cdecl", c: heldC), basedOn: id, base: 1)],
-            take: .none)
+            take: .none, language: nil)
         XCTAssertEqual(filled.updated.map(\.id), [id], "a C that only adds is the entry's: \(filled)")
         let now = try await GhidraHost.holdsText(id, writer: store)
         XCTAssertTrue(now)

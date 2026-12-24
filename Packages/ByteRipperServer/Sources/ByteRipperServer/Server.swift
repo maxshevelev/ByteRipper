@@ -70,6 +70,17 @@ public final class Server {
         var router = HTTPRouter()
         if configuration.roles.contains(.cas) {
             let store = try ContentStore(root: configuration.store)
+            // A store of another form is not served: every write would be
+            // refused, and a publish is found to fail only at its end.
+            try store.requireCurrentForm()
+            do {
+                for done in try store.settleLibraryTable() { log("linked anew by the table of libraries: \(done.module.hex)") }
+            } catch let error as CodeAnalysisError {
+                guard case .storeUnreadable = error else { throw error }
+                throw CodeAnalysisError.io("this build has another table of libraries, and the store cannot take it: \(error). "
+                                           + "With the server stopped, `byteripper-cas put-analysis --replace` or `import` puts "
+                                           + "an analysis in its place, and `byteripper-cas verify` names every file that is damaged")
+            }
             let cas = try CASService(store: store)
             router.merge(cas.routes())
             self.cas = cas

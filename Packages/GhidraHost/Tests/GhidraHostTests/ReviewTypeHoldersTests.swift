@@ -55,6 +55,18 @@ final class ReviewTypeHoldersTests: XCTestCase {
         XCTAssertEqual(holders["CORE_INSTANCE"]?.sorted(), ["Waiting"])
     }
 
+    /// A structure and its typedef are one type (§16.1 L2): a replacement named
+    /// by its tag is held by a review that keeps the typedef.
+    func testAReplacementNamedByItsTagIsHeldByACopyOfTheTypedef() async throws {
+        let typedef = "typedef struct _CORE_INSTANCE { int A; } CORE_INSTANCE;", tag = "struct _CORE_INSTANCE { int A; };"
+        try publishRaw("Copy", review: ["types": [["name": "CORE_INSTANCE", "c": typedef]]], artifactTypes: [])
+        let texts = GhidraHost.withTwins(["_CORE_INSTANCE": [tag], "CORE_INSTANCE": [typedef]], of: ["_CORE_INSTANCE"])
+        let holders = await GhidraHost.writersWayHolders(["_CORE_INSTANCE"], archive: texts,
+                                                         in: try await store.newestAnalyses(),
+                                                         read: { [store] in try await store!.readObject($0) })
+        XCTAssertEqual(holders["_CORE_INSTANCE"]?.sorted(), ["Copy"])
+    }
+
     private func publishRaw(_ name: String, review: [String: Any], artifactTypes: [[String: Any]]) throws {
         let module = ModuleIdentity(sha256: SHA256Digest(data: Data(name.utf8)), size: name.utf8.count, name: name)
         var document: [String: Any] = ["schema": 1, "functions": [:], "comments": [], "data": [:], "types": []]

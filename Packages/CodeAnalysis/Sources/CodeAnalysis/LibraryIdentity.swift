@@ -126,7 +126,8 @@ extension LibraryIndex {
     public func foreign(to group: String?, groups: [SHA256Digest: String]) -> Set<String> {
         guard let group else { return [] }
         return Set(entries.filter { _, entry in
-            ([entry.source.module] + entry.variants.map(\.module)).lazy.compactMap { groups[$0] }.first.map { $0 != group } ?? false
+            (entry.language ?? ([entry.source.module] + entry.variants.map(\.module)).lazy.compactMap { groups[$0] }.first)
+                .map { $0 != group } ?? false
         }.keys)
     }
 

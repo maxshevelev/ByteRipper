@@ -123,3 +123,8 @@ private final class LineReader: NSObject, URLSessionDataDelegate, @unchecked Sen
         if !line.isEmpty { lines.1.yield(line) }
     }
 }
+
+extension LinuxPlatform {
+    /// Nothing is kept past its last use here.
+    public static func step<T>(_ body: () throws -> T) rethrows -> T { try body() }
+}

@@ -1,5 +1,5 @@
 import AgentKit
-import CodeAnalysis
+@testable import CodeAnalysis
 import Foundation
 import GhidraHost
 import ToolModuleCore
@@ -487,20 +487,12 @@ final class CodeReadingsTests: XCTestCase {
             return LibraryProposal(body: body, name: name, kind: kind, address: "0x1000", entry: entry,
                                    basedOn: base == nil ? nil : body.key, base: base)
         }
-        try store.putLibraryEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
-            try proposal("SetMem", body1, "edk2", "v1"),
-            try proposal("LibAmdIoWrite", body2, "amd", "v1")
-        ])
-        // The second entry moves on: the module's mark is a version behind.
-        try store.putLibraryEntries(module: module.sha256, rev: 2, by: "agent", proposals: [
-            try proposal("LibAmdIoWrite", body2, "amd", "v2", base: 1)
-        ], take: .these([body2.key: "the second version"]))
         let artifact = """
             {"script_version": 10, "ghidra": "12.1.2", "functions": [
-              {"entry": "0x1000", "registry": "\(body1.key)", "body": "\(body1.key)",
-               "instructions": [{"address": "0x1000", "text": "RET"}]},
-              {"entry": "0x1020", "registry": "\(body2.key)", "body": "\(body2.key)",
-               "instructions": [{"address": "0x1020", "text": "RET"}]},
+              {"entry": "0x1000", "body": "\(body1.key)",
+               "instructions": [{"address": "0x1000", "bytes": "C3", "text": "RET"}]},
+              {"entry": "0x1020", "body": "\(body2.key)",
+               "instructions": [{"address": "0x1020", "bytes": "C3", "text": "RET"}]},
               {"entry": "0x1040", "name": "AsmWriteTr",
                "instructions": [{"address": "0x1040", "text": "RET"}]},
               {"entry": "0x1060", "name": "OwnFull", "signature": "void OwnFull(void)", "review_level": "full",
@@ -511,8 +503,15 @@ final class CodeReadingsTests: XCTestCase {
                "instructions": [{"address": "0x1080", "text": "RET"}]}
             ]}
             """
+        try store.putCodedEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
+            try proposal("SetMem", body1, "edk2", "v1"),
+            try proposal("LibAmdIoWrite", body2, "amd", "v1")
+        ], artifact: Data(artifact.utf8))
+        // The second entry moves on: the module's mark is a version behind.
+        try store.putCodedEntries(module: module.sha256, rev: 2, by: "agent", proposals: [
+            try proposal("LibAmdIoWrite", body2, "amd", "v2", base: 1)
+        ], take: .these([body2.key: "the second version"]))
         try store.putAnalysis(module: module, recipe: recipe, artifact: Data(artifact.utf8))
-        _ = try store.relinkModules(bodies: nil, dryRun: false)
 
         let tool = try query(readings())
         let answer = try await tool.run(AgentCall(tool: "code_query", arguments: AgentArguments([
@@ -576,10 +575,6 @@ final class CodeReadingsTests: XCTestCase {
         func entry(_ name: String) throws -> Data {
             try JSONSerialization.data(withJSONObject: ["name": name, "kind": "edk2"], options: .sortedKeys)
         }
-        try store.putLibraryEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
-            LibraryProposal(body: caller, name: "CopyMemFastcall", kind: "edk2", address: "0x1000", entry: try entry("CopyMemFastcall")),
-            LibraryProposal(body: callee, name: "InternalMemCopyMem", kind: "edk2", address: "0x1040", entry: try entry("InternalMemCopyMem"))
-        ])
         let artifact = """
             {"script_version": 10, "ghidra": "12.1.2", "functions": [
               {"entry": "0x1000", "name": "CopyMemFastcall", "c": "text", "body": "\(caller.key)", "callees": ["0x1040"],
@@ -589,8 +584,11 @@ final class CodeReadingsTests: XCTestCase {
                "instructions": [{"address": "0x1040", "bytes": "C3", "mnemonic": "RET", "text": "RET"}]}
             ]}
             """
+        try store.putCodedEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
+            LibraryProposal(body: caller, name: "CopyMemFastcall", kind: "edk2", address: "0x1000", entry: try entry("CopyMemFastcall")),
+            LibraryProposal(body: callee, name: "InternalMemCopyMem", kind: "edk2", address: "0x1040", entry: try entry("InternalMemCopyMem"))
+        ], artifact: Data(artifact.utf8))
         try store.putAnalysis(module: module, recipe: recipe, artifact: Data(artifact.utf8))
-        _ = try store.relinkModules(bodies: nil, dryRun: false)
         let tool = try XCTUnwrap(readings().tools().first { $0.name == "library_registry" })
         do {
         guard case .json(.object(let answer)) = try await tool.run(AgentCall(tool: "library_registry", arguments: AgentArguments([
@@ -668,7 +666,7 @@ final class CodeReadingsTests: XCTestCase {
             return LibraryProposal(body: LibraryBody(size: 0x20, full: "00112233445566aa", specific: specific),
                                    name: name, kind: kind, address: "0x1000", entry: entry)
         }
-        try store.putLibraryEntries(module: module.sha256, rev: 3, by: "agent", proposals: [
+        try store.putCodedEntries(module: module.sha256, rev: 3, by: "agent", proposals: [
             try proposal("SetMem", "edk2", "0000000000000001"),
             try proposal("LibAmdIoWrite", "amd", "0000000000000002")
         ])
@@ -706,7 +704,7 @@ final class CodeReadingsTests: XCTestCase {
             "function": ["name": "LargeOne", "c": "void LargeOne(void) {}", "instructions": instructions,
                          "c_spans": [[1, 2, "comment"]]]
         ], options: .sortedKeys)
-        try store.putLibraryEntries(module: module.sha256, rev: 3, by: "agent", proposals: [
+        try store.putCodedEntries(module: module.sha256, rev: 3, by: "agent", proposals: [
             LibraryProposal(body: LibraryBody(size: 0x20, full: "00112233445566aa", specific: "0000000000000001"),
                             name: "LargeOne", kind: "edk2", address: "0x1000", entry: entry)
         ])
@@ -767,7 +765,7 @@ final class CodeReadingsTests: XCTestCase {
                             kind: "edk2", address: "0x1000",
                             entry: try JSONSerialization.data(withJSONObject: ["name": name, "plate": "evidence"], options: .sortedKeys))
         }
-        try store.putLibraryEntries(module: module.sha256, rev: 3, by: "agent", proposals: [
+        try store.putCodedEntries(module: module.sha256, rev: 3, by: "agent", proposals: [
             try proposal("GoneOne", "0000000000000001"), try proposal("KeptOne", "0000000000000002")
         ])
         let gone = "20-00112233445566aa-0000000000000001"

@@ -151,7 +151,10 @@ extension ContentStore {
             if path.hasPrefix(objectFolder) {
                 guard let data, let digest = SHA256Digest(hex: String(path.dropFirst(objectFolder.count))) else { continue }
                 let url = real.objectURL(digest)
-                if !real.hasFile(url) { try real.atomicWrite(data, to: url) }
+                // One that is there and drafted all the same was damaged when the draft was made.
+                if !real.hasFile(url) || !real.isSound(digest) {
+                    try real.atomicWrite(data, to: url)
+                }
                 objects.append(digest)
                 continue
             }
@@ -178,6 +181,11 @@ extension ContentStore {
     public func commitDraft(id: String, last: URL?, journal: ([StagedFile], [SHA256Digest]) throws -> Data,
                             after: (Int, Int) throws -> Void = { _, _ in }) throws -> Bool {
         guard let draft else { throw CodeAnalysisError.analysisMismatch("a store without a draft has nothing to commit") }
+        if draft.file(libraryIndexURL.path) != nil, let bare = try entriesWithoutCode().first {
+            throw CodeAnalysisError.analysisMismatch(
+                "the library entry \(bare.name) (\(bare.id)) has no code of its body \(bare.body), and nothing was written: "
+                + "an entry has its code")
+        }
         var real = self
         real.draft = nil
         return try real.withLock {
@@ -294,7 +302,7 @@ extension ContentStore {
                 if let after = file.after {
                     let data = try Data(contentsOf: folder.appendingPathComponent(after))
                     guard SHA256Digest(data: data).hex == after else { throw CodeAnalysisError.objectCorrupt(after) }
-                    try atomicWrite(data, to: url)
+                    try placeFile(data, at: url)
                 } else {
                     try FileManager.default.removeItem(at: url)
                 }

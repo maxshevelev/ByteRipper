@@ -41,7 +41,7 @@ final class StoreDraftTests: XCTestCase {
         let artifact = Data("{\"functions\":[],\"text\":\"\(text)\"}".utf8)
         let history = try store.recordRevision(module: module, reading: AnalysisReading(rev: 0, review: review),
                                                artifact: try store.putObject(artifact), by: "agent")
-        _ = try store.putLibraryEntries(module: module, rev: history.revisions.last?.rev, by: "agent", proposals: [
+        _ = try store.putCodedEntries(module: module, rev: history.revisions.last?.rev, by: "agent", proposals: [
             LibraryProposal(body: body(seed), name: "Function\(seed)", kind: "edk2", address: "0x1000",
                             entry: Data("{\"name\":\"Function\(seed)\"}".utf8))], take: .none)
         return try store.putAnalysis(
@@ -207,7 +207,7 @@ final class StoreDraftTests: XCTestCase {
             var index = try plan.libraryIndex()
             if rounds == 1 { try write(to: store, "two", body: 2) }
             index.entries[body(1).key]?.name = "Renamed"
-            try plan.atomicWrite(try plan.encoder.encode(index), to: plan.libraryIndexURL)
+            try plan.putLibraryIndex(index)
         }
         XCTAssertEqual(rounds, 2)
         XCTAssertEqual(Set(try store.libraryIndex().entries.values.map(\.name)).count, 2)

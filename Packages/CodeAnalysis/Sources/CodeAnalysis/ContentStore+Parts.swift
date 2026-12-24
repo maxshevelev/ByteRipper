@@ -15,13 +15,16 @@ import PlatformKit
 /// is not cut at all.
 extension ContentStore {
     /// Writes `data`, named `digest`, in the parted form.
-    func writeParted(_ data: Data, digest: SHA256Digest) throws {
-        try atomicWrite(try packed(data), to: objectURL(digest))
+    func writeParted(_ data: Data, digest: SHA256Digest, repairing: Bool = false) throws {
+        try atomicWrite(try packed(data, repairing: repairing), to: objectURL(digest))
     }
+
+    /// Whether an object's file gives the bytes it is named by.
+    func isSound(_ digest: SHA256Digest) -> Bool { (try? object(digest)) != nil }
 
     /// What the file under the object's name is to hold. An artifact's parts
     /// are written here, so the name of the whole never stands before them.
-    private func packed(_ data: Data) throws -> Data {
+    private func packed(_ data: Data, repairing: Bool) throws -> Data {
         if let segments = PartedObject.segments(of: data) {
             var names: [PartedObject.Part] = []
             for segment in segments {
@@ -30,7 +33,7 @@ extension ContentStore {
                     names.append(.literal(text))
                 case .part(let bytes), .function(let bytes):
                     let name = SHA256Digest(data: bytes)
-                    if !hasObject(name) { try atomicWrite(try Gzip.compress(bytes), to: objectURL(name)) }
+                    if repairing ? !isSound(name) : !hasObject(name) { try atomicWrite(try Gzip.compress(bytes), to: objectURL(name)) }
                     names.append(.object(name.hex))
                 }
             }
@@ -175,7 +178,8 @@ extension ContentStore {
             })
         }
         let read = try box.results()
-        guard let index = try? libraryIndex(), !index.entries.isEmpty, let names = try skeleton(of: digest) else {
+        guard let index = try? libraryIndex(), !index.entries.isEmpty || index.takenOut?.isEmpty == false,
+              let names = try skeleton(of: digest) else {
             return read
         }
         return throughRegistry(read, names: names, index: index)
@@ -267,13 +271,10 @@ extension ContentStore {
         entries["objects/\(digest.hex)"] = try unpacked(stored, digest: digest)
     }
 
-    /// Takes a cut artifact from a bundle's `roots/` entry. False when it comes
-    /// short of parts and that is not to be accepted, with nothing written.
-    func takeRoot(_ root: Data, of digest: SHA256Digest, entries: [String: Data],
-                  acceptingPartial: Bool) throws -> Bool {
+    /// A cut artifact from a bundle's `roots/` entry, made whole with the parts
+    /// the bundle and this store hold; nil when it comes short of some.
+    func wholeArtifact(_ root: Data, of digest: SHA256Digest, entries: [String: Data]) throws -> Data? {
         guard let parts = PartedObject.root(of: root) else { throw CodeAnalysisError.objectCorrupt(digest.hex) }
-        var carried: [SHA256Digest: Data] = [:]
-        var complete = true
         var whole = Data()
         for part in parts {
             switch part {
@@ -282,27 +283,16 @@ extension ContentStore {
             case .object(let hex):
                 guard let name = SHA256Digest(hex: hex) else { throw CodeAnalysisError.objectCorrupt(digest.hex) }
                 if let bytes = entries["objects/\(hex)"], SHA256Digest(data: bytes) == name {
-                    carried[name] = bytes
                     whole.append(bytes)
-                } else if complete, let file = try? readFile(objectURL(name)) {
+                } else if let file = try? readFile(objectURL(name)) {
                     whole.append(try PartedObject.inflated(file, name: name))
                 } else {
-                    complete = false
+                    return hasObject(digest) ? try? object(digest) : nil
                 }
             }
         }
-        if complete {
-            guard SHA256Digest(data: whole) == digest else { throw CodeAnalysisError.objectCorrupt(digest.hex) }
-            try putObject(whole)
-            return true
-        }
-        if hasObject(digest), (try? object(digest)) != nil { return true }
-        guard acceptingPartial else { return false }
-        for (name, bytes) in carried where !hasObject(name) {
-            try atomicWrite(try Gzip.compress(bytes), to: objectURL(name))
-        }
-        if !hasObject(digest) { try atomicWrite(try Gzip.compress(root), to: objectURL(digest)) }
-        return true
+        guard SHA256Digest(data: whole) == digest else { throw CodeAnalysisError.objectCorrupt(digest.hex) }
+        return whole
     }
 
     /// The file under a cut object's name, inflated: its parts and the index of

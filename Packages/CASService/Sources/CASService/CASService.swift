@@ -271,6 +271,8 @@ public struct CASService: Sendable {
                 throw HTTPError(.badRequest, error.description)
             case .objectCorrupt, .objectUnreadable, .io:
                 throw HTTPError(.internalError, error.description)
+            case .storeUnreadable:
+                throw HTTPError(.internalError, error.description, code: "store_unreadable")
             }
         }
     }

@@ -251,9 +251,14 @@ public struct LibraryIndexEntry: Codable, Equatable, Sendable {
     /// `assert` for an assert routine: the codes it is called with make
     /// variants of its callers' entries. Nil for any other function.
     public var role: String?
+    /// The language of the modules it came from (`LibraryIndex.languageGroup`):
+    /// the same bytes in another are another function. Nil when none of them has
+    /// an analysis that says it.
+    public var language: String?
 
     public init(version: Int, entry: SHA256Digest, name: String, kind: String, source: LibrarySource,
-                variants: [LibraryVariant], role: String? = nil) {
+                variants: [LibraryVariant], role: String? = nil, language: String? = nil) {
+        self.language = language
         self.version = version
         self.entry = entry
         self.name = name
@@ -677,6 +682,10 @@ public struct LibraryProposal: Codable, Equatable, Sendable {
 
 /// What a write did, entry by entry.
 public struct LibraryWriteResult: Codable, Equatable, Sendable {
+    mutating func noteRelinked(_ modules: [ContentStore.Relinked]) {
+        if !modules.isEmpty { relinked = (relinked ?? []) + modules }
+    }
+
     public struct Change: Codable, Equatable, Sendable {
         public var id: String
         public var name: String
@@ -752,8 +761,6 @@ public struct LibraryWriteResult: Codable, Equatable, Sendable {
     public var takenOut: [Change]?
     /// The modules whose text of these bodies became links.
     public var relinked: [ContentStore.Relinked]?
-    /// Why that could not be done; a later entry or `relink-modules` does it.
-    public var relinkError: String?
     public var cited: [String]?
     public var citations: [LibraryCitationResult]?
     /// The entry each offered function is after this write, by its address: the
@@ -837,7 +844,6 @@ public struct LibraryWriteResult: Codable, Equatable, Sendable {
         case notLibrary = "not_library"
         case takenOut = "taken_out"
         case relinked
-        case relinkError = "relink_error"
     }
 }
 
@@ -1258,7 +1264,7 @@ extension ContentStore {
             LibraryIndexReading.shared.keep(index, of: data, at: libraryIndexURL.path)
             return index
         } catch {
-            throw CodeAnalysisError.io("\(libraryIndexURL.path): \(error)")
+            throw CodeAnalysisError.storeUnreadable(file: libraryIndexURL.path, module: nil, why: "\(error)")
         }
     }
 
@@ -1289,34 +1295,20 @@ extension ContentStore {
     /// history. A publish's preview is read with it.
     @discardableResult
     public func putLibraryEntries(module: SHA256Digest, rev: Int?, by: String?,
-                                  proposals: [LibraryProposal], take: LibraryTake = .none,
+                                  proposals: [LibraryProposal], take: LibraryTake = .none, language: String? = nil,
                                   dryRun: Bool = false) throws -> LibraryWriteResult {
         try changing("an offer to the registry") {
-            try $0.putEntries(module: module, rev: rev, by: by, proposals: proposals, take: take, dryRun: dryRun)
+            try $0.putEntries(module: module, rev: rev, by: by, proposals: proposals, take: take, language: language, dryRun: dryRun)
         }
     }
 
     private func putEntries(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
-                            take: LibraryTake, dryRun: Bool) throws -> LibraryWriteResult {
-        var result = try writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals,
-                                             take: take, dryRun: dryRun)
-        // A body the registry holds has no other place: every module holding it
-        // links to the entry now. Short bodies link by a review's decision only.
-        // A body links once the registry holds its code.
-        let bodies = Set(proposals.filter { $0.code != nil && $0.body.isValid }.map(\.body.key))
-        if !dryRun, !bodies.isEmpty {
-            do {
-                let relinked = try relinkModules(bodies: bodies)
-                if !relinked.isEmpty { result.relinked = relinked }
-            } catch {
-                result.relinkError = "\(error)"
-            }
-        }
-        return result
+                            take: LibraryTake, language: String?, dryRun: Bool) throws -> LibraryWriteResult {
+        try writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: take, language: language, dryRun: dryRun)
     }
 
     private func writeLibraryEntries(module: SHA256Digest, rev: Int?, by: String?,
-                                     proposals: [LibraryProposal], take: LibraryTake,
+                                     proposals: [LibraryProposal], take: LibraryTake, language: String?,
                                      dryRun: Bool) throws -> LibraryWriteResult {
         let allReason = take.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
         if take.all, allReason?.isEmpty ?? true {
@@ -1514,16 +1506,25 @@ extension ContentStore {
                         settled[id] = "this publish joins it as a variant of version \(held.version)"
                         changedIndex = true
                     } else if let taken = take.all ? allReason : reasons[id],
-                              !held.variants.isEmpty, held.variants.allSatisfy({ $0.module == module }) {
+                              !held.variants.isEmpty, held.variants.allSatisfy({
+                                  $0.module == module && index.holders(of: $0.body.key) == [id]
+                              }) {
                         // The entry's every body is this module's, and the
                         // function was cut again — a block decoded that was
                         // bytes: the body it has now is the entry's, by the
                         // decision that took it (issue 3b9b96b0). The old
-                        // body goes; no module holds it.
+                        // body is out, and a module that links to it reads its
+                        // record until its own publish (§7.7, S5).
                         conflicting.insert(id)
                         moving.insert(id)
                         let heldObject = try object(held.entry)
-                        for old in held.variants { index.release(old.body.key, from: id) }
+                        for old in held.variants {
+                            index.release(old.body.key, from: id)
+                            index.takenOut = (index.takenOut ?? [:]).merging([old.body.key: LibraryTakenOut(
+                                id: id, name: held.name, kind: held.kind, role: held.role, language: held.language, version: held.version, entry: held.entry,
+                                variant: old, source: held.source, reason: "the function was cut again, \(proposal.body.key)",
+                                by: by, at: now)]) { $1 }
+                        }
                         held.variants = [LibraryVariant(body: proposal.body, module: module,
                                                         referenceBytes: proposal.referenceBytes, callees: calls,
                                                         globals: LibraryGlobal.kept(proposal.globals))]
@@ -1816,11 +1817,16 @@ extension ContentStore {
             result.became = became.compactMapValues { id in
                 index.entries[id].map { .init(id: id, version: $0.version) }
             }
+            // Before the entry decides about any module: at a first publish no
+            // stored analysis says the language yet.
+            for added in result.added where index.entries[added.id]?.language == nil {
+                index.entries[added.id]?.language = language.flatMap(LibraryIndex.languageGroup)
+            }
             guard !dryRun, !histories.isEmpty || changedIndex else { return result }
             for (id, history) in histories.sorted(by: { $0.key < $1.key }) {
                 try atomicWrite(try encoder.encode(history), to: libraryHistoryURL(id))
             }
-            try atomicWrite(try encoder.encode(index), to: libraryIndexURL)
+            result.noteRelinked(try putLibraryIndex(index))
             return result
         }
     }
@@ -1900,18 +1906,20 @@ extension ContentStore {
     /// Make the registry's index what a served store holds: a mirror's copy.
     /// An unchanged index is not written again, as a manifest is not.
     public func mirrorLibrary(_ index: LibraryIndex) throws {
+        try requireMirror()
         try withLock {
             let data = try encoder.encode(index)
             if (try? readFile(libraryIndexURL)) != data {
-                try atomicWrite(data, to: libraryIndexURL)
+                try placeFile(data, at: libraryIndexURL)
             }
         }
     }
 
     /// Every object the registry names: each entry's current object and every
     /// version its history keeps.
-    func libraryObjects() -> Set<SHA256Digest> {
-        guard let index = try? libraryIndex() else { return [] }
+    /// One that cannot be read is an error: what it names would be deleted.
+    func libraryObjects() throws -> Set<SHA256Digest> {
+        let index = try libraryIndex()
         var objects = Set(index.entries.values.map(\.entry))
         // A body taken out keeps its text: its modules take it at their next open.
         objects.formUnion((index.takenOut ?? [:]).values.map(\.entry))
@@ -1919,7 +1927,7 @@ extension ContentStore {
         objects.formUnion(index.entries.values.flatMap(\.variants).compactMap(\.code))
         objects.formUnion((index.takenOut ?? [:]).values.compactMap(\.variant.code))
         for id in Set(index.entries.keys).union((index.takenOut ?? [:]).values.map(\.id)) {
-            if let history = try? libraryHistory(id: id) {
+            if let history = try libraryHistory(id: id) {
                 objects.formUnion(history.versions.map(\.entry))
             }
         }

@@ -27,7 +27,7 @@ struct PublishJournal: Codable, Sendable {
 
     /// 1: the store's steps are done one after another, each deciding again
     /// what a server stopped part way has to finish. No publish writes one any
-    /// more; those found are finished. 2: `files` is the store's part.
+    /// more, and a store of form 2 holds none. 2: `files` is the store's part.
     var schema = 1
     /// What the store is to hold in place of what it holds, the module's
     /// analysis last, with the contents beside the journal.
@@ -105,8 +105,6 @@ struct PublishJournal: Codable, Sendable {
         if warnings?.contains(warning) != true { warnings = (warnings ?? []) + [warning] }
     }
 
-    var storeDone: Bool { Step.store.allSatisfy(did) }
-
     mutating func keep(_ object: SHA256Digest?) {
         if let object, !objects.contains(object) { objects.append(object) }
     }
@@ -158,8 +156,7 @@ extension GhidraHost {
         }
     }
 
-    /// The store's steps not yet done, from the journal alone: on a draft for
-    /// a publish, on the store for a journal of the first schema.
+    /// The store's steps, from the journal alone, on the publish's draft.
     func applyStoreSteps(_ journal: inout PublishJournal) async throws {
         let module = journal.module
         if !journal.did(.library) {
@@ -167,7 +164,7 @@ extension GhidraHost {
             if journal.reviewed, !journal.offered.isEmpty {
                 let written = try await writer.writeLibraryEntries(
                     module: module, rev: journal.planned, by: journal.by, proposals: journal.offered,
-                    take: journal.take)
+                    take: journal.take, language: journal.identity.language)
                 journal.library = written
                 let marks = Self.libraryMarks(journal.offered, result: written)
                 var entries: [String: String] = [:]
@@ -198,7 +195,6 @@ extension GhidraHost {
                     answer.relinked = (answer.relinked ?? []) + relinked
                     journal.library = answer
                 }
-                if let error = taught.relinkError { journal.warn(.libraryRelink, error) }
                 // A body whose code the registry refused stays the module's:
                 // the answer says so rather than leave the link count to tell.
                 if let refused = taught.notLibrary, !refused.isEmpty {
@@ -411,17 +407,17 @@ extension GhidraHost {
 
     /// The store's part of a publish a server stopped in.
     func finishStore(_ journal: inout PublishJournal) async throws {
-        if let files = journal.files {
-            guard !journal.did(.files) else { return }
-            try store.settleStages()
-            guard !store.hasStage(id: journal.id) else {
-                throw GhidraHostError(.project, "\(files.count) files of it are not in their places")
-            }
-            try await mark(.files, in: &journal)
-        } else {
-            guard !journal.storeDone else { return }
-            try await applyStoreSteps(&journal)
+        // Every journal of a store of form 2 names its files: the walk that made
+        // it one refuses an open journal of an earlier build.
+        guard let files = journal.files else {
+            throw GhidraHostError(.project, "it names no files: a build from before the store's form 2 wrote it")
         }
+        guard !journal.did(.files) else { return }
+        try store.settleStages()
+        guard !store.hasStage(id: journal.id) else {
+            throw GhidraHostError(.project, "\(files.count) files of it are not in their places")
+        }
+        try await mark(.files, in: &journal)
         await afterCommit(journal)
     }
 

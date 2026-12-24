@@ -552,6 +552,9 @@ enum GhidraRoutes {
                 throw HTTPError(.unavailable, message)
             }
         } catch let error as CodeAnalysisError {
+            if case .storeUnreadable = error {
+                throw HTTPError(.internalError, hidingPaths(error.description), code: "store_unreadable")
+            }
             throw HTTPError(.conflict, error.description)
         }
     }

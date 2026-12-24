@@ -313,7 +313,7 @@ place exists, and the structure, not a rule, is what says so.
   tag is gone: `ghidra_function_tag` and `/v1/tag/function`. A candidate is not it: the
   stored form has no field for one, and no store holds one.
 - **Every holder at once.** A new entry or body rewrites every stored analysis with that body
-  (`ContentStore.relinkModules`): artifact and review, same revision, `relinked_from` in the
+  in the same commit (`ContentStore.putLibraryIndex`): artifact and review, same revision, `relinked_from` in the
   manifest. The holder's project learns at its next publish, which accepts that manifest as
   its own. Old objects stay in the store until a `gc`.
 - **Short bodies.** Under Function ID's four instructions a body is known by its exact bytes,
@@ -321,11 +321,11 @@ place exists, and the structure, not a rule, is what says so.
   from the body. The review gets the entries holding those bytes as candidates, decides from
   how the function is called, binds one by number, or moves a new one. The number and the
   bytes are the identity; the name is no part of it, so a rename changes nothing.
-- **Bringing an existing store to this form.** `byteripper-cas relink-modules --apply`, with
-  the server stopped, and `library-holdings` to count before and after. No Ghidra is run.
-  The registry's index changes once: every body the registry holds without code learns it
-  from a stored analysis, the entry's source module first. No number or version moves. (The stored form is `TOOL_CONTRACTS.md` §7.7 now; both
-  commands go when the live store has been brought to form 2.)
+- **Bringing an existing store to this form.** `byteripper-cas raise-store`, with the server
+  stopped: without `--apply` it says what it would do and what stands in its way. No Ghidra is
+  run. Every body the registry holds without code learns it from a stored analysis, the entry's
+  source module first; no number or version moves (`TOOL_CONTRACTS.md` §7.7, S6). The command
+  goes once the live store is of form 2.
 - **What stays transitional, and until when.** Only an old project's marks: `retireLibraryTags`
   and the tag fallback in `markKind` read a kept project's old tags once. They go when every
   kept project has published once under this code. The decoder has no transitional line.

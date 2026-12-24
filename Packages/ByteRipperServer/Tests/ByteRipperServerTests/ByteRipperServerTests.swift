@@ -365,6 +365,37 @@ final class ServerTests: XCTestCase {
         }
     }
 
+    /// A store of an earlier form is not served, and stays as it was
+    /// (`Design/TOOL_CONTRACTS.md` §7.7, S6).
+    func testAServerDoesNotStartOnAStoreOfAnEarlierForm() async throws {
+        let tokens = try TokenStore.open(at: directory.appendingPathComponent("tokens.json"))
+        try tokens.add(name: "admin", rights: TokenPreset.admin.rights)
+        var configuration = ServerConfiguration()
+        configuration.roles = [.cas]
+        configuration.port = 0
+        configuration.store = directory.appendingPathComponent("store")
+        configuration.tokensFile = directory.appendingPathComponent("tokens.json")
+        configuration.uploads = directory.appendingPathComponent("Uploads")
+        configuration.documentsFile = directory.appendingPathComponent("documents.json")
+        configuration.mcpSocket = URL(fileURLWithPath: "/tmp/br-\(UUID().uuidString.prefix(8)).sock")
+        configuration.clientTokenFile = directory.appendingPathComponent("token")
+        // As an earlier build left one: an analysis, its number, and no form.
+        let form = configuration.store.appendingPathComponent("store.json")
+        let earlier = Data(#"{"id":"6F9619FF-8B86-4011-B42D-00C04FC964FF"}"#.utf8)
+        let analysis = configuration.store.appendingPathComponent("analyses/" + String(repeating: "a", count: 64))
+        try FileManager.default.createDirectory(at: analysis, withIntermediateDirectories: true)
+        try earlier.write(to: form)
+        let server = Server(configuration: configuration, log: { _ in })
+        defer { server.stop() }
+        do {
+            _ = try await server.start()
+            XCTFail("served a store of an earlier form")
+        } catch {
+            XCTAssertTrue("\(error)".contains("raise-store"), "\(error)")
+        }
+        XCTAssertEqual(try Data(contentsOf: form), earlier)
+    }
+
     /// A saved document whose read does not return keeps nobody from the
     /// server: here a FIFO no one writes, as a macOS permission prompt nobody
     /// has answered holds a read of a cloud drive's file.

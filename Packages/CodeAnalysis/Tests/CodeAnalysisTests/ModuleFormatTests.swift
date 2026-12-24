@@ -39,7 +39,7 @@ final class ModuleFormatTests: XCTestCase {
         let object = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": "CopyMem", "kind": "edk2",
                                                                  "plate": "the entry's"], options: .sortedKeys)
         let parts = key.split(separator: "-").map(String.init)
-        _ = try store.putLibraryEntries(module: SHA256Digest(data: Data("source".utf8)), rev: 1, by: "agent", proposals: [
+        _ = try store.putCodedEntries(module: SHA256Digest(data: Data("source".utf8)), rev: 1, by: "agent", proposals: [
             LibraryProposal(body: LibraryBody(size: 0x15, full: parts[1], specific: parts[2]), name: "CopyMem",
                             kind: "edk2", address: "0x1000", entry: object)
         ])
@@ -50,7 +50,7 @@ final class ModuleFormatTests: XCTestCase {
         teaching.code = LibraryCode.build(
             function: ["entry": "0x1000", "instructions": [["address": "0x1000", "bytes": "90", "text": "NOP"]]],
             number: { _ in nil }, inImage: { _ in false }, label: { _ in nil })
-        _ = try store.putLibraryEntries(module: SHA256Digest(data: Data("source".utf8)), rev: 1, by: "agent",
+        _ = try store.putCodedEntries(module: SHA256Digest(data: Data("source".utf8)), rev: 1, by: "agent",
                                         proposals: [teaching])
     }
 
@@ -246,7 +246,6 @@ final class ModuleFormatTests: XCTestCase {
              "instructions": [["address": "0x20", "text": "NOP"]]]
         ])
         let before = try store.putAnalysis(module: module, recipe: recipe, artifact: raw, reading: reading)
-        XCTAssertEqual(try store.libraryHoldings().first?.links, 0)
         try register()
         let after = try XCTUnwrap(try store.analysis(module: module.sha256))
         XCTAssertNotEqual(after.artifact.sha256, before.artifact.sha256)
@@ -260,36 +259,7 @@ final class ModuleFormatTests: XCTestCase {
         XCTAssertFalse(document.contains("held"))
         XCTAssertTrue(document.contains("own"))
         XCTAssertEqual(after.reading?.rev, 1)
-        let held = try XCTUnwrap(try store.libraryHoldings().first)
-        XCTAssertEqual(held.links, 1)
-        XCTAssertEqual(held.ownBodiesInRegistry, 0)
-        XCTAssertEqual(held.outOfFormat, 0)
-        XCTAssertEqual(try store.relinkModules(dryRun: true), [], "nothing left to rewrite")
-    }
-
-    /// The walk over a store written in the old form: a count before, a rewrite, a count after.
-    func testOneRelinkBringsAnOldStoreToTheFormat() throws {
-        try register()
-        // Written past the door, as files from before it are.
-        let old = try artifact([["entry": "0x10", "name": "Old", "c": "old text", "body": key, "copy_free": true,
-                                 "library_kind": "edk2", "review_level": "library",
-                                 "library_entry": ["id": key, "version": 1, "state": "entry"]]])
-        let digest = try store.putObject(old)
-        let manifest = AnalysisManifest(module: module, recipe: recipe,
-                                        artifact: AnalysisArtifact(sha256: digest, size: old.count, mediaType: "application/json"),
-                                        analyzedAt: "2026-11-01T00:00:00Z", stats: ArtifactStats.count(in: old))
-        let url = store.manifestURL(try XCTUnwrap(manifest.key))
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(manifest).write(to: url)
-        let found = try XCTUnwrap(try store.libraryHoldings().first)
-        XCTAssertEqual(found.ownBodiesInRegistry, 1)
-        XCTAssertEqual(found.outOfFormat, 1)
-        XCTAssertEqual(try store.relinkModules(dryRun: true).count, 1)
-        XCTAssertEqual(try store.analysis(module: module.sha256)?.artifact.sha256, digest, "a dry run writes nothing")
-        XCTAssertEqual(try store.relinkModules().count, 1)
-        let now = try XCTUnwrap(try store.libraryHoldings().first)
-        XCTAssertEqual([now.links, now.ownBodiesInRegistry, now.outOfFormat], [1, 0, 0])
-        XCTAssertTrue(store.hasObject(digest), "the old object stays: the way back")
+        XCTAssertEqual(try store.relink(bodies: nil, index: try store.libraryIndex()), [], "nothing left to rewrite")
     }
 
     /// An analysis put in the store as it is, past `stored`: how files written
@@ -348,7 +318,8 @@ final class ModuleFormatTests: XCTestCase {
             // An older exporter's thunk, which wrote no level at all: left as it is.
             ["entry": "0x40", "name": "Jump", "thunk": true]
         ])
-        XCTAssertEqual(try store.relinkModules().count, 1)
+        let index = try store.libraryIndex()
+        XCTAssertEqual(try store.relink(bodies: nil, index: index).count, 1)
         let now = try storedNow()
         XCTAssertEqual(now["FUN_00000010"]?["review_level"] as? String, "decompiled")
         XCTAssertEqual(now["StrCmp"]?["review_level"] as? String, "no_body")
@@ -357,24 +328,20 @@ final class ModuleFormatTests: XCTestCase {
         XCTAssertNil(now["Jump"]?["review_level"])
         XCTAssertNil(now["Jump"]?["review_gaps"])
         XCTAssertEqual(try store.analysis(module: module.sha256)?.relinkedFrom, digest)
-        XCTAssertEqual(try store.relinkModules(dryRun: true), [], "a second walk finds nothing")
+        XCTAssertEqual(try store.relink(bodies: nil, index: index), [], "a second walk finds nothing")
     }
 
-    /// The count of library code left in modules counts what the store would
-    /// link, not bytes: the same bytes with code of the module's own are the
-    /// module's function.
-    func testTheCountLeavesOutAFunctionWhoseCodeIsTheModules() throws {
+    /// The same bytes with code of the module's own are the module's function.
+    func testAWalkLinksTheEntrysCodeAndLeavesTheModules() throws {
         try register()
-        try written([["entry": "0x10", "name": "Own", "name_source": "USER_DEFINED", "c": "own", "body": key,
-                      "review_level": "full", "review_gaps": [String](),
-                      "instructions": [["address": "0x10", "bytes": "91", "text": "XCHG"]]]])
-        let mine = try XCTUnwrap(try store.libraryHoldings().first)
-        XCTAssertEqual(mine.ownBodiesInRegistry, 0, "its code does not bind: the module's")
-        XCTAssertEqual(try store.relinkModules(dryRun: true), [], "and the store would not link it")
-        try written([["entry": "0x10", "name": "Copy", "name_source": "USER_DEFINED", "c": "copy", "body": key,
-                      "review_level": "full", "review_gaps": [String](),
-                      "instructions": [["address": "0x10", "bytes": "90", "text": "NOP"]]]])
-        XCTAssertEqual(try store.libraryHoldings().first?.ownBodiesInRegistry, 1, "the entry's code: a link to make")
+        func walk(_ name: String, bytes: String) throws -> Int {
+            try written([["entry": "0x10", "name": name, "name_source": "USER_DEFINED", "c": "text", "body": key,
+                          "review_level": "full", "review_gaps": [String](),
+                          "instructions": [["address": "0x10", "bytes": bytes, "text": "NOP"]]]])
+            return try store.relink(bodies: nil, index: try store.libraryIndex()).count
+        }
+        XCTAssertEqual(try walk("Own", bytes: "91"), 0, "its code does not bind: the module's")
+        XCTAssertEqual(try walk("Copy", bytes: "90"), 1, "the entry's code: a link")
     }
 
     func testARefusalNamesEachFunction() throws {

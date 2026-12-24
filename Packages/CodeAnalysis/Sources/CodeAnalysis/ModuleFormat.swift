@@ -159,11 +159,13 @@ public enum ModuleFormat {
                     whole[at] = function
                     calls = LibraryCode.calls(instructions).map { .init(place: $0.place, to: callee($0.to)) }
                 } else {
-                    // A link holds no instruction to read a call from. It was
-                    // decided when it was stored; here its number is followed.
+                    // A link holds no instruction to read a call from, and no
+                    // text to go back to. It was decided when it was stored, and
+                    // stays; what it is now is judged for its callers only.
+                    let link = function["c"] == nil ? function["registry"] as? String : nil
                     mark = LibraryView.entryID(body: body, mark: mark, external: stands, thunk: false,
                                                referenceBytes: bytes, globals: globals, in: index)
-                    links[at] = mark
+                    links[at] = link.map { index.standing($0, body: body)?.id ?? $0 } ?? mark
                 }
                 facts.append(FunctionFacts(
                     address: at, standsForAnother: stands, body: body,

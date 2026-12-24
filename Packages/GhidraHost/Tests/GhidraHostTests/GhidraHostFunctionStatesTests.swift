@@ -333,7 +333,7 @@ final class GhidraHostFunctionStatesTests: XCTestCase {
     func testADeclinedLinkKeepsTheText() async throws {
         try await open()
         let answer = try json(await host.library(other, .init(action: .decline, address: linked, id: id)))
-        XCTAssertEqual(answer["text"] as? String, "taken from the entry", "\(answer)")
+        XCTAssertEqual(answer["text"] as? String, "entry", "\(answer)")
         let function = try await held()
         XCTAssertNil(function["library_entry"])
         XCTAssertEqual(function["plate"] as? String, Self.plate)

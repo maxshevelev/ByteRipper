@@ -1003,15 +1003,20 @@ final class GhidraHostDeclinedTypeTests: XCTestCase {
 
     /// Another module of `module`'s size, `Reader`, publishes a review that
     /// holds `names`: a replacement of them is a vote's from then on, even
-    /// from the module that wrote them.
+    /// from the module that wrote them. It holds the archive's own text: another
+    /// text is another type (`Design/TOOL_CONTRACTS.md` §16.1 L2).
     private func heldByAReader(_ names: [String], like module: SHA256Digest, host: GhidraHost,
                                store: ContentStore) async throws {
         let language = try json(await host.read(module, "/v1/hello"))["language"] as? String ?? ""
         let reader = ModuleIdentity(sha256: SHA256Digest(data: Data("Reader".utf8)), size: 6, name: "Reader",
                                     language: language)
+        var types: [[String: Any]] = []
+        for name in names {
+            let shared = try json(await host.read(module, "/v1/type?name=\(name)"))["shared"] as? [String: Any]
+            types.append(["name": name, "c": try XCTUnwrap(shared?["c"] as? String)])
+        }
         let review = try JSONSerialization.data(withJSONObject: [
-            "schema": 1, "functions": [:], "comments": [], "data": [:],
-            "types": names.map { ["name": $0, "c": "typedef struct _\($0) { int Unknown00; } \($0);"] }])
+            "schema": 1, "functions": [:], "comments": [], "data": [:], "types": types] as [String: Any])
         _ = try store.putAnalysis(
             module: reader, recipe: AnalysisRecipe(id: "code-v10-test", exporter: 10, ghidra: "12.2", script: "ExportCode.java"),
             artifact: try JSONSerialization.data(withJSONObject: ["functions": [], "types": []]),

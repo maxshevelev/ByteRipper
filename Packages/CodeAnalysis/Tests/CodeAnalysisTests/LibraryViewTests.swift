@@ -43,7 +43,7 @@ final class LibraryViewTests: XCTestCase {
     }
 
     private func register(_ object: Data) throws {
-        _ = try store.putLibraryEntries(module: source, rev: 1, by: "agent", proposals: [
+        _ = try store.putCodedEntries(module: source, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x1000", entry: object)
         ])
     }
@@ -164,11 +164,11 @@ final class LibraryViewTests: XCTestCase {
         try register(bare)
         XCTAssertTrue(LibraryProposal.sameReview(bare, try entryObject()))
         let other = SHA256Digest(data: Data("other".utf8))
-        let differing = try store.putLibraryEntries(module: other, rev: 1, by: "agent", proposals: [
+        let differing = try store.putCodedEntries(module: other, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x1", entry: try entryObject(plate: "Mine"))
         ])
         XCTAssertEqual(differing.conflicts.map(\.id), [body.key])
-        let completed = try store.putLibraryEntries(module: other, rev: 1, by: "agent", proposals: [
+        let completed = try store.putCodedEntries(module: other, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x1", entry: try entryObject())
         ])
         XCTAssertEqual(completed.updated.first?.version, 1, "the C recorded is no new version of the review")
@@ -183,7 +183,7 @@ final class LibraryViewTests: XCTestCase {
         let last = try XCTUnwrap(try store.libraryHistory(id: body.key)?.versions.last)
         XCTAssertEqual(last.source.module, source)
         XCTAssertTrue(last.reason?.contains(other.hex) == true, "\(last.reason ?? "")")
-        let again = try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [
+        let again = try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x2", entry: try entryObject())
         ])
         XCTAssertEqual(again.updated.count, 0)
@@ -197,7 +197,7 @@ final class LibraryViewTests: XCTestCase {
         let other = LibraryBody(size: 0x13, full: "ffeeddccbbaa9988", specific: "7766554433221100")
         func offer(_ name: String) throws -> LibraryWriteResult {
             let object = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": name, "kind": "edk2"], options: .sortedKeys)
-            return try store.putLibraryEntries(module: source, rev: 1, by: "agent", proposals: [
+            return try store.putCodedEntries(module: source, rev: 1, by: "agent", proposals: [
                 LibraryProposal(body: other, name: name, kind: "edk2", address: "0x3000", entry: object)
             ])
         }
@@ -207,7 +207,7 @@ final class LibraryViewTests: XCTestCase {
         XCTAssertEqual(try store.libraryIndex().entries.count, 1)
         XCTAssertEqual(try offer("CopyMemForward").added.map(\.name), ["CopyMemForward"])
         // Renaming an entry onto another's name is refused too.
-        let renamed = try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [
+        let renamed = try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [
             LibraryProposal(body: other, name: "CopyMem", kind: "edk2", address: "0x3000",
                             entry: try JSONSerialization.data(withJSONObject: ["schema": 1, "name": "CopyMem", "kind": "edk2"], options: .sortedKeys),
                             basedOn: other.key, base: 1)
@@ -256,7 +256,7 @@ final class LibraryViewTests: XCTestCase {
     private func offerBody(_ key: LibraryBody, _ name: String, data: [String]? = nil,
                            callees: [LibraryCallee]? = nil) throws -> LibraryWriteResult {
         let object = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": name, "kind": "edk2"], options: .sortedKeys)
-        return try store.putLibraryEntries(module: source, rev: 1, by: "agent", proposals: [
+        return try store.putCodedEntries(module: source, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: key, name: name, kind: "edk2", address: "0x3000", entry: object,
                             dataReferences: data, callees: callees)
         ])
@@ -305,7 +305,7 @@ final class LibraryViewTests: XCTestCase {
             var lesson = LibraryProposal(body: wrapper, name: "", kind: "edk2", address: "0x3400",
                                          entry: Data("{}".utf8), basedOn: id, teachesBytesOnly: true)
             lesson.code = code
-            try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [lesson])
+            try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [lesson])
         }
         try teach(wrapper.key, setMemCode)
         try teach(id, zeroMemCode)
@@ -344,7 +344,7 @@ final class LibraryViewTests: XCTestCase {
         var lesson = LibraryProposal(body: body, name: "", kind: "edk2", address: "0x9A60273",
                                      entry: Data("{}".utf8), basedOn: body.key, teachesBytesOnly: true)
         lesson.code = code
-        try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [lesson])
+        try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [lesson])
         // The owner lists the call to itself beside the other.
         let again = try offerBody(body, "MtrrLibCalculateSubtractivePath", callees: [
             LibraryCallee(name: "MtrrLibCalculateSubtractivePath", body: body.key, entry: body.key),
@@ -370,7 +370,7 @@ final class LibraryViewTests: XCTestCase {
         var lesson = LibraryProposal(body: body, name: "", kind: "edk2", address: "0x9DFC200",
                                      entry: Data("{}".utf8), basedOn: body.key, teachesBytesOnly: true)
         lesson.code = code
-        try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [lesson])
+        try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [lesson])
         let again = try offerBody(body, "InternalMathDivRemU64x64", callees: [
             LibraryCallee(name: "InternalMathDivRemU64x32", body: other.key, entry: other.key)
         ])
@@ -460,7 +460,7 @@ final class LibraryViewTests: XCTestCase {
         let out = try XCTUnwrap(index.takenOut?[body.key])
         XCTAssertEqual(out.name, "CopyMem")
         XCTAssertNoThrow(try store.object(out.entry))
-        XCTAssertTrue(store.libraryObjects().contains(out.entry), "a collection must not lose its text")
+        XCTAssertTrue(try store.libraryObjects().contains(out.entry), "a collection must not lose its text")
         XCTAssertEqual(try store.libraryHistory(id: body.key)?.versions.last?.reason,
                        "taken out: the GUID is the module's")
 
@@ -473,7 +473,7 @@ final class LibraryViewTests: XCTestCase {
         XCTAssertTrue(said.contains(judged.module.hex) && said.contains(judged.address), said)
         XCTAssertEqual(offered.added.count, 0)
         let read = store.throughRegistry(try moduleArtifact()).functions[0]
-        XCTAssertNotEqual(read.reviewLevel, .library)
+        XCTAssertEqual(read.name, "CopyMem", "a link made before still reads, from the record (§7.7, S5)")
 
         try store.changeLibrary(.init(action: .restore, body: body.key, reason: "wrong"), by: "agent")
         let back = try store.libraryIndex()
@@ -521,7 +521,7 @@ final class LibraryViewTests: XCTestCase {
             ], options: .sortedKeys))
             var index = try store.libraryIndex()
             index.takenOut?[body.key]?.entry = bare
-            try store.mirrorLibrary(index)
+            try store.seedIndex(index)
         }
         try takenOutWithout(signature: "void CopyMem(void)")
         try store.changeLibrary(.init(action: .restore, body: body.key, reason: "wrong"), by: "agent")
@@ -547,9 +547,9 @@ final class LibraryViewTests: XCTestCase {
         let out = try XCTUnwrap(index.takenOut?[body.key])
         let squatter = LibraryBody(size: 0x15, full: "99112233445566aa", specific: "cccccccccccccccc")
         index.entries[squatter.key] = LibraryIndexEntry(version: 1, entry: out.entry, name: "CopyMem", kind: "edk2",
-                                                        source: out.source, variants: [LibraryVariant(body: squatter, module: source)])
+                                                        source: out.source, variants: [LibraryVariant(body: squatter, module: source, code: out.variant.code)])
         index.bodies[squatter.key] = squatter.key
-        try store.mirrorLibrary(index)
+        try store.seedIndex(index)
 
         XCTAssertThrowsError(try store.changeLibrary(.init(action: .restore, body: body.key, reason: "r"), by: "agent")) {
             XCTAssertTrue("\($0)".contains("restore with `name`"), "\($0)")
@@ -569,11 +569,12 @@ final class LibraryViewTests: XCTestCase {
         let third = LibraryBody(size: 0x15, full: "00112233445566aa", specific: "bbbbbbbbbbbbbbbb")
         try register(try entryObject())
         var index = try store.libraryIndex()
+        let code = index.entries[body.key]?.variants[0].code
         for extra in [second, third] {
-            index.entries[body.key]?.variants.append(LibraryVariant(body: extra, module: source))
+            index.entries[body.key]?.variants.append(LibraryVariant(body: extra, module: source, code: code))
             index.bodies[extra.key] = body.key
         }
-        try store.mirrorLibrary(index)
+        try store.seedIndex(index)
 
         try store.changeLibrary(.init(action: .takeOut, id: body.key, body: second.key, reason: "x"), by: "agent")
         index = try store.libraryIndex()
@@ -631,7 +632,7 @@ final class LibraryViewTests: XCTestCase {
         var offered = try XCTUnwrap(try JSONSerialization.jsonObject(with: try entryObject()) as? [String: Any])
         offered["constants"] = [[String: Any]]()
         let data = try JSONSerialization.data(withJSONObject: offered, options: .sortedKeys)
-        XCTAssertEqual(try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [
+        XCTAssertEqual(try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x2", entry: data)
         ]).updated.count, 1)
         let (_, entry) = try XCTUnwrap(try store.libraryIndex().entry(for: body))
@@ -653,14 +654,14 @@ final class LibraryViewTests: XCTestCase {
                                    dataReferences: data, callees: calls)
         }
         // Each calls the other, and the third reads data: it is out, and so is whoever calls it.
-        let pair = try store.putLibraryEntries(module: source, rev: 1, by: "agent", proposals: [
+        let pair = try store.putCodedEntries(module: source, rev: 1, by: "agent", proposals: [
             try proposal(a, "PrintA", calls: [LibraryCallee(name: "PrintB", body: b.key)]),
             try proposal(b, "PrintB", calls: [LibraryCallee(name: "PrintA", body: a.key)])
         ])
         XCTAssertEqual(pair.added.map(\.name).sorted(), ["PrintA", "PrintB"])
         XCTAssertNil(pair.notLibrary)
         let d = LibraryBody(size: 0x23, full: "ddeeddccbbaa9988", specific: "4466554433221100")
-        let out = try store.putLibraryEntries(module: source, rev: 1, by: "agent", proposals: [
+        let out = try store.putCodedEntries(module: source, rev: 1, by: "agent", proposals: [
             try proposal(c, "ReadsData", calls: [], data: ["0x4"]),
             try proposal(d, "CallsIt", calls: [LibraryCallee(name: "ReadsData", body: c.key)])
         ])
@@ -669,7 +670,7 @@ final class LibraryViewTests: XCTestCase {
         // A pair where one half has a foreign callee: neither enters.
         let e = LibraryBody(size: 0x24, full: "eeeeddccbbaa9988", specific: "5566554433221100")
         let f = LibraryBody(size: 0x25, full: "ffeeddccbbaa9988", specific: "6666554433221100")
-        let half = try store.putLibraryEntries(module: source, rev: 1, by: "agent", proposals: [
+        let half = try store.putCodedEntries(module: source, rev: 1, by: "agent", proposals: [
             try proposal(e, "HalfE", calls: [LibraryCallee(name: "HalfF", body: f.key)]),
             try proposal(f, "HalfF", calls: [LibraryCallee(name: "HalfE", body: e.key), LibraryCallee(name: "Local", body: nil)])
         ])
@@ -809,7 +810,7 @@ final class LibraryViewTests: XCTestCase {
     private func offer(_ object: Data, from module: SHA256Digest, base: Int, why: String? = nil) throws -> LibraryWriteResult {
         var id = ""
         if let found = try store.libraryIndex().entry(for: body) { id = found.0 }
-        return try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [
+        return try store.putCodedEntries(module: module, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x1000", entry: object,
                             basedOn: id, base: base)
         ], take: why.map { LibraryTake.none.with(entryReasons: [id: $0]) } ?? .none,
@@ -900,13 +901,13 @@ final class LibraryViewTests: XCTestCase {
         // Another module says so: nothing moves, and it records nothing.
         let other = SHA256Digest(data: Data("other".utf8))
         let id = try XCTUnwrap(try store.libraryIndex().entry(for: body)?.0)
-        XCTAssertEqual(try store.putLibraryEntries(module: other, rev: 1, by: "agent", proposals: [
+        XCTAssertEqual(try store.putCodedEntries(module: other, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x1000", entry: said, basedOn: id, base: 1)
         ]).unchanged.count, 1)
         XCTAssertNil(LibraryView.Entry(object: try store.object(try XCTUnwrap(store.libraryIndex().entries[id]).entry),
                                        id: id, version: 1)?.equates.first)
         // The module its C came from fills them in: no version moves, history says so.
-        let filled = try store.putLibraryEntries(module: source, rev: 2, by: "agent", proposals: [
+        let filled = try store.putCodedEntries(module: source, rev: 2, by: "agent", proposals: [
             LibraryProposal(body: body, name: "CopyMem", kind: "edk2", address: "0x1000", entry: said, basedOn: id, base: 1)
         ])
         XCTAssertEqual(filled.updated.first?.version, 1)

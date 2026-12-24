@@ -5,32 +5,6 @@ import Foundation
 /// copies, a way to copy decisions the server already made, and a fingerprint
 /// that says which modules changed.
 extension ContentStore {
-    private var identityURL: URL { root.appendingPathComponent("store.json") }
-
-    private struct Identity: Codable {
-        var schema = 1
-        var id: String
-    }
-
-    /// The store's own UUID, minted the first time it is asked for. A mirror
-    /// keeps a directory per served store, so a server whose store was
-    /// replaced is never mistaken for the one it was.
-    public func identity() throws -> String {
-        if let data = try? readFile(identityURL),
-           let identity = try? decoder.decode(Identity.self, from: data) {
-            return identity.id
-        }
-        return try withLock {
-            if let data = try? readFile(identityURL),
-               let identity = try? decoder.decode(Identity.self, from: data) {
-                return identity.id
-            }
-            let identity = Identity(id: UUID().uuidString.lowercased())
-            try atomicWrite(try encoder.encode(identity), to: identityURL)
-            return identity.id
-        }
-    }
-
     // MARK: - Mirroring
 
     /// Make a module's analyses and history exactly what the served store
@@ -38,6 +12,7 @@ extension ContentStore {
     /// — the server already applied it — and a recipe the server no longer has
     /// is removed. Objects are not copied; the mirror fetches them on read.
     public func mirror(_ module: ServedModule) throws {
+        try requireMirror()
         for manifest in module.manifests {
             guard manifest.module.sha256 == module.module, manifest.key != nil else {
                 throw CodeAnalysisError.analysisMismatch(
@@ -57,7 +32,7 @@ extension ContentStore {
                 // An unchanged manifest is not written again: a write is an
                 // FSEvents change, and the app reloads on it.
                 if (try? readFile(url)) != data {
-                    try atomicWrite(data, to: url)
+                    try placeFile(data, at: url)
                 }
             }
             let historyURL = reviewHistoryURL(module.module)

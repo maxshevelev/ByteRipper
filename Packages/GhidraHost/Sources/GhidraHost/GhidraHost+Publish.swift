@@ -194,7 +194,8 @@ extension GhidraHost {
                                       phase: state.module.phase, ec: state.module.ec)
         // A mechanical artifact never replaces another — except this project's
         // own last publish, which a new one of the same program supersedes.
-        let stored = try await writer.storedAnalysis(module: module, recipe: recipe.id)
+        // One that cannot be read is no analysis: this publish is its repair (§7.7, S3).
+        let stored = (try? await writer.storedAnalysis(module: module, recipe: recipe.id)) ?? nil
         let ours = stored != nil && published != nil
             && (stored?.artifact.sha256.hex == published?.artifact || stored?.relinkedFrom?.hex == published?.artifact)
         let types = seen.types
@@ -225,9 +226,21 @@ extension GhidraHost {
                                libraryKeptInModule: shared.kept, evidence: evidenceCheck(offered))
         await Self.readings?.ended("journal")
         guard plan.refusal == nil else { return plan }
-        try await applyStoreSteps(&plan.journal)
-        if seen.reviewed, let facts = seen.facts, let rev = plan.journal.rev {
-            try await teachEntryBytes(module, facts: facts, rev: rev, by: by)
+        // The stored analysis this publish replaces may be one nobody can read.
+        var steps = draft
+        steps.replacing = AnalysisKey(module: module, recipe: recipe.id)
+        var stepped = plan.journal
+        try await Self.$draft.withValue(steps) {
+            try await applyStoreSteps(&stepped)
+            if seen.reviewed, let facts = seen.facts, let rev = stepped.rev {
+                try await teachEntryBytes(module, facts: facts, rev: rev, by: by)
+            }
+        }
+        plan.journal = stepped
+        // §7.7, S4, said by the dry run as the commit would refuse it.
+        if let bare = try steps.entriesWithoutCode().first {
+            plan.libraryRefusal = "the library entry \(bare.name) (\(bare.id)) would have no code of its body \(bare.body), "
+                + "and an entry has its code: offer it once every function it calls is an entry or offered with it"
         }
         await Self.readings?.ended("entry bytes")
         plan.library = plan.journal.library ?? would

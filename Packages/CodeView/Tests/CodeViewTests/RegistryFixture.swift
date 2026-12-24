@@ -1,4 +1,4 @@
-import CodeAnalysis
+@testable import CodeAnalysis
 import Foundation
 
 /// A library function reaches a reader through the registry and no other way: a
@@ -29,13 +29,13 @@ func throughARegistry(_ json: String) throws -> CodeArtifact {
             "base": row["entry"] ?? "0x0",
             "instructions": row["instructions"] ?? [] as [[String: Any]]
         ] as [String: Any], options: .sortedKeys)
-        _ = try store.putLibraryEntries(module: module, rev: 1, by: "test", proposals: [
+        _ = try store.putCodedEntries(module: module, rev: 1, by: "test", proposals: [
             LibraryProposal(body: first, name: name, kind: kind ?? "edk2", address: row["entry"] as? String ?? "", entry: entry)
         ])
         var held = first
         if let codes = row["codes"] as? [String] {
             let variant = body(1)
-            _ = try store.putLibraryEntries(module: module, rev: 1, by: "test", proposals: [
+            _ = try store.putCodedEntries(module: module, rev: 1, by: "test", proposals: [
                 LibraryProposal(body: variant, name: name, kind: kind ?? "edk2", address: row["entry"] as? String ?? "",
                                 entry: entry, variantOf: first.key, codes: codes)
             ])
@@ -45,7 +45,7 @@ func throughARegistry(_ json: String) throws -> CodeArtifact {
                                        address: row["entry"] as? String ?? "", entry: entry,
                                        basedOn: first.key, teachesBytesOnly: true)
         teaching.code = code
-        _ = try store.putLibraryEntries(module: module, rev: 1, by: "test", proposals: [teaching])
+        _ = try store.putCodedEntries(module: module, rev: 1, by: "test", proposals: [teaching])
         var link: [String: Any] = ["entry": row["entry"] ?? "", "registry": first.key, "body": held.key]
         rows[position] = link
     }

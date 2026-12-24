@@ -6076,7 +6076,7 @@ public class Owner {
             boolean taken = keepText(function, body, "the review declined this entry");
             leaveEntry(function);
             answer.addProperty("unmarked", true);
-            answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
+            answer.addProperty("text", taken ? "entry" : "project");
         }
         states.decline(function, id);
         // The callers its entry no longer agrees with (D2): all of them or none.
@@ -6133,7 +6133,7 @@ public class Owner {
         }
         answer.addProperty("id", required(item, "id"));
         boolean taken = keepText(function, item, string(item, "reason", "no longer this entry's"));
-        answer.addProperty("text", taken ? "taken from the entry" : "the module's own");
+        answer.addProperty("text", taken ? "entry" : "project");
         leaveEntry(function);
         return answer;
     }

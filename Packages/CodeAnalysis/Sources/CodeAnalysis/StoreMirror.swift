@@ -110,6 +110,7 @@ public actor StoreMirror {
     /// Drop the objects no mirrored manifest or history names.
     public func collectGarbage() throws {
         guard var store = mirror else { return }
+        store.mirrorsOffline = true
         store.objectSource = nil
         _ = try store.collectGarbage(dryRun: false)
     }
@@ -170,9 +171,11 @@ public actor StoreMirror {
         }
         // A server from before the registry has no route for it: its mirror
         // simply has no registry.
-        if let index = try? await remote.libraryIndex() {
-            try store.mirrorLibrary(index)
-        }
+        // Any other failure is this sync's: the links would have no text, and
+        // nothing would ask for the registry again.
+        do {
+            try store.mirrorLibrary(try await remote.libraryIndex())
+        } catch RemoteStore.Failure.refused(status: 404, _, _) {}
         // Nor one before the GUID registry.
         if let registry = try? await remote.guidRegistry() {
             try store.mirrorGuids(registry)

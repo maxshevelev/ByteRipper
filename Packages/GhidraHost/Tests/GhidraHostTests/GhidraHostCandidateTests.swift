@@ -1,4 +1,4 @@
-import CodeAnalysis
+@testable import CodeAnalysis
 import Foundation
 import XCTest
 @testable import GhidraHost
@@ -288,9 +288,7 @@ final class GhidraHostCandidateTests: XCTestCase {
                            rows.compactMap { ($0["bytes"] as? String)?.uppercased() })
             XCTAssertEqual(code.map(\.text), rows.compactMap { $0["text"] as? String })
         }
-        XCTAssertEqual(try store.relinkModules(dryRun: true), [])
-        XCTAssertEqual(try store.libraryHoldings().map(\.ownBodiesInRegistry), [0, 0])
-        XCTAssertEqual(try store.libraryHoldings().map(\.outOfFormat), [0, 0])
+        XCTAssertEqual(try store.relink(bodies: nil, index: try store.libraryIndex()), [], "nothing left to link")
 
         // The holder's next publish replaces the rewritten analysis without a fuss,
         // and a second move of the same body has nothing to add.
@@ -862,9 +860,7 @@ final class GhidraHostCandidateTests: XCTestCase {
         _ = await made.stop(reviewed)
         _ = await made.stop(other)
 
-        // `first`: by the steps of the first schema, whose journals may still
-        // lie in a store.
-        func run(_ stop: PublishStop?, first: Bool = false) async throws -> [String: String] {
+        func run(_ stop: PublishStop?) async throws -> [String: String] {
             let directory = original.deletingLastPathComponent()
                 .appendingPathComponent("GhidraHostCandidateTests-stop-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -895,22 +891,8 @@ final class GhidraHostCandidateTests: XCTestCase {
                 return state
             }
             do {
-                if first {
-                    let record = try await host.owner(of: reviewed)
-                    let found = try await host.settlement(reviewed, port: record.port)
-                    _ = await host.settle(found.settlement, in: reviewed, index: found.index)
-                    let plan = try await host.publishPlan(reviewed, record: record, by: "agent", entryReasons: [:],
-                                                          settled: found.settlement, holding: true)
-                    var journal = plan.decided
-                    for object in journal.objects { try store.putObject(plan.draft.object(object)) }
-                    try await host.writeDown(journal)
-                    await host.setPublishStop(stop)
-                    try await host.applyStoreSteps(&journal)
-                    try await host.applyOwnerSteps(&journal, record: record)
-                } else {
-                    await host.setPublishStop(stop)
-                    _ = try await host.publish(reviewed, by: "agent")
-                }
+                await host.setPublishStop(stop)
+                _ = try await host.publish(reviewed, by: "agent")
                 XCTFail("\(stop) did not stop the publish")
             } catch is PublishStopped {
             }
@@ -930,24 +912,22 @@ final class GhidraHostCandidateTests: XCTestCase {
         XCTAssertEqual(whole["verify"], "")
         XCTAssertTrue(whole.contains { $0.key.hasPrefix("types ") && !$0.key.hasSuffix(" copy") && !$0.value.isEmpty },
                       "the publish makes a version of the shared types: \(whole.filter { $0.key.hasPrefix("types") })")
-        func name(_ stop: PublishStop, _ first: Bool) -> String {
-            stop.step.rawValue + (stop.file.map { "-\($0)" } ?? "") + (stop.marked ? "" : "-unmarked") + (first ? "-first" : "")
+        func name(_ stop: PublishStop) -> String {
+            stop.step.rawValue + (stop.file.map { "-\($0)" } ?? "") + (stop.marked ? "" : "-unmarked")
         }
-        var stops = ([.files] + PublishJournal.Step.owner).map { (PublishStop(step: $0, marked: true), false) }
-        stops += [0, 1, 3, nil].map { (PublishStop(step: .files, marked: false, file: $0), false) }
-        stops += [.marks, .types, .project].map { (PublishStop(step: $0, marked: false), false) }
-        stops += PublishJournal.Step.store.map { (PublishStop(step: $0, marked: true), true) }
-        stops += [.library, .code, .revision, .equates, .analysis, .typeVersion].map { (PublishStop(step: $0, marked: false), true) }
+        var stops = ([.files] + PublishJournal.Step.owner).map { PublishStop(step: $0, marked: true) }
+        stops += [0, 1, 3, nil].map { PublishStop(step: .files, marked: false, file: $0) }
+        stops += [.marks, .types, .project].map { PublishStop(step: $0, marked: false) }
         if let only = ProcessInfo.processInfo.environment["PUBLISH_STOP_ONLY"] {
-            stops = stops.filter { name($0.0, $0.1) == only }
+            stops = stops.filter { name($0) == only }
         }
         // Four at a time: each is a store and a project of its own.
         try await withThrowingTaskGroup(of: (String, [String: String]).self) { group in
             var waiting = stops[...]
             func start() {
                 guard let stop = waiting.popFirst() else { return }
-                let said = name(stop.0, stop.1)
-                group.addTask { (said, try await run(stop.0, first: stop.1)) }
+                let said = name(stop)
+                group.addTask { (said, try await run(stop)) }
             }
             for _ in 0..<4 { start() }
             var done = 0
@@ -966,8 +946,8 @@ final class GhidraHostCandidateTests: XCTestCase {
     private func tree(_ folder: URL) throws -> [String: Data] {
         var found: [String: Data] = [:]
         for case let url as URL in try XCTUnwrap(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)) {
-            // The empty lock file comes with the first reader that takes it.
-            if url.lastPathComponent != ".lock", let data = try? Data(contentsOf: url) { found[url.path] = data }
+            // The empty lock and the store's form come with the first that takes the lock.
+            if ![".store-lock", "store.json"].contains(url.lastPathComponent), let data = try? Data(contentsOf: url) { found[url.path] = data }
         }
         return found
     }

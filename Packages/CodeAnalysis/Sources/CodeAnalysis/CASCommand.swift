@@ -36,9 +36,8 @@ public enum CASCommand {
         usage: byteripper-cas [--store <root> | --server <url> [--token-file <file>]]
                               [--no-create] <command>
           hello
-          library-holdings
           library-evidence --edk2 <checkout of the pinned tag>
-          relink-modules [--apply]
+          raise-store [--apply]
           recount-stats [--apply]
           drop-earlier-projects [--apply]
           guids-seed --edk2 <checkout> --tag <edk2 tag> [--catalogue <guids.csv>] [--apply]
@@ -232,17 +231,6 @@ public enum CASCommand {
             let name = try parser.required("a reference name")
             try parser.end()
             output.stdout = try json(["removed": try store.removeRef(name)])
-        case "library-holdings":
-            try parser.end()
-            guard let local = store as? LocalOperations else {
-                throw CodeAnalysisError.analysisMismatch("library-holdings runs on a store directory, not on a server")
-            }
-            let rows = try ContentStore(root: local.root, create: local.create).libraryHoldings()
-            output.stdout = try json([
-                "analyses": rows.count, "links": rows.reduce(0) { $0 + $1.links },
-                "own_bodies_in_registry": rows.reduce(0) { $0 + $1.ownBodiesInRegistry },
-                "out_of_format": rows.reduce(0) { $0 + $1.outOfFormat }
-            ])
         case "library-evidence":
             guard let tree = parser.option("--edk2") else {
                 throw Usage(description: "library-evidence: --edk2 <checkout of the pinned tag> is required")
@@ -419,14 +407,15 @@ public enum CASCommand {
             }
             let count = try store.renumberLibrarySources(module: module, from: from, to: to, dryRun: !apply)
             output.stdout = try json(["sources": count, "applied": apply] as [String: Any])
-        case "relink-modules":
+        case "raise-store":
+            // A store of the earlier form brought to this build's, once, with
+            // the server stopped; without --apply it says what it would do.
             let apply = parser.flag("--apply")
             try parser.end()
             guard let local = store as? LocalOperations else {
-                throw CodeAnalysisError.analysisMismatch("relink-modules runs on a store directory, not on a server")
+                throw CodeAnalysisError.analysisMismatch("raise-store runs on a store directory, not on a server")
             }
-            output.stdout = try encode(try ContentStore(root: local.root, create: local.create)
-                .relinkModules(dryRun: !apply))
+            output.stdout = try encode(try ContentStore(root: local.root, create: false).raiseForm(apply: apply))
         case "recount-stats":
             // The manifests written before the review levels were counted get
             // them from their own artifacts; a dry run lists them.

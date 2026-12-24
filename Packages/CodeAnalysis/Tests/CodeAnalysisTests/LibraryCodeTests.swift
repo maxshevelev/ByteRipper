@@ -246,7 +246,7 @@ final class LibraryCodeTests: XCTestCase {
         var held = index()
         held.entries[callee]?.variants[0].referenceBytes = "0123456789abcdef0123456789abcdef"
         try FileManager.default.createDirectory(at: store.libraryURL, withIntermediateDirectories: true)
-        try store.atomicWrite(try JSONEncoder().encode(held), to: store.libraryIndexURL)
+        try store.seedIndex(held)
         var row = calleeRow(at: 0x5000)
         row["reference_bytes"] = "0123456789abcdef0123456789abcdef"
         let raw = try artifact([row])
@@ -254,14 +254,14 @@ final class LibraryCodeTests: XCTestCase {
         let teachings = ModuleFormat.teachings(raw, index: held, from: module)
         XCTAssertEqual(teachings.map(\.id), [callee])
         XCTAssertEqual(teachings.first?.proposal.referenceBytes, "0123456789abcdef0123456789abcdef")
-        let result = try store.putLibraryEntries(module: module, rev: 2, by: "agent",
+        let result = try store.putCodedEntries(module: module, rev: 2, by: "agent",
                                                  proposals: teachings.map(\.proposal))
         XCTAssertNil(result.notLibrary, "the same bytes: the entry's own body")
         XCTAssertNotNil(try store.libraryIndex().entries[callee]?.variants[0].code)
 
         var other = row
         other["reference_bytes"] = "fedcba9876543210fedcba9876543210"
-        let refused = try store.putLibraryEntries(
+        let refused = try store.putCodedEntries(
             module: module, rev: 3, by: "agent",
             proposals: ModuleFormat.teachings(try artifact([other]), index: held, from: module).map(\.proposal))
         XCTAssertEqual(refused.notLibrary, nil, "other bytes are another function: nothing to teach")
@@ -336,13 +336,12 @@ final class LibraryCodeTests: XCTestCase {
         func entry(_ name: String) throws -> Data {
             try JSONSerialization.data(withJSONObject: ["name": name, "kind": "edk2"], options: .sortedKeys)
         }
-        try store.putLibraryEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
+        try store.putCodedEntries(module: module.sha256, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: body(caller), name: "Caller", kind: "edk2", address: "0x1000", entry: try entry("Caller")),
             LibraryProposal(body: body(callee), name: "Callee", kind: "edk2", address: "0x2000", entry: try entry("Callee"))
         ])
         let raw = try artifact([function(at: 0x1000, target: 0x2000, table: 0x3000), calleeRow(at: 0x2000)])
         try store.putAnalysis(module: module, recipe: recipe, artifact: raw)
-        try store.relinkModules()
         func read() throws -> CodeArtifact.Function {
             let manifest = try XCTUnwrap(store.analysis(module: module.sha256, recipe: recipe.id))
             return try XCTUnwrap(store.artifact(for: manifest).functions.first { $0.entry.value == 0x1000 })
@@ -372,7 +371,7 @@ final class LibraryCodeTests: XCTestCase {
         let module = SHA256Digest(data: Data("deps".utf8))
         let entry = try JSONSerialization.data(withJSONObject: ["name": "One", "kind": "edk2"], options: .sortedKeys)
         let parts = caller.split(separator: "-").map(String.init)
-        try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [
+        try store.putCodedEntries(module: module, rev: 1, by: "agent", proposals: [
             LibraryProposal(body: LibraryBody(size: 0x10, full: parts[1], specific: parts[2]), name: "One", kind: "edk2",
                             address: "0x1", entry: entry)
         ])

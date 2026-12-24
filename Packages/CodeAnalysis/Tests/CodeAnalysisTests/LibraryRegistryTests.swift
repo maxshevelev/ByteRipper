@@ -33,17 +33,18 @@ final class LibraryRegistryTests: XCTestCase {
     }
 
     func testANewBodyIsAnEntryAndTheSameReviewIsNoChange() throws {
-        let added = try store.putLibraryEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
+        let added = try store.putCodedEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
         XCTAssertEqual(added.added.map(\.name), ["SetMem"])
         let index = try store.libraryIndex()
         let (id, entry) = try XCTUnwrap(index.entry(for: body))
         XCTAssertEqual(id, body.key)
         XCTAssertEqual(entry.version, 1)
         XCTAssertEqual(entry.source, LibrarySource(module: first, address: "0x9A91116", rev: 33, by: "agent"))
-        XCTAssertEqual(entry.variants, [LibraryVariant(body: body, module: first)])
+        XCTAssertEqual(entry.variants.map(\.body), [body])
+        XCTAssertEqual(entry.variants.map(\.module), [first])
         XCTAssertTrue(store.hasObject(entry.entry))
 
-        let again = try store.putLibraryEntries(module: second, rev: 4, by: "agent", proposals: [proposal("SetMem")])
+        let again = try store.putCodedEntries(module: second, rev: 4, by: "agent", proposals: [proposal("SetMem")])
         XCTAssertEqual(again.unchanged.map(\.name), ["SetMem"], "the same review from another module is the same entry")
         XCTAssertTrue(again.conflicts.isEmpty)
         XCTAssertEqual(try store.libraryIndex(), index)
@@ -52,11 +53,11 @@ final class LibraryRegistryTests: XCTestCase {
     /// An update says what it changes, in a dry run too: a recorded function
     /// reads apart from a change of the text.
     func testAnUpdateNamesTheFieldsItChanges() throws {
-        try store.putLibraryEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
-        let text = try store.putLibraryEntries(module: second, rev: 4, by: "agent",
+        try store.putCodedEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
+        let text = try store.putCodedEntries(module: second, rev: 4, by: "agent",
                                                proposals: [proposal("SetMem", plate: "better", base: 1)], dryRun: true)
         XCTAssertEqual(text.conflicts.first?.changed, ["plate"])
-        let told = try store.putLibraryEntries(module: second, rev: 4, by: "agent",
+        let told = try store.putCodedEntries(module: second, rev: 4, by: "agent",
                                                proposals: [proposal("SetMem", plate: "better", base: 1)],
                                                take: .all("the plate was wrong"), dryRun: true)
         XCTAssertEqual(told.updated.first?.changed, ["plate"])
@@ -65,7 +66,7 @@ final class LibraryRegistryTests: XCTestCase {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: offered.entry) as? [String: Any])
         object["function"] = ["name": "SetMem", "c": "void SetMem(void) {}"]
         offered.entry = try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
-        let recorded = try store.putLibraryEntries(module: second, rev: 4, by: "agent", proposals: [offered], dryRun: true)
+        let recorded = try store.putCodedEntries(module: second, rev: 4, by: "agent", proposals: [offered], dryRun: true)
         XCTAssertEqual(recorded.updated.first?.changed, ["function"])
         XCTAssertEqual(recorded.updated.first?.version, 1)
     }
@@ -73,7 +74,7 @@ final class LibraryRegistryTests: XCTestCase {
     /// Replacing what an entry says is refused on any version, naming who wrote
     /// it; only an administrator's decision takes it, and the history keeps why.
     func testAReplacementIsRefusedWithItsSourceWhateverVersionItWasMadeOn() throws {
-        let first = try store.putLibraryEntries(module: self.first, rev: 1, by: "agent", proposals: [
+        let first = try store.putCodedEntries(module: self.first, rev: 1, by: "agent", proposals: [
             proposal("SetMem", plate: "p", base: nil)])
         let id = try XCTUnwrap(first.added.first?.id)
         XCTAssertEqual(first.added.first?.module, self.first)
@@ -81,7 +82,7 @@ final class LibraryRegistryTests: XCTestCase {
         for (module, base) in [(self.first, 1), (second, 1), (second, nil as Int?)] {
             let moved = proposal("SetMem", plate: "another text", base: base)
             let index = try store.libraryIndex()
-            let refused = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [moved])
+            let refused = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [moved])
             XCTAssertEqual(refused.conflicts.map(\.id), [id])
             XCTAssertEqual(refused.conflicts.first?.heldBy.module, self.first)
             XCTAssertEqual(refused.conflicts.first?.changed, ["plate"])
@@ -91,12 +92,12 @@ final class LibraryRegistryTests: XCTestCase {
             XCTAssertTrue(said.contains(self.first.hex) && said.contains("take_text"), said)
         }
         // A reason a review gives does not take it: it is no decision.
-        let told = try store.putLibraryEntries(module: second, rev: 2, by: "agent",
+        let told = try store.putCodedEntries(module: second, rev: 2, by: "agent",
                                                proposals: [proposal("SetMem", plate: "another text", base: 1)],
                                                take: .none, dryRun: true)
         XCTAssertEqual(told.conflicts.map(\.id), [id])
         // The administrator's decision does, and says why.
-        let taken = try store.putLibraryEntries(module: second, rev: 2, by: "agent",
+        let taken = try store.putCodedEntries(module: second, rev: 2, by: "agent",
                                                 proposals: [proposal("SetMem", plate: "another text", base: 1)],
                                                 take: .all("the plate described another function"))
         XCTAssertEqual(taken.updated.map(\.reason), ["the plate described another function"])
@@ -175,10 +176,10 @@ final class LibraryRegistryTests: XCTestCase {
     func testAnAdditionIsTheNextVersionFromAnyModuleOnAnyVersion() throws {
         var offered = proposal("SetMem")
         offered.entry = try review([:])
-        let id = try XCTUnwrap(try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [offered]).added.first?.id)
+        let id = try XCTUnwrap(try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [offered]).added.first?.id)
         var adding = proposal("SetMem", base: 1)
         adding.entry = try review(["plate": "what it does"])
-        let done = try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [adding])
+        let done = try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [adding])
         XCTAssertEqual(done.updated.map(\.version), [2])
         XCTAssertEqual(done.updated.first?.module, second)
         XCTAssertEqual(done.updated.first?.reason, "added by this module: plate")
@@ -186,7 +187,7 @@ final class LibraryRegistryTests: XCTestCase {
         var late = proposal("SetMem", base: 1)
         late.entry = try review(["plate": "what it does", "comments": [
             ["offset": "0x0", "kind": "pre", "text": "the first step"], ["offset": "0x4", "kind": "eol", "text": "later"]]])
-        let later = try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [late],
+        let later = try store.putCodedEntries(module: first, rev: 2, by: "agent", proposals: [late],
                                                 take: LibraryTake.none.with(entryReasons: [id: "the width is 4"]))
         XCTAssertEqual(later.updated.map(\.version), [3])
         XCTAssertEqual(later.updated.first?.reason, "the width is 4")
@@ -200,17 +201,17 @@ final class LibraryRegistryTests: XCTestCase {
             return made
         }
         // From before the exporter reported them.
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
+        try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
         XCTAssertNil(try store.libraryIndex().entries[body.key]?.variants.first?.referenceBytes)
         // Another module does not teach it: it may be the one that differs.
-        try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [bytes(proposal("SetMem"), "bbbb")])
+        try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [bytes(proposal("SetMem"), "bbbb")])
         XCTAssertNil(try store.libraryIndex().entries[body.key]?.variants.first?.referenceBytes)
         // The entry's own module does, with no version moving.
-        let taught = try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [bytes(proposal("SetMem"), "aaaa")])
+        let taught = try store.putCodedEntries(module: first, rev: 2, by: "agent", proposals: [bytes(proposal("SetMem"), "aaaa")])
         XCTAssertEqual(taught.unchanged.map(\.version), [1])
         XCTAssertEqual(try store.libraryIndex().entries[body.key]?.variants.first?.referenceBytes, "aaaa")
         // A linked function teaches with nothing else: no version, no review.
-        try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: [{
+        try store.putCodedEntries(module: first, rev: 3, by: "agent", proposals: [{
             var only = proposal("SetMem", plate: "not a review")
             only.referenceBytes = "aaaa"
             only.teachesBytesOnly = true
@@ -218,7 +219,7 @@ final class LibraryRegistryTests: XCTestCase {
         }()])
         XCTAssertEqual(try store.libraryIndex().entries[body.key]?.version, 1)
         // Now a change from other bytes goes nowhere.
-        let other = try store.putLibraryEntries(module: second, rev: 2, by: "agent",
+        let other = try store.putCodedEntries(module: second, rev: 2, by: "agent",
                                                 proposals: [bytes(proposal("SetMem", plate: "another GUID", base: 1), "bbbb")])
         XCTAssertEqual(other.notLibrary?.map(\.why), ["reference_bytes"])
         XCTAssertTrue(other.updated.isEmpty)
@@ -237,25 +238,25 @@ final class LibraryRegistryTests: XCTestCase {
             return made
         }
         // A data reference of the module's own still refuses a new body.
-        let own = try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        let own = try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                               proposals: [reading("MODULE_ONLY *", shared: false, data: ["0x4"])])
         XCTAssertEqual(own.notLibrary?.map(\.why), ["data"])
 
-        let added = try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+        let added = try store.putCodedEntries(module: first, rev: 2, by: "agent",
                                                 proposals: [reading("EFI_BOOT_SERVICES *", shared: true, data: [])])
         XCTAssertEqual(added.added.map(\.name), ["ReadServices"])
         let index = try store.libraryIndex()
         XCTAssertEqual(index.entries[body.key]?.variants.first?.globals,
                        [LibraryGlobal(offset: "0x4", name: "gBS", type: "EFI_BOOT_SERVICES *")])
 
-        let untyped = try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        let untyped = try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                   proposals: [reading(nil, shared: false, data: ["0x4"])])
         XCTAssertEqual(untyped.notLibrary?.map(\.why), ["global"])
         let why = try XCTUnwrap(LibraryRefusal.rows(of: untyped).first?.why)
         XCTAssertTrue(why.contains("DAT_00012340 here is untyped") && why.contains("EFI_BOOT_SERVICES *"), why)
         XCTAssertTrue(untyped.unchanged.isEmpty)
 
-        let same = try store.putLibraryEntries(module: second, rev: 2, by: "agent",
+        let same = try store.putCodedEntries(module: second, rev: 2, by: "agent",
                                                proposals: [reading("EFI_BOOT_SERVICES *", shared: true, data: [])])
         XCTAssertEqual(same.unchanged.map(\.name), ["ReadServices"])
 
@@ -289,7 +290,7 @@ final class LibraryRegistryTests: XCTestCase {
         }
         // Another name than the registry's: still a data reference, and the
         // refusal names the datum and what the registry calls it.
-        let misnamed = try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        let misnamed = try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                                    proposals: [reading("PcdProtocolGuid")])
         XCTAssertEqual(misnamed.notLibrary?.map(\.why), ["data"])
         let said = try XCTUnwrap(LibraryRefusal.rows(of: misnamed).first?.why)
@@ -297,7 +298,7 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertTrue(said.contains("names \(pcd) gEfiPcdProtocolGuid"), said)
         XCTAssertFalse(said.contains(": 0x20"), said)
 
-        let added = try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+        let added = try store.putCodedEntries(module: first, rev: 2, by: "agent",
                                                 proposals: [reading("gEfiPcdProtocolGuid")])
         XCTAssertEqual(added.added.map(\.name), ["GetPiPcdProtocol"])
         let index = try store.libraryIndex()
@@ -305,12 +306,12 @@ final class LibraryRegistryTests: XCTestCase {
                        [LibraryGlobal(offset: "0x20", name: "gEfiPcdProtocolGuid", type: "EFI_GUID", guid: pcd)])
 
         // The same GUID elsewhere in another module links.
-        let same = try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        let same = try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                proposals: [reading("gEfiPcdProtocolGuid", address: "0x9990")])
         XCTAssertEqual(same.unchanged.map(\.name), ["GetPiPcdProtocol"])
 
         // Another GUID under its own registry name is another function.
-        let other = try store.putLibraryEntries(module: second, rev: 2, by: "agent", proposals: [
+        let other = try store.putCodedEntries(module: second, rev: 2, by: "agent", proposals: [
             reading("gEfiStatusCodeRuntimeProtocolGuid", guid: "D2B2B828-0826-48A7-B3DF-983C006024F0")])
         XCTAssertEqual(other.notLibrary?.map(\.why), ["global"])
         let why = try XCTUnwrap(LibraryRefusal.rows(of: other).first?.why)
@@ -341,13 +342,13 @@ final class LibraryRegistryTests: XCTestCase {
             return made.admittingStrings()
         }
         // An edk2 body's string still needs its citation.
-        let edk2 = try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        let edk2 = try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                                proposals: [reading(message, kind: "edk2")])
         XCTAssertEqual(edk2.notLibrary?.map(\.why), ["data"])
         let said = try XCTUnwrap(LibraryRefusal.rows(of: edk2).first?.why)
         XCTAssertTrue(said.contains("no citation covers") && said.contains("ghidra_library_cite"), said)
 
-        let added = try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [reading(message)])
+        let added = try store.putCodedEntries(module: first, rev: 2, by: "agent", proposals: [reading(message)])
         XCTAssertEqual(added.added.map(\.name), ["AmdS3SaveTableCheck"])
         XCTAssertNil(added.notLibrary)
         let index = try store.libraryIndex()
@@ -356,12 +357,12 @@ final class LibraryRegistryTests: XCTestCase {
                        [LibraryGlobal(offset: "0x1A", name: "s_AmdS3Lib_table_Signature", type: "char[36]", text: message)])
 
         // The same string elsewhere in another module links.
-        let same = try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        let same = try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                proposals: [reading(message, address: "0xE010")])
         XCTAssertEqual(same.unchanged.map(\.name), ["AmdS3SaveTableCheck"])
 
         // Other bytes are another function.
-        let other = try store.putLibraryEntries(module: second, rev: 2, by: "agent", proposals: [reading(changed)])
+        let other = try store.putCodedEntries(module: second, rev: 2, by: "agent", proposals: [reading(changed)])
         XCTAssertEqual(other.notLibrary?.map(\.why), ["global"])
         let why = try XCTUnwrap(LibraryRefusal.rows(of: other).first?.why)
         XCTAssertTrue(why.contains("\"AmdS3Lib table Signature check fail\"") && why.contains("byte for byte"), why)
@@ -387,11 +388,11 @@ final class LibraryRegistryTests: XCTestCase {
 
     func testAReasonIsForAnEntryThePublishMoves() throws {
         let module = SHA256Digest(data: Data("a".utf8))
-        let first = try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [
+        let first = try store.putCodedEntries(module: module, rev: 1, by: "agent", proposals: [
             proposal("SetMem", plate: "p", base: nil)])
         let id = try XCTUnwrap(first.added.first?.id)
         func put(_ plate: String, base: Int?, _ reasons: [String: String]) throws {
-            try store.putLibraryEntries(module: module, rev: 2, by: "agent",
+            try store.putCodedEntries(module: module, rev: 2, by: "agent",
                                         proposals: [proposal("SetMem", plate: plate, base: base)],
                                         take: LibraryTake.none.with(entryReasons: reasons))
         }
@@ -410,28 +411,28 @@ final class LibraryRegistryTests: XCTestCase {
     }
 
     func testAWriteSaysWhichEntryEachFunctionBecame() throws {
-        let made = try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        let made = try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                                proposals: [proposal("SetMem", plate: "p", base: nil)])
         let id = try XCTUnwrap(made.added.first?.id)
         XCTAssertEqual(made.became?.values.map(\.id), [id])
         XCTAssertEqual(made.became?.values.map(\.version), [1])
         // The same review again is the entry's, and says so.
-        let again = try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+        let again = try store.putCodedEntries(module: first, rev: 2, by: "agent",
                                                 proposals: [proposal("SetMem", plate: "p", base: 1)])
         XCTAssertEqual(again.unchanged.map(\.id), [id])
         XCTAssertEqual(again.became, made.became)
         // One the registry does not take became nothing.
-        let refused = try store.putLibraryEntries(module: SHA256Digest(data: Data("b".utf8)), rev: 1, by: "agent",
+        let refused = try store.putCodedEntries(module: SHA256Digest(data: Data("b".utf8)), rev: 1, by: "agent",
                                                   proposals: [proposal("SetMem", plate: "q", base: nil)])
         XCTAssertEqual(refused.conflicts.map(\.id), [id])
         XCTAssertEqual(refused.became, [:])
     }
 
     func testAVariantJoiningWritesAHistoryRowNamingItsModule() throws {
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])])
         let shaped = LibraryBody(size: body.size, full: body.full, specific: "fedcba9876543210")
-        let joined = try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [
+        let joined = try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [
             review("ReadSmn", body: shaped, constants: ["0x10199"], variantOf: body.key)])
         XCTAssertEqual(joined.variants?.map(\.module), [second])
         let row = try XCTUnwrap(try store.libraryHistory(id: body.key)?.versions.last)
@@ -442,9 +443,9 @@ final class LibraryRegistryTests: XCTestCase {
 
     func testARegistryChangeNamesTheActingModuleInTheHistory() throws {
         let other = LibraryBody(size: body.size, full: body.full, specific: "fedcba9876543210")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])])
-        try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [
+        try store.putCodedEntries(module: first, rev: 2, by: "agent", proposals: [
             review("ReadSmn", body: other, constants: ["0x10199"], variantOf: body.key)])
         func last() throws -> LibraryVersion { try XCTUnwrap(try store.libraryHistory(id: body.key)?.versions.last) }
         try store.changeLibrary(.init(action: .takeOut, id: body.key, body: other.key, reason: "not this code"),
@@ -473,17 +474,17 @@ final class LibraryRegistryTests: XCTestCase {
     /// version before it stays in the history.
     func testTheEntrysModulePrintsItsCAgainWithNoNewVersion() throws {
         let module = SHA256Digest(data: Data("a".utf8))
-        let added = try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [
+        let added = try store.putCodedEntries(module: module, rev: 1, by: "agent", proposals: [
             printed("/* WARNING: Unknown calling convention -- yet parameter storage is locked */\nif (Buffer == (void *)0x0 && H == (EFI_HANDLE)0x0) {\n}", base: nil)])
         let id = try XCTUnwrap(added.added.first?.id)
         let before = try XCTUnwrap(try store.libraryIndex().entries[id]?.entry)
         let new = printed("if (Buffer == NULL && H == NULL) {\n}", base: 1)
 
-        let dry = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [new], dryRun: true)
+        let dry = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [new], dryRun: true)
         XCTAssertEqual(dry.updated.first?.changed, ["function"])
         XCTAssertEqual(try store.libraryIndex().entries[id]?.entry, before, "a dry run writes nothing")
 
-        let again = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [new])
+        let again = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [new])
         XCTAssertEqual(again.updated.map(\.version), [1])
         XCTAssertEqual(again.updated.first?.changed, ["function"])
         let entry = try XCTUnwrap(try store.libraryIndex().entries[id])
@@ -492,7 +493,7 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(try store.libraryHistory(id: id)?.versions.map(\.entry).first, before)
         XCTAssertEqual(try store.libraryHistory(id: id)?.versions.map(\.version), [1, 1])
 
-        let settled = try store.putLibraryEntries(module: module, rev: 3, by: "agent", proposals: [new])
+        let settled = try store.putCodedEntries(module: module, rev: 3, by: "agent", proposals: [new])
         XCTAssertEqual(settled.unchanged.map(\.version), [1], "printed once, it is the same")
         XCTAssertTrue(settled.updated.isEmpty)
     }
@@ -502,7 +503,7 @@ final class LibraryRegistryTests: XCTestCase {
     func testOnlyItsModuleAndOnlyThePrintingChangeAnEntrysC() throws {
         let module = SHA256Digest(data: Data("a".utf8))
         let c = "if (Buffer == (void *)0x0) {\n}"
-        let added = try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [printed(c, base: nil)])
+        let added = try store.putCodedEntries(module: module, rev: 1, by: "agent", proposals: [printed(c, base: nil)])
         let id = try XCTUnwrap(added.added.first?.id)
         let held = try XCTUnwrap(try store.libraryIndex().entries[id]?.entry)
         let cases: [(SHA256Digest, LibraryProposal)] = [
@@ -512,7 +513,7 @@ final class LibraryRegistryTests: XCTestCase {
             (module, printed("if (Buffer == (void *)0x1) {\n}", base: 1))
         ]
         for (from, offered) in cases {
-            let answer = try store.putLibraryEntries(module: from, rev: 2, by: "agent", proposals: [offered])
+            let answer = try store.putCodedEntries(module: from, rev: 2, by: "agent", proposals: [offered])
             XCTAssertTrue(answer.updated.isEmpty, "\(offered.address)")
             XCTAssertEqual(try store.libraryIndex().entries[id]?.entry, held)
         }
@@ -526,13 +527,13 @@ final class LibraryRegistryTests: XCTestCase {
     /// function bound and clean, it is no change.
     func testTheEntrysModuleEditingItsBodyBelowTheFieldsIsAChange() throws {
         let module = SHA256Digest(data: Data("a".utf8))
-        let added = try store.putLibraryEntries(module: module, rev: 1, by: "agent", proposals: [
+        let added = try store.putCodedEntries(module: module, rev: 1, by: "agent", proposals: [
             printed("uVar1 = *(int *)(Base + -4);\nreturn uVar1;", base: nil)])
         let id = try XCTUnwrap(added.added.first?.id)
         let held = try XCTUnwrap(try store.libraryIndex().entries[id]?.entry)
         let edited = printed("IdtBase = *(EFI_PEI_SERVICES ***)(Base + -4);\nreturn IdtBase;", base: 1)
 
-        let dry = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [edited], dryRun: true)
+        let dry = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [edited], dryRun: true)
         XCTAssertTrue(dry.unchanged.isEmpty, "the edit is offered, not taken for the entry's own review")
         XCTAssertEqual(dry.conflicts.map(\.id), [id])
         XCTAssertEqual(dry.conflicts.first?.heldBy.module, module)
@@ -540,35 +541,35 @@ final class LibraryRegistryTests: XCTestCase {
 
         var clean = edited
         clean.linked = true
-        let bound = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [clean], dryRun: true)
+        let bound = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [clean], dryRun: true)
         XCTAssertEqual(bound.unchanged.map(\.id), [id], "bound and clean: nothing to say")
         XCTAssertEqual(bound.unchanged.first?.why?.hasPrefix("not edited since it was bound"), true)
         var shared = edited
         shared.keepsEntryBody = true
-        let kept = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [shared])
+        let kept = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [shared])
         XCTAssertEqual(kept.unchanged.map(\.id), [id], "others hold it: the edit stays the module's, and nothing refuses")
         XCTAssertEqual(kept.unchanged.first?.why?.hasPrefix("kept in this module"), true)
-        let other = try store.putLibraryEntries(module: SHA256Digest(data: Data("b".utf8)), rev: 2, by: "agent",
+        let other = try store.putCodedEntries(module: SHA256Digest(data: Data("b".utf8)), rev: 2, by: "agent",
                                                 proposals: [edited], dryRun: true)
         XCTAssertEqual(other.unchanged.map(\.id), [id], "another module's C is its own printing")
         XCTAssertEqual(other.unchanged.first?.why?.hasPrefix("not this entry's source module"), true)
         XCTAssertEqual(try store.libraryIndex().entries[id]?.entry, held)
 
-        let taken = try store.putLibraryEntries(module: module, rev: 2, by: "agent", proposals: [edited],
+        let taken = try store.putCodedEntries(module: module, rev: 2, by: "agent", proposals: [edited],
                                                 take: .all("the temporary is the IDT base"))
         XCTAssertEqual(taken.updated.map(\.version), [2])
         let entry = try XCTUnwrap(try store.libraryIndex().entries[id])
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: try store.object(entry.entry)) as? [String: Any])
         XCTAssertEqual((object["function"] as? [String: Any])?["c"] as? String,
                        "IdtBase = *(EFI_PEI_SERVICES ***)(Base + -4);\nreturn IdtBase;")
-        let own = try store.putLibraryEntries(module: module, rev: 3, by: "agent", proposals: [edited])
+        let own = try store.putCodedEntries(module: module, rev: 3, by: "agent", proposals: [edited])
         XCTAssertEqual(own.unchanged.map(\.version), [2], "taken, it is the entry's own review")
         XCTAssertNil(own.unchanged.first?.why, "the entry's own review needs no reason")
     }
 
     func testAnotherModulesReviewIsAConflictTakenOnlyWithAReason() throws {
-        try store.putLibraryEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
-        let refused = try store.putLibraryEntries(module: second, rev: 4, by: "agent",
+        try store.putCodedEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
+        let refused = try store.putCodedEntries(module: second, rev: 4, by: "agent",
                                                   proposals: [proposal("FillBytes")])
         XCTAssertEqual(refused.conflicts.count, 1)
         XCTAssertEqual(refused.conflicts.first?.name, "SetMem")
@@ -576,9 +577,9 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(refused.conflicts.first?.heldBy.module, first)
         XCTAssertEqual(try store.libraryIndex().entries.count, 1, "one body, one entry")
 
-        XCTAssertThrowsError(try store.putLibraryEntries(module: second, rev: 4, by: "agent",
+        XCTAssertThrowsError(try store.putCodedEntries(module: second, rev: 4, by: "agent",
                                                          proposals: [proposal("FillBytes")], take: .all("")))
-        let taken = try store.putLibraryEntries(module: second, rev: 4, by: "agent",
+        let taken = try store.putCodedEntries(module: second, rev: 4, by: "agent",
                                                 proposals: [proposal("FillBytes")],
                                                 take: .all("the review of the Renoir module is the better one"))
         XCTAssertEqual(taken.updated.map(\.name), ["FillBytes"])
@@ -594,10 +595,10 @@ final class LibraryRegistryTests: XCTestCase {
     /// no second apply.
     func testAConflictIsTakenByNameAndTheRestStayConflicts() throws {
         let other = LibraryBody(size: 0x15, full: "aaaabbbbccccdddd", specific: "0123456789abcdef")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [
+        try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [
             proposal("SetMem"), proposal("CopyMem", body: other)
         ])
-        let taken = try store.putLibraryEntries(module: second, rev: 5, by: "agent", proposals: [
+        let taken = try store.putCodedEntries(module: second, rev: 5, by: "agent", proposals: [
             proposal("SetMemRenoir", plate: "ours"), proposal("CopyMemRenoir", plate: "ours", body: other)
         ], take: .these([
             body.key: "the Renoir review types the descriptor",
@@ -612,7 +613,7 @@ final class LibraryRegistryTests: XCTestCase {
 
         // A third module's review: one entry named, the other left as it was.
         let third = SHA256Digest(data: Data("PcdPeim".utf8))
-        let partial = try store.putLibraryEntries(module: third, rev: 2, by: "agent", proposals: [
+        let partial = try store.putCodedEntries(module: third, rev: 2, by: "agent", proposals: [
             proposal("SetMemThird", plate: "third"), proposal("CopyMemThird", plate: "third", body: other)
         ], take: .these([body.key: "the third module's review is the typed one"]))
         XCTAssertEqual(partial.updated.map(\.id), [body.key])
@@ -626,9 +627,9 @@ final class LibraryRegistryTests: XCTestCase {
     /// variant's conflict cannot be made the entry's review.
     func testATakeOfAnEntryThatIsNotInConflictIsRefused() throws {
         let other = LibraryBody(size: 0x15, full: "aaaabbbbccccdddd", specific: "0123456789abcdef")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
+        try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
         // The same review: unchanged, and naming it takes nothing.
-        XCTAssertThrowsError(try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        XCTAssertThrowsError(try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                          proposals: [proposal("SetMem")],
                                                          take: .these([body.key: "taken anyway"]))) {
             XCTAssertEqual("\($0)", "the entry \(self.body.key) is not in conflict in this publish: "
@@ -637,13 +638,13 @@ final class LibraryRegistryTests: XCTestCase {
 
         // A variant's review is the entry's only when it is the same review:
         // a differing one cannot be made the entry's next version.
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])],
                                     take: .these([body.key: "reviewed as ReadSmn"]))
-        let variantConflict = try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [
+        let variantConflict = try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [
             review("ReadSmnOther", body: other, constants: ["0x10199"], variantOf: body.key)])
         XCTAssertEqual(variantConflict.conflicts.map(\.id), [body.key])
-        XCTAssertThrowsError(try store.putLibraryEntries(module: second, rev: 2, by: "agent", proposals: [
+        XCTAssertThrowsError(try store.putCodedEntries(module: second, rev: 2, by: "agent", proposals: [
             review("ReadSmnOther", body: other, constants: ["0x10199"], variantOf: body.key)],
             take: .these([body.key: "the newer review wins"]))) {
             XCTAssertTrue("\($0)".contains("is the entry of another body"), "\($0)")
@@ -655,7 +656,7 @@ final class LibraryRegistryTests: XCTestCase {
     /// object, no index, no history — so a preview can be read before the
     /// publish decides.
     func testADryRunAnswersWhatTheWriteWouldAndWritesNothing() throws {
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
+        try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
         let indexBefore = try store.libraryIndex()
         let historyBefore = try store.libraryHistory(id: body.key)
         let copy = LibraryBody(size: 0x10, full: "aaaabbbbccccdddd", specific: "0123456789abcdef")
@@ -666,7 +667,7 @@ final class LibraryRegistryTests: XCTestCase {
                                                                      specific: "aaaaaaaaaaaaaaaa"))]
         }
         let decision = LibraryTake.these([body.key: "the Renoir review types the length"])
-        let dry = try store.putLibraryEntries(module: second, rev: 2, by: "agent", proposals: offer(),
+        let dry = try store.putCodedEntries(module: second, rev: 2, by: "agent", proposals: offer(),
                                               take: decision, dryRun: true)
         XCTAssertEqual(dry.updated.map(\.id), [body.key])
         XCTAssertEqual(dry.added.count, 2)
@@ -676,7 +677,7 @@ final class LibraryRegistryTests: XCTestCase {
                                                                   "plate": "ours"], options: .sortedKeys)
         XCTAssertFalse(store.hasObject(SHA256Digest(data: untaken)), "a dry run stores no entry object")
 
-        let wet = try store.putLibraryEntries(module: second, rev: 2, by: "agent", proposals: offer(),
+        let wet = try store.putCodedEntries(module: second, rev: 2, by: "agent", proposals: offer(),
                                               take: decision)
         XCTAssertEqual(dry, wet, "the same answer, written or not")
         XCTAssertNotEqual(try store.libraryIndex(), indexBefore)
@@ -688,11 +689,11 @@ final class LibraryRegistryTests: XCTestCase {
     /// of this publish reaches, is refused rather than silently not taken —
     /// and so is an id with no reason.
     func testATakeOfAnEntryThePublishDoesNotOfferIsRefused() throws {
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
-        XCTAssertThrowsError(try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [proposal("SetMem")])
+        XCTAssertThrowsError(try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                          proposals: [proposal("CopyMem")],
                                                          take: .these(["not-an-entry": "because"])))
-        XCTAssertThrowsError(try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        XCTAssertThrowsError(try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                          proposals: [proposal("CopyMem")],
                                                          take: .these([body.key: "  "])))
     }
@@ -712,9 +713,9 @@ final class LibraryRegistryTests: XCTestCase {
     /// review offered again from the variant's body is no change.
     func testAVariantJoinsItsEntry() throws {
         let other = LibraryBody(size: 0x15, full: body.full, specific: "fedcba9876543210")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])])
-        let joined = try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [
+        let joined = try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [
             review("ReadSmn", body: other, constants: ["0x10199"], variantOf: body.key, codes: ["0x10199"])])
         XCTAssertEqual(joined.variants?.map(\.id), [body.key])
         let index = try store.libraryIndex()
@@ -723,7 +724,7 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(index.entries[body.key]?.variants.last?.codes, ["0x10199"])
         XCTAssertEqual(index.entries[body.key]?.version, 1, "a variant is not a new version")
 
-        let again = try store.putLibraryEntries(module: second, rev: 2, by: "agent", proposals: [
+        let again = try store.putCodedEntries(module: second, rev: 2, by: "agent", proposals: [
             review("ReadSmn", body: other, constants: ["0x10199"], variantOf: body.key, codes: ["0x10199"])])
         XCTAssertEqual(again.unchanged.map(\.id), [body.key])
         XCTAssertTrue(again.conflicts.isEmpty)
@@ -732,9 +733,9 @@ final class LibraryRegistryTests: XCTestCase {
     /// A variant whose review is not the entry's is a conflict, not a variant.
     func testAVariantWithAnotherReviewIsAConflict() throws {
         let other = LibraryBody(size: 0x15, full: body.full, specific: "fedcba9876543210")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])])
-        let refused = try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [
+        let refused = try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [
             review("ReadSmnOther", body: other, constants: ["0x10199"], variantOf: body.key)])
         XCTAssertEqual(refused.conflicts.map(\.proposedName), ["ReadSmnOther"])
         XCTAssertNil(try store.libraryIndex().entry(for: other))
@@ -744,9 +745,9 @@ final class LibraryRegistryTests: XCTestCase {
     /// after it took the entry — is other code: a conflict, not a variant.
     func testABodyOfAnotherShapeIsNotAVariant() throws {
         let cut = LibraryBody(size: 8, full: "5b1411038663e4ad", specific: "5b1411038663e4ad")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])])
-        let refused = try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [
+        let refused = try store.putCodedEntries(module: first, rev: 2, by: "agent", proposals: [
             review("ReadSmn", body: cut, constants: ["0x10196"], variantOf: body.key)])
         XCTAssertEqual(refused.conflicts.map(\.id), [body.key])
         XCTAssertNil(refused.variants)
@@ -760,14 +761,14 @@ final class LibraryRegistryTests: XCTestCase {
     /// Taken by another module, it is still refused.
     func testTheEntrysOnlyModuleGivesItItsBodyCutAgain() throws {
         let cut = LibraryBody(size: 0x6D, full: "d9f57332aa0e9128", specific: "47c4a7dafc0cbccb")
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: ["0x10196"])])
-        XCTAssertThrowsError(try store.putLibraryEntries(module: second, rev: 1, by: "agent", proposals: [
+        XCTAssertThrowsError(try store.putCodedEntries(module: second, rev: 1, by: "agent", proposals: [
             review("ReadSmn", body: cut, constants: ["0x10196"], variantOf: body.key)],
             take: .these([body.key: "not this module's entry"]))) {
             XCTAssertTrue("\($0)".contains("ghidra_library_apply") && !"\($0)".contains("replace"), "\($0)")
         }
-        let taken = try store.putLibraryEntries(module: first, rev: 2, by: "agent", proposals: [
+        let taken = try store.putCodedEntries(module: first, rev: 2, by: "agent", proposals: [
             review("ReadSmn", body: cut, constants: ["0x10196"], variantOf: body.key)],
             take: .these([body.key: "taken from the module that wrote it"]))
         XCTAssertEqual(taken.updated.map(\.version), [2])
@@ -785,16 +786,16 @@ final class LibraryRegistryTests: XCTestCase {
     /// whichever module offers the same review of its body — the holder's
     /// change in all but name, with a reason the history keeps.
     func testTheConstantsCompleteAnEntryFromAnyModule() throws {
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent",
                                     proposals: [review("ReadSmn", body: body, constants: nil)])
-        let completed = try store.putLibraryEntries(module: second, rev: 1, by: "agent",
+        let completed = try store.putCodedEntries(module: second, rev: 1, by: "agent",
                                                     proposals: [review("ReadSmn", body: body, constants: ["0x1"])])
         XCTAssertEqual(completed.updated.map(\.version), [2])
         XCTAssertEqual(try store.libraryHistory(id: body.key)?.versions.last?.reason, "the body's constants recorded")
         XCTAssertEqual(completed.updated.first?.module, second)
         XCTAssertEqual(try store.libraryHistory(id: body.key)?.versions.last?.changedFrom, second,
                        "`source` stays the review's author, so the row says who recorded it")
-        let same = try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+        let same = try store.putCodedEntries(module: first, rev: 2, by: "agent",
                                                proposals: [review("ReadSmn", body: body, constants: ["0x1"])])
         XCTAssertEqual(same.unchanged.count, 1)
     }
@@ -872,15 +873,15 @@ final class LibraryRegistryTests: XCTestCase {
 
     func testABadBodyOrKindIsRefused() {
         let bad = LibraryBody(size: 0x15, full: "not-a-hash", specific: "0123456789abcdef")
-        XCTAssertThrowsError(try store.putLibraryEntries(module: first, rev: 1, by: nil,
+        XCTAssertThrowsError(try store.putCodedEntries(module: first, rev: 1, by: nil,
                                                          proposals: [proposal("X", body: bad)]))
-        XCTAssertThrowsError(try store.putLibraryEntries(module: first, rev: 1, by: nil,
+        XCTAssertThrowsError(try store.putCodedEntries(module: first, rev: 1, by: nil,
                                                          proposals: [proposal("X", kind: "arm")]))
     }
 
     func testCollectionKeepsEveryVersion() throws {
-        try store.putLibraryEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
-        try store.putLibraryEntries(module: first, rev: 34, by: "agent",
+        try store.putCodedEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
+        try store.putCodedEntries(module: first, rev: 34, by: "agent",
                                     proposals: [proposal("SetMem", plate: "v2", base: 1)],
                                     take: .all("v2"))
         let versions = try XCTUnwrap(try store.libraryHistory(id: body.key)).versions.map(\.entry)
@@ -889,10 +890,12 @@ final class LibraryRegistryTests: XCTestCase {
     }
 
     func testAMirrorTakesTheServedIndex() throws {
-        try store.putLibraryEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
+        try store.putCodedEntries(module: first, rev: 33, by: "agent", proposals: [proposal("SetMem")])
         let served = try store.libraryIndex()
         let mirrorRoot = directory.appendingPathComponent("mirror", isDirectory: true)
-        let mirror = try ContentStore(root: mirrorRoot)
+        var mirror = try ContentStore(root: mirrorRoot)
+        XCTAssertThrowsError(try mirror.mirrorLibrary(served), "a store of its own takes no index past the door")
+        mirror.objectSource = { throw CodeAnalysisError.objectMissing($0.hex) }
         try mirror.mirrorLibrary(served)
         XCTAssertEqual(try mirror.libraryIndex(), served)
     }
@@ -951,14 +954,14 @@ final class LibraryRegistryTests: XCTestCase {
             if let id { callee.basedOn = id; callee.linked = true }
             return [calling, callee]
         }
-        let added = try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: pair(linkedTo: nil))
+        let added = try store.putCodedEntries(module: first, rev: 3, by: "agent", proposals: pair(linkedTo: nil))
         XCTAssertEqual(Set(added.added.map(\.name)), ["NextDevicePathNode", "ReadUnaligned16"])
         let index = try store.libraryIndex()
         let calleeID = try XCTUnwrap(added.added.first { $0.name == "ReadUnaligned16" }?.id)
         XCTAssertNotEqual(calleeID, short.key, "a short body takes an identity of its own")
         XCTAssertEqual(index.entries[caller.key]?.variants.first?.callees, [calleeID])
 
-        let again = try store.putLibraryEntries(module: first, rev: 4, by: "agent", proposals: pair(linkedTo: calleeID),
+        let again = try store.putCodedEntries(module: first, rev: 4, by: "agent", proposals: pair(linkedTo: calleeID),
                                                 dryRun: true)
         XCTAssertNil(again.nameConflicts)
         XCTAssertEqual(Set(again.unchanged.map(\.name)), ["NextDevicePathNode", "ReadUnaligned16"])
@@ -970,7 +973,7 @@ final class LibraryRegistryTests: XCTestCase {
         let short = LibraryBody(size: 2, full: "cd8c73a1813dd097", specific: "df6943945858f55c")
         let offered = [proposal("DevicePathType", body: short, address: "0xEB8C")]
         func put(dryRun: Bool, _ reasons: [String: String] = [:]) throws -> LibraryWriteResult {
-            try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: offered,
+            try store.putCodedEntries(module: first, rev: 3, by: "agent", proposals: offered,
                                         take: LibraryTake.none.with(entryReasons: reasons), dryRun: dryRun)
         }
         let id = try XCTUnwrap(put(dryRun: true).added.first?.id)
@@ -980,7 +983,7 @@ final class LibraryRegistryTests: XCTestCase {
         }
         XCTAssertEqual(try put(dryRun: false).added.first?.id, id)
         // The same bytes at another address are another function, and another entry.
-        let other = try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: [
+        let other = try store.putCodedEntries(module: first, rev: 3, by: "agent", proposals: [
             proposal("DevicePathSubType", body: short, address: "0xEB90")], dryRun: true)
         XCTAssertNotEqual(other.added.first?.id, id)
     }
@@ -992,20 +995,22 @@ final class LibraryRegistryTests: XCTestCase {
         let caller = LibraryBody(size: 9, full: "fb5c0bcf6c142b04", specific: "6dbb0eb516723ab9")
         var callee = proposal("ReadUnaligned16", body: short, address: "0x9474")
         callee.callees = []
-        let calleeID = try XCTUnwrap(try store.putLibraryEntries(module: first, rev: 3, by: "agent",
+        let calleeID = try XCTUnwrap(try store.putCodedEntries(module: first, rev: 3, by: "agent",
                                                                  proposals: [callee]).added.first?.id)
         var calling = proposal("NextDevicePathNode", body: caller, address: "0x8E60")
         calling.callees = [LibraryCallee(name: "ReadUnaligned16", body: short.key, entry: calleeID)]
-        try store.putLibraryEntries(module: first, rev: 3, by: "agent", proposals: [calling])
+        try store.putCodedEntries(module: first, rev: 3, by: "agent", proposals: [calling])
         // What the earlier publish wrote: the owner's key.
         var index = try store.libraryIndex()
         index.entries[caller.key]?.variants[0].callees = [short.key]
-        try store.mirrorLibrary(index)
+        index.entries[caller.key]?.variants[0].code = try store.putObject(Data(
+            #"{"base":"0x8E60","instructions":[{"address":"0x8E60","references":[{"entry":"\#(calleeID)","to":"0x9474","type":"UNCONDITIONAL_CALL"}]}]}"#.utf8))
+        try store.seedIndex(index)
 
-        let preview = try store.putLibraryEntries(module: first, rev: 4, by: "agent", proposals: [calling], dryRun: true)
+        let preview = try store.putCodedEntries(module: first, rev: 4, by: "agent", proposals: [calling], dryRun: true)
         XCTAssertNil(preview.nameConflicts)
         XCTAssertEqual(preview.unchanged.map(\.name), ["NextDevicePathNode"])
-        try store.putLibraryEntries(module: first, rev: 4, by: "agent", proposals: [calling])
+        try store.putCodedEntries(module: first, rev: 4, by: "agent", proposals: [calling])
         XCTAssertEqual(try store.libraryIndex().entries[caller.key]?.variants.first?.callees, [calleeID])
     }
 
@@ -1028,36 +1033,36 @@ final class LibraryRegistryTests: XCTestCase {
         for (body, name) in zip(inner, ["InternalMemSetMem", "InternalMemZeroMem"]) {
             var leaf = proposal(name, body: body, address: "0x480")
             leaf.callees = []
-            try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [leaf])
+            try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [leaf])
         }
-        try store.putLibraryEntries(module: first, rev: 1, by: "agent", proposals: [setMem])
-        let zeroID = try XCTUnwrap(try store.putLibraryEntries(module: first, rev: 2, by: "agent",
+        try store.putCodedEntries(module: first, rev: 1, by: "agent", proposals: [setMem])
+        let zeroID = try XCTUnwrap(try store.putCodedEntries(module: first, rev: 2, by: "agent",
                                                                proposals: [zeroMem]).added.first?.id)
         XCTAssertNotEqual(zeroID, twin.key)
 
         var pool = proposal("AllocateZeroPool", body: caller, address: "0xE9E4")
         pool.callees = calling("ZeroMem", twin.key, nil)
-        try store.putLibraryEntries(module: first, rev: 12, by: "agent", proposals: [pool])
+        try store.putCodedEntries(module: first, rev: 12, by: "agent", proposals: [pool])
         var index = try store.libraryIndex()
         XCTAssertEqual(index.entries[caller.key]?.variants.first?.callees, [twin.key])
         let code: [String: Any] = ["base": "0xE9E4", "instructions": [
             ["address": "0xEA05", "text": "CALL 0xD3F4",
              "references": [["entry": zeroID, "to": "0xD3F4", "type": "UNCONDITIONAL_CALL"]]]]]
         index.entries[caller.key]?.variants[0].code = try store.putObject(JSONSerialization.data(withJSONObject: code))
-        try store.mirrorLibrary(index)
+        try store.seedIndex(index)
 
         pool.callees = calling("ZeroMem", twin.key, zeroID)
         pool.basedOn = caller.key
         pool.linked = true
-        let preview = try store.putLibraryEntries(module: first, rev: 38, by: "agent", proposals: [pool], dryRun: true)
+        let preview = try store.putCodedEntries(module: first, rev: 38, by: "agent", proposals: [pool], dryRun: true)
         XCTAssertNil(preview.nameConflicts)
         XCTAssertEqual(preview.unchanged.map(\.name), ["AllocateZeroPool"])
-        try store.putLibraryEntries(module: first, rev: 38, by: "agent", proposals: [pool])
+        try store.putCodedEntries(module: first, rev: 38, by: "agent", proposals: [pool])
         XCTAssertEqual(try store.libraryIndex().entries[caller.key]?.variants.first?.callees, [zeroID])
 
         // A function of the same bytes that calls SetMem is still another one.
         pool.callees = calling("SetMem", twin.key, twin.key)
-        XCTAssertEqual(try store.putLibraryEntries(module: first, rev: 38, by: "agent", proposals: [pool],
+        XCTAssertEqual(try store.putCodedEntries(module: first, rev: 38, by: "agent", proposals: [pool],
                                                    dryRun: true).nameConflicts?.count, 1)
     }
 }

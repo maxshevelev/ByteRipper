@@ -45,9 +45,18 @@ public struct ContentStore: Sendable {
 
     public let root: URL
     public var objectSource: ObjectSource?
+    /// Said for a mirror that must not ask its server, as while it collects.
+    var mirrorsOffline = false
+    /// A copy of a served store, which decided everything it holds.
+    var isMirror: Bool { mirrorsOffline || objectSource != nil }
     public var partSource: PartSource?
     /// Where this copy's writes are kept instead of the folder (`drafting`).
     var draft: StoreDraft?
+    /// Set by the one walk that writes a store of the earlier form, to raise it.
+    var raising = false
+    /// The analysis this copy's writes end by replacing: that it cannot be read
+    /// does not stop them, for the write is its repair.
+    public var replacing: AnalysisKey?
 
     public init(root: URL, create: Bool = true) throws {
         self.root = root.standardizedFileURL
@@ -111,7 +120,11 @@ public struct ContentStore: Sendable {
     public var tmpURL: URL { root.appendingPathComponent("tmp", isDirectory: true) }
     public var conflictsURL: URL { root.appendingPathComponent("conflicts", isDirectory: true) }
     public var reviewsURL: URL { root.appendingPathComponent("reviews", isDirectory: true) }
-    private var lockURL: URL { root.appendingPathComponent(".lock") }
+    /// The lock of a build from before the store's form was checked: a directory
+    /// stands there in a store of form 2, so such a build cannot write it. A
+    /// mirror has no form and keeps this lock.
+    var earlierLockURL: URL { root.appendingPathComponent(".lock") }
+    private var lockURL: URL { isMirror ? earlierLockURL : root.appendingPathComponent(".store-lock") }
 
     public func objectURL(_ digest: SHA256Digest) -> URL {
         objectsURL.appendingPathComponent(digest.hex, isDirectory: false)
@@ -159,6 +172,14 @@ public struct ContentStore: Sendable {
         if hasObject(digest) { return digest }
         try writeParted(data, digest: digest)
         return digest
+    }
+
+    /// An object whose file is there and cannot be read, put down again with
+    /// every part of it that is damaged: the write that brings it is its repair.
+    func repairObject(_ data: Data) throws {
+        let digest = SHA256Digest(data: data)
+        guard hasObject(digest), (try? object(digest)) == nil else { return }
+        try writeParted(data, digest: digest, repairing: true)
     }
 
     public func object(_ digest: SHA256Digest) throws -> Data {
@@ -229,13 +250,27 @@ public struct ContentStore: Sendable {
         guard SafeName.isSafe(recipe.id) else {
             throw CodeAnalysisError.invalidRecipe(recipe.id)
         }
+        guard draft != nil else {
+            return try changing("the analysis of \(module.name)") {
+                try $0.putAnalysis(module: module, recipe: recipe, artifact: artifact, source: source,
+                                   reading: reading, replace: replace, discardReading: discardReading)
+            }
+        }
         // What goes into a store is the stored form, from whatever writes it.
-        let index = (try? libraryIndex()) ?? LibraryIndex()
-        let export = ModuleFormat.Export(artifact)
-        let artifact = try ModuleFormat.stored(
-            export, index: index, code: libraryCode(for: export, index: index),
-            groups: index.entries.isEmpty ? [:] : languageGroups()).checked().artifact
-        let digest = try putObject(artifact)
+        var index = try libraryIndex()
+        if let language = module.language.flatMap(LibraryIndex.languageGroup),
+           index.entries.values.contains(where: { $0.language == nil && $0.source.module == module.sha256 }) {
+            for (id, entry) in index.entries where entry.language == nil && entry.source.module == module.sha256 {
+                index.entries[id]?.language = language
+            }
+            var store = self
+            store.replacing = AnalysisKey(module: module.sha256, recipe: recipe.id)
+            try store.putLibraryIndex(index)
+            index = try libraryIndex()
+        }
+        let decided = try decide(artifact, index: index)
+        try repairObject(decided.artifact)
+        let artifact = decided.artifact, digest = decided.digest
         let manifest = AnalysisManifest(
             module: module,
             recipe: recipe,
@@ -247,8 +282,8 @@ public struct ContentStore: Sendable {
             reading: reading)
         let url = manifestURL(manifest.key!)
         return try withLock {
-            if hasFile(url) {
-                let existing = try decodeManifest(at: url)
+            // One that cannot be read is replaced: this write is its repair.
+            if hasFile(url), let existing = try? decodeManifest(at: url) {
                 if existing.artifact.sha256 == digest {
                     // The artifact is the same analysis; a re-run may still
                     // know where it came from. Merge only what the caller
@@ -290,7 +325,7 @@ public struct ContentStore: Sendable {
                     }
                     guard rebound else { return existing }
                     updated.source = merged
-                    try atomicWrite(try encoder.encode(updated), to: url)
+                    try amendManifest(updated, at: url)
                     return updated
                 }
                 if !discardReading {
@@ -315,7 +350,7 @@ public struct ContentStore: Sendable {
                     }
                 }
             }
-            try atomicWrite(try encoder.encode(manifest), to: url)
+            try putManifest(manifest, as: decided, at: url)
             return manifest
         }
     }
@@ -662,7 +697,8 @@ public struct ContentStore: Sendable {
     public func collectGarbage(dryRun: Bool = true,
                                deleteUnreferencedAnalyses: Bool = false) throws -> GarbageReport {
         let referenced = referencedKeys()
-        let all = analyses()
+        // One that cannot be read stops the collection: its objects are not garbage.
+        let all = try manifestsToWrite().map(\.manifest)
         let keep: [AnalysisManifest]
         let drop: [AnalysisManifest]
         if deleteUnreferencedAnalyses {
@@ -686,7 +722,7 @@ public struct ContentStore: Sendable {
             .union(named.flatMap { $0.reading?.objects ?? [] })
             .union(reviewHistories().flatMap { $0.revisions.flatMap(\.objects) })
             // The library registry's entries, every version its histories keep.
-            .union(libraryObjects())
+            .union(try libraryObjects())
             .union(journalObjects())
         // A kept artifact's functions and sections are kept with it, and so
         // are its code index and its module's bytes.
@@ -776,11 +812,10 @@ public struct ContentStore: Sendable {
     /// still opens it. Only a bundle with no readable `bundle.json` throws.
     ///
     /// An artifact the bundle holds only part of is taken when the bundle and
-    /// this store together hold all of it. With `acceptingPartial`, as a project
-    /// opened without a server has it, what it holds is kept as it is, and
-    /// the rest reads as missing; otherwise it is skipped.
+    /// this store together hold all of it, and one with a link this registry
+    /// holds no entry for is not taken.
     @discardableResult
-    public func importBundle(from url: URL, acceptingPartial: Bool = false) throws -> BundleImport {
+    public func importBundle(from url: URL) throws -> BundleImport {
         let entries = try BundleArchive.read(from: url)
         guard let bundleData = entries["bundle.json"],
               let bundle = try? decoder.decode(BundleInfo.self, from: bundleData) else {
@@ -791,77 +826,96 @@ public struct ContentStore: Sendable {
         }
         var result = BundleImport()
         for key in bundle.analyses {
-            let name = key.description
-            let manifestPath = "analyses/\(name)/manifest.json"
-            guard let manifestData = entries[manifestPath],
-                  let manifest = try? decoder.decode(AnalysisManifest.self, from: manifestData) else {
-                result.skipped.append(.init(key: name, reason: "\(manifestPath) is missing or unreadable", kind: .damaged))
-                continue
-            }
-            guard manifest.schema == CodeAnalysisSchema.current else {
-                result.skipped.append(.init(key: name, reason: "schema is not \(CodeAnalysisSchema.current)", kind: .damaged))
-                continue
-            }
-            guard manifest.key == key else {
-                result.skipped.append(.init(key: name, reason: "the manifest names another analysis", kind: .damaged))
-                continue
-            }
-            let objectPath = "objects/\(manifest.artifact.sha256.hex)"
-            if let artifact = entries[objectPath], SHA256Digest(data: artifact) == manifest.artifact.sha256 {
-                try putObject(artifact)
-            } else if let root = entries["roots/\(manifest.artifact.sha256.hex)"] {
-                do {
-                    guard try takeRoot(root, of: manifest.artifact.sha256, entries: entries,
-                                       acceptingPartial: acceptingPartial) else {
-                        result.skipped.append(.init(key: name, reason: "the bundle holds only part of this artifact, and the store does not have the rest", kind: .incomplete))
-                        continue
-                    }
-                } catch {
-                    result.skipped.append(.init(key: name, reason: "\(objectPath): \(error)", kind: .damaged))
-                    continue
-                }
-            } else if !hasObject(manifest.artifact.sha256) {
-                result.skipped.append(.init(key: name, reason: "\(objectPath) is missing or does not match its hash", kind: .damaged))
-                continue
-            }
-            // A bundle written before documents travelled has none; the
-            // analysis still imports, and `verify` names the missing document.
-            for named in manifest.reading?.objects ?? [] {
-                if let document = entries["objects/\(named.hex)"], SHA256Digest(data: document) == named {
-                    try putObject(document)
-                }
-            }
-            let target = manifestURL(key)
-            try withLock {
-                guard hasFile(target) else {
-                    try atomicWrite(manifestData, to: target)
-                    result.imported.append(manifest)
-                    return
-                }
-                let existing = try decodeManifest(at: target)
-                if existing.artifact.sha256 == manifest.artifact.sha256 {
-                    result.unchanged.append(existing)
-                    return
-                }
-                switch ReadingOrder(incoming: manifest.reading, stored: existing.reading) {
-                case .newer:
-                    try atomicWrite(manifestData, to: target)
-                    result.imported.append(manifest)
-                case .notNewer:
-                    result.skipped.append(.init(key: name, reason: "the store holds a later revision of this reading",
-                                                      kind: .olderRevision))
-                case .unreviewedOverReviewed:
-                    result.skipped.append(.init(key: name, reason: "the store holds a reviewed reading", kind: .reviewedStored))
-                case .unreviewed:
-                    result.skipped.append(.init(key: name, reason: "the store holds another analysis", kind: .otherAnalysis))
-                case .otherProject:
-                    try atomicWrite(manifestData, to: conflictURL(for: manifest, key: key))
-                    result.conflicts.append(.init(key: name, reason: "the store holds another project's reading",
-                                                        kind: .otherProject))
-                }
+            switch try changing("the import of \(key.description)", { try $0.take(key, from: entries) }) {
+            case .imported(let manifest): result.imported.append(manifest)
+            case .unchanged(let manifest): result.unchanged.append(manifest)
+            case .skipped(let entry): result.skipped.append(entry)
+            case .conflict(let entry): result.conflicts.append(entry)
             }
         }
         return result
+    }
+
+    private enum Taken {
+        case imported(AnalysisManifest)
+        case unchanged(AnalysisManifest)
+        case skipped(BundleImport.Entry)
+        case conflict(BundleImport.Entry)
+    }
+
+    private func take(_ key: AnalysisKey, from entries: [String: Data]) throws -> Taken {
+        let name = key.description
+        func skipped(_ reason: String, _ kind: BundleImport.Entry.Kind) -> Taken {
+            .skipped(.init(key: name, reason: reason, kind: kind))
+        }
+        let manifestPath = "analyses/\(name)/manifest.json"
+        guard let manifestData = entries[manifestPath],
+              var manifest = try? decoder.decode(AnalysisManifest.self, from: manifestData) else {
+            return skipped("\(manifestPath) is missing or unreadable", .damaged)
+        }
+        guard manifest.schema == CodeAnalysisSchema.current else {
+            return skipped("schema is not \(CodeAnalysisSchema.current)", .damaged)
+        }
+        guard manifest.key == key else { return skipped("the manifest names another analysis", .damaged) }
+        let came = manifest.artifact.sha256, objectPath = "objects/\(came.hex)"
+        let raw: Data
+        if let artifact = entries[objectPath], SHA256Digest(data: artifact) == came {
+            raw = artifact
+        } else if let root = entries["roots/\(came.hex)"] {
+            do {
+                guard let whole = try wholeArtifact(root, of: came, entries: entries) else {
+                    return skipped("the bundle holds only part of this artifact, and the store does not have the rest", .incomplete)
+                }
+                raw = whole
+            } catch {
+                return skipped("\(objectPath): \(error)", .damaged)
+            }
+        } else if hasObject(came) {
+            raw = try object(came)
+        } else {
+            return skipped("\(objectPath) is missing or does not match its hash", .damaged)
+        }
+        let index = try libraryIndex()
+        if let stray = strayLink(in: raw, index: index) { return skipped(stray, .incomplete) }
+        let decided = try decide(raw, index: index)
+        try repairObject(decided.artifact)
+        // A bundle written before documents travelled has none; the
+        // analysis still imports, and `verify` names the missing document.
+        for named in manifest.reading?.objects ?? [] {
+            if let document = entries["objects/\(named.hex)"], SHA256Digest(data: document) == named {
+                try putObject(document)
+            }
+        }
+        if decided.digest != came {
+            manifest.relinkedFrom = manifest.relinkedFrom ?? came
+            manifest.artifact = AnalysisArtifact(sha256: decided.digest, size: decided.artifact.count,
+                                                 mediaType: manifest.artifact.mediaType)
+            manifest.stats = ArtifactStats.count(in: decided.artifact)
+            if let review = manifest.reading?.review, hasObject(review) {
+                manifest.reading?.review = try putObject(ModuleFormat.review(try object(review), of: decided.stored))
+            }
+        }
+        let target = manifestURL(key)
+        guard hasFile(target), let existing = try? decodeManifest(at: target) else {
+            try putManifest(manifest, as: decided, at: target)
+            return .imported(manifest)
+        }
+        if existing.artifact.sha256 == decided.digest { return .unchanged(existing) }
+        switch ReadingOrder(incoming: manifest.reading, stored: existing.reading) {
+        case .newer:
+            try putManifest(manifest, as: decided, at: target)
+            return .imported(manifest)
+        case .notNewer:
+            return skipped("the store holds a later revision of this reading", .olderRevision)
+        case .unreviewedOverReviewed:
+            return skipped("the store holds a reviewed reading", .reviewedStored)
+        case .unreviewed:
+            return skipped("the store holds another analysis", .otherAnalysis)
+        case .otherProject:
+            try putObject(decided.artifact)
+            try atomicWrite(try encoder.encode(manifest), to: conflictURL(for: manifest, key: key))
+            return .conflict(.init(key: name, reason: "the store holds another project's reading", kind: .otherProject))
+        }
     }
 
     // MARK: - Files
@@ -914,6 +968,15 @@ public struct ContentStore: Sendable {
     }
 
     func atomicWrite(_ data: Data, to url: URL) throws {
+        guard !isDoored(url) else {
+            throw CodeAnalysisError.io("\(url.path) is written through the store's door only")
+        }
+        try placeFile(data, at: url)
+    }
+
+    /// A file put in its place, a doored one too: for the door, for a mirror's
+    /// copy of a served store, and for a commit's own files.
+    func placeFile(_ data: Data, at url: URL) throws {
         if let draft { return write(data, to: url, in: draft) }
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(
@@ -945,6 +1008,7 @@ public struct ContentStore: Sendable {
         guard flock(descriptor, LOCK_EX) == 0 else {
             throw CodeAnalysisError.io("cannot lock \(lockURL.path): \(String(cString: strerror(errno)))")
         }
+        try checkForm()
         settleStagesLocked()
         return try body()
     }

@@ -298,16 +298,10 @@ extension LibraryIndex {
     /// entry's own identity, not the function's: its shape, the bytes, says it.
     public func variant(ofEntry id: String, body key: String?) -> LibraryVariant? {
         guard let key else { return nil }
-        let held = entries[id]?.variants ?? (takenOut ?? [:]).values.filter { $0.id == id }.map(\.variant)
+        let held = (entries[id]?.variants ?? []) + (takenOut ?? [:]).values.filter { $0.id == id }.map(\.variant)
         if let exact = held.first(where: { $0.body.key == key }) { return exact }
         guard LibraryBody.isShort(key: key) else { return nil }
-        let shape = key.split(separator: "-").prefix(2).joined(separator: "-")
-        return held.first { $0.body.shape == shape }
-    }
-
-    /// What was taken out, for a link still naming it: a short body by the number.
-    func takenOutRecord(of function: CodeArtifact.Function) -> LibraryTakenOut? {
-        function.body.flatMap { takenOut?[$0] } ?? function.registryNumber.flatMap { takenOut?[$0] }
+        return held.first { $0.body.shape == Self.shape(of: key) }
     }
 
     /// The code the registry keeps for a body.

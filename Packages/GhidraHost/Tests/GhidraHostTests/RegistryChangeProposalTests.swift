@@ -1,4 +1,4 @@
-import CodeAnalysis
+@testable import CodeAnalysis
 import Foundation
 import XCTest
 @testable import GhidraHost
@@ -29,7 +29,7 @@ final class RegistryChangeProposalTests: XCTestCase {
         let entry = try JSONSerialization.data(withJSONObject: ["schema": 1, "name": "SetMem", "kind": "edk2"],
                                                options: .sortedKeys)
         let module = SHA256Digest(data: Data("module".utf8))
-        let id = try XCTUnwrap(try store.putLibraryEntries(
+        let id = try XCTUnwrap(try store.putCodedEntries(
             module: module, rev: 1, by: "agent",
             proposals: [LibraryProposal(body: body, name: "SetMem", kind: "edk2", address: "0x1000", entry: entry)])
             .added.first?.id)

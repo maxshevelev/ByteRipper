@@ -110,8 +110,8 @@ carry `fingerprint` and no code (`codeIsPending`), and reads a function with
 remaining ones. An agent's tools read the whole. A bundle is written
 from what the store has and fetches nothing: an artifact short of parts goes as
 `roots/<sha>` and the parts it has. `importBundle` takes that when bundle and
-store make the whole; only `acceptingPartial`, as a project opened without a
-server, keeps less.
+store make the whole, and when every link of it names an entry this store's
+registry holds.
 
 ### Analyses
 

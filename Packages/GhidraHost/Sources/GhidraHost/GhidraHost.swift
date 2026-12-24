@@ -91,8 +91,6 @@ public actor GhidraHost {
         public enum Code: String, Codable, Sendable {
             /// The module's links could not be settled with the registry.
             case librarySettle = "library_settle"
-            /// Other modules holding a body could not be linked to it.
-            case libraryRelink = "library_relink"
             /// An entry's equates or the bytes it reads could not be recorded.
             case libraryFacts = "library_facts"
             /// The project could not be told of its functions' entries.

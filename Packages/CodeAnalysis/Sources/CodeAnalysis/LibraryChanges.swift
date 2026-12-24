@@ -15,6 +15,8 @@ public struct LibraryTakenOut: Codable, Equatable, Sendable {
     public var name: String
     public var kind: String
     public var role: String?
+    /// The entry's language: a restore gives it back with the rest.
+    public var language: String?
     /// The entry's version that records the taking out, and its last review.
     public var version: Int
     public var entry: SHA256Digest
@@ -261,7 +263,7 @@ extension ContentStore {
             var out = index.takenOut ?? [:]
             for variant in leaving {
                 let key = variant.body.key
-                out[key] = LibraryTakenOut(id: id, name: entry.name, kind: entry.kind, role: entry.role,
+                out[key] = LibraryTakenOut(id: id, name: entry.name, kind: entry.kind, role: entry.role, language: entry.language,
                                            version: entry.version, entry: entry.entry, variant: variant,
                                            source: entry.source, reason: why, by: by, at: now)
                 index.release(key, from: id)
@@ -273,7 +275,7 @@ extension ContentStore {
             result.takenOut = [.init(id: id, name: entry.name, version: entry.version)]
             if dryRun { return result }
             try atomicWrite(try encoder.encode(history), to: libraryHistoryURL(id))
-            try atomicWrite(try encoder.encode(index), to: libraryIndexURL)
+            result.noteRelinked(try putLibraryIndex(index))
             return result
         }
     }
@@ -299,7 +301,7 @@ extension ContentStore {
             index.takenOut?[key] = corrected
         }
         result.takenOut = taken
-        if !dryRun { try atomicWrite(try encoder.encode(index), to: libraryIndexURL) }
+        if !dryRun { try putLibraryIndex(index) }
         return result
     }
 
@@ -359,7 +361,7 @@ extension ContentStore {
                     renamed = data
                 }
                 entry = LibraryIndexEntry(version: out.version, entry: stored, name: name, kind: out.kind,
-                                          source: source, variants: [variant], role: out.role)
+                                          source: source, variants: [variant], role: out.role, language: out.language)
             }
             entry.version += 1
             index.entries[out.id] = entry
@@ -368,14 +370,34 @@ extension ContentStore {
             var history = try libraryHistory(id: out.id) ?? LibraryHistory(id: out.id, versions: [])
             history.versions.append(LibraryVersion(version: entry.version, entry: entry.entry, source: entry.source,
                                                    reason: "body \(body) restored: \(why)", recordedAt: Timestamps.now(), changedFrom: changedFrom))
+            try learnRestoredCode(of: body, entry: out.id, from: changedFrom, in: &index, dryRun: dryRun)
             var result = LibraryWriteResult()
             result.updated = [.init(id: out.id, name: entry.name, version: entry.version)]
             if dryRun { return result }
             if let renamed { _ = try putObject(renamed) }
             try atomicWrite(try encoder.encode(history), to: libraryHistoryURL(out.id))
-            try atomicWrite(try encoder.encode(index), to: libraryIndexURL)
+            result.noteRelinked(try putLibraryIndex(index))
             return result
         }
+    }
+
+    /// A body restored has its code (S4): the record's, or, for one taken out
+    /// before records kept it, the code of the function the restore is asked for.
+    private func learnRestoredCode(of body: String, entry id: String, from module: SHA256Digest?,
+                                   in index: inout LibraryIndex, dryRun: Bool) throws {
+        guard let position = index.entries[id]?.variants.firstIndex(where: { $0.body.key == body }),
+              index.entries[id]?.variants[position].code == nil else { return }
+        if let module, let manifest = try analysis(module: module) {
+            let export = ModuleFormat.Export(try object(manifest.artifact.sha256))
+            let found = ModuleFormat.teachings(export, index: index, code: try libraryCode(for: export, index: index), from: module)
+            if let teaching = found.first(where: { $0.id == id && $0.variant.body.key == body }) {
+                index.entries[id]?.variants[position].code = dryRun ? SHA256Digest(data: teaching.code) : try putObject(teaching.code)
+                return
+            }
+        }
+        throw CodeAnalysisError.analysisMismatch(
+            "the registry has no code of the body \(body), and an entry has its code: ask for the restore from a module "
+            + "whose published analysis has this function as its own")
     }
 
     /// The C a taken-out review with none had in an earlier version of its
@@ -439,10 +461,12 @@ extension ContentStore {
             let data = try JSONSerialization.data(withJSONObject: review, options: [.sortedKeys, .withoutEscapingSlashes])
             let now = Timestamps.now()
             let digest = SHA256Digest(data: data)
+            // All that is known of the body goes with it: what tells it from the
+            // same bytes elsewhere does too. Its codes told it from the entry's first.
+            var alone = variant
+            alone.codes = nil
             let new = LibraryIndexEntry(version: 1, entry: digest, name: name, kind: entry.kind, source: entry.source,
-                                        variants: [LibraryVariant(body: variant.body, module: variant.module, code: variant.code,
-                                                                          globals: variant.globals)],
-                                        role: entry.role)
+                                        variants: [alone], role: entry.role, language: entry.language)
             let newHistory = LibraryHistory(id: key, versions: [
                 LibraryVersion(version: 1, entry: digest, source: entry.source,
                                reason: "split from \(id) (\(entry.name)): \(why)", recordedAt: now, changedFrom: changedFrom)
@@ -464,7 +488,7 @@ extension ContentStore {
             // The new history first: a stop between the writes leaves a history nothing names, never a loss.
             try atomicWrite(try encoder.encode(newHistory), to: libraryHistoryURL(key))
             try atomicWrite(try encoder.encode(history), to: libraryHistoryURL(id))
-            try atomicWrite(try encoder.encode(index), to: libraryIndexURL)
+            result.noteRelinked(try putLibraryIndex(index))
             return result
         }
     }
@@ -525,7 +549,7 @@ extension ContentStore {
             var result = LibraryWriteResult()
             result.cited = keys
             result.citations = results
-            if !dryRun { try atomicWrite(try encoder.encode(index), to: libraryIndexURL) }
+            if !dryRun { try putLibraryIndex(index) }
             return result
         }
     }

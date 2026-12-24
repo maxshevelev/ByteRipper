@@ -190,7 +190,7 @@ public protocol AnalysisWriter: Sendable {
     func writeAnalysis(module: ModuleIdentity, recipe: AnalysisRecipe, artifact: Data, source: SourceIdentity,
                        reading: AnalysisReading?, replace: Bool) async throws -> AnalysisManifest
     func writeLibraryEntries(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
-                             take: LibraryTake) async throws -> LibraryWriteResult
+                             take: LibraryTake, language: String?) async throws -> LibraryWriteResult
     /// What `writeLibraryEntries` would do, writing nothing.
     func previewLibraryEntries(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
                                take: LibraryTake) async throws -> LibraryWriteResult
@@ -314,8 +314,8 @@ extension ContentStore: AnalysisWriter {
     }
 
     public func writeLibraryEntries(module: SHA256Digest, rev: Int?, by: String?, proposals: [LibraryProposal],
-                                    take: LibraryTake) async throws -> LibraryWriteResult {
-        try putLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: take)
+                                    take: LibraryTake, language: String?) async throws -> LibraryWriteResult {
+        try putLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: take, language: language)
     }
 
     public func previewLibraryEntries(module: SHA256Digest, rev: Int?, by: String?,

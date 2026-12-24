@@ -28,3 +28,7 @@ extension ApplePlatform {
         return (lines, response)
     }
 }
+
+extension ApplePlatform {
+    public static func step<T>(_ body: () throws -> T) rethrows -> T { try autoreleasepool(invoking: body) }
+}

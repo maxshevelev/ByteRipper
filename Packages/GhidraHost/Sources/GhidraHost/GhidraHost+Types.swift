@@ -304,9 +304,28 @@ extension GhidraHost {
     /// current version's, as `module`'s owner reads it, and each earlier
     /// version's that added, amended or replaced it, or the first one, which
     /// came whole from before versions (§16.1 L2: a copy the same as any
-    /// version of the archive's holds the type). Read through `module`'s
+    /// version of the archive's holds the type). A structure and its typedef
+    /// are one type with two texts: a name has both. Read through `module`'s
     /// owner, one call per version that touched a name.
-    func archiveTexts(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
+    func archiveTexts(_ asked: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
+        func twin(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name }
+        let texts = await archiveTextsByName(Set(asked).union(asked.map(twin)).sorted(), module: module, bits: bits)
+        return Self.withTwins(texts, of: asked)
+    }
+
+    /// Each name's texts with those of its tag or typedef.
+    nonisolated static func withTwins(_ texts: [String: [String]], of names: [String]) -> [String: [String]] {
+        var both: [String: [String]] = [:]
+        for name in names {
+            let twin = name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name
+            var held = texts[name] ?? []
+            for text in texts[twin] ?? [] where !held.contains(text) { held.append(text) }
+            if !held.isEmpty { both[name] = held }
+        }
+        return both
+    }
+
+    private func archiveTextsByName(_ names: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
         func twin(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name }
         var texts: [String: [String]] = [:]
         for name in names {

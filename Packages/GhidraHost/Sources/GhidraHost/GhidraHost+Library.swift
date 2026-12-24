@@ -455,7 +455,7 @@ extension GhidraHost {
                                    entry: Data("{}".utf8), referenceBytes: bytes, teachesBytesOnly: true)
         }
         guard !proposals.isEmpty else { return }
-        _ = try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none)
+        _ = try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none, language: nil)
     }
 
     /// What a publish must tell the registry so that no link reads an entry with
@@ -540,7 +540,7 @@ extension GhidraHost {
             artifact, index: index, code: try await Self.libraryCode(artifact, index: index, writer: writer),
             groups: try await writer.languageGroups(for: index), from: module).map(\.proposal)
         guard !proposals.isEmpty else { return nil }
-        return try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none)
+        return try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none, language: nil)
     }
 
     /// The entries this module is the source of, from before entries recorded
@@ -572,7 +572,7 @@ extension GhidraHost {
                                    entry: entry, basedOn: held.id, base: held.row.version)
         }
         guard !proposals.isEmpty else { return }
-        _ = try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none)
+        _ = try await writer.writeLibraryEntries(module: module, rev: rev, by: by, proposals: proposals, take: .none, language: nil)
     }
 
     /// The held entry with the equates both its C and the project's print, nil

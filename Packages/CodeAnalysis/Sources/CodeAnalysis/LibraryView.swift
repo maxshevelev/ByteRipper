@@ -50,16 +50,19 @@ public enum LibraryView {
         }
     }
 
-    /// The entry a function reads from: a link's, and a function of the module
-    /// has none. A body split off to another entry is followed there.
-    public static func entryID(of function: CodeArtifact.Function, in index: LibraryIndex) -> String? {
-        guard let number = function.registryNumber else { return nil }
-        return entryID(body: function.body, mark: number, external: function.external,
-                       thunk: function.thunk, referenceBytes: function.referenceBytes,
-                       globals: function.globals, in: index)
+    /// What a function reads from: a link, the entry or the record it names,
+    /// whatever the registry has learned since; a function of the module, nothing.
+    static func standing(of function: CodeArtifact.Function, in index: LibraryIndex) -> LibraryIndex.Standing? {
+        function.registryNumber.flatMap { index.standing($0, body: function.body) }
     }
 
-    /// The same, from what decides it. A body whose data references point at
+    /// The entry a function reads from, nil also for a link to a body taken out.
+    public static func entryID(of function: CodeArtifact.Function, in index: LibraryIndex) -> String? {
+        guard case .entry(let id) = standing(of: function, in: index) else { return nil }
+        return id
+    }
+
+    /// The entry a marked function is, judged from what decides it. A body whose data references point at
     /// other bytes than the entry's is another function, whatever its key: the
     /// key masks the operand, so `PeiServicesLocatePpi` of one GUID and of
     /// another have one. Either side not knowing its bytes decides nothing.
@@ -308,7 +311,7 @@ extension ContentStore {
     /// as its entry. One with no registry, or an entry that cannot be read,
     /// stays as it was published.
     public func throughRegistry(_ artifact: CodeArtifact) -> CodeArtifact {
-        guard let index = try? libraryIndex(), !index.entries.isEmpty else { return artifact }
+        guard let index = try? libraryIndex(), !index.entries.isEmpty || index.takenOut?.isEmpty == false else { return artifact }
         var artifact = artifact
         artifact.functions = throughRegistry(artifact.functions, names: artifact, index: index)
         fillInstructionText(&artifact, index: index)
@@ -334,8 +337,7 @@ extension ContentStore {
             guard let owner, let function = links[owner] else { return [] }
             if let known = read[owner] { return known }
             var list = function.instructions
-            if list.isEmpty, let id = LibraryView.entryID(of: function, in: index)
-                ?? index.takenOutRecord(of: function)?.id {
+            if list.isEmpty, let id = LibraryView.standing(of: function, in: index)?.id {
                 list = instructions(of: function, id: id, in: index) ?? []
             }
             read[owner] = list
@@ -365,16 +367,23 @@ extension ContentStore {
         for symbol in artifact.symbols { named[symbol.address] = symbol.name }
         // A function's own name, the entry's when the registry has it, so a
         // caller prints what the callee is called wherever it is read.
-        var entries: [String: LibraryView.Entry] = [:]
-        func entry(_ id: String) -> LibraryView.Entry? {
-            if let held = entries[id] { return held }
-            guard let row = index.entries[id], let object = try? object(row.entry),
-                  let read = LibraryView.Entry(object: object, id: id, version: row.version) else { return nil }
-            entries[id] = read
+        var entries: [SHA256Digest: LibraryView.Entry] = [:]
+        func review(_ standing: LibraryIndex.Standing) -> (name: String, digest: SHA256Digest, version: Int)? {
+            switch standing {
+            case .entry(let id): return index.entries[id].map { ($0.name, $0.entry, $0.version) }
+            case .record(let out): return (out.name, out.entry, out.version)
+            }
+        }
+        func entry(_ standing: LibraryIndex.Standing) -> LibraryView.Entry? {
+            guard let row = review(standing) else { return nil }
+            if let held = entries[row.digest], held.id == standing.id { return held }
+            guard let object = try? object(row.digest),
+                  let read = LibraryView.Entry(object: object, id: standing.id, version: row.version) else { return nil }
+            entries[row.digest] = read
             return read
         }
         for function in artifact.functions {
-            named[function.entry] = LibraryView.entryID(of: function, in: index).flatMap { index.entries[$0]?.name }
+            named[function.entry] = LibraryView.standing(of: function, in: index).flatMap { review($0)?.name }
                 ?? function.name
         }
         var strings: [CodeAddress: String] = [:]
@@ -388,25 +397,19 @@ extension ContentStore {
             }
         }
         return functions.map { function in
-            guard let id = LibraryView.entryID(of: function, in: index) else {
-                // A body taken out: no entry speaks for it now, and until its
-                // project publishes its instructions are still the registry's.
-                if let out = index.takenOutRecord(of: function) {
-                    return withCode(function, id: out.id) ?? function
-                }
-                return function
-            }
+            guard let standing = LibraryView.standing(of: function, in: index) else { return function }
+            let id = standing.id
             guard let function = withCode(function, id: id) else {
                 var unread = function
-                if let row = index.entries[id] { unread.name = row.name }
+                if let row = review(standing) { unread.name = row.name }
                 unread.textUnavailable = true
                 return unread
             }
             // An entry that cannot be read leaves the link without text, which
             // is how it shows.
-            guard let read = entry(id) else {
+            guard let read = entry(standing) else {
                 var unread = function
-                if let row = index.entries[id] { unread.name = row.name }
+                if let row = review(standing) { unread.name = row.name }
                 unread.textUnavailable = true
                 return unread
             }

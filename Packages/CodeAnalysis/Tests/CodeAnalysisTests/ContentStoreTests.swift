@@ -633,8 +633,7 @@ final class ContentStoreTests: XCTestCase {
         let result = try other.importBundle(from: url)
         XCTAssertEqual(result.skipped.map(\.key), [first.key!.description])
         XCTAssertEqual(result.imported.map(\.key), [second.key])
-        // The skipped artifact's object is stored all the same.
-        XCTAssertTrue(other.hasObject(first.artifact.sha256))
+        XCTAssertFalse(other.hasObject(first.artifact.sha256), "what is skipped leaves nothing")
     }
 
     func testTheUEFIRecipeAndPhaseSurviveARebind() throws {
@@ -808,10 +807,10 @@ final class ContentStoreTests: XCTestCase {
         let earlier = LibrarySource(module: identity.sha256, address: "0x10", rev: 2, by: nil)
         index.entries[body.key] = LibraryIndexEntry(
             version: 1, entry: object, name: "Helper", kind: "library.edk2", source: earlier,
-            variants: [LibraryVariant(body: body, module: identity.sha256)])
+            variants: [LibraryVariant(body: body, module: identity.sha256, code: object)])
         var history = LibraryHistory(id: body.key, versions: [
             LibraryVersion(version: 1, entry: object, source: earlier, reason: nil, recordedAt: "2026-10-02T00:00:10Z")])
-        try store.atomicWrite(try store.encoder.encode(index), to: store.libraryIndexURL)
+        try store.seedIndex(index)
         try store.atomicWrite(try store.encoder.encode(history), to: store.libraryHistoryURL(body.key))
 
         let plan = try store.dropEarlierProjects(apply: false)
@@ -834,7 +833,7 @@ final class ContentStoreTests: XCTestCase {
         index.entries[body.key]?.source = kept
         history.versions.append(LibraryVersion(version: 2, entry: object, source: kept, reason: nil,
                                                recordedAt: "2026-10-05T00:00:10Z"))
-        try store.atomicWrite(try store.encoder.encode(index), to: store.libraryIndexURL)
+        try store.seedIndex(index)
         try store.atomicWrite(try store.encoder.encode(history), to: store.libraryHistoryURL(body.key))
         XCTAssertEqual(try store.earlierProjects().sources, [])
         XCTAssertEqual(try store.earlierProjects().historyRows, 1)
@@ -873,11 +872,11 @@ final class ContentStoreTests: XCTestCase {
         var index = LibraryIndex()
         index.entries[body.key] = LibraryIndexEntry(version: 2, entry: object, name: "Helper", kind: "library.amd",
                                                     source: planned,
-                                                    variants: [LibraryVariant(body: body, module: identity.sha256)])
+                                                    variants: [LibraryVariant(body: body, module: identity.sha256, code: object)])
         let rows = LibraryHistory(id: body.key, versions: [
             LibraryVersion(version: 1, entry: object, source: earlier, reason: nil, recordedAt: "2026-11-01T00:00:01Z"),
             LibraryVersion(version: 2, entry: object, source: planned, reason: "taken", recordedAt: "2026-11-02T00:00:01Z")])
-        try store.atomicWrite(try store.encoder.encode(index), to: store.libraryIndexURL)
+        try store.seedIndex(index)
         try store.atomicWrite(try store.encoder.encode(rows), to: store.libraryHistoryURL(body.key))
 
         let problems = store.verify()
