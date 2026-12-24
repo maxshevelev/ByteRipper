@@ -72,6 +72,17 @@ extension GhidraHost {
         }
     }
 
+    /// A type whose archive's version could not be put into the program: the
+    /// others went on (TOOL_CONTRACTS §16.1 L3).
+    private struct NotTaken: Decodable {
+        var name: String
+        var reason: String
+
+        var warning: PublishWarning {
+            PublishWarning(.typesRefresh, "\(name) was not brought to the shared archive's version: \(reason)")
+        }
+    }
+
     /// The owner's `/v1/types/refresh`, in the publish's turn, with the L5
     /// migration (TOOL_CONTRACTS §16.1): an agreed migration proposal's text
     /// is the module's own again first, so this publish applies it; an own
@@ -115,8 +126,10 @@ extension GhidraHost {
                 var held: [String]?
                 var returnedAs: [String: String]?
                 var diverged: [DivergedType]?
+                var notTaken: [NotTaken]?
                 private enum CodingKeys: String, CodingKey {
                     case updated, returned, adopted, held, diverged
+                    case notTaken = "not_taken"
                     case returnedAs = "returned_as"
                 }
             }
@@ -126,6 +139,7 @@ extension GhidraHost {
             done.adopted = answer.adopted ?? []
             done.held = answer.held ?? []
             done.returnedAs = answer.returnedAs ?? [:]
+            done.warnings += (answer.notTaken ?? []).map(\.warning)
             let diverged = (answer.diverged ?? []).filter { !restored.contains($0.name) }
             if !diverged.isEmpty {
                 done.migration = try await fileMigration(module, diverged)
@@ -134,9 +148,16 @@ extension GhidraHost {
                 }
                 let adopted = try await typesCall(module, "/v1/types/adopt", body: try JSONSerialization.data(
                     withJSONObject: ["names": diverged.map(\.name)]))
-                struct Adopted: Decodable { var updated: [TakenRefreshed]? }
-                done.updated += try JSONDecoder().decode(Adopted.self, from: adopted).updated ?? []
-                done.adopted += diverged.map(\.name)
+                struct Adopted: Decodable {
+                    var updated: [TakenRefreshed]?
+                    var notTaken: [NotTaken]?
+                    private enum CodingKeys: String, CodingKey { case updated, notTaken = "not_taken" }
+                }
+                let took = try JSONDecoder().decode(Adopted.self, from: adopted)
+                done.updated += took.updated ?? []
+                done.warnings += (took.notTaken ?? []).map(\.warning)
+                let left = Set((took.notTaken ?? []).map(\.name))
+                done.adopted += diverged.map(\.name).filter { !left.contains($0) }
             }
         } catch {
             done.warnings.append(PublishWarning(.typesRefresh, "the types taken from the shared archive were not "
@@ -165,7 +186,7 @@ extension GhidraHost {
             withJSONObject: ["dry_run": true, "migrate": migrates(module)])),
               let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var preview: [String: Any] = [:]
-        for key in ["updated", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
+        for key in ["updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
         if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
         return preview
     }

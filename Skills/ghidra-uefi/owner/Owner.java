@@ -2727,6 +2727,7 @@ public class Owner {
         // program keeps the old type as unfinished work of this review.
         JsonObject withdrawnNow = readWithdrawn();
         JsonObject returnedAs = new JsonObject();
+        java.util.List<String> newer = new java.util.ArrayList<>();
         for (String name : Harvest.takenTypes(program)) {
             DataType own = find(manager, name);
             if (own == null) {
@@ -2746,17 +2747,18 @@ public class Owner {
                 }
                 continue;
             }
-            if (Types.same(own, theirs)) continue;
+            if (types.isTheirs(own, theirs)) continue;
+            newer.add(name);
             if (dry) {
                 JsonObject row = new JsonObject();
                 row.addProperty("name", name);
                 row.addProperty("module_c", ExportCode.typeC(own));
                 row.addProperty("shared_c", ExportCode.typeC(theirs));
                 updated.add(row);
-            } else {
-                updated.add(takeSharedRow(name, own));
             }
         }
+        JsonArray refused = dry ? cannotTake(newer, updated) : takeAll(newer, updated);
+        if (refused.size() > 0) answer.add("not_taken", refused);
         // TOOL_CONTRACTS §16.1 L5: an own type the archive holds as another
         // module's is that module's. The same text is taken at once; another
         // text is answered as `diverged`, unchanged, for the server to file as
@@ -2770,7 +2772,7 @@ public class Owner {
             DataType own = find(manager, name);
             DataType theirs = own == null ? null : sharedOf(own, name);
             if (own == null || theirs == null) continue;
-            if (Types.same(own, theirs)) {
+            if (types.isTheirs(own, theirs)) {
                 if (!dry) Harvest.recordTaken(program, name);
                 adopted.add(name);
                 continue;
@@ -2793,7 +2795,7 @@ public class Owner {
             if (!origin.equalsIgnoreCase(self)) continue;
             DataType own = find(manager, name);
             DataType theirs = own == null ? null : sharedOf(own, name);
-            if (theirs == null || !Types.same(own, theirs)) continue;
+            if (theirs == null || !types.isTheirs(own, theirs)) continue;
             if (!dry) Harvest.recordTaken(program, name);
             held.add(name);
         }
@@ -2808,7 +2810,7 @@ public class Owner {
                 String name = element.getAsString();
                 DataType own = find(manager, name);
                 DataType theirs = own == null ? null : sharedOf(own, name);
-                if (!ownNow.contains(name) || theirs == null || !Types.same(own, theirs)) continue;
+                if (!ownNow.contains(name) || theirs == null || !types.isTheirs(own, theirs)) continue;
                 if (!dry) Harvest.recordTaken(program, name);
                 retaken.add(name);
             }
@@ -2833,13 +2835,96 @@ public class Owner {
         return find(reviewArchive, name);
     }
 
+    /**
+     * The archive's version of each of `names`, a row each in `updated`; the
+     * answer is those that could not be taken, with the reason. One type's
+     * refusal is that type's: the others go on, and it is asked again after
+     * them, since a member it waits for may have come (§16.1 L3).
+     */
+    private JsonArray takeAll(java.util.List<String> names, JsonArray updated) throws Exception {
+        java.util.List<String> left = new java.util.ArrayList<>(names);
+        JsonArray refused = new JsonArray();
+        int before;
+        do {
+            before = left.size();
+            refused = new JsonArray();
+            for (String name : java.util.List.copyOf(left)) {
+                DataType own = find(program.getDataTypeManager(), name);
+                // Its tag's turn has brought it already.
+                DataType theirs = own == null ? null : sharedOf(own, name);
+                if (theirs != null && !types.isTheirs(own, theirs)) {
+                    JsonObject no = refusal(name, own);
+                    if (no != null) {
+                        refused.add(no);
+                        continue;
+                    }
+                    // Checked: what fails from here on has written, and ends the call.
+                    updated.add(takeSharedRow(name, own, revisionOf(own)));
+                }
+                left.remove(name);
+            }
+        } while (!left.isEmpty() && left.size() < before);
+        return refused;
+    }
+
+    /** Why the archive's version of `name` cannot be taken now; null when it can. */
+    private JsonObject refusal(String name, DataType own) throws Exception {
+        try {
+            types.checkTake(name, revisionOf(own));
+            return null;
+        } catch (Failure failure) {
+            JsonObject row = new JsonObject();
+            row.addProperty("name", name);
+            row.addProperty("reason", failure.getMessage());
+            for (String key : new String[] {"member", "members"}) {
+                if (failure.extra.has(key)) row.add(key, failure.extra.get(key));
+            }
+            return row;
+        }
+    }
+
+    /**
+     * What `takeAll` would answer, nothing written: a type that waits for one
+     * that can be taken is no refusal. The refused leave `updated`.
+     */
+    private JsonArray cannotTake(java.util.List<String> names, JsonArray updated) throws Exception {
+        java.util.Map<String, JsonObject> refused = new java.util.LinkedHashMap<>();
+        for (String name : names) {
+            JsonObject no = refusal(name, find(program.getDataTypeManager(), name));
+            if (no != null) refused.put(name, no);
+        }
+        boolean fewer = true;
+        while (fewer) {
+            fewer = refused.values().removeIf(no -> waitsOnly(no, names, refused.keySet()));
+        }
+        for (int i = updated.size() - 1; i >= 0; i--) {
+            if (refused.containsKey(updated.get(i).getAsJsonObject().get("name").getAsString())) updated.remove(i);
+        }
+        JsonArray rows = new JsonArray();
+        refused.values().forEach(rows::add);
+        return rows;
+    }
+
+    /** Whether every member a refusal names is held and about to be taken, under its typedef's name or its tag's. */
+    private boolean waitsOnly(JsonObject no, java.util.List<String> names, java.util.Set<String> refused) {
+        JsonArray members = no.has("members") ? no.getAsJsonArray("members") : new JsonArray();
+        if (members.isEmpty() && no.has("member")) members.add(no.get("member"));
+        if (members.isEmpty()) return false;
+        for (JsonElement member : members) {
+            DataType held = find(program.getDataTypeManager(), member.getAsString());
+            if (held == null || isRevision(held)) return false;
+            if (heldNames(member.getAsString()).stream().noneMatch(name -> names.contains(name) && !refused.contains(name))) return false;
+        }
+        return true;
+    }
+
     /** A taken type brought to the archive's version, as `updated` lists it. */
-    private JsonObject takeSharedRow(String name, DataType own) throws Exception {
+    JsonObject takeSharedRow(String name, DataType own, String revision) throws Exception {
         String before = layoutOf(own);
         java.util.Map<Integer, String> fieldsBefore = fieldNames(own);
-        DataType now = types.takeShared(name, revisionOf(own));
-        String after = layoutOf(now);
         JsonObject row = new JsonObject();
+        DataType now = types.takeShared(name, revision, row);
+        String after = layoutOf(now);
         row.addProperty("name", name);
         // TOOL_CONTRACTS §16.1 L3: a field the new version renamed, old to new,
         // and the functions whose plates, comments or locals still name it.
@@ -2919,14 +3004,17 @@ public class Owner {
         JsonObject answer = identity();
         java.util.Set<String> own = Harvest.reviewTypes(program).keySet();
         JsonArray updated = new JsonArray();
+        java.util.List<String> names = new java.util.ArrayList<>();
         for (JsonElement element : body.getAsJsonArray("names")) {
             String name = element.getAsString();
             DataType mine = find(program.getDataTypeManager(), name);
-            if (!own.contains(name) || mine == null || sharedOf(mine, name) == null) continue;
-            Harvest.recordTaken(program, name);
-            updated.add(takeSharedRow(name, mine));
+            if (own.contains(name) && mine != null && sharedOf(mine, name) != null) names.add(name);
         }
+        JsonArray refused = takeAll(names, updated);
+        for (JsonElement each : refused) names.remove(each.getAsJsonObject().get("name").getAsString());
+        for (String name : names) Harvest.recordTaken(program, name);
         answer.add("updated", updated);
+        if (refused.size() > 0) answer.add("not_taken", refused);
         return answer;
     }
 
@@ -2939,7 +3027,13 @@ public class Owner {
         JsonObject types = body.getAsJsonObject("types");
         JsonObject answer = identity();
         JsonArray restored = new JsonArray();
-        for (String name : types.keySet()) Harvest.forgetTaken(program, name);
+        for (String name : types.keySet()) {
+            for (String held : heldNames(name)) {
+                Harvest.forgetTaken(program, held);
+                // The module's own again under this name too; `record` writes its new text.
+                Harvest.recordType(program, held, types.get(name).getAsString());
+            }
+        }
         for (String name : types.keySet()) {
             JsonObject define = new JsonObject();
             define.addProperty("c", types.get(name).getAsString());
@@ -3049,7 +3143,8 @@ public class Owner {
             ours.put(named.getName(), named);
             if (named instanceof ghidra.program.model.data.TypeDef def) {
                 DataType base = def.getBaseDataType();
-                if (base != null && !base.getName().equals(named.getName())
+                // `KB *`, `uchar[16]`, `ushort` are no types of a review's to share.
+                if (base != null && Types.contentful(base) && !base.getName().equals(named.getName())
                     && base.getDataTypeManager() == program.getDataTypeManager()) {
                     ours.putIfAbsent(base.getName(), base);
                 }
@@ -3202,7 +3297,7 @@ public class Owner {
         String key = name + " @" + revision;
         DataType theirs = shared.getDataType(here.getCategoryPath(), name);
         if (theirs == null) {
-            shared.resolve(here, DataTypeConflictHandler.KEEP_HANDLER);
+            shared.resolve(here, Types.STANDS);
             merge.written = true;
             if (!merge.added.contains(key)) merge.added.add(key);
             recordOrigin(origins, key, module, revision.split(" ", 2)[0]);
@@ -3296,7 +3391,7 @@ public class Owner {
             // (issue 7c5142fe), or the author's correction of it reads as
             // another's type.
             java.util.List<String> broughtIn = carriedIn(shared, here);
-            shared.resolve(here, DataTypeConflictHandler.KEEP_HANDLER);
+            shared.resolve(here, Types.STANDS);
             merge.written = true;
             if (!merge.added.contains(name)) merge.added.add(name);
             recordOrigin(origins, name, module, library);
@@ -3707,7 +3802,7 @@ public class Owner {
                     // in-memory copy; what a reader sees is the field's own
                     // comment, and that stays with the component.
                 }
-                DataType resolved = manager.resolve(copied, DataTypeConflictHandler.KEEP_HANDLER);
+                DataType resolved = manager.resolve(copied, Types.STANDS);
                 setMemberType(composite, component, pointer ? manager.getPointer(resolved) : resolved);
                 if (left != null) left.add(definition);
                 changed = true;
@@ -4228,7 +4323,7 @@ public class Owner {
         }
         for (String name : missing) {
             // A type brings what it is made of along: it may be there by now.
-            if (sharedNamed(shared, name) == null) shared.resolve(all.get(name), DataTypeConflictHandler.KEEP_HANDLER);
+            if (sharedNamed(shared, name) == null) shared.resolve(all.get(name), Types.STANDS);
             merge.added.add(name);
             recordOrigin(origins, name, module, merge.libraries.get(name));
         }
@@ -4411,6 +4506,7 @@ public class Owner {
     }
 
     private static void replaceShared(FileDataTypeManager shared, DataType theirs, DataType ours) throws Exception {
+        if (Types.nameParameters(ours, theirs)) return;
         try {
             shared.replaceDataType(theirs, ours, true);
         } catch (Exception error) {
@@ -9222,10 +9318,15 @@ public class Owner {
     /**
      * The names under which the program holds a type of the shared archive. A
      * typedef and its tag are one type (§16.1 L2): held under either, or both.
+     * `_X` beside an `X` that is another type is not X's tag.
      */
-    private java.util.List<String> heldNames(String name) {
-        String other = name.startsWith("_") ? name.substring(1) : "_" + name;
-        java.util.List<String> held = new java.util.ArrayList<>(java.util.List.of(name, other));
+    java.util.List<String> heldNames(String name) {
+        String stem = name.startsWith("_") ? name.substring(1) : name, tag = "_" + stem;
+        java.util.List<String> held = new java.util.ArrayList<>(java.util.List.of(name));
+        ghidra.program.model.data.DataTypeManager manager = program.getDataTypeManager();
+        DataType named = find(manager, stem), tagged = find(manager, tag);
+        if (tagged != null && named instanceof ghidra.program.model.data.TypeDef def && def.getDataType() != null
+            && manager.getID(def.getDataType()) == manager.getID(tagged)) held.add(name.equals(stem) ? tag : stem);
         held.retainAll(Harvest.takenTypes(program));
         return held;
     }
@@ -10545,8 +10646,10 @@ public class Owner {
                         // copy taken from the shared types keeps their
                         // identity, and it answered true for that copy laid
                         // out again (0x28 against 0x18).
-                        answer.addProperty("same", sameShape(here, inShared, new java.util.HashSet<>())
-                            && sameTexts(here, inShared) && !memberTypesRenamed(here, inShared));
+                        // What a member's type says is that type's to answer.
+                        answer.addProperty("same", types.isTheirs(here, inShared));
+                        JsonArray differing = types.membersDiffer(inShared);
+                        if (differing.size() > 0) answer.add("members_differ", differing);
                     }
                 } finally {
                     shared.close();

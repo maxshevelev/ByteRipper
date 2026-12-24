@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import PlatformKit
 import XCTest
 @testable import GhidraHost
 
@@ -20,9 +21,13 @@ final class OwnerLivesTests: XCTestCase {
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         // `sh -c` keeps the words after the script in its command line, as
         // an owner's java keeps its arguments.
-        process.arguments = ["-c", "sleep 30", "Owner", "--module", project.module.hex]
+        process.arguments = ["-c", "sleep 30; :", "Owner", "--module", project.module.hex]
         try process.run()
         defer { process.terminate(); process.waitUntilExit() }
+        // Started, but not yet the program: its command line is still empty.
+        for _ in 0..<200 where Platform.commandLine(of: process.processIdentifier)?.contains("--module") != true {
+            usleep(20_000)
+        }
         let record = OwnerRecord(pid: process.processIdentifier, port: 1, startedAt: "")
         XCTAssertTrue(GhidraHost.ownerLives(record, of: project))
 

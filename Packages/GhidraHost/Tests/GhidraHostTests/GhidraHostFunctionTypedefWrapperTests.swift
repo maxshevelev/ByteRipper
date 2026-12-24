@@ -43,7 +43,8 @@ final class GhidraHostFunctionTypedefWrapperTests: XCTestCase {
         let wrapped = try await type(writer, ["c": "typedef WRAP_GET_SIZE WRAP_GET_SIZE;"])
         _ = try await type(writer, ["c": "typedef struct _WRAP_SIZE_PPI { WRAP_GET_SIZE *GetSize; } WRAP_SIZE_PPI;"])
         _ = try await host.publish(writer, by: "agent")
-        _ = try await type(reader, ["name": "WRAP_SIZE_PPI", "take_shared": true])
+        // Named in a text, so it comes in without being held: a held one is not edited (§16.1 L2).
+        _ = try await type(reader, ["c": "typedef struct _WRAP_USER { WRAP_GET_SIZE *GetSize; } WRAP_USER;"])
         let before = try await definition(reader)
 
         _ = try await type(reader, ["c": "typedef unsigned int WRAP_GET_SIZE(void *This, unsigned long long *Size);"])

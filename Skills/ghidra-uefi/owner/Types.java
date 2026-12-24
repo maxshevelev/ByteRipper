@@ -57,8 +57,24 @@ final class Types {
     /** What Ghidra's parser calls a type the C gives no name, numbered from one in every text. */
     private static final Pattern MADE_UP = Pattern.compile("_(?:func|struct|union)_\\d+|_?enum_\\d+");
 
-    /** A type that came along with another: the program's own stands. */
-    static final DataTypeConflictHandler STANDS = DataTypeConflictHandler.KEEP_HANDLER;
+    private static final StackWalker ASKED_BY = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    /**
+     * A type that came along with another: the program's own stands. Not
+     * Ghidra's `KEEP_HANDLER`: a type asks the handler too whether an archive's
+     * one is equal to it, reads "the existing one is used" as yes, and Ghidra
+     * then gives the program's own type the archive's content. So the answer
+     * to a type is that they are to be compared. A new Ghidra may ask from
+     * elsewhere: the EM/EH case of `SharedTypeCases` guards it.
+     */
+    static final DataTypeConflictHandler STANDS = new DataTypeConflictHandler() {
+        @Override public ConflictResult resolveConflict(DataType added, DataType existing) {
+            return DataTypeManager.class.isAssignableFrom(ASKED_BY.getCallerClass())
+                ? ConflictResult.USE_EXISTING : ConflictResult.RENAME_AND_ADD;
+        }
+        @Override public boolean shouldUpdate(DataType source, DataType local) { return false; }
+        @Override public DataTypeConflictHandler getSubsequentHandler() { return this; }
+    };
 
     private final Owner owner;
     private final Program program;
@@ -147,15 +163,29 @@ final class Types {
         JsonObject answer = owner.identity();
         // A take with edits has no writer's way: the type is not yet held.
         if (edits && take) throw takenType(List.of(name), false);
-        if (edits && Harvest.takenTypes(program).contains(name)) {
-            mayEditHeld(List.of(name), body);
-            heldEdited(name, answer, body);
+        if (edits) {
+            // Said of one name, it is said of the type: under its other name too.
+            List<String> held = owner.heldNames(name);
+            mayEditHeld(held, body);
+            for (String each : held) heldEdited(each, answer, body);
         }
         DataType type;
         boolean shared = take;
         if (take) {
             Resized resized = new Resized(Set.of(name));
-            type = says(body, "revision") ? takeShared(name, body.get("revision").getAsString().trim()) : takeShared(name);
+            String revision = says(body, "revision") ? body.get("revision").getAsString().trim() : null;
+            DataType own = ownCopy(name);
+            if (own != null) {
+                // What the module's own type loses by it, as a refresh says it (§16.1 L3).
+                JsonObject row = owner.takeSharedRow(name, own, revision);
+                row.remove("name");
+                answer.add("taken", row);
+            } else {
+                JsonObject row = new JsonObject();
+                takeShared(name, revision, row);
+                if (row.size() > 0) answer.add("taken", row);
+            }
+            type = Owner.find(manager, name);
             resized.settle(answer);
         } else {
             boolean held = Owner.find(manager, name) != null;
@@ -233,6 +263,10 @@ final class Types {
     private void heldEdited(String name, JsonObject answer, JsonObject body) throws Owner.Failure {
         sayEdited(name, answer, body);
         Harvest.forgetTaken(program, name);
+        // The module's own under this name too, though the call may say the
+        // other: `record` writes its new text where the name is on the list.
+        DataType own = Owner.find(manager, name);
+        if (own != null) Harvest.recordType(program, name, ExportCode.typeC(own));
     }
 
     /** What the answer says of it; refused where the edit is. */
@@ -329,16 +363,14 @@ final class Types {
         JsonObject answer = owner.identity();
         try (Text text = new Text(body.get("c").getAsString())) {
             text.read();
-            java.util.Set<String> taken = Harvest.takenTypes(program);
-            // Every held type the C edits, before any changes (§16.1 L2).
-            List<String> held = new ArrayList<>();
+            // Every held type the C edits, under each of its names, before any changes (§16.1 L2).
+            java.util.Set<String> held = new java.util.LinkedHashSet<>();
             for (Definition each : text.defined) {
-                String name = each.type.getName();
-                if (!each.inline && !checking && taken.contains(name) && !held.contains(name)) held.add(name);
+                if (!each.inline && !checking) held.addAll(owner.heldNames(each.type.getName()));
             }
-            mayEditHeld(held, body);
+            mayEditHeld(List.copyOf(held), body);
+            for (String each : held) heldEdited(each, answer, body);
             for (Definition each : text.defined) {
-                if (!each.inline && !checking && taken.contains(each.type.getName())) heldEdited(each.type.getName(), answer, body);
                 if (checking && !each.inline && !each.named) checked.add(each.type.getName());
             }
             DataType last = text.last;
@@ -416,7 +448,10 @@ final class Types {
         JsonArray replaced = new JsonArray();
         DataTypeConflictHandler handler = new DataTypeConflictHandler() {
             @Override public ConflictResult resolveConflict(DataType added, DataType existing) {
-                return paths.contains(added.getPathName()) ? ConflictResult.REPLACE_EXISTING : ConflictResult.USE_EXISTING;
+                if (paths.contains(added.getPathName())) return ConflictResult.REPLACE_EXISTING;
+                // As in `STANDS`: a type that asks is told to compare.
+                return DataTypeManager.class.isAssignableFrom(ASKED_BY.getCallerClass())
+                    ? ConflictResult.USE_EXISTING : ConflictResult.RENAME_AND_ADD;
             }
             @Override public boolean shouldUpdate(DataType source, DataType local) { return false; }
             @Override public DataTypeConflictHandler getSubsequentHandler() { return this; }
@@ -432,6 +467,7 @@ final class Types {
             if (edk2) replaced.add(put.getName());
             if (!Owner.madeHere(put)) manager.disassociate(put);
             sayAlike(each.type, put);
+            nameParameters(each.type, put);
             if (put instanceof FunctionDefinition function) dropWrappers(function);
             // A taken structure is the library's (TOOL_CONTRACTS §16.1 L2): a
             // typedef this module gives it leaves its members as they are.
@@ -502,6 +538,25 @@ final class Types {
             manager.replaceDataType(type, function, false);
             if (manager.contains(type)) manager.remove(type);
         }
+    }
+
+    /**
+     * The parameters' names of `from` on `to`, two signatures otherwise one:
+     * Ghidra reads them as equal and would keep the old names. Whether they
+     * were two such.
+     */
+    static boolean nameParameters(DataType from, DataType to) throws Exception {
+        if (!(content(from) instanceof FunctionDefinition given) || !(content(to) instanceof FunctionDefinition held) || !held.isEquivalent(given)) return false;
+        ghidra.program.model.data.ParameterDefinition[] named = given.getArguments();
+        if (java.util.Arrays.stream(named).map(ghidra.program.model.data.ParameterDefinition::getName).toList()
+            .equals(java.util.Arrays.stream(held.getArguments()).map(ghidra.program.model.data.ParameterDefinition::getName).toList())) return false;
+        ghidra.program.model.data.ParameterDefinition[] renamed = new ghidra.program.model.data.ParameterDefinition[named.length];
+        for (int i = 0; i < named.length; i++) {
+            renamed[i] = new ghidra.program.model.data.ParameterDefinitionImpl(named[i].getName(),
+                held.getArguments()[i].getDataType(), named[i].getComment());
+        }
+        held.setArguments(renamed);
+        return true;
     }
 
     /** The comments and the description of `from` on `to`, where they differ. */
@@ -1737,55 +1792,203 @@ final class Types {
      * program that holds a type never takes the shared one by name. The
      * typedef and the type it names go together.
      */
-    DataType takeShared(String name) throws Exception {
-        return takeShared(name, null);
+    DataType takeShared(String name, String revision, JsonObject said) throws Exception {
+        DataType theirs = sharedNamed(name, revision), own = ownCopy(theirs);
+        checked(own, theirs);
+        toCome.clear();
+        along.clear();
+        parts.clear();
+        taking.clear();
+        taking.add(theirs.getName());
+        DataType taken = give(own, theirs, said);
+        comeAlong(said);
+        // What came along is the library's as well: held, so the next refresh
+        // looks at it too. A part is its structure's.
+        along.removeAll(parts);
+        for (String came : along) Harvest.recordTaken(program, came);
+        return taken;
     }
 
-    /** With `revision` (`<library> <revision>`): that revision of the type, not the current one (§16.1 L6). */
-    DataType takeShared(String name, String revision) throws Exception {
+    /** Whether the archive's type of that name can be taken: refused if not, with nothing written either way. */
+    void checkTake(String name, String revision) throws Exception {
+        DataType theirs = sharedNamed(name, revision);
+        checked(ownCopy(theirs), theirs);
+    }
+
+    /** The whole tree looked at first: every member of another size is named, since each has to be settled. */
+    private void checked(DataType own, DataType theirs) throws Owner.Failure {
+        JsonArray members = new JsonArray();
+        List<String> reasons = new ArrayList<>();
+        check(own, theirs, new HashSet<>(), members, reasons);
+        if (members.isEmpty()) return;
+        Owner.Failure failure = new Owner.Failure(409, String.join("; ", reasons)
+            + (members.size() > 1 ? ": take them" : ": take " + members.get(0).getAsString())
+            + " first, or settle which is right; nothing was changed").with("member", members.get(0));
+        throw members.size() > 1 ? failure.with("members", members) : failure;
+    }
+
+    private DataType sharedNamed(String name, String revision) throws Exception {
         ghidra.program.model.data.FileDataTypeManager archive = owner.currentReviewArchive();
         if (archive == null) throw new Owner.Failure(409, "this owner has no shared review types");
         DataType theirs = revision == null ? Owner.find(archive, name)
-            : archive.getDataType(new ghidra.program.model.data.CategoryPath(Owner.REVISIONS + "/" + revision.replace('/', '-')), name);
+            : archive.getDataType(new CategoryPath(Owner.REVISIONS + "/" + revision.replace('/', '-')), name);
         if (theirs == null) {
             throw new Owner.Failure(404, "the shared review types hold no " + name
                 + (revision == null ? "" : " of the revision " + revision + " (`ghidra_type_definition` lists its revisions)"));
         }
-        DataType own = ownCopy(theirs.getName());
-        if (own == null) return manager.resolve(theirs, STANDS);
-        if (theirs instanceof FunctionDefinition
-            && own instanceof TypeDef def
-            && def.getBaseDataType() instanceof Pointer pointer
-            && pointer.getDataType() instanceof FunctionDefinition pointed
-            && pointed.getDataTypeManager() == manager) {
-            return takeSharedSignature(manager, def, pointed, theirs);
-        }
-        // The content is replaced in place, not resolved beside it: a copy
-        // taken from the shared types keeps their identity, and Ghidra then
-        // reads the shared one as held already. In place, every use and the
-        // category stay.
-        DataType target = theirs instanceof TypeDef def && def.getBaseDataType() != null
-            ? def.getBaseDataType() : theirs;
-        DataType ownTarget = own instanceof TypeDef def && def.getBaseDataType() != null
-            && def.getBaseDataType().getDataTypeManager() == manager ? def.getBaseDataType() : own;
-        try {
-            ownTarget.replaceWith(target);
-        } catch (IllegalArgumentException error) {
-            throw new Owner.Failure(409, "the program's " + own.getName() + " is a " + TypeText.kind(ownTarget)
-                + " and the shared one a " + TypeText.kind(target) + "; nothing was changed");
-        }
-        ownTarget.setDescription(target.getDescription());
+        return theirs;
+    }
+
+    /** The program's `own` made the archive's `theirs`, checked before; `own` null where the program has none. */
+    private DataType give(DataType own, DataType theirs, JsonObject said) throws Exception {
+        if (own == null) return ours(theirs, said);
         // A program holds one type of a name, and its category says which
         // revision it is (§16.1 L6): taking a revision puts it there, taking
-        // the current type takes it out again.
-        boolean wantRevision = Owner.isRevision(theirs);
-        if (wantRevision || Owner.isRevision(own)) {
-            CategoryPath category = wantRevision ? theirs.getCategoryPath() : CategoryPath.ROOT;
-            if (!own.getCategoryPath().equals(category)) own.setCategoryPath(category);
-            if (ownTarget != own && ownTarget.getDataTypeManager() == manager
-                && !ownTarget.getCategoryPath().equals(category)) ownTarget.setCategoryPath(category);
+        // the current type takes it out again. Before the content, which may
+        // point back to the type.
+        DataType mine = content(own), target = content(theirs);
+        if (Owner.isRevision(theirs) || Owner.isRevision(own)) {
+            CategoryPath category = Owner.isRevision(theirs) ? theirs.getCategoryPath() : CategoryPath.ROOT;
+            for (DataType each : new DataType[] {own, mine}) {
+                if (each != null && !each.getCategoryPath().equals(category)) each.setCategoryPath(category);
+            }
         }
-        return own;
+        if (theirs instanceof FunctionDefinition && own instanceof TypeDef def && mine instanceof FunctionDefinition signature
+            && throughPointer(own)) return takeSharedSignature(manager, def, signature, theirs, said);
+        if (inPlace(own, theirs)) {
+            replaceInPlace(mine, target, said);
+            return own;
+        }
+        // A typedef has its target and nothing else, and a placeholder has
+        // nothing: a new type goes in its place, every use with it. It is
+        // empty when it goes, since it may point back to what it replaces.
+        if (theirs instanceof TypeDef def) {
+            DataType put = manager.replaceDataType(own, typedefOf(def, own.getCategoryPath(), own.getName(), said), true);
+            put.setDescription(theirs.getDescription());
+            return put;
+        }
+        DataType empty = manager.resolve(emptyLike(theirs, own.getCategoryPath()), null);
+        if (empty instanceof FunctionDefinition signature) return takeSharedSignature(manager, (TypeDef) own, signature, theirs, said);
+        String name = own.getName();
+        manager.replaceDataType(own, empty, true);
+        if (!empty.getName().equals(name)) empty.setName(name);
+        replaceInPlace(empty, theirs, said);
+        return empty;
+    }
+
+    /** Whether the archive's content goes into the program's type where it stands. */
+    private static boolean inPlace(DataType own, DataType theirs) {
+        DataType mine = content(own), target = content(theirs);
+        return mine != null && target != null && sameKind(mine, target) && throughPointer(own) == throughPointer(theirs);
+    }
+
+    private static boolean throughPointer(DataType type) {
+        return type instanceof TypeDef def && def.getDataType() instanceof Pointer;
+    }
+
+    /**
+     * What a name says itself: the structure, the enum or the signature that
+     * is its own, under its tag or directly. Null for a name of another type —
+     * `typedef EFI_GUID X`, `typedef OTHER_FN *X`, a number, a pointer — which
+     * says only what it stands for: that type is not X's to change.
+     */
+    static DataType content(DataType type) {
+        if (!(type instanceof TypeDef def)) return contentful(type) ? type : null;
+        DataType target = def.getDataType();
+        if (target instanceof Pointer pointer) {
+            if (!(pointer.getDataType() instanceof FunctionDefinition)) return null;
+            target = pointer.getDataType();
+        }
+        return contentful(target) && isTagOf(plainName(target), plainName(type)) ? target : null;
+    }
+
+    private static final Pattern TAG = Pattern.compile("^(?:_+|tag_?)|(?:_+|_?(?:tag|TAG))$");
+
+    private static boolean isTagOf(String tag, String name) {
+        return tag.equals(name) || MADE_UP.matcher(tag).matches()
+            || TAG.matcher(tag).replaceAll("").equals(TAG.matcher(name).replaceAll(""));
+    }
+
+    /** One type another names: by value or behind a pointer, and whether it is part of that type's own text. */
+    private record Named(DataType type, boolean byValue, boolean part) {}
+
+    private static List<Named> namedIn(DataType theirs) {
+        List<Named> found = new ArrayList<>();
+        DataType base = content(theirs);
+        if (base instanceof Composite composite) {
+            String stem = Owner.memberStem(composite);
+            for (DataTypeComponent each : composite.getDefinedComponents()) {
+                if (each.getDataType() instanceof ghidra.program.model.data.BitFieldDataType bits) {
+                    addNamed(found, bits.getBaseDataType(), false);
+                    continue;
+                }
+                DataType target = pointee(each.getDataType());
+                addNamed(found, each.getDataType(), target != null && target.getName().equals(stem + "_" + part(each)));
+            }
+        } else if (base instanceof FunctionDefinition function) {
+            addNamed(found, function.getReturnType(), false);
+            for (ghidra.program.model.data.ParameterDefinition each : function.getArguments()) addNamed(found, each.getDataType(), false);
+        } else if (base == null && theirs instanceof TypeDef def) {
+            addNamed(found, def.getDataType(), false);
+        }
+        return found;
+    }
+
+    private static void addNamed(List<Named> found, DataType type, boolean part) {
+        boolean byValue = true;
+        while (type instanceof Pointer || type instanceof Array) {
+            byValue &= type instanceof Array;
+            type = type instanceof Pointer pointer ? pointer.getDataType() : ((Array) type).getDataType();
+        }
+        if (type != null && type != DataType.DEFAULT && !(type instanceof BuiltInDataType)) found.add(new Named(type, byValue, part));
+    }
+
+    /**
+     * Refuses a take that cannot be done, before anything is written: the type
+     * itself, the parts that come with it and every type that comes along.
+     */
+    private void check(DataType own, DataType theirs, Set<String> seen, JsonArray members, List<String> reasons) throws Owner.Failure {
+        if (!seen.add(theirs.getPathName())) return;
+        if (own == null && manager.getDataType(theirs.getPathName()) != null) {
+            throw new Owner.Failure(409, "the shared types bring along a " + TypeText.kind(theirs) + " " + theirs.getName()
+                + ", and this program has another type of that name in its place; nothing was changed");
+        }
+        if (own != null && !canGive(own, theirs)) {
+            throw new Owner.Failure(409, "the program's " + own.getName() + " is a " + TypeText.kind(stripped(own))
+                + " and the shared one a " + TypeText.kind(stripped(theirs)) + ": give what uses the program's (`ghidra_type_uses`) "
+                + "another type, delete it (`ghidra_type` with `delete`) and take the shared one; nothing was changed");
+        }
+        Set<String> written = Harvest.reviewTypes(program).keySet();
+        for (Named each : namedIn(theirs)) {
+            DataType member = each.type(), held = ownCopy(member);
+            if (held == null || each.part() && !written.contains(member.getName())) {
+                check(held, member, seen, members, reasons);
+                continue;
+            }
+            if (!each.byValue() || held.getLength() == member.getLength()) continue;
+            String sizes = "the shared " + theirs.getName() + " is made of " + member.getName() + ", which is " + held.getLength()
+                + " bytes in this program and " + member.getLength() + " in the shared types";
+            com.google.gson.JsonPrimitive named = new com.google.gson.JsonPrimitive(member.getName());
+            if (Owner.isRevision(held)) {
+                throw new Owner.Failure(409, sizes + ": this program holds " + member.getName() + " at the revision "
+                    + Owner.revisionOf(held) + ", so take " + theirs.getName()
+                    + " at that revision too (`revision`); nothing was changed").with("member", named);
+            }
+            if (members.contains(named)) continue;
+            members.add(named);
+            reasons.add(sizes);
+        }
+    }
+
+    private static boolean canGive(DataType own, DataType theirs) {
+        if (inPlace(own, theirs)) return true;
+        if (theirs instanceof FunctionDefinition) {
+            return own instanceof TypeDef && throughPointer(own) && (content(own) instanceof FunctionDefinition || placeholder(own));
+        }
+        if (placeholder(own)) return true;
+        if (!(own instanceof TypeDef) || !(theirs instanceof TypeDef)) return false;
+        DataType mine = stripped(own), target = stripped(theirs);
+        return !contentful(mine) && !contentful(target) || sameKind(mine, target);
     }
 
     /**
@@ -1801,9 +2004,8 @@ final class Types {
     private DataType takeSharedSignature(DataTypeManager manager,
                                          TypeDef own,
                                          FunctionDefinition pointed,
-                                         DataType theirs) throws Exception {
-        pointed.replaceWith(theirs);
-        pointed.setDescription(theirs.getDescription());
+                                         DataType theirs, JsonObject said) throws Exception {
+        replaceInPlace(pointed, theirs, said);
         CategoryPath category = own.getCategoryPath();
         String name = own.getName();
         // Ghidra will not put a signature where a typedef was, since a use by
@@ -1829,10 +2031,300 @@ final class Types {
         return placed;
     }
 
-    /** The program's own type of that name, in any category; null when it holds none. */
-    private DataType ownCopy(String name) {
-        List<DataType> held = new ArrayList<>();
-        Owner.findNamed(manager, name, held);
-        return held.isEmpty() ? null : held.get(0);
+    /** A type with something of its own to say; a pointer, an array or a number has not. */
+    static boolean contentful(DataType type) {
+        return type instanceof Composite || type instanceof Enum || type instanceof FunctionDefinition;
     }
+
+    /** A name the module has given nothing yet: a structure without a field, a typedef of `void *`. */
+    private static boolean placeholder(DataType type) {
+        DataType base = stripped(type);
+        if (base instanceof Composite composite) return composite.getNumDefinedComponents() == 0;
+        return type instanceof TypeDef && base instanceof Pointer pointer
+            && (pointer.getDataType() == null || pointer.getDataType() instanceof ghidra.program.model.data.VoidDataType);
+    }
+
+    /** Whether Ghidra can give the one the other's content. */
+    private static boolean sameKind(DataType own, DataType theirs) {
+        return own instanceof ghidra.program.model.data.Structure && theirs instanceof ghidra.program.model.data.Structure
+            || own instanceof ghidra.program.model.data.Union && theirs instanceof ghidra.program.model.data.Union
+            || own instanceof Enum && theirs instanceof Enum
+            || own instanceof FunctionDefinition && theirs instanceof FunctionDefinition;
+    }
+
+    /**
+     * The program's type given the shared one's content where it stands: every
+     * use, its name and its category stay. The content is made of the
+     * program's types first (`fresh`), so Ghidra has nothing left to compare
+     * or to set a `.conflict` copy beside. `said` gets what the reviewer has
+     * to know: the types it is made of that differ from the archive's, and
+     * the operands whose enum member is gone.
+     */
+    private void replaceInPlace(DataType own, DataType theirs, JsonObject said) throws Exception {
+        List<EnumUse> uses = own instanceof Enum e ? enumUses(e) : List.of();
+        taking.add(own.getName());
+        own.replaceWith(theirs instanceof Enum ? theirs : fresh(theirs, own, said));
+        sayAlike(theirs, own);
+        own.setDescription(theirs.getDescription());
+        for (EnumUse use : uses) {
+            if (((Enum) own).getName(use.value()) != null) continue;
+            for (EquateReference reference : use.equate().getReferences()) {
+                JsonObject place = new JsonObject();
+                place.addProperty("address", Owner.hex(reference.getAddress()));
+                place.addProperty("value", "0x" + Long.toHexString(use.value()).toUpperCase());
+                place.addProperty("member", use.member());
+                place.addProperty("enum", own.getName());
+                list(said, "equates_orphaned").add(place);
+            }
+        }
+    }
+
+    private record EnumUse(Equate equate, String member, long value) {}
+
+    /** The operands' names that are members of `held`. */
+    private List<EnumUse> enumUses(Enum held) {
+        List<EnumUse> uses = new ArrayList<>();
+        Iterator<Equate> all = program.getEquateTable().getEquates();
+        while (all.hasNext()) {
+            Equate equate = all.next();
+            if (!equate.isEnumBased() || !equate.isValidUUID() || !held.getUniversalID().equals(equate.getEnumUUID())) continue;
+            String member = held.getName(equate.getValue());
+            if (member != null) uses.add(new EnumUse(equate, member, equate.getValue()));
+        }
+        return uses;
+    }
+
+    private static JsonArray list(JsonObject said, String key) {
+        if (!said.has(key)) said.add(key, new JsonArray());
+        return said.getAsJsonArray(key);
+    }
+
+    /**
+     * A shared type's content under the name and category of `own`, made of
+     * the program's types.
+     */
+    private DataType fresh(DataType theirs, DataType own, JsonObject said) throws Exception {
+        if (theirs instanceof FunctionDefinition function) {
+            ghidra.program.model.data.FunctionDefinitionDataType copy =
+                (ghidra.program.model.data.FunctionDefinitionDataType) function.copy(manager);
+            copy.setNameAndCategory(own.getCategoryPath(), own.getName());
+            copy.setReturnType(ours(function.getReturnType(), said));
+            for (ghidra.program.model.data.ParameterDefinition each : copy.getArguments()) {
+                each.setDataType(ours(each.getDataType(), said));
+            }
+            return copy;
+        }
+        // A member type named after the structure and the member is the
+        // structure's own text, and comes with it — unless this review has
+        // written its own version: that is the review's, and is named instead.
+        Set<String> written = Harvest.reviewTypes(program).keySet(), given = new HashSet<>();
+        for (Named each : namedIn(theirs)) {
+            if (each.part()) {
+                parts.add(each.type().getName());
+                DataType itsOwn = content(each.type());
+                if (itsOwn != null) parts.add(itsOwn.getName());
+            }
+            DataType held = each.part() && given.add(each.type().getName()) ? ownCopy(each.type()) : null;
+            if (held != null && !written.contains(each.type().getName()) && !isTheirs(held, each.type())) give(held, each.type(), said);
+        }
+        Composite copy = (Composite) theirs.copy(manager);
+        copy.setNameAndCategory(own.getCategoryPath(), own.getName());
+        for (DataTypeComponent each : copy.getDefinedComponents()) {
+            DataType was = each.getDataType();
+            if (was instanceof ghidra.program.model.data.BitFieldDataType bits) was = bits.getBaseDataType();
+            DataType now = ours(was, said);
+            // A structure held by value has its size before what holds it.
+            DataType value = now;
+            while (value instanceof Array || value instanceof TypeDef) {
+                value = value instanceof Array array ? array.getDataType() : ((TypeDef) value).getDataType();
+            }
+            if (toCome.containsKey(manager.getID(value))) {
+                fill(value, said);
+                // An array made before has the length its element had then.
+                now = ours(was, said);
+            }
+            if (now != was) copy.dataTypeReplaced(was, now);
+        }
+        if (!Owner.layoutOf(copy).equals(Owner.layoutOf(theirs))) {
+            throw new Owner.Failure(500, "not_kept", "Ghidra lays the shared " + own.getName() + " out otherwise with this program's types: "
+                + Owner.layoutOf(copy) + " where the archive has " + Owner.layoutOf(theirs));
+        }
+        return copy;
+    }
+
+    /**
+     * The shared types that came along and are still empty, by the id of the
+     * program's: they may name each other in a ring, so each gets its place
+     * first and its content after.
+     */
+    private final Map<Long, DataType> toCome = new LinkedHashMap<>();
+
+    private void comeAlong(JsonObject said) throws Exception {
+        while (!toCome.isEmpty()) fill(manager.getDataType(toCome.keySet().iterator().next()), said);
+    }
+
+    private void fill(DataType empty, JsonObject said) throws Exception {
+        DataType theirs = toCome.remove(manager.getID(empty));
+        replaceInPlace(empty, theirs, said);
+        sourced(empty, theirs);
+    }
+
+    /** A type of the same kind and name with nothing in it. */
+    private DataType emptyLike(DataType theirs, CategoryPath category) {
+        String name = theirs.getName();
+        if (theirs instanceof FunctionDefinition) return new ghidra.program.model.data.FunctionDefinitionDataType(category, name, manager);
+        if (theirs instanceof ghidra.program.model.data.Union) return new ghidra.program.model.data.UnionDataType(category, name, manager);
+        if (theirs instanceof Enum held) return new ghidra.program.model.data.EnumDataType(category, name, held.getLength(), manager);
+        return new StructureDataType(category, name, 0, manager);
+    }
+
+    /** What came from the archive says so, as Ghidra's own copies do: no review's, and left alone by what tidies a review's types. */
+    private DataType sourced(DataType came, DataType theirs) {
+        ghidra.program.model.data.SourceArchive source = theirs.getSourceArchive();
+        if (source != null && source.getSourceArchiveID() != null) came.setSourceArchive(manager.resolveSourceArchive(source));
+        return came;
+    }
+
+    /**
+     * The program's type for a shared one: the program's own of that name,
+     * wherever it stands, and where it has none a new one made of the
+     * program's types in turn.
+     */
+    private DataType ours(DataType part, JsonObject said) throws Exception {
+        if (part == null || part == DataType.DEFAULT) return part;
+        if (part instanceof Pointer pointer) {
+            if (pointer.getDataType() == null) return part.clone(manager);
+            return new ghidra.program.model.data.PointerDataType(ours(pointer.getDataType(), said),
+                pointer.hasLanguageDependantLength() ? -1 : pointer.getLength(), manager);
+        }
+        if (part instanceof Array array) {
+            return new ghidra.program.model.data.ArrayDataType(ours(array.getDataType(), said),
+                array.getNumElements(), array.getElementLength(), manager);
+        }
+        if (part instanceof BuiltInDataType) return part.clone(manager);
+        // Not by its manager: a copy made for the program is of it, and not in it.
+        if (manager.contains(part)) return part;
+        DataType held = ownCopy(part);
+        if (held != null) {
+            if (!inHand(held) && !isTheirs(held, part)) {
+                JsonArray differing = list(said, "members_differ");
+                com.google.gson.JsonPrimitive named = new com.google.gson.JsonPrimitive(held.getName());
+                if (!differing.contains(named)) differing.add(named);
+            }
+            return held;
+        }
+        DataType made;
+        if (part instanceof TypeDef def && !def.isAutoNamed()) {
+            made = typedefOf(def, part.getCategoryPath(), part.getName(), said);
+        } else if (part instanceof Composite || part instanceof FunctionDefinition) {
+            made = emptyLike(part, part.getCategoryPath());
+        } else {
+            if (part instanceof Enum) along.add(part.getName());
+            return manager.resolve(part, STANDS);
+        }
+        DataType came = manager.resolve(made, STANDS);
+        // Its name was free: a copy Ghidra once set aside, the same, gets it.
+        if (!came.getName().equals(part.getName())) came.setName(part.getName());
+        if (made instanceof TypeDef) {
+            // One type under two names is held under the typedef's.
+            DataType named = content(came);
+            if (named != null && along.remove(named.getName())) along.add(came.getName());
+            return sourced(came, part);
+        }
+        toCome.put(manager.getID(came), part);
+        if (!MADE_UP.matcher(came.getName()).matches()) along.add(came.getName());
+        return came;
+    }
+
+    /** A shared typedef over the program's types, with its settings: the memory an 8051's pointer points into is one. */
+    private TypeDef typedefOf(TypeDef theirs, CategoryPath category, String name, JsonObject said) throws Exception {
+        TypeDef made = new ghidra.program.model.data.TypedefDataType(category, name, ours(theirs.getDataType(), said), manager);
+        ghidra.docking.settings.Settings settings = ((TypeDef) theirs.copy(manager)).getDefaultSettings();
+        for (String setting : settings.getNames()) made.getDefaultSettings().setValue(setting, settings.getValue(setting));
+        return made;
+    }
+
+    /** What this take brought of the archive's, by the name it is held under; and the parts, which are their structure's. */
+    private final Set<String> along = new java.util.LinkedHashSet<>(), parts = new HashSet<>();
+
+    /** The names whose content is being put, which differ from the archive's until it is. */
+    private final Set<String> taking = new HashSet<>();
+
+    /** A type this take has given, or is still to give, its content. */
+    private boolean inHand(DataType held) {
+        DataType own = content(held);
+        return taking.contains(held.getName()) || own != null && (taking.contains(own.getName()) || toCome.containsKey(manager.getID(own)));
+    }
+
+    /**
+     * Whether a type says the same as the archive's, itself: its fields,
+     * their places, names, comments and the names of their types — not what
+     * those types say in turn, which is theirs (TOOL_CONTRACTS §16.1 L2). A
+     * member type named after the structure and the member is its own text.
+     */
+    static boolean itself(DataType a, DataType b) { return itself(a, b, Set.of()); }
+
+    /** The same, for a program's own type against the archive's: a member's type this review has written is the review's. */
+    boolean isTheirs(DataType own, DataType theirs) { return itself(own, theirs, Harvest.reviewTypes(program).keySet()); }
+
+    private static boolean itself(DataType a, DataType b, Set<String> written) {
+        if (a.getLength() != b.getLength() || !Owner.sameTexts(a, b) || throughPointer(a) != throughPointer(b)) return false;
+        DataType mine = content(a), theirs = content(b);
+        if (mine == null && theirs == null) {
+            if (!(a instanceof TypeDef one) || !(b instanceof TypeDef two)) return same(a, b);
+            return Objects.equals(ExportCode.dataMemory(one), ExportCode.dataMemory(two))
+                && plainName(one.getDataType()).equals(plainName(two.getDataType()));
+        }
+        if (mine == null || theirs == null || !sameKind(mine, theirs)) return false;
+        if (!(mine instanceof Composite here) || !(theirs instanceof Composite there)) return same(mine, theirs);
+        if (here.getLength() != there.getLength() || !Owner.sameTexts(here, there) || Owner.memberTypesRenamed(here, there)) return false;
+        DataTypeComponent[] left = here.getDefinedComponents(), right = there.getDefinedComponents();
+        if (left.length != right.length) return false;
+        String stem = Owner.memberStem(there);
+        for (int i = 0; i < left.length; i++) {
+            if (left[i].getOffset() != right[i].getOffset() || left[i].getLength() != right[i].getLength()
+                || !Objects.equals(left[i].getFieldName(), right[i].getFieldName())) return false;
+            if (left[i].getDataType() instanceof ghidra.program.model.data.BitFieldDataType one
+                && right[i].getDataType() instanceof ghidra.program.model.data.BitFieldDataType two
+                && one.getBitOffset() != two.getBitOffset()) return false;
+            DataType part = pointee(right[i].getDataType()), held = pointee(left[i].getDataType());
+            if (part != null && held != null && !is(part, there) && part.getName().equals(stem + "_" + part(right[i]))
+                && !written.contains(part.getName()) && !itself(held, part, written)) return false;
+        }
+        return true;
+    }
+
+    /** The types the shared type is made of that this program has otherwise. */
+    JsonArray membersDiffer(DataType shared) {
+        Set<String> names = new java.util.TreeSet<>();
+        for (Named each : namedIn(shared)) {
+            if (is(each.type(), shared) || is(each.type(), content(shared))) continue;
+            DataType held = ownCopy(each.type());
+            if (held != null && !isTheirs(held, each.type())) names.add(held.getName());
+        }
+        JsonArray found = new JsonArray();
+        names.forEach(found::add);
+        return found;
+    }
+
+    private static String plainName(DataType type) {
+        return type == null ? "" : Owner.withoutConflictCopy(type.getName());
+    }
+
+    /**
+     * The program's type for a shared one, by name. A signature is asked for
+     * as a signature: a typedef of its name that points to one stands for it,
+     * and any other type of that name is another type.
+     */
+    private DataType ownCopy(DataType theirs) {
+        if (!(theirs instanceof FunctionDefinition)) return ownCopy(theirs.getName());
+        List<DataType> held = new ArrayList<>();
+        Owner.findNamed(manager, theirs.getName(), held);
+        for (DataType each : held) if (each instanceof FunctionDefinition && each.getName().equals(theirs.getName())) return each;
+        for (DataType each : held) if (throughPointer(each) && content(each) != null) return content(each);
+        return null;
+    }
+
+    /** The program's own type of that name, in any category; null when it holds none. */
+    private DataType ownCopy(String name) { return Owner.find(manager, name); }
 }

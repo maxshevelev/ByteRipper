@@ -268,16 +268,19 @@ final class Bench {
     static void hasNot(String text, String part) { check(!text.contains(part), "\"" + part + "\" in: " + text); }
 
     /** The write is refused by `code`, counts as no write and leaves the program as it was; what it said. */
-    String refused(String code, Case write) throws Exception {
+    String refused(String code, Case write) throws Exception { return failure(code, write).getMessage(); }
+
+    /** The refusal itself, for its fields; `code` null where it has none of its own. */
+    Owner.Failure failure(String code, Case write) throws Exception {
         long writes = writes();
         try {
             write.run(this);
         } catch (Owner.Failure failure) {
-            same(failure.code + ": " + failure.getMessage(), code + ": " + failure.getMessage());
+            if (code != null) same(failure.code + ": " + failure.getMessage(), code + ": " + failure.getMessage());
             same(writes(), writes);
-            return failure.getMessage();
+            return failure;
         }
-        throw new AssertionError("taken, where " + code + " was expected");
+        throw new AssertionError("taken, where " + (code == null ? "a refusal" : code) + " was expected");
     }
 
     // MARK: - Running
@@ -317,6 +320,7 @@ final class Bench {
         WriterCases.x64().run(only);
         SharedTypeCases.x64(types).run(only);
         SharedTypeCases.nds32().run(only);
+        SharedTypeCases.keil().run(only);
         System.out.printf("%d passed, %d failed in %.1f s%n", passed, failures.size(), (System.nanoTime() - began) / 1e9);
         for (String name : failures) System.out.println("FAILED " + name);
         System.exit(failures.isEmpty() && passed > 0 ? 0 : 1);

@@ -265,6 +265,8 @@ final class OtherTypeHoldersTests: XCTestCase {
             index.bodies[Self.body(id).key] = id
         }
         try FileManager.default.createDirectory(at: store.libraryURL, withIntermediateDirectories: true)
+        // Written beside the store's own door, so the store's form is said here too.
+        try Data(#"{"id":"the-store","schema":2}"#.utf8).write(to: store.root.appendingPathComponent("store.json"))
         try JSONEncoder().encode(index).write(to: store.libraryURL.appendingPathComponent("index.json"))
     }
 

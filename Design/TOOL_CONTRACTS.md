@@ -1314,6 +1314,38 @@ taken or not, counts as a holder too; a module whose program has a type of its o
 (an EC board's, L5) does not. `ghidra_type_definition` names the writer of the archive's version and
 the modules that hold it.
 
+Taking a type, here and in L3, gives the program's own type of that name the archive's content where
+it stands, so every use of it stays, an operand named by an enum's member among them. What it is
+made of is the program's: a type the program has of that name stays as it is, whichever category it
+is in, and one it lacks comes along; no `.conflict` copy is made. What comes along is held as well,
+so a publish brings its next version too (L3), unless it is a typedef of a number, a pointer or
+another type. With a structure taken at a revision (L6) comes the member the archive's structure of
+that revision is made of, held at the revision that one has. A type named after the structure and
+its member (`NAME_Member`) is part of the structure and comes with it, unless it is on the module's
+own list, its writer's unpublished change among them: then it stays and is named in
+`members_differ`. A part is not listed by itself: a structure whose part has moved in the archive is
+no longer the archive's, and a publish takes both (L3). The answer says what the reviewer has to
+look at: `members_differ`, the types it is made of that the program has otherwise;
+`equates_orphaned`, the operands whose enum member is gone; and, where the size or a field's offset
+moved, the functions, locals and data that use it, as in L3.
+
+A type is the archive's when it says the same itself: its fields, their places, names and comments
+and the names of their types. What a member's type says is that type's matter, so a structure is
+held, and `same`, while a member's type is the module's own; a part (`NAME_Member`) excepted, as
+above. A typedef of another named type (`typedef EFI_GUID X;`) says only that name: X takes the
+name, and EFI_GUID stays as the program has it.
+
+A take is refused, naming the reason and with nothing changed, in two cases. A type it is made of by
+value has another size in the program: that one is taken first (`member`, and `members` when there
+are several); where the program holds it at a revision (L6), the structure is taken at that revision
+instead. Or the program's type is of another kind, a structure where the archive has an enum: its
+uses are given another type and it is deleted first. A placeholder, a structure without a field or a
+typedef of `void *`, is no such case and takes the archive's type whatever its kind; only a
+structure cannot become a signature, which nothing holds by value.
+
+A type held under two names, a typedef's and its tag's, is edited under both, whichever the call
+says.
+
 A library's type changes in one of two ways, the same as a registry entry (§7.5):
 
 - *By an agreed proposal.* A module that finds a library's type wrong or incomplete proposes the
@@ -1344,14 +1376,15 @@ has is no edit — is refused (`taken_type`), naming
 comment is part of the type's C, after the field (`UINT32 PeimCount; // …`).
 
 **L3. A publish brings the archive's version.** Where the archive holds a newer version of a type
-the module holds, the publish puts it into the program before the export, except a change its
-writer is offering (L2). Where the size or a field's offset or size differs, it still takes it,
-and its answer lists the type with the functions, locals and data that use it (`types_refreshed`),
-and a remark with the old and the new layout is written on the module's ticket for its verifier.
-Where the new version renames the type or a field, the remark also lists each old name with its new
-one and the functions whose plates, comments or locals still name the old one, for the module's
-review to correct. A type the archive no longer holds is the module's again, as it is, and the
-publish says so:
+the module holds, the publish puts it into the program before the export, except a change its writer
+is offering (L2). A type that cannot be taken (L2) is a warning with its name and the reason; the
+others are taken, and one that waited for a member's type after that type. Where the size or a
+field's offset or size differs, it still takes it, and its answer lists the type with the functions,
+locals and data that use it (`types_refreshed`), and a remark with the old and the new layout is
+written on the module's ticket for its verifier. Where the new version renames the type or a field,
+the remark also lists each old name with its new one and the functions whose plates, comments or
+locals still name the old one, for the module's review to correct. A type the archive no longer
+holds is the module's again, as it is, and the publish says so:
 
 - *Withdrawn as a library's type* — the withdrawal names the type it is (`is`:
   `PEI_CORE_FV_HANDLE`, with the source file as the reason). The program keeps the old type, listed
@@ -1410,6 +1443,9 @@ L2; nothing of it is lost on the way.
 - *Types a module wrote before L2.* A UEFI module's own type that its earlier publishes put into the
   archive, and whose program's copy is the archive's current version, is held from its next publish on,
   as L2 says of a type it writes now.
+- *Types that came along before they were held* (L2) are on neither list, as are those a text
+  brought in by naming them. They stay so: a refusal or a warning that names one as a member of
+  another size says which to take, and `take_shared` puts it on the list.
 - *Copies a module still holds as its own.* Where a UEFI module's own list holds a type that the
   archive holds with another text — 139 names on 2026-12-20 — the module's next publish
   (`types_adopted`, `type_migration`) takes a copy the same as the archive's at once, and files

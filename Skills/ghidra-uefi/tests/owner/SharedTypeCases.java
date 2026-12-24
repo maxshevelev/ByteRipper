@@ -224,6 +224,414 @@ final class SharedTypeCases {
             Bench.hasNot(b.taken(), "LZ");
             Bench.has(b.own(), "LZ");
         });
+        for (String c : new String[] {"typedef enum _LTD { LTD_A = 1 } LTD;", "typedef struct _LTD { int A; } LTD;"}) {
+            String kind = c.contains("enum") ? "an enum" : "a structure";
+            for (String called : new String[] {"LTD", "_LTD"}) {
+                bench.test("L2 a writer's description of " + kind + " held under both names stays, said of " + called, b -> {
+                    heldTwice(writer, b, c);
+                    Bench.same(String.valueOf(b.failure("taken_type", x -> x.type(Bench.body("name", called,
+                        "description", "Mine."))).extra.get("names")), called.equals("LTD") ? "[\"LTD\",\"_LTD\"]" : "[\"_LTD\",\"LTD\"]");
+                    b.type(Bench.body("name", called, "description", "Mine.", "writer_edit", Bench.names("LTD", "_LTD")));
+                    stays(b, "Mine.");
+                });
+            }
+            bench.test("L2 a writer's new text of " + kind + " held under both names stays, defined by its tag alone", b -> {
+                heldTwice(writer, b, c);
+                b.type(Bench.body("c", c.contains("enum") ? "enum _LTD { LTD_A = 1, LTD_B = 2 };" : "struct _LTD { int A; int LTD_B; };",
+                    "writer_edit", Bench.names("LTD", "_LTD")));
+                stays(b, "LTD_B");
+            });
+        }
+        bench.test("L2 a type whose name is another's with an underline is not held with it", b -> {
+            shared(writer, b, "typedef struct _LTE { int A; } LTE;");
+            b.type(Bench.body("name", "LTE", "take_shared", true));
+            b.define("struct _LTF { int Other; };");
+            shared(writer, b, "typedef int LTF;");
+            hold(b, "_LTF");
+            b.define("typedef int LTF;");
+            listed(b.taken(), "_LTF", true);
+        });
+        bench.test("L2 a function pointer's typedef is taken in the place of the program's own", b -> {
+            File archive = shared(writer, b, "typedef int (*LFP)(int A);");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef int (*LFP)(int A, int Wrong);");
+            b.define("typedef struct _LFU { LFP Call; } LFU;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "LFP", "take_shared", true));
+            Bench.hasNot(b.c("LFP"), "Wrong");
+            alone(b, "LFP");
+            Bench.has(b.c("LFU"), "LFP");
+        });
+        bench.test("L2 a type of another kind than the program's own is refused by name", b -> {
+            File archive = shared(writer, b, "typedef int (*LFK)(int A);");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _LFK { int Mine; } LFK;");
+            b.shareIn(archive);
+            String before = b.c("LFK");
+            Bench.check(b.failure(null, x -> x.type(Bench.body("name", "LFK", "take_shared", true))).status == 409, "not a refusal");
+            Bench.same(b.c("LFK"), before);
+        });
+        bench.test("L2 a type taken over the program's own leaves the types it is made of", b -> {
+            File archive = shared(writer, b, "typedef int (*LFM)(int A); typedef struct _LFS { LFM Call; int More; struct _LFS *Next; } LFS;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef int (*LFM)(int A, int Mine); typedef struct _LFS { LFM Call; } LFS;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "LFS", "take_shared", true));
+            Bench.has(b.c("LFS"), "More");
+            Bench.has(b.c("LFM"), "Mine");
+            alone(b, "LFM");
+            alone(b, "LFS");
+            alone(b, "_LFS");
+        });
+        bench.test("L3 a function pointer's newer version comes with the others", b -> {
+            File archive = shared(writer, b, "typedef int (*LFR)(int A); typedef struct _LFT { int A; } LFT;");
+            b.type(Bench.body("name", "LFR", "take_shared", true));
+            b.type(Bench.body("name", "LFT", "take_shared", true));
+            writer.define("typedef int (*LFR)(int A, int Newer); typedef struct _LFT { int A; int Newer; } LFT;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "updated", "LFR") != null, refreshed);
+            Bench.has(b.c("LFR"), "Newer");
+            Bench.has(b.c("LFT"), "Newer");
+            alone(b, "LFR");
+        });
+        bench.test("L2 a type is taken where a copy Ghidra set aside is the archive's already", b -> {
+            File archive = shared(writer, b, "typedef struct _KA { int A; int B; } KA;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _KA { int Mine; } KA;");
+            aside(b, writer, "_KA");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "KA", "take_shared", true));
+            Bench.has(b.c("KA"), "B;");
+            Bench.check(b.definition("KA").get("same").getAsBoolean(), b.definition("KA"));
+        });
+        bench.test("L3 a typedef of a pointer is not taken again when its structure changes", b -> {
+            File archive = shared(writer, b, "typedef struct _KB { int A; } KB; typedef struct _KB *PKB;");
+            for (String name : new String[] {"KB", "PKB"}) b.type(Bench.body("name", name, "take_shared", true));
+            writer.define("typedef struct _KB { int A; int B; } KB;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "updated", "KB") != null && Bench.row(refreshed, "updated", "PKB") == null
+                && !refreshed.has("not_taken"), refreshed);
+        });
+        bench.test("L2 a typedef takes the archive's target", b -> {
+            File archive = shared(writer, b, "typedef unsigned short KT; typedef unsigned char KY[16];");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef unsigned int KT; typedef unsigned char KY[8]; typedef struct _KU { KT One; } KU;");
+            b.shareIn(archive);
+            for (String name : new String[] {"KT", "KY"}) {
+                b.type(Bench.body("name", name, "take_shared", true));
+                Bench.check(b.definition(name).get("same").getAsBoolean(), b.definition(name));
+                alone(b, name);
+            }
+            Bench.has(b.c("KU"), "KT One");
+        });
+        bench.test("L3 a type that cannot be taken is named, and the others are", b -> {
+            File archive = shared(writer, b, "typedef struct _KM { int A; } KM; typedef struct _KN { KM Part; } KN; typedef struct _KO { int A; } KO;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _KM { int Mine; } KM;");
+            b.shareIn(archive);
+            for (String name : new String[] {"KN", "KO"}) b.type(Bench.body("name", name, "take_shared", true));
+            writer.define("typedef struct _KM { int A; int B; } KM; typedef struct _KN { KM Part; int C; } KN; typedef struct _KO { int A; int D; } KO;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            String before = b.c("KN");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.same(Bench.text(Bench.row(refreshed, "not_taken", "KN"), "member"), "KM");
+            Bench.check(Bench.row(refreshed, "updated", "KO") != null, refreshed);
+            Bench.same(b.c("KN"), before);
+        });
+        bench.test("L3 a structure waits for the member it holds, held too", b -> {
+            File archive = shared(writer, b, "typedef struct _KP { int A; } KP; typedef struct _KH { KP Part; } KH;");
+            for (String name : new String[] {"KH", "KP"}) b.type(Bench.body("name", name, "take_shared", true));
+            writer.define("typedef struct _KP { int A; int B; } KP; typedef struct _KH { KP Part; int C; } KH;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("not_taken"), refreshed);
+            Bench.check(b.definition("KH").get("same").getAsBoolean() && b.definition("KP").get("same").getAsBoolean(), refreshed);
+        });
+        bench.test("L3 a version that renames parameters only is taken, once", b -> {
+            File archive = shared(writer, b, "typedef int (*KQ)(int First);");
+            b.type(Bench.body("name", "KQ", "take_shared", true));
+            renameParameter(archive, "KQ", "Count");
+            b.shareIn(archive);
+            Bench.has(b.definition("KQ").get("shared").toString(), "Count");
+            b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(b.c("KQ"), "Count");
+            Bench.check(!b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()).has("updated"), "taken twice");
+        });
+        bench.test("L2 the module's own structure and enum stand by value under a type taken", b -> {
+            File archive = shared(writer, b, "typedef struct _KV { int A; } KV; typedef enum _KE { KE_A = 1 } KE;"
+                + " typedef struct _KW { KV One; KE Two; int More; } KW;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _KV { int Mine; } KV; typedef enum _KE { KE_MINE = 1 } KE; typedef struct _KW { KV One; } KW;");
+            b.shareIn(archive);
+            JsonObject took = b.type(Bench.body("name", "KW", "take_shared", true));
+            Bench.has(b.c("KV"), "Mine");
+            Bench.has(b.c("KE"), "KE_MINE");
+            Bench.has(took.toString(), "\"members_differ\":[\"KV\",\"KE\"]");
+            JsonObject now = b.definition("KW");
+            Bench.check(now.get("same").getAsBoolean() && now.has("members_differ"), now);
+        });
+        bench.test("L2 a taken structure keeps its bit fields and its padding", b -> {
+            String c = "typedef enum _KI { KI_OFF = 0, KI_ON = 1 } KI;"
+                + " typedef struct _KX { unsigned int Low:3; unsigned int High:5; unsigned char Tail; unsigned int Far; struct _KX *Next; } KX;";
+            File archive = shared(writer, b, c);
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _KX { int Mine; } KX;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "KX", "take_shared", true));
+            Bench.same(b.c("KX"), writer.c("KX"));
+        });
+        bench.test("L2 a placeholder takes the archive's type, whatever kind it is", b -> {
+            File archive = shared(writer, b, "typedef struct _KR { int A; } KR; typedef int (*KS)(int A);");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef void *KR; typedef void *KS; typedef struct _KZ { KS Call; } KZ;");
+            b.shareIn(archive);
+            for (String name : new String[] {"KR", "KS"}) {
+                b.type(Bench.body("name", name, "take_shared", true));
+                Bench.check(b.definition(name).get("same").getAsBoolean(), b.definition(name));
+                alone(b, name);
+            }
+            Bench.has(b.c("KZ"), "KS Call");
+        });
+        bench.test("L2 a structure taken leaves the member type this review has written, and names it", b -> {
+            File archive = shared(writer, b, "typedef int JA_Call(int A); typedef struct _JA { JA_Call *Call; int More; } JA;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef int JA_Call(int A, int Mine); typedef struct _JA { JA_Call *Call; } JA;");
+            b.shareIn(archive);
+            listed(b.own(), "JA_Call", true);
+            JsonObject took = b.type(Bench.body("name", "JA", "take_shared", true));
+            Bench.has(b.c("JA"), "More");
+            Bench.has(b.c("JA_Call"), "Mine");
+            Bench.has(took.toString(), "\"members_differ\":[\"JA_Call\"]");
+            Bench.check(b.definition("JA").get("same").getAsBoolean(), b.definition("JA"));
+        });
+        bench.test("L2 a structure taken brings its member's type along where this review has not written it", b -> {
+            File archive = shared(writer, b, "typedef struct _JB { int (*Call)(int A); int More; } JB;");
+            b.type(Bench.body("name", "JB", "take_shared", true));
+            writer.define("typedef struct _JB { int (*Call)(int A, int Newer); int More; } JB;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(b.c("JB_Call"), "Newer");
+        });
+        bench.test("L3 a part of a structure changed alone comes with the structure, once", b -> {
+            File archive = shared(writer, b, "typedef int BH_Call(int A); typedef struct _BH { BH_Call *Call; } BH;");
+            b.type(Bench.body("name", "BH", "take_shared", true));
+            Bench.hasNot(b.taken(), "BH_Call");
+            writer.define("typedef int BH_Call(int A, int Newer);");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            Bench.check(!b.definition("BH").get("same").getAsBoolean(), "the part moved, and the structure says the same");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "updated", "BH") != null, refreshed);
+            Bench.has(b.c("BH_Call"), "Newer");
+            Bench.check(!b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()).has("updated"), "taken twice");
+        });
+        bench.test("L6 a structure taken at a revision brings the member of that revision, held at it", b -> {
+            writer.type("{\"c\": \"typedef struct _BI { int Old; } BI; typedef struct _BJ { BI In; } BJ;\", \"library\": \"edk2\", \"revision\": \"stable202011\"}");
+            writer.mergeTypes(true);
+            writer.type("{\"c\": \"typedef struct _BI { int New; int More; } BI; typedef struct _BJ { BI In; int Last; } BJ;\", \"library\": \"edk2\"}");
+            writer.mergeTypes(true);
+            b.shareIn((File) writer.get("reviewTypes"));
+            b.type(Bench.body("name", "BJ", "take_shared", true, "revision", "edk2 stable202011"));
+            Bench.has(b.c("BI"), "Old");
+            Bench.has(b.taken(), "BI");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("updated") && !refreshed.has("not_taken"), refreshed);
+            Bench.has(b.c("BI"), "Old");
+        });
+        bench.test("L6 a member held at a revision refuses the current structure, and says the revision", b -> {
+            writer.type("{\"c\": \"typedef struct _JC { int Old; } JC;\", \"library\": \"edk2\", \"revision\": \"stable202011\"}");
+            writer.mergeTypes(true);
+            writer.type("{\"c\": \"typedef struct _JC { int New; int More; } JC; typedef struct _JD { JC Part; } JD;\", \"library\": \"edk2\"}");
+            writer.mergeTypes(true);
+            b.shareIn((File) writer.get("reviewTypes"));
+            b.type(Bench.body("name", "JC", "take_shared", true, "revision", "edk2 stable202011"));
+            b.define("typedef struct _JD { int Mine; } JD;");
+            Bench.has(b.failure(null, x -> x.type(Bench.body("name", "JD", "take_shared", true))).getMessage(), "at the revision edk2 stable202011");
+        });
+        bench.test("L2 a type named in a prototype leaves the module's own of the names it is made of", b -> {
+            File archive = shared(writer, b, "typedef struct _EP { int A; } EP; typedef enum _EQ { EQ_A = 1 } EQ; typedef union _EV { int A; } EV;"
+                + " typedef struct _ER { EP Part; EQ Kind; EV Any; } ER;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _EP { int Mine; } EP; typedef enum _EQ { EQ_MINE = 1 } EQ; typedef union _EV { int Mine; } EV;");
+            b.shareIn(archive);
+            b.define("typedef struct _ES { ER *Named; } ES;");
+            Bench.has(b.c("ER"), "EQ Kind");
+            for (String name : new String[] {"EP", "EV"}) Bench.has(b.c(name), "Mine");
+            Bench.has(b.c("EQ"), "EQ_MINE");
+        });
+        bench.test("L2 an alias takes its target's name and leaves both structures as they are", b -> {
+            String two = "typedef struct _HA { int A; } HA; typedef struct _HB { int B; int C; } HB; typedef int (*HF)(int A); typedef int (*HG)(int B, int C);";
+            File archive = shared(writer, b, two + " typedef HB HX; typedef HG HY;");
+            b.shareIn(b.emptyArchive());
+            b.define(two + " typedef HA HX; typedef HF HY;");
+            b.shareIn(archive);
+            for (String name : new String[] {"HX", "HY"}) {
+                b.type(Bench.body("name", name, "take_shared", true));
+                Bench.check(b.definition(name).get("same").getAsBoolean(), b.definition(name));
+            }
+            Bench.hasNot(b.c("HA"), "C;");
+            Bench.hasNot(b.c("HF"), "int C");
+            Bench.has(b.c("HB"), "C;");
+        });
+        bench.test("L3 an alias is not taken again when its target changes, and the module's own target stays", b -> {
+            File archive = shared(writer, b, "typedef struct _HC { int A; } HC; typedef HC HD;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _HC { int A; } HC;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "HD", "take_shared", true));
+            writer.define("typedef struct _HC { int A; int B; } HC;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "updated", "HD") == null, refreshed);
+            Bench.hasNot(b.c("HC"), "B;");
+        });
+        bench.test("L3 a type refused for one part leaves the other part as it was, and the preview says the same", b -> {
+            File archive = shared(writer, b, "typedef struct _HM { int A; } HM; typedef struct _HS_Pa { int A; } HS_Pa; typedef struct _HS_Pb { HM In; } HS_Pb;"
+                + " typedef struct _HS { HS_Pa *Pa; HS_Pb *Pb; } HS;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _HM { int Mine; } HM;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "HS", "take_shared", true));
+            writer.define("typedef struct _HM { int A; int B; } HM; typedef struct _HS_Pa { int A; int New; } HS_Pa;"
+                + " typedef struct _HS_Pb { HM In; int New; } HS_Pb; typedef struct _HS { HS_Pa *Pa; HS_Pb *Pb; int New; } HS;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject preview = b.owner("/v1/types/refresh", "refreshTaken", Bench.body("dry_run", true));
+            Bench.same(Bench.text(Bench.row(preview, "not_taken", "HS"), "member"), "HM");
+            Bench.check(Bench.row(preview, "updated", "HS") == null, preview);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.same(Bench.text(Bench.row(refreshed, "not_taken", "HS"), "member"), "HM");
+            for (String name : new String[] {"HS", "HS_Pa", "HS_Pb"}) Bench.hasNot(b.c(name), "New");
+        });
+        bench.test("L3 a part of the structure comes with it by value, grown, under a typedef too, once", b -> {
+            File archive = shared(writer, b, "typedef struct _HT_Part { int A; } HT_Part; typedef struct _HT { HT_Part Part; int More; } HT;");
+            b.type(Bench.body("name", "HT", "take_shared", true));
+            writer.define("typedef struct _HT_Part { int A; int B; } HT_Part; typedef struct _HT { HT_Part Part; int More; } HT;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("not_taken") && Bench.row(refreshed, "updated", "HT") != null, refreshed);
+            Bench.has(b.c("HT_Part"), "B;");
+            Bench.check(b.definition("HT").get("same").getAsBoolean(), b.definition("HT"));
+            Bench.check(!b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()).has("updated"), "taken twice");
+        });
+        bench.test("L2 a first take finds the program's member in any category, and a ring of types comes whole", b -> {
+            String ring = "typedef struct _HH HH; typedef struct _HI HI; typedef int (*HJ)(HH *This, HI *Other);"
+                + " struct _HH { HJ Call; HI *Next; }; struct _HI { HH Held; HK In; HJ Back; };";
+            File archive = shared(writer, b, "typedef struct _HK { int A; } HK; " + ring);
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _HK { int Mine; } HK;");
+            move(b, "/_HK", "/elsewhere");
+            move(b, "/HK", "/elsewhere");
+            b.shareIn(archive);
+            JsonObject took = b.type(Bench.body("name", "HI", "take_shared", true));
+            Bench.has(took.toString(), "members_differ\":[\"HK\"]");
+            for (String name : new String[] {"HH", "HI", "HJ"}) {
+                Bench.same(b.c(name), writer.c(name));
+                Bench.check(b.definition(name).get("same").getAsBoolean(), b.definition(name));
+                alone(b, name);
+            }
+            Bench.has(b.c("HK"), "Mine");
+            alone(b, "HK");
+        });
+        bench.test("L2 types that come along inside arrays have their size, and are held", b -> {
+            shared(writer, b, "typedef struct _AE { int A; int B; } AE; typedef enum _AN { AN_A = 1 } AN; typedef AE AES[3];"
+                + " typedef struct _AR AR; typedef union _AU { AE One[2]; AR *Up; } AU;"
+                + " struct _AR { AE Items[4]; AE Grid[2][3]; AES Named; AU Any[2]; AN Kind; int N; };");
+            b.type(Bench.body("name", "AR", "take_shared", true));
+            for (String name : new String[] {"AR", "AE", "AU", "AN"}) {
+                Bench.same(b.c(name), writer.c(name));
+                Bench.has(b.taken(), name);
+                alone(b, name);
+            }
+            Bench.check(b.definition("AR").get("same").getAsBoolean(), b.definition("AR"));
+            Bench.check(!b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()).has("updated"), "taken twice");
+        });
+        bench.test("L3 a type that came along is brought up to date, and what holds it by value after it", b -> {
+            File archive = shared(writer, b, "typedef struct _AMD_BA { int A; } BA; typedef struct _BB { BA In; } BB;");
+            b.type(Bench.body("name", "BB", "take_shared", true));
+            writer.define("typedef struct _AMD_BA { int A; int B; } BA; typedef struct _BB { BA In; int C; } BB;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("not_taken"), refreshed);
+            Bench.has(b.c("BB"), "C;");
+            Bench.same(String.valueOf(Bench.number(b.held("BB"), "size")), "12");
+        });
+        bench.test("M6 the preview names a type that waits for two members when one of them will not come", b -> {
+            File archive = shared(writer, b, "typedef struct _BC { int A; } BC; typedef struct _BD { int A; } BD; typedef struct _BE { struct _BC One; BD Two; } BE;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _BD { int Mine; } BD;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "BE", "take_shared", true));
+            writer.define("typedef struct _BC { int A; int B; } BC; typedef struct _BD { int A; int B; } BD; typedef struct _BE { struct _BC One; BD Two; int C; } BE;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject preview = b.owner("/v1/types/refresh", "refreshTaken", Bench.body("dry_run", true));
+            JsonObject call = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            for (JsonObject each : new JsonObject[] {preview, call}) {
+                Bench.check(Bench.row(each, "not_taken", "BE") != null && Bench.row(each, "updated", "BE") == null, each);
+                Bench.has(Bench.row(each, "not_taken", "BE").toString(), "BD");
+            }
+        });
+        bench.test("M6 the preview lets a type wait for a member it names by its tag", b -> {
+            File archive = shared(writer, b, "typedef struct _BF { int A; } BF; typedef struct _BG { struct _BF In; } BG;");
+            for (String name : new String[] {"BF", "BG"}) b.type(Bench.body("name", name, "take_shared", true));
+            writer.define("typedef struct _BF { int A; int B; } BF; typedef struct _BG { struct _BF In; int C; } BG;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            JsonObject preview = b.owner("/v1/types/refresh", "refreshTaken", Bench.body("dry_run", true));
+            Bench.check(!preview.has("not_taken") && Bench.row(preview, "updated", "BG") != null, preview);
+            Bench.check(!b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()).has("not_taken"), "the call says otherwise");
+        });
+        bench.test("L6 a plain typedef taken at a revision stays at it", b -> {
+            writer.type("{\"c\": \"typedef unsigned short HR;\", \"library\": \"edk2\", \"revision\": \"stable202011\"}");
+            writer.mergeTypes(true);
+            writer.type("{\"c\": \"typedef unsigned int HR;\", \"library\": \"edk2\"}");
+            writer.mergeTypes(true);
+            b.shareIn((File) writer.get("reviewTypes"));
+            b.define("typedef unsigned char HR;");
+            b.type(Bench.body("name", "HR", "take_shared", true, "revision", "edk2 stable202011"));
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("updated") && !refreshed.has("not_taken"), refreshed);
+            Bench.same(String.valueOf(Bench.number(b.held("HR"), "size")), "2");
+        });
+        bench.test("L6 a ring of types is taken at a revision and back", b -> {
+            writer.type("{\"c\": \"typedef struct _HV HV; typedef struct _HW { HV *Up; } HW; struct _HV { HW *Down; int Old; };\", \"library\": \"edk2\", \"revision\": \"stable202011\"}");
+            writer.mergeTypes(true);
+            writer.type("{\"c\": \"typedef struct _HV HV; typedef struct _HW { HV *Up; } HW; struct _HV { HW *Down; int New; int More; };\", \"library\": \"edk2\"}");
+            writer.mergeTypes(true);
+            b.shareIn((File) writer.get("reviewTypes"));
+            b.type(Bench.body("name", "HV", "take_shared", true));
+            b.type(Bench.body("name", "HV", "take_shared", true, "revision", "edk2 stable202011"));
+            Bench.has(b.c("HV"), "Old");
+            b.type(Bench.body("name", "HV", "take_shared", true));
+            Bench.has(b.c("HV"), "More");
+            for (String name : new String[] {"HV", "_HV", "HW", "_HW"}) alone(b, name);
+        });
+        bench.test("L6 a type that points to itself is taken at a revision and back", b -> {
+            writer.type("{\"c\": \"typedef struct _KG { int Old; struct _KG *Next; } KG;\", \"library\": \"edk2\", \"revision\": \"stable202011\"}");
+            writer.mergeTypes(true);
+            writer.type("{\"c\": \"typedef struct _KG { int New; int More; struct _KG *Next; } KG;\", \"library\": \"edk2\"}");
+            writer.mergeTypes(true);
+            File archive = (File) writer.get("reviewTypes");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "KG", "take_shared", true));
+            b.type(Bench.body("name", "KG", "take_shared", true, "revision", "edk2 stable202011"));
+            Bench.has(b.c("KG"), "Old");
+            b.type(Bench.body("name", "KG", "take_shared", true));
+            Bench.has(b.c("KG"), "More");
+            alone(b, "KG");
+            alone(b, "_KG");
+        });
         bench.test("L2 the writer's way is open only for the types the server checked", b -> {
             File archive = shared(writer, b, "typedef struct _LY { int A; } LY;");
             b.type(Bench.body("name", "LY", "take_shared", true));
@@ -501,6 +909,47 @@ final class SharedTypeCases {
             Bench.check(!String.valueOf(refreshed.get("updated")).contains("\"EQ\""), "the edit is put back: " + refreshed);
             Bench.has(b.c("EQ"), "This board's.");
         });
+        bench.test("L2 an enum taken over the module's own keeps its equates by name, and names those it lost", b -> {
+            decode(b);
+            File archive = shared(writer, b, "typedef enum _EK { EK_ONE = 1, EK_NEW = 2 } EK;");
+            b.shareIn(b.emptyArchive());
+            b.type("{\"c\": \"typedef enum _EK { EK_ONE = 1 } EK;\"}");
+            equate(b, "{\"address\": \"0x1000\", \"name\": \"EK_ONE\", \"enum\": \"EK\"}");
+            b.shareIn(archive);
+            JsonObject took = b.type(Bench.body("name", "EK", "take_shared", true));
+            Bench.check(!took.has("equates_orphaned"), took);
+            Bench.same(equates(b), "[EK_ONE]");
+            writer.type("{\"c\": \"typedef enum _EK { EK_UNO = 1, EK_NEW = 2 } EK;\", \"library\": \"intel\"}");
+            writer.call("mergeReviewTypes", true, true, archive, java.util.Set.of("EK", "_EK"));
+            b.shareIn(archive);
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.toString().contains("equates_orphaned"), refreshed);
+            Bench.same(equates(b), "[EK_UNO]");
+            // The one member gone: another module's enum of that name.
+            b.type("{\"c\": \"typedef enum _EK { EK_MINE = 1, EK_LOST = 9 } EK;\"}");
+            equate(b, "{\"address\": \"0x1000\", \"name\": \"EK_MINE\", \"enum\": \"EK\"}");
+            File other = b.newArchive();
+            writer.shareIn(other);
+            writer.type("{\"c\": \"typedef enum _EK { EK_NEW = 2 } EK;\", \"library\": \"intel\"}");
+            writer.mergeTypes(false);
+            b.shareIn(other);
+            took = b.type(Bench.body("name", "EK", "take_shared", true));
+            Bench.has(took.toString(), "\"equates_orphaned\":[{\"address\":\"0x1000\",\"value\":\"0x1\",\"member\":\"EK_MINE\"");
+        });
+        bench.test("L2 a taken type with a member type of the module's own is held, and brought up to date once", b -> {
+            File archive = shared(writer, b, "typedef struct _EM { int A; } EM; typedef enum _EN { EN_A = 1 } EN; typedef union _EU { int A; } EU;"
+                + " typedef struct _EH { EM Part; EN Kind; EU Any; int More; } EH;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _EM { int Mine; } EM; typedef enum _EN { EN_MINE = 1 } EN; typedef union _EU { int Mine; } EU;");
+            b.shareIn(archive);
+            JsonObject took = b.type(Bench.body("name", "EH", "take_shared", true));
+            Bench.has(took.toString(), "\"members_differ\":[\"EM\",\"EN\",\"EU\"]");
+            Bench.has(b.taken(), "EH");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "updated", "EH") == null, "taken again at every publish: " + refreshed);
+            for (String name : new String[] {"EM", "EU"}) Bench.has(b.c(name), "Mine");
+            Bench.has(b.c("EN"), "EN_MINE");
+        });
         bench.test("L5 an EC module's edit of a held type makes it its own, and says so", b -> {
             File archive = shared(writer, b, "typedef struct _EA { int A; } EA;");
             b.type(Bench.body("name", "EA", "take_shared", true));
@@ -542,6 +991,94 @@ final class SharedTypeCases {
         Bench.check(has == there, name + (there ? " is not in " : " is in ") + list);
     }
 
+    /** The 8051: a pointer's typedef says the memory it points into. */
+    static Bench keil() throws Exception {
+        Bench writer = new Bench("8051:BE:16:default", 0, new byte[0x1000], null);
+        Bench bench = new Bench("8051:BE:16:default", 0, new byte[0x1000], null);
+        bench.test("L2 an 8051 pointer is taken with its memory, once", b -> {
+            File archive = merged(writer, b, "typedef unsigned char xdata *XP; typedef struct _XQ { XP Slot; } XQ;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef unsigned char *XP;");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "XP", "take_shared", true));
+            Bench.has(b.c("XP"), "xdata");
+            Bench.check(b.definition("XP").get("same").getAsBoolean(), b.definition("XP"));
+            Bench.check(!b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()).has("updated"), "taken twice");
+        });
+        bench.test("L2 an 8051 pointer that comes along keeps its memory", b -> {
+            merged(writer, b, "typedef unsigned char xdata *XR; typedef struct _XS { XR Slot; } XS;");
+            b.type(Bench.body("name", "XS", "take_shared", true));
+            Bench.has(b.c("XR"), "xdata");
+        });
+        return bench;
+    }
+
+    /** `c`, which names LTD and its tag, held under both names, as a project whose review took it so. */
+    private static void heldTwice(Bench writer, Bench b, String c) throws Exception {
+        shared(writer, b, c);
+        b.type(Bench.body("name", "LTD", "take_shared", true));
+        hold(b, "LTD");
+        hold(b, "_LTD");
+    }
+
+    /** The edit of LTD is the module's own, and a refresh does not put the archive's text back over it. */
+    private static void stays(Bench b, String said) throws Exception {
+        for (String name : new String[] {"LTD", "_LTD"}) {
+            listed(b.taken(), name, false);
+            listed(b.own(), name, true);
+        }
+        JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+        Bench.check(!refreshed.has("updated"), "put back: " + refreshed);
+        Bench.has(b.definition("LTD").get("program").toString() + b.definition("_LTD").get("program"), said);
+    }
+
+    private static void move(Bench b, String path, String category) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        int transaction = program.startTransaction("move");
+        program.getDataTypeManager().getDataType(path).setCategoryPath(new ghidra.program.model.data.CategoryPath(category));
+        program.endTransaction(transaction, true);
+    }
+
+    /** `name` as the writer has it, beside the program's own, as an earlier take left it. */
+    private static void aside(Bench b, Bench writer, String name) throws Exception {
+        ghidra.program.model.listing.Program to = (ghidra.program.model.listing.Program) b.get("program");
+        ghidra.program.model.listing.Program from = (ghidra.program.model.listing.Program) writer.get("program");
+        ghidra.program.model.data.DataType copy = from.getDataTypeManager().getDataType("/" + name).copy(to.getDataTypeManager());
+        int transaction = to.startTransaction("aside");
+        ghidra.program.model.data.DataType put = to.getDataTypeManager().resolve(copy, null);
+        to.endTransaction(transaction, true);
+        Bench.has(put.getName(), ".conflict");
+    }
+
+    /** The archive's version of a function pointer with its first parameter named otherwise, and nothing else. */
+    private static void renameParameter(File archive, String name, String to) throws Exception {
+        ghidra.program.model.data.FileDataTypeManager shared = ghidra.program.model.data.FileDataTypeManager.openFileArchive(archive, true);
+        try {
+            int transaction = shared.startTransaction("rename");
+            ghidra.program.model.data.DataType type = shared.getDataType("/" + name);
+            ghidra.program.model.data.FunctionDefinition function = (ghidra.program.model.data.FunctionDefinition)
+                ((ghidra.program.model.data.Pointer) ((ghidra.program.model.data.TypeDef) type).getBaseDataType()).getDataType();
+            function.setArguments(new ghidra.program.model.data.ParameterDefinitionImpl(to, function.getArguments()[0].getDataType(), null));
+            shared.endTransaction(transaction, true);
+            shared.save();
+        } finally {
+            shared.close();
+        }
+    }
+
+    /** One type of that name, and no copy of it that Ghidra set aside. */
+    private static void alone(Bench b, String name) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        java.util.List<ghidra.program.model.data.DataType> all = new java.util.ArrayList<>();
+        program.getDataTypeManager().getAllDataTypes(all);
+        java.util.List<String> named = new java.util.ArrayList<>();
+        for (ghidra.program.model.data.DataType each : all) {
+            Bench.check(!each.getName().startsWith(name + ".conflict"), each.getPathName() + " was made");
+            if (each.getName().equals(name) && !(each instanceof ghidra.program.model.data.FunctionDefinition)) named.add(each.getPathName());
+        }
+        Bench.check(named.size() == 1, "one " + name + " expected: " + named);
+    }
+
     private static void hold(Bench b, String name) throws Exception {
         ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
         int change = program.startTransaction("case");
@@ -561,6 +1098,14 @@ final class SharedTypeCases {
         return differences.toString();
     }
 
+    /** What each operand's equate prints. */
+    private static String equates(Bench b) throws Exception {
+        java.util.List<String> all = new java.util.ArrayList<>();
+        ((ghidra.program.model.listing.Program) b.get("program")).getEquateTable().getEquates()
+            .forEachRemaining(each -> { if (each.getReferenceCount() > 0) all.add(each.getDisplayName()); });
+        return all.toString();
+    }
+
     /** The instruction at 0x1000, which the equates name. */
     private static void decode(Bench b) throws Exception {
         ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
@@ -575,13 +1120,23 @@ final class SharedTypeCases {
     }
 
     /** A new archive holding `c` as the writer's, of the library intel, that `bench` reads. */
+    /** `shared` without its look at the libraries: the 8051's `uchar_xdata_ptr` has none. */
+    private static File merged(Bench writer, Bench bench, String c) throws Exception {
+        File archive = bench.newArchive();
+        writer.shareIn(archive);
+        writer.type(Bench.body("c", c, "library", "ite"));
+        writer.mergeTypes(false);
+        bench.shareIn(archive);
+        return archive;
+    }
+
     private static File shared(Bench writer, Bench bench, String c) throws Exception {
         File archive = bench.newArchive();
         writer.shareIn(archive);
         JsonObject body = Bench.body("c", c, "library", "intel");
         writer.type(body);
         Object merge = writer.mergeTypes(false);
-        Bench.check(Bench.list(merge, "unlabelled").equals("[]"), "the writer's type has no library");
+        Bench.check(Bench.list(merge, "unlabelled").equals("[]"), "the writer's type has no library: " + Bench.list(merge, "unlabelled"));
         bench.shareIn(archive);
         return archive;
     }
