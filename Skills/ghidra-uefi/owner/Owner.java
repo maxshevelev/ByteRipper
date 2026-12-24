@@ -2728,16 +2728,49 @@ public class Owner {
         JsonObject withdrawnNow = readWithdrawn();
         JsonObject returnedAs = new JsonObject();
         java.util.List<String> newer = new java.util.ArrayList<>();
+        JsonArray renamed = new JsonArray(), aside = new JsonArray();
+        JsonArray setAside = new JsonArray();
+        java.util.Set<String> told = new java.util.HashSet<>(), givenBack = new java.util.HashSet<>(), stayed = new java.util.HashSet<>();
+        java.util.Set<String> copied = types.copied();
         for (String name : Harvest.takenTypes(program)) {
+            if (!copied.contains(withoutConflictCopy(name)) || !told.add(withoutConflictCopy(name))) continue;
+            JsonObject row = types.underItsName(name, dry);
+            if (row == null) continue;
+            renamed.add(row);
+            givenBack.add(withoutConflictCopy(name));
+        }
+        for (String listed : Harvest.takenTypes(program)) {
+            // A dry run writes nothing: there the copy still has its suffix.
+            String plain = withoutConflictCopy(listed);
+            String name = givenBack.contains(plain) ? plain : listed;
             DataType own = find(manager, name);
             if (own == null) {
-                if (!dry) Harvest.forgetTaken(program, name);
+                if (!dry) Harvest.forgetTaken(program, listed);
                 continue;
             }
+            if (!listed.equals(plain) && name.equals(plain) && Harvest.takenTypes(program).contains(plain)) continue;
             DataType theirs = sharedOf(own, name);
+            // Its plain name is another type's here, or another copy waits for
+            // it too, so it could not be given back: held as before, not the
+            // review's own, and said; a warning while it is not the archive's version.
+            if (!own.getName().equals(plain) && !givenBack.contains(plain) && sharedOf(own, plain) != null) {
+                if (!stayed.add(own.getPathName())) continue;
+                JsonObject stays = types.setAside(own);
+                setAside.add(stays);
+                if (types.isTheirs(own, sharedOf(own, plain))) continue;
+                JsonObject row = new JsonObject();
+                row.addProperty("name", own.getName());
+                row.addProperty("reason", stays.getAsJsonObject("beside").size() == 0
+                    ? "its own content has the name " + plain + " and cannot step aside: the content is this type's, "
+                        + "not another, and is not to be deleted; report it (`ghidra_report_issue`)"
+                    : "the program has another type of the name " + plain + " (`set_aside`): rename that one, or give what "
+                    + "uses it another type and delete it, and the next publish gives this one its name back and brings the archive's version");
+                aside.add(row);
+                continue;
+            }
             if (theirs == null) {
                 if (!dry) {
-                    Harvest.forgetTaken(program, name);
+                    Harvest.forgetTaken(program, listed);
                     Harvest.recordType(program, own.getName(), ExportCode.typeC(own));
                 }
                 returned.add(name);
@@ -2748,6 +2781,9 @@ public class Owner {
                 continue;
             }
             if (types.isTheirs(own, theirs)) continue;
+            // Only the suffix differs: the publish gives the name back, and no more.
+            if (dry && !own.getName().equals(name)
+                && ExportCode.typeC(own).replaceAll("\\.conflict\\d*", "").equals(ExportCode.typeC(theirs))) continue;
             newer.add(name);
             if (dry) {
                 JsonObject row = new JsonObject();
@@ -2758,7 +2794,10 @@ public class Owner {
             }
         }
         JsonArray refused = dry ? cannotTake(newer, updated) : takeAll(newer, updated);
+        refused.addAll(aside);
         if (refused.size() > 0) answer.add("not_taken", refused);
+        if (renamed.size() > 0) answer.add("renamed", renamed);
+        if (setAside.size() > 0) answer.add("set_aside", setAside);
         // TOOL_CONTRACTS §16.1 L5: an own type the archive holds as another
         // module's is that module's. The same text is taken at once; another
         // text is answered as `diverged`, unchanged, for the server to file as
@@ -10767,7 +10806,17 @@ public class Owner {
         for (DataType type : found) {
             if (type.getName().equals(name)) return type;
         }
-        if (name.matches(".*\\.conflict\\d*")) return null;
+        if (name.matches(".*\\.conflict\\d*")) {
+            // Ghidra sorts `X`, `X *`, `X.conflict`, and its lookup of X ends at
+            // the pointer: a copy beside X is looked for here. An archive's copies are nobody's to take: not looked for.
+            java.util.Iterator<DataType> all = manager instanceof FileDataTypeManager
+                ? java.util.Collections.emptyIterator() : manager.getAllDataTypes();
+            while (all.hasNext()) {
+                DataType type = all.next();
+                if (type.getName().equals(name)) return type;
+            }
+            return null;
+        }
         return found.isEmpty() ? null : found.get(0);
     }
 

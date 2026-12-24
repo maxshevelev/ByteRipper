@@ -25,6 +25,11 @@ COPY Skills/review-roles /opt/byteripper/skills/review-roles
 COPY --chmod=755 Scripts/hosting/entrypoint.sh /opt/byteripper/entrypoint.sh
 RUN find /opt/byteripper/ghidra/scripts -type f ! -name '*.java' -delete \
     && printf 'version: %s\nghidra: 12.2, patched by make-patched-ghidra.sh\n' "$VERSION" > /opt/byteripper/VERSION
+# glibc keeps an arena of freed memory per thread, up to eight a core. A publish
+# parses its module on many threads, and each arena kept what one of them freed.
+# Four dry runs of a 12 MiB analysis in a row: a peak of 2.3 GB; with two arenas,
+# and memory given back after each long step (TOOL_CONTRACTS M14), of 0.8 GB.
+ENV MALLOC_ARENA_MAX=2
 VOLUME /data
 EXPOSE 8765
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

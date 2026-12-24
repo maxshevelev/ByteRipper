@@ -345,7 +345,9 @@ half a minute and gigabytes, and several at once ended the server on 2026-12-24 
    reading has stopped, not before.
 6. **What does read every object** — the check of the store, a bundle's export — is an
    administrator's, one at a time.
-7. After each of 3, 5 and 6 the memory taken goes back to the system, after a failure too.
+7. The memory taken goes back to the system after each of 3, 5 and 6, after each long step of a
+   publish, a `ghidra_done` that publishes and a dry run, and at their end — after a failure and
+   after work ended by a close (P16) too.
 
 ## 5. One schema between the parts
 
@@ -944,7 +946,8 @@ and refusal codes that no case names, and fails when there is one.
 | Admission | every rule of §7.6, alone and for a group of candidates where one fails |
 | Publish | first, unchanged, changed; every refusal alone; several at once; with and without review, description, types |
 | Publisher (P17) | a caller naming another in every argument it has; a token of nobody's; a token given away after a publish; the local socket; each job, and the revision before it; the same content published again by another; a history from before the field; a request without a token |
-| Questions about every module (M14) | a publish learns another module's hold of a type and of an entry, and opens no other analysis; a module published while another publish is planned counts with its new holdings; an analysis that cannot be read ends a type write, a library write and a publish with `store_unreadable`, and the writer's way stays closed, while `ghidra_type_definition` and the remarks go on and `ghidra_type_uses` names the module it could not read; an extract cut half way, with a wrong sum or of an older version is made again; one goes with its object; two calls that need the same extract make it once; a type write while extracts are still being made; a relink of many modules, then a publish; one that cannot be written to disk; a type named only in a comment is found; the most used type of the store is answered within a client's time and names every module; six `ghidra_type_uses` at once: one runs, the others are answered or `busy`, and a publish meanwhile is not held up; a question whose client hung up stops, and the next starts only then; the answers with extracts are those without, for every type and entry of a store, on the copy of the real one too; on Linux the memory after a question is that of before it, give or take a stated amount |
+| Questions about every module (M14) | a publish learns another module's hold of a type and of an entry, and opens no other analysis; a module published while another publish is planned counts with its new holdings; an analysis that cannot be read ends a type write, a library write and a publish with `store_unreadable`, and the writer's way stays closed, while `ghidra_type_definition` and the remarks go on and `ghidra_type_uses` names the module it could not read; an extract cut half way, with a wrong sum or of an older version is made again; one goes with its object; two calls that need the same extract make it once; a type write while extracts are still being made; a relink of many modules, then a publish; one that cannot be written to disk; a type named only in a comment is found; the most used type of the store is answered within a client's time and names every module; six `ghidra_type_uses` at once: one runs, the others are answered or `busy`, and a publish meanwhile is not held up; a question whose client hung up stops, and the next starts only then; the answers with extracts are those without, for every type and entry of a store, on the copy of the real one too; on Linux the memory after a question is that of before it, give or take a stated amount, and after repeated publishes and dry runs of a large module the process stays within one |
+| A held type under a name of Ghidra's (§16.1 L3) | a publish and a take with the copy alone, with another X beside it, with two copies and no X; a second publish that finds nothing to rename; the same text and an older one; its signature in the same category; data that changes its size |
 | Dry run | for every publish case: the same plan, and nothing changed in program, project, store and `writes` |
 | Refusal | for every code of every tool: program, states, store, lease and `writes` compared before and after |
 | Writes during a publish | in each phase, on an offered function and on another one |
@@ -1366,7 +1369,7 @@ something to say: `comments_kept`, `comments_from_c`, `comments_not_placed`, `no
 
 Refusals by name: `invalid` (the text does not parse or declares no type, a typedef of itself, a
 width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,
-`no_such_memory`.
+`no_such_memory`, and of shared types `taken_type` and `set_aside` (§16.1).
 
 ### 16.1 A shared type is a library's
 
@@ -1489,7 +1492,18 @@ field's offset or size differs, it still takes it, and its answer lists the type
 locals and data that use it (`types_refreshed`), and a remark with the old and the new layout is
 written on the module's ticket for its verifier. Where the new version renames the type or a field,
 the remark also lists each old name with its new one and the functions whose plates, comments or
-locals still name the old one, for the module's review to correct. A type the archive no longer
+locals still name the old one, for the module's review to correct. A held type the program has only
+under a name Ghidra gave a copy (`X.conflict`) is X again first, here and in a take, and the answer
+says so with the old name and the number of its uses (`types_renamed`, `renamed` in the dry run and
+in a take). A copy whose own content has the name X beside it gets it too: its signature goes to
+`/functions`, its structure under its tag, which the row names (`content`); where that place is taken as well the copy stays, listed
+with no other type beside it, and is reported. Where the program has another type named X, whatever
+its text, or two such copies and no X, all stay as they are: which is meant is the review's to say.
+The answer lists the held one each time, with the others and the number of uses of each
+(`types_set_aside`, `set_aside` in the dry run), until the review has renamed or deleted the others;
+it does not count against the level, and is a warning as well while it is not the archive's version.
+A take of X is of the X the program has; with copies alone — two of them, or one that cannot have
+its name back — it is refused (`set_aside`) and names them. A type the archive no longer
 holds is the module's again, as it is, and the publish says so:
 
 - *Withdrawn as a library's type* — the withdrawal names the type it is (`is`:
@@ -1581,8 +1595,8 @@ L2; nothing of it is lost on the way.
   the same are taken by its review with `take_shared`; nothing is converted by itself.
 
 The publish preview (`types_refresh`) lists what the publish would do to the types first — the
-archive's versions brought in, copies taken or kept as a proposal, the writer's changes offered,
-own types held from this publish on — each with both texts, and writes nothing.
+names given back, the archive's versions brought in, copies taken or kept as a proposal, the
+writer's changes offered, own types held from this publish on — each with both texts, and writes nothing.
 
 **L6. A library's type is the library's structure, under its name.** The person's decision of
 2026-12-21, as L1 made of a type what the registry makes of a function. A type whose layout is a

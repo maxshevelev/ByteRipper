@@ -494,7 +494,12 @@ the library's structure under the library's name where its source has it.
   says so.
 - **Read what a publish says about types:** `types_refreshed` (taken types
   brought to the archive's version), `types_adopted` (own copies of types the
-  archive holds as another module's, now taken), `type_migration` (the
+  archive holds as another module's, now taken), `types_renamed` (held types
+  that had a name of Ghidra's, `X.conflict`, under their own again: the C now
+  prints X), `types_set_aside` (one that keeps such a name because the program
+  has another type named X, or another copy of it, in `beside`: rename the one
+  that is not the library's, or retype what uses it and delete it; where
+  `beside` is empty leave it and report it), `type_migration` (the
   proposal that kept this module's differing copies, below), `type_conflicts`
   (an EC board's differing types, and a withdrawn name the module still
   offers). A remark on the ticket lists a held type's renamed fields with the

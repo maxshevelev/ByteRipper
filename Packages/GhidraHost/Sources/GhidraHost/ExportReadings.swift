@@ -1,5 +1,6 @@
 import CodeAnalysis
 import Foundation
+import PlatformKit
 
 /// What one publish, or its preview, reads out of the owner's export more than
 /// once: the export is the module's whole code as JSON, and each step that
@@ -18,20 +19,48 @@ actor ExportReadings {
     private var joining: [LibraryProposal]?
     private var names: [UInt64: String]?
     private var began = ContinuousClock.now
+    private var givingBack: [Duration] = []
     private var stages: [(name: String, took: Duration)] = []
 
-    /// What ended now began where the stage before it ended.
+    /// What ended now began where the stage before it ended. A stage parses the
+    /// export, which takes many times the memory of its text: what it freed is
+    /// given back before the next one asks for its own (issue 1e108785).
+    /// One that took no time has freed little, and giving back holds up every
+    /// thread that asks for memory meanwhile: not after those.
     func ended(_ stage: String) {
         let now = ContinuousClock.now
         stages.append((stage, now - began))
         began = now
+        guard stages[stages.count - 1].took >= .milliseconds(100) else { return }
+        Platform.giveBackFreedMemory()
+        began = .now
+        givingBack.append(began - now)
+    }
+
+    /// The publish is over: what it read is let go, and its line for the log.
+    func finished(_ what: String) -> String {
+        raw = nil
+        index = nil
+        stored = nil
+        entries = nil
+        joining = nil
+        names = nil
+        let began = ContinuousClock.now
+        Platform.giveBackFreedMemory()
+        givingBack.append(.now - began)
+        return times(what)
     }
 
     /// One line for the log: `publish a36f264e: export 41.2 s, facts 3.0 s`,
     /// the stages that took time.
-    func times(_ what: String) -> String {
-        "\(what): " + stages.filter { $0.took >= .milliseconds(100) }
-            .map { "\($0.name) \(String(format: "%.1f", Double($0.took.components.seconds) + Double($0.took.components.attoseconds) / 1e18)) s" }
+    private func times(_ what: String) -> String {
+        func seconds(_ took: Duration) -> Double {
+            Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18
+        }
+        let took = stages.filter { $0.took >= .milliseconds(100) }.map { "\($0.name) \(String(format: "%.1f", seconds($0.took))) s" }
+        // The longest alone is said: it is how long another call may have stood still.
+        let longest = seconds(givingBack.max() ?? .zero)
+        return "\(what): " + (took + (longest >= 0.01 ? ["memory given back in at most \(String(format: "%.2f", longest)) s"] : []))
             .joined(separator: ", ")
     }
 

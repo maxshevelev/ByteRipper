@@ -137,6 +137,9 @@ public actor GhidraHost {
         /// The types the module took from the shared archive that this publish
         /// brought to the archive's version first (TOOL_CONTRACTS §16.1 L3).
         public var typesRefreshed: [TakenRefreshed] = []
+        /// Held types that had a name of Ghidra's, under their own again (L3).
+        public var typesRenamed: [RenamedType] = []
+        public var typesSetAside: [SetAsideType] = []
         /// Taken types the archive no longer holds: the review's own again.
         public var typesReturned: [String] = []
         /// L5: own types the archive holds as another module's, taken.
@@ -793,7 +796,7 @@ public actor GhidraHost {
     /// Where a publish's time went, to the server's log.
     private nonisolated func sayStages(_ what: String, _ module: SHA256Digest) {
         guard let readings = Self.readings else { return }
-        Task { configuration.log(await readings.times("\(what) \(module.hex.prefix(8))")) }
+        Task { configuration.log(await readings.finished("\(what) \(module.hex.prefix(8))")) }
     }
 
     /// Whether a `/v1/type` body takes a type out of the shared archive.

@@ -306,6 +306,197 @@ final class SharedTypeCases {
             Bench.has(b.c("KA"), "B;");
             Bench.check(b.definition("KA").get("same").getAsBoolean(), b.definition("KA"));
         });
+        bench.test("L2 a take of a type held only as a copy Ghidra set aside ends at its own name", b -> {
+            File archive = shared(writer, b, "typedef int (*KC)(int Theirs); typedef struct _KD { int A; int B; } KD;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef int (*KC)(int Mine); typedef struct _KD { int Mine; } KD; typedef struct _KU { KC Call; KD *Data; } KU;");
+            for (String name : new String[] {"/KC", "/functions/KC", "/KD", "/_KD"}) rename(b, name, name + ".conflict");
+            b.shareIn(archive);
+            JsonObject first = b.type(Bench.body("name", "KC", "take_shared", true));
+            Bench.same(first.get("name").getAsString(), "KC");
+            JsonObject renamed = first.getAsJsonObject("renamed");
+            Bench.same(renamed.get("name").getAsString() + " " + renamed.get("was").getAsString(), "KC KC.conflict");
+            Bench.check(renamed.get("uses").getAsInt() > 0, renamed);
+            JsonObject said = b.type(Bench.body("name", "KD", "take_shared", true));
+            Bench.same(said.get("name").getAsString(), "KD");
+            Bench.check(said.getAsJsonObject("taken").get("layout_changed").getAsBoolean(), said);
+            for (String name : new String[] {"KC", "KD", "_KD"}) alone(b, name);
+            Bench.has(b.c("KC"), "Theirs");
+            Bench.has(b.c("KD"), "B;");
+            Bench.check(!b.c("KU").contains("conflict"), b.c("KU"));
+            listed(b.taken(), "KC", true);
+            listed(b.taken(), "KC.conflict", false);
+        });
+        bench.test("L2 a take says which data changed its size where the type was held as a copy Ghidra set aside", b -> {
+            File archive = shared(writer, b, "typedef struct _KS { int A; int B; } KS;");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef struct _KS { int Mine; } KS;");
+            b.define("typedef struct _KW { KS Inside; int After; } KW;");
+            String plain = sizes(b, archive, "KS");
+            for (String name : new String[] {"/KS", "/_KS"}) rename(b, name, name + ".conflict");
+            Bench.same(sizes(b, archive, "KS"), plain);
+        });
+        bench.test("L2 a take works where a pointer's signature is a copy set aside beside it", b -> {
+            File archive = shared(writer, b, "typedef int (*KP)(int Theirs);");
+            b.shareIn(b.emptyArchive());
+            b.define("typedef int (*KP)(int Mine);");
+            rename(b, "/functions/KP", "/KP.conflict");
+            b.shareIn(archive);
+            b.type(Bench.body("name", "KP", "take_shared", true));
+            Bench.has(b.c("KP"), "Theirs");
+        });
+        for (boolean newer : new boolean[] {false, true}) {
+            bench.test("L3 a taken copy Ghidra set aside beside another type of its name stays held" + (newer ? ", and says that it is not the newer version" : ""), b -> {
+                File archive = shared(writer, b, "typedef struct _KE { int A; int B; } KE;");
+                b.type(Bench.body("name", "KE", "take_shared", true));
+                for (String name : new String[] {"/KE", "/_KE"}) rename(b, name, name + ".conflict");
+                unhold(b, "KE");
+                unhold(b, "_KE");
+                hold(b, "KE.conflict");
+                b.shareIn(b.emptyArchive());
+                b.define("typedef struct _KEO { int Mine; } KEO;");
+                rename(b, "/_KEO", "/_KE");
+                rename(b, "/KEO", "/KE");
+                if (newer) {
+                    writer.define("typedef struct _KE { int A; int B; int Newer; } KE;");
+                    writer.mergeTypes(true);
+                }
+                b.shareIn(archive);
+                for (Object body : new Object[] {Bench.body("dry_run", true), new JsonObject()}) {
+                    JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", (JsonObject) body);
+                    Bench.check(!refreshed.has("returned") && !refreshed.has("updated") && !refreshed.has("renamed"), refreshed);
+                    Bench.check((Bench.row(refreshed, "not_taken", "KE.conflict") != null) == newer, refreshed);
+                    Bench.same(Bench.row(refreshed, "set_aside", "KE.conflict").get("beside"), "{\"/KE\":0}");
+                    listed(b.taken(), "KE.conflict", true);
+                    listed(b.own(), "KE.conflict", false);
+                    Bench.has(b.c("KE"), "Mine");
+                }
+                if (newer) {
+                    // A take of X is of the X the program has: the copy stays.
+                    Bench.check(!b.type(Bench.body("name", "KE", "take_shared", true)).has("renamed"), "the copy was given the name");
+                    Bench.has(b.c("KE"), "Newer");
+                    Bench.check(Bench.row(b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()), "set_aside", "KE.conflict") != null,
+                                "the copy is not told");
+                }
+                // The review settles it: its own X goes, and the name is given back.
+                b.type(Bench.body("name", "KE", "delete", true));
+                JsonObject settled = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+                Bench.check(Bench.row(settled, "renamed", "KE") != null && !settled.has("set_aside"), settled);
+                Bench.check((Bench.row(settled, "updated", "KE") != null) == newer, settled);
+                alone(b, "KE");
+            });
+        }
+        for (boolean take : new boolean[] {false, true}) {
+            bench.test("L3 a function pointer whose signature has its name gets its own back " + (take ? "in a take" : "in a refresh"), b -> {
+                File archive = shared(writer, b, "typedef int (*KH)(int Theirs);");
+                b.type(Bench.body("name", "KH", "take_shared", true));
+                rename(b, "/KH", "/KH.conflict");
+                unhold(b, "KH");
+                hold(b, "KH.conflict");
+                writer.define("typedef int (*KH)(int Theirs, int Newer);");
+                writer.mergeTypes(true);
+                b.shareIn(archive);
+                JsonObject said = take ? b.type(Bench.body("name", "KH", "take_shared", true))
+                    : Bench.row(b.owner("/v1/types/refresh", "refreshTaken", new JsonObject()), "renamed", "KH");
+                Bench.same((take ? said.getAsJsonObject("renamed") : said).get("was").getAsString(), "KH.conflict");
+                Bench.has(b.c("KH"), "Newer");
+                listed(b.taken(), "KH", true);
+                alone(b, "KH");
+            });
+        }
+        bench.test("L3 a copy whose own content has its name gets it back, and the content steps aside", b -> {
+            File archive = shared(writer, b, "typedef int (*KI)(int Theirs); typedef struct _KJ { int A; } KJ;");
+            for (String name : new String[] {"KI", "KJ"}) {
+                b.type(Bench.body("name", name, "take_shared", true));
+                rename(b, "/" + name, "/" + name + ".conflict");
+            }
+            rename(b, "/functions/KI", "/KI");
+            rename(b, "/_KJ", "/KJ");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            for (String name : new String[] {"KI", "KJ"}) {
+                Bench.check(Bench.row(refreshed, "renamed", name) != null && !refreshed.has("set_aside"), refreshed);
+                listed(b.taken(), name, true);
+                alone(b, name);
+            }
+            Bench.has(b.c("KI"), "Theirs");
+            Bench.has(b.c("KJ"), "_KJ");
+            Bench.same(Bench.row(refreshed, "renamed", "KJ").get("content").getAsString(), "_KJ");
+        });
+        bench.test("L3 a typedef whose tag alone is a copy gives the tag its name back", b -> {
+            shared(writer, b, "typedef struct _KM { int A; } KM;");
+            b.type(Bench.body("name", "KM", "take_shared", true));
+            rename(b, "/_KM", "/_KM.conflict");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(refreshed, "renamed", "_KM") != null, refreshed);
+            alone(b, "KM");
+        });
+        bench.test("L3 a copy whose content has nowhere to step aside stays, and is told once", b -> {
+            shared(writer, b, "typedef struct _KN { int A; } KN;");
+            b.type(Bench.body("name", "KN", "take_shared", true));
+            rename(b, "/KN", "/KN.conflict");
+            rename(b, "/_KN", "/KN");
+            b.define("typedef struct _KNO { int Mine; } KNO;");
+            rename(b, "/_KNO", "/_KN");
+            hold(b, "KN.conflict");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("renamed") && refreshed.getAsJsonArray("set_aside").size() == 1, refreshed);
+            Bench.same(Bench.row(refreshed, "set_aside", "KN.conflict").get("beside"), "{}");
+            Bench.has(refused(b, "KN"), "report it");
+        });
+        bench.test("L3 of two copies Ghidra set aside neither is given the name", b -> {
+            File archive = shared(writer, b, "typedef struct _KG { int A; } KG;");
+            b.type(Bench.body("name", "KG", "take_shared", true));
+            b.define("typedef struct _KGO { int Mine; } KGO;");
+            for (String name : new String[] {"/KG", "/_KG"}) rename(b, name, name + ".conflict");
+            rename(b, "/_KGO", "/_KG.conflict1");
+            rename(b, "/KGO", "/KG.conflict1");
+            unhold(b, "KG");
+            unhold(b, "_KG");
+            hold(b, "KG.conflict");
+            JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("renamed") && !refreshed.has("returned"), refreshed);
+            Bench.check(Bench.row(refreshed, "set_aside", "KG.conflict").getAsJsonObject("beside").has("/KG.conflict1"), refreshed);
+            Bench.has(refused(b, "KG"), "/KG.conflict and /KG.conflict1");
+            Bench.has(refused(b, "KG"), "set_aside: ");
+            unhold(b, "KG.conflict");
+            hold(b, "KG");
+            writer.define("typedef struct _KG { int A; int Newer; } KG;");
+            writer.mergeTypes(true);
+            b.shareIn(archive);
+            refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(!refreshed.has("updated") && refreshed.has("set_aside") && refreshed.has("not_taken"), refreshed);
+            listed(b.taken(), "KG", true);
+        });
+        for (boolean newer : new boolean[] {false, true}) {
+            bench.test("L3 a refresh knows a taken type listed as a copy Ghidra set aside" + (newer ? ", and brings its newer version" : ""), b -> {
+                File archive = shared(writer, b, "typedef int (*KR)(int Theirs);");
+                b.type(Bench.body("name", "KR", "take_shared", true));
+                for (String name : new String[] {"/KR", "/functions/KR"}) rename(b, name, name + ".conflict");
+                unhold(b, "KR");
+                hold(b, "KR.conflict");
+                library(b, "KR.conflict", "edk2");
+                if (newer) {
+                    writer.define("typedef int (*KR)(int Theirs, int Newer);");
+                    writer.mergeTypes(true);
+                    b.shareIn(archive);
+                }
+                JsonObject dry = b.owner("/v1/types/refresh", "refreshTaken", Bench.body("dry_run", true));
+                Bench.check(!dry.has("returned") && (Bench.row(dry, "updated", "KR") != null) == newer
+                    && Bench.row(dry, "renamed", "KR") != null, dry);
+                listed(b.taken(), "KR.conflict", true);
+                JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+                Bench.check(!refreshed.has("returned") && (Bench.row(refreshed, "updated", "KR") != null) == newer
+                    && Bench.row(refreshed, "renamed", "KR") != null, refreshed);
+                listed(b.taken(), "KR", true);
+                listed(b.taken(), "KR.conflict", false);
+                listed(b.own(), "KR", false);
+                JsonObject again = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+                Bench.check(!again.has("renamed") && !again.has("set_aside"), again);
+                Bench.same(Harvest.typeLibraries((ghidra.program.model.listing.Program) b.get("program")), "{KR=edk2}");
+                Bench.has(b.c("KR"), newer ? "Newer" : "Theirs");
+                alone(b, "KR");
+            });
+        }
         bench.test("L3 a typedef of a pointer is not taken again when its structure changes", b -> {
             File archive = shared(writer, b, "typedef struct _KB { int A; } KB; typedef struct _KB *PKB;");
             for (String name : new String[] {"KB", "PKB"}) b.type(Bench.body("name", name, "take_shared", true));
@@ -1037,6 +1228,55 @@ final class SharedTypeCases {
         int transaction = program.startTransaction("move");
         program.getDataTypeManager().getDataType(path).setCategoryPath(new ghidra.program.model.data.CategoryPath(category));
         program.endTransaction(transaction, true);
+    }
+
+    /** The program's type at `path` under the name and in the category of `to`, as an older take left it. */
+    private static void rename(Bench b, String path, String to) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        int transaction = program.startTransaction("rename"), slash = to.lastIndexOf('/');
+        program.getDataTypeManager().getDataType(path).setNameAndCategory(
+            new ghidra.program.model.data.CategoryPath(slash == 0 ? "/" : to.substring(0, slash)), to.substring(slash + 1));
+        program.endTransaction(transaction, true);
+    }
+
+    /** What a take of `name` says of sizes, the program as it was after. */
+    private static String sizes(Bench b, File archive, String name) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        ghidra.program.model.address.Address at = program.getMinAddress();
+        int transaction = program.startTransaction("sizes");
+        try {
+            program.getListing().clearCodeUnits(at, at.add(15), false);
+            program.getListing().createData(at, Owner.find(program.getDataTypeManager(), name));
+            b.shareIn(archive);
+            JsonObject said = b.type(Bench.body("name", name, "take_shared", true));
+            Bench.check(said.has("resized"), said);
+            return said.get("resized").toString();
+        } finally {
+            program.endTransaction(transaction, false);
+            b.shareIn(b.emptyArchive());
+        }
+    }
+
+    private static void library(Bench b, String name, String library) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        int change = program.startTransaction("case");
+        Harvest.recordLibrary(program, name, library);
+        program.endTransaction(change, true);
+    }
+
+    private static String refused(Bench b, String name) throws Exception {
+        try {
+            return "taken: " + b.type(Bench.body("name", name, "take_shared", true));
+        } catch (Owner.Failure failure) {
+            return failure.code + ": " + failure.getMessage();
+        }
+    }
+
+    private static void unhold(Bench b, String name) throws Exception {
+        ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+        int change = program.startTransaction("case");
+        Harvest.forgetTaken(program, name);
+        program.endTransaction(change, true);
     }
 
     /** `name` as the writer has it, beside the program's own, as an earlier take left it. */

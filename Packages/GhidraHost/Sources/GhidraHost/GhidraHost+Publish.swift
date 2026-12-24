@@ -453,6 +453,8 @@ extension GhidraHost {
         publication.typesReturned = refreshed.returned
         publication.typesAdopted = refreshed.adopted
         publication.typesHeld = refreshed.held
+        publication.typesRenamed = refreshed.renamed
+        publication.typesSetAside = refreshed.setAside
         publication.typesReturnedAs = refreshed.returnedAs
         publication.typeMigration = refreshed.migration
         publication.typesVersion = journal.typesVersion?.version

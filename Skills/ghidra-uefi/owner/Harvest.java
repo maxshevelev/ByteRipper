@@ -644,9 +644,10 @@ final class Harvest {
         return all;
     }
 
+    /** Whose library a type is said to be, or that said no more with null. */
     static void recordLibrary(Program program, String name, String library) {
         TreeMap<String, String> all = typeLibraries(program);
-        if (library.equals(all.put(name, library))) return;
+        if (library == null ? all.remove(name) == null : library.equals(all.put(name, library))) return;
         JsonObject stored = new JsonObject();
         all.forEach(stored::addProperty);
         program.getOptions(OPTIONS).setString(LIBRARIES, stored.toString());

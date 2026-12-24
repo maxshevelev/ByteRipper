@@ -172,6 +172,9 @@ final class Types {
         DataType type;
         boolean shared = take;
         if (take) {
+            JsonObject renamed = underItsName(name, false);
+            if (renamed != null) answer.add("renamed", renamed);
+            else if (ownCopy(name) != null) refuseSetAside(Owner.withoutConflictCopy(name));
             Resized resized = new Resized(Set.of(name));
             String revision = says(body, "revision") ? body.get("revision").getAsString().trim() : null;
             DataType own = ownCopy(name);
@@ -1807,6 +1810,155 @@ final class Types {
         along.removeAll(parts);
         for (String came : along) Harvest.recordTaken(program, came);
         return taken;
+    }
+
+    /**
+     * A type held only as `X.conflict`, as an earlier build's merge left it, is
+     * X again before it is taken or refreshed: the archive knows no such name,
+     * and a take keeps the one it finds. Its tag or signature likewise. Where
+     * the program has another type of the plain name, both stay as they are:
+     * which of the two is meant is the review's to say. The answer is what was
+     * renamed — the name, the one it had and how many places use it — or null;
+     * `dry` writes nothing.
+     */
+    JsonObject underItsName(String name, boolean dry) throws Exception {
+        DataType own = ownCopy(Owner.withoutConflictCopy(name));
+        if (own == null) return null;
+        List<DataType> named = copiesAndAll(plainName(own));
+        // The signature may have its name and only the typedef over it the suffix.
+        for (DataType each : named) {
+            if (!is(each, own) && is(content(each), own)) {
+                own = each;
+                break;
+            }
+        }
+        DataType held = own, inside = content(own);
+        named.removeIf(each -> is(each, held) || is(each, inside));
+        if (!named.isEmpty()) return null;
+        // Its own content under the name it is to have, in its category: the
+        // content steps aside, a signature to where Ghidra keeps them, a
+        // structure or an enum to its tag.
+        CategoryPath functions = new CategoryPath("/functions");
+        boolean blocked = inside != null && !plainName(own).equals(own.getName()) && inside.getName().equals(plainName(own))
+            && inside.getCategoryPath().equals(own.getCategoryPath());
+        boolean aside = blocked && (inside instanceof FunctionDefinition
+            ? !own.getCategoryPath().equals(functions) && manager.getDataType(functions, inside.getName()) == null
+            : copiesAndAll("_" + inside.getName()).isEmpty());
+        DataType told = aside || plainNameFree(own) ? own : plainNameFree(inside) ? inside : null;
+        if (told == null) return null;
+        JsonObject row = new JsonObject();
+        row.addProperty("name", plainName(told));
+        row.addProperty("was", told.getName());
+        row.addProperty("uses", owner.typeUsedBy(told, Integer.MAX_VALUE).size());
+        // What names the structure itself prints its tag from now on.
+        if (aside && !(inside instanceof FunctionDefinition)) row.addProperty("content", "_" + inside.getName());
+        if (dry) return row;
+        if (aside && inside instanceof FunctionDefinition) inside.setCategoryPath(functions);
+        else if (aside) inside.setName("_" + inside.getName());
+        plainly(own);
+        plainly(inside);
+        return row;
+    }
+
+    /** The plain names of every copy the program holds: almost always none, and then nothing is to be given back. */
+    java.util.Set<String> copied() {
+        java.util.Set<String> names = new HashSet<>();
+        for (Iterator<DataType> all = manager.getAllDataTypes(); all.hasNext(); ) {
+            DataType each = all.next();
+            if (each instanceof Pointer || each instanceof Array) continue;
+            if (each.getName().contains(".conflict")) names.add(plainName(each));
+            // Only the tag may have the suffix; the typedef over it is what is held.
+            if (each instanceof TypeDef && content(each) instanceof DataType inside && inside.getName().contains(".conflict")) names.add(plainName(each));
+        }
+        return names;
+    }
+
+    /** Refused where the program has only copies of the type, or one whose name its own content keeps: which is meant is the review's to say. */
+    private void refuseSetAside(String name) throws Owner.Failure {
+        List<DataType> all = copiesAndAll(name);
+        DataType own = ownCopy(name);
+        List<String> copies = new ArrayList<>();
+        for (DataType each : all) {
+            if (!each.getName().equals(name) && (!own.getName().equals(name) || is(content(each), own))
+                && all.stream().noneMatch(other -> !is(other, each) && is(content(other), each))) copies.add(each.getPathName());
+        }
+        if (copies.isEmpty()) return;
+        throw new Owner.Failure(409, "set_aside", "the program holds " + name + " only as " + String.join(" and ", copies)
+            + (copies.size() > 1 ? ": rename the ones that are not it, or give what uses them another type and delete them, and take it then"
+                                 : ", and its name cannot be given back: report it (`ghidra_report_issue`)") + "; nothing was changed");
+    }
+
+    /**
+     * The program's types of a name and the copies of it Ghidra set aside, in
+     * any category. Looked through one by one: Ghidra sorts `X`, `X *`,
+     * `X.conflict`, and its lookup of X ends at the pointer.
+     */
+    private List<DataType> copiesAndAll(String name) {
+        List<DataType> found = new ArrayList<>();
+        for (Iterator<DataType> all = manager.getAllDataTypes(); all.hasNext(); ) {
+            DataType each = all.next();
+            if (each instanceof Pointer || each instanceof Array || !each.getName().startsWith(name)) continue;
+            if (plainName(each).equals(name)) found.add(each);
+        }
+        return found;
+    }
+
+    /**
+     * A held copy that keeps the name Ghidra gave it, for the review: the types
+     * of its plain name beside it, and how many places use each.
+     */
+    JsonObject setAside(DataType copy) {
+        DataType inside = content(copy);
+        List<DataType> named = copiesAndAll(plainName(copy));
+        named.removeIf(each -> is(each, copy) || is(each, inside));
+        JsonObject row = new JsonObject(), beside = new JsonObject();
+        for (DataType each : named) {
+            if (named.stream().anyMatch(other -> is(content(other), each) && !is(other, each))) continue;
+            beside.addProperty(each.getPathName(), owner.typeUsedBy(each, Integer.MAX_VALUE).size());
+        }
+        row.addProperty("name", copy.getName());
+        row.addProperty("uses", owner.typeUsedBy(copy, Integer.MAX_VALUE).size());
+        row.add("beside", beside);
+        return row;
+    }
+
+    /** A copy Ghidra set aside whose own name no other type has: a signature and its typedef may share one, in two categories. */
+    private boolean plainNameFree(DataType type) {
+        if (type == null || plainName(type).equals(type.getName())) return false;
+        for (DataType each : copiesAndAll(plainName(type))) {
+            if (!each.getName().equals(plainName(type))) continue;
+            boolean pair = each instanceof TypeDef && type instanceof FunctionDefinition
+                || each instanceof FunctionDefinition && type instanceof TypeDef;
+            if (!pair || each.getCategoryPath().equals(type.getCategoryPath())) return false;
+        }
+        return true;
+    }
+
+    /** The type under its plain name, where that is free, and with it what the review recorded of it. */
+    private void plainly(DataType type) throws Exception {
+        if (!plainNameFree(type)) return;
+        String left = type.getName(), name = plainName(type);
+        type.setName(name);
+        if (Harvest.reviewTypes(program).containsKey(left)) {
+            Harvest.forgetType(program, left);
+            Harvest.recordType(program, name, ExportCode.typeC(type));
+        }
+        if (Harvest.takenTypes(program).contains(left)) {
+            Harvest.forgetTaken(program, left);
+            Harvest.recordTaken(program, name);
+        }
+        String library = Harvest.typeLibraries(program).get(left);
+        if (library != null) {
+            if (!Harvest.typeLibraries(program).containsKey(name)) Harvest.recordLibrary(program, name, library);
+            Harvest.recordLibrary(program, left, null);
+        }
+        JsonObject shown = Harvest.displays(program).get(left);
+        if (shown != null) {
+            for (String field : shown.keySet()) {
+                Harvest.recordDisplay(program, name, field, shown.getAsJsonObject(field));
+                Harvest.recordDisplay(program, left, field, null);
+            }
+        }
     }
 
     /** Whether the archive's type of that name can be taken: refused if not, with nothing written either way. */

@@ -43,7 +43,27 @@ extension GhidraHost {
         }
     }
 
+    /// A held type found under a name of Ghidra's (`X.conflict`), under its own
+    /// again: the C of every place that uses it reads the new name (§16.1 L3).
+    public struct RenamedType: Codable, Sendable, Equatable {
+        public var name: String
+        public var was: String
+        /// The tag its structure, that had this name, has now.
+        public var content: String?
+        public var uses: Int
+    }
+
+    /// A held type that keeps a name of Ghidra's, because the program has other
+    /// types of its own name (`beside`, with their uses): the review settles it.
+    public struct SetAsideType: Codable, Sendable, Equatable {
+        public var name: String
+        public var uses: Int
+        public var beside: [String: Int]
+    }
+
     struct TakenRefresh: Sendable {
+        var setAside: [SetAsideType] = []
+        var renamed: [RenamedType] = []
         var updated: [TakenRefreshed] = []
         var returned: [String] = []
         /// L5: own types the archive holds as another module's, now taken.
@@ -120,6 +140,8 @@ extension GhidraHost {
             }
             let data = try await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(withJSONObject: body))
             struct Answer: Decodable {
+                var renamed: [RenamedType]?
+                var setAside: [SetAsideType]?
                 var updated: [TakenRefreshed]?
                 var returned: [String]?
                 var adopted: [String]?
@@ -128,12 +150,15 @@ extension GhidraHost {
                 var diverged: [DivergedType]?
                 var notTaken: [NotTaken]?
                 private enum CodingKeys: String, CodingKey {
-                    case updated, returned, adopted, held, diverged
+                    case renamed, updated, returned, adopted, held, diverged
                     case notTaken = "not_taken"
+                    case setAside = "set_aside"
                     case returnedAs = "returned_as"
                 }
             }
             let answer = try JSONDecoder().decode(Answer.self, from: data)
+            done.renamed = answer.renamed ?? []
+            done.setAside = answer.setAside ?? []
             done.updated = answer.updated ?? []
             done.returned = answer.returned ?? []
             done.adopted = answer.adopted ?? []
@@ -167,6 +192,11 @@ extension GhidraHost {
         // when a publish commits — a refused one would leave no remark, and the
         // next refresh finds nothing changed.
         noteLayoutsMoved(done.updated, module: module, revision: nil)
+        // A publish refused after this answers with its refusal alone.
+        if !done.renamed.isEmpty {
+            configuration.log("types of \(module.hex.prefix(8)) under their own name again: "
+                + done.renamed.map { "\($0.was) -> \($0.name), \($0.uses) uses" }.joined(separator: "; "))
+        }
         return done
     }
 
@@ -177,7 +207,8 @@ extension GhidraHost {
     }
 
     /// What `refreshTaken` would do, nothing written: the publish preview's
-    /// `types_refresh` — taken types the archive changed (`updated`, both
+    /// `types_refresh` — held types given their own name back (`renamed`) or that cannot
+    /// have it (`set_aside`), taken types the archive changed (`updated`, both
     /// texts), taken types it no longer holds (`returned`), own copies L5
     /// would take (`adopted`) or keep as a proposal first (`diverged`, both
     /// texts). Nil when the owner could not say.
@@ -186,7 +217,7 @@ extension GhidraHost {
             withJSONObject: ["dry_run": true, "migrate": migrates(module)])),
               let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var preview: [String: Any] = [:]
-        for key in ["updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
+        for key in ["renamed", "set_aside", "updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
         if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
         return preview
     }

@@ -171,6 +171,8 @@ public struct PublishAnswer: Codable, Sendable {
     public var typesAdopted: [String]?
     /// Types this module wrote, the library's from this publish on (§16.1 L2).
     public var typesHeld: [String]?
+    public var typesRenamed: [GhidraHost.RenamedType]?
+    public var typesSetAside: [GhidraHost.SetAsideType]?
     /// Types the archive withdrew as a library's, with the library's type each
     /// is: unfinished work of this review until what uses them is retyped.
     public var typesReturnedAs: [String: String]?
@@ -222,6 +224,8 @@ public struct PublishAnswer: Codable, Sendable {
         typesReturned = publication.flatMap { $0.typesReturned.isEmpty ? nil : $0.typesReturned }
         typesAdopted = publication.flatMap { $0.typesAdopted.isEmpty ? nil : $0.typesAdopted }
         typesHeld = publication.flatMap { $0.typesHeld.isEmpty ? nil : $0.typesHeld }
+        typesRenamed = publication.flatMap { $0.typesRenamed.isEmpty ? nil : $0.typesRenamed }
+        typesSetAside = publication.flatMap { $0.typesSetAside.isEmpty ? nil : $0.typesSetAside }
         typesReturnedAs = publication.flatMap { $0.typesReturnedAs.isEmpty ? nil : $0.typesReturnedAs }
         typeMigration = publication?.typeMigration
         libraryTakenAsOrigin = publication.flatMap { $0.libraryTakenAsOrigin.isEmpty ? nil : $0.libraryTakenAsOrigin }
@@ -251,6 +255,8 @@ public struct PublishAnswer: Codable, Sendable {
         case typesReturned = "types_returned"
         case typesAdopted = "types_adopted"
         case typesHeld = "types_held"
+        case typesRenamed = "types_renamed"
+        case typesSetAside = "types_set_aside"
         case typesReturnedAs = "types_returned_as"
         case typeMigration = "type_migration"
         case libraryTakenAsOrigin = "library_taken_as_origin"
