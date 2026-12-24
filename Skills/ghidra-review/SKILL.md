@@ -117,7 +117,7 @@ the owner out.
   - **On `identify: true`** (in `catalog` or in `code_catalog_link`'s answer): the dump's modules differ from every firmware already known for its board, so the server cannot tell which it is. Name the version, the model, or both, by the same order of evidence: the version from the BIOS version string, the model from DMI's product name, or the brief or the person. Call `code_catalog_link` again with them. Until then the module stands under its board as "Not identified"; go on with the review meanwhile.
   - **A board is never "not known."** When nothing names the board, call nothing and say so in your report: the module waits under "Unknown" until the board is named. Only the model may be left empty, and only on the person's word that it is not known. A subagent never asks the person; the session that briefed it does. Waiting for the board never stops the review.
   - Never take a board, model or version from the file's name or from a sibling module. DMI names the model more often than the board, and a repairer may have rewritten it: when it disagrees with the brief, report both and call nothing.
-  - An EC chip read names no board in its bytes: its board comes from the brief or the person. An EC image cut from a BIOS dump follows C5.
+  - An EC chip read names no board in its bytes: its board comes from the brief or the person. An EC image cut from a BIOS dump follows CATALOG C5.
   - Withdraw a link only on the person's word (`word: person`).
   - Until the server lists `code_catalog_link`, write the board, model and version you found, with `word` and `quote`, into your report instead.
   Why: the catalogue shows which boards' firmware is reviewed, and a firmware named on a guess puts a module under the wrong unit.
