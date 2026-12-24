@@ -666,12 +666,94 @@ final class Types {
             lone.close();
         }
 
+        /** What a function type of the text is called while it is read, before its name. */
+        private static final String STAND_IN = "__byteripper_text_";
+        /** The function types the text defines that the program or an archive has too. */
+        private final Set<String> stoodIn = new LinkedHashSet<>();
+
+        /**
+         * The text with its known function types under other names. A parameter's
+         * type can hold a slot of the very function the text defines: the old one
+         * comes along with it, and Ghidra's parser then keeps the old one and
+         * drops the text's without a word (issue 9f64db3d).
+         */
+        private String standIn(String part) {
+            for (String name : stoodIn) part = part.replaceAll("\\b" + name + "\\b", STAND_IN + name);
+            return part;
+        }
+
+        private void findStandIns(List<DataTypeManager> lookups) {
+            String bare = c.replaceAll("(?s)/\\*.*?\\*/|//[^\\n]*", " ");
+            // `R (EFIAPI *X)(` or `R X(`: a parameter that is a function pointer is neither.
+            String bracketed = "\\(\\s*(?:[A-Za-z_]\\w*\\s+)*\\*?\\s*(?:const\\s+)?";
+            Matcher typedef = Pattern.compile("\\btypedef\\b[^;{}()]*?(?:" + bracketed + "([A-Za-z_]\\w*)\\s*\\)\\s*\\("
+                + "|\\b([A-Za-z_]\\w*)\\s*\\((?!" + bracketed.substring("\\(".length()) + "[A-Za-z_]\\w*\\s*\\)\\s*\\())").matcher(bare);
+            while (typedef.find()) {
+                String name = typedef.group(1) != null ? typedef.group(1) : typedef.group(2);
+                for (DataTypeManager each : lookups) {
+                    List<DataType> found = new ArrayList<>();
+                    Owner.findNamed(each, name, found);
+                    if (found.stream().anyMatch(one -> one.getName().equals(name) && content(one) instanceof FunctionDefinition)) stoodIn.add(name);
+                }
+            }
+        }
+
+        /** The names the text gave, on its own types: what came along under one gives way. */
+        private void giveNamesBack() throws Exception {
+            if (stoodIn.isEmpty()) return;
+            for (String name : stoodIn) {
+                List<DataType> all = new ArrayList<>();
+                lone.getAllDataTypes(all);
+                for (DataType each : all) {
+                    if (each.isDeleted() || !each.getName().equals(STAND_IN + name)) continue;
+                    DataType came = lone.getDataType(each.getCategoryPath(), name);
+                    if (came != null) {
+                        lone.replaceDataType(came, each, false);
+                        if (lone.contains(came)) lone.remove(came);
+                    }
+                    each.setName(name);
+                }
+            }
+            // A field or a parameter may be called as its type is.
+            List<DataType> all = new ArrayList<>();
+            lone.getAllDataTypes(all);
+            for (DataType each : all) {
+                if (each instanceof Composite composite) {
+                    for (DataTypeComponent field : composite.getDefinedComponents()) {
+                        String called = field.getFieldName();
+                        if (called != null && called.startsWith(STAND_IN)) field.setFieldName(called.substring(STAND_IN.length()));
+                    }
+                } else if (each instanceof FunctionDefinition function) {
+                    ghidra.program.model.data.ParameterDefinition[] arguments = function.getArguments();
+                    boolean any = false;
+                    for (ghidra.program.model.data.ParameterDefinition argument : arguments) {
+                        if (argument.getName() == null || !argument.getName().startsWith(STAND_IN)) continue;
+                        argument.setName(argument.getName().substring(STAND_IN.length()));
+                        any = true;
+                    }
+                    if (any) function.setArguments(arguments);
+                }
+            }
+            // None may reach the program: one left is a defect of ours, said and not written.
+            for (DataType each : all) {
+                boolean left = !each.isDeleted() && !(each instanceof Pointer) && !(each instanceof Array) && each.getName().contains(STAND_IN);
+                if (!each.isDeleted() && each instanceof Composite composite) {
+                    for (DataTypeComponent field : composite.getDefinedComponents()) {
+                        left |= field.getFieldName() != null && field.getFieldName().contains(STAND_IN);
+                    }
+                }
+                if (each instanceof Enum values) for (String member : values.getNames()) left |= member.contains(STAND_IN);
+                if (left) throw new IllegalStateException("the text's name was not given back to " + each.getPathName().replace(STAND_IN, ""));
+            }
+        }
+
         /** The text read, looking names up in the program, the shared types and EDK2. */
         void read() throws Exception {
             List<DataTypeManager> lookups = new ArrayList<>();
             lookups.add(manager);
             if (owner.reviewImports() != null) lookups.add(owner.reviewImports());
             if (owner.edk2Types() != null) lookups.add(owner.edk2Types());
+            findStandIns(lookups);
             Set<String> bodies = new HashSet<>(declaredNames(c));
             Map<String, DataType> typedefs = new HashMap<>();
             Set<String> names = new LinkedHashSet<>(), mentioned = new LinkedHashSet<>();
@@ -699,7 +781,7 @@ final class Types {
                 CParser parser = new CParser(lone, true, lookups.toArray(new DataTypeManager[0]));
                 DataType parsed;
                 try {
-                    parsed = parser.parse(part);
+                    parsed = parser.parse(standIn(part));
                 } catch (Exception error) {
                     throw refusal(error.getMessage());
                 }
@@ -710,10 +792,17 @@ final class Types {
                 typedefs.putAll(parser.getTypes());
                 callbacks.addAll(parser.getFunctions().keySet());
             }
+            for (String name : stoodIn) {
+                if (names.remove(STAND_IN + name)) names.add(name);
+                DataType typedef = typedefs.remove(STAND_IN + name);
+                if (typedef != null) typedefs.put(name, typedef);
+                if (callbacks.remove(STAND_IN + name)) callbacks.add(name);
+            }
+            giveNamesBack();
             callbacks.removeAll(typedefs.keySet());
             if (last == null || names.isEmpty()) throw new Owner.Failure(400, "invalid", "the C declares no type; a function type is written "
                 + "`typedef R NAME(…);`");
-            String end = Owner.withoutConflictCopy(last.getName());
+            String end = Owner.withoutConflictCopy(last.getName()).replace(STAND_IN, "");
             mentioned.removeAll(names);
             List<DataType> types = new ArrayList<>();
             for (String name : names) {
@@ -776,7 +865,8 @@ final class Types {
             }
         }
 
-        private Owner.Failure refusal(String said) {
+        private Owner.Failure refusal(String message) {
+            String said = String.valueOf(message).replace(STAND_IN, "");
             Matcher missing = Pattern.compile("Undefined data type \"([A-Za-z_][A-Za-z0-9_]*)\"").matcher(String.valueOf(said));
             if (!missing.find()) return new Owner.Failure(400, "invalid", "the C does not parse: " + said);
             return new Owner.Failure(400, "unknown_type", "the C names a type nobody holds: " + missing.group(1) + " ("

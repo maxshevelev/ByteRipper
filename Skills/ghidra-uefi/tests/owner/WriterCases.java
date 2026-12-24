@@ -75,9 +75,17 @@ final class WriterCases {
         put(bytes, 0x10, 0xB8, 0xF8, 0x0C, 0, 0, 0xC3);                   // Second: mov eax,0xcf8; ret
         put(bytes, 0x20, 0x31, 0xC9, 0x90, 0xEB, 0xEB);                   // Third: xor ecx,ecx; nop; jmp Second
         put(bytes, 0x40, 0x4C, 0x8D, 0x05, 0xB9, 0xFF, 0xFF, 0xFF, 0x41, 0xB8, 0x10, 0x10, 0, 0, 0xC3); // Gives: lea r8,[First]; mov r8d,0x1010; ret
+        // Counts: xor eax,eax; L: inc eax; cmp eax,ecx; jl L; ret
+        put(bytes, 0xE00, 0x31, 0xC0, 0xFF, 0xC0, 0x39, 0xC8, 0x7C, 0xFA, 0xC3);
+        // Slot: sub rsp,28h; mov [rsp+20h],ecx; lea rcx,[rsp+20h]; call First; mov eax,[rsp+20h]; add rsp,28h; ret
+        put(bytes, 0xE20, 0x48, 0x83, 0xEC, 0x28, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x8D, 0x4C, 0x24, 0x20,
+            0xE8, 0xCE, 0xF1, 0xFF, 0xFF, 0x8B, 0x44, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x28, 0xC3);
+        // Slots: sub rsp,28h; mov [rsp+20h],ecx; mov [rsp+24h],edx; First(&[rsp+20h]); First(&[rsp+24h]); add rsp,28h; ret
+        put(bytes, 0xE60, 0x48, 0x83, 0xEC, 0x28, 0x89, 0x4C, 0x24, 0x20, 0x89, 0x54, 0x24, 0x24, 0x48, 0x8D, 0x4C, 0x24, 0x20,
+            0xE8, 0x8A, 0xF1, 0xFF, 0xFF, 0x48, 0x8D, 0x4C, 0x24, 0x24, 0xE8, 0x80, 0xF1, 0xFF, 0xFF, 0x48, 0x83, 0xC4, 0x28, 0xC3);
         Bench bench = new Bench("x86:LE:64:default", 0x1000, bytes, null);
         int transaction = bench.program.startTransaction("functions");
-        for (long entry : new long[] {0x1000, 0x1010, 0x1020, 0x1040}) {
+        for (long entry : new long[] {0x1000, 0x1010, 0x1020, 0x1040, 0x1E00, 0x1E20, 0x1E60}) {
             var decode = new DisassembleCommand(at(bench, entry), null, true);
             var make = new CreateFunctionCmd(at(bench, entry));
             Bench.check(decode.applyTo(bench.program, TaskMonitor.DUMMY) && make.applyTo(bench.program, TaskMonitor.DUMMY)
@@ -112,6 +120,76 @@ final class WriterCases {
                 });
             }
         }
+        // §14.4 V9: a transfer that found no name at the place changes none.
+        for (String entry : new String[] {"0x1E20", "0x1E00"}) {
+            bench.test("V9 a transfer never changes the name a review gave, in " + entry, b -> {
+                Variables variables = (Variables) b.get("variables");
+                Bench.Write write = variables::write;
+                JsonObject local = null;
+                for (var each : ((JsonObject) b.call("function", entry, java.util.Map.of())).getAsJsonArray("locals")) {
+                    if (local == null) local = each.getAsJsonObject();
+                }
+                Bench.check(local != null, "no local in " + entry);
+                JsonObject item = body("{'function': '" + entry + "', 'name': 'Reviewed'}");
+                for (String key : new String[] {"storage", "first_use"}) {
+                    if (local.has(key) && !local.get(key).isJsonNull()) item.add(key, local.get(key));
+                }
+                JsonObject sent = item.deepCopy();
+                sent.addProperty("only_unnamed", true);
+                b.write("/v1/rename/variable", write, sent);
+                JsonObject again = b.write("/v1/rename/variable", write, sent);
+                Bench.check(again.has("unchanged") && again.get("unchanged").getAsBoolean(), again);
+                sent.addProperty("name", "Carried");
+                Owner.Failure refused = b.failure("named_already", x -> x.write("/v1/rename/variable", write, sent));
+                Bench.has(refused.getMessage(), "Reviewed");
+                // The holder's own call still renames it.
+                item.addProperty("name", "Renamed");
+                Bench.has(b.write("/v1/rename/variable", write, item).toString(), "Renamed");
+            });
+        }
+        bench.test("V9 a transfer's wider type does not take in a name a review gave", b -> {
+            Variables variables = (Variables) b.get("variables");
+            Bench.Write write = variables::write;
+            String all = ((JsonObject) b.call("function", "0x1E60", java.util.Map.of())).getAsJsonArray("locals").toString();
+            Bench.has(all, "Stack[-0x4]:4");
+            Bench.has(all, "Stack[-0x8]:4");
+            b.write("/v1/rename/variable", write, body("{'function': '0x1E60', 'storage': 'Stack[-0x4]:4', 'name': 'Inner'}"));
+            JsonObject wide = body("{'function': '0x1E60', 'storage': 'Stack[-0x8]:4', 'name': 'Whole', 'type': 'longlong', 'only_unnamed': true}");
+            Bench.has(b.failure("named_already", x -> x.write("/v1/rename/variable", write, wide)).getMessage(), "Inner");
+            wide.remove("only_unnamed");
+            Bench.has(b.write("/v1/rename/variable", write, wide).toString(), "locals_removed");
+        });
+        bench.test("V9 a value joined to a named one is not renamed by a transfer", b -> {
+            Variables variables = (Variables) b.get("variables");
+            Bench.Write write = variables::write;
+            JsonObject local = ((JsonObject) b.call("function", "0x1E00", java.util.Map.of())).getAsJsonArray("locals").get(0).getAsJsonObject();
+            JsonObject item = body("{'function': '0x1E00', 'name': 'Count'}");
+            for (String key : new String[] {"storage", "first_use"}) {
+                if (local.has(key) && !local.get(key).isJsonNull()) item.add(key, local.get(key));
+            }
+            b.write("/v1/rename/variable", write, item);
+            String other = "0x1E00".equalsIgnoreCase(item.get("first_use").getAsString()) ? "0x1E02" : "0x1E00";
+            JsonObject sent = body("{'function': '0x1E00', 'storage': 'HASH:00000000:4', 'first_use': '" + other + "', 'name': 'Carried', 'only_unnamed': true}");
+            Bench.has(b.failure("named_already", x -> x.write("/v1/rename/variable", write, sent)).getMessage(), "Count");
+        });
+        bench.test("V9 a transfer keeps the type a review set on a variable without a name", b -> {
+            Variables variables = (Variables) b.get("variables");
+            Bench.Write write = variables::write;
+            JsonObject local = ((JsonObject) b.call("function", "0x1E20", java.util.Map.of())).getAsJsonArray("locals").get(0).getAsJsonObject();
+            JsonObject item = body("{'function': '0x1E20', 'type': 'float'}");
+            for (String key : new String[] {"storage", "first_use"}) {
+                if (local.has(key) && !local.get(key).isJsonNull()) item.add(key, local.get(key));
+            }
+            b.write("/v1/rename/variable", write, item);
+            item.addProperty("name", "Carried");
+            item.addProperty("type", "int");
+            item.addProperty("only_unnamed", true);
+            JsonObject said = b.write("/v1/rename/variable", write, item);
+            Bench.has(said.toString(), "type_kept");
+            Bench.same(said.get("name").getAsString() + " " + said.get("type").getAsString(), "Carried float");
+            item.addProperty("shared", true);
+            b.refused("invalid", x -> x.write("/v1/rename/variable", write, item));
+        });
         // Issue 16e70f04: a callback's address is a call of it, and a number
         // that happens to be a function's address is not (§7.1).
         bench.test("the facts name a function whose address is taken as called", b -> {

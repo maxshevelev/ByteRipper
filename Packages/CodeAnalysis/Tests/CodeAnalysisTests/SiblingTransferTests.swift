@@ -72,6 +72,61 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(again.conflicts.filter { $0.what == "local" }.count, 1)
     }
 
+    /// The target named the value itself, under a hash or a register of its
+    /// own program: its name stands, and the source's is a conflict.
+    func testATemporaryTheTargetNamedUnderAnotherStorageIsAConflict() {
+        let source: [String: Any] = ["functions": ["0x400": ["name": "Poll", "locals": [
+            ["name": "Status", "storage": "HASH:13f08e057ae:1", "first_use": "0x414"]]]]]
+        for storage in ["HASH:77aa:1", "a3:1"] {
+            let target: [String: Any] = ["functions": ["0x408": ["name": "Poll", "locals": [
+                ["name": "Other", "storage": storage, "first_use": "0x41C"]]]]]
+            let plan = SiblingTransfer.plan(input(source: source, target: target))
+            XCTAssertEqual(writes(plan, "rename/variable").count, 0, storage)
+            XCTAssertEqual(plan.conflicts.filter { $0.what == "local" }.count, 1, storage)
+        }
+    }
+
+    /// Two temporaries of one size and one first use go to one unnamed
+    /// temporary of the target: neither is the one.
+    func testTwoTemporariesOnOneUnnamedAreNeither() {
+        let source: [String: Any] = ["functions": ["0x400": ["name": "Poll", "locals": [
+            ["name": "One", "storage": "HASH:11:1", "first_use": "0x414"],
+            ["name": "Two", "storage": "HASH:22:1", "first_use": "0x414"]]]]]
+        let plan = SiblingTransfer.plan(input(source: source))
+        XCTAssertEqual(writes(plan, "rename/variable").count, 0)
+        XCTAssertEqual(plan.unplaced.filter { $0.reason == "ambiguous_local" }.map(\.what).sorted(), ["local One", "local Two"])
+    }
+
+    /// The target's register name belongs to the source's local of that very
+    /// register: the temporary beside it goes to the unnamed one.
+    func testATemporaryDoesNotTakeAnotherLocalsMatch() {
+        let source: [String: Any] = ["functions": ["0x400": ["name": "Poll", "locals": [
+            ["name": "Ready", "storage": "a3:1", "first_use": "0x414"],
+            ["name": "Status", "storage": "HASH:11:1", "first_use": "0x414"]]]]]
+        let target: [String: Any] = ["functions": ["0x408": ["name": "Poll", "locals": [
+            ["name": "Ready", "storage": "a3:1", "first_use": "0x41C"]]]]]
+        let plan = SiblingTransfer.plan(input(source: source, target: target))
+        let sent = writes(plan, "rename/variable")
+        XCTAssertEqual(sent.map { $0["name"] as? String }, ["Status"])
+        XCTAssertEqual(sent.map { $0["storage"] as? String }, ["HASH:00000000:1"])
+        // The plan found no name there; the owner makes sure (V9).
+        XCTAssertEqual(sent.map { $0["only_unnamed"] as? Bool }, [true])
+        XCTAssertEqual(plan.conflicts.filter { $0.what == "local" }.count, 0)
+    }
+
+    /// A local counted as there already is not, once a second one claims it.
+    func testAClaimTakenBackIsNotCountedAsThere() {
+        let source: [String: Any] = ["functions": ["0x400": ["name": "Poll", "locals": [
+            ["name": "One", "storage": "HASH:11:1", "first_use": "0x414"],
+            ["name": "Two", "storage": "HASH:22:1", "first_use": "0x414"]]]]]
+        let target: [String: Any] = ["functions": ["0x408": ["name": "Poll", "locals": [
+            ["name": "One", "storage": "HASH:77:1", "first_use": "0x41C"]]]]]
+        let plan = SiblingTransfer.plan(input(source: source, target: target))
+        XCTAssertEqual(plan.unplaced.filter { $0.reason == "ambiguous_local" }.count, 2)
+        // The function's own name alone.
+        XCTAssertEqual(plan.alreadyThere, 1)
+    }
+
     /// The places a reader gave the source's parameters go along, where they
     /// mean the same in the target: registers and the stack, all of them.
     func testASignatureCarriesThePlacesOfItsParameters() {

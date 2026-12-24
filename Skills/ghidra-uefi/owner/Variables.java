@@ -113,6 +113,11 @@ final class Variables {
         Place place = resolve(function, high, results, body);
         String asked = place.name();
         String applied = name != null ? name : asked;
+        boolean onlyUnnamed = body.has("only_unnamed") && body.get("only_unnamed").getAsBoolean();
+        // A type a review set there stays as its name would: the name alone is carried (§14.4 V9).
+        boolean typeKept = onlyUnnamed && !place.apart() && name != null && type != null && !sameHeldType(place.type(), type)
+            && typedByReview(function, place);
+        if (typeKept) type = null;
 
         // The type it holds already is not written again: given anyway, it
         // locks the type on one piece of a register the decompiler had merged,
@@ -139,6 +144,14 @@ final class Variables {
             if (place.joined()) answer.addProperty("joined", true);
             return answer;
         }
+        // A transfer that found no name here changes none (§14.4 V9): the
+        // decompiler may have joined the value to one a review named. A stack
+        // name of Ghidra's own (`auStack_8`, `SStack_28`) is none, typed or not.
+        if (onlyUnnamed && !place.apart() && !Owner.placeholder(asked) && !asked.matches("[a-z]*[A-Z_]?Stack_[0-9a-fA-F]+")
+                && (typedByReview(function, place) || namedByReview(function, asked))) {
+            throw new Owner.Failure(409, "named_already", where(place) + " has the name " + asked
+                + " already, which a review gave. Nothing was changed").with("held", new com.google.gson.JsonPrimitive(asked));
+        }
         DataType written = typeUnchanged ? null : type;
         String unnameable = place.symbol() == null ? null : unnameableReason(place.symbol());
         if (unnameable != null) {
@@ -149,6 +162,14 @@ final class Variables {
         List<Held> before = held(function);
         List<String> parameters = parameterPlaces(function);
         Map<String, String> gone = givesWay(function, high, place, applied, written, before);
+        if (onlyUnnamed) {
+            List<Held> named = before.stream().filter(each -> each.named() && gone.containsKey(each.name())).toList();
+            if (!named.isEmpty()) {
+                throw new Owner.Failure(409, "named_already", where(place) + " would take in "
+                    + String.join(", ", named.stream().map(Held::said).toList()) + ", which a review named. Nothing was changed")
+                    .with("held", new com.google.gson.JsonPrimitive(named.get(0).name()));
+            }
+        }
         // Counted before the write: it gives the symbol its new key in place.
         boolean byPlace = place.symbol() != null && place.firstUse() != null && !place.symbol().isNameLocked();
         int unnamed = byPlace ? unnamedAt(high, place.storage().toString(), place.firstUse(), applied) : 0;
@@ -157,13 +178,33 @@ final class Variables {
         String storage = commit(function, high, place, applied, written);
         owner.forget(function);
         try {
-            return check(function, place, asked, applied, written, results, before, parameters, gone,
-                         byPlace, unnamed, storage);
+            JsonObject answer = check(function, place, asked, applied, written, results, before, parameters, gone,
+                                      byPlace, unnamed, storage);
+            if (typeKept) answer.addProperty("type_kept", true);
+            return answer;
         } catch (Owner.Failure refused) {
             // What was just decompiled is of the program as it will no longer be.
             owner.forget(function);
             throw refused;
         }
+    }
+
+    private static boolean namedByReview(Function function, String name) {
+        for (Variable each : function.getLocalVariables()) {
+            if (each.getSource() == SourceType.USER_DEFINED && name.equals(each.getName())) return true;
+        }
+        return false;
+    }
+
+    /** Whether the function's table has the place's variable from a review, whatever its name. */
+    private static boolean typedByReview(Function function, Place place) {
+        if (place.variable() != null) return place.variable().getSource() == SourceType.USER_DEFINED;
+        for (Variable each : function.getLocalVariables()) {
+            if (each.getSource() != SourceType.USER_DEFINED || !each.getVariableStorage().equals(place.storage())) continue;
+            Address use = function.getEntryPoint().add(each.getFirstUseOffset());
+            if (place.storage().isStackStorage() || place.firstUse() == null || use.equals(place.firstUse())) return true;
+        }
+        return false;
     }
 
     // MARK: - V1. The one resolver
@@ -176,6 +217,9 @@ final class Variables {
         boolean shared = body.has("shared") && body.get("shared").getAsBoolean();
         if (storage == null && ordinal == null) {
             throw new Owner.Failure(400, "name the variable by storage (and first_use) or ordinal");
+        }
+        if (shared && body.has("only_unnamed") && body.get("only_unnamed").getAsBoolean()) {
+            throw new Owner.Failure(400, "invalid", "`only_unnamed` is about one place, `shared` about every symbol of a storage");
         }
         if (shared && ordinal != null) throw new Owner.Failure(400, "`shared` names a storage; a parameter is named by ordinal");
         if (high == null) {

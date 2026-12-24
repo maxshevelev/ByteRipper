@@ -1249,6 +1249,16 @@ an earlier item of the call took in is `no_variable`, with the variable that hol
   stays in the function's table and that the C printed before and prints no more — the
   decompiler dropped the value — is in `locals_hidden`, with the fields of V4 but `why`.
 - **V8.** With `shared`, every symbol of that storage has the name.
+- **V9.** A name a review gave is changed only by a call that means to change it. A transfer from a
+  sibling module does not: where its plan found no name at the place, the write says so
+  (`only_unnamed`), and a place whose variable has a review's name by then is refused
+  (`named_already`, with the name it has) and nothing is written. Where the name and the type there
+  are already the ones sent, nothing is written either and it counts as taken (`unchanged`). A type
+  a review set on a variable that has no name yet stays: the name alone is written (`type_kept`).
+  A write whose type would take in a variable a review named (§14.3) is `named_already` too. It is
+  about one place: `only_unnamed` with `shared` is `invalid`. The owner decides it, since only the decompiler says which values are one variable: a value inside a named one, a
+  named stack slot, two values the write before it in the same transfer joined. The transfer lists
+  it among what was not taken.
 
 A write that breaks one of them is refused: `not_kept` (V5, V6, V8) with what the decompiler
 did instead, or `would_drop` (V7) with the names. That the decompiler joins two values is
@@ -1261,7 +1271,7 @@ The same fields for every place: `function`, `place` (its kind), `name`, `storag
 refusal for each (M7). `stale` is `shown` turned round, and goes.
 
 The refusals of this tool: `no_variable`, `ambiguous` (V1); `not_nameable` (V2); `overlap`
-(§14.3, V3); `wrong_size`; `not_kept`, `would_drop` (§14.4); and `name_taken`, when another
+(§14.3, V3); `wrong_size`; `not_kept`, `would_drop` (§14.4); `named_already` (V9); and `name_taken`, when another
 symbol of the function holds the name: the answer names it with its storage and first use,
 which is how to rename it. A call that names no place, or no name and no type, is `invalid`.
 
@@ -1513,19 +1523,36 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
 
 - *By an agreed proposal.* A module that finds a library's type wrong or incomplete proposes the
   type as it should be: `ghidra_type_propose` with `c`, the whole type with its field comments,
-  checked as a definition and nothing written, and `description` when the type's description
-  changes. A structure and its typedef are one type: the proposal of `typedef struct _NAME { … }
-  NAME;` covers both names. It is agreed by two agents other than its author, or decided by the
+  checked as a definition and nothing written, and `description` where a description changes: one
+  text for the one type `c` defines, or an object, type name to text, for several. A type whose
+  description alone changes is named in the object and need not be in `c`, and `c` may then be left
+  out; its C is then the archive's as it stands, not the program's copy and not a type of the
+  module's own under that name. A structure and its typedef are one type: the proposal of
+  `typedef struct _NAME { … } NAME;` covers both names. One proposal's types are voted on together
+  and applied together or not at all; where the archive's version of one has changed since the
+  proposal was filed, none is applied, the answer names that type, and the proposal is closed as
+  not applied with that reason, so that a new one can be filed. A proposal of a description alone
+  changes nothing of what the proposing module holds: a type of its own under that name stays its own.
+  For such a one a changed comment or description of the archive's version counts as changed too. Voters are shown the archive's
+  and the proposed text of each C and of each description side by side, a function type's too.
+  Refused, with nothing filed: one text where `c` defines several types or is left out; a name in
+  the object that the archive does not hold, that the module neither holds nor has a type of (one
+  whose take L7 refused is allowed), or that it holds at a revision (L6: such a type is proposed
+  alone, with its revision); a structure's typedef and its tag both named; an empty text.
+  A text the archive has already is passed over as a C it has already is, and a proposal with
+  nothing left is refused. It is agreed by two agents other than its author, or decided by the
   person in the console. An EC module proposes the same way a type of its own that differs from the
   archive's (L5) when the archive's type is no other board's: its library is a chip's, a
-  standard's or a vendor's and the proposed text names no board (ghidra-ec rule 2a), or it is
-  `board:<board>` of the module's own board (L7); it holds the type once the proposal is applied. A type
+  standard's or a vendor's and the proposed text, its description included, names no board (ghidra-ec rule 2a), or it is
+  `board:<board>` of the module's own board (L7); it holds the type once a proposal that gives it in
+  `c` is applied. A type
   of the archive without a library is given one first. A type that differs because the boards
   differ is no proposal but a type of that board, under the board's suffix and `board:<board>`. The proposing module's next publish puts the text into the archive as its
   next version, the module holds it as before, and every module that holds the type takes it at its
   own next publish (L3). A proposal is about the type the module holds, the module's own type of that name, or a type whose take L7 refused: a type held at a revision
   (L6) is proposed with that revision and compared with it; a proposal that names no revision for a
-  name the module holds at one is refused.
+  name the module holds at one is refused. (Code still owed on 2026-12-24: the tool refuses
+  every proposal of a type held at a revision; that refusal is this gap, not a new defect.)
 - *By its writer alone.* The module that wrote the archive's current version, while no other module
   of its width holds it, changes it with `ghidra_type` or
   `ghidra_equate`. Its next publish offers the change as a

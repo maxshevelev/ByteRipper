@@ -381,6 +381,27 @@ final class SiblingPairsTests: XCTestCase {
         given.targetLocalsUnread = [0x700]
         XCTAssertTrue(SiblingTransfer.plan(given).unplaced.contains { $0.reason == "locals_unread" })
         given.targetLocalsUnread = []
+
+        // A temporary goes to the target's unnamed one at the same first use;
+        // two of one size there are neither; a name the target gave stands.
+        func temporaries(_ names: [String]) -> [String: Any] {
+            source.merging(["functions": ["0x400": ["name": "GpioInit", "locals": names.enumerated().map {
+                ["name": $1, "storage": "HASH:\($0 + 11):1", "first_use": "0x410"]
+            }]]]) { $1 }
+        }
+        given.targetLocals = [0x700: [["storage": "HASH:00000000:1", "first_use": "0x714"]]]
+        given.source = temporaries(["Status"])
+        XCTAssertEqual(writes(SiblingTransfer.plan(given), "rename/variable").map { $0["storage"] as? String }, ["HASH:00000000:1"])
+        given.source = temporaries(["One", "Two"])
+        XCTAssertEqual(SiblingTransfer.plan(given).unplaced.filter { $0.reason == "ambiguous_local" }.count, 2)
+        given.source = temporaries(["Status"])
+        let earlierTarget = given.target
+        given.target = ["functions": ["0x700": ["name": "GpioInit", "locals": [
+            ["name": "Other", "storage": "HASH:99:1", "first_use": "0x714"]]]]]
+        let named = SiblingTransfer.plan(given)
+        XCTAssertEqual(writes(named, "rename/variable").count, 0)
+        XCTAssertEqual(named.conflicts.filter { $0.what == "local" }.count, 1)
+        given.target = earlierTarget
         given.source = source
 
         // Full, the same list carries the plate and the placed comment.

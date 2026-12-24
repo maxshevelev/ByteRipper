@@ -46,6 +46,21 @@ public enum SiblingTransfer {
         return "HASH:00000000:\(size)"
     }
 
+    /// The local the target's review named where a temporary of the source is
+    /// first used: the same value under another hash, or in a register. Only
+    /// a temporary is looked for so; every other storage says which it is. One
+    /// that another local of the source (`taken`, their storages at that use)
+    /// is the match of is not this one's; a temporary comes before a register.
+    static func namedAtUse(_ locals: Any?, storage: String, firstUse: Int?, taken: Set<String>) -> [String: Any]? {
+        guard let firstUse, unnamedTemporary(storage) != nil else { return nil }
+        func size(_ storage: String?) -> Substring? { storage?.split(separator: ":").last }
+        let there = (locals as? [[String: Any]] ?? []).filter {
+            guard let slot = $0["storage"] as? String, !taken.contains(slot) else { return false }
+            return address($0["first_use"]) == firstUse && size(slot) == size(storage)
+        }
+        return there.first { ($0["storage"] as? String)?.hasPrefix("HASH:") == true } ?? there.first
+    }
+
     /// What a source item could not be placed by: it is in a changed
     /// function, in a stretch where the shift is unsettled, or in a function
     /// the target does not hold.
@@ -823,7 +838,9 @@ public enum SiblingTransfer {
         var namesOnly: Bool { input.pairs != nil && input.similar == .names }
         /// Carried by names: the target local each source local went to,
         /// by its place, so two never write one.
-        var localClaims: [String: String] = [:]
+        var localClaims: [String: (name: String, place: String)] = [:]
+        /// The locals counted and not written, by place: what a claim takes back.
+        var countedLocals: [String: WritableKeyPath<Plan, Int>] = [:]
 
         init(_ input: Input) {
             self.input = input
@@ -848,12 +865,14 @@ public enum SiblingTransfer {
             // conflict, is looked at again.
             if input.previous != nil, SiblingTransfer.equal(previous, source), SiblingTransfer.equal(target, previous) {
                 plan.unchangedSincePrevious += 1
+                if what == "local" { countedLocals[place] = \.unchangedSincePrevious }
                 return
             }
             // What the target's analysis gave it already is there; what it
             // gave otherwise is not a review's, and is written over.
             if SiblingTransfer.equal(target, source) || (target == nil && SiblingTransfer.equal(held, source)) {
                 plan.alreadyThere += 1
+                if what == "local" { countedLocals[place] = \.alreadyThere }
                 return
             }
             if target == nil || (previous != nil && SiblingTransfer.equal(target, previous)) {
@@ -1155,14 +1174,27 @@ public enum SiblingTransfer {
                             return use.map(hex) == firstUse
                         }.map { typed ? ["name": $0["name"] as Any, "type": $0["type"] as Any] : ["name": $0["name"] as Any] }
                     }
-                    let named = find(now?["locals"], false)
+                    let exact = find(now?["locals"], false)
+                    let other = exact == nil ? SiblingTransfer.namedAtUse(
+                        now?["locals"], storage: storage, firstUse: address(firstUse),
+                        taken: storages(of: item["locals"], at: address(firstUse), except: storage)) : nil
+                    var named: Any? = exact
+                    if let other {
+                        named = typed ? ["name": other["name"] as Any, "type": other["type"] as Any]
+                                      : ["name": other["name"] as Any]
+                    }
+                    // The target's temporary has its hash once it is named.
+                    let slot = exact != nil ? storage
+                        : other?["storage"] as? String ?? SiblingTransfer.unnamedTemporary(storage) ?? storage
+                    guard claimLocal(name, function: place, slot: slot, firstUse: firstUse, entry: entry,
+                                     place: "\(place):\(key)") else { continue }
                     offer("local", place: "\(place):\(key)", source: value, previous: find(before?["locals"], true),
                           target: named, held: find(held?["locals"], false)) {
-                        // The target's temporary has its hash once it is named.
-                        let slot = named == nil ? SiblingTransfer.unnamedTemporary(storage) ?? storage : storage
                         var body: [String: Any] = ["function": place, "storage": slot, "name": name]
                         if let firstUse { body["first_use"] = firstUse }
                         if let type = SiblingTransfer.reviewType(local["type"]) { body["type"] = type }
+                        // No name was found there: the owner makes sure (§14.4 V9).
+                        if named == nil { body["only_unnamed"] = true }
                         return Write(path: "rename/variable", body: body, what: "local", place: "\(place):\(key)")
                     }
                 }
@@ -1188,6 +1220,36 @@ public enum SiblingTransfer {
             return places.pairList?.dataPlace(source) != nil
         }
 
+        /// The storages of a function's source locals first used where `at` is in the target.
+        func storages(of locals: Any?, at: Int?, except: String) -> Set<String> {
+            Set((locals as? [[String: Any]] ?? []).compactMap { local in
+                guard let storage = local["storage"] as? String, storage != except,
+                      address(local["first_use"]).flatMap({ places.place($0) }) == at else { return nil }
+                return storage
+            })
+        }
+
+        /// Whether the target's local at `slot` and `firstUse` is this source
+        /// local's alone. Two source locals on one target local: neither is
+        /// the one, and what the first planned is taken back.
+        mutating func claimLocal(_ name: String, function: String, slot: String, firstUse: String?, entry: Int,
+                                 place: String) -> Bool {
+            let claim = "\(function):\(slot)@\(firstUse ?? "")"
+            guard let first = localClaims[claim] else {
+                localClaims[claim] = (name, place)
+                return true
+            }
+            if !first.name.isEmpty {
+                if let count = countedLocals[first.place] { plan[keyPath: count] -= 1 }
+                plan.writes.removeAll { $0.path == "rename/variable" && $0.place == first.place }
+                plan.conflicts.removeAll { $0.what == "local" && $0.place == first.place }
+                plan.unplaced.append(Unplaced(what: "local \(first.name)", source: hex(entry), reason: "ambiguous_local"))
+                localClaims[claim] = ("", "")
+            }
+            plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "ambiguous_local"))
+            return false
+        }
+
         /// A local of a similar pair, carried by its names alone: to the
         /// target's local of the same storage. Where the list places the
         /// source's first use, the target's must be first used there — a
@@ -1208,12 +1270,18 @@ public enum SiblingTransfer {
             // A temporary the target has not named has no hash yet: only its
             // first use tells it from the others.
             var slot = storage
-            if inTarget(storage).isEmpty, mapped != nil, let unnamed = SiblingTransfer.unnamedTemporary(storage) { slot = unnamed }
+            // One the target's review named is no longer among the unnamed.
+            let other = inTarget(storage).isEmpty ? SiblingTransfer.namedAtUse(
+                now?["locals"], storage: storage, firstUse: mapped,
+                taken: storages(of: sourceLocals, at: mapped, except: storage)) : nil
+            if let there = other?["storage"] as? String { slot = there }
+            else if inTarget(storage).isEmpty, mapped != nil, let unnamed = SiblingTransfer.unnamedTemporary(storage) { slot = unnamed }
             let candidates = inTarget(slot)
             let uses = candidates.map { address($0["first_use"]) }
             let alone = sourceLocals.filter { $0["storage"] as? String == storage }.count == 1
             let chosen: Int??
-            if let mapped { chosen = uses.contains(mapped) ? .some(mapped) : nil }
+            if other != nil { chosen = .some(mapped) }
+            else if let mapped { chosen = uses.contains(mapped) ? .some(mapped) : nil }
             else if uses.count == 1, alone { chosen = .some(uses[0]) }
             else { chosen = nil }
             guard let firstUse = chosen else {
@@ -1221,18 +1289,8 @@ public enum SiblingTransfer {
                 return
             }
             let key = storage + "@" + (firstUse.map(hex) ?? "")
-            // Two source locals on one target local: neither is the one.
-            if let other = localClaims["\(place):\(key)"] {
-                if other != "" {
-                    plan.writes.removeAll { $0.path == "rename/variable" && $0.place == "\(place):\(key)" }
-                    plan.conflicts.removeAll { $0.what == "local" && $0.place == "\(place):\(key)" }
-                    plan.unplaced.append(Unplaced(what: "local \(other)", source: hex(entry), reason: "ambiguous_local"))
-                    localClaims["\(place):\(key)"] = ""
-                }
-                plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "ambiguous_local"))
-                return
-            }
-            localClaims["\(place):\(key)"] = name
+            guard claimLocal(name, function: place, slot: slot, firstUse: firstUse.map(hex), entry: entry,
+                             place: "\(place):\(key)") else { return }
             // The type is the source board's guess at the target's value:
             // a name alone.
             let value: [String: Any] = ["name": name]
@@ -1245,10 +1303,14 @@ public enum SiblingTransfer {
             let earlier = (before?["locals"] as? [[String: Any]])?.first {
                 $0["storage"] as? String == storage && address($0["first_use"]) == address(local["first_use"])
             }.map { ["name": $0["name"] as Any] as Any }
-            offer("local", place: "\(place):\(key)", source: value, previous: earlier,
-                  target: find(now?["locals"]), held: find(held?["locals"])) {
+            var named: Any? = find(now?["locals"])
+            if named == nil, let other {
+                named = ["name": other["name"] as Any]
+            }
+            offer("local", place: "\(place):\(key)", source: value, previous: earlier, target: named, held: find(held?["locals"])) {
                 var body: [String: Any] = ["function": place, "storage": slot, "name": name]
                 if let firstUse { body["first_use"] = hex(firstUse) }
+                if named == nil { body["only_unnamed"] = true }
                 return Write(path: "rename/variable", body: body, what: "local", place: "\(place):\(key)")
             }
         }

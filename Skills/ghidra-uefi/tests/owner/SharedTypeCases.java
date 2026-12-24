@@ -38,6 +38,38 @@ final class SharedTypeCases {
             Bench.has(Bench.list(merge, "added"), "LB");
             Bench.same(Bench.library(archive, "LB"), "amd");
         });
+        bench.test("L2 a checked function type reads as the C says", b -> {
+            String slot = "typedef UINT32 LF_Slot38(struct _LF *This, UINT32 Arg, VOID *Out);";
+            String table = "typedef struct _LF { UINT32 A; LF_Slot38 *Slot38; } LF;";
+            String four = "typedef UINT32 LF_Slot38(LF *This, UINT16 TokenId, UINT32 *SizeInByte, VOID *Value);";
+            shared(writer, b, slot + "\n" + table);
+            b.type("{\"name\": \"LF\", \"take_shared\": true}");
+            JsonObject whole = b.owner("/v1/type/check", "checkType", Bench.body("c", four));
+            Bench.has(whole.getAsJsonObject("texts").toString(), "TokenId");
+            b.type("{\"name\": \"LF_Slot38\", \"take_shared\": true}");
+            JsonObject again = b.owner("/v1/type/check", "checkType", Bench.body("c", four));
+            Bench.has(again.getAsJsonObject("texts").toString(), "TokenId");
+            Bench.hasNot(b.c("LF_Slot38"), "TokenId");
+        });
+        bench.test("L2 a function type of the module's own is defined anew though its parameter holds a slot of it", b -> {
+            b.define("typedef UINT32 LG_Slot(struct _LG *This, UINT32 Arg); typedef struct _LG { LG_Slot *Slot; } LG;");
+            b.define("typedef UINT32 LG_Slot(LG *This, UINT16 TokenId, VOID *Value);");
+            Bench.has(b.c("LG_Slot"), "TokenId");
+            Bench.has(b.c("LG"), "LG_Slot");
+            Bench.hasNot(b.c("LG"), "conflict");
+            // A callback among the parameters is not the type's name.
+            b.define("typedef VOID LG_Slot(UINT32 (*Call)(LG *Of), LG *This, UINT8 LastId);");
+            Bench.has(b.c("LG_Slot"), "LastId");
+            b.define("typedef UINT32 (*LG_Slot)(LG *This, UINT32 (*Call)(LG *Of), UINT8 PointedId);");
+            Bench.has(b.c("LG_Slot"), "PointedId");
+            b.define("typedef UINT32 (EFIAPI *LG_Slot)(LG *This, UINT8 EfiapiId);");
+            Bench.has(b.c("LG_Slot"), "EfiapiId");
+        });
+        bench.test("L2 an enum is defined anew though a structure before it in the text holds a pointer to the old one", b -> {
+            b.define("typedef enum _LE { LE_OLD = 1 } LE; typedef struct _LT { LE *Kind; } LT;");
+            b.define("typedef struct _LS { LT *Table; } LS; typedef enum _LE { LE_NEW = 2 } LE;");
+            Bench.has(b.c("LE"), "LE_NEW");
+        });
         bench.test("L1 a library is one of the list or a board", b -> {
             b.refused("invalid", x -> x.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"acme\"}"));
             b.type("{\"c\": \"typedef struct _LC { int A; } LC;\", \"library\": \"board:NM-D562\"}");
