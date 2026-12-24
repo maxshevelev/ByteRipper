@@ -37,13 +37,15 @@ extension GhidraHost {
                                   + "`ec/reapply` is for an EC module", status: 422)
         }
         try requireLease(module, holder: holder)
+        let allowed = leaseBook.leases[module.hex]
         if Self.ecFamily(state)?.architecture == .i8051 {
             // An 8051 module: the Keil switches its creation reads after the
             // analysis (ApplyIte8051.keilCases); nothing else.
             beginCall(module)
             defer { endCall(module) }
             _ = try await owner(of: module)
-            let answered = try await write(module, Self.ecReapplyPath, body: Data("{}".utf8), holder: holder, byHost: true)
+            let answered = try await write(module, Self.ecReapplyPath, body: Data("{}".utf8), holder: holder, byHost: true,
+                                             allowedBy: allowed)
             noteActivity(module, holder: holder, call: Self.callName(Self.ecReapplyPath), kind: .write)
             var after = try project.state()
             after.reviewed = state.reviewed
@@ -87,7 +89,8 @@ extension GhidraHost {
             input["chip"] = chip.id
         }
         let body = try JSONSerialization.data(withJSONObject: input, options: [.sortedKeys])
-        let answered = try await write(module, Self.ecReapplyPath, body: body, holder: holder, byHost: true)
+        let answered = try await write(module, Self.ecReapplyPath, body: body, holder: holder, byHost: true,
+                                             allowedBy: allowed)
         noteActivity(module, holder: holder, call: Self.callName(Self.ecReapplyPath), kind: .write)
 
         // The facts: added when missing. A write marks a module reviewed;

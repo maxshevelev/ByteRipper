@@ -127,7 +127,7 @@ extension GhidraHost {
                     + "with other code: it is not the project of revision \(last.rev)"
                 continue
             }
-            if await runningOwner(project) != nil {
+            if livingOwner(project) != nil {
                 row.status = "an owner holds it: stop it first"
                 continue
             }

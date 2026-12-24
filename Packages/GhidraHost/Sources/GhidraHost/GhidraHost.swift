@@ -128,6 +128,8 @@ public actor GhidraHost {
         /// The shared types this publish replaced without a vote: its module
         /// wrote them and no other module of its size holds them.
         public var typesTakenAsOrigin: [String] = []
+        /// Writes that came after the publish read the program (§8.6).
+        public var unpublishedWrites: Int?
         /// The types the module took from the shared archive that this publish
         /// brought to the archive's version first (TOOL_CONTRACTS §16.1 L3).
         public var typesRefreshed: [TakenRefreshed] = []
@@ -309,7 +311,7 @@ public actor GhidraHost {
     func setHoldPatience(_ seconds: TimeInterval) { holdPatience = seconds }
     /// Called at a done's two windows, for the tests that land a write in them.
     private var releaseStep: (@Sendable (ReleaseStep) async -> Void)?
-    enum ReleaseStep { case compared, givenBack }
+    enum ReleaseStep { case compared, published }
     /// Called between a publish's plan and its commit, for the tests that move
     /// the store there.
     var planned: (@Sendable () async throws -> Void)?
@@ -340,6 +342,33 @@ public actor GhidraHost {
     /// told `busy`: below the 60 s an MCP client gives a call.
     public private(set) var makingPatience: TimeInterval = 40
     func setMakingPatience(_ seconds: TimeInterval) { makingPatience = seconds }
+    /// How long a client's publish, dry run or done waits for its work (P16).
+    public private(set) var publishPatience: TimeInterval = 40
+    func setPublishPatience(_ seconds: TimeInterval) { publishPatience = seconds }
+    /// How long an owner may be silent before it counts as busy. It answers one
+    /// call at a time, so one that exports is silent for minutes.
+    private(set) var ownerSilence: TimeInterval = 5
+    func setOwnerSilence(_ seconds: TimeInterval) { ownerSilence = seconds }
+    /// How an owner that hears no call is ended: `signal`, but for a test of one
+    /// that cannot be.
+    private(set) var signalOwner: @Sendable (Int32, OwnerRecord, GhidraProject) -> Bool = {
+        GhidraHost.signal($0, $1, of: $2)
+    }
+    func setSignalOwner(_ signal: @escaping @Sendable (Int32, OwnerRecord, GhidraProject) -> Bool) { signalOwner = signal }
+    /// Set inside a client's publish, dry run or done, which has the time to
+    /// wait for an owner that is busy (P16).
+    @TaskLocal static var waitsForOwner = false
+    /// The publish or done of each module a client asked for, while it runs,
+    /// each holder's dry run, and the answers nobody was there to receive.
+    var publishes: [SHA256Digest: PublishWork] = [:]
+    var dryRuns: [WorkKey: PublishWork] = [:]
+    var keptAnswers: [WorkKey: KeptAnswer] = [:]
+    /// How each module's last publish or done ended, since the host started.
+    var lastPublishes: [SHA256Digest: PublishReport] = [:]
+    /// The publish that has the module's turn, a client's or the host's own.
+    var publishing: [SHA256Digest: PublishProgress] = [:]
+    /// Modules whose working project is being put away.
+    var puttingAway: [SHA256Digest: PuttingAway] = [:]
     /// The modules whose revision is stored and whose project has not followed
     /// yet, with the step it stands at: finished at the module's next call.
     var unfinished: [SHA256Digest: UnfinishedPublish] = [:]
@@ -493,6 +522,11 @@ public actor GhidraHost {
         }
         beginCall(module)
         defer { endCall(module) }
+        if Self.callName(path) == "unpublished" {
+            let data = try await unpublishedAnswer(module, path)
+            noteActivity(module, holder: holder, call: Self.callName(path), kind: .read)
+            return data
+        }
         let record = try await owner(of: module)
         // A review's records: the owner's rows, with what the profile says of them.
         if path == Self.recordsPath || path.hasPrefix(Self.recordsPath + "?") {
@@ -597,9 +631,10 @@ public actor GhidraHost {
 
     /// A write call of the bridge: refused unless `holder` has the module in
     /// work. `byHost` is the host's own write — a publish's step, a
-    /// registry's mark — made inside a call that has been allowed already.
+    /// registry's mark — made inside a call that has been allowed already, by
+    /// the lease `allowedBy` where a holder asked for it.
     public func write(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil,
-                      byHost: Bool = false) async throws -> Data {
+                      byHost: Bool = false, allowedBy: WorkLease? = nil) async throws -> Data {
         try await untilMade(module)
         beginCall(module)
         defer { endCall(module) }
@@ -625,7 +660,12 @@ public actor GhidraHost {
         beginCall(module)
         defer { endCall(module) }
         let record = try await owner(of: module)
+        // A done gives the module back while the writes are held: one that
+        // waited for it has no right any more, and neither has a library call
+        // whose plan was worked out before it.
         try await waitForHold(module)
+        if !byHost { try requireLease(module, holder: holder) }
+        if let allowedBy { try requireSameLease(module, allowedBy) }
         writesBegun[module, default: 0] += 1
         writesRunning[module, default: 0] += 1
         defer { writesRunning[module, default: 1] -= 1 }
@@ -765,12 +805,14 @@ public actor GhidraHost {
         // again, or a refusal and why. The holder is the lease's, the caller's
         // name where the host publishes for itself.
         let before = try? project(module).state().published?.rev
+        let begun = Date()
         let caller = byHost ? (leaseBook.leases[module.hex]?.holder ?? by) : holderName(holder)
         do {
             let publication = try await Self.$readings.withValue(ExportReadings()) {
                 defer { sayStages("publish", module) }
                 return try await publishBody(module, by: by, options: options, holder: holder, byHost: byHost)
             }
+            reportOwnPublish(module, since: begun, .success(publication))
             let rev = publication.manifest.reading?.rev
             catalogPublished(publication.manifest)
             catalogFindSources(of: module)
@@ -779,6 +821,7 @@ public actor GhidraHost {
                  publisher: rev != nil && rev == before ? nil : Self.publisher)
             return publication
         } catch {
+            reportOwnPublish(module, since: begun, .failure(error))
             let reason = (error as? GhidraHostError)?.message ?? "\(error)"
             note(ActivityLog.Kind.publishRefused, module, holder: caller, by: by, reason: String(reason.prefix(2000)))
             throw error
@@ -1031,17 +1074,92 @@ public actor GhidraHost {
     /// keeps the lease.
     public func release(_ module: SHA256Digest, by: String?, holder: String? = nil,
                         discard: Bool = false) async throws -> Publication? {
+        guard discard else { return try await giveBack(module, by: by, holder: holder).publication }
         try requireLease(module, holder: holder)
-        if discard {
-            // Its name before the project goes to the Trash.
-            let name = try? project(module).state().module.name
-            try await discardWorkingProject(module)
-            try dropLease(module, name: name, reason: "discarded")
-            return nil
-        }
+        try refuseWhilePublishing(module)
+        try await untilFollowed(module)
+        try requireLease(module, holder: holder)
+        try refuseWhilePublishing(module)
+        try refuseWhenPuttingAway(module)
+        puttingAway[module] = .discarded
+        defer { puttingAway[module] = nil }
+        // Its name before the project goes to the Trash.
+        let name = try? project(module).state().module.name
+        try await discardWorkingProject(module)
+        dropKept(module, holder: holderName(holder))
+        try dropLease(module, name: name, reason: "discarded")
+        return nil
+    }
+
+    /// A done: the changes published and the module given back, unless a write
+    /// came after the publish read the program. The count of such writes and
+    /// the giving back are one step, with the module's writes held: a write
+    /// lands before it and keeps the module in work, or after it and is refused.
+    func giveBack(_ module: SHA256Digest, by: String?,
+                  holder: String?) async throws -> (publication: Publication?, unpublished: Int) {
+        try requireLease(module, holder: holder)
         let publication = try await publishChanges(module, by: by)
-        try dropLease(module, revision: publication?.manifest.reading?.rev)
-        return publication
+        await releaseStep?(.published)
+        let left = try await holdingWrites(module) { () -> Int in
+            // The lease may be gone meanwhile: an administrator's close.
+            try requireLease(module, holder: holder)
+            guard let left = await unpublishedWrites(module, patience: Self.exportPatience) else {
+                throw GhidraHostError(.owner, "the module's Ghidra does not say whether it holds unpublished writes: the "
+                                      + "module stays in work"
+                                      + (publication?.manifest.reading.map { ", and revision \($0.rev) is stored" } ?? "")
+                                      + ". Send the same call again", status: 503)
+            }
+            // Counting may have waited for the owner: a close meanwhile has ended
+            // it, and the module is the close's to give back.
+            func stillHeld() throws {
+                try refuseWhenPuttingAway(module)
+                try requireLease(module, holder: holder)
+            }
+            try stillHeld()
+            guard left == 0 else { return left }
+            if let token = leases.removeValue(forKey: module), let record = await runningOwner(project(module)) {
+                _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
+            }
+            try stillHeld()
+            try dropLease(module, revision: publication?.manifest.reading?.rev)
+            return 0
+        }
+        return (publication, left)
+    }
+
+    /// The longest an export is waited for.
+    static let exportPatience: TimeInterval = 3600
+
+    /// How many writes the project holds that its last publish did not read;
+    /// nil when its owner lives and does not answer within `patience`. The
+    /// count left in the folder is asked only when no owner lives: it is the
+    /// count of the last save, and a living owner may hold later writes.
+    func unpublishedWrites(_ module: SHA256Digest, patience: TimeInterval = 60) async -> Int? {
+        let project = self.project(module)
+        guard (try? project.state()) != nil else { return 0 }
+        let writes: Int
+        switch await countedWrites(project, patience: patience) {
+        case .some(let counted?): writes = counted
+        case .some(nil): return nil
+        case nil:
+            let text = (try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8)) ?? ""
+            writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        }
+        return max(0, writes - ((try? project.state())?.published?.writes ?? 0))
+    }
+
+    /// The living owner's count of writes, `.some(nil)` when it does not say;
+    /// nil when none lives.
+    private func countedWrites(_ project: GhidraProject, patience: TimeInterval) async -> Int?? {
+        let end = Date().addingTimeInterval(patience)
+        while let record = livingOwner(project) {
+            if let hello = try? await Self.ask(record.port, OwnerCalls.hello, timeout: max(ownerSilence, 1)) {
+                return .some(hello.writes)
+            }
+            guard Date() < end else { return .some(nil) }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return nil
     }
 
     /// Publish what the store has not got: the writes counted since the last
@@ -1051,17 +1169,13 @@ public actor GhidraHost {
     /// (`gradesStale`).
     private func publishChanges(_ module: SHA256Digest, by: String?) async throws -> Publication? {
         let begun = writesBegun[module, default: 0]
-        var due = await holdsUnpublishedWrites(module)
+        // An owner that does not say counts as holding some: the publish asks it again.
+        var due = await unpublishedWrites(module, patience: Self.exportPatience) != 0
         if !due, let record = await runningOwner(project(module)) { due = await gradesStale(module, record) }
         await releaseStep?(.compared)
         // A write that landed meanwhile may not be in what was asked.
         if writesRunning[module, default: 0] > 0 || writesBegun[module, default: 0] != begun { due = true }
-        let publication = due ? try await publish(module, by: by, byHost: true) : nil
-        if let token = leases.removeValue(forKey: module), let record = await runningOwner(project(module)) {
-            _ = try? await Self.ask(record.port, OwnerCalls.releaseLease, lease: token)
-        }
-        await releaseStep?(.givenBack)
-        return publication
+        return due ? try await publish(module, by: by, byHost: true) : nil
     }
 
     /// Whether the store's newest analysis grades the module's functions —
@@ -1087,13 +1201,41 @@ public actor GhidraHost {
         guard let record = await runningOwner(project) else { return false }
         leases[module] = nil
         if (try? await Self.ask(record.port, OwnerCalls.stop, timeout: 30)) == nil {
-            kill(record.pid, SIGTERM)
+            Self.signal(SIGTERM, record, of: project)
         }
         for _ in 0..<100 where Subprocess.isAlive(record.pid) {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        try? FileManager.default.removeItem(at: project.ownerURL)
+        // One still alive keeps its record: a second owner in its folder would
+        // find the project locked, or write beside it.
+        if !Subprocess.isAlive(record.pid) { try? FileManager.default.removeItem(at: project.ownerURL) }
         return true
+    }
+
+    /// The module's owner gone, whatever it is doing, before its project is put
+    /// away. One that exports hears no call, so its process is ended; what it
+    /// was exporting for ends with it. Refused when it does not go: the folder
+    /// is never moved away under a living owner.
+    func endOwner(_ module: SHA256Digest) async throws {
+        let project = self.project(module)
+        // One that starts now would open the folder as it goes.
+        _ = try? await starting[module]?.value
+        if project.exists { _ = await stop(module) }
+        if let silent = livingOwner(project) {
+            leases[module] = nil
+            for (signal, tenths) in [(SIGTERM, 300), (SIGKILL, 50)] where Subprocess.isAlive(silent.pid) {
+                guard signalOwner(signal, silent, project) else { break }
+                for _ in 0..<tenths where Subprocess.isAlive(silent.pid) { try? await Task.sleep(nanoseconds: 100_000_000) }
+            }
+        }
+        // Before the works are waited for: they wait for this owner, and go on
+        // with it when nothing is put away.
+        guard livingOwner(project) == nil else {
+            throw GhidraHostError(.owner, "busy: the module's Ghidra does not stop, and nothing was changed: its project "
+                                  + "stays where it is, and so does the lease. Send the same call again", status: 503)
+        }
+        await untilWorkEnded(module)
+        try? FileManager.default.removeItem(at: project.ownerURL)
     }
 
     /// The module's kept project let go: its owner stopped, then the folder
@@ -1121,16 +1263,29 @@ public actor GhidraHost {
         // Another holder's module is not let go under it; the holder's own
         // lease goes with the project.
         if let held = leaseBook.leases[module.hex], held.holder != holderName(holder) {
-            throw Self.heldByAnother(held)
+            throw heldByAnother(held, module)
         }
         let project = self.project(module)
         guard project.exists else {
             throw GhidraHostError(.project, "no project for \(module.hex): nothing to forget", status: 404)
         }
-        _ = await stop(module)
+        try refuseWhilePublishing(module)
+        try refuseWhenPuttingAway(module)
+        puttingAway[module] = .discarded
+        defer { puttingAway[module] = nil }
+        try await endOwner(module)
+        // In the module's turn: an earlier publish that is being finished may
+        // still write the store's copy.
+        return try await takingTurn(module) { try await forgetProject(project, holder: holder) }
+    }
+
+    private func forgetProject(_ project: GhidraProject, holder: String?) async throws -> Forgotten {
+        let module = project.module
+        let stored = try await storedPublishes(of: module)
+        dropKept(module)
         // Taken while the owner stopped: that holder's work is not thrown away.
         if let held = leaseBook.leases[module.hex], held.holder != holderName(holder) {
-            throw Self.heldByAnother(held)
+            throw heldByAnother(held, module)
         }
         leases[module] = nil
         try dropLease(module, reason: "forgotten")
@@ -1142,6 +1297,9 @@ public actor GhidraHost {
             let folder = kept.file.deletingLastPathComponent()
             storeCopy = try Platform.trash(folder) ?? folder
         }
+        // Last: a module made anew must not be packed as the project of a
+        // revision this one published.
+        try await dropPublishes(stored, of: module)
         return Forgotten(folder: trashed ?? project.folder, storeCopy: storeCopy)
     }
 
@@ -1151,25 +1309,33 @@ public actor GhidraHost {
     func owner(of module: SHA256Digest) async throws -> OwnerRecord {
         try await untilMade(module)
         while stopping.contains(module) { try await Task.sleep(nanoseconds: 100_000_000) }
+        try refuseWhenPuttingAway(module)
         let project = self.project(module)
         if !project.exists { try await restoreProject(module) }
         guard project.exists else {
             throw GhidraHostError(.project, "no project for \(module.hex): open the module first", status: 404)
         }
-        if let running = await runningOwner(project, replacingStale: true) {
-            ownerUsed[module] = Date()
-            await finishPublishes(module, record: running)
-            return running
+        let asked = Date()
+        while true {
+            if let running = await runningOwner(project, replacingStale: true) {
+                ownerUsed[module] = Date()
+                await finishPublishes(module, record: running)
+                return running
+            }
+            if let pending = starting[module] { return try await pending.value }
+            // A live owner that does not answer is busy — a publish exporting a
+            // large module — not gone: a second one would only fail on Ghidra's
+            // project lock. A client's publish has the time to wait for it.
+            guard livingOwner(project) != nil else { break }
+            guard Self.waitsForOwner, Date().timeIntervalSince(asked) < Self.exportPatience else {
+                throw GhidraHostError(.owner, "the module's owner is busy — a publish of a large module can take a "
+                                      + "while; try again shortly", status: 503)
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
-        if let pending = starting[module] { return try await pending.value }
-        // A live owner that does not answer is busy — a publish exporting a
-        // large module — not gone: a second one would only fail on Ghidra's
-        // project lock.
-        if let data = try? Data(contentsOf: project.ownerURL),
-           let record = try? JSONDecoder().decode(OwnerRecord.self, from: data), Self.ownerLives(record, of: project) {
-            throw GhidraHostError(.owner, "the module's owner is busy — a publish of a large module can take a "
-                                  + "while; try again shortly", status: 503)
-        }
+        // Again, with nothing awaited up to the start: the project may have
+        // begun to be put away since.
+        try refuseWhenPuttingAway(module)
         // Room is made inside the start task: `starting[module]` is set before
         // anything suspends, so a second call for the module waits for it.
         let task = Task {
@@ -1201,7 +1367,30 @@ public actor GhidraHost {
     static func ownerLives(_ record: OwnerRecord, of project: GhidraProject) -> Bool {
         guard Subprocess.isAlive(record.pid) else { return false }
         guard let command = Platform.commandLine(of: record.pid), !command.isEmpty else { return true }
-        return command.contains("--module \(project.module.hex)")
+        return isOwner(command, of: project.module)
+    }
+
+    /// Ends a process only when it is positively this module's owner, its
+    /// command line read just now: the server and every owner run as one user,
+    /// and a pid is given out again. Whether the signal was sent. `ownerLives`
+    /// is the careful side for not starting a second one, not for this.
+    @discardableResult
+    static func signal(_ signal: Int32, _ record: OwnerRecord, of project: GhidraProject) -> Bool {
+        guard record.pid > 1, isOwner(Platform.commandLine(of: record.pid), of: project.module) else { return false }
+        return kill(record.pid, signal) == 0
+    }
+
+    /// Whether a command line that was read is the module's owner's.
+    static func isOwner(_ commandLine: String?, of module: SHA256Digest) -> Bool {
+        commandLine?.contains("--module \(module.hex)") == true
+    }
+
+    /// The recorded owner whose process lives, whether it answers or not.
+    func livingOwner(_ project: GhidraProject) -> OwnerRecord? {
+        guard let data = try? Data(contentsOf: project.ownerURL),
+              let record = try? JSONDecoder().decode(OwnerRecord.self, from: data),
+              Self.ownerLives(record, of: project) else { return nil }
+        return record
     }
 
     /// A recorded owner whose process lives and answers; nil otherwise.
@@ -1226,7 +1415,7 @@ public actor GhidraHost {
             let sources = configuration.sources
             current = try? await Task.detached { try OwnerBuild.build(for: install, sources: sources) }.value
         }
-        guard let hello = try? await Self.call(record.port, "GET", "/v1/hello", timeout: 5) else { return nil }
+        guard let hello = try? await Self.call(record.port, "GET", "/v1/hello", timeout: ownerSilence) else { return nil }
         guard replacingStale, !publishing, let current else {
             return record
         }
@@ -1238,8 +1427,12 @@ public actor GhidraHost {
         for _ in 0..<120 where Subprocess.isAlive(record.pid) {
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
-        try? FileManager.default.removeItem(at: project.ownerURL)
-        leases[project.module] = nil
+        // One that still exports keeps its record, as in `stop`: a second owner
+        // would find the project locked and end it with its writes.
+        if !Subprocess.isAlive(record.pid) {
+            try? FileManager.default.removeItem(at: project.ownerURL)
+            leases[project.module] = nil
+        }
         return nil
     }
 
@@ -1332,7 +1525,10 @@ public actor GhidraHost {
         guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else {
             throw GhidraHostError(.owner, "\(path) is not a path of the bridge", status: 400)
         }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
+        var request = URLRequest(url: url)
+        // Set, not given to `init`: Foundation on Linux takes only a set one, and
+        // waits a minute whatever `init` was told.
+        request.timeoutInterval = timeout
         request.httpMethod = method
         request.httpBody = body ?? (method == "POST" ? Data() : nil)
         if let lease { request.setValue(lease, forHTTPHeaderField: "X-Lease") }

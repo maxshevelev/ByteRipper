@@ -20,8 +20,14 @@ extension LinuxPlatform {
         sigemptyset(&defaults)
         sigaddset(&defaults, SIGPIPE)
         posix_spawnattr_setsigdefault(&attributes, &defaults)
+        // Nor the signals this thread blocks: a worker thread blocks nearly all
+        // of them, and the program would not hear SIGTERM.
+        var blocked = sigset_t()
+        sigemptyset(&blocked)
+        posix_spawnattr_setsigmask(&attributes, &blocked)
         let setsid: Int16 = 0x80   // POSIX_SPAWN_SETSID, a GNU extension
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF) | (ownSession ? setsid : 0))
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF) | Int16(POSIX_SPAWN_SETSIGMASK)
+                                 | (ownSession ? setsid : 0))
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
         let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]

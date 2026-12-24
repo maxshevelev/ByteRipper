@@ -252,6 +252,9 @@ extension GhidraHost {
     /// The plan's files in their places, with the journal down before the first
     /// of them; false when something the plan read was written since.
     private func commit(_ plan: inout PublishPlan) async throws -> Bool {
+        // Nothing is awaited from here to the journal: a close comes before
+        // it and ends this publish, or after it and waits.
+        try refuseWhenPuttingAway(plan.journal.module)
         var journal = plan.journal
         journal.schema = 2
         let encoder = JSONEncoder()
@@ -267,7 +270,10 @@ extension GhidraHost {
                 throw PublishStopped(stop: stop)
             }
         })
-        if done { plan.journal = journal }
+        if done {
+            plan.journal = journal
+            publishing[journal.module]?.phase = .storing
+        }
         return done
     }
 
@@ -339,6 +345,12 @@ extension GhidraHost {
         /// than the store; the packed copy alone holds nothing up.
         var holdsWrites: Bool { step != PublishJournal.Step.project.rawValue }
 
+        init(step: String, reason: String, rev: Int?) {
+            self.step = step
+            self.reason = reason
+            self.rev = rev
+        }
+
         init(_ journal: PublishJournal, reason: String) {
             step = (PublishJournal.Step.owner.first { !journal.did($0) } ?? .project).rawValue
             self.reason = reason
@@ -365,7 +377,11 @@ extension GhidraHost {
         let record = try await owner(of: module)
         return try await takingTurn(module) {
             publishingOwners[module] = record.pid
-            defer { publishingOwners[module] = nil }
+            publishing[module] = PublishProgress()
+            defer {
+                publishingOwners[module] = nil
+                publishing[module] = nil
+            }
             return try await publishInTurn(module, record: record, by: by, options: options, holder: holder, byHost: byHost)
         }
     }
@@ -426,6 +442,7 @@ extension GhidraHost {
         // An earlier publish with only its copy of the project to pack: this
         // one packs the project as it is now.
         await dropFollowed(module, before: journal)
+        publishing[module]?.phase = .following
         try await follow(&journal, record: record)
         var publication = Publication(manifest: manifest, typeConflicts: journal.typeConflicts,
                                       typeConflictsTaken: journal.typeConflictsTaken,
@@ -446,6 +463,10 @@ extension GhidraHost {
         publication.libraryUnlinked = settled.unlinked
         publication.project = journal.project
         publication.unfinished = unfinished[module]
+        // With the state not written yet the count would be the last publish's.
+        if publication.unfinished?.holdsWrites != true, let left = await unpublishedWrites(module), left > 0 {
+            publication.unpublishedWrites = left
+        }
         publication.evidence = plan.evidence.warnings
         publication.evidenceUnchecked = plan.evidence.unchecked
         publication.evidenceChecked = plan.evidence.checked
@@ -473,6 +494,25 @@ extension GhidraHost {
         await noteProposalsApplied(journal.typeProposals ?? [], module: journal.module, revision: journal.rev,
                                    version: journal.typesVersion?.version, relinked: journal.library?.relinked ?? [])
         try await store.removeJournal(id: journal.id)
+    }
+
+    /// The module's stored publishes that its project has not followed, their
+    /// store steps done.
+    func storedPublishes(of module: SHA256Digest) async throws -> [PublishJournal] {
+        var found: [PublishJournal] = []
+        for data in try await store.readJournals() {
+            guard var journal = try? JSONDecoder().decode(PublishJournal.self, from: data),
+                  journal.module == module else { continue }
+            try await finishStore(&journal)
+            found.append(journal)
+        }
+        return found
+    }
+
+    /// Their project is gone, and nothing follows them any more.
+    func dropPublishes(_ stored: [PublishJournal], of module: SHA256Digest) async throws {
+        for journal in stored { try await finish(journal) }
+        unfinished[module] = nil
     }
 
     private func dropFollowed(_ module: SHA256Digest, before journal: PublishJournal) async {

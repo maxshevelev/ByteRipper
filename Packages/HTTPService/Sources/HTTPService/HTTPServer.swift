@@ -273,6 +273,11 @@ public final class HTTPServer: @unchecked Sendable {
         let peer = connection.peer
         var request = request
         request.peer = peer
+        let presence = HTTPClientPresence { [weak self] presence in
+            guard let self else { return }
+            self.queue.async { self.watch(presence, on: connection) }
+        }
+        request.client = presence
         // The call is reported twice under one id: the console shows it while
         // the route works, then the answer takes its place.
         report(HTTPActivity(id: id, method: request.method, path: request.path, phase: .started,
@@ -288,8 +293,15 @@ public final class HTTPServer: @unchecked Sendable {
                     self.send(stream, head: response.streamHead(), on: connection)
                     return
                 }
-                self.send(response, on: connection, next: keepAlive ? (parser, waiting) : nil)
+                self.send(response, on: connection, next: keepAlive && !presence.isWatched ? (parser, waiting) : nil)
             }
+        }
+    }
+
+    /// Reads only to learn that the client has gone, while its route works.
+    private func watch(_ presence: HTTPClientPresence, on connection: any HTTPTransportConnection) {
+        connection.receive(atMost: 1 << 12) { [weak self] read in
+            if case .bytes(_, isLast: false) = read { self?.watch(presence, on: connection) } else { presence.markGone() }
         }
     }
 

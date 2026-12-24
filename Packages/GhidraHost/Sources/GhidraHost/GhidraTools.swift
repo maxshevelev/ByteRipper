@@ -1170,7 +1170,8 @@ public enum GhidraTools {
                     `set_data`, `set_equate`, `create_function`, `set_code_mode`, `set_description`, `type`, …). \
                     A write counts under the places its call named. `total` adds them up. Survives an owner \
                     restart; a publish empties it. Check before a publish that every write is where it was \
-                    meant to go. `function` or `addresses` keeps only those places' groups (`module` \
+                    meant to go. `publish` says of a publish or done that runs its `phase`, or how the last one \
+                    ended: its `revision` and `warnings`, or the refusal's `reason`. `function` or `addresses` keeps only those places' groups (`module` \
                     names the module group).
                     """,
                 inputSchema: AgentSchema.object([
@@ -2374,7 +2375,10 @@ public enum GhidraTools {
                 The export is done, so it costs what a publish costs. Publishing is the point another host sees the work; the \
                 owner also writes the program out when it idles out, is stopped or gets a signal — not \
                 after every change — so only an owner killed outright or crashed loses what came after \
-                the last publish.
+                the last publish. A long publish or dry run answers `publish_running` after 40 s and goes \
+                on: repeat the same call at once, and it waits for the one that runs. `kept` marks the \
+                answer of an earlier call that nobody received. `unpublished_writes` counts writes that \
+                came after the publish read the program.
                 """,
             inputSchema: AgentSchema.object([
                 "module": moduleProperty,
@@ -2447,7 +2451,9 @@ public enum GhidraTools {
                 + "holder can take it. With nothing changed it publishes nothing. A publish the registry "
                 + "refuses stores nothing and the module stays in work: `ghidra_publish` says what to do "
                 + "about it. With `discard`, nothing is published: the unpublished changes go, and the "
-                + "project is the last published revision again. The module's owner stays up until it has "
+                + "project is the last published revision again. A long one answers `publish_running` after 40 s "
+                + "and goes on: repeat the same call at once. `kept_in_work` says that writes came after it read "
+                + "the program: its revision is stored, and the module stays in work. The module's owner stays up until it has "
                 + "been idle for a while, so a read costs no start.",
             inputSchema: AgentSchema.object([
                 "module": moduleProperty,

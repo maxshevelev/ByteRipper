@@ -224,6 +224,8 @@ extension GhidraHost {
         case .status, .entry: try tellClosed(module, holder: holder)
         case .cite: break
         }
+        // The plan takes a while: its write goes in under this lease or not at all.
+        let allowed = leaseBook.leases[module.hex]
         switch request.action {
         case .cite:
             guard var change = request.change else {
@@ -283,7 +285,7 @@ extension GhidraHost {
                 }
             }
             return try await write(module, "/v1/library/candidate", body: try JSONSerialization.data(
-                withJSONObject: ["items": try Self.plain(candidates), "remove": remove]), byHost: true)
+                withJSONObject: ["items": try Self.plain(candidates), "remove": remove]), byHost: true, allowedBy: allowed)
         case .status:
             let (plan, _) = try await libraryPlan(module)
             return try JSONSerialization.data(withJSONObject: try Self.plain(plan), options: [.sortedKeys])
@@ -318,7 +320,7 @@ extension GhidraHost {
             }
             if !leaving.isEmpty { fields["unlink"] = try await leaveItems(leaving, index: index) }
             let body = try JSONSerialization.data(withJSONObject: fields)
-            let answer = try await write(module, "/v1/library/decline", body: body, byHost: true)
+            let answer = try await write(module, "/v1/library/decline", body: body, byHost: true, allowedBy: allowed)
             guard !leaving.isEmpty, var said = try JSONSerialization.jsonObject(with: answer) as? [String: Any] else { return answer }
             said["unlinked"] = try Self.plain(leaving)
             return try JSONSerialization.data(withJSONObject: said, options: [.sortedKeys])
@@ -348,7 +350,7 @@ extension GhidraHost {
             if request.dryRun == true { answer["dry_run"] = true }
             // What the registry gave back goes with a plain apply and an open.
             if request.address == nil, !plan.released.isEmpty, request.dryRun != true {
-                answer["released"] = try await releaseGivenBack(module, plan: plan, index: index)
+                answer["released"] = try await releaseGivenBack(module, plan: plan, index: index, allowedBy: allowed)
             }
             guard !steps.isEmpty else {
                 answer["results"] = []
@@ -360,7 +362,7 @@ extension GhidraHost {
             // what an open does, and a text taken for a write is part of that.
             let path = request.dryRun == true ? "/v1/library/apply?dry_run=1"
                 : request.address != nil && !Self.passesHold ? "/v1/library/apply?review=1" : "/v1/library/apply"
-            let applied = try JSONSerialization.jsonObject(with: try await write(module, path, body: body, byHost: true))
+            let applied = try JSONSerialization.jsonObject(with: try await write(module, path, body: body, byHost: true, allowedBy: allowed))
             let results = (applied as? [String: Any])?["items"] as? [[String: Any]] ?? []
             // One function was asked for: what failed is the call's own answer.
             if request.address != nil, let row = results.first, row["ok"] as? Bool == false {
@@ -782,7 +784,8 @@ extension GhidraHost {
 
 extension GhidraHost {
     /// The functions the registry gave back stop being library functions.
-    func releaseGivenBack(_ module: SHA256Digest, plan: LibraryPlan, index: LibraryIndex) async throws -> Any {
+    func releaseGivenBack(_ module: SHA256Digest, plan: LibraryPlan, index: LibraryIndex,
+                          allowedBy allowed: WorkLease?) async throws -> Any {
         let given = plan.released.compactMap { step in
             index.takenOut?[step.id].map {
                 LibraryUnlinked(address: step.address, id: $0.id, name: $0.name, version: step.version, by: $0.by,
@@ -791,6 +794,6 @@ extension GhidraHost {
         }
         let body = try await leaveBody(LibrarySettlement(leave: given), index: index)
         return (try JSONSerialization.jsonObject(
-            with: try await write(module, "/v1/library/release", body: body, byHost: true)) as? [String: Any])?["items"] ?? []
+            with: try await write(module, "/v1/library/release", body: body, byHost: true, allowedBy: allowed)) as? [String: Any])?["items"] ?? []
     }
 }

@@ -192,6 +192,10 @@ public struct PublishAnswer: Codable, Sendable {
     /// never a refusal: `records_answered` with the gated records not yet
     /// complete or none. Nil for a profile without record gates.
     public var gates: Gates?
+    /// Writes that came after the publish read the program: in no revision yet.
+    public var unpublishedWrites: Int?
+    /// A done that could not give the module back, and what to do.
+    public var keptInWork: String?
 
     public struct Gates: Codable, Sendable {
         public var recordsAnswered: RecordsGate?
@@ -227,6 +231,7 @@ public struct PublishAnswer: Codable, Sendable {
         evidence = publication.map(\.evidence).flatMap { $0.isEmpty ? nil : $0 }
         evidenceUnchecked = publication?.evidenceUnchecked
         evidenceChecked = publication.flatMap { $0.evidenceChecked > 0 ? $0.evidenceChecked : nil }
+        unpublishedWrites = publication?.unpublishedWrites
         gates = publication?.manifest.reading.flatMap(RecordsGate.of(reading:)).map { Gates(recordsAnswered: $0) }
     }
 
@@ -256,11 +261,13 @@ public struct PublishAnswer: Codable, Sendable {
         case evidenceUnchecked = "evidence_unchecked"
         case evidenceChecked = "evidence_checked"
         case gates
+        case unpublishedWrites = "unpublished_writes"
+        case keptInWork = "kept_in_work"
     }
 }
 
 extension GhidraHost: GhidraBackend {
-    private static func encode<T: Encodable>(_ value: T) throws -> Data {
+    static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(value)
@@ -322,11 +329,11 @@ extension GhidraHost: GhidraBackend {
 
     public func publishModule(_ module: SHA256Digest, by: String,
                               options: GhidraHost.PublishOptions) async throws -> Data {
-        try Self.encode(PublishAnswer(try await publish(module, by: by, options: options)))
+        try await publishForClient(module, by: by, options: options)
     }
 
     public func publishPreview(_ module: SHA256Digest, entryReasons: [String: String]) async throws -> Data {
-        try await preview(module, entryReasons: entryReasons)
+        try await previewForClient(module, entryReasons: entryReasons)
     }
 
     public func takeModule(_ module: SHA256Digest) async throws -> Data {
@@ -338,7 +345,7 @@ extension GhidraHost: GhidraBackend {
     }
 
     public func releaseModule(_ module: SHA256Digest, by: String, discard: Bool) async throws -> Data {
-        try Self.encode(PublishAnswer(try await release(module, by: by, discard: discard)))
+        try await releaseForClient(module, by: by, discard: discard)
     }
 
     public func forgetModule(_ module: SHA256Digest) async throws -> Data {
@@ -576,7 +583,9 @@ public struct GhidraRemote: GhidraBackend {
         if !query.isEmpty {
             components.percentEncodedQuery = FormQuery.encode(query)
         }
-        var request = URLRequest(url: components.url!, timeoutInterval: timeout)
+        var request = URLRequest(url: components.url!)
+        // Set, not given to `init`: see `GhidraHost.call`.
+        request.timeoutInterval = timeout
         request.httpMethod = method
         request.httpBody = body ?? (method == "POST" ? Data() : nil)
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }

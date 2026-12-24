@@ -494,6 +494,47 @@ final class HTTPServerTests: XCTestCase {
         XCTAssertEqual(slowAnswer.0, 200)
     }
 
+    /// A route that asks learns that its client has gone; one that stays gets
+    /// its answer on a connection that then closes, and a route that does not
+    /// ask keeps its connection.
+    func testALongRouteLearnsThatItsClientHasGone() async throws {
+        final class Seen: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [Bool] = []
+            func add(_ value: Bool) { lock.lock(); values.append(value); lock.unlock() }
+            var all: [Bool] { lock.lock(); defer { lock.unlock() }; return values }
+        }
+        let seen = Seen()
+        let (server, base) = try await serve { router in
+            router.add("GET", "/long") { request in
+                var gone = false
+                for _ in 0..<40 where !gone {
+                    gone = request.client?.isGone() == true
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                seen.add(gone)
+                return .json(["done": true])
+            }
+            router.add("GET", "/plain") { _ in .json(["plain": true]) }
+        }
+        defer { server.stop() }
+        func ask(_ path: String) -> String {
+            "GET \(path) HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer s3cret\r\n\r\n"
+        }
+        _ = await talk(to: base, [(0, ask("/long"))], limit: 0.2)
+        for _ in 0..<100 where seen.all.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(seen.all, [true])
+
+        let stays = await talk(to: base, [(0, ask("/long"))], limit: 5)
+        XCTAssertEqual(seen.all, [true, false])
+        XCTAssertTrue(stays.text.contains("done"), stays.text)
+        XCTAssertNotNil(stays.closedAfter)
+
+        let plain = await talk(to: base, [(0, ask("/plain")), (0.1, ask("/plain"))], limit: 0.6)
+        XCTAssertEqual(plain.text.components(separatedBy: "200 OK").count, 3, plain.text)
+        XCTAssertNil(plain.closedAfter)
+    }
+
     /// A name is resolved, and the listener takes the port asked for on that
     /// address — not every interface and a port of the system's choosing.
     func testAHostNameListensOnItsAddressAndTheGivenPort() async throws {

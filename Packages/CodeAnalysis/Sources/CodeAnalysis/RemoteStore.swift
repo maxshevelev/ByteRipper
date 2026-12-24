@@ -401,7 +401,9 @@ public struct RemoteStore: Sendable {
             components.queryItems = query.keys.sorted().map { URLQueryItem(name: $0, value: query[$0]) }
         }
         guard let url = components.url else { throw Failure.unexpected("cannot address \(path)") }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
+        var request = URLRequest(url: url)
+        // Set, not given to `init`: Foundation on Linux takes only a set one.
+        request.timeoutInterval = timeout
         request.httpMethod = method
         request.httpBody = body
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }

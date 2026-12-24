@@ -1,0 +1,101 @@
+import CodeAnalysis
+import Foundation
+@testable import GhidraHost
+import HTTPService
+
+/// A module's project with a stand-in for its Ghidra owner: a small HTTP
+/// server for the calls and a process with an owner's command line, whose id
+/// `owner.json` names. No Ghidra. While `busy` it answers nothing, as an owner
+/// that exports does.
+final class StandInOwner: @unchecked Sendable {
+    let module: SHA256Digest
+    let folder: URL
+    private(set) var process: Spawned!
+    private var server: HTTPServer!
+    private let lock = NSLock()
+    private var silent = false
+    private var count = 1
+    private var asked: [String] = []
+
+    var busy: Bool {
+        get { lock.withLock { silent } }
+        set { lock.withLock { silent = newValue } }
+    }
+    /// The program's count of writes, as `hello` tells it.
+    var writes: Int {
+        get { lock.withLock { count } }
+        set { lock.withLock { count = newValue } }
+    }
+    /// The calls it got, `hello` left out.
+    var calls: [String] { lock.withLock { asked } }
+
+    init(_ name: String, projects: URL, publishFails reason: String = "the stand-in exports nothing",
+         kind: String = #""kind": "PE""#) async throws {
+        module = SHA256Digest(data: Data(name.utf8))
+        folder = projects.appendingPathComponent(module.hex, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var routes = HTTPRouter()
+        routes.add("GET", "/v1/hello", access: .open) { [self] _ in
+            try await turn(nil)
+            return try hello()
+        }
+        routes.add("GET", "/v1/unpublished", access: .open) { [self] _ in
+            try await turn("unpublished")
+            return .json(["total": 1])
+        }
+        routes.add("POST", "/v1/publish", maxBodyBytes: 1 << 20, access: .open) { [self] _ in
+            try await turn("publish")
+            throw HTTPError(.internalError, reason)
+        }
+        routes.add("POST", "/v1/*call", maxBodyBytes: 1 << 20, access: .open) { [self] request in
+            try await turn(request.parameters["call"] ?? "")
+            return try Self.json(["module": module.hex, "program": "module", "language": "x86:LE:64:default",
+                                  "image_base": "0x0", "token": "t", "expires_in": 3600])
+        }
+        server = HTTPServer(configuration: .init(port: 0, token: "none"), router: routes)
+        let port = try await server.start()
+        // As the host starts one: Foundation's `Process` leaves its child the
+        // thread's blocked signals, and it would not hear SIGTERM.
+        process = try Subprocess.spawn(URL(fileURLWithPath: "/bin/sh"),
+                                       ["-c", "while :; do sleep 1; done", "owner", "--module", module.hex],
+                                       log: folder.appendingPathComponent("owner.log"), ownSession: true)
+
+        try Data().write(to: folder.appendingPathComponent("module.gpr"))
+        try Data(#"{"pid": \#(process.pid), "port": \#(port), "started_at": "2026-12-24T00:00:00Z"}"#.utf8)
+            .write(to: folder.appendingPathComponent("owner.json"))
+        try Data("""
+        {"schema": 1, "project": "p", "program": "module", "reviewed": false, "created_at": "2026-12-24T00:00:00Z",
+         "module": {"sha256": "\(module.hex)", "name": "\(name)", "size": 6, \(kind)},
+         "made_with": {"ghidra": "12", "passes": []}}
+        """.utf8).write(to: folder.appendingPathComponent("state.json"))
+    }
+
+    private func hello() throws -> HTTPResponse {
+        try Self.json(["module": module.hex, "program": "module", "language": "x86:LE:64:default",
+                                   "image_base": "0x0", "protocol": 1, "schema": OwnerCalls.schema, "build": 1,
+                                   "ghidra": "12", "functions": 1, "changed": false, "writes": writes])
+    }
+
+    private static func json(_ said: [String: Any]) throws -> HTTPResponse {
+        HTTPResponse(.ok, headers: ["content-type": "application/json"],
+                            body: try JSONSerialization.data(withJSONObject: said))
+    }
+
+    private func turn(_ call: String?) async throws {
+        while busy {
+            // A process that ends takes its connections with it.
+            guard process.isRunning else {
+                server.stop()
+                throw CancellationError()
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        if let call { lock.withLock { asked.append(call) } }
+    }
+
+    func end() {
+        busy = false
+        if process.isRunning { process.terminate() }
+        server.stop()
+    }
+}

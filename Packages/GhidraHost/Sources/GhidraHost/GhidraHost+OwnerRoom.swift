@@ -102,7 +102,7 @@ extension GhidraHost {
                 // A call for it meanwhile waits for the stop and starts anew.
                 stopping.insert(idle)
                 _ = await stop(idle)
-                ownerUsed[idle] = nil
+                if livingOwner(project(idle)) == nil { ownerUsed[idle] = nil }
                 stopping.remove(idle)
             case .busy:
                 throw GhidraHostError(.owner, Self.busyText(running.map { ownerHolder($0.module) }, max: maxOwners),
@@ -118,8 +118,13 @@ extension GhidraHost {
     /// owner ended).
     private func whetherFree(_ module: SHA256Digest) async -> OwnerAnswer {
         if let ownerAnswers { return ownerAnswers(module) }
-        guard await runningOwner(project(module)) != nil else { return .silent }
-        return await holdsUnpublishedWrites(module) ? .holdsWrites : .free
+        // One question: an owner that answered and falls silent before a second
+        // would be counted by its last save.
+        switch await unpublishedWrites(module, patience: ownerSilence) {
+        case nil: return .silent
+        case 0?: return .free
+        default: return .holdsWrites
+        }
     }
 
     /// What the host sees of the owners without asking them: the places given

@@ -465,6 +465,7 @@ extension GhidraHost {
         guard Self.draft == nil, !Self.passesHold, let left = unfinished[module], turns[module] == nil,
               Date().timeIntervalSince(left.at) >= (left.holdsWrites ? retryPause.steps : retryPause.project) else { return }
         try? await takingTurn(module) {
+            let before = unfinished[module]
             var left: UnfinishedPublish?
             for data in try await store.readJournals() {
                 guard var journal = try? JSONDecoder().decode(PublishJournal.self, from: data),
@@ -479,6 +480,8 @@ extension GhidraHost {
                 // this one.
                 left = unfinished[module]
                 if left != nil { break }
+                // Until the last has followed: a close would go ahead between two.
+                unfinished[module] = before
             }
             unfinished[module] = left
         }

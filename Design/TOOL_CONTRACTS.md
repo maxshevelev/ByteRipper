@@ -228,7 +228,11 @@ except the two silent completions listed in §7.5.
    refused, never dropped.
 2. **Object.** The module, the function, the entry, the type named exist.
 3. **Right.** The caller holds the module, if the call writes. One exception: work
-   this call joins, or an answer kept for it (§8.6).
+   this call joins, or an answer kept for it (§8.6). For every write the right is asked
+   again as step 5 begins, with nothing let in between: a call that worked out its write
+   for a while goes in under the lease it was allowed by, or not at all. The refusal is the
+   one of step 3 (§2.1). A call that writes several times is asked each time, and what it
+   wrote before stays (M7).
 4. **State.** The object is in a state this call is for (§2).
 5. **Change**, in one transaction.
 6. **Check.** The result is read back from the program and compared with what was
@@ -567,8 +571,9 @@ offers with their gaps, the shared types' comparison, and the write number N. It
 nothing. What the export needs settled — names of function-pointer members, calling
 conventions — is settled by the write that brings the type in, and once when a project of
 an older build is opened; a transaction held open over a publish would take other calls'
-writes into it. A write that arrives during the snapshot waits for it, up to 30 seconds, and is then
-answered `busy` (503) with nothing written. A function with no
+writes into it. A write that arrives during the snapshot is answered `busy`
+(503) with nothing written: within seconds while the owner is exporting and hears no call, and
+after waiting up to 30 seconds for the rest of the snapshot. A function with no
 write since its C was last made is not decompiled again.
 
 The functions an entry of the registry identifies already are linked before the snapshot, as
@@ -725,22 +730,30 @@ stopped is free again when it starts.
 
 ### 8.6 A publish longer than a client waits
 
-**P16.** `ghidra_publish`, its dry run and `ghidra_done` answer within 40 s, less than a
-client gives a call (the person's decision of 2026-12-24).
+**P16.** `ghidra_publish`, its dry run and `ghidra_done` without `discard` answer within
+40 s, less than a client gives a call (the person's decision of 2026-12-24).
 
 1. **The wait.** The 40 s hold everything the call waits for: the module being made (M13),
    the owner's start, the turn, the store's lock. Past them the answer is
    `publish_running`, of the class `busy`: for how long the work has run, in which phase,
    that a revision may be stored already, and to repeat the same call at once, since the
    repeat does the waiting. It refuses nothing: the work goes on, and M5 does not speak of
-   it. Where no owner can start because all are held, the answer is M10's.
+   it. Where no owner can start because all are held, the answer is M10's. An owner answers
+   one call at a time: the work waits for one that is busy with another's dry run, and is
+   not refused for it; the call itself answers `publish_running` at 40 s as for any long
+   work. A `ghidra_done` with `discard` publishes nothing and is not bounded by the 40 s: it
+   answers when the project is put away, or `busy` when it cannot be (rule 8). Its answer is
+   kept as rule 4 says when the client had hung up, or the repeat would hear only that the
+   module is not in work.
 2. **The same call** is the same tool with the same arguments by the same holder; `full`
    chooses only what is printed and does not count. It joins the work that runs, starts no
    second one, and waits at most 40 s itself.
 3. **Other calls meanwhile.** While a publish or a done of the module runs, any other
    publish, done or dry run of it, `discard` and `ghidra_forget` are answered
-   `publish_running` and change nothing. A dry run holds up no publish, done or
-   dry run of another, whoever made it; for writes §8.1 holds. A holder has one dry run of a module at a time; its next with other
+   `publish_running` and change nothing. A dry run is no reason to
+   refuse a publish, done or dry run of another; they wait for the owner's turn (rule 1). For
+   writes §8.1 holds; a read or a write that finds the owner busy with an export is answered
+   `busy` within seconds, and nothing is written. A holder has one dry run of a module at a time; its next with other
    arguments is answered `publish_running`.
 4. **A kept answer.** An answer, a refusal or a failure that no call was there to receive,
    also because the client had hung up, is kept for its holder, and the holder's next same
@@ -755,13 +768,22 @@ client gives a call (the person's decision of 2026-12-24).
 7. **Writes during the work** are allowed (P2). An answer says how many came after its
    snapshot and are unpublished. With such writes a `ghidra_done` stores its revision,
    keeps the module in work and says so. The count and the giving back are one step, with
-   the module's writes held; so it is for a done that finds nothing to publish.
+   the module's writes held; so it is for a done that finds nothing to publish. The count
+   is the living owner's: one that is silent is waited for by the work, never guessed at.
+   M10, choosing an owner to stop, passes a silent one over and waits for none. A library
+   call and `ghidra_ec_reapply` work out their write for a while: §3, step 3 is asked again
+   when it is made.
 8. **A close by an administrator** ends the work before the journal is written, and the
    holder is told `lease_closed`. From the journal on the close waits for the end of the
    publish, the packing included: the next holder's program is the one packed in the
    store. While a step stays open (§8.2) the project is not moved: the close is `busy`
    and names the step. The same holds for `ghidra_done` with `discard`, and for an earlier
-   publish of which only the packing is left. `lease_closed` and `held_by_another` name
+   publish of which only the packing is left. The project is moved only when its owner has
+   ended. One that exports, before a journal is written, is ended for it; the caller it
+   exported for is told `busy` and to repeat the same call, the holder of a closed lease
+   `lease_closed`. One that does not end keeps its folder: the close, the `discard` or the
+   `ghidra_forget` is `busy`, the lease stays as it was, and nobody is told that it was
+   closed. `lease_closed` and `held_by_another` name
    the last revision with its time.
 9. **`ghidra_unpublished`** says of a module `publish: running` with its phase, or how the
    last publish or done ended: the revision with its warnings, or the refusal. Reading it
@@ -879,7 +901,7 @@ and refusal codes that no case names, and fails when there is one.
 | Writes during a publish | in each phase, on an offered function and on another one |
 | Stops | after each step of the commit and of the project phase, before and after the step is noted; the result compared with a publish that was not stopped |
 | Failures | each store and owner call failing once, and always |
-| Longer than a client waits (P16) | the repeat joins; a different call meanwhile; a write during a long done; a refusal kept, resolved by an agreed proposal, then the repeat and the call after it; a done repeated after the module was given back, after another holder took it, and before the work ended; a write between the snapshot and the giving back; a stranger's dry run beside the holder's publish; a close before the journal and after it; a close and a discard between the commit and the packing, and after a packing that failed: the next open has the program of the last revision; the making of the module and the publish within one 40 s |
+| Longer than a client waits (P16) | the repeat joins; a different call meanwhile; a write during a long done; a refusal kept, resolved by an agreed proposal, then the repeat and the call after it; a done repeated after the module was given back, after another holder took it, and before the work ended; a write between the snapshot and the giving back; a stranger's dry run beside the holder's publish, one that ran before it and two that come after it; a close before the journal and after it; a close and a discard between the commit and the packing, and after a packing that failed: the next open has the program of the last revision; a close, a forget, a count of writes and a read of `ghidra_unpublished` while the owner is silent; a library call and a `ghidra_ec_reapply` whose module was given back, and taken by another, before the write; an owner's record that names another process; two puttings away at once; a discard whose client hung up, and its repeat; another's dry run ended by a close; an owner that does not end, for a close, a discard and a forget; the making of the module and the publish within one 40 s |
 | Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |
 | `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |

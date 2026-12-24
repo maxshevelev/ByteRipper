@@ -120,10 +120,10 @@ public actor MCPOverHTTP {
         let reply: Data?
         if isRequest, let id {
             let waiting = session.mailbox.expect(id)
-            await Self.receive(line, on: connection, from: principal)
+            await Self.receive(line, on: connection, from: principal, client: request.client)
             reply = await waiting.value
         } else {
-            await Self.receive(line, on: connection, from: principal)
+            await Self.receive(line, on: connection, from: principal, client: request.client)
             reply = nil
         }
         if lone {
@@ -141,10 +141,13 @@ public actor MCPOverHTTP {
 
     /// The message, its calls made by the token's name and published as its
     /// account's: as the token stands at this request, not at the session's start.
-    private static func receive(_ line: Data, on connection: AgentConnection, from principal: HTTPPrincipal) async {
+    private static func receive(_ line: Data, on connection: AgentConnection, from principal: HTTPPrincipal,
+                                client: HTTPClientPresence?) async {
         await GhidraHost.$caller.withValue(principal.name) {
             await GhidraHost.$publisher.withValue(.agent(of: principal.login, token: principal.name)) {
-                await connection.receive(line)
+                await GhidraHost.$callerGone.withValue(client.map { client in { client.isGone() } }) {
+                    await connection.receive(line)
+                }
             }
         }
     }

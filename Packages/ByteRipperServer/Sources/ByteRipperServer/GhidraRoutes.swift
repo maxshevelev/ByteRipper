@@ -272,6 +272,8 @@ enum GhidraRoutes {
                                                                holder: holder(request)),
                                            module: module, call: call)
             }
+            if call == "unpublished" { return HTTPResponse(.ok, headers: ["content-type": "application/json"],
+                                                           body: hidingPaths(inPublishOf: data)) }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
@@ -316,31 +318,31 @@ enum GhidraRoutes {
             // nothing is written, so the store's right is not needed for it.
             if let dryRun = request.query["dry_run"], dryRun != "0", !dryRun.isEmpty {
                 let data = try await answer {
-                    try await host.preview(module, entryReasons: options.entryReasons, holder: holder(request))
+                    try await asked(by: request) {
+                        try await host.previewForClient(module, entryReasons: options.entryReasons, holder: holder(request))
+                    }
                 }
                 return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
             }
-            let publication = try await answer {
-                try await GhidraHost.$publisher.withValue(publisher(request)) {
-                    try await host.publish(module, by: by(request), options: options, holder: holder(request))
+            let data = try await answer {
+                try await asked(by: request) {
+                    try await host.publishForClient(module, by: by(request), options: options, holder: holder(request),
+                                                    stored: published)
                 }
             }
-            await published()
-            return .json(PublishAnswer(publication))
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
         router.add("POST", "\(prefix)/modules/:module/release", access: .rights([.ghidraUse, .casWrite])) { request in
             let module = try digest(request.parameters["module"])
             let discard = request.query["discard"] == "1"
-            guard let publication = try await answer({
-                try await GhidraHost.$publisher.withValue(publisher(request)) {
-                    try await host.release(module, by: by(request), holder: holder(request), discard: discard)
+            let data = try await answer {
+                try await asked(by: request) {
+                    try await host.releaseForClient(module, by: by(request), holder: holder(request), discard: discard,
+                                                    stored: published)
                 }
-            }) else {
-                return .json(PublishAnswer(nil))
             }
-            await published()
-            return .json(PublishAnswer(publication))
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
         // The module against the library registry: read, applied under the
@@ -523,6 +525,23 @@ enum GhidraRoutes {
             .replacingOccurrences(of: NSHomeDirectory(), with: "~")
     }
 
+    /// `ghidra_unpublished`'s `publish`, which gives a refusal's words inside an
+    /// answer: the server's folders are hidden in it as in the refusal itself.
+    static func hidingPaths(inPublishOf data: Data) -> Data {
+        func hidden(_ value: Any) -> Any {
+            switch value {
+            case let text as String: hidingPaths(text)
+            case let list as [Any]: list.map(hidden)
+            case let object as [String: Any]: object.mapValues(hidden)
+            default: value
+            }
+        }
+        guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let publish = object["publish"] else { return data }
+        object["publish"] = hidden(publish)
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? data
+    }
+
     /// Who a request holds a module as: its token's name.
     static func holder(_ request: HTTPRequest) -> String {
         request.principal.map { Console.holder(token: $0.name) } ?? "an HTTP client"
@@ -549,6 +568,15 @@ enum GhidraRoutes {
     static func query(_ request: HTTPRequest) -> String {
         guard !request.query.isEmpty else { return "" }
         return "?" + FormQuery.encode(request.query)
+    }
+
+    /// A publish of this request: published by its token's account, and its
+    /// answer kept when its client has gone (TOOL_CONTRACTS §8.6, §8.7).
+    static func asked<T>(by request: HTTPRequest, _ body: () async throws -> T) async rethrows -> T {
+        let client = request.client
+        return try await GhidraHost.$publisher.withValue(publisher(request)) {
+            try await GhidraHost.$callerGone.withValue(client.map { client in { client.isGone() } }) { try await body() }
+        }
     }
 
     /// The host's refusal as the status a client acts on. The server's own

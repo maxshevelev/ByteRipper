@@ -17,6 +17,9 @@ public struct HTTPRequest: Sendable {
     /// The client's address as the connection has it (`host:port`), set by
     /// the server; nil inside a test that calls a route directly.
     public var peer: String?
+    /// Whether the client is still there, for a route that works long; nil
+    /// inside a test that calls a route directly.
+    public var client: HTTPClientPresence?
 
     public init(method: String, path: String, query: [String: String] = [:],
                 headers: [String: String] = [:], body: Data = Data(),

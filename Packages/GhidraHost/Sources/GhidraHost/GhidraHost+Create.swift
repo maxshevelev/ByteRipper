@@ -107,8 +107,8 @@ extension GhidraHost {
     /// for any other. How the making ended is for the caller to find: a failed
     /// one left no module.
     /// Several modules share the one limit.
-    func untilMade(_ modules: SHA256Digest...) async throws {
-        let deadline = Date().addingTimeInterval(makingPatience)
+    func untilMade(_ modules: SHA256Digest..., patience: TimeInterval? = nil) async throws {
+        let deadline = Date().addingTimeInterval(patience ?? makingPatience)
         for module in modules {
             guard let making = creating[module] else { continue }
             try await wait(for: making, of: module, patience: max(0, deadline.timeIntervalSinceNow))

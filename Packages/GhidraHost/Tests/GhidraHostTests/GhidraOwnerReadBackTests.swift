@@ -1188,16 +1188,18 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertEqual(try published()?.rev, (before?.rev ?? 0) + 1)
     }
 
-    /// One landing just after a done gave the lease back holds its own lease, and the next done publishes it.
-    func testAWriteAfterADoneGaveTheLeaseBackIsPublishedByTheNext() async throws {
+    /// One landing before the giving back keeps the module in work (§8.6, 7), and the next done publishes it.
+    func testAWriteBeforeADoneGivesTheModuleBackKeepsItInWork() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
         let before = try published()
         let function = try await read("/v1/function/0x9A11A49")
         let plate = try XCTUnwrap(function["plate"] as? String)
         try await post("/v1/set/comment", ["address": "0x9A11A49", "kind": "plate", "text": plate])
-        await landWrite(at: .givenBack)
+        await landWrite(at: .published)
         let first = try await release()
         XCTAssertNil(first)
+        let held = await host.workLease(module)
+        XCTAssertNotNil(held)
         await host.setReleaseStep(nil)
         let second = try await release()
         XCTAssertNotNil(second)

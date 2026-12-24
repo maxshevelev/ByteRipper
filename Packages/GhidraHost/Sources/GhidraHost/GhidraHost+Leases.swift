@@ -132,7 +132,7 @@ extension GhidraHost {
         let holder = holderName(holder)
         if let held = leaseBook.leases[module.hex] {
             if held.holder == holder { return held }
-            throw Self.heldByAnother(held)
+            throw heldByAnother(held, module)
         }
         try await untilMade(module)
         let project = self.project(module)
@@ -144,12 +144,13 @@ extension GhidraHost {
         // here to the lease nothing suspends.
         if let held = leaseBook.leases[module.hex] {
             if held.holder == holder { return held }
-            throw Self.heldByAnother(held)
+            throw heldByAnother(held, module)
         }
         var lease = WorkLease(holder: holder, since: Self.now())
         lease.lastCall = "take"
         lease.lastAt = lease.since
         leaseBook.leases[module.hex] = lease
+        dropKept(module, holder: holder)
         if leaseBook.closed[module.hex]?.holder == holder { leaseBook.closed[module.hex] = nil }
         try saveLeaseBook()
         note(ActivityLog.Kind.leaseTake, module, holder: holder)
@@ -162,17 +163,27 @@ extension GhidraHost {
         let holder = holderName(holder)
         if let held = leaseBook.leases[module.hex] {
             if held.holder == holder { return }
-            throw Self.heldByAnother(held)
+            throw heldByAnother(held, module)
         }
         if let closed = leaseBook.closed[module.hex], closed.holder == holder {
             if !closed.told {
                 leaseBook.closed[module.hex]?.told = true
                 try? saveLeaseBook()
             }
-            throw Self.closedRefusal(closed)
+            throw closedRefusal(closed, module)
         }
         throw GhidraHostError(.refused, "the module is not in work: take it first (`ghidra_take`, "
             + "POST /ghidra/v1/modules/<module>/lease). Reading needs no lease.", status: 409)
+    }
+
+    /// A write a holder's call makes later: the lease it was allowed by still
+    /// stands. The module may be nobody's by then, or somebody else's; taken
+    /// again by the same holder, it may have changed since the call read it.
+    func requireSameLease(_ module: SHA256Digest, _ allowed: WorkLease) throws {
+        try requireLease(module, holder: allowed.holder)
+        if leaseBook.leases[module.hex]?.since == allowed.since { return }
+        throw GhidraHostError(.refused, "the module was given back meanwhile, and nothing was written. "
+                              + "Take it again to go on", status: 409)
     }
 
     /// A read of `holder`: refused once when an administrator closed its
@@ -182,7 +193,7 @@ extension GhidraHost {
         guard let closed = leaseBook.closed[module.hex], closed.holder == holder, !closed.told else { return }
         leaseBook.closed[module.hex]?.told = true
         try? saveLeaseBook()
-        throw Self.closedRefusal(closed)
+        throw closedRefusal(closed, module)
     }
 
     /// What the holder did under its lease, for the Activity page. A read is
@@ -201,6 +212,8 @@ extension GhidraHost {
         }
         leaseBook.leases[module.hex] = lease
         if kind != .read { try? saveLeaseBook() }
+        // What it did changed what a kept answer was about.
+        if kind == .write { dropKept(module, holder: lease.holder) }
     }
 
     enum ActivityKind { case read, write, publish }
@@ -234,10 +247,22 @@ extension GhidraHost {
         guard let held = leaseBook.leases[module.hex] else {
             throw GhidraHostError(.refused, "the module is not in work: no lease to close", status: 404)
         }
+        // A publish that has its journal is waited for, one before it ends.
+        try await untilFollowed(module)
+        guard leaseBook.leases[module.hex]?.holder == held.holder, leaseBook.leases[module.hex]?.since == held.since else {
+            throw GhidraHostError(.refused, "the module was given back meanwhile: no lease to close", status: 404)
+        }
+        try refuseWhenPuttingAway(module)
         // Its name before the project goes to the Trash.
         let name = try? project(module).state().module.name
-        try await discardWorkingProject(module)
         let closed = LeaseEnd(holder: held.holder, since: held.since, closedBy: administrator, at: Self.now(), told: false)
+        puttingAway[module] = .closed(closed)
+        defer { puttingAway[module] = nil }
+        try await discardWorkingProject(module)
+        dropKept(module)
+        guard leaseBook.leases[module.hex]?.holder == held.holder, leaseBook.leases[module.hex]?.since == held.since else {
+            throw GhidraHostError(.refused, "the module was given back meanwhile: no lease to close", status: 404)
+        }
         leaseBook.leases[module.hex] = nil
         leaseBook.closed[module.hex] = closed
         try saveLeaseBook()
@@ -250,8 +275,8 @@ extension GhidraHost {
     /// recoverable. The store's copy stays, and the next open unpacks it.
     func discardWorkingProject(_ module: SHA256Digest) async throws {
         let project = self.project(module)
+        try await endOwner(module)
         guard project.exists else { return }
-        _ = await stop(module)
         _ = try Platform.trash(project.folder)
     }
 
@@ -328,14 +353,22 @@ extension GhidraHost {
         leaseWaiters[module]?.removeValue(forKey: id)?.resume()
     }
 
-    static func heldByAnother(_ held: WorkLease) -> GhidraHostError {
+    func heldByAnother(_ held: WorkLease, _ module: SHA256Digest) -> GhidraHostError {
         GhidraHostError(.refused, "the module is in work by \(held.holder) since \(held.since): only its holder "
-            + "writes and publishes. Reading needs no lease; an administrator can close the lease.", status: 409)
+            + "writes and publishes. Reading needs no lease; an administrator can close the lease."
+            + lastRevision(module), status: 409)
     }
 
-    static func closedRefusal(_ closed: LeaseEnd) -> GhidraHostError {
+    /// The module's last revision with its time, as a refusal's last sentence;
+    /// empty for a module that has none.
+    private func lastRevision(_ module: SHA256Digest) -> String {
+        guard let published = try? project(module).state().published, let rev = published.rev else { return "" }
+        return " Its last revision is \(rev), of \(published.at)."
+    }
+
+    func closedRefusal(_ closed: LeaseEnd, _ module: SHA256Digest) -> GhidraHostError {
         GhidraHostError(.refused, "your lease of this module was closed by \(closed.closedBy) at \(closed.at): "
             + "its unpublished changes are gone, and the project is the last published revision again. "
-            + "Take the module into work again to go on.", status: 409)
+            + "Take the module into work again to go on." + lastRevision(module), status: 409)
     }
 }
