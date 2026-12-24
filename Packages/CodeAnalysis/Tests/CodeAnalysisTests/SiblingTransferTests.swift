@@ -51,6 +51,27 @@ final class SiblingTransferTests: XCTestCase {
         XCTAssertEqual(plan.unpaired, [0x500])
     }
 
+    /// `undefined4` is no type, and a temporary has a hash only once it is
+    /// named (issue 35f921c2): the names carry all the same.
+    func testALocalCarriesWithoutAPlaceholderTypeAndToAnUnnamedTemporary() {
+        let source: [String: Any] = ["functions": ["0x400": ["name": "Poll", "locals": [
+            ["name": "Ready", "storage": "a0:4", "first_use": "0x410", "type": "undefined4"],
+            ["name": "Status", "storage": "HASH:13f08e057ae:1", "first_use": "0x414", "type": "byte"]]]]]
+        let sent = writes(SiblingTransfer.plan(input(source: source)), "rename/variable")
+        XCTAssertEqual(sent.map { $0["name"] as? String }, ["Ready", "Status"])
+        XCTAssertNil(sent[0]["type"])
+        XCTAssertEqual(sent[1]["storage"] as? String, "HASH:00000000:1")
+        XCTAssertEqual(sent[1]["first_use"] as? String, "0x41C")
+        XCTAssertEqual(sent[1]["type"] as? String, "byte")
+        // Named by the target already: its own, and the same is not written again.
+        let target: [String: Any] = ["functions": ["0x408": ["name": "Poll", "locals": [
+            ["name": "Ready", "storage": "a0:4", "first_use": "0x418", "type": "int"],
+            ["name": "Other", "storage": "HASH:13f08e057ae:1", "first_use": "0x41C", "type": "byte"]]]]]
+        let again = SiblingTransfer.plan(input(source: source, target: target))
+        XCTAssertEqual(writes(again, "rename/variable").count, 0)
+        XCTAssertEqual(again.conflicts.filter { $0.what == "local" }.count, 1)
+    }
+
     /// The places a reader gave the source's parameters go along, where they
     /// mean the same in the target: registers and the stack, all of them.
     func testASignatureCarriesThePlacesOfItsParameters() {

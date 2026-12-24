@@ -667,9 +667,10 @@ extension GhidraHost {
         var written = 0
         var failures: [[String: Any]] = []
         /// `refused`: the owner answered for this item, not for the call.
-        func fail(_ write: SiblingTransfer.Write, _ error: String, refused: Bool = false) {
+        func fail(_ write: SiblingTransfer.Write, _ error: String, code: String? = nil, refused: Bool = false) {
             var failure: [String: Any] = ["what": write.what, "place": write.place, "error": error]
             if refused { failure["refused"] = true }
+            if let code { failure["code"] = code }
             if let name = write.body["name"] as? String { failure["name"] = name }
             failures.append(failure)
         }
@@ -689,7 +690,9 @@ extension GhidraHost {
                     let items = ((try JSONSerialization.jsonObject(with: answer)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
                     for (offset, item) in batch.enumerated() {
                         let result = offset < items.count ? items[offset] : nil
-                        if result?["ok"] as? Bool == false { fail(item, result?["error"] as? String ?? "refused", refused: true) } else { written += 1 }
+                        if result?["ok"] as? Bool == false { 
+                            fail(item, result?["error"] as? String ?? "refused", code: result?["code"] as? String, refused: true)
+                        } else { written += 1 }
                     }
                 } catch {
                     batch.forEach { fail($0, "\(error)") }
@@ -716,17 +719,21 @@ extension GhidraHost {
         for (key, value) in answer {
             guard let list = value as? [Any] else { out[key] = value; continue }
             out[key] = list.count
-            var reasons: [String: Int] = [:]
+            var reasons: [String: Int] = [:], examples: [String: Any] = [:]
             for item in list {
                 guard let row = item as? [String: Any] else { continue }
                 // A failure says why in `error`, with what it was.
-                let reason = (row["error"] as? String).map { (row["what"] as? String ?? "") + ": " + $0 }
+                let refused = (row["code"] as? String).flatMap { code in (row["reason"] as? String).map { $0 + ": " + code } }
+                let reason = refused ?? (row["error"] as? String).map { (row["what"] as? String ?? "") + ": " + $0 }
                     ?? (row["reason"] as? String) ?? (row["what"] as? String)
                 guard let reason, !reason.isEmpty else { continue }
                 let general = reason.replacingOccurrences(of: "0[xX][0-9A-Fa-f]+", with: "…", options: .regularExpression)
                 reasons[general, default: 0] += 1
+                // One whole row of each kind of refusal: its count alone does not say what to do.
+                if refused != nil, examples[general] == nil { examples[general] = row }
             }
             if !reasons.isEmpty { out[key + "_by_reason"] = reasons }
+            if !examples.isEmpty { out[key + "_examples"] = examples }
         }
         return out
     }
@@ -741,7 +748,7 @@ extension GhidraHost {
             guard failure["what"] as? String == "local", failure["refused"] as? Bool == true else { return false }
             let what = (failure["name"] as? String).map { "local " + $0 } ?? "local"
             plan.unplaced.append(.init(what: what, source: failure["place"] as? String ?? "", reason: "not_taken",
-                                       detail: failure["error"] as? String))
+                                       detail: failure["error"] as? String, code: failure["code"] as? String))
             return true
         }
         for index in failures.indices {
@@ -763,6 +770,7 @@ extension GhidraHost {
             "unplaced": plan.unplaced.map { item -> [String: Any] in
                 var row: [String: Any] = ["what": item.what, "source": item.source, "reason": item.reason]
                 if let detail = item.detail { row["detail"] = detail }
+                if let code = item.code { row["code"] = code }
                 return row
             },
             "created_functions": plan.created.map(hex),

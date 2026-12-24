@@ -31,6 +31,21 @@ public enum SiblingTransfer {
         public let target: String
     }
 
+    /// A type a review gave: not Ghidra's `undefined4`, which says only that
+    /// nobody has, and which no decompiler takes back as a variable's type.
+    static func reviewType(_ type: Any?) -> String? {
+        guard let type = type as? String,
+              type.range(of: "^undefined[0-9]*$", options: .regularExpression) == nil else { return nil }
+        return type
+    }
+
+    /// How a function lists a temporary nobody has named: Ghidra works out the
+    /// hash that is its storage only as it is named. nil for any other storage.
+    static func unnamedTemporary(_ storage: String) -> String? {
+        guard storage.hasPrefix("HASH:"), let size = storage.split(separator: ":").last else { return nil }
+        return "HASH:00000000:\(size)"
+    }
+
     /// What a source item could not be placed by: it is in a changed
     /// function, in a stretch where the shift is unsettled, or in a function
     /// the target does not hold.
@@ -51,12 +66,15 @@ public enum SiblingTransfer {
         /// read.
         public var reason: String = "no_place"
         public var detail: String?
+        /// The refusal's name, of a `not_taken`.
+        public var code: String?
 
-        public init(what: String, source: String, reason: String = "no_place", detail: String? = nil) {
+        public init(what: String, source: String, reason: String = "no_place", detail: String? = nil, code: String? = nil) {
             self.what = what
             self.source = source
             self.reason = reason
             self.detail = detail
+            self.code = code
         }
     }
 
@@ -1096,7 +1114,7 @@ public enum SiblingTransfer {
                     for param in item["params"] as? [[String: Any]] ?? [] {
                         guard let ordinal = param["ordinal"] as? Int, let name = param["name"] as? String else { continue }
                         // A type left behind (the source board's) is not compared.
-                        let typed = param["type"] != nil
+                        let typed = SiblingTransfer.reviewType(param["type"]) != nil
                         let value: [String: Any] = typed ? ["name": name, "type": param["type"] as Any] : ["name": name]
                         let find = { (list: Any?) -> Any? in
                             (list as? [[String: Any]])?.first { $0["ordinal"] as? Int == ordinal }
@@ -1105,7 +1123,7 @@ public enum SiblingTransfer {
                         offer("parameter", place: "\(place)#\(ordinal)", source: value, previous: find(before?["params"]),
                               target: find(now?["params"]), held: find(held?["params"])) {
                             var body: [String: Any] = ["function": place, "ordinal": ordinal, "name": name]
-                            if let type = param["type"] as? String { body["type"] = type }
+                            if let type = SiblingTransfer.reviewType(param["type"]) { body["type"] = type }
                             return Write(path: "rename/variable", body: body, what: "parameter", place: "\(place)#\(ordinal)")
                         }
                     }
@@ -1127,7 +1145,7 @@ public enum SiblingTransfer {
                         firstUse = hex(mapped)
                     }
                     let key = storage + "@" + (firstUse ?? "")
-                    let typed = local["type"] != nil
+                    let typed = SiblingTransfer.reviewType(local["type"]) != nil
                     let value: [String: Any] = typed ? ["name": name, "type": local["type"] as Any] : ["name": name]
                     let places = self.places
                     let find = { (list: Any?, mapped: Bool) -> Any? in
@@ -1137,11 +1155,14 @@ public enum SiblingTransfer {
                             return use.map(hex) == firstUse
                         }.map { typed ? ["name": $0["name"] as Any, "type": $0["type"] as Any] : ["name": $0["name"] as Any] }
                     }
+                    let named = find(now?["locals"], false)
                     offer("local", place: "\(place):\(key)", source: value, previous: find(before?["locals"], true),
-                          target: find(now?["locals"], false), held: find(held?["locals"], false)) {
-                        var body: [String: Any] = ["function": place, "storage": storage, "name": name]
+                          target: named, held: find(held?["locals"], false)) {
+                        // The target's temporary has its hash once it is named.
+                        let slot = named == nil ? SiblingTransfer.unnamedTemporary(storage) ?? storage : storage
+                        var body: [String: Any] = ["function": place, "storage": slot, "name": name]
                         if let firstUse { body["first_use"] = firstUse }
-                        if let type = local["type"] as? String { body["type"] = type }
+                        if let type = SiblingTransfer.reviewType(local["type"]) { body["type"] = type }
                         return Write(path: "rename/variable", body: body, what: "local", place: "\(place):\(key)")
                     }
                 }
@@ -1180,10 +1201,15 @@ public enum SiblingTransfer {
                 plan.unplaced.append(Unplaced(what: "local \(name)", source: hex(entry), reason: "locals_unread"))
                 return
             }
-            let candidates = (input.targetLocals[at] ?? []).filter {
-                $0["storage"] as? String == storage && $0["nameable"] as? Bool != false
-            }
             let mapped = address(local["first_use"]).flatMap { places.place($0) }
+            func inTarget(_ slot: String) -> [[String: Any]] {
+                (input.targetLocals[at] ?? []).filter { $0["storage"] as? String == slot && $0["nameable"] as? Bool != false }
+            }
+            // A temporary the target has not named has no hash yet: only its
+            // first use tells it from the others.
+            var slot = storage
+            if inTarget(storage).isEmpty, mapped != nil, let unnamed = SiblingTransfer.unnamedTemporary(storage) { slot = unnamed }
+            let candidates = inTarget(slot)
             let uses = candidates.map { address($0["first_use"]) }
             let alone = sourceLocals.filter { $0["storage"] as? String == storage }.count == 1
             let chosen: Int??
@@ -1221,7 +1247,7 @@ public enum SiblingTransfer {
             }.map { ["name": $0["name"] as Any] as Any }
             offer("local", place: "\(place):\(key)", source: value, previous: earlier,
                   target: find(now?["locals"]), held: find(held?["locals"])) {
-                var body: [String: Any] = ["function": place, "storage": storage, "name": name]
+                var body: [String: Any] = ["function": place, "storage": slot, "name": name]
                 if let firstUse { body["first_use"] = hex(firstUse) }
                 return Write(path: "rename/variable", body: body, what: "local", place: "\(place):\(key)")
             }
