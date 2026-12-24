@@ -279,8 +279,8 @@ module follows a function from its C alone. Every review applies eight rules.
 - **C4.** Before `ghidra_comment`, list the function's `comments` at that address; send a plate's full text.
   Why: a comment replaces the whole kind at that address.
 - **C5.** Everything a review writes describes the firmware and nothing else: plates, comments, names, the description, interface lists and an EC module's records (rows, notes, branch notes, `not_checked`). These texts are meant to be shown to people without an account. Never write:
-  - values from one dump or chip read (bytes, counts, "in the dump", "the chip read holds"): describe the area from the code that uses it;
-  - file names or paths (`.bin`, `.img`, boardview files, `results/…`);
+  - values from one dump or chip read (bytes, counts, "in the dump", "the chip read holds"): describe the area from the code that uses it. A default the firmware image itself holds is firmware and stays;
+  - file names or paths (`.bin`, `.img`, boardview files, `results/…`). Public source is no such file: `Evidence: <Function>, <path>:<line>` and the source file of a shared type stay, and so does `Reviewed in: <machine>, board <board>`;
   - people, agents, roles, sessions, task or batch numbers;
   - the review's history or process ("plate of 0x…", "per the description", "per the review report", "the earlier guess", "from memory", "Ghidra's C does not show"), or C operators (`|=`, `->`) where a word says it.
 
