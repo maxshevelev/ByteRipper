@@ -1100,6 +1100,22 @@ final class SharedTypeCases {
             Bench.check(!String.valueOf(refreshed.get("updated")).contains("\"EQ\""), "the edit is put back: " + refreshed);
             Bench.has(b.c("EQ"), "This board's.");
         });
+        bench.test("L5 a held enum's text alone changed keeps its equates, as the archive's new text does", b -> {
+            decode(b);
+            File archive = shared(writer, b, "typedef enum _ET { ET_ONE = 1, ET_TWO = 2 } ET;");
+            b.type(Bench.body("name", "ET", "take_shared", true));
+            equate(b, "{\"address\": \"0x1000\", \"name\": \"ET_ONE\", \"enum\": \"ET\"}");
+            b.type("{\"name\": \"ET\", \"description\": \"What it is.\", \"comments\": {\"ET_ONE\": \"The first.\"}}");
+            Bench.same(equates(b), "[ET_ONE]");
+            Bench.has(b.c("ET"), "The first.");
+            writer.type("{\"name\": \"ET\", \"comments\": {\"ET_ONE\": \"Said anew.\"}, \"library\": \"intel\"}");
+            writer.call("mergeReviewTypes", true, true, archive, java.util.Set.of("ET", "_ET"));
+            b.shareIn(archive);
+            JsonObject took = b.type(Bench.body("name", "ET", "take_shared", true));
+            Bench.check(!took.has("equates_orphaned"), took);
+            Bench.has(b.c("ET"), "Said anew.");
+            Bench.same(equates(b), "[ET_ONE]");
+        });
         bench.test("L2 an enum taken over the module's own keeps its equates by name, and names those it lost", b -> {
             decode(b);
             File archive = shared(writer, b, "typedef enum _EK { EK_ONE = 1, EK_NEW = 2 } EK;");
