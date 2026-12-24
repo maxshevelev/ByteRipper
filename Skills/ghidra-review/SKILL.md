@@ -324,6 +324,8 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: a core EDK2 module touching AMD MSRs is `edk2_modified`, not `amd`.
 - **D7.** `Known problems` stays in every description and lists only what the code does, written as conditions with their practical effect ("when PCD X is 0, Y is skipped and Z follows"). Do not hunt for weaknesses the code does not show, and do not drop the section when it is short.
   Why: the section is for the bench, not a security audit; speculative weaknesses mislead a technician.
+- **D8.** Before `ghidra_done`, compare the report to the person with `Failures`: every bench fact in the report (code, pin and level, time, last code before a stop, what to check first, what is not checked) stands in the description too.
+  Why: findings reached the person in messages only and were missing for the next reader of the module.
 
 ## 4. What a finished function looks like
 

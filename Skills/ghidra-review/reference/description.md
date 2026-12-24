@@ -209,6 +209,22 @@ a device that goes missing. For each: when it happens, what it means, and where
 to look next, as far as the code shows. The number or the exact message belongs
 here: it is what the technician reads off the bench.
 
+Every diagnostic finding of the review belongs here, not only in the report to the
+person; a fact that is only in a report is lost to the next reader. For each fault, as
+far as the code shows it:
+
+- the code or picture on the bench as a POST card shows it, the last code before a
+  silent stop, and how long it lasts;
+- the pin, register, variable or command to check, with its good and its bad level, and
+  when to measure: a level the module changes again after the fault misleads later;
+- how to tell this cause from another that looks the same, and which to check first;
+- what the module does not check, so that silence is not read as "good";
+- what is fact and what is inference. Wiring the code does not show is said to be
+  unknown.
+
+A fault the technician can recognise at once (a code, a long pause, a restart) is also
+named in the summary, in one sentence.
+
 ### `## Known problems`
 
 Defects and oddities the review found, in plain language, each with its practical
