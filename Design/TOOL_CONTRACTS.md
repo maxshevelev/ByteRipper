@@ -107,7 +107,7 @@ with the registry. It answers with the facts of §7.1.
 ```
 absent  --create-->            kept
 kept    --take(h)-->           in_work(h)
-in_work(h) --take(h)-->        in_work(h)      the same lease, nothing changes
+in_work(h) --take(h)-->        in_work(h)      the same lease; names writes that were lost (§2.2, W3), nothing else changes
 in_work(h) --take(other)-->    refused, names h and since when
 in_work(h) --done-->           kept            publishes first; a refusal, and writes made after its snapshot (§8.6), keep in_work(h)
 in_work(h) --administrator closes--> closed(h) the unpublished changes go to the Trash
@@ -135,7 +135,8 @@ project. Such changes are stored, but a review has not written them.
 
 The number is kept **in the program, in the same transaction as the change**. A rollback
 takes it back, and a program that lost its last minutes has lost the count with them: the
-two can never disagree. Beside it each function keeps the number of the last write that
+two can never disagree. What a program lost is known from the *write record* beside it (W2 below),
+which decides that and nothing else. Beside the number each function keeps the number of the last write that
 touched it: its body, name, signature, variables or comments. A change of a type or a
 global moves only the module's number, though the C of many functions follows from it, and
 so makes no linked function `edited`. **Text of a review** means: the function's own number
@@ -146,6 +147,48 @@ is in the last revision. **Unpublished** means `writes > N`; a function is unpub
 its own number is above N. Nothing else is consulted: no modification number, no flag, no
 comparison of two exports. A publish saves the program before it reads it, with the writes
 held, so N is never above what the disk holds.
+
+**W1. A write is saved within ten seconds, as a rule.** (The person's decision of 2026-12-24, issue
+1e108785.) The owner saves the program 10 s after the first change it has not saved, or 10 T after a
+save that took T, whichever is later, and not before a call that is running ends. A stop, a restart
+of the server and an idle end save first and are waited for. An owner that ends without warning
+loses at most what came within that bound. On 2026-12-24 a save took 0.07 to 0.2 s, on the largest
+project too; at five minutes a killed server had lost 115 writes.
+
+**W2. What was lost is known.** The write record is one file, replaced as a whole: the program's
+number and, for every write since the last save, its own number, place, kind and holder. It is ahead
+of the program on the disk on purpose; that difference is what an owner that ended without a save
+has lost.
+
+- It is written after the change's transaction and before the answer, and flushed to the disk, as a
+  save is; a refused call leaves nothing in it. A save that succeeded empties its places. When it
+  cannot be written the answer to the write says so (`record_failed`), and so does a save that failed
+  (`not_saved_since`), at every write until one succeeds.
+- An owner that starts and finds places numbered above its program's number has a loss; those at or
+  below it were saved and are dropped. It does this in order. The loss is put down for good: when,
+  how many, whose, each place with its kinds, and a number alone for what has no place. Then the lost
+  writes leave `ghidra_unpublished`'s list and the list of types the review defined (§16.1 L5). Then
+  the record's number goes back to the program's. An owner cut off between these steps finds them at
+  the next start and puts the same loss down once. If the first cannot be written nothing else is
+  done, and the module's writes are answered `failed`, naming the file, until it can. All this is
+  before the host goes on with an unfinished publish. A second loss before the first was told is kept
+  beside it.
+- A write whose effect also lies outside the program (a type withdrawn, a library named, a GUID's
+  name, a proposal) is marked so: that effect is not lost.
+- The states a publish's project phase sets (§8.1) are saved before the step is noted as done.
+- A project of an earlier build has a count and no record: a count ahead of the program is a loss
+  without places, and its list of unpublished writes stays as it is until the next publish.
+
+**W3. Nothing is built on a loss unseen.** From then on the holder's writes, `ghidra_publish`, its dry
+run and `ghidra_done` are refused (`writes_lost`) with the number, the time and the places: what the
+agent has read is newer than the program. Not refused are reads, which carry the number and the
+time; `ghidra_done` with `discard`, `ghidra_forget` and an administrator's close, which give the work
+up knowingly and take the loss with the project; and the open steps of a publish, which are the
+host's and stand on saved writes. A take of the module, by its holder too, answers every loss not yet
+told and marks it told: that ends the refusal, for all who share the holder's name. Each take repeats
+it until the first write that is done, or publish or done that ends without a refusal, one with
+nothing to publish among them. `ghidra_unpublished` shows it until the module's next revision. The
+lease stays the holder's throughout.
 
 ### 2.3 Function
 
@@ -522,7 +565,7 @@ Unchanged (`LIBRARY_REGISTRY_PLAN.md`, the person 2026-11-03 to 2026-11-26): a d
 library; calls only functions the registry holds or takes in the same publish, of
 libraries its own may depend on; reads no module data, except a global of a shared type,
 a GUID under its registry name, a string of a library without public source, a cited
-constant; was not taken out.
+constant; names no type of a board's library (§16.1 L7); was not taken out.
 
 Candidates that call each other are judged together: the largest set that can enter
 enters in the plan, and the others are refused with the callee that stopped them.
@@ -681,7 +724,10 @@ lock next sets in what is left of it first. The commit is done when the analysis
 written down, as they do during the snapshot. The owner gets the states from the plan (marks, links, unlinks), and the
 host records `published_through = N`. A function whose own number is above N was written
 after the snapshot: it becomes `edited` with the new base. None of this moves `writes`.
-Last, the project is packed into the store.
+Last, the project is saved and copied with the writes held, and the copy is packed into the store
+without them held: the packed files are of one moment. Packed with it are the number of writes,
+which after the save is the program's own, and the list of unpublished writes, each with its number;
+the places since the last save and a loss are not, they are of this project's folder.
 
 ### 8.2 Stops and failures
 
@@ -722,6 +768,8 @@ was stored.
 | `reads_module_data` | each datum with address, name, type | name and type it, cite it, or remove |
 | `calls_outside`, `calls_wrong_library` | each callee | propose the callee first, or remove |
 | `taken_out` | with the reason and whose addresses it uses | remove |
+| `board_type` | an entry's text names a type of a board's library (§16.1 L7); each type and board. An entry the registry already holds stays and is listed only | name a type of the chip or a number; or correct the type's library |
+| `writes_lost` | writes made before were lost with their owner (§2.2, W3) | `ghidra_take` |
 | `name_taken` | another entry has the name; which one, and how it differs | another name, or link |
 | `replaces_entry` | the fields, the version, the module that wrote it, the holders | `take_text` and add; or propose |
 | `replaces_type` | each type and who wrote it | align; or propose |
@@ -750,6 +798,8 @@ revision is stored. All of them are kept, none takes another's place.
 | `library_marks` | the project was not told which entries its functions are |
 | `types_merge` | the review's types were not merged into the shared archive |
 | `project_kept` | the project was not packed into the store |
+| `other_board` | a held type stays at its version, since the newer one would bring another board's type (§16.1 L7) |
+| `board_member` | a type this publish shares is made of a board's (§16.1 L7) |
 
 **P12.** Which entry an offered function became is said by the registry's write, with the
 version, and by nothing else: the links of the stored revision and the project's marks are
@@ -770,7 +820,7 @@ registry refusal — lists the module with the refusal, and nothing of it is sto
 export the store already has makes no revision.
 
 **P14.** A module is skipped, with the reason, when another holder has it in work, when its
-project holds writes not yet published, when a publish of it is unfinished, and when it was
+project holds writes not yet published or a loss not yet told (§2.2, W3), when a publish of it is unfinished, and when it was
 never published. The job takes no module it skipped.
 
 **P15.** The module is given back without a further publish: a listed module stays at its
@@ -812,7 +862,9 @@ stopped is free again when it starts.
 5. **What drops it**: whatever makes the holder's call a new one — its new lease, a write
    under its lease after the answer was made, another publish or done of its that starts — and a close by an administrator, a forget,
    the server's stop. Another holder's take and writes do not, and a `take` by who already
-   holds the module changes nothing (§2.1).
+   holds the module changes nothing (§2.1) but the refusal after a loss (§2.2, W3). A loss drops a
+   kept dry run and a kept refusal, which speak of writes that are gone; the answer of a stored
+   revision stays.
 6. **Before the right.** Joining the work and getting a kept answer come before §3's step
    3: a `ghidra_done` may have given the module back by then. Nothing is carried out.
 7. **Writes during the work** are allowed (P2). An answer says how many came after its
@@ -948,6 +1000,7 @@ and refusal codes that no case names, and fails when there is one.
 | Publisher (P17) | a caller naming another in every argument it has; a token of nobody's; a token given away after a publish; the local socket; each job, and the revision before it; the same content published again by another; a history from before the field; a request without a token |
 | Questions about every module (M14) | a publish learns another module's hold of a type and of an entry, and opens no other analysis; a module published while another publish is planned counts with its new holdings; an analysis that cannot be read ends a type write, a library write and a publish with `store_unreadable`, and the writer's way stays closed, while `ghidra_type_definition` and the remarks go on and `ghidra_type_uses` names the module it could not read; an extract cut half way, with a wrong sum or of an older version is made again; one goes with its object; two calls that need the same extract make it once; a type write while extracts are still being made; a relink of many modules, then a publish; one that cannot be written to disk; a type named only in a comment is found; the most used type of the store is answered within a client's time and names every module; six `ghidra_type_uses` at once: one runs, the others are answered or `busy`, and a publish meanwhile is not held up; a question whose client hung up stops, and the next starts only then; the answers with extracts are those without, for every type and entry of a store, on the copy of the real one too; on Linux the memory after a question is that of before it, give or take a stated amount, and after repeated publishes and dry runs of a large module the process stays within one |
 | A held type under a name of Ghidra's (§16.1 L3) | a publish and a take with the copy alone, with another X beside it, with two copies and no X; a second publish that finds nothing to rename; the same text and an older one; its signature in the same category; data that changes its size |
+| Another board's type (§16.1 L7) | named by a write of a UEFI module (`c`, a signature, a variable, a datum), with and without EDK2's of that name, and by a take; the module's own board's taken. A chip type made of one: by value, in an array, two levels down, through a pointer, as a signature's parameter, in a circle; two of two boards, both named. In the program already: held, own, on neither list. Boards from a description before the first publish, two boards, other case and spaces, a source without a board, no source. The library under the tag alone; a member without one; records unreadable. Of another size and another board at once. A newer version of a held type that gains one, beside others that are brought on and one that waits for its size. An own copy with the same text, another, a new one, and an own type made of it. One refused item in `items`. A transfer between two boards, and between two modules of one. A proposal by a module that holds the board's type and is not of the board. An entry that names one. The host's call without the boards fails |
 | Dry run | for every publish case: the same plan, and nothing changed in program, project, store and `writes` |
 | Refusal | for every code of every tool: program, states, store, lease and `writes` compared before and after |
 | Writes during a publish | in each phase, on an offered function and on another one |
@@ -957,6 +1010,7 @@ and refusal codes that no case names, and fails when there is one.
 | Two writers | two modules offering the same new body, the same name, the same type; each other writer of P9 between the plan and the commit, and between two steps of it; every writer of P9 called from inside a held commit |
 | Repetition | each step of the commit and of the project phase done twice |
 | `writes` | grows by one for every writing tool; stays for each thing §2.2 names; after a kill it fits the program on the disk |
+| Lost writes (§2.2, W1–W3) | saved 10 s after the first change and not put off by further ones; no save without a change; after a slow save, after a long call; a save and a record that fail, told. At a start: many saved writes and one lost, only that one named and gone from `ghidra_unpublished`; killed between the save and the emptying of the record, and between the steps of the start; a loss that cannot be put down; a second loss before the first was told; a project of an earlier build. A write, a publish, a dry run and a done refused, a read marked; a take tells it, a second one too, a write ends it, a refused write and a dry run do not; two agents under one holder; the server restarted in between. `discard`, forget and a close not refused, the next holder sees no loss. A write marked as outside the program. A write during the packing, the pack opened elsewhere: of one moment, no loss, and unpublished without an owner. Killed in the commit with a write after the snapshot, saved and not saved. A kept dry run dropped, a kept revision given. The server's jobs pass over. A stop saves first |
 | Leases | every row of §2.1; the owner's token lapsed |
 | Schema | each call with a field missing, unknown, of another type |
 | Stored forms | each older version of marks, journals and revisions |
@@ -984,7 +1038,7 @@ its Ghidra fixture **fails**. Today such tests are skipped, and the run is green
 | §2.1, one lease | ce3740de |
 | §3, step 6, a change that arrives whole or not | df74bdc2, 24c094eb |
 | §4, the refusal's text | fd3a6fa0 |
-| Not answered by this contract alone | ed2c2d6c: writes lost when an owner is killed. The owner saves every five minutes since; the contract of the writing tools states that as the most that can be lost. a3cd4090: a wrong citation check, a defect of that check only |
+| Not answered by this contract alone | ed2c2d6c: writes lost when an owner is killed. The owner saves within ten seconds as a rule and a loss is told (§2.2, W1 to W3). a3cd4090: a wrong citation check, a defect of that check only |
 
 The shared types follow the same verdicts as the registry, by the person's rule of
 2026-11-05 and 2026-11-13. Their own contract (what is the same type, an addition, a
@@ -1011,7 +1065,7 @@ differ between boards for a reason.
 - A board takes none by itself: a type the program does not hold is not brought in because a
   write names it. The shared one says what another board means by the name, so the review reads
   it with `ghidra_type_definition`, which names the module it is from, and takes it with
-  `take_shared`. The refusal says so.
+  `take_shared` unless it is another board's (§16.1 L7). The refusal says so.
 - Only a new or an identical type is shared. A module corrects a shared type it wrote while
   no other module of its width holds it (§16.1 L2), each type for itself, whatever else of it
   differs.
@@ -1340,7 +1394,7 @@ one, on every processor; `: 0` on an 8051 is kept as the bits it leaves unused.
 
 **T2.** Of the program's types, a definition changes those the text defines, and no other. A
 type the text only names is looked for in this order: the program, the shared types of its
-processor (not an EC module's, §11), EDK2. If none has it: `unknown_type`, with the name.
+processor (not an EC module's, §11; not another board's, §16.1 L7), EDK2. If none has it: `unknown_type`, with the name.
 
 **T3. A type keeps what the new text does not speak of**: each field's and member's comment, by
 name; the description; the category; an enum's width while its values fit; the equates bound to
@@ -1369,7 +1423,7 @@ something to say: `comments_kept`, `comments_from_c`, `comments_not_placed`, `no
 
 Refusals by name: `invalid` (the text does not parse or declares no type, a typedef of itself, a
 width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,
-`no_such_memory`, and of shared types `taken_type` and `set_aside` (§16.1).
+`no_such_memory`, and of shared types `taken_type`, `set_aside` and `other_board` (§16.1).
 
 ### 16.1 A shared type is a library's
 
@@ -1444,7 +1498,7 @@ held, and `same`, while a member's type is the module's own; a part (`NAME_Membe
 above. A typedef of another named type (`typedef EFI_GUID X;`) says only that name: X takes the
 name, and EFI_GUID stays as the program has it.
 
-A take is refused, naming the reason and with nothing changed, in two cases. A type it is made of by
+A take is refused, naming the reason and with nothing changed, where L7 says and in two more cases. A type it is made of by
 value has another size in the program: that one is taken first (`member`, and `members` when there
 are several); where the program holds it at a revision (L6), the structure is taken at that revision
 instead. Or the program's type is of another kind, a structure where the archive has an enum: its
@@ -1465,11 +1519,11 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
   person in the console. An EC module proposes the same way a type of its own that differs from the
   archive's (L5) when the archive's type is no other board's: its library is a chip's, a
   standard's or a vendor's and the proposed text names no board (ghidra-ec rule 2a), or it is
-  `board:<board>` of the module's own board; it holds the type once the proposal is applied. A type
+  `board:<board>` of the module's own board (L7); it holds the type once the proposal is applied. A type
   of the archive without a library is given one first. A type that differs because the boards
   differ is no proposal but a type of that board, under the board's suffix and `board:<board>`. The proposing module's next publish puts the text into the archive as its
   next version, the module holds it as before, and every module that holds the type takes it at its
-  own next publish (L3). A proposal is about the type the module holds, or the module's own type of that name: a type held at a revision
+  own next publish (L3). A proposal is about the type the module holds, the module's own type of that name, or a type whose take L7 refused: a type held at a revision
   (L6) is proposed with that revision and compared with it; a proposal that names no revision for a
   name the module holds at one is refused.
 - *By its writer alone.* The module that wrote the archive's current version, while no other module
@@ -1566,7 +1620,7 @@ L2; nothing of it is lost on the way.
 - *Types that came along before they were held* (L2) are on neither list, as are those a text
   brought in by naming them. They stay so: a refusal or a warning that names one as a member of
   another size says which to take, and `take_shared` puts it on the list.
-- *Copies a module still holds as its own.* Where a UEFI module's own list holds a type that the
+- *Copies a module still holds as its own*, unless L7 says otherwise. Where a UEFI module's own list holds a type that the
   archive holds with another text — 139 names on 2026-12-20 — the module's next publish
   (`types_adopted`, `type_migration`) takes a copy the same as the archive's at once, and files
   another as a type proposal for that type before taking the archive's version, so a reviewer
@@ -1576,7 +1630,7 @@ L2; nothing of it is lost on the way.
   any agreed proposal: its text becomes the archive's next version at the module's next publish,
   and the module holds it.
 - *A type the review defined since the module's last publish* is no such copy. Where the archive
-  holds it differently, the publish refuses it as a replacement (§7.5), naming
+  holds it differently and it is not another board's (L7), the publish refuses it as a replacement (§7.5), naming
   `ghidra_type_propose`, unless the writer's way of L2 decides it.
 - *EC modules* (agreed with the EC reviews' manager, the person's decision of 2026-12-21). An EC
   module's own copies are not migrated: two boards can hold different types under one name, and
@@ -1592,7 +1646,7 @@ L2; nothing of it is lost on the way.
   EC module holds are brought to the archive's version as L3 says. A board's type takes the
   board's suffix and the library `board:<board>` (ghidra-ec rule 2a); the types that exist are not
   renamed for it all at once. The chip's types an EC module holds as its own and the archive holds
-  the same are taken by its review with `take_shared`; nothing is converted by itself.
+  the same are taken by its review with `take_shared`, another board's never (L7); nothing is converted by itself.
 
 The publish preview (`types_refresh`) lists what the publish would do to the types first — the
 names given back, the archive's versions brought in, copies taken or kept as a proposal, the
@@ -1627,6 +1681,59 @@ of `PEI_FW_VOL_INSTANCE` field for field (2026-12-21).
   module that only names the type gets the current one, and takes a revision by asking for it
   (`take_shared` with `revision`). A publish merges a revision only with the same revision, and a
   revision is held and changed as L2 says of any library's type.
+
+**L7. Another board's type enters no module.** (The person's decision of 2026-12-24, issue
+fece0f0b.) What only one board's images share says nothing true of another board.
+
+- *Whose it is.* A type is another board's for a module when its library is `board:<board>` and
+  that is none of the module's boards. The module's boards are those CATALOG C2 knows for it,
+  published or not: of the firmware its sources give and of their dumps' descriptions, a source
+  whose firmware was withdrawn giving none (C3), compared without case and surrounding spaces. Every rule that asks for the module's own board means
+  these, not the module's name and not what it holds. Where no board is known, every `board:` type
+  is another's. The library is that of the type's record, under the typedef's name or its tag's; a
+  part (`NAME_Member`) is judged as its structure. A type without a library is no board's and does
+  not count here, so nothing is stopped by a type nobody has named a library for (L5).
+- *No way in.* A call that would put such a type into the program is refused (`other_board`), with
+  nothing changed: a take of it; a take of a type made of it, at any depth, by value or through a
+  pointer; and, in a UEFI module, whose types also come by name (T2), a write that names a type
+  made of it. A name whose shared type is another board's is passed over in T2's search: EDK2's is
+  taken where it has one, and only where nothing else has the name the answer is `other_board`.
+  Defining a type of that name with `c` is allowed: it is this module's own. The refusal names each
+  such type, its board and what brings it, and says what resolves it:
+  - the module's board is not known: name it with `code_catalog_link`;
+  - the type is not one board's: correct its library with `ghidra_type_library`; two boards that
+    truly share a type show that it is the maker's, the ODM's or the chip's;
+  - a chip's, a standard's or a vendor's type is made of a board's: propose it with a type of the
+    chip or a plain number in that place; the module holds it once the proposal is applied, though
+    it did not before;
+  - else define this board's own type, under its suffix.
+  Where a take would be refused for `member` too, the answer is this one: the member is not to be
+  taken.
+- *What is in the program stays*, whether held, the module's own or on neither list (L5): nothing
+  comes along for it, so it is no reason to refuse. One held is brought to the archive's version as
+  any held type is, by a publish (L3) or a take of it; a take of one that is not held is refused,
+  since it would put another board's text over the program's. Nothing is taken out when a module's
+  board or a type's library is corrected.
+- *At a publish.* A newer version of a held type that would bring another board's type along is not
+  taken: the module keeps the version it has, and a warning (`other_board`) names the type, its
+  board and the way out, at each publish until it is resolved. An own type under a name the archive
+  holds as another board's stays the module's own, whatever its text and whenever it was defined: it
+  is not adopted, filed as a proposal, shared or refused as a replacement. Nor is an own type made
+  of it, at any depth, shared or proposed: in the archive its member would be the other board's.
+  `type_conflicts` lists both, the second with the type that holds it back, and the advice to give
+  the first this board's suffix or to correct the library.
+- *A transfer from a sibling module* (`ghidra_sibling_transfer`) leaves another board's type behind:
+  the row is carried without it and the answer names it. Between two modules of one board the
+  board's types and its wiring (the records `gpio` and `smbus_peers`, its port registers) carry as any other: an EC module, which finds no shared type by its name, takes
+  first those its rows name.
+- *What came along.* Every take lists the types that came with it: name, library if it has one, and
+  the type that brought it (`came_along`); so does a publish (`types_came_along`) and its dry run,
+  in `types_refresh`.
+- *Where it starts.* A publish, an applied proposal or `ghidra_type_library` that leaves a type of
+  another library made of a board's says so (`board_member`), a warning to its writer: the next
+  board's module will not be able to take it. A registry entry names no board's type (§7.6).
+- Records that cannot be read end the call (`store_unreadable`): no library known is not "no
+  board's".
 
 ## 17. Cases of part 3
 
