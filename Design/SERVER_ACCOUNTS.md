@@ -118,7 +118,7 @@ The server filters; a record that is not the account's is answered as not found.
 
 > Built: the levels on the server and in the console, with the move of the
 > database. The store's references are changed with `admin`.
-> Not built: `agent_reads` and the app's part, the public card. Points marked *open* wait
+> Not built: `agent_tools` and the app's part, the public card. Points marked *open* wait
 > for the person's word.
 
 Module descriptions and facts are for everybody; decompiled code, and agents'
@@ -157,25 +157,73 @@ one before it.
   2026-12-24): the next review would begin anew. For a module never published
   the rule stays as it was. *Not built.*
 
+### What an agent sees through the app
+
+> The person, 2026-12-24: a tool the account may not use is not in the list at
+> all, so it neither shows nor takes the agent's context. *Not built.* The
+> server's own `/mcp` is not changed by this.
+
+- The list is a convenience; the boundary is the server's check of every call
+  that reaches it, whatever the app listed. `code_query` and `library_registry`
+  are answered from the mirror on the Mac, and there the app alone refuses.
+- `hello` names the tools the account's level gives an agent (`agent_tools`):
+  `none` at `read`, `reading` at `analyse`, `review` at `review`. A token of
+  nobody's, and one of an account at `review`, is answered by its rights:
+  `review` with `ghidra.use` and `cas.write`, else `reading`. A word the app does
+  not know is read as `none`.
+- At `/mcp` the account's level decides, not the token's other rights: a token
+  with `agent` and `cas.read` on an account at `review` has every tool there, and
+  is meant to.
+- The app's MCP lists the tools that need the server by that word, and its
+  instructions and the other tools' descriptions name none that is left out:
+  - `review`: all of them, and the review kit;
+  - `reading`: `code_query`, `code_modules`, `code_catalog`, the registries, and
+    the reports about tools with their answers; no kit. The list is written in
+    the code by name: a new tool is not in it until it is put there.
+    `ghidra_modules` is not: it says who works on what, and the catalogue lists
+    the modules;
+  - `none`: no tool that gives an agent code; what is left is below;
+  - no server named: no `ghidra_` tool and no kit.
+- What is listed is not refused for want of a right. So the three routes of the
+  reports (`POST /ghidra/v1/issues`, `GET …/issues/mine`, `POST
+  …/issues/:id/confirm`) open to an account at `analyse` and above, each seeing
+  its own reports only; at `read`, and for a token of nobody's without
+  `ghidra.use`, they stay refused.
+- The tools of the app's own are always listed: dumps, the UEFI tree, panels,
+  edits, `annotate`, and analyses kept on this Mac alone.
+- A tool allowed in part is listed with the smaller schema, not with arguments
+  it then refuses.
+- When the word changes, by the level, the token or the server, the app sends
+  `list_changed`: tools appear and go without the app being started again. A
+  client that does not ask again keeps its old list, so a call to a tool left
+  out is refused all the same, with words that name the level and are the same
+  whether the tool was taken away or never there.
+- The word comes with `hello` and with each answer of `changes`, so the app has a
+  new one after one wait of the feed, about 25 s. After a level is lowered, a
+  call that goes to the server is refused by it at once, and one answered from
+  the mirror by the app as soon as it has the new word. A `changes` without the
+  field changes nothing.
+- The app keeps the last word for when the server is away, filed under the server
+  and a hash of the token, never the token. With no word ever had, no tool that
+  needs the server is listed. Another server or token drops the old word at once.
+- A server that answers 401 is not away: the token is revoked or its account
+  disabled. That is read as `none`, and the kept word is dropped.
+- A server that answers and does not say the word is an earlier one, and the app
+  lists all, as it does today.
+
 ### An agent at `read`
 
 - The server refuses `/mcp` from the next request. A session already open then
   answers nothing, and ends when it has been idle.
-- `hello` answers whether the person's agent may read code (`agent_reads`): by
-  the account's level, no at `read` and yes above it, whatever rights the token
-  itself has; yes for a token of nobody's, which is from before the levels. The
-  token's `agent` right is for `/mcp` alone. A server that does not say so is an
-  earlier one, and the app does as it does today. The protocol's version is not
-  raised.
-- Where it is no, the app's own MCP refuses, at the tool's entry and with words
-  that name the level: `code_query` whole, its lists too, by a module, a node or
-  an open Code panel; and one entry's review from `library_registry` (`part`
-  with any value, and `verbose`). The registries' lists with an entry's header,
-  `code_modules`, the catalogue and the showing of code to the person stay, and
-  so does `annotate`, which reads a function's place and name alone. With
-  analyses kept on this Mac alone nothing changes.
-- The app keeps the last answer beside the mirror for when the server is away,
-  and asks again at each connection.
+- `hello` answers `agent_tools: none` (above), whatever rights the token itself
+  has. The token's `agent` right is for `/mcp` alone. The protocol's version is
+  not raised.
+- The app's own MCP then does not list `code_query`, and lists
+  `library_registry` without what gives one entry's review (`part` and
+  `verbose`). The registries' lists with an entry's header, `code_modules`, the
+  catalogue and the showing of code to the person stay, and so does `annotate`,
+  which reads a function's place and name alone. With analyses kept on this Mac
+  alone nothing changes.
 - An app released before this knows no such rule and serves the code.
 
 ### The public card
