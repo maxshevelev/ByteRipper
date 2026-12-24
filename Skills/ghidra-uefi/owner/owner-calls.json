@@ -24,7 +24,6 @@
         "functions": "int",
         "changed": "bool",
         "writes": "int",
-        "writes_lost?": "string",
         "lease_holder?": "string",
         "lease_expires_in?": "int"
       }

@@ -531,7 +531,7 @@ extension GhidraHost {
         defer { endCall(module) }
         let record = try await owner(of: module)
         try refuseUnlessFollowed(module)
-        let holding = (try? requireLease(module, holder: holder)) != nil
+        let holding = (try? requireLease(module, holder: holder, lossAllowed: true)) != nil
         let settled = (try? project(module).state())?.reviewed == true
             ? try await settlement(module, port: record.port).settlement : LibrarySettlement()
         var plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,

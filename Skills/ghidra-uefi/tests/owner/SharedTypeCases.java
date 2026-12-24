@@ -995,7 +995,7 @@ final class SharedTypeCases {
         bench.test("L5 an own type the archive holds as another's, the same, is taken", b -> {
             shared(writer, b, "typedef struct _LI { int A; } LI;");
             b.define("typedef struct _LI { int A; } LI;");
-            b.call("published");  // held before L2: published since
+            b.published();  // held before L2: published since
             Bench.has(b.own(), "LI");
             JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             Bench.has(String.valueOf(refreshed.get("adopted")), "LI");
@@ -1006,7 +1006,7 @@ final class SharedTypeCases {
         bench.test("L5 a dry run says what the refresh would do and writes nothing; migrate false leaves own copies", b -> {
             shared(writer, b, "typedef struct _LL { int A; } LL;");
             b.define("typedef struct _LL { int A; int B; } LL;");
-            b.call("published");
+            b.published();
             long before = b.writes();
             JsonObject dry = Bench.body("dry_run", true);
             JsonObject seen = b.owner("/v1/types/refresh", "refreshTaken", dry);
@@ -1027,14 +1027,14 @@ final class SharedTypeCases {
             Bench.check(!refreshed.has("diverged") && !refreshed.has("adopted"), refreshed);
             Bench.has(b.own(), "LK");
             Bench.has(b.c("LK"), "B;");
-            b.call("published");
+            b.published();
             refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             Bench.check(Bench.row(refreshed, "diverged", "LK") != null, refreshed);
         });
         bench.test("L5 another text is answered unchanged, taken by adopt, the module's again by restore", b -> {
             shared(writer, b, "typedef struct _LJ { int A; } LJ;");
             b.define("typedef struct _LJ { int A; int B; } LJ;");
-            b.call("published");
+            b.published();
             JsonObject refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             JsonObject row = Bench.row(refreshed, "diverged", "LJ");
             Bench.check(row != null && row.get("origin").getAsString().equals(WRITER), refreshed);

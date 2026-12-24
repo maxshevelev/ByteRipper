@@ -506,7 +506,7 @@ extension GhidraHost {
     }
 
     /// A type taken out of the shared archive, as a version of its own.
-    func withdrawSharedType(_ module: SHA256Digest, body: Data) async throws -> Data {
+    func withdrawSharedType(_ module: SHA256Digest, body: Data, holder: String) async throws -> Data {
         let state = try project(module).state()
         let language = try await ownerLanguage(module) ?? (state.module.kind == "EC"
             ? (Self.ecFamily(state)?.language ?? ECChipFamily.iteNDS32.language)
@@ -516,7 +516,9 @@ extension GhidraHost {
         defer { try? FileManager.default.removeItem(at: folder) }
         var request = (try JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
         request["archive"] = folder.path
-        let answer = try await typesCall(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: request))
+        let answer = try await typesCall(module, "/v1/type", body: try JSONSerialization.data(withJSONObject: request),
+                                         holder: holder)
+        lossAnswered(module)
         let said = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any]) ?? [:]
         var merged = TypesMerged(Data("{}".utf8))
         merged.changed = true

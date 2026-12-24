@@ -158,11 +158,15 @@ extension GhidraHost {
     }
 
     /// A write, a publish or a give-back of `holder`: refused unless it holds
-    /// the module.
-    func requireLease(_ module: SHA256Digest, holder: String?) throws {
+    /// the module, and while writes were lost that it has not been told of,
+    /// unless `lossAllowed` (§2.2, W3).
+    func requireLease(_ module: SHA256Digest, holder: String?, lossAllowed: Bool = false) throws {
         let holder = holderName(holder)
         if let held = leaseBook.leases[module.hex] {
-            if held.holder == holder { return }
+            if held.holder == holder {
+                if !lossAllowed { try refuseOnLoss(module) }
+                return
+            }
             throw heldByAnother(held, module)
         }
         if let closed = leaseBook.closed[module.hex], closed.holder == holder {
@@ -179,8 +183,8 @@ extension GhidraHost {
     /// A write a holder's call makes later: the lease it was allowed by still
     /// stands. The module may be nobody's by then, or somebody else's; taken
     /// again by the same holder, it may have changed since the call read it.
-    func requireSameLease(_ module: SHA256Digest, _ allowed: WorkLease) throws {
-        try requireLease(module, holder: allowed.holder)
+    func requireSameLease(_ module: SHA256Digest, _ allowed: WorkLease, lossAllowed: Bool = false) throws {
+        try requireLease(module, holder: allowed.holder, lossAllowed: lossAllowed)
         if leaseBook.leases[module.hex]?.since == allowed.since { return }
         throw GhidraHostError(.refused, "the module was given back meanwhile, and nothing was written. "
                               + "Take it again to go on", status: 409)

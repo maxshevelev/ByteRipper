@@ -51,6 +51,7 @@ extension GhidraHost {
         var ended: (result: Result<Data, Error>, at: Date)?
         /// Whether a call received the answer.
         var heard = false
+        var isStored = false
 
         init(_ call: ClientPublish, holder: String) {
             self.call = call
@@ -71,6 +72,8 @@ extension GhidraHost {
         var result: Result<Data, Error>
         var planned: Date
         var ended: Date
+        /// The answer of a stored revision, which no loss makes untrue.
+        var isStored = false
 
         /// The answer, saying that it is a kept one: what it says was true when
         /// it was planned, and the call after it plans anew.
@@ -91,6 +94,7 @@ extension GhidraHost {
                                                code: error.code)
                     kept.names = error.names
                     kept.writersWay = error.writersWay
+                    kept.storedRevision = error.storedRevision
                     throw kept
                 }
                 if case .storeUnreadable? = error as? CodeAnalysisError {
@@ -209,6 +213,7 @@ extension GhidraHost {
             if let mine = call.isDryRun ? dryRuns[key] : publishes[module], mine.call == call, mine.holder == holder {
                 return try await wait(for: mine, of: module, until: deadline)
             }
+            if keptAnswers[key] != nil, mayHaveLost(module) { dropAnswersOfTheLost(module) }
             if let kept = keptAnswers[key], kept.call == call {
                 keptAnswers[key] = nil
                 return try kept.told()
@@ -238,8 +243,13 @@ extension GhidraHost {
             self.beginCall(module)
             defer { self.endCall(module) }
             do {
-                let made = try await Self.$waitsForOwner.withValue(true) { try await body() }
+                let made = try await Self.$waitsForOwner.withValue(true) {
+                    try await self.settleWrites(module)
+                    if call.isDryRun, self.workLease(module)?.holder == holder { try self.refuseOnLoss(module) }
+                    return try await body()
+                }
                 answer = made
+                if !call.isDryRun { self.lossAnswered(module) }
                 result = .success(made.data)
             } catch {
                 result = .failure(self.whenPutAway(module, holder: holder, error))
@@ -256,6 +266,8 @@ extension GhidraHost {
             publishes[key.module] = nil
             report(key.module, work.call.words, since: work.since, ended: ended, answer, result)
         }
+        if case .failure(let error) = result { work.isStored = (error as? GhidraHostError)?.storedRevision != nil }
+        if answer?.revision != nil { work.isStored = true }
         keepUnheard(work, key: key)
     }
 
@@ -267,7 +279,9 @@ extension GhidraHost {
         report.revision = answer?.revision
         report.warnings = answer.flatMap { $0.warnings.isEmpty ? nil : $0.warnings }
         if case .failure(let error) = result {
-            report.state = "refused"
+            let stored = (error as? GhidraHostError)?.storedRevision
+            report.state = stored == nil ? "refused" : "stored"
+            report.revision = stored
             report.reason = "\(error)"
         }
         lastPublishes[module] = report
@@ -284,7 +298,8 @@ extension GhidraHost {
     /// Kept only when no call is there: one still waiting takes the answer.
     private func keepUnheard(_ work: PublishWork, key: WorkKey) {
         guard work.waiting == 0, !work.heard, let ended = work.ended else { return }
-        keptAnswers[key] = KeptAnswer(call: work.call, result: ended.result, planned: work.since, ended: ended.at)
+        keptAnswers[key] = KeptAnswer(call: work.call, result: ended.result, planned: work.since, ended: ended.at,
+                                      isStored: work.isStored)
     }
 
     private func wait(for work: PublishWork, of module: SHA256Digest, until deadline: Date) async throws -> Data {
@@ -308,6 +323,16 @@ extension GhidraHost {
     /// With no holder, everybody's.
     func dropKept(_ module: SHA256Digest, holder: String? = nil) {
         keptAnswers = keptAnswers.filter { $0.key.module != module || (holder != nil && $0.key.holder != holder) }
+    }
+
+    /// For the tests.
+    func setKept(_ answer: KeptAnswer, module: SHA256Digest, holder: String) {
+        keptAnswers[WorkKey(module: module, holder: holder, dryRun: answer.call.isDryRun)] = answer
+    }
+
+    /// After a loss a kept dry run or refusal speaks of writes that are gone.
+    func dropAnswersOfTheLost(_ module: SHA256Digest) {
+        keptAnswers = keptAnswers.filter { $0.key.module != module || $0.value.isStored || $0.value.call == .discard }
     }
 
     // MARK: - Beside a publish that runs

@@ -1221,6 +1221,39 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         host = GhidraHost(configuration: configuration, writer: store)
     }
 
+    /// The owner killed after a done's publish, with a later write unsaved: the
+    /// module is not given back, and the refusal names the stored revision.
+    func testADoneWhoseOwnerIsKilledAfterThePublishNamesTheRevision() async throws {
+        try await open(try image())
+        let all = try await entries()
+        let entry = try XCTUnwrap(all.first)
+        let before = try published()?.rev ?? 0
+        try await post("/v1/set/comment", ["address": entry, "kind": "eol", "text": "published"])
+        let (host, module) = (host!, module!)
+        let late = try JSONSerialization.data(withJSONObject: ["address": entry, "kind": "eol", "text": "lost"])
+        await host.setReleaseStep { step in
+            guard step == .published else { return }
+            await host.setReleaseStep(nil)
+            _ = try? await host.write(module, "/v1/set/comment", body: late)
+            guard let record = try? await host.owner(of: module) else { return }
+            kill(pid_t(record.pid), SIGKILL)
+            while GhidraHost.ownerLives(record, of: await host.project(module)) { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        do {
+            _ = try await host.releaseForClient(module, by: "agent")
+            XCTFail("given back")
+        } catch let error as GhidraHostError {
+            XCTAssertEqual(error.code, "writes_lost", error.message)
+            XCTAssertEqual(error.storedRevision, before + 1)
+            XCTAssertTrue(error.message.contains("revision \(before + 1) is stored"), error.message)
+        }
+        let report = await host.lastPublishes[module]
+        XCTAssertEqual(report?.state, "stored")
+        XCTAssertEqual(report?.revision, before + 1)
+        let held = await host.workLease(module)
+        XCTAssertNotNil(held)
+    }
+
     /// A restarted server holds no lease, and a done with no new write still publishes what the project holds.
     func testADoneAfterARestartPublishesAnEarlierWrite() async throws {
         try await openCopy(of: "FirmwareRevisionSyncPei")
@@ -1447,8 +1480,8 @@ final class GhidraOwnerReadBackTests: XCTestCase {
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         let after = try await read("/v1/hello")
-        let said = try XCTUnwrap(after["writes_lost"] as? String, "\(after)")
-        XCTAssertTrue(said.contains(": 1 writes were not saved"), said)
+        let said = try XCTUnwrap(after["writes_lost"] as? [String: Any], "\(after)")
+        XCTAssertEqual(said["count"] as? Int, 1)
         XCTAssertEqual(after["writes"] as? Int, orderly["writes"] as? Int, "the count is lost with the writes")
         let due = await host.holdsUnpublishedWrites(module)
         XCTAssertFalse(due, "nothing is left to publish")
@@ -1456,6 +1489,29 @@ final class GhidraOwnerReadBackTests: XCTestCase {
         XCTAssertEqual(row?.writesLost?.contains("were not saved"), true)
         let name = try await read("/v1/function/\(entry)")["name"] as? String
         XCTAssertEqual(name, "SavedByPublish")
+
+        // W3: nothing more until the loss is told; W1: then a write is on the
+        // disk ten seconds later, with no publish and no stop.
+        do {
+            try await post("/v1/rename/function", ["address": entry, "name": "TooSoon", "by": "agent", "reason": "test"])
+            XCTFail("written on a loss unseen")
+        } catch let error as GhidraHostError { XCTAssertEqual(error.code, "writes_lost") }
+        let answer = try await host.takeForClient(module)
+        let taken = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+        let lost = ((taken["writes_lost"] as? [String: Any])?["losses"] as? [[String: Any]])?.first?["writes"] as? [[String: Any]]
+        XCTAssertEqual(lost?.first?["places"] as? [String], [entry], "\(taken)")
+        XCTAssertEqual(lost?.first?["kind"] as? String, "rename_function")
+        try await post("/v1/rename/function", ["address": entry, "name": "SavedInWork", "by": "agent", "reason": "test"])
+        try await Task.sleep(nanoseconds: 13_000_000_000)
+        let second = try await host.owner(of: module)
+        kill(pid_t(second.pid), SIGKILL)
+        for _ in 0..<30 where (try? await GhidraHost.call(second.port, "GET", "/v1/hello", timeout: 1)) != nil {
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let kept = try await read("/v1/hello")
+        XCTAssertNil(kept["writes_lost"], "\(kept)")
+        let saved = try await read("/v1/function/\(entry)")["name"] as? String
+        XCTAssertEqual(saved, "SavedInWork")
     }
 
     /// A preview saves first: an owner killed in or after one keeps what was

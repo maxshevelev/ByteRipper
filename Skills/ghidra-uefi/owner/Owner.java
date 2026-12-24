@@ -132,28 +132,25 @@ public class Owner {
     private long reviewTypesLength = -1;
     private final Map<Address, DecompileResults> decompiled = new HashMap<>();
     private long decompiledAt = -1;
-    /** The program's count of writes (`writes()`) beside the project, and the note of those lost. */
-    private File writesFile;
-    private File lostFile;
     /**
-     * The writes since the last publish, by where they went (`unpublished()`):
-     * group (a function's entry, an address outside any function, or
-     * `module`) to kind to count. Kept in `writes-journal` beside the project
-     * on every change, so an owner restart keeps it; a publish clears it.
+     * The writes since the last save and since the last publish, beside the
+     * project (`WriteRecord`): by where they went — a function's entry, an
+     * address outside any function, or `module`. The types a review defined
+     * stand there too: TOOL_CONTRACTS §16.1 L5 migrates the copies a module
+     * held before L2, never one an agent has just written: that one is a
+     * change of a shared type, refused and proposed (§7.5).
      */
-    private File journalFile;
-    /**
-     * The types the review defined since its last publish, kept beside the
-     * journal and cleared as it is. TOOL_CONTRACTS §16.1 L5 migrates the copies
-     * a module held before L2, never one an agent has just written: that one
-     * is a change of a shared type, refused and proposed (§7.5).
-     */
-    private File typesWrittenFile;
-    private final java.util.TreeSet<String> typesWritten = new java.util.TreeSet<>();
-    private java.util.TreeSet<String> typesWrittenExported;
-    private final java.util.TreeMap<String, java.util.TreeMap<String, Long>> journal = new java.util.TreeMap<>();
-    /** `journal` as the last export held it, until the host says that export is stored. */
-    private java.util.TreeMap<String, java.util.TreeMap<String, Long>> journalExported;
+    private WriteRecord record;
+    private final WriteRecord.Clock saving = new WriteRecord.Clock();
+    /** The types the open transaction's write defined: nothing of a refused one is noted. */
+    private final java.util.TreeSet<String> typesNow = new java.util.TreeSet<>();
+    /** Whose write it is, as the host says, and whether it reaches beyond the program. */
+    private String journalHolder = "";
+    private boolean journalOutside;
+    /** Whether this request made a counted write: the host tells by it when a loss is answered (W3). */
+    private boolean wrote;
+    /** Whether the open transaction holds a counted write. */
+    private boolean counted;
     /** The kind and the places of the write in progress; null kind outside a request. */
     private String journalKind;
     private java.util.List<String> journalPlaces;
@@ -266,13 +263,8 @@ public class Owner {
         partDone("preparation" + (recorded || efiApi + enumValues + scalars > 0 ? " with its saves" : ""));
         ExportCode.analysisComments = Harvest.baselineComments(program);
         migrateLibraryStates();
-        writesFile = new File(options.get("project-dir"), "writes");
-        lostFile = new File(options.get("project-dir"), "writes-lost");
+        record = new WriteRecord(new File(options.get("project-dir")));
         settleWrites();
-        journalFile = new File(options.get("project-dir"), "writes-journal");
-        readJournal();
-        typesWrittenFile = new File(options.get("project-dir"), "types-written");
-        readTypesWritten();
 
         int port = Integer.parseInt(options.getOrDefault("port", "0"));
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
@@ -303,11 +295,16 @@ public class Owner {
         Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate(() -> {
             server.getExecutor().execute(this::expireLease);
         }, 5, 5, TimeUnit.SECONDS);
-        // A killed owner keeps only what it saved: a review that writes for an
-        // hour between publishes loses minutes, not the hour (issue ed2c2d6c).
+        // A killed owner keeps only what it saved (§2.2, W1). One look waits
+        // behind a long call, not one for each second of it.
+        java.util.concurrent.atomic.AtomicBoolean waits = new java.util.concurrent.atomic.AtomicBoolean();
         Executors.newSingleThreadScheduledExecutor().scheduleAtFixedRate(() -> {
-            server.getExecutor().execute(this::saveInWork);
-        }, SAVE_EVERY_SECONDS, SAVE_EVERY_SECONDS, TimeUnit.SECONDS);
+            if (waits.getAndSet(true)) return;
+            server.getExecutor().execute(() -> {
+                waits.set(false);
+                saveInWork();
+            });
+        }, 1, 1, TimeUnit.SECONDS);
         partDone("the rest");
         System.out.println("OWNER STARTED in ms: " + startParts);
         System.out.println("OWNER READY " + server.getAddress().getPort());
@@ -347,7 +344,6 @@ public class Owner {
             if (program == null) return;
             if (program.isChanged()) saveProgram("owner");
             else sayOnDisk("CLOSES with nothing left to save");
-            keepWrites();
             if (decompilers != null) decompilers.dispose();
             else if (decompiler != null) decompiler.dispose();
             if (archive != null) archive.close();
@@ -395,7 +391,14 @@ public class Owner {
         Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
         journalKind = method.equals("GET") ? null : journalKindOf(path, query);
         journalPlaces = null;
+        journalOutside = false;
+        wrote = false;
+        String holder = exchange.getRequestHeaders().getFirst("X-Holder");
+        journalHolder = holder == null ? "" : java.net.URLDecoder.decode(holder, StandardCharsets.UTF_8);
         try {
+            if (journalKind != null && record.refusal() != null) {
+                throw new Failure(500, "nothing was written: " + record.refusal());
+            }
             if (method.equals("GET")) {
                 if (path.equals("/v1/unpublished")) { json(exchange, 200, unpublished(query)); return; }
                 if (path.equals("/v1/hello")) { json(exchange, 200, hello()); return; }
@@ -430,7 +433,7 @@ public class Owner {
                 return;
             } else if (method.equals("POST")) {
                 if (path.equals("/v1/publish")) { publish(exchange); return; }
-                if (path.equals("/v1/published")) { json(exchange, 200, published()); return; }
+                if (path.equals("/v1/published")) { json(exchange, 200, published(body(exchange))); return; }
                 if (path.equals("/v1/lease")) { lease(exchange, body(exchange)); return; }
                 // The registry's reads take a body (the keys) and write nothing.
                 if (path.equals("/v1/facts")) {
@@ -446,6 +449,15 @@ public class Owner {
                 if (path.equals("/v1/types/drop")) { json(exchange, 200, typesDrop(exchange)); return; }
                 if (path.equals("/v1/types/edk2enums")) { json(exchange, 200, typesEdk2Enums(exchange)); return; }
                 if (path.equals("/v1/export")) { exportAgain(exchange); return; }
+                if (path.equals("/v1/save")) {
+                    // No write, so in no transaction.
+                    requireLease(exchange);
+                    if (program.isChanged()) saveProgram("save");
+                    JsonObject answer = identity();
+                    answer.addProperty("saved", true);
+                    json(exchange, 200, answer);
+                    return;
+                }
                 JsonObject write = switch (path) {
                     case "/v1/rename/function" -> write(exchange, grouped(this::renameFunction, "functions"));
                     case "/v1/rename/label" -> write(exchange, this::renameLabel);
@@ -478,12 +490,6 @@ public class Owner {
                     case "/v1/types/adopt" -> write(exchange, this::adoptShared);
                     case "/v1/types/restore" -> write(exchange, this::restoreOwn);
                     case "/v1/type/check" -> checked(exchange);
-                    case "/v1/save" -> write(exchange, body -> {
-                        if (program.isChanged()) saveProgram("save");
-                        JsonObject answer = identity();
-                        answer.addProperty("saved", true);
-                        return answer;
-                    });
                     default -> null;
                 };
                 if (write != null) { json(exchange, 200, write); return; }
@@ -501,6 +507,9 @@ public class Owner {
         } catch (Exception error) {
             sayFailed(method + " " + path, error);
             error(exchange, 500, error.toString());
+        } finally {
+            // An answer that did not pass `json`, or a call cut off in the middle.
+            record.flush();
         }
     }
 
@@ -556,13 +565,6 @@ public class Owner {
         answer.functions = (long) program.getFunctionManager().getFunctionCount();
         answer.changed = program.isChanged();
         answer.writes = writes();
-        if (lostFile != null && lostFile.isFile()) {
-            try {
-                answer.writesLost = Files.readString(lostFile.toPath()).trim();
-            } catch (Exception error) {
-                System.err.println("OWNER lost: " + error);
-            }
-        }
         if (leaseToken != null) {
             answer.leaseHolder = leaseHolder;
             answer.leaseExpiresIn = Math.max(0, (leaseExpires - System.currentTimeMillis()) / 1000);
@@ -2185,14 +2187,7 @@ public class Owner {
             // with `/v1/published` that the revision is stored: until then the
             // writes are unpublished (issue a79e4989).
             if (!dryRun) {
-                if (mergeTypes) clearJournal();
-                else {
-                    journalExported = copyOf(journal);
-                    typesWrittenExported = new java.util.TreeSet<>(typesWritten);
-                }
-            } else if (forPublish) {
-                journalExported = copyOf(journal);
-                typesWrittenExported = new java.util.TreeSet<>(typesWritten);
+                if (mergeTypes) record.published(writes());
             }
         } finally {
             if (dryRun) endTransaction(transaction, false, before);
@@ -2807,7 +2802,7 @@ public class Owner {
         JsonArray diverged = new JsonArray(), adopted = new JsonArray();
         for (String name : migrate ? Harvest.reviewTypes(program).keySet() : java.util.Set.<String>of()) {
             String origin = originOf(origins, name);
-            if (origin.isEmpty() || origin.equalsIgnoreCase(self) || typesWritten.contains(name)) continue;
+            if (origin.isEmpty() || origin.equalsIgnoreCase(self) || record.wroteType(name)) continue;
             DataType own = find(manager, name);
             DataType theirs = own == null ? null : sharedOf(own, name);
             if (own == null || theirs == null) continue;
@@ -7790,8 +7785,12 @@ public class Owner {
             hexUint8(program);
         }
         program.endTransaction(transaction, commit);
-        if (commit && program.getModificationNumber() != before) noteJournal();
-        if (commit) keepWrites();
+        if (commit && program.getModificationNumber() != before) {
+            saving.changed(System.currentTimeMillis());
+            if (counted) noteWrite();
+        }
+        counted = false;
+        typesNow.clear();
     }
 
     /**
@@ -7851,13 +7850,63 @@ public class Owner {
     private void countWrite(long before) {
         if (journalKind == null || program.getModificationNumber() == before) return;
         program.getOptions(Harvest.OPTIONS).setLong(WRITES, writes() + 1);
+        counted = true;
     }
 
     /** Every save goes here. */
     private void saveProgram(String why) throws Exception {
-        program.save(why, TaskMonitor.DUMMY);
-        keepWrites();
+        long began = System.currentTimeMillis();
+        try {
+            program.save(why, TaskMonitor.DUMMY);
+            flushSaved(began);
+        } catch (Exception error) {
+            saving.failed(began, System.currentTimeMillis());
+            throw error;
+        }
+        saving.saved(began, System.currentTimeMillis());
+        if (record != null) record.saved(writes());
         sayOnDisk("SAVED (" + why + ")");
+    }
+
+    /** What Ghidra wrote for this save, to the disk itself: it leaves its files to the system. */
+    private void flushSaved(long since) throws Exception {
+        if (options.get("project-dir") == null) return;
+        Files.walkFileTree(new File(options.get("project-dir")).toPath(), new java.nio.file.SimpleFileVisitor<>() {
+            @Override
+            public java.nio.file.FileVisitResult visitFile(java.nio.file.Path path, java.nio.file.attribute.BasicFileAttributes said)
+                    throws java.io.IOException {
+                // A file system may keep whole seconds.
+                if (said.lastModifiedTime().toMillis() < since - 1000 || path.toString().endsWith(".log")) return next();
+                try {
+                    WriteRecord.flush(path.toFile());
+                } catch (java.nio.file.NoSuchFileException gone) {
+                    // a temporary one of Ghidra's or of the host's, deleted meanwhile
+                }
+                return next();
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path path, java.io.IOException error)
+                    throws java.io.IOException {
+                if (error instanceof java.nio.file.NoSuchFileException) return next();
+                throw error;
+            }
+
+            /** A folder's own names too: Ghidra puts a new version of a file in by its name. */
+            @Override
+            public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path path, java.io.IOException error)
+                    throws java.io.IOException {
+                if (error != null) throw error;
+                try {
+                    if (Files.getLastModifiedTime(path).toMillis() >= since - 1000) WriteRecord.flush(path.toFile());
+                } catch (java.nio.file.NoSuchFileException gone) {
+                    // deleted meanwhile
+                }
+                return next();
+            }
+
+            private java.nio.file.FileVisitResult next() { return java.nio.file.FileVisitResult.CONTINUE; }
+        });
     }
 
     /**
@@ -7866,19 +7915,21 @@ public class Owner {
      * as the owner starts, there is no count to give.
      */
     private void sayOnDisk(String what) {
-        long listed = journal.values().stream().flatMap(kinds -> kinds.values().stream()).mapToLong(Long::longValue).sum();
+        long listed = record == null ? 0 : record.unpublished().values().stream().flatMap(kinds -> kinds.values().stream()).mapToLong(Long::longValue).sum();
         System.out.println("OWNER " + what + " " + options.get("module")
-            + (journalFile == null ? "" : ", unpublished writes: " + listed)
+            + (record == null ? "" : ", unpublished writes: " + listed)
             + ", " + java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
         System.out.flush();
     }
 
-    private static final long SAVE_EVERY_SECONDS = 300;
-
-    /** What the review wrote since the last save, to the disk: no publish, and nothing told to anyone. */
+    /** W1: what is not saved yet, to the disk: no publish, and nothing told to anyone. */
     private void saveInWork() {
         try {
-            if (program.isChanged()) saveProgram("in work");
+            if (program == null || !program.isChanged()) return;
+            long now = System.currentTimeMillis();
+            // What changed the program outside `endTransaction` is met here.
+            saving.changed(now);
+            if (saving.due(now)) saveProgram("in work");
         } catch (Exception error) {
             System.err.println("OWNER save in work: " + error);
         }
@@ -7887,49 +7938,19 @@ public class Owner {
     /**
      * At open: a project from before the count was the program's own takes it
      * from the file beside it, so what its last publish recorded still
-     * compares. After that a file ahead of the program means an owner went away
-     * with writes it had not saved: a kill, or a save that failed. They cannot
-     * be had back, so it is said once here and stays in a file beside the
-     * project.
+     * compares. Then the record is settled with the program's number: what
+     * stands above it an owner lost with its life.
      */
     private void settleWrites() {
-        long written = readWrites();
         if (!program.getOptions(Harvest.OPTIONS).contains(WRITES)) {
             int transaction = program.startTransaction("count of writes");
             try {
-                program.getOptions(Harvest.OPTIONS).setLong(WRITES, written);
+                program.getOptions(Harvest.OPTIONS).setLong(WRITES, record.counted());
             } finally {
                 program.endTransaction(transaction, true);
             }
         }
-        if (written > writes()) {
-            String line = java.time.Instant.now() + ": " + (written - writes())
-                + " writes were not saved when the last owner ended\n";
-            System.out.print("OWNER LOST " + line);
-            try {
-                Files.writeString(lostFile.toPath(), line, java.nio.file.StandardOpenOption.CREATE,
-                                  java.nio.file.StandardOpenOption.APPEND);
-            } catch (Exception error) {
-                System.err.println("OWNER lost: " + error);
-            }
-        }
-        keepWrites();
-    }
-
-    /**
-     * The count in a file, for a reader with no owner up and for the next owner
-     * to find what this one lost: written as soon as it moves.
-     */
-    private void keepWrites() {
-        if (writesFile == null || writesFile.isFile() && readWrites() == writes()) return;
-        try {
-            File next = new File(writesFile.getPath() + ".new");
-            Files.writeString(next.toPath(), Long.toString(writes()));
-            Files.move(next.toPath(), writesFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
-                       StandardCopyOption.ATOMIC_MOVE);
-        } catch (Exception error) {
-            System.err.println("OWNER writes: " + error);
-        }
+        record.open(writes());
     }
 
     /** `/v1/rename/function` → `rename_function`; a request that is no review write has no kind. */
@@ -7955,8 +7976,8 @@ public class Owner {
      * does — or under `module` when it named none (a type, the description).
      * The places are the ones the call was asked for: what a lead assigned.
      */
-    private void noteJournal() {
-        if (journalKind == null) return;
+    private void noteWrite() {
+        if (journalKind == null || record == null) return;
         java.util.LinkedHashSet<String> groups = new java.util.LinkedHashSet<>();
         if (journalPlaces != null) {
             for (String place : journalPlaces) {
@@ -7970,109 +7991,31 @@ public class Owner {
             }
         }
         if (groups.isEmpty()) groups.add("module");
-        for (String group : groups) {
-            journal.computeIfAbsent(group, key -> new java.util.TreeMap<>()).merge(journalKind, 1L, Long::sum);
-        }
-        keepJournal();
-    }
-
-    private static java.util.TreeMap<String, java.util.TreeMap<String, Long>> copyOf(
-        java.util.TreeMap<String, java.util.TreeMap<String, Long>> groups) {
-        java.util.TreeMap<String, java.util.TreeMap<String, Long>> copy = new java.util.TreeMap<>();
-        groups.forEach((place, kinds) -> copy.put(place, new java.util.TreeMap<>(kinds)));
-        return copy;
+        WriteRecord.Write write = new WriteRecord.Write();
+        write.number = writes();
+        write.kind = journalKind;
+        write.holder = journalHolder;
+        write.places.addAll(groups);
+        write.types.addAll(typesNow);
+        write.outside = journalOutside;
+        record.note(write);
+        wrote = true;
     }
 
     /**
-     * `POST /v1/published`: the last export is a stored revision. What it
-     * carried is published; a write made since stays listed. An owner that did
-     * not make the export — the host finishes a publish its predecessor began —
-     * has taken no write since, and lists none.
+     * `POST /v1/published`: a revision that read the program at write number
+     * `through` is stored. A write made since stays listed, whichever owner
+     * answers this.
      */
-    private JsonObject published() throws Exception {
-        if (journalExported == null) {
-            journal.clear();
-        } else {
-            journalExported.forEach((place, kinds) -> {
-                java.util.TreeMap<String, Long> now = journal.get(place);
-                if (now == null) return;
-                kinds.forEach((kind, count) -> now.computeIfPresent(kind, (k, n) -> n > count ? n - count : null));
-                if (now.isEmpty()) journal.remove(place);
-            });
-            journalExported = null;
-        }
-        keepJournal();
-        if (typesWrittenExported == null) typesWritten.clear();
-        else typesWritten.removeAll(typesWrittenExported);
-        typesWrittenExported = null;
-        keepTypesWritten();
+    private JsonObject published(JsonObject body) throws Exception {
+        if (!body.has("through")) throw new Failure(400, "through is the number of writes the revision holds");
+        record.published(body.get("through").getAsLong());
         return identity();
-    }
-
-    private void clearJournal() {
-        journal.clear();
-        keepJournal();
-        typesWritten.clear();
-        keepTypesWritten();
-    }
-
-    private void keepJournal() {
-        if (journalFile == null) return;
-        try {
-            File next = new File(journalFile.getPath() + ".new");
-            Files.writeString(next.toPath(), COMPACT.toJson(journal));
-            Files.move(next.toPath(), journalFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
-                       StandardCopyOption.ATOMIC_MOVE);
-        } catch (Exception error) {
-            System.err.println("OWNER journal: " + error);
-        }
     }
 
     /** A type the review defined: L5 leaves it to the conflict and the proposal. */
     void noteTypeWritten(String name) {
-        if (journalKind == null || !typesWritten.add(name)) return;
-        keepTypesWritten();
-    }
-
-    private void readTypesWritten() {
-        try {
-            if (typesWrittenFile == null || !typesWrittenFile.isFile()) return;
-            for (JsonElement name : JsonParser.parseString(Files.readString(typesWrittenFile.toPath())).getAsJsonArray()) {
-                typesWritten.add(name.getAsString());
-            }
-        } catch (Exception error) {
-            System.err.println("OWNER types written: " + error);
-        }
-    }
-
-    private void keepTypesWritten() {
-        if (typesWrittenFile == null) return;
-        try {
-            JsonArray names = new JsonArray();
-            for (String name : typesWritten) names.add(name);
-            File next = new File(typesWrittenFile.getPath() + ".new");
-            Files.writeString(next.toPath(), names.toString());
-            Files.move(next.toPath(), typesWrittenFile.toPath(), StandardCopyOption.REPLACE_EXISTING,
-                       StandardCopyOption.ATOMIC_MOVE);
-        } catch (Exception error) {
-            System.err.println("OWNER types written: " + error);
-        }
-    }
-
-    private void readJournal() {
-        try {
-            if (!journalFile.isFile()) return;
-            JsonObject kept = JsonParser.parseString(Files.readString(journalFile.toPath())).getAsJsonObject();
-            for (Map.Entry<String, JsonElement> group : kept.entrySet()) {
-                java.util.TreeMap<String, Long> kinds = new java.util.TreeMap<>();
-                for (Map.Entry<String, JsonElement> kind : group.getValue().getAsJsonObject().entrySet()) {
-                    kinds.put(kind.getKey(), kind.getValue().getAsLong());
-                }
-                journal.put(group.getKey(), kinds);
-            }
-        } catch (Exception error) {
-            System.err.println("OWNER journal: " + error);
-        }
+        if (journalKind != null) typesNow.add(name);
     }
 
     /**
@@ -8097,7 +8040,7 @@ public class Owner {
         }
         JsonArray groups = new JsonArray();
         long total = 0;
-        for (Map.Entry<String, java.util.TreeMap<String, Long>> group : journal.entrySet()) {
+        for (Map.Entry<String, java.util.TreeMap<String, Long>> group : record.unpublished().entrySet()) {
             if (only != null && !only.contains(group.getKey())) continue;
             JsonObject item = new JsonObject();
             if (group.getKey().equals("module")) {
@@ -8124,15 +8067,6 @@ public class Owner {
         answer.addProperty("total", total);
         answer.add("groups", groups);
         return answer;
-    }
-
-    private long readWrites() {
-        try {
-            return writesFile.isFile() ? Long.parseLong(Files.readString(writesFile.toPath()).trim()) : 0;
-        } catch (Exception error) {
-            System.err.println("OWNER writes: " + error);
-            return 0;
-        }
     }
 
     /** The body of a call that asks what a write would do: no lease, no transaction, `dry_run` whatever it says. */
@@ -8181,6 +8115,10 @@ public class Owner {
      */
     private JsonObject changed(String path, JsonObject body, Change change) throws Exception {
         journalPlaces = writePlaces(body);
+        // A name withdrawn from the shared archive the host hands over. The other
+        // effects W2 names — a library, a GUID's name, a proposal — are the
+        // host's alone: they write nothing into the program.
+        journalOutside = path.equals("/v1/type") && body.has("archive");
         long before = program.getModificationNumber();
         int transaction = program.startTransaction(path);
         boolean done = false;
@@ -11281,8 +11219,13 @@ public class Owner {
     }
 
     private void json(HttpExchange exchange, int status, JsonObject answer) throws Exception {
+        // W2: a write's record is on the disk before its answer goes out.
+        String failed = record.flush();
+        if (journalKind != null && failed != null) answer.addProperty("record_failed", failed);
+        if (journalKind != null && saving.failing != null) answer.addProperty("not_saved_since", saving.failing);
         byte[] bytes = (gson.toJson(answer) + "\n").getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json");
+        if (wrote) exchange.getResponseHeaders().set("X-Wrote", "1");
         exchange.sendResponseHeaders(status, bytes.length);
         try (OutputStream body = exchange.getResponseBody()) { body.write(bytes); }
     }

@@ -400,7 +400,10 @@ extension GhidraHost {
             try project.write(state)
             // Only now are the writes published: until here a publish could
             // still be refused or cut off, and `ghidra_unpublished` lists them.
-            _ = try? await Self.call(record.port, "POST", "/v1/published", body: Data("{}".utf8), timeout: 30)
+            if let writes {
+                _ = try? await Self.call(record.port, "POST", "/v1/published", body: Data(#"{"through": \#(writes)}"#.utf8),
+                                         timeout: 30)
+            }
             try await mark(.state, in: &journal)
         }
     }

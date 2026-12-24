@@ -220,7 +220,9 @@ extension GhidraHost {
         // What writes the module's program needs it in work; the registry's
         // own entries and a read do not.
         switch request.action {
-        case .apply, .decline, .candidate: try requireLease(module, holder: holder)
+        case .apply, .decline, .candidate:
+            try await settleWritesOf(holder, module)
+            try requireLease(module, holder: holder)
         case .status, .entry: try tellClosed(module, holder: holder)
         case .cite: break
         }

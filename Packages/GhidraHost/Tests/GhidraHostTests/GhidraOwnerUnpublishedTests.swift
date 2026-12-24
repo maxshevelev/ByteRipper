@@ -80,9 +80,10 @@ final class GhidraOwnerUnpublishedTests: XCTestCase {
         // (issue a79e4989); one more write after it is not its to publish.
         let record = try await host.owner(of: module)
         _ = try await GhidraHost.call(record.port, "POST", "/v1/publish?merge_types=0", timeout: 600)
+        let exported = try await GhidraHost.ask(record.port, OwnerCalls.hello).writes
         try await check()
         try await post("/v1/set/comment", ["address": second, "kind": "plate", "text": "probe again"])
-        _ = try await GhidraHost.call(record.port, "POST", "/v1/published", body: Data("{}".utf8))
+        _ = try await GhidraHost.call(record.port, "POST", "/v1/published", body: Data(#"{"through": \#(exported)}"#.utf8))
         let later = try await groups()
         XCTAssertEqual(later.compactMap { $0["entry"] as? String }, [second], "\(later)")
         XCTAssertEqual(later.first?["writes"] as? [String: Int], ["set_comment": 1])

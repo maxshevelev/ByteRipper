@@ -67,12 +67,24 @@ final class Bench {
         program.endTransaction(transaction, true);
         // Its own transaction, taken back when there is nothing to migrate.
         call("migrateLibraryStates");
-        set("writesFile", new File(folder, "writes"));
+        freshRecord();
         // A review's write is counted under its kind; without one nothing is.
         set("journalKind", "case");
-        set("journalFile", new File(folder, "writes-journal"));
         program.clearUndo();
     }
+
+    /** An empty record of writes: the numbers go back with the program between two cases. */
+    private void freshRecord() throws Exception {
+        for (String name : new String[] { WriteRecord.RECORD, WriteRecord.COUNT, WriteRecord.JOURNAL, WriteRecord.LOSSES }) {
+            new File(folder, name).delete();
+        }
+        WriteRecord record = new WriteRecord(folder);
+        record.open(writes());
+        set("record", record);
+    }
+
+    /** The host's word that a revision holds every write so far. */
+    void published() throws Exception { call("published", body("through", writes())); }
 
     // MARK: - The owner's parts
 
@@ -300,6 +312,7 @@ final class Bench {
                 wrong = error + "\n        at " + error.getStackTrace()[0];
             }
             while (program.canUndo()) program.undo();
+            freshRecord();
             System.out.printf("%s %s (%d ms)%n", wrong == null ? "ok  " : "FAIL", each.name(), (System.nanoTime() - began) / 1_000_000);
             if (wrong == null) { passed++; continue; }
             System.out.println("        " + wrong);
@@ -315,6 +328,7 @@ final class Bench {
         Application.initializeApplication(new GhidraApplicationLayout(), new HeadlessGhidraApplicationConfiguration());
         File types = args.length > 0 && !args[0].isEmpty() ? new File(args[0]) : null;
         Pattern only = args.length > 1 && !args[1].isEmpty() ? Pattern.compile(args[1]) : null;
+        RecordCases.cases().run(only);
         TypeCases.x64(types).run(only);
         TypeCases.keil().run(only);
         WriterCases.x64().run(only);

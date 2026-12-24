@@ -13,15 +13,18 @@ enum ProjectPack {
         if name == "owner.json" || name.hasSuffix(".log") { return false }
         if name.hasPrefix("\(GhidraProject.name).lock") { return false }
         if name.hasPrefix("tmp"), name.hasSuffix(".ps") { return false }
+        // The writes since the last save and what was lost are this folder's, not
+        // the module's (§8.1); `writes-lost` is an earlier build's.
+        if ["write-record", "writes-losses", "writes-told", "writes-lost"].contains(name) || name.hasSuffix(".new") { return false }
         return true
     }
 
-    /// The project folder packed into `zip`, through a staging copy in `scratch`.
-    static func pack(_ project: GhidraProject, into zip: URL, scratch: URL) throws {
+    /// The project folder's files copied into `scratch`: of one moment when
+    /// nothing writes them meanwhile.
+    static func stage(_ project: GhidraProject, scratch: URL) throws -> URL {
         let manager = FileManager.default
         let staging = scratch.appendingPathComponent("pack-\(UUID().uuidString)", isDirectory: true)
         try manager.createDirectory(at: staging, withIntermediateDirectories: true)
-        defer { try? manager.removeItem(at: staging) }
         let names = try manager.contentsOfDirectory(atPath: project.folder.path).filter(isKept)
         for name in names {
             // APFS clones a copy: the staging costs no space and no time.
@@ -32,7 +35,12 @@ enum ProjectPack {
         var state = try JSONDecoder().decode(ProjectState.self, from: Data(contentsOf: stateURL))
         state.archive = state.archive.map { URL(fileURLWithPath: $0).lastPathComponent }
         try GhidraProject.encoded(state).write(to: stateURL, options: .atomic)
-        try? manager.removeItem(at: zip)
+        return staging
+    }
+
+    /// The copy as one file: the long part, for which nothing has to wait.
+    static func pack(_ staging: URL, into zip: URL) throws {
+        try? FileManager.default.removeItem(at: zip)
         try archiving { try Platform.zip(staging, into: zip) }
     }
 

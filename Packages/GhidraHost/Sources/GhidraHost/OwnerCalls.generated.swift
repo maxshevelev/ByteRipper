@@ -5,7 +5,7 @@ import Foundation
 /// The calls of a module's owner and what they carry (`Design/TOOL_CONTRACTS.md` §5).
 enum OwnerCalls {
     /// What both sides must agree on: an owner that says another is replaced.
-    static let schema = "7b90cfa80bf1"
+    static let schema = "be73ac925c7d"
 
     static let hello = OwnerCall<OwnerNothing, Hello>(
         name: "hello", method: "GET", path: "/v1/hello")
@@ -51,7 +51,6 @@ enum OwnerCalls {
         var functions: Int
         var changed: Bool
         var writes: Int
-        var writesLost: String?
         var leaseHolder: String?
         var leaseExpiresIn: Int?
 
@@ -70,7 +69,6 @@ enum OwnerCalls {
             case functions
             case changed
             case writes
-            case writesLost = "writes_lost"
             case leaseHolder = "lease_holder"
             case leaseExpiresIn = "lease_expires_in"
         }
@@ -307,7 +305,6 @@ extension OwnerCalls.Hello {
         functions = try fields.decode(Int.self, forKey: .functions)
         changed = try fields.decode(Bool.self, forKey: .changed)
         writes = try fields.decode(Int.self, forKey: .writes)
-        writesLost = fields.contains(.writesLost) ? try fields.decode(String.self, forKey: .writesLost) : nil
         leaseHolder = fields.contains(.leaseHolder) ? try fields.decode(String.self, forKey: .leaseHolder) : nil
         leaseExpiresIn = fields.contains(.leaseExpiresIn) ? try fields.decode(Int.self, forKey: .leaseExpiresIn) : nil
     }

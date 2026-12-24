@@ -447,8 +447,7 @@ public actor GhidraHost {
                                 published: state.published, leased: lease != nil,
                                 holder: lease?.holder, since: lease?.since,
                                 closed: leaseBook.closed[project.module.hex],
-                                writesLost: try? String(contentsOf: project.folder.appendingPathComponent("writes-lost"),
-                                                        encoding: .utf8),
+                                writesLost: lossSummary(project.module),
                                 review: ticket.flatMap { $0.state == "none" ? nil : $0.state },
                                 openRemarks: ticket.flatMap { $0.state == "none" ? nil : $0.openRemarks }))
         }
@@ -486,7 +485,7 @@ public actor GhidraHost {
         beginCall(module)
         defer { endCall(module) }
         if Self.callName(path) == "unpublished" {
-            let data = try await unpublishedAnswer(module, path)
+            let data = withLosses(try await unpublishedAnswer(module, path), module, full: true)
             noteActivity(module, holder: holder, call: Self.callName(path), kind: .read)
             return data
         }
@@ -514,7 +513,7 @@ public actor GhidraHost {
             }
             let rows = try await Self.call(record.port, "GET", Self.recordsPath).data
             noteActivity(module, holder: holder, call: "records", kind: .read)
-            return try recordsAnswer(module, owner: rows, only: only, rows: page)
+            return withLosses(try recordsAnswer(module, owner: rows, only: only, rows: page), module, full: false)
         }
         // A type's definition: the archive's writer by name, and, asked for,
         // the other modules that hold it — one pass over the store (§16.1 L2).
@@ -525,12 +524,13 @@ public actor GhidraHost {
             parts.queryItems = items.filter { $0.name != "holders" }
             let data = try await Self.call(record.port, "GET", "/v1/type" + (parts.string ?? "")).data
             noteActivity(module, holder: holder, call: "type", kind: .read)
-            return await typeDefinitionAnswer(module, owner: data, holders: holders,
-                                              name: items.first { $0.name == "name" }?.value ?? "")
+            return withLosses(await typeDefinitionAnswer(module, owner: data, holders: holders,
+                                                         name: items.first { $0.name == "name" }?.value ?? ""),
+                              module, full: false)
         }
         let data = try await Self.call(record.port, "GET", path).data
         noteActivity(module, holder: holder, call: Self.callName(path), kind: .read)
-        return data
+        return withLosses(data, module, full: false)
     }
 
     /// A bridge path as the Activity page names the call: `function`, `set/comment`.
@@ -562,7 +562,7 @@ public actor GhidraHost {
     /// A call of the owner on the shared types: under the module's lease, which
     /// it takes and gives back when it held none, and counted as no write of
     /// the review — it changes an archive, not the program.
-    func typesCall(_ module: SHA256Digest, _ path: String, body: Data) async throws -> Data {
+    func typesCall(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil) async throws -> Data {
         beginCall(module)
         defer { endCall(module) }
         let record = try await owner(of: module)
@@ -571,13 +571,13 @@ public actor GhidraHost {
         do {
             let answer: Data
             do {
-                answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
+                answer = try await Self.call(record.port, "POST", path, body: body, lease: token, holder: holder).data
             } catch let error as GhidraHostError where error.status == 403 {
                 // The owner's lease lapsed after an hour with no write while the
                 // host kept its token (issue ce3740de): take it again, once.
                 leases[module] = nil
                 token = try await lease(module, record)
-                answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
+                answer = try await Self.call(record.port, "POST", path, body: body, lease: token, holder: holder).data
             }
             if !held {
                 leases[module] = nil
@@ -603,6 +603,7 @@ public actor GhidraHost {
         try await untilMade(module)
         beginCall(module)
         defer { endCall(module) }
+        if !byHost { try await settleWritesOf(holder, module) }
         // The EC step works out its body itself, from the module's image.
         if path == Self.ecReapplyPath, !byHost { return try await ecReapply(module, holder: holder) }
         if path == Self.siblingTransferPath, !byHost { return try await siblingTransfer(module, body: body, holder: holder) }
@@ -615,7 +616,7 @@ public actor GhidraHost {
             recordWritten = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["record"] as? String
         }
         if path == "/v1/type", writer.keepsTypeArchives, Self.withdrawsShared(body) {
-            return try await withdrawSharedType(module, body: body)
+            return try await withdrawSharedType(module, body: body, holder: holderName(holder))
         }
         // `writer_edit` is the host's word alone (§16.1 L2): one a call brings is dropped.
         if Self.writersWayPaths.contains(path), !byHost { body = Self.withoutWriterEdit(body) }
@@ -631,6 +632,7 @@ public actor GhidraHost {
         try await waitForHold(module)
         if !byHost { try requireLease(module, holder: holder) }
         if let allowedBy { try requireSameLease(module, allowedBy) }
+        let whose = byHost ? allowedBy?.holder : holderName(holder)
         writesBegun[module, default: 0] += 1
         writesRunning[module, default: 0] += 1
         defer { writesRunning[module, default: 1] -= 1 }
@@ -642,11 +644,15 @@ public actor GhidraHost {
         let held = leases[module] != nil
         var token = try await lease(module, record)
         let answer: Data
+        // Refused in every item, `unchanged` or a dry run, a call writes nothing.
+        var wrote = false
         do {
             var lapsed = false, taken = 0, writerAsked = false
             while true {
                 do {
-                    answer = try await Self.call(record.port, "POST", path, body: body, lease: token).data
+                    let said = try await Self.call(record.port, "POST", path, body: body, lease: token, holder: whose)
+                    answer = said.data
+                    wrote = said.headers["x-wrote"] != nil
                     break
                 } catch let error as GhidraHostError where error.status == 403 && !lapsed {
                     // The lease lapsed between two writes: take it again, once.
@@ -699,6 +705,7 @@ public actor GhidraHost {
             try project.write(state)
         }
         if !byHost { noteActivity(module, holder: holder, call: Self.callName(path), kind: .write) }
+        if whose != nil, wrote { lossAnswered(module) }
         if let recordWritten { return try recordsAnswer(module, owner: answer, only: recordWritten) }
         return answer
     }
@@ -729,6 +736,8 @@ public actor GhidraHost {
         if let record = await runningOwner(project) {
             return await !holdsNoWrites(project, record)
         }
+        // Left without a save: some are lost or none, and only an owner can say.
+        do { if try unsettledWrites(module) != nil { return true } } catch { return true }
         guard let text = try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8),
               let writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         return Self.holdsUnpublishedWrites(writes: writes, published: state.published)
@@ -1040,10 +1049,11 @@ public actor GhidraHost {
     public func release(_ module: SHA256Digest, by: String?, holder: String? = nil,
                         discard: Bool = false) async throws -> Publication? {
         guard discard else { return try await giveBack(module, by: by, holder: holder).publication }
-        try requireLease(module, holder: holder)
+        // Work given up knowingly takes a loss with it (W3).
+        try requireLease(module, holder: holder, lossAllowed: true)
         try refuseWhilePublishing(module)
         try await untilFollowed(module)
-        try requireLease(module, holder: holder)
+        try requireLease(module, holder: holder, lossAllowed: true)
         try refuseWhilePublishing(module)
         try refuseWhenPuttingAway(module)
         puttingAway[module] = .discarded
@@ -1065,20 +1075,27 @@ public actor GhidraHost {
         try requireLease(module, holder: holder)
         let publication = try await publishChanges(module, by: by)
         await releaseStep?(.published)
+        let stored = publication?.manifest.reading?.rev
+        // Killed after its export, the owner may have lost what came later.
+        try? await settleWrites(module)
         let left = try await holdingWrites(module) { () -> Int in
             // The lease may be gone meanwhile: an administrator's close.
-            try requireLease(module, holder: holder)
+            try requireLease(module, holder: holder, lossAllowed: true)
+            try refuseOnLoss(module, stored: stored)
             guard let left = await unpublishedWrites(module, patience: Self.exportPatience) else {
-                throw GhidraHostError(.owner, "the module's Ghidra does not say whether it holds unpublished writes: the "
+                var refusal = GhidraHostError(.owner, "the module's Ghidra does not say whether it holds unpublished writes: the "
                                       + "module stays in work"
                                       + (publication?.manifest.reading.map { ", and revision \($0.rev) is stored" } ?? "")
                                       + ". Send the same call again", status: 503)
+                refusal.storedRevision = stored
+                throw refusal
             }
             // Counting may have waited for the owner: a close meanwhile has ended
             // it, and the module is the close's to give back.
             func stillHeld() throws {
                 try refuseWhenPuttingAway(module)
-                try requireLease(module, holder: holder)
+                try requireLease(module, holder: holder, lossAllowed: true)
+                try refuseOnLoss(module, stored: stored)
             }
             try stillHeld()
             guard left == 0 else { return left }
@@ -1107,8 +1124,10 @@ public actor GhidraHost {
         case .some(let counted?): writes = counted
         case .some(nil): return nil
         case nil:
+            let unsettled: Int?
+            do { unsettled = try unsettledWrites(module) } catch { return nil }
             let text = (try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8)) ?? ""
-            writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+            writes = unsettled ?? Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         }
         // Read after the wait: a publish may have ended meanwhile.
         return max(0, writes - ((try? project.state())?.published?.writes ?? 0))
@@ -1315,6 +1334,7 @@ public actor GhidraHost {
         }
         let record = try await task.value
         ownerUsed[module] = Date()
+        if mayHaveLost(module) { dropAnswersOfTheLost(module) }
         await finishPublishes(module, record: record)
         // Not inside a plan, whose draft they would write into.
         if Self.draft == nil {
@@ -1402,7 +1422,12 @@ public actor GhidraHost {
         return nil
     }
 
+    /// A test's owner in place of Ghidra's.
+    private var startsOwner: (@Sendable (GhidraProject) async throws -> OwnerRecord)?
+    func setStartsOwner(_ start: (@Sendable (GhidraProject) async throws -> OwnerRecord)?) { startsOwner = start }
+
     private func start(_ project: GhidraProject) async throws -> OwnerRecord {
+        if let startsOwner { return try await startsOwner(project) }
         do {
             return try await startOnce(project)
         } catch let error as GhidraHostError where error.message.contains("LockException") {
@@ -1487,7 +1512,7 @@ public actor GhidraHost {
     /// One call of an owner on loopback; a refusal is a `GhidraHostError`
     /// with the owner's status and words.
     static func call(_ port: Int, _ method: String, _ path: String, body: Data? = nil, lease: String? = nil,
-                     timeout: TimeInterval = 600) async throws -> (data: Data, headers: [String: String]) {
+                     holder: String? = nil, timeout: TimeInterval = 600) async throws -> (data: Data, headers: [String: String]) {
         guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else {
             throw GhidraHostError(.owner, "\(path) is not a path of the bridge", status: 400)
         }
@@ -1498,6 +1523,10 @@ public actor GhidraHost {
         request.httpMethod = method
         request.httpBody = body ?? (method == "POST" ? Data() : nil)
         if let lease { request.setValue(lease, forHTTPHeaderField: "X-Lease") }
+        // A holder's name is any text, a header's is not.
+        if let holder = holder?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            request.setValue(holder, forHTTPHeaderField: "X-Holder")
+        }
         let data: Data
         let response: URLResponse
         do {

@@ -367,9 +367,8 @@ public enum GhidraTools {
                 the module's owner — Ghidra holding its project open — and answers its `hello`: \
                 program, functions, whether there are unpublished changes. The owner saves the program \
                 when it idles out, is stopped or gets a signal, so work between publishes survives a \
-                server restart — only an owner killed outright or crashed loses it, and then `writes_lost` here and in \
-                `ghidra_modules` says so from the next open on. It counts from this build's first open of the project: \
-                what was lost before that cannot be told, and its absence on a module not opened since says nothing. \
+                server restart. While it runs a write is saved within ten seconds as a rule: an owner killed outright or \
+                crashed loses at most those, and `writes_lost` says so (`ghidra_take` names each). \
                 `language_patch` names the patches of the languages (x86, NDS32) this Ghidra was compiled with, `decompiler_patch` the patch of its decompiler; a stock Ghidra answers neither. A module seen before is opened \
                 by `module`.\(byImage ? " A new one is sent as `image_base64` with a `name`: its project is made first — Ghidra's analysis and the UEFI pass, seconds for a PEIM, a minute for a large DXE driver." : "")
                 """,
@@ -2426,7 +2425,10 @@ public enum GhidraTools {
                 refused — and reading needs nothing. A module another holder has in work is refused, \
                 with the holder and since when. A lease an administrator closed is said at your next \
                 call on the module: its unpublished changes are gone, the project is the last published \
-                revision again, and taking the module again goes on from there. Answers `holder` and \
+                revision again, and taking the module again goes on from there. A refusal `writes_lost` says that \
+                the last writes were lost with a Ghidra that ended without a save: the session that holds the \
+                lease, never its subagent, takes the module again, `writes_lost` of the answer lists each lost \
+                write with its place, kind and holder, and what was there is read and written again. Answers `holder` and \
                 `since`, and `review`: the module's ticket on the review board, when it has one — its \
                 state and the remarks still to be dealt with. Give `agent`, your own name: the board \
                 notes you as the module's reviewer, and another agent closes its ticket.

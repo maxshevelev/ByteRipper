@@ -15,6 +15,8 @@ final class StandInOwner: @unchecked Sendable {
     private let lock = NSLock()
     private var silent = false
     private var count = 1
+    private var counting = true
+    private var port: UInt16 = 0
     private var asked: [String] = []
 
     var busy: Bool {
@@ -25,6 +27,11 @@ final class StandInOwner: @unchecked Sendable {
     var writes: Int {
         get { lock.withLock { count } }
         set { lock.withLock { count = newValue } }
+    }
+    /// Whether its writes write anything.
+    var counts: Bool {
+        get { lock.withLock { counting } }
+        set { lock.withLock { counting = newValue } }
     }
     /// The calls it got, `hello` left out.
     var calls: [String] { lock.withLock { asked } }
@@ -49,25 +56,53 @@ final class StandInOwner: @unchecked Sendable {
         }
         routes.add("POST", "/v1/*call", maxBodyBytes: 1 << 20, access: .open) { [self] request in
             try await turn(request.parameters["call"] ?? "")
-            return try Self.json(["module": module.hex, "program": "module", "language": "x86:LE:64:default",
-                                  "image_base": "0x0", "token": "t", "expires_in": 3600])
+            var answer = try Self.json(["module": module.hex, "program": "module", "language": "x86:LE:64:default",
+                                        "image_base": "0x0", "token": "t", "expires_in": 3600])
+            if counts { answer.headers["X-Wrote"] = "1" }
+            return answer
         }
         server = HTTPServer(configuration: .init(port: 0, token: "none"), router: routes)
-        let port = try await server.start()
+        port = try await server.start()
+        try Data().write(to: folder.appendingPathComponent("module.gpr"))
+        try launch()
+        try Data("""
+        {"schema": 1, "project": "p", "program": "module", "reviewed": false, "created_at": "2026-12-24T00:00:00Z",
+         "module": {"sha256": "\(module.hex)", "name": "\(name)", "size": 6, \(kind)},
+         "made_with": {"ghidra": "12", "passes": []}}
+        """.utf8).write(to: folder.appendingPathComponent("state.json"))
+    }
+
+    /// Killed, with nothing saved.
+    func kill() async throws {
+        process.terminate()
+        while process.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    /// A new process for the same project, as `WriteRecord` starts one: what the
+    /// record holds is put down as lost, and the record emptied.
+    func startAgain() throws -> OwnerRecord {
+        let record = folder.appendingPathComponent("write-record")
+        if let data = try? Data(contentsOf: record),
+           let held = try JSONSerialization.jsonObject(with: data) as? [String: Any], let lost = held["writes"] as? [Any], !lost.isEmpty {
+            let loss: [String: Any] = ["id": held["run"] ?? "r", "at": "2026-12-24T10:00:00Z", "count": lost.count, "writes": lost]
+            try JSONSerialization.data(withJSONObject: ["losses": [loss]])
+                .write(to: folder.appendingPathComponent("writes-losses"))
+            try FileManager.default.removeItem(at: record)
+        }
+        return try launch()
+    }
+
+    @discardableResult
+    private func launch() throws -> OwnerRecord {
         // As the host starts one: Foundation's `Process` leaves its child the
         // thread's blocked signals, and it would not hear SIGTERM.
         process = try Subprocess.spawn(URL(fileURLWithPath: "/bin/sh"),
                                        ["-c", "while :; do sleep 1; done", "owner", "--module", module.hex],
                                        log: folder.appendingPathComponent("owner.log"), ownSession: true)
 
-        try Data().write(to: folder.appendingPathComponent("module.gpr"))
-        try Data(#"{"pid": \#(process.pid), "port": \#(port), "started_at": "2026-12-24T00:00:00Z"}"#.utf8)
-            .write(to: folder.appendingPathComponent("owner.json"))
-        try Data("""
-        {"schema": 1, "project": "p", "program": "module", "reviewed": false, "created_at": "2026-12-24T00:00:00Z",
-         "module": {"sha256": "\(module.hex)", "name": "\(name)", "size": 6, \(kind)},
-         "made_with": {"ghidra": "12", "passes": []}}
-        """.utf8).write(to: folder.appendingPathComponent("state.json"))
+        let record = Data(#"{"pid": \#(process.pid), "port": \#(port), "started_at": "2026-12-24T00:00:00Z"}"#.utf8)
+        try record.write(to: folder.appendingPathComponent("owner.json"))
+        return try JSONDecoder().decode(OwnerRecord.self, from: record)
     }
 
     private func hello() throws -> HTTPResponse {

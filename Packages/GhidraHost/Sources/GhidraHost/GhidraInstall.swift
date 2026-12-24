@@ -29,6 +29,8 @@ public struct GhidraHostError: Error, Equatable, Sendable, CustomStringConvertib
     public var names: [String] = []
     /// A `taken_type` the writer's way may open (§16.1 L2).
     public var writersWay = false
+    /// The revision a done stored before it was refused.
+    public var storedRevision: Int?
 
     public init(_ kind: Kind, _ message: String, status: Int = 0, rights: [String] = [], code: String? = nil) {
         self.kind = kind

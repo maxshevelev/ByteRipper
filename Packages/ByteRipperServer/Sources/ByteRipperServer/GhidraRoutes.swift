@@ -399,7 +399,8 @@ enum GhidraRoutes {
         // — or an administrator closes the lease.
         router.add("POST", "\(prefix)/modules/:module/lease", access: .rights([.ghidraUse])) { request in
             let module = try digest(request.parameters["module"])
-            return .json(try await answer { try await host.take(module, holder: holder(request)) })
+            return HTTPResponse(.ok, headers: ["content-type": "application/json"],
+                                body: try await answer { try await host.takeForClient(module, holder: holder(request)) })
         }
 
         // The UEFI pass's typing again over the reviewed modules, run once by

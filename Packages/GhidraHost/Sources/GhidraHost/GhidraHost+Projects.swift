@@ -22,9 +22,10 @@ extension GhidraHost {
                                   ownerBuild: try? OwnerBuild.build(for: install, sources: configuration.sources))
     }
 
-    /// The project packed and kept for the revision just stored. The owner has
-    /// saved the program on the way — the publish and the marks do — so the
-    /// files are the revision's.
+    /// The project packed and kept for the revision just stored: saved and
+    /// copied with the module's writes held, so the files are of one moment;
+    /// writes made since the revision may be in them, and the count and the
+    /// list packed with them say so (§8.1).
     func keepProject(_ module: SHA256Digest, state: ProjectState, rev: Int, artifact: SHA256Digest,
                      review: SHA256Digest?, recipe: String) async throws -> ProjectRecord {
         let scratch = FileManager.default.temporaryDirectory
@@ -32,7 +33,12 @@ extension GhidraHost {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let zip = scratch.appendingPathComponent("project.zip")
-        try ProjectPack.pack(project(module), into: zip, scratch: scratch)
+        let project = self.project(module)
+        let staging = try await holdingWrites(module) {
+            if livingOwner(project) != nil { _ = try await typesCall(module, "/v1/save", body: Data("{}".utf8)) }
+            return try ProjectPack.stage(project, scratch: scratch)
+        }
+        try ProjectPack.pack(staging, into: zip)
         return try await writer.writeProject(module: module, file: zip, rev: rev, artifact: artifact, review: review,
                                              environment: try environment(of: state, recipe: recipe))
     }

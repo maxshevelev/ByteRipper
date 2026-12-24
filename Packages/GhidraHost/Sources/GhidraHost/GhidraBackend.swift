@@ -343,7 +343,7 @@ extension GhidraHost: GhidraBackend {
     }
 
     public func takeModule(_ module: SHA256Digest) async throws -> Data {
-        try Self.encode(try await take(module))
+        try await takeForClient(module)
     }
 
     public func library(_ module: SHA256Digest, _ request: GhidraHost.LibraryRequest) async throws -> Data {

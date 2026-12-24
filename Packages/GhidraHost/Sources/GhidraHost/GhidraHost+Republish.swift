@@ -121,16 +121,19 @@ extension GhidraHost {
         guard state.published != nil else { return done("skipped", ["never published: nothing to compare with"]) }
         if let held = leaseBook.leases[module.hex] { return done("skipped", ["in work by \(held.holder)"]) }
         if unfinished[module] != nil { return done("skipped", ["a publish of it is unfinished"]) }
+        // Before the settling, which may start the owner.
+        let wasRunning = livingOwner(project) != nil
+        defer { if !wasRunning { Task { await self.stop(module) } } }
+        try? await settleWrites(module)
+        if mayHaveLost(module) { return done("skipped", ["writes of it were lost, and its holder has not been told"]) }
         if await unpublishedWrites(module) != 0 {
             return done("skipped", ["its project holds writes not yet published"])
         }
-        let wasRunning = livingOwner(project) != nil
         do {
             try await take(module, holder: Self.republishHolder)
         } catch {
             return done("skipped", ["not taken: \(Self.said(error))"])
         }
-        defer { if !wasRunning { Task { await self.stop(module) } } }
         let before = (try? await writer.latestRevision(module: module))?.rev
         do {
             // A reader's dry run may hold the owner for minutes: it is waited for.

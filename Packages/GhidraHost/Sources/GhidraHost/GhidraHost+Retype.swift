@@ -20,7 +20,8 @@ extension GhidraHost {
         /// The revision the run published, when it published one.
         public var revision: Int?
         /// `published`, `unchanged`, `leased` (another holder has it),
-        /// `refused` (the publish was refused; nothing was kept) or `failed`.
+        /// `refused` (the publish was refused; nothing was kept), `skipped` (a
+        /// loss of writes is not told yet) or `failed`.
         public var outcome: String
         public var note: String?
         /// Local and parameter names the C showed before and no longer does:
@@ -108,8 +109,15 @@ extension GhidraHost {
             row.note = "held by \(held.holder)"
             return row
         }
+        // Before the settling, which may start the owner.
         let wasRunning = await runningOwner(project(module)) != nil
         defer { if !wasRunning { Task { await self.stop(module) } } }
+        try? await settleWrites(module)
+        if mayHaveLost(module) {
+            row.outcome = "skipped"
+            row.note = "writes of it were lost, and its holder has not been told"
+            return row
+        }
         do {
             _ = try await take(module, holder: Self.retypeHolder)
         } catch {
