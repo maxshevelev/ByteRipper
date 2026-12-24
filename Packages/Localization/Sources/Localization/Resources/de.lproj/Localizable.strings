@@ -2479,3 +2479,6 @@
 "EC chip" = "EC-Chip";
 "and %1$@ more" = "und %1$@ weitere";
 "Catalogue" = "Katalog";
+"agent of %1$@" = "Agent von %1$@";
+"token %1$@" = "Token %1$@";
+"the server" = "Server";

@@ -231,7 +231,7 @@ extension GhidraHost {
                                                              interfaces: journal.interfaces,
                                                              profile: journal.profileStamp,
                                                              records: journal.records),
-                    artifact: code, by: journal.by)
+                    artifact: code, by: journal.by, publisher: Self.publisher)
             }
             try await mark(.revision, in: &journal)
         }

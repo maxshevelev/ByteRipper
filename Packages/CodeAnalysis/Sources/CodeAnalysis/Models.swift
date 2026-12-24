@@ -439,6 +439,34 @@ public struct AnalysisReading: Codable, Equatable, Sendable {
     public var objects: [SHA256Digest] { [review, description].compactMap { $0 } }
 }
 
+/// Who published a revision, as the server knew it from the request's token
+/// and from nothing the caller said (`Design/TOOL_CONTRACTS.md` P17). One of
+/// the three is set; a form a later build adds reads here as none of them.
+public struct RevisionPublisher: Codable, Equatable, Sendable {
+    /// The login of the account the token belonged to at the publish.
+    public private(set) var account: String?
+    /// The name of a token that belonged to no account.
+    public private(set) var token: String?
+    /// The server's own job.
+    public private(set) var job: String?
+
+    /// The agent of `login`; of a token of nobody's, the token.
+    public static func agent(of login: String?, token: String) -> RevisionPublisher {
+        var publisher = RevisionPublisher()
+        if let login { publisher.account = login } else { publisher.token = token }
+        return publisher
+    }
+
+    public static let republish = job("republish")
+    public static let retype = job("retype")
+
+    private static func job(_ name: String) -> RevisionPublisher {
+        var publisher = RevisionPublisher()
+        publisher.job = name
+        return publisher
+    }
+}
+
 /// One revision of a reading as the history keeps it: the reading, and when
 /// and by whom it was published.
 public struct ReviewRevision: Codable, Equatable, Sendable {
@@ -458,6 +486,9 @@ public struct ReviewRevision: Codable, Equatable, Sendable {
     public var changedFunctions: [String]?
     public var recordedAt: String
     public var by: String?
+    /// Whose agent published it; nil in a history written before revisions
+    /// said so, and for a publish no token was behind.
+    public var publisher: RevisionPublisher?
     /// The analysis profile this revision was made under, `"<id>@<version>"`
     /// (`AnalysisProfile.stamp`); nil in a history written before revisions
     /// recorded it.
@@ -465,8 +496,10 @@ public struct ReviewRevision: Codable, Equatable, Sendable {
 
     public init(project: String? = nil, rev: Int, review: SHA256Digest, description: SHA256Digest? = nil,
                 artifact: SHA256Digest? = nil, changedFunctions: [String]? = nil,
-                recordedAt: String, by: String? = nil, profile: String? = nil) {
+                recordedAt: String, by: String? = nil, publisher: RevisionPublisher? = nil,
+                profile: String? = nil) {
         self.profile = profile
+        self.publisher = publisher
         self.project = project
         self.rev = rev
         self.review = review
@@ -477,6 +510,15 @@ public struct ReviewRevision: Codable, Equatable, Sendable {
         self.by = by
     }
 
+    /// Whether the server's own job published it. Before the publisher was
+    /// kept, a job said so in `by`, which a client's publish could not.
+    var isJobs: Bool {
+        guard let publisher else {
+            return ["republish run by ", "retype run by ", "server retype"].contains { by?.hasPrefix($0) == true }
+        }
+        return publisher.job != nil
+    }
+
     /// The objects this revision names: its code, its review document and its
     /// description.
     public var objects: [SHA256Digest] {
@@ -484,7 +526,7 @@ public struct ReviewRevision: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case project, rev, review, description, artifact, by, profile
+        case project, rev, review, description, artifact, by, publisher, profile
         case recordedAt = "recorded_at"
         case changedFunctions = "changed_functions"
     }
@@ -503,6 +545,15 @@ public struct ReviewHistory: Codable, Equatable, Sendable {
         self.schema = schema
         self.module = module
         self.revisions = revisions
+    }
+
+    /// The newest revision and, where the server's own job published it, the
+    /// last one before it that is not a job's: whose review it stands on.
+    public var newestAndReviewed: [ReviewRevision] {
+        let ordered = revisions.sorted { $0.rev > $1.rev }
+        guard let newest = ordered.first else { return [] }
+        guard newest.isJobs else { return [newest] }
+        return [newest] + ordered.filter { !$0.isJobs }.prefix(1)
     }
 }
 

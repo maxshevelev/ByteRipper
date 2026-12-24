@@ -121,15 +121,17 @@ public final class TokenStore: @unchecked Sendable {
         guard !secret.isEmpty, let token = try live(Self.hash(secret)) else { return nil }
         var rights = token.granted
         var readOnly = false
+        var login: String?
         if let id = token.account {
             guard let account = try AccountStore.account(id, in: database), !account.disabled else { return nil }
             rights.formIntersection(account.permissions.tokenRights)
             readOnly = !account.permissions.contains(.review)
+            login = account.login
         }
         noteUse(of: token.id)
         // An administrator's token drives the console's API from a script.
         let permissions: Set<Permission> = rights.contains(.admin) ? Set(Permission.allCases) : []
-        return HTTPPrincipal(id: token.id, name: token.name, rights: rights, account: token.account,
+        return HTTPPrincipal(id: token.id, name: token.name, rights: rights, account: token.account, login: login,
                              permissions: Set(permissions.map(\.rawValue)), readOnly: readOnly)
     }
 

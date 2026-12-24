@@ -181,7 +181,7 @@ public protocol AnalysisWriter: Sendable {
     func writeCodeIndex(artifact: SHA256Digest, module: SHA256Digest) async throws
     /// The revision recorded, numbered by the store: `reading.rev` is not read.
     func writeRevision(module: SHA256Digest, reading: AnalysisReading, artifact: SHA256Digest,
-                       by: String?) async throws -> Int
+                       by: String?, publisher: RevisionPublisher?) async throws -> Int
     /// The module's revisions, oldest first; nil before the first.
     func reviewHistory(module: SHA256Digest) async throws -> ReviewHistory?
     /// The module's last recorded revision; nil before the first.
@@ -290,8 +290,9 @@ extension ContentStore: AnalysisWriter {
     }
 
     public func writeRevision(module: SHA256Digest, reading: AnalysisReading, artifact: SHA256Digest,
-                              by: String?) async throws -> Int {
-        let history = try recordRevision(module: module, reading: reading, artifact: artifact, by: by)
+                              by: String?, publisher: RevisionPublisher?) async throws -> Int {
+        let history = try recordRevision(module: module, reading: reading, artifact: artifact, by: by,
+                                         publisher: publisher)
         guard let rev = history.revisions.last?.rev else {
             throw CodeAnalysisError.analysisMismatch("the store recorded no revision of \(module.hex)")
         }

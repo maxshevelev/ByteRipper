@@ -62,6 +62,9 @@ permissions, and a user has those of the access level given to them (§8).
 - The `admin` right is for an administrator's token only.
 - A new token is named `login/name`, because a lease, a ticket and an issue name
   their holder by the token. The names already given stay.
+- A published revision names the login of the token's account
+  (`TOOL_CONTRACTS.md` P17). A token given to another account changes no
+  revision published before.
 
 ## 4. Sign-in
 

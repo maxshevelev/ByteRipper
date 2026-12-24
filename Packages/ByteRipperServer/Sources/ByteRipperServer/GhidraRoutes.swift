@@ -321,7 +321,9 @@ enum GhidraRoutes {
                 return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
             }
             let publication = try await answer {
-                try await host.publish(module, by: by(request), options: options, holder: holder(request))
+                try await GhidraHost.$publisher.withValue(publisher(request)) {
+                    try await host.publish(module, by: by(request), options: options, holder: holder(request))
+                }
             }
             await published()
             return .json(PublishAnswer(publication))
@@ -331,7 +333,9 @@ enum GhidraRoutes {
             let module = try digest(request.parameters["module"])
             let discard = request.query["discard"] == "1"
             guard let publication = try await answer({
-                try await host.release(module, by: by(request), holder: holder(request), discard: discard)
+                try await GhidraHost.$publisher.withValue(publisher(request)) {
+                    try await host.release(module, by: by(request), holder: holder(request), discard: discard)
+                }
             }) else {
                 return .json(PublishAnswer(nil))
             }
@@ -522,6 +526,11 @@ enum GhidraRoutes {
     /// Who a request holds a module as: its token's name.
     static func holder(_ request: HTTPRequest) -> String {
         request.principal.map { Console.holder(token: $0.name) } ?? "an HTTP client"
+    }
+
+    /// Who a request publishes as, by its token alone (`Design/TOOL_CONTRACTS.md` P17).
+    static func publisher(_ request: HTTPRequest) -> RevisionPublisher? {
+        request.principal.map { .agent(of: $0.login, token: $0.name) }
     }
 
     static func by(_ request: HTTPRequest) throws -> String {

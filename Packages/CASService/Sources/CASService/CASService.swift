@@ -141,9 +141,11 @@ public struct CASService: Sendable {
         router.add("POST", "\(prefix)/reviews/:module", access: .rights([.admin])) { request in
             let module = try Self.digest(request.parameters["module"])
             let record = try request.json(ServedStoreProtocol.RecordRevision.self)
+            // Whose it is comes from the token, never from the body.
+            let publisher = request.principal.map { RevisionPublisher.agent(of: $0.login, token: $0.name) }
             let history = try Self.answer {
                 try store.recordRevision(module: module, reading: record.reading,
-                                         artifact: record.artifact, by: record.by)
+                                         artifact: record.artifact, by: record.by, publisher: publisher)
             }
             await feed.rescan()
             return .json(history)

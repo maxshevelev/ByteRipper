@@ -475,7 +475,8 @@ public struct ContentStore: Sendable {
     @discardableResult
     public func recordRevision(module: SHA256Digest, reading: AnalysisReading,
                                artifact: SHA256Digest? = nil,
-                               by: String? = nil) throws -> ReviewHistory {
+                               by: String? = nil,
+                               publisher: RevisionPublisher? = nil) throws -> ReviewHistory {
         guard let review = reading.review else {
             throw CodeAnalysisError.analysisMismatch("a revision names its review document")
         }
@@ -504,7 +505,8 @@ public struct ContentStore: Sendable {
             let newest = history.revisions.map(\.rev).max() ?? 0
             var revision = ReviewRevision(rev: newest + 1, review: review, description: reading.description,
                                           artifact: artifact, changedFunctions: changed,
-                                          recordedAt: Timestamps.now(), by: by, profile: reading.profile)
+                                          recordedAt: Timestamps.now(), by: by, publisher: publisher,
+                                          profile: reading.profile)
             if let last = history.revisions.indices.last, history.revisions[last].rev == newest, newest > stored {
                 revision.rev = newest
                 revision.changedFunctions = artifact.flatMap {

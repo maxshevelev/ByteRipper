@@ -121,6 +121,7 @@ let package = Package(
             .product(name: "ToolModuleCore", package: "ToolModuleCore"),
             .product(name: "UEFIImage", package: "UEFIImage"),
             "ServerAuth",
+            .product(name: "CASService", package: "CASService"),
             .product(name: "CodeAnalysis", package: "CodeAnalysis"),
             .product(name: "GhidraHost", package: "GhidraHost"),
             .product(name: "HTTPService", package: "HTTPService"),

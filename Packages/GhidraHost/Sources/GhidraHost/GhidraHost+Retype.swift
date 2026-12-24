@@ -50,7 +50,10 @@ extension GhidraHost {
         }.sorted { $0.hex < $1.hex }
         var rows: [RetypeRow] = []
         for module in chosen {
-            let row = await retypeOne(module, manifest: newest[module], guids: paths.guidsTSV, by: by)
+            // The server's, whoever asked for the run.
+            let row = await Self.$publisher.withValue(.retype) {
+                await retypeOne(module, manifest: newest[module], guids: paths.guidsTSV, by: by)
+            }
             rows.append(row)
             progress(row)
         }

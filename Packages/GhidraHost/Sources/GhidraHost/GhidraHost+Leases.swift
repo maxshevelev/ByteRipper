@@ -117,6 +117,11 @@ extension GhidraHost {
     /// through it is held by that name, as the app's HTTP calls are.
     @TaskLocal public static var caller: String?
 
+    /// Who a publish made inside `withValue` is published by, as its revision
+    /// says it (`Design/TOOL_CONTRACTS.md` P17): set by the server from the
+    /// request's token, and by its own jobs. Nil on the local MCP socket.
+    @TaskLocal public static var publisher: RevisionPublisher?
+
     /// The module's lease now, if any.
     public func workLease(_ module: SHA256Digest) -> WorkLease? { leaseBook.leases[module.hex] }
 
@@ -214,11 +219,12 @@ extension GhidraHost {
 
     /// An event of the module for the Activity page, with its name.
     func note(_ kind: String, _ module: SHA256Digest, name known: String? = nil, holder: String? = nil,
-              by: String? = nil, revision: Int? = nil, reason: String? = nil) {
+              by: String? = nil, revision: Int? = nil, reason: String? = nil,
+              publisher: RevisionPublisher? = nil) {
         guard let events = configuration.events else { return }
         let name = known ?? (try? project(module).state().module.name)
         events.append(.init(kind: kind, module: module.hex, name: name, holder: holder, by: by,
-                            revision: revision, reason: reason))
+                            revision: revision, reason: reason, publisher: publisher))
     }
 
     /// An administrator's close: the owner stopped, the working project to

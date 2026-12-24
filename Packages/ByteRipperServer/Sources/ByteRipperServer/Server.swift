@@ -381,7 +381,9 @@ public final class Server {
     }
 
     /// The summary of `module`'s published description as JSON `{"summary": …}`:
-    /// the text, or null when the module has no description to summarise.
+    /// the text, or null when the module has no description to summarise. With
+    /// it `published`: the newest revision and whose it is, and under a job's
+    /// the one it was made from (`ReviewHistory.newestAndReviewed`).
     nonisolated static func moduleSummary(_ store: ContentStore, _ module: String) async throws -> Data {
         guard let digest = SHA256Digest(hex: module) else {
             throw HTTPError(.badRequest, "\(module) is not a module's SHA-256")
@@ -393,6 +395,16 @@ public final class Server {
         var object: [String: Any] = ["summary": NSNull()]
         if let summary = description.flatMap({ ModuleSummary.of(description: $0) }) {
             object["summary"] = summary
+        }
+        if let published = try store.reviewHistory(module: digest)?.newestAndReviewed, !published.isEmpty {
+            object["published"] = try published.map { revision in
+                var row: [String: Any] = ["revision": revision.rev, "at": revision.recordedAt]
+                row["by"] = revision.by
+                row["publisher"] = try revision.publisher.map {
+                    try JSONSerialization.jsonObject(with: JSONEncoder().encode($0))
+                }
+                return row
+            }
         }
         return try JSONSerialization.data(withJSONObject: object)
     }

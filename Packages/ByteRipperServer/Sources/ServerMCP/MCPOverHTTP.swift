@@ -1,4 +1,5 @@
 import AgentKit
+import CodeAnalysis
 import Foundation
 import GhidraHost
 import HTTPService
@@ -119,14 +120,10 @@ public actor MCPOverHTTP {
         let reply: Data?
         if isRequest, let id {
             let waiting = session.mailbox.expect(id)
-            await GhidraHost.$caller.withValue(principal.name) {
-                await connection.receive(line)
-            }
+            await Self.receive(line, on: connection, from: principal)
             reply = await waiting.value
         } else {
-            await GhidraHost.$caller.withValue(principal.name) {
-                await connection.receive(line)
-            }
+            await Self.receive(line, on: connection, from: principal)
             reply = nil
         }
         if lone {
@@ -140,6 +137,16 @@ public actor MCPOverHTTP {
         guard let reply else { return HTTPResponse(HTTPStatus(202, "Accepted"), headers: headers) }
         headers["content-type"] = "application/json"
         return HTTPResponse(.ok, headers: headers, body: reply)
+    }
+
+    /// The message, its calls made by the token's name and published as its
+    /// account's: as the token stands at this request, not at the session's start.
+    private static func receive(_ line: Data, on connection: AgentConnection, from principal: HTTPPrincipal) async {
+        await GhidraHost.$caller.withValue(principal.name) {
+            await GhidraHost.$publisher.withValue(.agent(of: principal.login, token: principal.name)) {
+                await connection.receive(line)
+            }
+        }
     }
 
     func end(_ request: HTTPRequest) async -> HTTPResponse {

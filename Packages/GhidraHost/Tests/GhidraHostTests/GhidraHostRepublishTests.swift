@@ -138,7 +138,9 @@ final class GhidraHostRepublishTests: XCTestCase {
         let theirs = try await copyGuid(in: other)
         _ = try await host.write(other, "/v1/set/comment", body: body([
             "address": theirs, "kind": "eol", "text": "the other review's"]))
-        _ = try await host.release(other, by: "agent")
+        _ = try await GhidraHost.$publisher.withValue(.agent(of: "maxim", token: "t")) {
+            try await host.release(other, by: "agent")
+        }
         let before = try await host.writer.latestRevision(module: other)?.rev
 
         // Then the first module gives the registry CopyGuid.
@@ -154,8 +156,13 @@ final class GhidraHostRepublishTests: XCTestCase {
         let offered = try await host.release(first, by: "agent")
         XCTAssertEqual(offered?.library?.added.map(\.name), ["CopyGuid"])
 
-        let rows = await host.republish([other], by: "test")
+        // Asked for by somebody's request: the revision is the server's all the same (P17).
+        let rows = await GhidraHost.$publisher.withValue(.agent(of: "ada", token: "t")) {
+            await host.republish([other], by: "test")
+        }
         XCTAssertEqual(rows.map(\.outcome), ["published"], "\(rows)")
+        let publishers = try await host.writer.reviewHistory(module: other)?.revisions.map(\.publisher)
+        XCTAssertEqual(publishers, [.agent(of: "maxim", token: "t"), .republish])
         let unpublished = await host.holdsUnpublishedWrites(other)
         XCTAssertFalse(unpublished, "the links are published with the C")
         let after = try await host.writer.latestRevision(module: other)?.rev

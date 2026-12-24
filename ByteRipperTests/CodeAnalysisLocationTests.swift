@@ -32,6 +32,23 @@ final class CodeAnalysisLocationTests: XCTestCase {
                        [1: false, 2: true, 3: true, 4: false, 5: true])
     }
 
+    /// The picker names whose agent published a revision; one without a
+    /// publisher is shown by its `by`, as before.
+    func testAPickedRevisionSaysWhoPublishedIt() {
+        func said(_ by: String?, _ publisher: RevisionPublisher?) -> String? {
+            CodeAnalysisStore.publisher(of: ReviewRevision(
+                rev: 7, review: SHA256Digest(data: Data("review".utf8)), recordedAt: "2026-12-24T00:00:00Z",
+                by: by, publisher: publisher))
+        }
+        XCTAssertEqual(said("agent", .agent(of: "maxim", token: "t")), L("agent of %1$@", "maxim"))
+        XCTAssertEqual(said("person", .agent(of: "maxim", token: "t")), "maxim")
+        XCTAssertEqual(said("agent", .agent(of: nil, token: "studio")), L("token %1$@", "studio"))
+        XCTAssertEqual(said("republish run by ops", .republish), L("the server"))
+        XCTAssertEqual(said("agent", nil), "agent")
+        XCTAssertNil(said("", nil))
+        XCTAssertNil(said(nil, nil))
+    }
+
     private var directory: URL!
     private var served: ContentStore!
     private var service: CASService!

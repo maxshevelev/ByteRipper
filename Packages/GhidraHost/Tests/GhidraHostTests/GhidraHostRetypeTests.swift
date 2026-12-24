@@ -61,6 +61,8 @@ final class GhidraHostRetypeTests: XCTestCase {
         XCTAssertGreaterThan(row.typed, 0, "\(row)")
         XCTAssertLessThan(row.after ?? .max, row.before, "\(row)")
         XCTAssertNotNil(row.revision, "\(row)")
+        let last = try await host.writer.latestRevision(module: module)
+        XCTAssertEqual(last?.publisher, .retype)
         let typed = try json(await host.read(module, "/v1/function/" + entry))
         let c = typed["c"] as? String ?? ""
         XCTAssertTrue(c.contains("IdtBase[-1]"), c)

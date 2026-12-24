@@ -144,7 +144,9 @@ final class TokenStoreTests: XCTestCase {
     func testATokenGivenToAnAccountKeepsItsName() throws {
         let ada = try accounts().add(login: "ada", name: "", role: .user, temporaryPassword: "0123456789")
         let (token, secret) = try store.add(name: "Ada's Mac", rights: TokenPreset.app.rights)
+        XCTAssertNil(try store.principal(for: secret)?.login)
         try store.give(token.id, to: ada.id)
+        XCTAssertEqual(try store.principal(for: secret)?.login, "ada")
         XCTAssertEqual(try store.tokens(of: ada.id).map(\.name), ["Ada's Mac"])
         XCTAssertEqual(try store.principal(for: secret)?.rights, [.casRead], "cut as any token of the account's")
         XCTAssertThrowsError(try store.give(token.id, to: "nobody"))

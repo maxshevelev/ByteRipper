@@ -81,7 +81,8 @@ extension GhidraHost {
         var rows: [RepublishRow] = []
         for module in modules {
             if republishStopAsked { break }
-            let row = await republishOne(module, by: by)
+            // The server's, whoever asked for the job.
+            let row = await Self.$publisher.withValue(.republish) { await republishOne(module, by: by) }
             rows.append(row)
             await progress(row)
             if row.outcome == "failed" { break }

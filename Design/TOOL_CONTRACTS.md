@@ -772,6 +772,40 @@ client gives a call (the person's decision of 2026-12-24).
 On 2026-12-23 every publish and dry run of a module of 1200 functions timed out at the
 client: the revisions were stored, and nobody could read their refusals or type conflicts.
 
+### 8.7 Who published a revision
+
+**P17.** A revision says whose agent published it, in `publisher` beside `by`, which keeps
+its meaning. It holds one of three:
+
+| Field | Who |
+|---|---|
+| `account` | the login of the account that owned the token when the publish's request came |
+| `token` | the name of a token that belonged to no account then |
+| `job` | the server's own job: `republish` or `retype` |
+
+`by` is what the client says of itself; `publisher` is what the server knows.
+
+- The server fills it from the request's token and from nothing else: an argument, the query, a
+  body and the `agent` name a caller gives do not reach it. The local MCP socket has no token,
+  and its revisions have no `publisher`.
+- It is written once, with the revision, and is no part of what is compared when a publish decides
+  whether anything changed (P5): the same content published by another account makes no revision. A
+  token given to another account later changes no revision either. A job's revision is a revision of
+  its own: the one before it keeps its publisher, and where only the newest revision is shown, the
+  last one that is not a job's is named beside it.
+- It is the account of the request that started the work, not of a repeat that joined it (P16). The
+  revision is prepared with it before the commit, so a publish that the server finishes after a
+  restart (P6) has it too.
+- A module whose stored analysis another module's publish links anew (P4), or a walk of the store
+  writes again, gets no revision by that, and its revisions keep their publishers.
+- It holds a login, never the person's name, and never a token's id or secret. Whoever may read the
+  store sees it: with a token, signed in to the console, or over the local MCP socket, whose reader
+  has the store itself. No other answer holds it, the public card (`SERVER_ACCOUNTS.md` §8) among
+  them.
+- A revision without it is from before the field, from the local socket, or from a script that
+  writes the store directly: it is shown by its `by`, and no user is guessed. A reader that does not
+  know the field passes over it.
+
 ## 9. The other tools of this part
 
 ### 9.1 `ghidra_done`
@@ -839,6 +873,7 @@ and refusal codes that no case names, and fails when there is one.
 | Verdicts | every row of §7.5, from the entry's module and from another; decided by proposal, by origin, not decided; the entry changed since the review |
 | Admission | every rule of §7.6, alone and for a group of candidates where one fails |
 | Publish | first, unchanged, changed; every refusal alone; several at once; with and without review, description, types |
+| Publisher (P17) | a caller naming another in every argument it has; a token of nobody's; a token given away after a publish; the local socket; each job, and the revision before it; the same content published again by another; a history from before the field; a request without a token |
 | Dry run | for every publish case: the same plan, and nothing changed in program, project, store and `writes` |
 | Refusal | for every code of every tool: program, states, store, lease and `writes` compared before and after |
 | Writes during a publish | in each phase, on an offered function and on another one |

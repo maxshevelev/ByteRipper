@@ -775,7 +775,8 @@ public actor GhidraHost {
             catalogPublished(publication.manifest)
             catalogFindSources(of: module)
             note(rev != nil && rev == before ? ActivityLog.Kind.publishUnchanged : ActivityLog.Kind.publish,
-                 module, holder: caller, by: by, revision: rev)
+                 module, holder: caller, by: by, revision: rev,
+                 publisher: rev != nil && rev == before ? nil : Self.publisher)
             return publication
         } catch {
             let reason = (error as? GhidraHostError)?.message ?? "\(error)"

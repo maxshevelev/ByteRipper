@@ -123,6 +123,17 @@ enum CodeAnalysisStore {
         }.value
     }
 
+    /// Who published a revision, as the picker says it; `by` alone for one the
+    /// server took no publisher for (`Design/TOOL_CONTRACTS.md` P17).
+    nonisolated static func publisher(of revision: ReviewRevision) -> String? {
+        if let login = revision.publisher?.account {
+            return revision.by == "agent" ? L("agent of %1$@", login) : login
+        }
+        if let token = revision.publisher?.token { return L("token %1$@", token) }
+        if revision.publisher?.job != nil { return L("the server") }
+        return revision.by.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     private nonisolated static func revisionOptions(_ history: ReviewHistory, current: Int?) -> [RevisionOption] {
         let formatter = DateFormatter()
         formatter.dateStyle = .short
@@ -138,8 +149,8 @@ enum CodeAnalysisStore {
             if let date = iso.date(from: revision.recordedAt) {
                 title += " — " + formatter.string(from: date)
             }
-            if let by = revision.by, !by.isEmpty {
-                title += ", " + by
+            if let publisher = publisher(of: revision) {
+                title += ", " + publisher
             }
             options.append(RevisionOption(
                 choice: CodePaneView.RevisionChoice(revision: revision.rev, title: title, hasCode: true,

@@ -1,3 +1,4 @@
+import CodeAnalysis
 import Foundation
 import ServerDatabase
 
@@ -26,6 +27,8 @@ public final class ActivityLog: @unchecked Sendable {
         /// Who closed a lease, or published for a holder.
         public var by: String?
         public var revision: Int?
+        /// Whose agent published the revision, as the revision says it.
+        public var publisher: RevisionPublisher?
         /// The server's version and commit, on a start and a stop.
         public var version: String?
         public var commit: String?
@@ -38,7 +41,8 @@ public final class ActivityLog: @unchecked Sendable {
 
         public init(kind: String, module: String? = nil, name: String? = nil, holder: String? = nil,
                     by: String? = nil, revision: Int? = nil, version: String? = nil, commit: String? = nil,
-                    pid: Int32? = nil, reason: String? = nil, unclean: Bool? = nil) {
+                    pid: Int32? = nil, reason: String? = nil, unclean: Bool? = nil,
+                    publisher: RevisionPublisher? = nil) {
             self.kind = kind
             self.module = module
             self.name = name
@@ -50,6 +54,7 @@ public final class ActivityLog: @unchecked Sendable {
             self.pid = pid
             self.reason = reason
             self.unclean = unclean
+            self.publisher = publisher
         }
     }
 

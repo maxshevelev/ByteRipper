@@ -1186,25 +1186,27 @@
       // Where the (i) is now; the popover opens just below it.
       const rect = button ? button.getBoundingClientRect() : null;
       let shown;
+      let published = [];
       try {
         const answer = await call("GET", "/admin/api/catalog/summary/" + encodeURIComponent(module.module));
         shown = (answer && answer.summary) || "No summary yet";
+        published = ((answer && answer.published) || []).map((r) => `Revision ${r.revision}, ${when(r.at)}, ${publishedBy(r)}`);
       } catch (error) {
         shown = `Error: ${(error && error.message) || "the summary could not be loaded"}`;
       }
       // A newer click has taken over: drop this answer, it is stale.
       if (ticket !== summaryTicket) return;
-      openSummaryPopover(module.name, shown, rect);
+      openSummaryPopover(module.name, shown, published, rect);
     }
 
     let closeSummaryPopover = null;
-    function openSummaryPopover(name, text, rect) {
+    function openSummaryPopover(name, text, published, rect) {
       if (closeSummaryPopover) closeSummaryPopover();
       const el = h("dialog", { class: "summary-pop" },
         h("div", { class: "dialog-head" },
           h("div", { class: "dialog-icon" }, icon("info", 20)),
           h("div", {}, h("h3", { text: name }))),
-        h("div", { class: "dialog-body" }, h("p", { text })));
+        h("div", { class: "dialog-body" }, h("p", { text }), ...published.map((line) => h("p", { class: "muted", text: line }))));
       // Floating, as a popover rather than a modal dialog: no backdrop, so a
       // click outside it lands on the page and closes it.
       el.style.position = "fixed";
@@ -1526,6 +1528,15 @@
     return `${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${clock}`;
   }
 
+  // Whose agent published a revision, as the server took it from the token;
+  // a revision from before that was kept says what it has.
+  function publishedBy({ publisher, by }) {
+    if (publisher && publisher.job) return `the server (${publisher.job})`;
+    if (publisher && publisher.account) return by === "agent" ? `agent of ${publisher.account}` : publisher.account;
+    if (publisher && publisher.token) return `token ${publisher.token}`;
+    return by || "not known by whom";
+  }
+
   // One event: what happened as a pill, the module by its name (its SHA-256
   // in the tooltip), who held it, and what goes with it.
   function eventLine(e) {
@@ -1544,7 +1555,7 @@
       case "server_stop": what = pill("plain", "Stopped"); detail = build; break;
       case "publish":
         what = pill("ok", "Published");
-        detail = [e.revision ? `revision ${e.revision}` : null, e.by && e.by !== e.holder ? `by ${e.by}` : null].filter(Boolean).join(" · ");
+        detail = [e.revision ? `revision ${e.revision}` : null, e.publisher && !e.publisher.job ? publishedBy(e) : e.by && e.by !== e.holder ? `by ${e.by}` : null].filter(Boolean).join(" · ");
         break;
       case "publish_unchanged":
         what = pill("plain", "Unchanged", "Published, and nothing new: the revision stays");

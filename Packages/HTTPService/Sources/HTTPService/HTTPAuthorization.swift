@@ -23,18 +23,21 @@ public struct HTTPPrincipal: Equatable, Hashable, Sendable {
     public var rights: Set<HTTPRight>
     /// The account behind it, when there is one.
     public var account: String?
+    /// That account's login, at the time of the request.
+    public var login: String?
     /// What it may do on the server's console, in the console's own words.
     public var permissions: Set<String>
     /// Its account may read and not review: the MCP gives it the reading tools
     /// alone (`Design/SERVER_ACCOUNTS.md` §3).
     public var readOnly: Bool
 
-    public init(id: String, name: String, rights: Set<HTTPRight>, account: String? = nil,
+    public init(id: String, name: String, rights: Set<HTTPRight>, account: String? = nil, login: String? = nil,
                 permissions: Set<String> = [], readOnly: Bool = false) {
         self.id = id
         self.name = name
         self.rights = rights
         self.account = account
+        self.login = login
         self.permissions = permissions
         self.readOnly = readOnly
     }
