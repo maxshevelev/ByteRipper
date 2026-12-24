@@ -210,6 +210,8 @@ public protocol AnalysisWriter: Sendable {
     func readRegisterFile(_ chip: String) async throws -> ECRegisterFile
     func readLibraryHistory(id: String) async throws -> LibraryHistory?
     func readObject(_ digest: SHA256Digest) async throws -> Data
+    /// The same with the modules whose newest analysis cannot be told apart from them.
+    func newestAnalysesAndUnreadable() async -> (analyses: [AnalysisManifest], unreadable: [ContentStore.UnreadableAnalysis])
     /// Each module's newest analysis, for a question about all of them.
     func newestAnalyses() async throws -> [AnalysisManifest]
     /// One function of the module's newest analysis as a reader of the store

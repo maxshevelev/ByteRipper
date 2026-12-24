@@ -28,6 +28,9 @@ public actor GhidraHost {
         /// Where the modules in work are kept across restarts; nil keeps them
         /// in memory only.
         public var leasesFile: URL?
+        /// Where the extracts of the stored analyses are kept (M14); nil keeps
+        /// them in a folder of the projects' root.
+        public var extracts: URL?
         /// Agents' reports about the tools, the review board and the type
         /// proposals; nil keeps none.
         public var books: ReviewBooks?
@@ -48,7 +51,7 @@ public actor GhidraHost {
         public init(projectsRoot: URL = GhidraHost.defaultProjectsRoot, ghidraHome: URL? = nil,
                     sources: OwnerSources = .checkout, idle: Int = 1800,
                     holder: String = "\(NSUserName()) via byteripper-server",
-                    startTimeout: TimeInterval = 300, leasesFile: URL? = nil, books: ReviewBooks? = nil,
+                    startTimeout: TimeInterval = 300, leasesFile: URL? = nil, extracts: URL? = nil, books: ReviewBooks? = nil,
                     edk2Sources: URL? = UEFITypes.Paths(root: UEFITypes.cacheRoot).edk2Library,
                     events: ActivityLog? = nil,
                     log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
@@ -59,6 +62,7 @@ public actor GhidraHost {
             self.holder = holder
             self.startTimeout = startTimeout
             self.leasesFile = leasesFile
+            self.extracts = extracts
             self.books = books
             self.edk2Sources = edk2Sources
             self.events = events
@@ -395,10 +399,16 @@ public actor GhidraHost {
         self.leaseBook = Self.loadLeaseBook(configuration.leasesFile)
         // No republish job outlives its process: a module it held is free (§8.5 P15).
         self.leaseBook.leases = self.leaseBook.leases.filter { $0.value.holder != Self.republishHolder }
+        self.extracts = AnalysisExtracts(folder: configuration.extracts
+            ?? configuration.projectsRoot.appendingPathComponent(".extracts", isDirectory: true), log: configuration.log)
         self.issues = configuration.books?.issues
         self.tickets = configuration.books?.tickets
         self.typeProposals = configuration.books?.typeProposals
     }
+
+    /// The extracts of the store's analyses (M14).
+    nonisolated let extracts: AnalysisExtracts
+    nonisolated let typeUsesTurn = Turn()
 
     /// Agents' proposals to replace shared types, kept beside the review board.
     public nonisolated let typeProposals: TypeProposalBook?
@@ -440,56 +450,6 @@ public actor GhidraHost {
                                 openRemarks: ticket.flatMap { $0.state == "none" ? nil : $0.openRemarks }))
         }
         return rows
-    }
-
-    /// Where each module's last published analysis names a type, by its name
-    /// and its tag — `NAME` and `_NAME` are the one type. It reads the store, so
-    /// it reaches modules with no project here, and an owner's unpublished
-    /// writes are not in it. Outside the actor: it decodes every module's
-    /// artifact, and the reviews going on must not wait for that.
-    public nonisolated func typeUses(name: String, limit: Int) async throws -> Data {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tag = trimmed.hasPrefix("_") ? String(trimmed.dropFirst()) : "_" + trimmed
-        struct Row: Encodable {
-            let module: String
-            let name: String
-            let revision: Int?
-            let uses: CodeTypeUses
-        }
-        struct Answer: Encodable {
-            let names: [String]
-            let reads: String
-            let modulesRead: Int
-            let functions: Int
-            let truncated: Bool
-            let modules: [Row]
-            enum CodingKeys: String, CodingKey {
-                case names, reads, functions, truncated, modules
-                case modulesRead = "modules_read"
-            }
-        }
-        var rows: [Row] = []
-        var functions = 0
-        var room = limit
-        var truncated = false
-        let manifests = try await writer.newestAnalyses().sorted { $0.module.name < $1.module.name }
-        for manifest in manifests {
-            let data = try await writer.readObject(manifest.artifact.sha256)
-            guard let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) else { continue }
-            let uses = artifact.typeUses(of: [trimmed, tag])
-            guard !uses.isEmpty else { continue }
-            functions += uses.functions.count
-            let shown = Array(uses.functions.prefix(room))
-            if shown.count < uses.functions.count { truncated = true }
-            room -= shown.count
-            rows.append(Row(module: manifest.module.sha256.hex, name: manifest.module.name,
-                            revision: manifest.reading?.rev,
-                            uses: CodeTypeUses(functions: shown, data: uses.data, types: uses.types,
-                                               holdsTheType: uses.holdsTheType)))
-        }
-        let answer = Answer(names: [trimmed, tag], reads: "each module's last published analysis",
-                            modulesRead: manifests.count, functions: functions, truncated: truncated, modules: rows)
-        return try JSONEncoder().encode(answer)
     }
 
     // MARK: - Calls
@@ -581,6 +541,7 @@ public actor GhidraHost {
     /// A call that asks what a write would do: the owner must be up, and no
     /// lease is taken.
     public func preview(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil) async throws -> Data {
+        let began = Date()
         try tellClosed(module, holder: holder)
         beginCall(module)
         defer { endCall(module) }
@@ -590,7 +551,7 @@ public actor GhidraHost {
             return try await Self.call(record.port, "POST", path, body: asked).data
         } catch let error as GhidraHostError where error.code == "taken_type" && error.writersWay && !error.names.isEmpty {
             // The same decision the call gets (M6): its writer's way too.
-            try await openWritersWay(module, refusal: error)
+            try await openWritersWay(module, refusal: error, since: began)
             return try await Self.call(record.port, "POST", path, body: Self.withWriterEdit(asked, names: error.names)).data
         }
     }
@@ -635,6 +596,7 @@ public actor GhidraHost {
     /// the lease `allowedBy` where a holder asked for it.
     public func write(_ module: SHA256Digest, _ path: String, body: Data, holder: String? = nil,
                       byHost: Bool = false, allowedBy: WorkLease? = nil) async throws -> Data {
+        let began = Date()
         try await untilMade(module)
         beginCall(module)
         defer { endCall(module) }
@@ -696,7 +658,7 @@ public actor GhidraHost {
                     // holds it, changes it alone. Asked once, when the owner
                     // refuses; a closed way is the refusal with its reason.
                     writerAsked = true
-                    try await openWritersWay(module, refusal: error)
+                    try await openWritersWay(module, refusal: error, since: began)
                     body = Self.withWriterEdit(body, names: error.names)
                 } catch let error as GhidraHostError where !byHost && taken < 2 && !Self.untakenText(error).isEmpty {
                     // A link reads as its entry's text, which the program does not

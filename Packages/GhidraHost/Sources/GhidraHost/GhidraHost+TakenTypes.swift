@@ -390,7 +390,7 @@ extension GhidraHost {
     /// the refused type and no other module of its width holds it; otherwise
     /// throws the refusal, saying why the way is closed. One look at the
     /// archive's record and one pass over the store's modules, per refusal.
-    func openWritersWay(_ module: SHA256Digest, refusal: GhidraHostError) async throws {
+    func openWritersWay(_ module: SHA256Digest, refusal: GhidraHostError, since began: Date) async throws {
         // Every held type the call edits, each checked: the way opens for all
         // of them or for none (§16.1 L2).
         let names = refusal.names
@@ -415,7 +415,7 @@ extension GhidraHost {
             }
         }
         if !notWritten.isEmpty { throw closed(notWritten.joined(separator: "; ")) }
-        let holders = await writersWayBlocking(names, module: module, bits: bits)
+        let holders = try await writersWayBlocking(names, module: module, bits: bits, since: began)
         let held = holders.filter { !$0.value.isEmpty }
         if !held.isEmpty {
             throw closed("other \(bits) modules hold it: " + held.keys.sorted()
@@ -438,9 +438,15 @@ extension GhidraHost {
         if holders, let state = try? project(module).state() {
             let resolved = (answer["resolved"] as? String) ?? name
             let bits = Self.typeGroup(state)
-            let found = await writersWayOtherHolders([resolved], archive: await archiveTexts([resolved], module: module, bits: bits),
-                                                     module: module, bits: bits)
-            answer["holders"] = Set(found.values.flatMap { $0 }).sorted()
+            // Decides nothing: the definition is answered without them (M14).
+            do {
+                let found = try await writersWayOtherHolders(
+                    [resolved], archive: await archiveTexts([resolved], module: module, bits: bits), module: module, bits: bits)
+                answer["holders"] = Set(found.values.flatMap { $0 }).sorted()
+            } catch {
+                answer["holders_unknown"] = (error as? GhidraHostError)?.message
+                    ?? "a module's stored analysis or review could not be read, so who else holds the type is not known"
+            }
         }
         return (try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])) ?? data
     }

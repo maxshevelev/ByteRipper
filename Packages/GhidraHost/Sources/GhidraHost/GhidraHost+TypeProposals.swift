@@ -411,7 +411,7 @@ extension GhidraHost {
         let now = try await libraryReplacements(module, raw: raw, offer: offer, reviewed: reviewed)
         guard !now.isEmpty, now.values.allSatisfy({ $0.heldBy == module.hex }) else { return nil }
         let bits = moduleGroup(module) ?? "X64"
-        let blocking = await otherEntryHolders(Array(now.keys), module: module, bits: bits)
+        let blocking = try await otherEntryHolders(Array(now.keys), module: module, bits: bits)
         guard blocking.isEmpty else { return ([:], [], blocking) }
         let names = now.values.map(\.name).sorted()
         let reason = "taken from the module that wrote it, no other \(bits) module holding it"
@@ -423,14 +423,21 @@ extension GhidraHost {
     /// its bodies came from, and — since what it holds cannot be seen without
     /// opening it — a project with writes the store has not got. Erring that
     /// way makes a proposal, never an unwarned replacement.
-    func otherEntryHolders(_ ids: [String], module: SHA256Digest, bits: String) async -> [String: [String]] {
-        guard let index = try? await writer.readLibraryIndex() else {
-            return Dictionary(uniqueKeysWithValues: ids.map { ($0, ["the registry could not be read"]) })
-        }
-        let wanted = Set(ids)
-        func name(_ id: String) -> String { index.entries[id]?.name ?? id }
+    func otherEntryHolders(_ ids: [String], module: SHA256Digest, bits: String) async throws -> [String: [String]] {
+        let index = try await writer.readLibraryIndex()
+        let holders = try await entryHolders(ids, in: index, module: module, bits: bits)
+        return Dictionary(holders.map { (index.entries[$0.key]?.name ?? $0.key, $0.value) },
+                          uniquingKeysWith: { Set($0 + $1).sorted() })
+    }
+
+    /// The same by the entry's id, for all of `ids` in one pass; none for one
+    /// that no other module holds.
+    func entryHolders(_ ids: [String], in index: LibraryIndex, module: SHA256Digest,
+                      bits: String) async throws -> [String: [String]] {
+        guard !ids.isEmpty else { return [:] }
+        let wanted = Set(ids), until = Self.extractDeadline()
         var holders: [String: Set<String>] = [:]
-        let manifests = (try? await writer.newestAnalyses()) ?? []
+        let manifests = try await analysesThatDecide(besides: module)
         let width = Dictionary(manifests.map { ($0.module.sha256, Self.archiveBits(language: $0.module.language ?? "")) },
                                uniquingKeysWith: { first, _ in first })
         let label = Dictionary(manifests.map { ($0.module.sha256, $0.module.name) }, uniquingKeysWith: { first, _ in first })
@@ -438,22 +445,19 @@ extension GhidraHost {
         for id in ids {
             for variant in index.entries[id]?.variants ?? [] where variant.module != module
                 && (width[variant.module] ?? bits) == bits {
-                holders[name(id), default: []].insert(label[variant.module] ?? variant.module.hex)
+                holders[id, default: []].insert(label[variant.module] ?? variant.module.hex)
             }
         }
-        for manifest in manifests where manifest.module.sha256 != module && width[manifest.module.sha256] == bits {
-            guard let data = try? await writer.readObject(manifest.artifact.sha256),
-                  let artifact = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-            for function in artifact["functions"] as? [[String: Any]] ?? [] {
-                guard let id = function["registry"] as? String, wanted.contains(id) else { continue }
-                holders[name(id), default: []].insert(manifest.module.name)
+        for manifest in manifests where width[manifest.module.sha256] == bits {
+            for id in try await moduleExtracts(manifest, until: until).analysis.entries.intersection(wanted) {
+                holders[id, default: []].insert(manifest.module.name)
             }
         }
         for project in GhidraProject.all(in: configuration.projectsRoot) where project.module != module {
             guard let state = try? project.state(), Self.typeGroup(state) == bits,
                   await holdsUnpublishedWrites(project.module) else { continue }
             let shown = (label[project.module] ?? state.module.name) + " (unpublished writes)"
-            for id in ids { holders[name(id), default: []].insert(shown) }
+            for id in ids { holders[id, default: []].insert(shown) }
         }
         return holders.mapValues { $0.sorted() }
     }
@@ -568,20 +572,28 @@ extension GhidraHost {
     /// (or its `_` tag) among the types the review added: what the program
     /// holds, printed or not. A module whose store holds no such document is
     /// not among them.
-    func reviewTypeHolders(_ names: [String]) async -> [(module: SHA256Digest, name: String, revision: Int?)] {
-        var wanted = Set<String>()
-        for name in names {
-            wanted.insert(name)
-            wanted.insert(name.hasPrefix("_") ? String(name.dropFirst()) : "_" + name)
-        }
-        guard !wanted.isEmpty, let manifests = try? await writer.newestAnalyses() else { return [] }
+    /// With `named`, those whose analysis names one anywhere as well. A module
+    /// that cannot be read is passed over and logged: this only tells people.
+    func reviewTypeHolders(_ names: [String], named: Bool = false) async -> [(module: SHA256Digest, name: String, revision: Int?)] {
+        let wanted = Set(names).union(names.map(Self.typeTwin))
+        guard !wanted.isEmpty else { return [] }
+        let stored = await writer.newestAnalysesAndUnreadable()
+        for lost in stored.unreadable { configuration.log("\(lost.module.hex) is not told of a replaced type: \(lost.why)") }
         var holders: [(module: SHA256Digest, name: String, revision: Int?)] = []
-        for manifest in manifests.sorted(by: { $0.module.name < $1.module.name }) {
-            guard let review = manifest.reading?.review, let data = try? await writer.readObject(review),
-                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  let types = object["types"] as? [[String: Any]],
-                  types.contains(where: { wanted.contains($0["name"] as? String ?? "") }) else { continue }
-            holders.append((manifest.module.sha256, manifest.module.name, manifest.reading?.rev))
+        for manifest in stored.analyses.sorted(by: { $0.module.name < $1.module.name }) {
+            // Each asked for itself: one that cannot be read does not hide what the other says.
+            func said(_ object: SHA256Digest?, _ kind: AnalysisExtract.Kind, _ holds: (AnalysisExtract) -> Bool) async -> Bool {
+                guard let object else { return false }
+                do {
+                    return holds(try await extract(object, kind, of: manifest, until: nil))
+                } catch {
+                    configuration.log("a module may not be told of a replaced type: \(error)")
+                    return false
+                }
+            }
+            var holds = await said(manifest.reading?.review, .review) { $0.types.contains { wanted.contains($0.name) } }
+            if !holds, named { holds = await said(manifest.artifact.sha256, .analysis) { wanted.contains(where: $0.names) } }
+            if holds { holders.append((manifest.module.sha256, manifest.module.name, manifest.reading?.rev)) }
         }
         return holders
     }
@@ -630,7 +642,7 @@ extension GhidraHost {
     /// it as it was. A module whose size is not known here is told.
     func appliedRecipients(_ proposal: TypeProposalBook.Proposal, module: SHA256Digest,
                            relinked: [ContentStore.Relinked] = []) async -> [(module: SHA256Digest, revision: Int?, name: String?)] {
-        let manifests = (try? await writer.newestAnalyses()) ?? []
+        let manifests = await writer.newestAnalysesAndUnreadable().analyses
         var width = Dictionary(manifests.map { ($0.module.sha256, Self.archiveBits(language: $0.module.language ?? "")) },
                                uniquingKeysWith: { first, _ in first })
         var told: Set<SHA256Digest> = [module]
@@ -656,16 +668,8 @@ extension GhidraHost {
         // not their C prints it: their next publish reads the old copy
         // as a replacement. Only the review document lists a type the
         // C never names; the analysis lists those it prints.
-        for holder in await reviewTypeHolders(names) {
+        for holder in await reviewTypeHolders(names, named: true) {
             tell(holder.module, revision: holder.revision, name: holder.name)
-        }
-        for name in names {
-            guard let data = try? await typeUses(name: name, limit: 1),
-                  let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            for row in answer["modules"] as? [[String: Any]] ?? [] {
-                guard let text = row["module"] as? String, let other = SHA256Digest(hex: text) else { continue }
-                tell(other, revision: row["revision"] as? Int, name: row["name"] as? String)
-            }
         }
         return recipients
     }

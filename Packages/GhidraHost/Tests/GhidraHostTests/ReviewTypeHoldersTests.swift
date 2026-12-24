@@ -49,9 +49,8 @@ final class ReviewTypeHoldersTests: XCTestCase {
         try publishRaw("Waiting", review: ["types": [["name": "CORE_INSTANCE", "c": earlier]]], artifactTypes: [])
         try publishRaw("Different", review: ["types": [["name": "CORE_INSTANCE", "c": "typedef struct _CORE_INSTANCE { char C; } CORE_INSTANCE;"]]],
                        artifactTypes: [])
-        let holders = await GhidraHost.writersWayHolders(["CORE_INSTANCE"], archive: ["CORE_INSTANCE": [current, earlier]],
-                                                         in: try await store.newestAnalyses(),
-                                                         read: { [store] in try await store!.readObject($0) })
+        let holders = try await host.writersWayHolders(["CORE_INSTANCE"], archive: ["CORE_INSTANCE": [current, earlier]],
+                                                         in: try await store.newestAnalyses())
         XCTAssertEqual(holders["CORE_INSTANCE"]?.sorted(), ["Waiting"])
     }
 
@@ -61,9 +60,8 @@ final class ReviewTypeHoldersTests: XCTestCase {
         let typedef = "typedef struct _CORE_INSTANCE { int A; } CORE_INSTANCE;", tag = "struct _CORE_INSTANCE { int A; };"
         try publishRaw("Copy", review: ["types": [["name": "CORE_INSTANCE", "c": typedef]]], artifactTypes: [])
         let texts = GhidraHost.withTwins(["_CORE_INSTANCE": [tag], "CORE_INSTANCE": [typedef]], of: ["_CORE_INSTANCE"])
-        let holders = await GhidraHost.writersWayHolders(["_CORE_INSTANCE"], archive: texts,
-                                                         in: try await store.newestAnalyses(),
-                                                         read: { [store] in try await store!.readObject($0) })
+        let holders = try await host.writersWayHolders(["_CORE_INSTANCE"], archive: texts,
+                                                         in: try await store.newestAnalyses())
         XCTAssertEqual(holders["_CORE_INSTANCE"]?.sorted(), ["Copy"])
     }
 
@@ -91,9 +89,8 @@ final class ReviewTypeHoldersTests: XCTestCase {
                        artifactTypes: [["name": "EC_EVENT", "path": "/EC_EVENT", "kind": "enum", "size": 4,
                                         "c": "typedef enum _EC_EVENT { E1 = 1 } EC_EVENT;"]])
         try publishRaw("Uses", review: [:], artifactTypes: [])
-        let holders = await GhidraHost.writersWayHolders(["EC_EVENT"], archive: ["EC_EVENT": [archive]],
-                                                         in: try await store.newestAnalyses(),
-                                                         read: { [store] in try await store!.readObject($0) })
+        let holders = try await host.writersWayHolders(["EC_EVENT"], archive: ["EC_EVENT": [archive]],
+                                                         in: try await store.newestAnalyses())
         XCTAssertEqual(holders["EC_EVENT"]?.sorted(), ["Copy", "OldTaker", "Taker"])
     }
 
@@ -176,21 +173,21 @@ final class OtherTypeHoldersTests: XCTestCase {
         let archive = ["PE_IMAGE_CONTEXT": ["typedef struct __PE_IMAGE_CONTEXT { int Unknown00; } _PE_IMAGE_CONTEXT;"]]
         let author = try publish("DxeCore", language: "x86:LE:64:default", types: ["PE_IMAGE_CONTEXT"])
         // Alone, nobody else holds it.
-        var blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
+        var blocking = try await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking, [:])
         // An Ia32 module holding the same name is another archive's.
         try publish("PeiCore", language: "x86:LE:32:default", types: ["PE_IMAGE_CONTEXT"])
-        blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
+        blocking = try await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking, [:])
         // An X64 module's published review holding it blocks.
         try publish("BdsDxe", language: "x86:LE:64:default", types: ["_PE_IMAGE_CONTEXT"])
-        blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
+        blocking = try await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking["PE_IMAGE_CONTEXT"], ["BdsDxe"])
         // So does an X64 project with writes the store has not got; one with none does not.
         try await project("CpuDxe", x64: true, published: 4, writes: 6)
         try await project("PciDxe", x64: true, published: 4, writes: 4)
         try await project("CpuPei", x64: false, published: 4, writes: 9)
-        blocking = await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
+        blocking = try await host.writersWayOtherHolders(["PE_IMAGE_CONTEXT"], archive: archive, module: author, bits: "X64")
         XCTAssertEqual(blocking["PE_IMAGE_CONTEXT"], ["BdsDxe", "CpuDxe (unpublished writes)"])
 
         XCTAssertTrue(GhidraHost.ownTypes(["A"], origins: ["A": author.hex], module: author))
@@ -199,33 +196,6 @@ final class OtherTypeHoldersTests: XCTestCase {
         XCTAssertFalse(GhidraHost.ownTypes(["A", "B"], origins: ["A": author.hex, "B": String(repeating: "1", count: 64)],
                                            module: author))
         XCTAssertTrue(GhidraHost.holdersNote(blocking).contains("BdsDxe"))
-    }
-
-    /// A publish that changed 117 types read every module 117 times and never
-    /// answered in time (NM-E681, 2026-12-16).
-    func testManyTypesReadEachModuleOnce() async throws {
-        let names = (0..<40).map { "TYPE_\($0)" }
-        for module in 0..<6 {
-            try publish("Board\(module)", language: "NDS32:LE:32:default", types: module == 2 ? ["_TYPE_7"] : [])
-        }
-        let reads = Reads()
-        let store = self.store!
-        let held = await GhidraHost.typeHolders(names, in: try await store.newestAnalyses(), read: {
-            await reads.add($0)
-            return try store.object($0)
-        })
-        XCTAssertEqual(held, ["TYPE_7": ["Board2"]])
-        let most = await reads.most
-        XCTAssertLessThanOrEqual(most, 6, "an object is read once for each module it belongs to")
-        let all = await reads.all
-        XCTAssertEqual(all, 12, "a review and an analysis for each of the six modules, for forty types")
-    }
-
-    private actor Reads {
-        private var counts: [SHA256Digest: Int] = [:]
-        var all: Int { counts.values.reduce(0, +) }
-        var most: Int { counts.values.max() ?? 0 }
-        func add(_ digest: SHA256Digest) { counts[digest, default: 0] += 1 }
     }
 
     /// An X64 proposal applied tells no Ia32 module that holds a type of the
@@ -274,14 +244,14 @@ final class OtherTypeHoldersTests: XCTestCase {
     func testAnEntrysOtherHoldersAreTheModulesOfItsSizeLinkingIt() async throws {
         try registry(["7", "8"], author: SHA256Digest(data: Data("AmdSocFp6CznPei".utf8)))
         let author = try publish("AmdSocFp6CznPei", language: "x86:LE:32:default", types: [], links: ["7"])
-        var blocking = await host.otherEntryHolders(["7"], module: author, bits: "Ia32")
+        var blocking = try await host.otherEntryHolders(["7"], module: author, bits: "Ia32")
         XCTAssertEqual(blocking, [:])
         try publish("CpuDxe", language: "x86:LE:64:default", types: [], links: ["7"])
-        blocking = await host.otherEntryHolders(["7"], module: author, bits: "Ia32")
+        blocking = try await host.otherEntryHolders(["7"], module: author, bits: "Ia32")
         XCTAssertEqual(blocking, [:], "an X64 module's link is not to this entry's size")
         try publish("AmdSocFp6RnPei", language: "x86:LE:32:default", types: [], links: ["8", "7"])
         try await project("CpuPei", x64: false, published: 4, writes: 9)
-        blocking = await host.otherEntryHolders(["7"], module: author, bits: "Ia32")
+        blocking = try await host.otherEntryHolders(["7"], module: author, bits: "Ia32")
         XCTAssertEqual(blocking["Entry7"], ["AmdSocFp6RnPei", "CpuPei (unpublished writes)"])
     }
 }

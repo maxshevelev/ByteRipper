@@ -299,6 +299,54 @@ create was waiting for is kept and given to the next create of that module. The 
 after a failure was given starts anew. On 2026-12-23 an analysis of 141 s held every
 `ghidra_` call and the catalogue for as long.
 
+**M14. A question about every module does not open every module.** Some calls ask something
+of all the modules' last published analyses and reviews: which hold a type, which link an
+entry of the registry, which name a type in their code. To open each one for that takes
+half a minute and gigabytes, and several at once ended the server on 2026-12-24 (issue
+1e108785).
+
+1. **The extract.** For each stored analysis and review the server keeps on disk an extract
+   of what such calls ask, each kept apart: the review's own types with a digest of their
+   text, the types it lists as held, the analysis's types with their `shared` flag, the
+   entries its functions link, and every identifier in its code, comments, data and types.
+   It is found by the digest of its object, never by the module. An object never changes,
+   the program that reads it does: an extract carries the version of what made it and a
+   sum, and one of another version or with a wrong sum is made again, never read. It is
+   written whole or not at all and goes with its object. It is decompiled material: the
+   server's user alone can read it, no route, page or error text gives its content or
+   place, and no backup, mirror or bundle carries it.
+2. **Who uses it.** A publish, its dry run, the type and library writes,
+   `ghidra_type_definition` with `holders` and the remarks after a publish learn the other
+   holders from the extracts alone. A plan takes the list of analyses through its draft, as
+   it takes every file it reads (§8.1), so a module published meanwhile is never missed. One
+   reading in a plan still opens others' analyses: the relink of a changed entry opens those
+   that hold one of its bodies.
+3. **Making them.** One extract is made at a time in the whole server; those a call waits
+   for come before the rest, which are made in the background after a start. One that was
+   begun is finished though its caller has gone. After the first start with a new version
+   many are missing: a publish and its dry run wait under P16; a type write, a library write
+   and a take wait up to 40 s, M13's wait among them, and are then `busy` (503) with nothing
+   written, to be repeated; what was made stays. One that cannot be written to disk is
+   answered from all the same, and logged.
+4. **No answer is not "nobody".** Where the holders decide something, an analysis or review
+   that cannot be read ends the call with `store_unreadable` as in §7.7 S3, with its
+   exception, and nothing is decided. Where they decide nothing the call goes on:
+   `ghidra_type_definition` says that the holders are not known, and why; `ghidra_type_uses`
+   names each module that could not be read, its uses not known; the remarks after
+   a publish tell the others and the log names the module; the move of foreign types passes
+   over a module that cannot be read, as before.
+5. **`ghidra_type_uses`** quotes lines of code. It opens the analyses whose extract names the
+   type, one after another, until `limit` functions are quoted or 30 s have passed, and
+   names the modules it did not open from their extracts, without lines and marked so; the
+   count of functions is of the opened ones, and the answer says that. One such question
+   runs at a time. Another waits for its turn up to 10 s and is then `busy` (503): the text
+   says since when a question has been answered and to repeat the call, not to report it.
+   It stops at the next module when its client has hung up. The turn is free when the
+   reading has stopped, not before.
+6. **What does read every object** — the check of the store, a bundle's export — is an
+   administrator's, one at a time.
+7. After each of 3, 5 and 6 the memory taken goes back to the system, after a failure too.
+
 ## 5. One schema between the parts
 
 Today the host reads the owner's answers with 363 unchecked casts, and the owner
@@ -896,6 +944,7 @@ and refusal codes that no case names, and fails when there is one.
 | Admission | every rule of §7.6, alone and for a group of candidates where one fails |
 | Publish | first, unchanged, changed; every refusal alone; several at once; with and without review, description, types |
 | Publisher (P17) | a caller naming another in every argument it has; a token of nobody's; a token given away after a publish; the local socket; each job, and the revision before it; the same content published again by another; a history from before the field; a request without a token |
+| Questions about every module (M14) | a publish learns another module's hold of a type and of an entry, and opens no other analysis; a module published while another publish is planned counts with its new holdings; an analysis that cannot be read ends a type write, a library write and a publish with `store_unreadable`, and the writer's way stays closed, while `ghidra_type_definition` and the remarks go on and `ghidra_type_uses` names the module it could not read; an extract cut half way, with a wrong sum or of an older version is made again; one goes with its object; two calls that need the same extract make it once; a type write while extracts are still being made; a relink of many modules, then a publish; one that cannot be written to disk; a type named only in a comment is found; the most used type of the store is answered within a client's time and names every module; six `ghidra_type_uses` at once: one runs, the others are answered or `busy`, and a publish meanwhile is not held up; a question whose client hung up stops, and the next starts only then; the answers with extracts are those without, for every type and entry of a store, on the copy of the real one too; on Linux the memory after a question is that of before it, give or take a stated amount |
 | Dry run | for every publish case: the same plan, and nothing changed in program, project, store and `writes` |
 | Refusal | for every code of every tool: program, states, store, lease and `writes` compared before and after |
 | Writes during a publish | in each phase, on an offered function and on another one |

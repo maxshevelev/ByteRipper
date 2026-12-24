@@ -714,19 +714,19 @@ extension GhidraHost {
         guard !proposals.isEmpty else { return (proposals, []) }
         let index = try await writer.readLibraryIndex()
         let bits = moduleGroup(module) ?? "X64"
+        // Who else holds them, in one pass over the modules.
+        let edited = Set(proposals.filter { !$0.linked }.compactMap(\.basedOn)).filter { index.entries[$0] != nil }
+        let holders = try await entryHolders(edited.sorted(), in: index, module: module, bits: bits)
         var kept: [LibraryProposal] = []
         var names: [String] = []
         for var proposal in proposals {
-            if !proposal.linked, let id = proposal.basedOn, let held = index.entries[id] {
+            if !proposal.linked, let id = proposal.basedOn, let held = index.entries[id], let others = holders[id] {
                 let object = try await writer.readObject(held.entry)
                 let source = LibrarySource(module: module, address: proposal.address, rev: nil, by: nil)
                 if LibraryProposal.sameReview(object, proposal.entry),
                    LibraryProposal.editsBody(proposal.entry, in: object, heldSource: held.source, source: source) {
-                    let others = await otherEntryHolders([id], module: module, bits: bits).values.flatMap { $0 }
-                    if !others.isEmpty {
-                        proposal.keepsEntryBody = true
-                        names.append("\(held.name) (also held by \(Set(others).sorted().joined(separator: ", ")))")
-                    }
+                    proposal.keepsEntryBody = true
+                    names.append("\(held.name) (also held by \(others.joined(separator: ", ")))")
                 }
             }
             kept.append(proposal)

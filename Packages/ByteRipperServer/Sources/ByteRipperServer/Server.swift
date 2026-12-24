@@ -121,6 +121,8 @@ public final class Server {
                                                        holder: GhidraRoutes.localHolder,
                                                        leasesFile: cas.store.root
                                                            .appendingPathComponent("private/leases.json"),
+                                                       extracts: configuration.tokensFile.deletingLastPathComponent()
+                                                           .appendingPathComponent("extracts", isDirectory: true),
                                                        books: try ReviewBooks(
                                                            database: database,
                                                            earlier: cas.store.root.appendingPathComponent("private")),
@@ -144,6 +146,7 @@ public final class Server {
             }
             let feed = cas.feed
             GhidraRoutes.projectsRoot = configuration.projects
+            GhidraRoutes.storeRoot = cas.store.root
             let skills = ReviewKit.resolvedSkills()
             let kit: ReviewKit?
             do {
@@ -152,7 +155,11 @@ public final class Server {
                 kit = nil
                 log("no review kit in \(skills.path): \(error.localizedDescription)")
             }
-            router.merge(GhidraRoutes.routes(host: host, kit: kit, published: { await feed.rescan() }))
+            router.merge(GhidraRoutes.routes(host: host, kit: kit, published: {
+                await feed.rescan()
+                Task.detached(priority: .utility) { await host.prepareExtracts() }
+            }))
+            Task.detached(priority: .utility) { await host.prepareExtracts() }
             if let kit { log("review kit \(kit.manifest.version): \(kit.manifest.files.count) files from \(skills.path)") }
             ghidra = host
             let ghidraNote = (try? await host.ghidra()).map { "Ghidra \($0.version) at \($0.home.path)" }

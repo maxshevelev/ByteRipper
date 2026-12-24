@@ -150,9 +150,8 @@ extension GhidraHost {
         }
         guard !own.isEmpty else { return [] }
         let bits = moduleGroup(module) ?? "X64"
-        var alone: Set<UInt64> = []
-        for (at, id) in own where await otherEntryHolders([id], module: module, bits: bits).isEmpty { alone.insert(at) }
-        return alone
+        let holders = try await entryHolders(Array(Set(own.values)), in: index, module: module, bits: bits)
+        return Set(own.filter { holders[$0.value] == nil }.keys)
     }
 
     /// Settles it in the project, as a write of the host. What fails is said and

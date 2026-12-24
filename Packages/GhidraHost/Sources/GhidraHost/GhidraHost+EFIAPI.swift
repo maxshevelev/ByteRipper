@@ -183,23 +183,22 @@ extension GhidraHost {
     /// be read names none: one lost object must not keep the move from ending.
     private func typeHolders(_ names: Set<String>, bits: String) async throws -> [String: String] {
         func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
-        let wanted = Set(names.map(bare))
+        let wanted = Set(names.map(bare)), until = Date()
         var holders: [String: String] = [:]
-        for manifest in try await writer.newestAnalyses().sorted(by: { $0.module.sha256.hex < $1.module.sha256.hex })
+        // No owner's start waits for an extract to be made: then the next one tries again.
+        for manifest in await writer.newestAnalysesAndUnreadable().analyses.sorted(by: { $0.module.sha256.hex < $1.module.sha256.hex })
         where Self.archiveBits(language: manifest.module.language ?? "") == bits {
-            var found: [String] = []
-            if let review = manifest.reading?.review, let data = try? await writer.readObject(review),
-               let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-                found = (document["types"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-                    + (document["held"] as? [String] ?? [])
+            let module: ModuleExtracts
+            do {
+                module = try await moduleExtracts(manifest, until: until)
+            } catch let error as CodeAnalysisError {
+                configuration.log("the move of foreign types passes over a module: \(error)")
+                continue
             }
             // A held library type is no type of the review's own: the code
-            // names it (§16.1), as `typeHolders(_:in:read:)` counts it.
-            if let data = try? await writer.readObject(manifest.artifact.sha256),
-               let artifact = try? JSONDecoder().decode(CodeArtifact.self, from: data) {
-                let names = Set(names.flatMap { [$0, "_" + bare($0), bare($0)] })
-                found += artifact.typesNamed(of: names)
-            }
+            // names it (§16.1).
+            let found = (module.review?.types.map(\.name) ?? []) + (module.review?.held ?? [])
+                + Set(names.flatMap { [$0, "_" + bare($0), bare($0)] }).filter(module.analysis.names).sorted()
             for name in found where wanted.contains(bare(name)) && holders[name] == nil {
                 holders[name] = manifest.module.sha256.hex
             }

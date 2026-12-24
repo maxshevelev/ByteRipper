@@ -400,6 +400,36 @@ public struct ContentStore: Sendable {
         }
     }
 
+    /// Each module's newest analysis, and apart from them the modules one of
+    /// whose manifests cannot be read: which analysis is newest is not known.
+    /// `async`, so that no actor that asks is held while every manifest is read.
+    public func newestAnalysesAndUnreadable() async -> (analyses: [AnalysisManifest], unreadable: [UnreadableAnalysis]) {
+        var newest: [AnalysisManifest] = []
+        var unreadable: [UnreadableAnalysis] = []
+        for folder in contents(of: analysesURL).sorted(by: { $0.path < $1.path }) where isDirectory(folder) {
+            guard let module = SHA256Digest(hex: folder.lastPathComponent) else { continue }
+            var found: [AnalysisManifest] = []
+            var lost: UnreadableAnalysis?
+            for recipe in contents(of: folder) where isDirectory(recipe) {
+                let url = recipe.appendingPathComponent("manifest.json")
+                guard hasFile(url) else { continue }
+                do {
+                    found.append(try decodeManifest(at: url))
+                } catch {
+                    lost = UnreadableAnalysis(module: module, file: url.path, why: "\(error)")
+                }
+            }
+            if let lost { unreadable.append(lost) } else if let last = found.max(by: Self.olderThan) { newest.append(last) }
+        }
+        return (newest, unreadable)
+    }
+
+    public struct UnreadableAnalysis: Sendable {
+        public let module: SHA256Digest
+        public let file: String
+        public let why: String
+    }
+
     /// The language each analysed module is of, as the registry's entries are
     /// kept apart by it (`LibraryIndex.foreign`).
     public func languageGroups() -> [SHA256Digest: String] {

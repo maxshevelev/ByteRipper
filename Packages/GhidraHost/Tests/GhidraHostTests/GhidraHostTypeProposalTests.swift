@@ -283,7 +283,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
                                   reading: AnalysisReading(rev: 1, review: review))
         let project = await host.project(writer)
         let bits = GhidraHost.typeGroup(try project.state())
-        let blocking = await host.writersWayBlocking(["EARLY_RECORD"], module: writer, bits: bits)
+        let blocking = try await host.writersWayBlocking(["EARLY_RECORD"], module: writer, bits: bits)
         XCTAssertEqual(blocking["EARLY_RECORD"], ["Waiting"], "\(blocking)")
     }
 

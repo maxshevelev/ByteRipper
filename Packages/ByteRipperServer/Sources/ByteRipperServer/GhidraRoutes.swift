@@ -380,7 +380,7 @@ enum GhidraRoutes {
                 throw HTTPError(.badRequest, "name the type: ?name=")
             }
             let limit = request.query["limit"].flatMap(Int.init) ?? 200
-            let data = try await answer { try await host.typeUses(name: name, limit: limit) }
+            let data = try await answer { try await asked(by: request) { try await host.typeUses(name: name, limit: limit) } }
             return HTTPResponse(.ok, headers: ["content-type": "application/json"], body: data)
         }
 
@@ -519,9 +519,11 @@ enum GhidraRoutes {
     }
 
     nonisolated(unsafe) static var projectsRoot = ServerPaths.projects
+    nonisolated(unsafe) static var storeRoot = ServerPaths.store
 
     static func hidingPaths(_ text: String) -> String {
         text.replacingOccurrences(of: projectsRoot.path, with: "<projects>")
+            .replacingOccurrences(of: storeRoot.path, with: "<store>")
             .replacingOccurrences(of: NSHomeDirectory(), with: "~")
     }
 

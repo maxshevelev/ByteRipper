@@ -837,9 +837,12 @@ public enum GhidraTools {
                     `lines` of C, comments included), `data` typed with it or whose comment names it, the \
                     module's other `types` that name it, and `holds_the_type`. For correcting a name across \
                     the modules, before or after `ghidra_type` withdraws it. It reads the store: a module \
-                    with no project here is found, and writes not yet published are not seen. `functions` \
-                    counts them all; `limit` bounds how many are listed, and `truncated` says some were \
-                    left out. Slow on a large store: it reads every module.
+                    with no project here is found, and writes not yet published are not seen. `modules` is \
+                    every module that names it; analyses are opened until `limit` functions are listed or \
+                    30 s have passed, and the rest have `opened: false` and no `uses`, `not_opened` of them. \
+                    `functions` counts those of the opened ones, and `truncated` says some were left out. \
+                    `unreadable` lists modules whose analysis could not be read: whether they name it is not \
+                    known. The server answers one such question at a time: `busy` means send it again.
                     """,
                 inputSchema: AgentSchema.object([
                     "name": AgentSchema.string("The type's name or its tag."),
@@ -1223,8 +1226,8 @@ public enum GhidraTools {
                     bring yours in line with `ghidra_type`. A shared type names the module that wrote the \
                     archive's version (`shared_writer`, `shared_writer_name`; `unknown` when not recorded) and \
                     whether this program holds it (`held`); `holders: true` also lists the other modules of \
-                    its width that hold it — that reads every module of the store, so ask it of one type, \
-                    never of a list.
+                    its width that hold it, or says in `holders_unknown` why they are not known, which is \
+                    not "nobody".
                     """,
                 inputSchema: AgentSchema.object([
                     "module": moduleProperty,

@@ -119,7 +119,7 @@ public extension CodeArtifact {
         return found
     }
 
-    private static func identifiers(in text: String) -> [Substring] {
+    static func identifiers(in text: String) -> [Substring] {
         text.split { !($0.isLetter || $0.isNumber || $0 == "_") }
     }
 }
