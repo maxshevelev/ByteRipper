@@ -1527,32 +1527,42 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
   text for the one type `c` defines, or an object, type name to text, for several. A type whose
   description alone changes is named in the object and need not be in `c`, and `c` may then be left
   out; its C is then the archive's as it stands, not the program's copy and not a type of the
-  module's own under that name. A structure and its typedef are one type: the proposal of
-  `typedef struct _NAME { … } NAME;` covers both names. One proposal's types are voted on together
-  and applied together or not at all; where the archive's version of one has changed since the
-  proposal was filed, none is applied, the answer names that type, and the proposal is closed as
-  not applied with that reason, so that a new one can be filed. A proposal of a description alone
-  changes nothing of what the proposing module holds: a type of its own under that name stays its own.
-  For such a one a changed comment or description of the archive's version counts as changed too. Voters are shown the archive's
-  and the proposed text of each C and of each description side by side, a function type's too.
-  Refused, with nothing filed: one text where `c` defines several types or is left out; a name in
-  the object that the archive does not hold, that the module neither holds nor has a type of (one
-  whose take L7 refused is allowed), or that it holds at a revision (L6: such a type is proposed
-  alone, with its revision); a structure's typedef and its tag both named; an empty text.
-  A text the archive has already is passed over as a C it has already is, and a proposal with
-  nothing left is refused. It is agreed by two agents other than its author, or decided by the
-  person in the console. An EC module proposes the same way a type of its own that differs from the
-  archive's (L5) when the archive's type is no other board's: its library is a chip's, a
-  standard's or a vendor's and the proposed text, its description included, names no board (ghidra-ec rule 2a), or it is
-  `board:<board>` of the module's own board (L7); it holds the type once a proposal that gives it in
-  `c` is applied. A type
-  of the archive without a library is given one first. A type that differs because the boards
-  differ is no proposal but a type of that board, under the board's suffix and `board:<board>`. The proposing module's next publish puts the text into the archive as its
-  next version, the module holds it as before, and every module that holds the type takes it at its
-  own next publish (L3). A proposal is about the type the module holds, the module's own type of that name, or a type whose take L7 refused: a type held at a revision
-  (L6) is proposed with that revision and compared with it; a proposal that names no revision for a
-  name the module holds at one is refused. (Code still owed on 2026-12-24: the tool refuses
-  every proposal of a type held at a revision; that refusal is this gap, not a new defect.)
+  module's own under that name. A structure or an enum and the typedef of its tag are one type
+  with one description, read and written under either name (`X` of `_X` or `X_TAG`): the proposal
+  of `typedef struct _NAME { … } NAME;` covers both names. One proposal's types are voted on
+  together and applied together or not at all; where the archive's version of one has changed
+  since the proposal was filed, none is applied, the answer names that type, and the proposal is
+  closed as not applied with that reason, so that a new one can be filed. A proposal of a
+  description alone changes nothing of what the proposing module holds: a type of its own under
+  that name stays its own. For such a one a changed comment of the archive's version counts as
+  changed too; where a proposal changes a type's C, a member's comment written since does not, and
+  stays when the proposal is applied, as the publish's refresh reads the archive; only where the
+  proposal changed that same comment to another text, or has no such member any more, does it
+  count as changed. A description written since counts wherever the proposal gives that type one.
+  Voters are shown the archive's and the proposed text of each C and of each description side by
+  side, a function type's too. Refused, with nothing filed: one text where `c` defines several
+  types or is left out; a name in the object that the archive does not hold, that the module
+  neither holds nor has a type of (one whose take L7 refused is allowed), or that it holds at a
+  revision (L6: such a type is proposed alone, with its revision); a structure's typedef and its
+  tag both named; a typedef that only gives another type a second name, which has no description
+  of its own; an empty text; a description over 16 KB, or those of one proposal over 128 KB
+  together. A text the archive has already is passed over as a C it has already is, and a proposal
+  with nothing left is refused. It is agreed by two agents other than its author, or decided by
+  the person in the console. An EC module proposes the same way a type of its own that differs
+  from the archive's (L5) when the archive's type is no other board's: its library is a chip's, a
+  standard's or a vendor's and the proposed text, its description included, names no board
+  (ghidra-ec rule 2a), or it is `board:<board>` of the module's own board (L7); it holds the type
+  once a proposal that gives it in `c` is applied. A type of the archive without a library is
+  given one first. A type that differs because the boards differ is no proposal but a type of that
+  board, under the board's suffix and `board:<board>`. The proposing module's next publish puts
+  the text into the archive as its next version, the module holds it as before, and every module
+  that holds the type takes it at its own next publish (L3). A proposal is about the type the
+  module holds, the module's own type of that name, or a type whose take L7 refused: a type held
+  at a revision (L6) is proposed with that revision and compared with it; a proposal that names no
+  revision for a name the module holds at one is refused. (Code still owed on 2026-12-24: the tool
+  refuses every proposal of a type held at a revision, and a function type's description, which
+  Ghidra keeps only as a comment the owner does not read yet; those refusals are this gap, not a
+  new defect.)
 - *By its writer alone.* The module that wrote the archive's current version, while no other module
   of its width holds it, changes it with `ghidra_type` or
   `ghidra_equate`. Its next publish offers the change as a
@@ -1619,7 +1629,8 @@ library's name (L6). The first is counted from the type; the second is a reviewe
 which reaches the level as a withdrawal naming the type it is (L3) or a remark on the writer's
 ticket. It counts for or against no other module that holds it. An applied proposal, an L5 migration too,
 makes its proposing module the writer of the new version, and what that version leaves open
-counts against its review from then on. A type of the archive
+counts against its review from then on; of a type whose description alone it changes, the writer
+stays who it was. A type of the archive
 whose library no agent has named yet (L5), even when its writer is known, or whose writer is
 unknown, counts against the archive, and the module's level does not change for it. One the module
 holds (L2) with no library named — a structure, an enum or a function type alike — is listed in

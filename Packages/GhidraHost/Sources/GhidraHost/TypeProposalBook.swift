@@ -121,7 +121,7 @@ public actor TypeProposalBook {
         /// The types the module's publish would replace, a tag beside its typedef.
         public let names: [String]
         /// Each type as the module defines it, and as the shared types hold it.
-        public let moduleC: [String: String]
+        public var moduleC: [String: String]
         public let sharedC: [String: String]
         /// The module that wrote each shared copy, as the archive says.
         public let origins: [String: String]
@@ -149,6 +149,11 @@ public actor TypeProposalBook {
         /// With a change of a taken type: the type's description as it should
         /// be, applied with its text (§16.1 L2). Nil keeps the archive's.
         public var descriptions: [String: String]? = nil
+        /// The archive's descriptions of those types when it was filed.
+        public var sharedDescriptions: [String: String]? = nil
+        /// The types whose description alone changes: their C stays the
+        /// archive's, and what the module holds stays as it is (§16.1 L2).
+        public var describedOnly: [String]? = nil
 
         /// The vote that counts for each agent, by lowercased name.
         public var current: [Vote] {
@@ -162,6 +167,8 @@ public actor TypeProposalBook {
         enum CodingKeys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
             case decided, applied, migration, taken, descriptions
+            case sharedDescriptions = "shared_descriptions"
+            case describedOnly = "description_only"
             case moduleC = "module_c"
             case sharedC = "shared_c"
         }
@@ -219,7 +226,9 @@ public actor TypeProposalBook {
 
         enum Keys: String, CodingKey {
             case id, at, module, name, bits, names, origins, entries, change, author, holder, reason, votes, state
-            case decided, applied, agrees, objections
+            case decided, applied, agrees, objections, descriptions
+            case sharedDescriptions = "shared_descriptions"
+            case describedOnly = "description_only"
             case moduleC = "module_c"
             case sharedC = "shared_c"
             case needed = "agrees_needed"
@@ -237,6 +246,9 @@ public actor TypeProposalBook {
             if withTypes {
                 try out.encode(proposal.moduleC, forKey: .moduleC)
                 try out.encode(proposal.sharedC, forKey: .sharedC)
+                try out.encodeIfPresent(proposal.descriptions, forKey: .descriptions)
+                try out.encodeIfPresent(proposal.sharedDescriptions, forKey: .sharedDescriptions)
+                try out.encodeIfPresent(proposal.describedOnly, forKey: .describedOnly)
             }
             if let entries = proposal.entries {
                 try out.encode(entries.keys.sorted().map { id -> EntryRow in
@@ -299,8 +311,10 @@ public actor TypeProposalBook {
         /// With `propose`: the C of types the module took from the archive,
         /// as they should be (§16.1 L2).
         public var c: String?
-        /// With `c`: the type's description as it should be.
+        /// With `c`: the one type's description as it should be.
         public var description: String?
+        /// Descriptions of several types by name, with `c` or without it.
+        public var descriptions: [String: String]?
 
         public init(action: Action, agent: String? = nil, module: String? = nil, id: String? = nil,
                     state: String? = nil, choice: Choice? = nil, text: String? = nil, reason: String? = nil,
@@ -334,6 +348,8 @@ public actor TypeProposalBook {
         public var taken = false
         /// With `taken`: descriptions as they should be, by type.
         public var descriptions: [String: String] = [:]
+        public var sharedDescriptions: [String: String] = [:]
+        public var describedOnly: [String] = []
 
         public init(module: String, name: String?, bits: String, names: [String], moduleC: [String: String],
                     sharedC: [String: String], origins: [String: String], entries: [String: Entry] = [:],
@@ -426,7 +442,11 @@ public actor TypeProposalBook {
             entries: draft.entries.isEmpty ? nil : draft.entries, change: nil, author: author, holder: caller.holder,
             reason: Self.cut(reason) ?? reason, votes: [], state: .open, decided: nil, applied: nil)
         if draft.taken { proposal.taken = true }
-        if !draft.descriptions.isEmpty { proposal.descriptions = draft.descriptions }
+        if !draft.descriptions.isEmpty {
+            proposal.descriptions = draft.descriptions
+            proposal.sharedDescriptions = draft.sharedDescriptions
+        }
+        if !draft.describedOnly.isEmpty { proposal.describedOnly = draft.describedOnly.sorted() }
         try keep(proposal)
         return proposal
     }
@@ -469,7 +489,7 @@ public actor TypeProposalBook {
     public func appliedTaken(module: String) -> [String] {
         proposals.values.filter { $0.module == module.lowercased() && ($0.taken == true || $0.migration != nil)
             && $0.state == .applied }
-            .flatMap(\.names).sorted()
+            .flatMap { proposal in proposal.names.filter { !(proposal.describedOnly ?? []).contains($0) } }.sorted()
     }
 
     /// The live migration proposal that keeps `name` of `module` with `text`.

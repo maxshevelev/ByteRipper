@@ -1073,6 +1073,7 @@ final class Types {
             if (!(type instanceof Composite) && !(type instanceof Enum)) return;
             Map<String, String> now = fieldComments(type);
             for (Map.Entry<String, String> kept : fieldComments(before).entrySet()) {
+                if (commentsAsGiven) break;
                 if (now.containsKey(kept.getKey())) continue;
                 if (comment(type, kept.getKey(), kept.getValue())) { commentsKept++; continue; }
                 JsonObject lost = new JsonObject();
@@ -1778,6 +1779,13 @@ final class Types {
 
     // MARK: - Comments and displays
 
+    /**
+     * While an agreed text is made the module's own again: its comments are all
+     * it has, so one the program's copy still holds and the text does not is not
+     * put back (§16.1 L2). A `ghidra_type` call keeps what its C leaves out.
+     */
+    boolean commentsAsGiven;
+
     /** The comments a structure's fields, or an enum's members, hold, by name. */
     private static Map<String, String> fieldComments(DataType type) {
         DataType base = type instanceof TypeDef def ? def.getBaseDataType() : type;
@@ -2142,6 +2150,16 @@ final class Types {
             target = pointer.getDataType();
         }
         return contentful(target) && isTagOf(plainName(target), plainName(type)) ? target : null;
+    }
+
+    /**
+     * The type a description of `type` is kept on: its own structure or enum.
+     * Null for another name of a type, and for a function type: Ghidra keeps
+     * no description on one and answers with a text of its own.
+     */
+    static DataType described(DataType type) {
+        DataType own = content(type);
+        return own instanceof FunctionDefinition ? null : own;
     }
 
     private static final Pattern TAG = Pattern.compile("^(?:_+|tag_?)|(?:_+|_?(?:tag|TAG))$");

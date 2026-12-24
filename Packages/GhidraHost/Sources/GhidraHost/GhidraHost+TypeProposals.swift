@@ -54,8 +54,10 @@ extension GhidraHost {
             let draft: TypeProposalBook.Draft
             if let change = request.change {
                 draft = try await changeDraft(change, module: module)
-            } else if let c = request.c?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty {
-                draft = try await takenDraft(module, c: c, description: request.description, holder: holder)
+            } else if request.c != nil || request.description != nil || request.descriptions != nil {
+                let c = request.c?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                draft = try await takenDraft(module, c: c.isEmpty ? nil : c, description: request.description,
+                                             descriptions: request.descriptions, holder: holder)
             } else {
                 draft = try await proposalDraft(module, holder: holder)
             }
@@ -204,57 +206,25 @@ extension GhidraHost {
     /// back, so the text is checked as a definition and kept as the owner
     /// prints it; each type it defines must be one the archive holds, and
     /// differ from it.
-    func takenDraft(_ module: SHA256Digest, c: String, description: String? = nil,
+    func takenDraft(_ module: SHA256Digest, c: String?, description: String? = nil, descriptions: [String: String]? = nil,
                     holder: String) async throws -> TypeProposalBook.Draft {
         guard let held = workLease(module), held.holder == holderName(holder) else {
             throw GhidraHostError(.refused, "take the module into work first (`ghidra_take`): only its holder proposes a "
                 + "change of the types it took", status: 409)
         }
-        let data = try await typesCall(module, "/v1/type/check", body: try JSONSerialization.data(withJSONObject: ["c": c]))
-        struct Checked: Decodable { var texts: [String: String] }
-        let texts = try JSONDecoder().decode(Checked.self, from: data).texts
-        guard !texts.isEmpty else {
-            throw GhidraHostError(.refused, "the C defines no type: give the taken types as they should be", status: 400)
+        var texts: [String: String] = [:]
+        if let c {
+            let data = try await typesCall(module, "/v1/type/check", body: try JSONSerialization.data(withJSONObject: ["c": c]))
+            struct Checked: Decodable { var texts: [String: String] }
+            texts = try JSONDecoder().decode(Checked.self, from: data).texts
         }
-        var moduleC: [String: String] = [:]
-        var sharedC: [String: String] = [:]
-        for (name, text) in texts.sorted(by: { $0.key < $1.key }) {
-            // A type held at a library's older revision (§16.1 L6) is proposed
-            // with that revision; until a publish can apply one to the
-            // revision rather than over the current version, it is refused.
-            if let revision = try await heldRevision(module, name: name) {
-                throw GhidraHostError(.refused, "this module holds \(name) at the revision \(revision): a proposal of a type "
-                    + "held at a revision is compared with that revision, which a proposal cannot do yet — say it in a "
-                    + "ticket remark or `ghidra_report_issue`; nothing was proposed", status: 409)
-            }
-            let shared = try await typeDefinition(module, name: name).shared
-            guard !shared.isEmpty else {
-                throw GhidraHostError(.refused, "the shared types hold no \(name): a type of this module's own is defined "
-                    + "with `ghidra_type`, not proposed", status: 409)
-            }
-            guard shared != text else { continue }
-            moduleC[name] = text
-            sharedC[name] = shared
+        var there: [String: SharedDefinition] = [:]
+        for name in Set(texts.keys).union((descriptions ?? [:]).keys).sorted() {
+            there[name] = try await sharedDefinition(module, name: name)
         }
-        // A description is one type's: the typedef the C names, or its only
-        // type; a change of it alone is a change too (§16.1 L2).
-        var described: (name: String, words: String)?
-        if let words = description?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
-            let named = texts.keys.filter { !$0.hasPrefix("_") }
-            guard let one = named.count == 1 ? named.first : (texts.count == 1 ? texts.keys.first : nil) else {
-                throw GhidraHostError(.refused, "`description` is one type's: propose the types it describes one at a time",
-                                      status: 400)
-            }
-            described = (one, words)
-            if moduleC[one] == nil {
-                moduleC[one] = texts[one]
-                sharedC[one] = try await typeDefinition(module, name: one).shared
-            }
-        }
-        guard !moduleC.isEmpty else {
-            throw GhidraHostError(.refused, "the C says what the shared types already hold: there is nothing to propose",
-                                  status: 409)
-        }
+        let change = try Self.takenChange(texts: texts, hasC: c != nil, description: description,
+                                          descriptions: descriptions ?? [:], there: there)
+        let moduleC = change.moduleC
         // An EC module's own type over the archive's: no other board's (§16.1 L2).
         if let state = try? project(module).state(), state.module.kind == "EC" {
             let (folder, _) = try await archiveWorkingCopy(bits: Self.typeGroup(state))
@@ -271,7 +241,7 @@ extension GhidraHost {
             }
             for name in moduleC.keys.sorted() {
                 if let why = Self.ecProposalRefusal(name: name, origins: origins, module: module.hex, moduleName: state.module.name,
-                                                    held: held, text: moduleC[name] ?? "") {
+                                                    held: held, text: change.proposedText(of: name)) {
                     throw GhidraHostError(.refused, why, status: 409)
                 }
             }
@@ -279,11 +249,301 @@ extension GhidraHost {
         let language = try await ownerLanguage(module) ?? ""
         let bits = Self.archiveBits(language: language)
         var draft = TypeProposalBook.Draft(module: module.hex, name: try? project(module).state().module.name,
-                                           bits: bits, names: moduleC.keys.sorted(), moduleC: moduleC, sharedC: sharedC,
+                                           bits: bits, names: moduleC.keys.sorted(), moduleC: moduleC, sharedC: change.sharedC,
                                            origins: try await archiveWriters(moduleC.keys.sorted(), bits: bits))
         draft.taken = true
-        if let described { draft.descriptions = [described.name: described.words] }
+        draft.descriptions = change.descriptions
+        draft.sharedDescriptions = change.sharedDescriptions
+        draft.describedOnly = change.describedOnly
         return draft
+    }
+
+    /// A type as the archive holds it, and what the module has of that name.
+    struct SharedDefinition: Sendable, Equatable {
+        /// The archive's C; empty when it holds none.
+        var c: String
+        var description = ""
+        /// The module holds it, or has a type of its own of that name.
+        var inProgram = true
+        /// The library's older revision the module holds it at (§16.1 L6).
+        var revision: String?
+        /// The type its description is kept on; nil for a function type, and
+        /// for a typedef that only gives another type a second name.
+        var describedOn: String?
+    }
+
+    func sharedDefinition(_ module: SHA256Digest, name: String) async throws -> SharedDefinition {
+        beginCall(module)
+        defer { endCall(module) }
+        let record = try await owner(of: module)
+        let data = try await Self.call(record.port, "GET", "/v1/type?" + FormQuery.encode(["name": name])).data
+        guard let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GhidraHostError(.owner, "the owner's answer about \(name) is no object")
+        }
+        let program = answer["program"] as? [String: Any], shared = answer["shared"] as? [String: Any]
+        return SharedDefinition(c: shared?["c"] as? String ?? "", description: shared?["description"] as? String ?? "",
+                                inProgram: !(program?["c"] as? String ?? "").isEmpty, revision: program?["revision"] as? String,
+                                describedOn: shared?["described_on"] as? String)
+    }
+
+    /// All descriptions of one proposal together, in bytes.
+    nonisolated static let descriptionsLimit = 128 * 1024
+
+    /// What a proposal of taken types changes.
+    struct TakenChange: Sendable, Equatable {
+        var moduleC: [String: String] = [:]
+        var sharedC: [String: String] = [:]
+        var descriptions: [String: String] = [:]
+        var sharedDescriptions: [String: String] = [:]
+        var describedOnly: [String] = []
+
+        /// The text the proposal gives `name`: the archive's own C is none of it.
+        func proposedText(of name: String) -> String {
+            [describedOnly.contains(name) ? nil : moduleC[name], descriptions[name]].compactMap { $0 }.joined(separator: "\n")
+        }
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: the change a call asks for, or its refusal.
+    /// `texts` is each type the C defines as the owner prints it, `there` every
+    /// named type as the archive holds it.
+    nonisolated static func takenChange(texts: [String: String], hasC: Bool, description: String?,
+                                        descriptions given: [String: String],
+                                        there: [String: SharedDefinition]) throws -> TakenChange {
+        func refused(_ text: String, _ status: Int = 409) -> GhidraHostError {
+            GhidraHostError(.refused, text + "; nothing was proposed", status: status)
+        }
+        if hasC, texts.isEmpty { throw refused("the C defines no type: give the taken types as they should be", 400) }
+        var words: [String: String] = [:]
+        for (name, text) in given { words[name] = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let one = description?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            // One text is the one type's: the typedef the C names, or its only type.
+            let named = texts.keys.filter { !$0.hasPrefix("_") }
+            guard let only = named.count == 1 ? named.first : (texts.count == 1 ? texts.keys.first : nil) else {
+                throw refused("one `description` is for the one type `c` defines: for several, or without `c`, give an "
+                    + "object, type name to text", 400)
+            }
+            words[only] = one
+        }
+        if let empty = words.keys.sorted().first(where: { words[$0]!.isEmpty }) {
+            throw refused("the description of \(empty) is empty", 400)
+        }
+        // Refused, not cut: a cut text would be voted on and written into the archive.
+        if let long = words.keys.sorted().first(where: { words[$0]!.utf8.count > TicketBook.textLimit }) {
+            throw refused("the description of \(long) is longer than \(TicketBook.textLimit / 1024) KB", 400)
+        }
+        if words.values.reduce(0, { $0 + $1.utf8.count }) > descriptionsLimit {
+            throw refused("the descriptions together are longer than \(descriptionsLimit / 1024) KB: propose them in parts", 400)
+        }
+        if let pair = words.keys.sorted().first(where: { !$0.hasPrefix("_") && words["_" + $0] != nil }) {
+            throw refused("\(pair) and _\(pair) are one type: describe it once, under \(pair)", 400)
+        }
+        var change = TakenChange()
+        for name in Set(texts.keys).union(words.keys).sorted() {
+            let held = there[name] ?? SharedDefinition(c: "", inProgram: false)
+            // A type held at a library's older revision (§16.1 L6) is proposed
+            // with that revision; until a publish can apply one to the
+            // revision rather than over the current version, it is refused.
+            if let revision = held.revision {
+                throw refused("this module holds \(name) at the revision \(revision): a proposal of a type held at a "
+                    + "revision is compared with that revision, which a proposal cannot do yet — say it in a ticket "
+                    + "remark or `ghidra_report_issue`")
+            }
+            guard !held.c.isEmpty else {
+                throw refused("the shared types hold no \(name): a type of this module's own is defined with "
+                    + "`ghidra_type`, not proposed")
+            }
+            if texts[name] == nil, !held.inProgram {
+                throw refused("this module neither holds \(name) nor has a type of that name: a proposal is about a type "
+                    + "the module knows")
+            }
+            if words[name] != nil, held.describedOn == nil {
+                throw refused("\(name) can keep no description of its own: it is a function type, or only another name "
+                    + "of a type — then describe the type it names")
+            }
+            let text = texts[name].flatMap { $0 == held.c ? nil : $0 }
+            let said = words[name].flatMap { $0 == held.description ? nil : $0 }
+            guard text != nil || said != nil else { continue }
+            change.moduleC[name] = text ?? held.c
+            change.sharedC[name] = held.c
+            if let said {
+                change.descriptions[name] = said
+                change.sharedDescriptions[name] = held.description
+            }
+            if text == nil { change.describedOnly.append(name) }
+        }
+        let on = Dictionary(grouping: words.keys, by: { there[$0]?.describedOn ?? $0 })
+        if let twice = on.values.filter({ $0.count > 1 }).map({ $0.sorted() }).min(by: { $0[0] < $1[0] }) {
+            throw refused(twice.joined(separator: " and ") + " are one type: describe it once", 400)
+        }
+        guard !change.moduleC.isEmpty else {
+            throw refused("the shared types already say this: there is nothing to propose")
+        }
+        return change
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: why an agreed change of taken types can no
+    /// longer be applied — the archive's version of one is not the one the
+    /// voters read — or nil. One the archive has as proposed already is no
+    /// reason: a publish that stopped after the archive took it comes back here.
+    nonisolated static func movedSince(_ proposal: TypeProposalBook.Proposal, there: [String: SharedDefinition]) -> String? {
+        for name in proposal.names {
+            guard let now = there[name], let read = proposal.sharedC[name] else { continue }
+            let proposed = proposal.moduleC[name]
+            // One filed before the archive's text was kept has none to compare.
+            if let said = proposal.descriptions?[name], let before = proposal.sharedDescriptions,
+               now.description != said, now.description != (before[name] ?? "") { return name }
+            if proposal.describedOnly?.contains(name) == true {
+                if now.c != read { return name }
+            } else if !sameLayout(now.c, read), !sameLayout(now.c, proposed) {
+                return name
+            } else if let proposed, let member = lostComment(filed: read, proposed: proposed, now: now.c) {
+                return "\(name) (the comment of its member \(member))"
+            }
+        }
+        return nil
+    }
+
+    /// The description each type whose C changes is made the module's own again
+    /// with: the proposal's, or where it gives none the archive's of today. The
+    /// module's own copy may still have an older one, and defining a type keeps
+    /// what the module's copy says. A structure and its typedef are one type:
+    /// what is said of one goes with both.
+    nonisolated static func descriptionsToRestore(_ proposal: TypeProposalBook.Proposal,
+                                                  there: [String: SharedDefinition]) -> [String: String] {
+        var descriptions = proposal.descriptions ?? [:]
+        let given = Dictionary(descriptions.compactMap { name, text in there[name]?.describedOn.map { ($0, text) } },
+                               uniquingKeysWith: { first, _ in first })
+        for name in changedNames(proposal) where descriptions[name] == nil {
+            guard let held = there[name], let on = held.describedOn else { continue }
+            descriptions[name] = given[on] ?? held.description
+        }
+        return descriptions
+    }
+
+    /// The agreed changes of taken types this publish applies. One whose types
+    /// the archive has changed since is closed, whole, so that a new one can be filed.
+    /// Each comes with the comments the archive's version got since.
+    func applicableTaken(_ module: SHA256Digest, warnings: inout [PublishWarning]) async throws -> [TypeProposalBook.Proposal] {
+        guard let book = typeProposals else { return [] }
+        var fit: [TypeProposalBook.Proposal] = []
+        for var proposal in await book.agreedMigrations(module: module.hex) {
+            if proposal.taken == true {
+                var there: [String: SharedDefinition] = [:]
+                for name in proposal.names { there[name] = try await sharedDefinition(module, name: name) }
+                if let moved = Self.movedSince(proposal, there: there) {
+                    let why = "the shared types' \(moved) has changed since the proposal was filed"
+                    _ = try await book.notApplied(proposal.id, note: why)
+                    warnings.append(PublishWarning(.typesRefresh, "proposal \(proposal.id) was not applied and is closed: "
+                        + why + "; read it again and propose anew"))
+                    continue
+                }
+                for name in proposal.names where proposal.describedOnly?.contains(name) != true {
+                    guard let read = proposal.sharedC[name], let text = proposal.moduleC[name], let now = there[name] else { continue }
+                    proposal.moduleC[name] = Self.keepingNewerComments(filed: read, proposed: text, now: now.c) ?? text
+                }
+                proposal.descriptions = Self.descriptionsToRestore(proposal, there: there)
+            }
+            fit.append(proposal)
+        }
+        return fit
+    }
+
+    /// The descriptions of a proposal as the owner compares and writes them.
+    /// `onlyDescribed`: those of types whose C stays the archive's, to be
+    /// written — without that C: `movedProposals` has compared it, and this
+    /// publish itself may have moved its fields by now, where it is made of a
+    /// type the same publish changes.
+    nonisolated static func filedDescriptions(_ proposal: TypeProposalBook.Proposal, onlyDescribed: Bool) -> [String: [String: String]] {
+        var filed: [String: [String: String]] = [:]
+        for (name, text) in proposal.descriptions ?? [:] {
+            let only = proposal.describedOnly?.contains(name) == true
+            if onlyDescribed, !only { continue }
+            filed[name] = ["text": text, "was": proposal.sharedDescriptions?[name] ?? ""]
+            if only, !onlyDescribed { filed[name]?["c"] = proposal.sharedC[name] }
+        }
+        return filed
+    }
+
+    /// Agreed proposals a decision leaves out.
+    struct MovedProposals: Sendable {
+        var ids: Set<String> = []
+        /// The types whose C they change (`bareName`): not taken by the
+        /// writer's way in the same publish either.
+        var names: Set<String> = []
+        var warnings: [String] = []
+    }
+
+    /// The agreed proposals this decision leaves out: what they were filed on
+    /// is another in `folder`, the version this publish writes onto, before
+    /// anything is merged into it. Another module may have published
+    /// since the refresh looked. A dry run decides too, so nothing is closed
+    /// here: the refresh of the next publish closes them.
+    func movedProposals(_ module: SHA256Digest, folder: URL) async throws -> MovedProposals {
+        var moved = MovedProposals()
+        guard let book = typeProposals else { return moved }
+        for proposal in await book.agreed(module: module.hex) {
+            // One filed before the archive's text was kept has none to compare.
+            guard proposal.sharedDescriptions != nil else { continue }
+            let filed = Self.filedDescriptions(proposal, onlyDescribed: false)
+            guard !filed.isEmpty else { continue }
+            let data = try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
+                withJSONObject: ["archive": folder.path, "descriptions": filed, "check": true] as [String: Any]))
+            struct Checked: Decodable { var moved: [String] }
+            let names = try JSONDecoder().decode(Checked.self, from: data).moved
+            guard !names.isEmpty else { continue }
+            moved.ids.insert(proposal.id)
+            moved.names.formUnion(Self.changedNames(proposal).map(Self.bareName))
+            moved.warnings.append("proposal \(proposal.id) was not applied: the shared types' "
+                + names.sorted().joined(separator: ", ") + " changed since it was filed; the next publish closes it")
+        }
+        return moved
+    }
+
+    /// The proposals among `applied` a merge did not take whole: a type whose C
+    /// they change is still the module's own, held back by what it is made of.
+    nonisolated static func heldBack(_ applied: [TypeProposalBook.Proposal], replacements: [String])
+        -> [(proposal: TypeProposalBook.Proposal, names: [String])] {
+        let left = Set(replacements.map(bareName))
+        return applied.compactMap { proposal in
+            let names = changedNames(proposal).filter { left.contains(bareName($0)) }
+            return names.isEmpty ? nil : (proposal, names.sorted())
+        }
+    }
+
+    /// The types whose C a proposal changes.
+    nonisolated static func changedNames(_ proposal: TypeProposalBook.Proposal) -> [String] {
+        proposal.names.filter { proposal.describedOnly?.contains($0) != true }
+    }
+
+    /// A structure and its typedef are one type.
+    nonisolated static func bareName(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
+
+    /// The agreed descriptions of types whose C stays, put into the archive's
+    /// next version `folder` beside what the publish merged into it. A
+    /// proposal that changes C too goes only with that C (`proposals`).
+    func mergeDescriptions(_ module: SHA256Digest, folder: URL, merged: inout TypesMerged,
+                           proposals: inout [String], except: Set<String>) async throws {
+        guard let book = typeProposals else { return }
+        var descriptions: [String: [String: String]] = [:]
+        var applied: [String] = []
+        for proposal in await book.agreed(module: module.hex) where !except.contains(proposal.id) {
+            let filed = Self.filedDescriptions(proposal, onlyDescribed: true)
+            if filed.isEmpty { continue }
+            if !Self.changedNames(proposal).isEmpty, !proposals.contains(proposal.id) { continue }
+            descriptions.merge(filed) { first, _ in first }
+            applied.append(proposal.id)
+        }
+        guard !descriptions.isEmpty else { return }
+        let more = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
+            withJSONObject: ["archive": folder.path, "descriptions": descriptions] as [String: Any])))
+        // Compared by `movedProposals` on this version: one that moved here moved in between.
+        guard more.moved.isEmpty else {
+            throw GhidraHostError(.refused, "the shared types' \(more.moved.joined(separator: ", ")) changed while this "
+                + "publish was decided; nothing was published: publish again", status: 409)
+        }
+        merged.changed = merged.changed || more.changed
+        merged.amended += more.amended.filter { !merged.amended.contains($0) }
+        proposals += applied.filter { !proposals.contains($0) }
     }
 
     /// The modules that wrote the archive's copies of `names`, as the
@@ -472,17 +732,6 @@ extension GhidraHost {
 
     /// A type as the module's program and the shared archive's copy beside
     /// the projects hold it, as C; empty where one holds none.
-    /// `<library> <revision>` of the program's `name` when it is held at a
-    /// library's older revision (§16.1 L6); nil for the current one.
-    func heldRevision(_ module: SHA256Digest, name: String) async throws -> String? {
-        beginCall(module)
-        defer { endCall(module) }
-        let record = try await owner(of: module)
-        let data = try await Self.call(record.port, "GET", "/v1/type?" + FormQuery.encode(["name": name])).data
-        let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        return (answer["program"] as? [String: Any])?["revision"] as? String
-    }
-
     func typeDefinition(_ module: SHA256Digest, name: String) async throws -> (program: String, shared: String) {
         beginCall(module)
         defer { endCall(module) }
@@ -510,10 +759,10 @@ extension GhidraHost {
     /// is not what they voted on: comments are the last publish's (the
     /// 2026-11-06 rule), so one written since does not undo the agreement
     /// (issue 0e3e55f8).
-    func agreedCoverage(_ module: SHA256Digest, replacements: [String]) async throws
+    func agreedCoverage(_ module: SHA256Digest, replacements: [String], except: Set<String> = []) async throws
         -> (proposals: [String], rest: [String])? {
         guard let book = typeProposals, !replacements.isEmpty else { return nil }
-        let agreed = await book.agreed(module: module.hex)
+        let agreed = await book.agreed(module: module.hex).filter { !except.contains($0.id) }
         var ids: Set<String> = []
         var rest: [String] = []
         for name in replacements {
@@ -687,5 +936,66 @@ extension GhidraHost {
             }
         }
         return bare(a) == bare(b)
+    }
+
+    /// TOOL_CONTRACTS §16.1 L2: `proposed` with the members' comments the
+    /// archive's version got since the proposal was filed — `filed` then, `now`
+    /// today, each as the owner prints a type, a member a line. Nil when one
+    /// of them would be lost (`lostComment`).
+    nonisolated static func keepingNewerComments(filed: String, proposed: String, now: String) -> String? {
+        if lostComment(filed: filed, proposed: proposed, now: now) != nil { return nil }
+        let before = memberComments(filed), after = memberComments(now), mine = memberComments(proposed)
+        let kept = after.filter { member, text in text != before[member] ?? "" && mine[member] != nil && mine[member] != text }
+        if kept.isEmpty { return proposed }
+        var seen: [String: Int] = [:]
+        return proposed.components(separatedBy: "\n").map { line in
+            guard let member = member(of: line, seen: &seen), let text = kept[member] else { return line }
+            let code = codeAndComment(line).code
+            return text.isEmpty ? code : code + " // " + text
+        }.joined(separator: "\n")
+    }
+
+    /// The member whose newer comment the proposal would lose: both changed it,
+    /// to different texts, or the proposal has no such member any more.
+    nonisolated static func lostComment(filed: String, proposed: String, now: String) -> String? {
+        let before = memberComments(filed), after = memberComments(now), mine = memberComments(proposed)
+        return after.keys.sorted().first { member in
+            let text = after[member] ?? "", was = before[member] ?? ""
+            guard text != was else { return false }
+            guard let own = mine[member] else { return !text.isEmpty }
+            return own != text && own != was
+        }
+    }
+
+    /// Every member of a printed type with its comment, empty where it has none.
+    private nonisolated static func memberComments(_ c: String) -> [String: String] {
+        var comments: [String: String] = [:], seen: [String: Int] = [:]
+        for line in c.components(separatedBy: "\n") {
+            if let member = member(of: line, seen: &seen) { comments[member] = codeAndComment(line).comment }
+        }
+        return comments
+    }
+
+    private nonisolated static func codeAndComment(_ line: String) -> (code: String, comment: String) {
+        guard let mark = line.range(of: "//") else { return (line, "") }
+        var code = String(line[..<mark.lowerBound])
+        while code.last == " " { code.removeLast() }
+        return (code, line[mark.upperBound...].trimmingCharacters(in: .whitespaces))
+    }
+
+    /// The member a line declares: a field, a pointer to a function, a bit
+    /// field, an enum's value. Bits without a name are told by their order.
+    private nonisolated static func member(of line: String, seen: inout [String: Int]) -> String? {
+        let code = codeAndComment(line).code
+        guard line.hasPrefix("    ") else { return nil }
+        for pattern in [#"^\s+(\w+) = "#, #"\(\s*(?:\w+\s+)*\*+\s*(\w+)"#, #"(\w+)\s*(?:\[[^\]]*\]\s*)*(?::\s*\d+)?\s*;$"#] {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)),
+                  let range = Range(match.range(at: 1), in: code) else { continue }
+            let name = String(code[range])
+            seen[name, default: 0] += 1
+            return seen[name] == 1 ? name : "\(name)#\(seen[name] ?? 0)"
+        }
+        return nil
     }
 }

@@ -135,6 +135,8 @@ extension GhidraHost {
         /// New types with an EDK2 header's name and another layout, no
         /// revision said: not shared, and the publish is refused (§16.1 L1).
         var layout: [String]
+        /// Types an agreed description no longer fits: none was written.
+        var moved: [String]
 
         init(_ data: Data) {
             let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
@@ -146,6 +148,7 @@ extension GhidraHost {
             origins = answer["origins"] as? [String: String] ?? [:]
             unlabelled = answer["unlabelled"] as? [String] ?? []
             layout = answer["layout"] as? [String] ?? []
+            moved = answer["moved"] as? [String] ?? []
         }
 
         /// The conflicts that are a type the archive holds differently: a
@@ -164,6 +167,8 @@ extension GhidraHost {
         var proposals: [String] = []
         var takenAsOrigin: [String] = []
         var refusal: String?
+        /// Agreed proposals left out, and why.
+        var warnings: [String] = []
     }
 
     /// The publish's types decided while it holds the store: merged into a
@@ -177,6 +182,7 @@ extension GhidraHost {
         if Self.boardTypes(bits: bits) { return try await decideBoardTypes(module, bits: bits, by: by) }
         var (folder, current) = try await archiveWorkingCopy(bits: bits)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let moved = try await movedProposals(module, folder: folder)
         var merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
             withJSONObject: ["archive": folder.path])))
         if !merged.unlabelled.isEmpty {
@@ -190,11 +196,12 @@ extension GhidraHost {
         var blocking: [String: [String]] = [:]
         let replacements = merged.replacements
         if !replacements.isEmpty,
-           let cover = try await agreedCoverage(module, replacements: replacements), !cover.proposals.isEmpty {
+           let cover = try await agreedCoverage(module, replacements: replacements, except: moved.ids), !cover.proposals.isEmpty {
             // What no proposal lists may be the author's own types: taken
             // with the agreed ones, as they would be alone (issue df2e22df).
             var rest = cover.rest.isEmpty
-            if !rest, Self.ownTypes(cover.rest, origins: merged.origins, module: module) {
+            if !rest, moved.names.isDisjoint(with: cover.rest.map(Self.bareName)),
+               Self.ownTypes(cover.rest, origins: merged.origins, module: module) {
                 blocking = try await writersWayBlocking(cover.rest, module: module, bits: bits)
                 rest = blocking.isEmpty
             }
@@ -213,6 +220,7 @@ extension GhidraHost {
         // module of this size holds is taken without a vote. A vote is for a
         // change that could reach another module.
         if !merged.replacements.isEmpty, proposals.isEmpty,
+           moved.names.isDisjoint(with: merged.replacements.map(Self.bareName)),
            Self.ownTypes(merged.replacements, origins: merged.origins, module: module) {
             let replacements = merged.replacements
             blocking = try await writersWayBlocking(replacements, module: module, bits: bits)
@@ -229,14 +237,16 @@ extension GhidraHost {
                                    uniquingKeysWith: { first, _ in first })
             return TypesDecision(merged: merged, bits: bits, refusal: Self.typeRefusal(
                 merged.replacements, origins: merged.origins, names: names, version: current?.version, bits: bits)
-                + Self.holdersNote(blocking))
+                + Self.holdersNote(blocking) + moved.warnings.map { "; " + $0 }.joined(), warnings: moved.warnings)
         }
+        try await mergeDescriptions(module, folder: folder, merged: &merged, proposals: &proposals, except: moved.ids)
         let version = try await nextTypeVersion(
             bits: bits, folder: folder, after: current, answer: merged, by: by, module: module,
             reason: takenAsOrigin.isEmpty ? nil
                 : "taken from the module that wrote them, no other \(bits) module holding them: "
                     + takenAsOrigin.joined(separator: ", "))
-        return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: takenAsOrigin)
+        return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: takenAsOrigin,
+                             warnings: moved.warnings)
     }
 
     /// An EC module's types decided: nothing refuses, what differs stays the
@@ -245,6 +255,7 @@ extension GhidraHost {
     private func decideBoardTypes(_ module: SHA256Digest, bits: String, by: String?) async throws -> TypesDecision {
         var (folder, current) = try await archiveWorkingCopy(bits: bits)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let moved = try await movedProposals(module, folder: folder)
         var merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
             withJSONObject: ["archive": folder.path])))
         if !merged.unlabelled.isEmpty {
@@ -254,30 +265,51 @@ extension GhidraHost {
             return TypesDecision(merged: merged, bits: bits, refusal: Self.layoutRefusal(merged.layout, bits: bits))
         }
         let differing = merged.replacements
-        let own = differing.filter { Self.ownTypes([$0], origins: merged.origins, module: module) }
+        let own = differing.filter { !moved.names.contains(Self.bareName($0)) && Self.ownTypes([$0], origins: merged.origins, module: module) }
         let held = own.isEmpty ? [:] : try await writersWayBlocking(own, module: module, bits: bits)
-        // A structure and its typedef are one type.
-        func bare(_ name: String) -> String { name.hasPrefix("_") ? String(name.dropFirst()) : name }
-        let heldNames = Set(held.keys.map(bare))
-        var take = Set(own.filter { !heldNames.contains(bare($0)) })
+        let heldNames = Set(held.keys.map(Self.bareName))
+        var take = Set(own.filter { !heldNames.contains(Self.bareName($0)) })
+        var warnings = moved.warnings
         var proposals: [String] = []
-        if let cover = try await agreedCoverage(module, replacements: differing), !cover.proposals.isEmpty {
+        if let cover = try await agreedCoverage(module, replacements: differing, except: moved.ids), !cover.proposals.isEmpty {
             proposals = cover.proposals
             take.formUnion(Set(differing).subtracting(cover.rest))
         }
-        if !take.isEmpty {
+        while !take.isEmpty {
             try? FileManager.default.removeItem(at: folder)
             (folder, current) = try await archiveWorkingCopy(bits: bits)
             merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
                 withJSONObject: ["archive": folder.path, "take": take.sorted()] as [String: Any])))
+            // A type made of one that stays the module's own is not taken: its
+            // proposal then goes out whole (§16.1 L2), which may hold back
+            // another, so the rest is merged again on a fresh copy.
+            let agreed = await typeProposals?.agreed(module: module.hex).filter { proposals.contains($0.id) } ?? []
+            let out = Self.heldBack(agreed, replacements: merged.replacements)
+            if out.isEmpty { break }
+            for (proposal, names) in out {
+                proposals.removeAll { $0 == proposal.id }
+                let gone = Set(Self.changedNames(proposal).map(Self.bareName))
+                take = take.filter { !gone.contains(Self.bareName($0)) }
+                warnings.append("proposal \(proposal.id) was not applied: \(names.joined(separator: ", ")) is made of a type "
+                    + "this module holds otherwise than the shared types, and a proposal is applied whole; take that type "
+                    + "with `ghidra_type` and `take_shared`, or propose it too")
+            }
+            if take.isEmpty {
+                try? FileManager.default.removeItem(at: folder)
+                (folder, current) = try await archiveWorkingCopy(bits: bits)
+                merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
+                    withJSONObject: ["archive": folder.path])))
+            }
         }
         let origin = merged.taken.filter { own.contains($0) }
+        try await mergeDescriptions(module, folder: folder, merged: &merged, proposals: &proposals, except: moved.ids)
         let version = try await nextTypeVersion(
             bits: bits, folder: folder, after: current, answer: merged, by: by, module: module,
             reason: origin.isEmpty ? nil
                 : "taken from the module that wrote them, no other \(bits) module holding them: "
                     + origin.joined(separator: ", "))
-        return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: origin)
+        return TypesDecision(merged: merged, bits: bits, version: version, proposals: proposals, takenAsOrigin: origin,
+                             warnings: warnings)
     }
 
     /// Whether every replaced type was written into the shared archive by

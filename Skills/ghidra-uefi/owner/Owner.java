@@ -2227,15 +2227,38 @@ public class Owner {
      * review's version of each conflicting type replaces the shared one; an
      * enum takes this review's members in place of the clashing ones
      * (`takeEnum`). For an EC module, whose other types stay its own, the host
-     * names them instead: `take`. Merging again what is merged changes nothing.
+     * names them instead: `take`. `descriptions` (`movedShared` says their
+     * form) are those of agreed proposals for types whose C stays the
+     * archive's (§16.1 L2): written to the archive with the rest, the program
+     * left as it is; with `check` they are only compared, nothing is merged,
+     * and `moved` names those the archive has changed since.
+     * Merging again what is merged changes nothing.
      */
     private JsonObject typesMerge(HttpExchange exchange) throws Exception {
         requireLease(exchange);
         boolean take = "1".equals(query(exchange.getRequestURI().getRawQuery()).get("take_type_conflicts"));
         JsonObject body = body(exchange);
+        if (body.has("check") && body.get("check").getAsBoolean()) {
+            JsonArray moved = new JsonArray();
+            File target = archiveNamed(body);
+            if (isArchive(target)) {
+                FileDataTypeManager shared = FileDataTypeManager.openFileArchive(target, false);
+                try {
+                    for (String name : movedShared(shared, body.getAsJsonObject("descriptions"))) moved.add(name);
+                } finally {
+                    shared.close();
+                }
+            } else {
+                for (String name : body.getAsJsonObject("descriptions").keySet()) moved.add(name);
+            }
+            JsonObject answer = new JsonObject();
+            answer.add("moved", moved);
+            return answer;
+        }
         java.util.Set<String> names = new java.util.HashSet<>();
         if (body.has("take")) for (JsonElement name : body.getAsJsonArray("take")) names.add(name.getAsString());
-        Merge merge = mergeReviewTypes(true, take, archiveNamed(body), names);
+        Merge merge = mergeReviewTypes(true, take, archiveNamed(body), names,
+            body.has("descriptions") ? body.getAsJsonObject("descriptions") : new JsonObject());
         JsonObject answer = new JsonObject();
         answer.addProperty("changed", merge.written || merge.changed);
         JsonArray added = new JsonArray();
@@ -2261,6 +2284,9 @@ public class Owner {
         JsonArray layout = new JsonArray();
         for (String name : merge.layoutRefused) layout.add(name);
         if (layout.size() > 0) answer.add("layout", layout);
+        JsonArray moved = new JsonArray();
+        for (String name : merge.moved) moved.add(name);
+        if (moved.size() > 0) answer.add("moved", moved);
         return answer;
     }
 
@@ -2661,6 +2687,8 @@ public class Owner {
 
     /** What a merge of this review's types into the shared archive found or did. */
     private static final class Merge {
+        /** Types an agreed description no longer fits: changed in the archive since it was filed. */
+        final java.util.List<String> moved = new java.util.ArrayList<>();
         /** The names a publish would leave in this module only. */
         final java.util.List<String> conflicts = new java.util.ArrayList<>();
         /** The types new to the archive that the review named no library for (§16.1 L1): not shared. */
@@ -3077,7 +3105,12 @@ public class Owner {
             if (body.has("descriptions") && body.getAsJsonObject("descriptions").has(name)) {
                 define.addProperty("description", body.getAsJsonObject("descriptions").get(name).getAsString());
             }
-            this.types.write(define);
+            this.types.commentsAsGiven = true;
+            try {
+                this.types.write(define);
+            } finally {
+                this.types.commentsAsGiven = false;
+            }
             restored.add(name);
         }
         answer.add("restored", restored);
@@ -3103,10 +3136,15 @@ public class Owner {
     }
 
     private Merge mergeReviewTypes(boolean apply, boolean take, File target, java.util.Set<String> names) throws Exception {
+        return mergeReviewTypes(apply, take, target, names, new JsonObject());
+    }
+
+    private Merge mergeReviewTypes(boolean apply, boolean take, File target, java.util.Set<String> names,
+                                   JsonObject descriptions) throws Exception {
         Merge merge = new Merge();
         merge.take.addAll(names);
         java.util.TreeMap<String, String> mine = Harvest.reviewTypes(program);
-        if (target == null || mine.isEmpty()) return merge;
+        if (target == null || (mine.isEmpty() && descriptions.size() == 0)) return merge;
         if (!apply) {
             if (!isArchive(reviewTypes)) return merge;
             // The merge itself, on a copy: replacing one type can settle the
@@ -3148,6 +3186,7 @@ public class Owner {
                 int transaction = shared.startTransaction("review types of " + options.get("module"));
                 try {
                     changed = mergeInto(shared, mine, merge, take, origins);
+                    if (describeShared(shared, descriptions, merge)) changed = true;
                 } finally {
                     shared.endTransaction(transaction, true);
                 }
@@ -3159,6 +3198,57 @@ public class Owner {
             }
         }
         return merge;
+    }
+
+    /**
+     * The agreed descriptions of types whose C stays as the archive has it
+     * (§16.1 L2). All or none: with one the archive no longer has as the
+     * voters read it (`movedShared`) nothing is written, and `merge.moved`
+     * names it.
+     */
+    private static boolean describeShared(FileDataTypeManager shared, JsonObject descriptions, Merge merge) throws Exception {
+        merge.moved.addAll(movedShared(shared, descriptions));
+        if (!merge.moved.isEmpty()) return false;
+        boolean changed = false;
+        for (String name : descriptions.keySet()) {
+            DataType described = described(shared, name);
+            String text = descriptions.getAsJsonObject(name).get("text").getAsString().trim();
+            if (text.equals(said(described.getDescription()))) continue;
+            described.setDescription(text);
+            if (!text.equals(said(described.getDescription()))) {
+                throw new Failure(500, "Ghidra kept no description on " + name + ": nothing was published");
+            }
+            if (!merge.amended.contains(name)) merge.amended.add(name);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** The type a description of `name` is kept on (`Types.described`), or null. */
+    private static DataType described(FileDataTypeManager shared, String name) {
+        DataType named = findAny(shared, name, twin(name));
+        return named == null ? null : Types.described(named);
+    }
+
+    /**
+     * The names whose type is no longer as a proposal was filed on: each with
+     * `text`, the description proposed, `was`, the archive's then, and `c`, the
+     * archive's C then where that is to stay. What the archive says as proposed
+     * already has not moved.
+     */
+    private static java.util.List<String> movedShared(FileDataTypeManager shared, JsonObject descriptions) {
+        java.util.List<String> moved = new java.util.ArrayList<>();
+        for (String name : descriptions.keySet()) {
+            JsonObject filed = descriptions.getAsJsonObject(name);
+            DataType described = described(shared, name);
+            if (described == null) { moved.add(name); continue; }
+            String now = said(described.getDescription());
+            boolean text = now.equals(filed.get("was").getAsString().trim()) || now.equals(filed.get("text").getAsString().trim());
+            boolean c = !filed.has("c") || filed.get("c").getAsString().equals(
+                TypeText.describe(findAny(shared, name, twin(name))).getAsJsonObject().get("c").getAsString());
+            if (!text || !c) moved.add(name);
+        }
+        return moved;
     }
 
     /** The merge itself: into the archive for a publish, into a copy of it for a preview. */
@@ -10598,6 +10688,12 @@ public class Owner {
                 try {
                     inShared = findAny(shared, name, alternate);
                     answer.add("shared", TypeText.describe(inShared));
+                    // Which type a description of this name is kept on: none
+                    // for a function type and for a typedef that only renames
+                    // another type (§16.1 L2).
+                    if (inShared != null && Types.described(inShared) != null) {
+                        answer.getAsJsonObject("shared").addProperty("described_on", Types.described(inShared).getName());
+                    }
                     // A library's older revisions of the type, each beside
                     // the current one (§16.1 L6).
                     ghidra.program.model.data.Category kept = shared.getCategory(

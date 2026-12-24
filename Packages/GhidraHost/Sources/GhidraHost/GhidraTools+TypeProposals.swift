@@ -123,7 +123,14 @@ extension GhidraTools {
                 "agent": agentProperty,
                 "module": moduleProperty,
                 "reason": AgentSchema.string("Why the shared definitions are wrong and this module's right: the evidence, with addresses."),
-                "description": AgentSchema.string("With `c`: the type's description as it should be — what it is and its source file; applied with the text."),
+                "description": .object([
+                    "type": .array([.string("string"), .string("object")]),
+                    "additionalProperties": .object(["type": .string("string")]),
+                    "description": .string("What a type is and its source file, as it should read: one text for the one "
+                        + "type `c` defines, or an object, type name to text, for several. A type whose description alone "
+                        + "changes is named in the object and need not be in `c`; `c` may then be left out. This module's own copy shows an "
+                        + "agreed description from its next publish after the one that applied it.")
+                ]),
                 "change": AgentSchema.choice(["take_out", "restore", "split"],
                                              "A change of the registry itself, instead of this module's definitions."),
                 "id": AgentSchema.string("With `change`: the entry, for `take_out` and `split`."),
@@ -155,8 +162,20 @@ extension GhidraTools {
                                                    reason: try arguments.string("reason"), view: .summary,
                                                    change: change)
             request.c = c
-            request.description = try arguments.optionalString("description")
-            if request.description != nil, c == nil { throw AgentToolError("`description` goes with `c`.") }
+            if let said = arguments["description"], said != .null {
+                if let object = said.objectValue {
+                    var texts: [String: String] = [:]
+                    for (name, value) in object {
+                        guard let text = value.stringValue else { throw AgentToolError("`description` of \(name) is a text.") }
+                        texts[name] = text
+                    }
+                    if texts.isEmpty { throw AgentToolError("`description` names no type.") }
+                    request.descriptions = texts
+                } else {
+                    request.description = try arguments.string("description")
+                }
+                if change != nil { throw AgentToolError("`description` goes with types, not with `change`.") }
+            }
             return try await answer { try await backend.typeProposals(request) }
         }
     }

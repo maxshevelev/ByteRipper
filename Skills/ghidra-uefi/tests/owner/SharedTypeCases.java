@@ -198,15 +198,80 @@ final class SharedTypeCases {
             refreshed = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
             Bench.check(!refreshed.has("updated"), "the current type taken back stays current: " + refreshed);
         });
+        bench.test("L2 an agreed description alone changes the archive's type and not the module's own of that name", b -> {
+            File archive = shared(writer, b, "typedef struct _LN { int A; } LN; typedef enum _LM { LM_ONE = 1 } LM;");
+            b.define("typedef struct _LN { int A; int Own; } LN;");
+            JsonObject said = new JsonObject();
+            said.add("LN", filed("What it is.", "", null));
+            said.add("LM", filed("What it counts.", "", null));
+            Object merge = b.call("mergeReviewTypes", true, false, archive, java.util.Set.of(), said);
+            Bench.has(Bench.list(merge, "amended"), "LN");
+            Bench.has(Bench.list(merge, "amended"), "LM");
+            b.shareIn(archive);
+            String shown = b.definition("LN").toString();
+            Bench.has(shown, "What it is.");
+            Bench.has(b.c("LN"), "Own;");
+            listed(b.own(), "LN", true);
+            Bench.has(b.definition("LM").toString(), "What it counts.");
+        });
+        bench.test("L2 an agreed description is not written over a newer one, over another C, or on another type's name", b -> {
+            File archive = shared(writer, b, "typedef struct _LQ { int A; } LQ; typedef enum _LR { LR_ONE = 1 } LR; typedef LQ LQ_ALIAS;"
+                + " typedef int (*LQ_CALL)(int A);");
+            JsonObject first = new JsonObject();
+            first.add("LQ", filed("First.", "", null));
+            b.call("mergeReviewTypes", true, false, archive, java.util.Set.of(), first);
+            b.shareIn(archive);
+            // Ghidra keeps none on a function type, and its own text is not shown as one.
+            JsonObject call = b.definition("LQ_CALL").getAsJsonObject("shared");
+            Bench.same(call.has("description"), false);
+            Bench.same(call.has("described_on"), false);
+            for (JsonObject late : java.util.List.of(filed("Second.", "", null), filed("Second.", "First.", "struct other;"))) {
+                JsonObject both = new JsonObject();
+                both.add("LQ", late);
+                both.add("LR", filed("Goes with it.", "", null));
+                Object merge = b.call("mergeReviewTypes", true, false, archive, java.util.Set.of(), both);
+                Bench.same(Bench.list(merge, "moved").toString(), "[LQ]");
+            }
+            JsonObject alias = new JsonObject();
+            alias.add("LQ_ALIAS", filed("On another.", "First.", null));
+            Bench.same(Bench.list(b.call("mergeReviewTypes", true, false, archive, java.util.Set.of(), alias), "moved").toString(), "[LQ_ALIAS]");
+            b.shareIn(archive);
+            Bench.has(b.definition("LQ").getAsJsonObject("shared").toString(), "First.");
+            Bench.same(b.definition("LR").getAsJsonObject("shared").has("description"), false);
+            Bench.same(b.definition("LQ_ALIAS").getAsJsonObject("shared").has("described_on"), false);
+            // An enum and the typedef of its tag are one type, `X` of `X_TAG` too.
+            File tagged = shared(writer, b, "typedef enum LQ_ADDR_TAG { LQ_ADDR_ONE = 1 } LQ_ADDR;");
+            JsonObject address = new JsonObject();
+            address.add("LQ_ADDR", filed("The addresses.", "", null));
+            b.call("mergeReviewTypes", true, false, tagged, java.util.Set.of(), address);
+            b.shareIn(tagged);
+            for (String each : java.util.List.of("LQ_ADDR", "LQ_ADDR_TAG")) {
+                Bench.has(b.definition(each).getAsJsonObject("shared").toString(), "The addresses.");
+                Bench.same(b.definition(each).getAsJsonObject("shared").get("described_on").getAsString(), "LQ_ADDR_TAG");
+            }
+            b.shareIn(archive);
+            // Written already, by a publish that stopped after it: not moved.
+            Bench.same(Bench.list(b.call("mergeReviewTypes", true, false, archive, java.util.Set.of(), first), "moved").toString(), "[]");
+        });
         bench.test("L2 an agreed change of a taken type is the module's again, offered with its structure's tag", b -> {
             shared(writer, b, "typedef struct _LY { int A; } LY;");
             b.type(Bench.body("name", "LY", "take_shared", true));
             JsonObject texts = new JsonObject();
-            texts.addProperty("LY", "typedef struct _LY { int Count; } LY;");
+            texts.addProperty("LY", "typedef struct _LY { int Count; int Kept; } LY;");
             JsonObject body = new JsonObject();
             body.add("types", texts);
             b.owner("/v1/types/restore", "restoreOwn", body);
             Bench.has(b.c("LY"), "Count");
+            // The agreed text is all of it: a comment it has not is not put back from
+            // the program's copy, and the description that goes with it is the new one.
+            b.type(Bench.body("name", "LY", "comments", Bench.object("{\"Kept\": \"an old remark\"}"), "description", "Old words."));
+            Bench.has(b.c("LY"), "an old remark");
+            JsonObject words = new JsonObject();
+            words.addProperty("LY", "New words.");
+            body.add("descriptions", words);
+            b.owner("/v1/types/restore", "restoreOwn", body);
+            Bench.hasNot(b.c("LY"), "an old remark");
+            Bench.has(b.definition("LY").getAsJsonObject("program").toString(), "New words.");
             Object merge = b.mergeTypes(false);
             Bench.same(Bench.list(merge, "conflicts"), "[LY, _LY]");
             Bench.has(b.own(), "LY");
@@ -1427,5 +1492,14 @@ final class SharedTypeCases {
         Bench.check(Bench.list(merge, "unlabelled").equals("[]"), "the writer's type has no library: " + Bench.list(merge, "unlabelled"));
         bench.shareIn(archive);
         return archive;
+    }
+
+    /** One description of an agreed proposal as the host sends it. */
+    private static JsonObject filed(String text, String was, String c) {
+        JsonObject filed = new JsonObject();
+        filed.addProperty("text", text);
+        filed.addProperty("was", was);
+        if (c != null) filed.addProperty("c", c);
+        return filed;
     }
 }

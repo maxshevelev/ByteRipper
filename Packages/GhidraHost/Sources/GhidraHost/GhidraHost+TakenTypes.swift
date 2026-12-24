@@ -114,12 +114,21 @@ extension GhidraHost {
         // An agreed migration made the module's own again — apart from the
         // refresh, so a text that cannot be restored never stops L3.
         var restored: Set<String> = []
-        if let book = typeProposals {
+        if typeProposals != nil {
             var texts: [String: String] = [:]
             var descriptions: [String: String] = [:]
-            for proposal in await book.agreedMigrations(module: module.hex) {
-                for name in proposal.names { texts[name] = proposal.moduleC[name] }
-                for (name, words) in proposal.descriptions ?? [:] { descriptions[name] = words }
+            do {
+                for proposal in try await applicableTaken(module, warnings: &done.warnings) {
+                    // A description alone goes into the archive with the merge
+                    // and leaves what this module holds as it is.
+                    let only = Set(proposal.describedOnly ?? [])
+                    for name in proposal.names where !only.contains(name) { texts[name] = proposal.moduleC[name] }
+                    for (name, words) in proposal.descriptions ?? [:] where !only.contains(name) { descriptions[name] = words }
+                }
+            } catch {
+                texts = [:]
+                done.warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the "
+                    + "shared types: \(error)"))
             }
             if !texts.isEmpty {
                 do {

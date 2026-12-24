@@ -215,6 +215,7 @@ extension GhidraHost {
             journal.typesBits = types.bits
             journal.typesVersion = types.version
             if !types.proposals.isEmpty { journal.typeProposals = types.proposals }
+            for warning in types.warnings { journal.warn(.typesMerge, warning) }
             for object in types.version?.files.values.sorted() ?? [] { journal.keep(object) }
         }
         let applying = Set(journal.typeProposals ?? []).union(agreed)

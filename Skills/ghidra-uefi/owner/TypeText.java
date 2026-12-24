@@ -39,7 +39,9 @@ final class TypeText {
         if ((description == null || description.isEmpty()) && type instanceof TypeDef def) {
             description = def.getBaseDataType().getDescription();
         }
-        if (description != null && !description.isEmpty()) answer.addProperty("description", description);
+        // A function type's is Ghidra's own text ("pointer to X"), nobody's description.
+        boolean ghidras = Types.content(type) instanceof ghidra.program.model.data.FunctionDefinition;
+        if (description != null && !description.isEmpty() && !ghidras) answer.addProperty("description", description);
         DataType base = type instanceof TypeDef def ? def.getBaseDataType() : type;
         if (type instanceof TypeDef def) {
             answer.addProperty("base", def.getDataType().getPathName());

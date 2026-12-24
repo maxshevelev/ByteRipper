@@ -191,6 +191,10 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         try await host.take(board)
         _ = try await host.write(board, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
             "c": "typedef enum _ECP_CHIP_CMD { EcpRead = 0x80 } ECP_CHIP_CMD;", "library": "ite"]))
+        for c in ["typedef struct _ECP_PART { int A; } ECP_PART;", "typedef struct _ECP_HOLD { ECP_PART Part; } ECP_HOLD;",
+                  "typedef struct _ECP_ALONE { int A; } ECP_ALONE;"] {
+            _ = try await host.write(board, "/v1/type", body: try JSONSerialization.data(withJSONObject: ["c": c, "library": "ite"]))
+        }
         _ = try await host.publish(board, by: "agent")
         // The archive's version is another module's, as when another board wrote it.
         let project = await host.project(board)
@@ -199,7 +203,7 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let sidecar = try await store.readObject(try XCTUnwrap(current.files["origin.json"]))
         var origins = try XCTUnwrap(JSONSerialization.jsonObject(with: sidecar) as? [String: Any])
         let other = String(repeating: "c", count: 64)
-        for name in ["ECP_CHIP_CMD", "_ECP_CHIP_CMD"] where origins[name] != nil {
+        for name in ["ECP_CHIP_CMD", "ECP_PART", "ECP_HOLD", "ECP_ALONE"].flatMap({ [$0, "_" + $0] }) where origins[name] != nil {
             origins[name] = ["module": other, "at": "2026-12-21T00:00:00Z", "library": "ite"]
         }
         var files = current.files
@@ -234,6 +238,25 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         _ = try await host.publish(board, by: "agent")
         let next = try json(await host.read(board, "/v1/type?name=ECP_CHIP_CMD"))
         XCTAssertEqual(next["held"] as? Bool, true, "the module holds it again: \(next)")
+
+        // One proposal, two types: ECP_HOLD is made of a type this module holds
+        // otherwise and stays its own, so ECP_ALONE does not go in either.
+        _ = try await host.write(board, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _ECP_PART { int A; int Ours; } ECP_PART;"]))
+        var both = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: board.hex, reason: "both have a second field")
+        both.c = "typedef struct _ECP_HOLD { ECP_PART Part; int Second; } ECP_HOLD; typedef struct _ECP_ALONE { int A; int Second; } ECP_ALONE;"
+        both.descriptions = ["ECP_ALONE": "What stands alone."]
+        let filed = try await call(both)
+        let pair = try XCTUnwrap(filed["id"] as? String, "\(filed)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: pair, choice: .agree))
+        _ = try await call(.init(action: .vote, agent: "EC Manager", id: pair, choice: .agree))
+        let publication = try await host.publish(board, by: "agent")
+        XCTAssertTrue("\(publication.warnings)".contains("ECP_HOLD is made of a type"), "\(publication.warnings)")
+        let alone = try json(await host.read(board, "/v1/type?name=ECP_ALONE"))["shared"] as? [String: Any]
+        XCTAssertFalse((alone?["c"] as? String ?? "Second").contains("Second"), "neither went in: \(String(describing: alone))")
+        XCTAssertNil(alone?["description"], "nor its description")
+        let waiting = try await call(.init(action: .read, id: pair))
+        XCTAssertEqual(waiting["state"] as? String, "agreed", "\(waiting)")
     }
 
     /// TOOL_CONTRACTS §16.1 L2: a module whose review keeps as its own an
@@ -338,6 +361,74 @@ final class GhidraHostTypeProposalTests: XCTestCase {
                        "the agreed description goes with the text: \(String(describing: shared))")
         let applied = try await call(.init(action: .read, id: id))
         XCTAssertEqual(applied["state"] as? String, "applied", "\(applied)")
+
+        // Descriptions of two types in one proposal, no C: the publish has
+        // nothing else to do, and both reach the archive in one version.
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _SECOND_PPI { void *Stop; } SECOND_PPI;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "SECOND_PPI", "take_shared": true]))
+        _ = try await host.publish(taker, by: "agent")
+        var words = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex, reason: "their callers")
+        words.descriptions = ["TAKEN_PPI": "The PPI that runs.", "SECOND_PPI": "The PPI that stops."]
+        let described = try await call(words)
+        let wordsID = try XCTUnwrap(described["id"] as? String, "\(described)")
+        XCTAssertEqual(described["description_only"] as? [String], ["SECOND_PPI", "TAKEN_PPI"], "\(described)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: wordsID, choice: .agree))
+        _ = try await call(.init(action: .vote, agent: "Review Manager", id: wordsID, choice: .agree))
+        _ = try await host.publish(taker, by: "agent")
+        for (name, text) in words.descriptions ?? [:] {
+            let now = try json(await host.read(writer, "/v1/type?name=\(name)"))["shared"] as? [String: Any]
+            XCTAssertEqual(now?["description"] as? String, text, "\(String(describing: now))")
+        }
+        let done = try await call(.init(action: .read, id: wordsID))
+        XCTAssertEqual(done["state"] as? String, "applied", "\(done)")
+
+        // One type grows and the one it stands in is only described: the
+        // holder's later field moves in the same publish, which is no change
+        // of the archive by anybody else.
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _HOLDS_PPI { SECOND_PPI Inner; unsigned int Tail; } HOLDS_PPI;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "HOLDS_PPI", "take_shared": true]))
+        _ = try await host.publish(taker, by: "agent")
+        var grown = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex, reason: "Start is read")
+        grown.c = "typedef struct _SECOND_PPI { void *Stop; void *Start; } SECOND_PPI;"
+        grown.descriptions = ["HOLDS_PPI": "The PPI and what follows it."]
+        let growing = try await call(grown)
+        let grownID = try XCTUnwrap(growing["id"] as? String, "\(growing)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: grownID, choice: .agree))
+        _ = try await call(.init(action: .vote, agent: "Review Manager", id: grownID, choice: .agree))
+        _ = try await host.publish(taker, by: "agent")
+        let holds = try json(await host.read(writer, "/v1/type?name=HOLDS_PPI"))["shared"] as? [String: Any]
+        XCTAssertEqual(holds?["description"] as? String, "The PPI and what follows it.", "\(String(describing: holds))")
+        let inner = try json(await host.read(writer, "/v1/type?name=SECOND_PPI"))["shared"] as? [String: Any]
+        XCTAssertTrue((inner?["c"] as? String ?? "").contains("Start"), "\(String(describing: inner))")
+        let grew = try await call(.init(action: .read, id: grownID))
+        XCTAssertEqual(grew["state"] as? String, "applied", "\(grew)")
+
+        // The writer's description of a type is applied while the taker's copy
+        // has the old one; the taker's change of its C does not bring that back.
+        _ = try await host.publish(writer, by: "agent")
+        func agree(_ request: TypeProposalBook.Request) async throws {
+            let made = try await call(request)
+            let id = try XCTUnwrap(made["id"] as? String, "\(made)")
+            _ = try await call(.init(action: .vote, agent: "Verifier", id: id, choice: .agree))
+            _ = try await call(.init(action: .vote, agent: "Review Manager", id: id, choice: .agree))
+        }
+        var newer = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: writer.hex, reason: "said better")
+        newer.descriptions = ["TAKEN_PPI": "Said by the writer."]
+        try await agree(newer)
+        _ = try await host.publish(writer, by: "agent")
+        var wider = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex, reason: "Last is read")
+        wider.c = "typedef struct _TAKEN_PPI { unsigned int Size; unsigned int Flags; void *Run; void *Last; } TAKEN_PPI;"
+        try await agree(wider)
+        _ = try await host.publish(taker, by: "agent")
+        let both = try json(await host.read(writer, "/v1/type?name=TAKEN_PPI"))["shared"] as? [String: Any]
+        XCTAssertTrue((both?["c"] as? String ?? "").contains("Last"), "\(String(describing: both))")
+        XCTAssertEqual(both?["description"] as? String, "Said by the writer.", "\(String(describing: both))")
     }
 
     /// TOOL_CONTRACTS §16.1 L2: a type the module wrote is held once the archive

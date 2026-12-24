@@ -2343,7 +2343,10 @@
       names.map((name) => h("div", { class: "type-conflict" },
         h("div", { class: "doc-title mono", text: name }),
         h("div", { class: "muted", text: `Shared copy written by ${(p.origins || {})[name] ? String(p.origins[name]).slice(0, 12) : "a module not known here"}` }),
-        diffView("Shared now", p.shared_c[name], `${p.name || "module"} (proposed)`, p.module_c[name]))),
+        (p.description_only || []).includes(name)
+          ? h("div", { class: "muted", text: "Its C stays as it is; the description changes." })
+          : diffView("Shared now", p.shared_c[name], `${p.name || "module"} (proposed)`, p.module_c[name]),
+        (p.descriptions || {})[name] ? diffView("Description now", p.shared_descriptions ? p.shared_descriptions[name] : "(not recorded when this was filed)", "Description (proposed)", p.descriptions[name]) : null)),
       Object.entries(p.entries || {}).sort(([a], [b]) => a.localeCompare(b)).map(([id, entry]) => h("div", { class: "type-conflict" },
         h("div", { class: "doc-title mono", text: `${entry.name} · registry entry ${id}` }),
         h("div", { class: "muted", text: `Version ${entry.version ?? "?"}, the review of ${entry.held_by ? String(entry.held_by).slice(0, 12) : "a module not known here"}${entry.proposed_name && entry.proposed_name !== entry.name ? `; this module names it ${entry.proposed_name}` : ""}` }),
