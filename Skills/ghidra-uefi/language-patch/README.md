@@ -436,9 +436,9 @@ they did not.
   KbdMcuSyncReg3FromHostMode's `gKbdMcuReg3Sync` and
   `gEcRam.HostFeatureFlags` around its calls. Why they do is not examined.
 
-# The decompiler patch: a short return tail in each branch (tail-split-1)
+# The decompiler patch: a short return tail in each branch (tail-split-2)
 
-`tail-split-1.patch` is applied after `multibit-fields-1`. It changes
+`tail-split-2.patch` is applied after `multibit-fields-1`. It changes
 `ActionReturnSplit::isSplittable` and `ActionInferTypes::apply`
 (`blockaction.cc`, `coreaction.cc`), `CloneBlockOps::patchInputs`
 (`funcdata_block.cc`) and adds a counter to `Funcdata` (`funcdata.hh`,
@@ -453,6 +453,16 @@ when it holds nothing but the return, so every other branch prints as
 branch that jumps to it, a store included: the tail holds no call and no branch,
 and reads only what its block computes or receives.
 
+A tail stays shared, with its `goto`, when a local is a pointer whose type is
+locked at the tail's start, where the branches join. The first version copied
+it too: each copy read through its branch's own value, which has not that type,
+and a function that read a field there lost its C ("PTRSUB off of non
+structured pointer type", issue 38a67869, GetNextRootBridge in PciHostBridge).
+A tail that only returns is copied as stock does. Not covered: a rule that
+moves the locked pointer from the join to an operation both branches share
+(`RulePushMulti`) leaves a join without a lock; no function that does it is
+known. The cases are `tests/owner/TailCases.java`.
+
 Each round of copies adds varnodes to type. Stock stops type propagation after
 seven passes and prints `Type propagation algorithm not settling`; the patch
 allows one pass more for each round of copies, at most eight.
@@ -461,6 +471,8 @@ allows one pass more for each round of copies, at most eight.
 
 - The marker `byteripper-decompiler-patch` names it, so a module's recipe
   changes and the next publish writes a new artifact.
+- The numbers below are of the first version, `tail-split-1`; the second leaves
+  some tails shared, and how many is not counted yet.
 - ItEcNmD562 (889159a7): `goto` from 628 to 400, functions with a `goto` from
   86 to 74. ItEcNmD711 (d9039697): 391 to 335, 85 to 77. The C grows by about
   250 and 130 lines.
@@ -475,7 +487,7 @@ allows one pass more for each round of copies, at most eight.
 
 # The decompiler patch: a tree of compares as a switch (compare-switch-1)
 
-`compare-switch-1.patch` is applied after `tail-split-1`. It adds
+`compare-switch-1.patch` is applied after `tail-split-2`. It adds
 `ActionCompareSwitch` (`blockaction.cc`, `blockaction.hh`), run once after the
 main loop, and `JumpTable::synthesize` (`jumptable.cc`, `jumptable.hh`); it
 changes `CollapseStructure::ruleBlockSwitch` (`blockaction.cc`), the comment
@@ -516,7 +528,7 @@ jump and rewrite their references.
 
 ## What depends on it
 
-- The marker names it after `tail-split-1`.
+- The marker names it after `tail-split-2`.
 - ItEcNmD562: `goto` from 400 to 361 (628 stock), switches from 2 to 96;
   AcpiEc_RunEcRamCommand from 29 `goto`s to 0, ChgPdcPort0AlertStep 24 to 1,
   ChgPdcPort1AlertStep 23 to 1, ChgUcsiControlWrite 32 to 7. ItEcNmD711: 335 to

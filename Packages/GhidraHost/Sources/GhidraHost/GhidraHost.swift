@@ -1655,6 +1655,7 @@ public actor GhidraHost {
     /// line here, or every module published with the old one is refused.
     static let supersededPatches: [String: [String]] = [
         "enum-values-2": ["enum-complement-1"],
+        "tail-split-2": ["tail-split-1"],
     ]
 
     /// Whether `text` is one or more of `names` joined by `-`, in any order.

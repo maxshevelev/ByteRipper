@@ -90,6 +90,11 @@ final class GhidraHostUnitTests: XCTestCase {
         let renamed = "code-v10-types5-ghidra-12.2-lang-descriptor-tables-1-decomp-stack-params-1-equates-1-enum-complement-1"
         XCTAssertFalse(refused("descriptor-tables-1", "stack-params-1+equates-1+enum-values-2", over: renamed))
         XCTAssertTrue(refused("descriptor-tables-1", "stack-params-1+equates-1", over: renamed))
+        // Also where the last publish names its patches by their codes.
+        let coded = "code-v14-types5-ghidra-12.2-lang-descriptor-tables-1-decomp-"
+            + ["stack-params-1", "tail-split-1"].map(GhidraHost.patchCode).joined(separator: "-")
+        XCTAssertFalse(refused("descriptor-tables-1", "stack-params-1+tail-split-2", over: coded))
+        XCTAssertTrue(refused("descriptor-tables-1", "stack-params-1", over: coded))
         XCTAssertTrue(GhidraHost.languagePatchRefusal(language: nil, decompiler: nil, over: both)?
             .contains("this Ghidra has no language patch") == true)
         // A name that only starts like a patch here is not that patch.

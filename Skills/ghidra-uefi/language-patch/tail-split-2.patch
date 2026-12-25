@@ -1,32 +1,41 @@
 diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc
---- a/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
-+++ b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-02 15:22:21
-@@ -2253,19 +2253,30 @@
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-26 00:00:00
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc	2026-12-26 00:00:00
+@@ -2253,19 +2253,39 @@
    list<PcodeOp *>::const_iterator iter;
    PcodeOp *op;
  
 +  // A short tail (byteripper tail-split): a few operations that compute and
 +  // store, ending in the RETURN, are copied into each goto that reaches them,
 +  // as a lone RETURN is. A call, an INDIRECT or a branch keeps it shared.
++  // So does a pointer whose type is locked where the branches join: each copy
++  // would read through its branch's own value, which has not that type, and a
++  // field of it could not be printed.
 +  int4 work = 0;
++  bool typedJoin = false;
    for(iter=b->beginOp();iter!=b->endOp();++iter) {
      op = *iter;
      OpCode opc = op->code();
-     if (opc == CPUI_MULTIEQUAL) continue;
+-    if (opc == CPUI_MULTIEQUAL) continue;
 -    if ((opc == CPUI_COPY)||(opc == CPUI_RETURN)) {
 -      for(int4 i=0;i<op->numInput();++i) {
 -	if (op->getIn(i)->isConstant()) continue;
 -	if (op->getIn(i)->isAnnotation()) continue;
 -	if (op->getIn(i)->isFree()) return false;
 -      }
++    if (opc == CPUI_MULTIEQUAL) {
++      Varnode *joined = op->getOut();
++      if (joined->isTypeLock() && joined->getType()->getMetatype() == TYPE_PTR) typedJoin = true;
+       continue;
+     }
+-    return false;
 +    // An INDIRECT a store in the block makes is copied with it.
 +    if (opc == CPUI_INDIRECT) {
 +      PcodeOp *iop = PcodeOp::getOpFromConst(op->getIn(1)->getAddr());
 +      if (iop == (PcodeOp *)0 || iop->getParent() != b || iop->code() != CPUI_STORE) return false;
 +      if (op->getIn(0)->isFree()) return false;
-       continue;
-     }
--    return false;
++      continue;
++    }
 +    if (op->isCall() || opc == CPUI_CBRANCH || opc == CPUI_BRANCHIND)
 +      return false;
 +    for(int4 i=0;i<op->numInput();++i) {
@@ -36,10 +45,11 @@ diff -ruN a/Ghidra/Features/Decompiler/src/decompile/cpp/blockaction.cc b/Ghidra
 +    }
 +    if (opc != CPUI_COPY && opc != CPUI_RETURN && opc != CPUI_BRANCH) work += 1;
 +    if (work > 6) return false;
++    if (typedJoin && work > 0) return false;
    }
    return true;
  }
-@@ -2321,6 +2332,7 @@
+@@ -2321,6 +2341,7 @@
      }
    }
  
