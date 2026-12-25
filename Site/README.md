@@ -35,7 +35,7 @@ The system disk is small, so everything the films are made of and made into live
 1. **An outline sits exactly on its object.** Its rectangle comes from the page (a menu item's own borders) or is measured from the program's own highlight in the frame, never computed from a grid or a label. It leaves the highlight's colour visible.
 2. **The control that is used is in the frame**: a menu is shown together with the button that opened it, and the chosen item is highlighted under the pointer before the click.
 3. **The pointer leads the eye.** At each key step it goes to the place the caption speaks of, and stops beside it without covering it.
-4. **A pause after each key step**, long enough to read the caption and find the place; and 2.2 s of rest on the last frame of a scene before the next title.
+4. **A pause after each key step**, long enough to read the caption and find the place; and 2.2 s of rest on the last frame of a scene before the next title. In a voiced film the last frame stays 1.2 s after the scene's last line, and the next title stands 2.2 s.
 5. **A caption says what the viewer can see.** A comparison ("shorter", "changed") needs a difference visible at a glance; otherwise choose another example.
 6. **A value is brought close**: text or bytes to be read are zoomed until they can be read, then the camera goes back.
 7. **The film ends on the closing card** (`Z.end`): the logo, one sentence on what the film showed, the platforms and the address. It stays to the last frame.

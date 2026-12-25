@@ -1,0 +1,762 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Открываем дамп",
+     "say": "Серийный номер платы и ключ виндоус записаны в прошивке, но каждый производитель хранит их по-своему. Байт-риппер находит эти данные в дампах многих производителей."
+    },
+    {
+     "at": 0.2,
+     "hold": 3.2,
+     "pause": 0.4,
+     "text": "Открываем дамп",
+     "say": "Откроем дамп и дерево «Структуры уйефи» в меню «Инструменты»."
+    },
+    {
+     "at": 6.6,
+     "hold": 7.6,
+     "pause": 0.8,
+     "text": "Если данные платы найдены, здесь есть кнопка DMI",
+     "say": "Если программа находит данные платы, на панели появляется кнопка ди-эм-ай."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка Lenovo DMI ведёт к данным платы",
+     "say": "Начнём с леново. Кнопка «леново ди-эм-ай» ведёт к данным платы."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Данные хранятся в BIOS-регионе, между EC и NVRAM",
+     "say": "Они хранятся в биос-регионе, между прошивкой йе це и эн-ви-рам. Миникарта показывает, где именно.",
+     "fix": [
+      [
+       "й\\+?е\\+?\\+? \\+?ц\\+?е\\+?",
+       "йе ц+е"
+      ]
+     ]
+    },
+    {
+     "at": 7.7,
+     "hold": 9.0,
+     "pause": 0.5,
+     "text": "Серийный номер платы. В дампе он закодирован",
+     "say": "Это серийный номер платы. В дампе он хранится закодированным."
+    },
+    {
+     "at": 11.9,
+     "hold": 13.2,
+     "pause": 0.8,
+     "text": "Ключ Windows",
+     "say": "А это ключ виндоус."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка ASUS DMI",
+     "say": "А у асус своя кнопка. Она называется асус ди-эм-ай."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Хранилище GPNV: действующие записи и старые копии",
+     "say": "Данные лежат в хранилище джипиэнви. В нём действующие записи и их старые копии.",
+     "fix": [
+      [
+       "д\\+?ж\\+?и\\+?п\\+?и\\+?э\\+?н\\+?в\\+?и\\+?",
+       "джипиэнв+и"
+      ]
+     ]
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "MFG0: серийные номера",
+     "say": "Запись эм-эф-джи-ноль хранит серийные номера.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\+?-\\+?э\\+?ф\\+?\\+?-\\+?д\\+?ж\\+?и\\+?\\+?-\\+?н\\+?о\\+?л\\+?ь\\+?",
+       "эм-эф-джи-н+оль"
+      ]
+     ]
+    },
+    {
+     "at": 15.5,
+     "hold": 17.3,
+     "pause": 0.8,
+     "text": "OA30: ключ Windows",
+     "say": "Запись о-а три-ноль хранит ключ виндоус."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка Acer DMI",
+     "say": "Дальше эйсер и кнопка «эйсер ди-эм-ай»."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Область размером 8 КБ среди незанятых байтов",
+     "say": "Данные платы занимают область в восемь килобайт среди свободных байтов."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "Серийный номер системы",
+     "say": "Здесь серийный номер системы."
+    },
+    {
+     "at": 15.5,
+     "hold": 17.3,
+     "pause": 0.8,
+     "text": "Серийный номер платы. Ключа Windows здесь нет",
+     "say": "А это серийный номер платы. Ключа виндоус в этой области нет."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.4,
+     "text": "Поиск по шаблону: ?? означает любой байт",
+     "say": "Ключ виндоус у эйсер хранится отдельно. Найдём его поиском по шаблону."
+    },
+    {
+     "at": 3.8,
+     "hold": 4.4,
+     "pause": 0.4,
+     "text": "Поиск по шаблону: ?? означает любой байт",
+     "say": "Два вопросительных знака в шаблоне означают любой байт."
+    },
+    {
+     "at": 5.0,
+     "hold": 6.0,
+     "pause": 0.5,
+     "text": "1D – длина ключа, 29 знаков. 2D – дефис после пяти знаков",
+     "say": "Байт один-дээ задаёт длину ключа, двадцать девять знаков, а два-дээ — это дефис после первых пяти знаков.",
+     "fix": []
+    },
+    {
+     "at": 9.0,
+     "hold": 10.6,
+     "pause": 0.5,
+     "text": "Одно совпадение: ключ Windows этой машины",
+     "say": "Одно совпадение. Это ключ виндоус этой машины."
+    },
+    {
+     "at": 14.3,
+     "hold": 14.4,
+     "pause": 0.3,
+     "text": "Показать в дереве узел под курсором",
+     "say": "Где он хранится? Это покажет кнопка «Показать в дереве узел под курсором»."
+    },
+    {
+     "at": 16.6,
+     "hold": 17.0,
+     "pause": 0.8,
+     "text": "Ключ хранится в области MSDM Table, рядом с NVRAM",
+     "say": "Ключ лежит в области эм-эс-ди-эм-тэйбл, рядом с эн-ви-рам.",
+     "fix": [
+      [
+       "э\\+?м\\+?\\+?-\\+?э\\+?с\\+?\\+?-\\+?д\\+?и\\+?\\+?-\\+?э\\+?м\\+?\\+?-\\+?т\\+?э\\+?й\\+?б\\+?л\\+?",
+       "эм-эс-ди-эм-т+эйбл"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Сжатая секция LZMA: в ней модули BIOS",
+     "say": "В этом дампе есть и ещё один ключ. Он лежит в сжатой секции эл-зэ-эм-аа с модулями биоса."
+    },
+    {
+     "at": 4.0,
+     "hold": 4.8,
+     "pause": 0.3,
+     "text": "Открыть распакованное тело",
+     "say": "Откроем её распакованное тело."
+    },
+    {
+     "at": 7.0,
+     "hold": 8.0,
+     "pause": 0.4,
+     "text": "Содержимое секции открыто в панели фрагмента",
+     "say": "Содержимое секции открылось в панели фрагмента."
+    },
+    {
+     "at": 10.0,
+     "hold": 10.6,
+     "pause": 0.4,
+     "text": "Тот же поиск, теперь в распакованной секции",
+     "say": "Повторим тот же поиск, теперь в распакованной секции."
+    },
+    {
+     "at": 13.8,
+     "hold": 15.4,
+     "pause": 0.5,
+     "text": "Это ключ-заготовка Acer, а не ключ этой машины",
+     "say": "Ключ нашёлся, но это не ключ этой машины, а заготовка эйсер."
+    },
+    {
+     "at": 18.8,
+     "hold": 19.2,
+     "pause": 0.8,
+     "text": "Он одинаков во всех проверенных дампах Acer и в чистом BIOS",
+     "say": "Он одинаков во всех проверенных дампах эйсер и в чистом биосе."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка HP DMI",
+     "say": "У ноутбуков эйч-пи своя кнопка. Она называется эйч-пи ди-эм-ай."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Данные хранятся в NVRAM, в переменной HP_MUD",
+     "say": "Данные хранятся в эн-ви-рам, в переменной эйч-пи мад."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "Серийный номер",
+     "say": "Вот серийный номер."
+    },
+    {
+     "at": 14.0,
+     "hold": 15.2,
+     "pause": 0.8,
+     "text": "Рядом: SKU, CT-номер, модель и UUID",
+     "say": "Рядом с ним лежат код эс-кей-юу, номер си-тии, модель машины и идентификатор ю-ю-ай-дии.",
+     "fix": []
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка Insyde DMI: в основе этого BIOS – код Insyde",
+     "say": "У хуа-вей кнопка называется «инсайд ди-эм-ай», потому что в основе этого биоса лежит код инсайд.",
+     "fix": [
+      [
+       "х\\+?у\\+?а\\+?\\+?-\\+?в\\+?е\\+?й\\+?",
+       "хуа-в+ей"
+      ]
+     ]
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Записи идут журналом: новые добавляются после старых",
+     "say": "Записи идут журналом, и новые добавляются после старых."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "Старая запись серийного номера: «Заменена»",
+     "say": "Это старая запись серийного номера, она помечена как заменённая."
+    },
+    {
+     "at": 15.5,
+     "hold": 17.3,
+     "pause": 0.5,
+     "text": "Действующая запись серийного номера",
+     "say": "А это действующая запись серийного номера."
+    },
+    {
+     "at": 21.8,
+     "hold": 23.6,
+     "pause": 0.8,
+     "text": "Ключ Windows хранится рядом, в области MSDM Table",
+     "say": "Ключ виндоус хранится рядом, в области эм-эс-ди-эм, тейбл."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка Panasonic DMI",
+     "say": "У панасоник кнопка «панасоник ди-эм-ай»."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Отдельная область с каталогом записей",
+     "say": "Данные лежат в отдельной области с каталогом записей."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "Запись 0x03: серийный номер",
+     "say": "Запись ноль-три хранит серийный номер."
+    },
+    {
+     "at": 16.0,
+     "hold": 17.8,
+     "pause": 0.8,
+     "text": "Запись 0x16: ключ Windows",
+     "say": "Запись один-шесть хранит ключ виндоус."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "Кнопка Apple DMI",
+     "say": "И последний производитель, эппл. Его кнопка называется эппл ди-эм-ай."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Хранилище SysF внутри NVRAM",
+     "say": "Данные лежат в хранилище сис-эф внутри эн-ви-рам.",
+     "fix": [
+      [
+       "с\\+?и\\+?с\\+?\\+?-\\+?э\\+?ф\\+?",
+       "сис-+эф"
+      ]
+     ]
+    },
+    {
+     "at": 7.7,
+     "hold": 9.0,
+     "pause": 0.4,
+     "text": "Примечание: серийный номер не соответствует номеру платы",
+     "say": "Программа выводит примечание, что серийный номер начинается не так, как серийный номер платы."
+    },
+    {
+     "at": 12.0,
+     "hold": 13.0,
+     "pause": 0.6,
+     "text": "Примечание: серийный номер не соответствует номеру платы",
+     "say": "У штатного мака оба номера начинаются с кода завода."
+    },
+    {
+     "at": 16.9,
+     "hold": 18.6,
+     "pause": 0.4,
+     "text": "Серийный номер начинается с DGK",
+     "say": "Здесь серийный номер начинается с ди-джи-кей."
+    },
+    {
+     "at": 21.7,
+     "hold": 22.9,
+     "pause": 0.8,
+     "text": "Номер платы – с C02: серийный изменён или с другой машины",
+     "say": "А номер платы начинается с си-ноль-два. Значит, серийный номер изменён или перенесён с другой машины."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "text": "",
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "text": "",
+    "say": "Данные платы в дампах леново, асус, эйсер, эйч-пии, хуа-вей, панасоник и эппл. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2,
+    "fix": [
+     [
+      "х\\+?у\\+?а\\+?\\+?-\\+?в\\+?е\\+?й\\+?",
+      "хуа-в+ей"
+     ]
+    ]
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Opening a dump",
+     "say": "The board serial number and the Windows key are written into the firmware, but every manufacturer stores them its own way. Byte Ripper finds this data in dumps from many manufacturers."
+    },
+    {
+     "at": 0.2,
+     "hold": 3.2,
+     "pause": 0.4,
+     "text": "Opening a dump",
+     "say": "We open a dump, then the UEFI Structure tree from the Tools menu."
+    },
+    {
+     "at": 6.6,
+     "hold": 7.6,
+     "pause": 0.8,
+     "text": "When the board’s data is found, the DMI button is here",
+     "say": "When the program finds the board's data, a D-M-I button appears on the panel."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The Lenovo DMI button leads to the board’s data",
+     "say": "We start with Lenovo. The Lenovo D-M-I button leads to the board's data."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "The data is in the BIOS region, between the EC and NVRAM",
+     "say": "It is kept in the BIOS region, between the E-C firmware and N-V-RAM. The minimap shows exactly where."
+    },
+    {
+     "at": 7.7,
+     "hold": 9.0,
+     "pause": 0.5,
+     "text": "The board’s serial number. In the dump it is encoded",
+     "say": "This is the board serial number. In the dump it is stored encoded."
+    },
+    {
+     "at": 11.9,
+     "hold": 13.2,
+     "pause": 0.8,
+     "text": "The Windows key",
+     "say": "And this is the Windows key."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The ASUS DMI button",
+     "say": "ASUS has its own button too. It is called ASUS D-M-I."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "The GPNV store: current entries and old copies",
+     "say": "The data is in the G-P-N-V store. It holds the current entries and old copies of them."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "MFG0: the serial numbers",
+     "say": "The M-F-G-zero entry holds the serial numbers."
+    },
+    {
+     "at": 15.5,
+     "hold": 17.3,
+     "pause": 0.8,
+     "text": "OA30: the Windows key",
+     "say": "The O-A three-zero entry holds the Windows key."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The Acer DMI button",
+     "say": "Next comes Acer, with the Acer D-M-I button."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "An 8 KB area among unused bytes",
+     "say": "The board's data takes an eight-kilobyte area among unused bytes."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "The system serial number",
+     "say": "Here is the system serial number."
+    },
+    {
+     "at": 15.5,
+     "hold": 17.3,
+     "pause": 0.8,
+     "text": "The board’s serial number. There is no Windows key here",
+     "say": "And this is the board serial number. There is no Windows key in this area."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.4,
+     "text": "Searching by a pattern, where ?? stands for any byte",
+     "say": "Acer keeps the Windows key apart. We find it with a pattern search."
+    },
+    {
+     "at": 3.8,
+     "hold": 4.4,
+     "pause": 0.4,
+     "text": "Searching by a pattern, where ?? stands for any byte",
+     "say": "Two question marks in the pattern stand for any byte."
+    },
+    {
+     "at": 5.0,
+     "hold": 6.0,
+     "pause": 0.5,
+     "text": "1D: the key’s length, 29. 2D: the dash after five characters",
+     "say": "The byte one-D gives the key's length, twenty-nine characters, and two-D is the dash after the first five."
+    },
+    {
+     "at": 9.0,
+     "hold": 10.6,
+     "pause": 0.5,
+     "text": "One match: the Windows key of this machine",
+     "say": "One match. It is this machine's Windows key."
+    },
+    {
+     "at": 14.3,
+     "hold": 14.4,
+     "pause": 0.3,
+     "text": "Show the node under the caret in the tree",
+     "say": "Where is it kept? The Show the node under the caret in the tree button tells."
+    },
+    {
+     "at": 16.6,
+     "hold": 17.0,
+     "pause": 0.8,
+     "text": "The key is in the MSDM Table area, near the NVRAM",
+     "say": "The key lies in the M-S-D-M Table area, near N-V-RAM."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The compressed LZMA section holds the BIOS modules",
+     "say": "This dump holds one more key. It lies in the compressed L-Z-M-A section with the BIOS modules."
+    },
+    {
+     "at": 4.0,
+     "hold": 4.8,
+     "pause": 0.3,
+     "text": "Open Decompressed Body",
+     "say": "We open its decompressed body."
+    },
+    {
+     "at": 7.0,
+     "hold": 8.0,
+     "pause": 0.4,
+     "text": "The contents of the section in a fragment panel",
+     "say": "The section's contents open in a fragment panel."
+    },
+    {
+     "at": 10.0,
+     "hold": 10.6,
+     "pause": 0.4,
+     "text": "The same search, now in the decompressed section",
+     "say": "We run the same search, now in the decompressed section."
+    },
+    {
+     "at": 13.8,
+     "hold": 15.4,
+     "pause": 0.5,
+     "text": "This is Acer’s placeholder, not this machine’s key",
+     "say": "The program finds a key, but it is not this machine's key. It is Acer's placeholder."
+    },
+    {
+     "at": 18.8,
+     "hold": 19.2,
+     "pause": 0.8,
+     "text": "It is the same in every Acer dump checked and in a clean BIOS",
+     "say": "It is the same in every Acer dump checked and in a clean BIOS."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The HP DMI button",
+     "say": "HP has its own button too. It is called HP D-M-I."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "The data is kept in NVRAM, in the HP_MUD variable",
+     "say": "The data is kept in N-V-RAM, in the H-P-MUD variable."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "The serial number",
+     "say": "Here is the serial number."
+    },
+    {
+     "at": 14.0,
+     "hold": 15.2,
+     "pause": 0.8,
+     "text": "Beside it: SKU, CT number, model and UUID",
+     "say": "Beside it are the S-K-U, the C-T number, the model and the U-U-I-D."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The Insyde DMI button: this BIOS is based on Insyde",
+     "say": "For Huawei, the button is Insyde D-M-I, because this BIOS is built on Insyde code."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "A log of records: new ones are added after the old",
+     "say": "The records form a log, and new ones are added after the old."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "An old record of the serial number: “Replaced”",
+     "say": "This is an old record of the serial number, marked as replaced."
+    },
+    {
+     "at": 15.5,
+     "hold": 17.3,
+     "pause": 0.5,
+     "text": "The serial number record in force",
+     "say": "And this is the serial number record in force."
+    },
+    {
+     "at": 21.8,
+     "hold": 23.6,
+     "pause": 0.8,
+     "text": "The Windows key is next to it, in the MSDM Table area",
+     "say": "The Windows key is kept next to it, in the M-S-D-M Table area."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The Panasonic DMI button",
+     "say": "For Panasonic, the button is Panasonic D-M-I."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "An area of its own with a directory of records",
+     "say": "The data lies in an area of its own, with a directory of records."
+    },
+    {
+     "at": 9.2,
+     "hold": 11.0,
+     "pause": 0.5,
+     "text": "Record 0x03: the serial number",
+     "say": "Record zero-three holds the serial number."
+    },
+    {
+     "at": 16.0,
+     "hold": 17.8,
+     "pause": 0.8,
+     "text": "Record 0x16: the Windows key",
+     "say": "Record one-six holds the Windows key."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.2,
+     "pause": 0.4,
+     "text": "The Apple DMI button",
+     "say": "And the last manufacturer, Apple. The Apple D-M-I button."
+    },
+    {
+     "at": 3.6,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "The SysF store inside NVRAM",
+     "say": "The data lies in the Sys-F store inside N-V-RAM."
+    },
+    {
+     "at": 7.7,
+     "hold": 9.0,
+     "pause": 0.4,
+     "text": "The note: the serial number does not match the board’s",
+     "say": "The program adds a note: the serial number does not begin the way the board's serial number does."
+    },
+    {
+     "at": 12.0,
+     "hold": 13.0,
+     "pause": 0.6,
+     "text": "The note: the serial number does not match the board’s",
+     "say": "On a Mac as it left the factory, both begin with the factory's code."
+    },
+    {
+     "at": 16.9,
+     "hold": 18.6,
+     "pause": 0.4,
+     "text": "The serial number begins with DGK",
+     "say": "Here the serial number begins with D-G-K."
+    },
+    {
+     "at": 21.7,
+     "hold": 22.9,
+     "pause": 0.8,
+     "text": "The board’s begins with C02: changed, or from another machine",
+     "say": "The board's begins with C-zero-two. So the serial number was changed, or it came from another machine."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "text": "",
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "text": "",
+    "say": "The board's data in dumps from Lenovo, ASUS, Acer, HP, Huawei, Panasonic and Apple. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}
