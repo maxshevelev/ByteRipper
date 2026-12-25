@@ -64,7 +64,9 @@ import UEFIImage
     /// The last verdicts, with the content generation each was reached at: a
     /// side is hashed again only after its bytes could have changed.
     private var checked: (generation: Int, state: State)?
-    private var childChecked: (generation: Int, changed: Bool)?
+    private var childChecked: (generation: Int, content: SHA256.Digest?)?
+    /// Whether the tab's bytes were ever put back, for `hasChanges`.
+    private var wasPutBack = false
 
     /// - Parameter content: the tab's bytes as it opens with them.
     init?(
@@ -125,15 +127,23 @@ import UEFIImage
     }
 
     /// Whether `child` — the tab this origin belongs to — holds anything the
-    /// parent does not have back yet.
+    /// parent does not have back yet: an edit since the last update, or one
+    /// that was put back and is no longer there, the update undone in the
+    /// parent or its bytes changed since — also when the parent was closed
+    /// after that. A part never put back and not edited has nothing to lose,
+    /// whatever its parent does.
     func hasChanges(in child: PaneViewModel) -> Bool {
         guard let document = child.document else { return false }
         let generation = child.contentGeneration
-        if let childChecked, childChecked.generation == generation { return childChecked.changed }
-        let changed = (try? document.read(at: 0, length: Int(document.size)))
-            .map { SHA256.hash(data: $0) != baseline } ?? true
-        childChecked = (generation, changed)
-        return changed
+        if childChecked?.generation != generation {
+            childChecked = (generation, (try? document.read(at: 0, length: Int(document.size)))
+                .map { SHA256.hash(data: $0) })
+        }
+        guard let content = childChecked?.content else { return true }
+        if content != baseline { return true }
+        // A closed parent leaves the last verdict on it in `checked`.
+        let now = state
+        return wasPutBack && (now == .sourceChanged || now == .parentClosed && checked?.state == .sourceChanged)
     }
 
     /// What Update in Parent would do with `child`'s bytes (§3, §4): hand them
@@ -165,6 +175,7 @@ import UEFIImage
         fileprivate let fingerprint: SHA256.Digest?
         fileprivate let baseline: SHA256.Digest
         fileprivate let sourceRange: Range<UInt64>
+        fileprivate let wasPutBack: Bool
     }
 
     /// Takes `tabBytes` as what the tab holds and `sourceBytes` at
@@ -172,10 +183,12 @@ import UEFIImage
     /// the change notice it posts already finds the link intact and nothing
     /// left to put back. Hands back what to restore if the write fails.
     func adopt(tabBytes: [UInt8], sourceBytes: [UInt8], sourceRange newRange: Range<UInt64>) -> Snapshot {
-        let snapshot = Snapshot(fingerprint: fingerprint, baseline: baseline, sourceRange: sourceRange)
+        let snapshot = Snapshot(fingerprint: fingerprint, baseline: baseline, sourceRange: sourceRange,
+                                wasPutBack: wasPutBack)
         fingerprint = SHA256.hash(data: sourceBytes)
         baseline = SHA256.hash(data: tabBytes)
         sourceRange = newRange
+        wasPutBack = true
         checked = nil
         childChecked = nil
         return snapshot
@@ -185,6 +198,7 @@ import UEFIImage
         fingerprint = snapshot.fingerprint
         baseline = snapshot.baseline
         sourceRange = snapshot.sourceRange
+        wasPutBack = snapshot.wasPutBack
         checked = nil
         childChecked = nil
     }

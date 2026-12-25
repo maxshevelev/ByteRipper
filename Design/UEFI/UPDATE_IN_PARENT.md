@@ -84,7 +84,9 @@ A tab opened from a part of another document carries an **origin**:
   hash of the zone's range, or of the outermost compressed section's bytes in
   the file. It is what tells, later, whether the parent changed under the tab.
 - **The baseline** — the tab's own content at extraction, or at the last update:
-  what "has changes to put back" is measured against.
+  what "has changes to put back" is measured against. A part that was put
+  back has changes again once the source's bytes in the parent are no longer
+  those the update wrote: the update undone there, or the bytes changed since.
 
 The origin lives in memory, with the documents. It is not written anywhere and
 does not survive quitting: a tab saved to disk is a file, and a file has no

@@ -1833,7 +1833,11 @@ final class FilePaneView: NSView {
         parentChangeObserver = NotificationCenter.default.addObserver(
             forName: PaneViewModel.contentDidChangeNotification, object: parent, queue: nil
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateLink() }
+            MainActor.assumeIsolated {
+                self?.updateLink()
+                // The part's own dock marks its pill; the parent may be in another tab.
+                self?.onHeaderChanged?()
+            }
         }
     }
 

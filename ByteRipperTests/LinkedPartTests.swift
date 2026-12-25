@@ -1029,6 +1029,60 @@ final class LinkedPartTests: XCTestCase {
         _ = try controller.windowModel.pane1.undo()
         XCTAssertEqual(try byte(at: 0x110, of: controller.windowModel.pane1), 0xAA)
         XCTAssertEqual(origin.state, .sourceChanged, "the parent no longer holds what the tab put back")
+        XCTAssertTrue(origin.hasChanges(in: pane), "the edit is in the tab alone again")
+
+        _ = try controller.windowModel.pane1.redo()
+        XCTAssertFalse(origin.hasChanges(in: pane), "the parent has it back")
+    }
+
+    /// A part nobody edited has nothing to put back when its parent changes.
+    func testAPartNeverEditedHasNoChangesWhenItsParentChanges() throws {
+        let (controller, part) = try openZonePanel()
+        try patch(controller.windowModel.pane1, at: 0x110, with: 0x55)
+        let origin = try XCTUnwrap(part.origin)
+        XCTAssertEqual(origin.state, .sourceChanged)
+        XCTAssertFalse(origin.hasChanges(in: part))
+    }
+
+    /// The parent undoes the update: the pill gets its dot back, and closing
+    /// the panel asks. It closed without a word, and the edit was lost.
+    func testAnUpdateUndoneInTheParentIsAskedAboutWhenThePanelCloses() throws {
+        let (controller, part) = try openZonePanel()
+        let id = try XCTUnwrap(controller.fragments.panel(holding: part))
+        try patch(part, at: 0x10, with: 0x55)
+        controller.performUpdateInParent(of: part)
+        XCTAssertFalse(controller.fragments.hasSomethingToLose(id), "put back")
+
+        _ = try controller.windowModel.pane1.undo()
+
+        XCTAssertTrue(controller.fragments.hasSomethingToLose(id))
+        func strips(in view: NSView) -> [FragmentDockStrip] {
+            (view as? FragmentDockStrip).map { [$0] } ?? view.subviews.flatMap(strips(in:))
+        }
+        let pill = try XCTUnwrap(strips(in: controller.view).first?.pillsForTesting.first)
+        XCTAssertTrue(pill.hasChanges, "the dot is back")
+
+        // The parent gone after the undo: the part holds the only copy.
+        try controller.windowModel.pane1.open(url: tempFile([UInt8](repeating: 0xBB, count: 0x400)))
+        XCTAssertEqual(part.origin?.state, .parentClosed)
+        XCTAssertTrue(controller.fragments.hasSomethingToLose(id))
+    }
+
+    /// The part back at its first bytes and put back so: undone in the parent,
+    /// it differs from the parent like any other.
+    func testARevertedPartPutBackAndUndoneHasChanges() throws {
+        let (controller, part) = try openZonePanel()
+        let origin = try XCTUnwrap(part.origin)
+        try patch(part, at: 0x10, with: 0x55)
+        controller.performUpdateInParent(of: part)
+        part.revertToOriginal()
+        controller.performUpdateInParent(of: part)
+        XCTAssertFalse(origin.hasChanges(in: part))
+
+        _ = try controller.windowModel.pane1.undo()
+
+        XCTAssertEqual(try byte(at: 0x110, of: controller.windowModel.pane1), 0x55)
+        XCTAssertTrue(origin.hasChanges(in: part))
     }
 
     /// The bytes go back, and the panel gets out of the way so the change can
