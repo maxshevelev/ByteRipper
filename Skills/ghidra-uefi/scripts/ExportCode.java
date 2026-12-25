@@ -2589,18 +2589,29 @@ public class ExportCode extends GhidraScript {
                     });
                 }
                 case PcodeOp.INT_OR: case PcodeOp.INT_AND: case PcodeOp.INT_XOR: case PcodeOp.INT_ADD:
-                case PcodeOp.INT_LEFT: case PcodeOp.INT_RIGHT: {
+                case PcodeOp.INT_LEFT: case PcodeOp.INT_RIGHT: case PcodeOp.INT_SUB: {
                     Value first = value(def.getInput(0), depth + 1);
                     Value second = value(def.getInput(1), depth + 1);
+                    int op = def.getOpcode();
+                    // The decompiler writes a parameter plus -1 as a subtraction: read as the sum it is.
+                    if (op == PcodeOp.INT_SUB) {
+                        op = PcodeOp.INT_ADD;
+                        second = second.map(taken -> {
+                            Value v = new Value();
+                            v.computed = taken.computed || taken.open();
+                            for (long c : taken.constants) v.constants.add(-c);
+                            return v;
+                        });
+                    }
                     if (first.each().size() * second.each().size() > MOST) {
-                        Value v = combined(def.getOpcode(), first, second).masked(size);
+                        Value v = combined(op, first, second).masked(size);
                         v.crowded = true;
                         return v;
                     }
                     List<Value> ways = new ArrayList<>();
                     for (Value left : first.each()) for (Value right : second.each()) {
                         if (!Test.together(left.when, right.when)) continue;
-                        ways.add(combined(def.getOpcode(), left, right).masked(size).under(left.when).under(right.when));
+                        ways.add(combined(op, left, right).masked(size).under(left.when).under(right.when));
                     }
                     return ways.isEmpty() ? Value.computed() : Value.join(ways);
                 }

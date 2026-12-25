@@ -610,6 +610,19 @@ final class WriterCases {
                     bytes(0x0F, 0xB6, 0x0D, 0x19, 0x03, 0, 0, 0xBA, 0x10, 0, 0, 0, 0xE8, 0xAF, 0xFF, 0xFF, 0xFF, 0xC3), 0x1400),
                 "000014ec 128 16 null undecided;000014ec 128 32 null undecided;");
         });
+        bench.test("P4 a parameter less a constant on one way is that code (SiInitPreMemFsp's MeDeviceInit)", b -> {
+            // 0x1600 OutCode(uint Code): mov eax,ecx; out 0x80,al; ret
+            ports(b, 0x1600, "void OutCode(uint Code)", bytes(0x89, 0xC8, 0xE6, 0x80, 0xC3), 0, null);
+            // 0x1620 Init(uint Function): mov edx,ecx; lea ecx,[rdx+1]; cmp edx,2; jl +3; lea ecx,[rdx-1]; jmp OutCode
+            byte[] init = bytes(0x89, 0xCA, 0x8D, 0x4A, 0x01, 0x83, 0xFA, 0x02, 0x7C, 0x03, 0x8D, 0x4A, 0xFF, 0xE9, 0xCE, 0xFF, 0xFF, 0xFF);
+            // 0x1640: mov ecx,4; call 0x1620; ret
+            Bench.same(ports(b, 0x1620, "void Init(uint Function)", init, 0x1640, bytes(0xB9, 4, 0, 0, 0, 0xE8, 0xD6, 0xFF, 0xFF, 0xFF, 0xC3), 0x1600),
+                "00001645 128 3 null;");
+            // The same with 1, the way that adds.
+            init[14] = (byte) 0x8E;   // jumps to 0x1600 from 0x1660
+            Bench.same(ports(b, 0x1660, "void Init2(uint Function)", init, 0x1680, bytes(0xB9, 1, 0, 0, 0, 0xE8, 0xD6, 0xFF, 0xFF, 0xFF, 0xC3), 0x1600),
+                "00001685 128 2 null;");
+        });
         bench.test("P4 a caller's own choice between two codes is no undecided branch", b -> {
             // 0x1240: mov al,cl; out 0x80,al; ret
             // 0x1260: test cl,cl; mov ecx,0x10; mov eax,0x20; cmovz ecx,eax; call 0x1240; ret
