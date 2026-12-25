@@ -67,6 +67,53 @@ final class CodeModelTests: XCTestCase {
         XCTAssertEqual(model.moduleRange(ofFunction: 0), 0x68..<0x70)
     }
 
+    /// Issue f441e71e: a register and a stack slot are no memory address, but
+    /// what is stored keeps them.
+    func testARegisterOrAStackSlotIsNoUseOfMemory() throws {
+        func model(_ language: String, _ rows: String) throws -> CodeModel {
+            CodeModel(artifact: try JSONDecoder().decode(CodeArtifact.self, from: Data("""
+            {"script_version":3,"program":{"image_base":"0x0","language":"\(language)"},
+             "functions":[{"entry":"0x400","name":"F","instructions":[\(rows)]}]}
+            """.utf8)), moduleBytes: nil)
+        }
+        func uses(_ model: CodeModel, _ address: UInt64) -> [UInt64] { model.uses(of: CodeAddress(address)).map(\.from.value) }
+        let x86 = try model("x86:LE:64:default", """
+        {"address":"0x400","mnemonic":"MOV","text":"MOV ECX,0x8","references":[{"to":"0x8","type":"WRITE"}]},
+        {"address":"0x405","mnemonic":"LEA","text":"LEA RCX,[RBP + -0x14]","references":[{"to":"0xFFFFFFFFFFFFFFEC","type":"DATA"}]},
+        {"address":"0x409","mnemonic":"MOV","text":"MOV EAX,dword ptr [0x0000003c]","references":[{"to":"0x3C","type":"READ"},{"to":"0x0","type":"WRITE"}]},
+        {"address":"0x410","mnemonic":"MOV","text":"MOV EAX,dword ptr [0x2740]","references":[{"to":"0x2740","type":"READ"}]},
+        {"address":"0x412","mnemonic":"MOVSXD","text":"MOVSXD RCX,dword ptr [RAX + 0x3c]","references":[{"to":"0x3C","type":"READ"},{"to":"0x8","type":"WRITE"}]},
+        {"address":"0x414","mnemonic":"MOV","text":"MOV AH,0x2","references":[{"to":"0x1","type":"WRITE"}]},
+        {"address":"0x416","mnemonic":"CALL","text":"CALL 0x00000080","references":[{"to":"0x80","type":"UNCONDITIONAL_CALL"},{"to":"0x0","type":"WRITE"}]},
+        {"address":"0x418","mnemonic":"MOV","text":"MOV EAX,dword ptr [0x00000018]","references":[{"to":"0x18","type":"READ"}]}
+        """)
+        XCTAssertEqual(uses(x86, 0x8), [])
+        XCTAssertEqual(uses(x86, 0x0), [])
+        XCTAssertEqual(uses(x86, 0xFFFF_FFFF_FFFF_FFEC), [])
+        XCTAssertEqual(uses(x86, 0x3C), [0x409, 0x412], "no register starts there")
+        XCTAssertEqual(uses(x86, 0x1), [], "AH")
+        XCTAssertEqual(uses(x86, 0x18), [0x418], "a register's offset, but the instruction names the address")
+        XCTAssertEqual(uses(x86, 0x2740), [0x410])
+        XCTAssertEqual(uses(x86, 0x80), [0x416], "a call goes where it goes")
+        XCTAssertEqual(x86.lines[0].instruction.references.count, 1, "what is stored is kept")
+
+        let nds32 = try model("NDS32:LE:32:default", """
+        {"address":"0x400","mnemonic":"movi","text":"movi a1,0x2000","references":[{"to":"0x4","type":"WRITE"}]},
+        {"address":"0x404","mnemonic":"mfsr","text":"mfsr a2,0x00a9","references":[{"to":"0x2A4","type":"READ"}]},
+        {"address":"0x406","mnemonic":"sbi","text":"sbi a0,[a1 + 0x8d]","references":[{"to":"0x8D","type":"WRITE"}]},
+        {"address":"0x408","mnemonic":"sbi","text":"sbi a0,[a5 + 0x324]","references":[{"to":"0x80324","type":"WRITE"}]}
+        """)
+        XCTAssertEqual(uses(nds32, 0x4), [])
+        XCTAssertEqual(uses(nds32, 0x2A4), [])
+        XCTAssertEqual(uses(nds32, 0x8D), [0x406], "an EC's flash begins at 0")
+        XCTAssertEqual(uses(nds32, 0x80324), [0x408])
+
+        let i8051 = try model("8051:BE:16:default", """
+        {"address":"0x400","mnemonic":"MOV","text":"MOV A,0x20","references":[{"to":"0x20","type":"READ"}]}
+        """)
+        XCTAssertEqual(uses(i8051, 0x20), [0x400], "an 8051's low addresses are its RAM")
+    }
+
     /// A jump's target is written as the module offset the listing's first
     /// column shows; an immediate that is not a reference stays as it was.
     func testTargetsAreWrittenAsModuleOffsets() throws {

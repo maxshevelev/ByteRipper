@@ -2761,7 +2761,7 @@ import ToolModuleKit
         let body = brace == NSNotFound ? 0 : brace
         let anchor: Int? = {
             if let site = function.cSites.first(where: { $0.address == address }) { return site.start }
-            let targets = Set(function.instructions[index].references.map(\.to))
+            let targets = Set(model.artifact.memoryReferences(of: function.instructions[index]).map(\.to))
             if let span = function.cSpans.first(where: { span in
                 span.start > body && span.target.map(targets.contains) == true
             }) { return span.start }

@@ -118,7 +118,7 @@ public struct CodeModel: Sendable {
             if lineByAddress[instruction.address] == nil { lineByAddress[instruction.address] = line }
             text.append(instruction.text)
             if let mnemonic = instruction.mnemonic { text.append(mnemonic) }
-            for reference in instruction.references {
+            for reference in artifact.memoryReferences(of: instruction) {
                 uses[reference.to, default: []].append(Use(
                     line: line, function: index,
                     from: instruction.address, type: reference.type))
@@ -324,8 +324,8 @@ public struct CodeModel: Sendable {
     /// what a click on it leads to.
     func display(_ instruction: CodeArtifact.Instruction)
         -> (text: String, targets: [(start: Int, length: Int, link: CodeLink?)]) {
-        guard !instruction.references.isEmpty else { return (instruction.text, []) }
-        let targets = Set(instruction.references.map(\.to.value))
+        let targets = Set(artifact.memoryReferences(of: instruction).map(\.to.value))
+        guard !targets.isEmpty else { return (instruction.text, []) }
         var result = ""
         var found: [(start: Int, length: Int, link: CodeLink?)] = []
         var rest = Substring(instruction.text)

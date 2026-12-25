@@ -105,7 +105,8 @@ public final class CodeReadings {
         properties["what"] = AgentSchema.choice(Self.lists, "The list to read. Default \"functions\".")
         properties["function"] = AgentSchema.string(
             "A function name or Ghidra entry address, for \"instructions\", \"c\" and \"references\".")
-        properties["address"] = AgentSchema.string("A Ghidra address, for \"uses\".")
+        properties["address"] = AgentSchema.string("A Ghidra address, for \"uses\". In an x86 module a use of 0x200 to 0x215 "
+            + "can be the processor's flags, not memory: read the instruction.")
         properties["name"] = AgentSchema.string(
             "For \"usages\" and \"definition\": what to look for — a function, a global, a type, a constant, "
             + "`Type.field` or `Function:local` (a function's or a global's address too). For \"nodes\": a node's "
@@ -611,7 +612,7 @@ public final class CodeReadings {
                     "bytes": .string(instruction.bytes.map { String(format: "%02X", $0) }.joined(separator: " ")),
                     "mnemonic": instruction.mnemonic.map(JSONValue.string) ?? .null,
                     "text": .string(instruction.text),
-                    "references": .array(instruction.references.map {
+                    "references": .array(model.artifact.memoryReferences(of: instruction).map {
                         .object(["to": .string($0.to.description), "type": .string($0.type)])
                     })
                 ])
