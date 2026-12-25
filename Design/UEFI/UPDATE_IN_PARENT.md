@@ -88,9 +88,9 @@ A tab opened from a part of another document carries an **origin**:
   back has changes again once the source's bytes in the parent are no longer
   those the update wrote: the update undone there, or the bytes changed since.
 
-The origin lives in memory, with the documents. It is not written anywhere and
-does not survive quitting: a tab saved to disk is a file, and a file has no
-parent.
+The origin lives in memory, with the documents: a tab saved to disk is a file,
+and a file has no parent. A session writes down what it takes to make the link
+again (`Design/WORKSPACE_PLAN.md`).
 
 ### 2.2. The header
 

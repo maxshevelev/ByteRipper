@@ -285,6 +285,9 @@ writes a tab with its panels half restored.
   at restore. The parent's
   bytes stay its baseline, what **Update in Parent** compares with. Quitting
   does not ask about them, and a crash does not lose them.
+- A part that was put back into its parent says so (`PartOrigin.putBack`): the
+  parent's history comes back too, and the update undone there leaves the edit
+  in the part alone.
 - A panel with no parent — bytes handed over by a tool, or a part whose
   parent was closed — is kept as untitled bytes, like an untitled document,
   and comes back without a way home. The exception is a module opened from the

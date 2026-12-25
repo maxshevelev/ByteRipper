@@ -1469,6 +1469,38 @@ final class WorkspaceRestoreTests: XCTestCase {
         XCTAssertEqual(try pane.document?.read(at: 0, length: 2), Array(bytes[0x200..<0x202]))
     }
 
+    /// A part put back, then the session restored with the parent's history:
+    /// the update undone there leaves the edit in the part alone.
+    func testAnUpdateUndoneAfterARestoreLeavesThePartWithChanges() async throws {
+        let (parentTab, partTab, bytes, _) = try tornOffPart()
+        let part = partTab.windowModel.pane1
+        let start = Array(bytes[0x200..<0x202])
+        part.select(range: 0..<0)
+        try part.pasteWrite([0xDE, 0xAD])
+        partTab.performUpdateInParent(of: part)
+        XCTAssertEqual(try parentTab.windowModel.pane1.document?.read(at: 0x200, length: 2), [0xDE, 0xAD])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PartPutBack-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let keeper = ContentKeeper(folder: WorkspaceFolder(url: folder))
+        let tabs = await keeper.settledTabs {
+            let ids = WorkspacePaneIDs()
+            return [partTab.workspaceTab(keeper: keeper, ids: ids), parentTab.workspaceTab(keeper: keeper, ids: ids)]
+        }
+        guard case let .part(origin)? = tabs[0].panes[0]?.document else { return XCTFail("written as a part") }
+        XCTAssertEqual(origin.putBack, true)
+        XCTAssertNil(origin.edits, "the parent has them")
+
+        let restoredPart = shownWindow().mainViewController
+        let restoredParent = shownWindow().mainViewController
+        let issues = await restore([(tabs[0], restoredPart), (tabs[1], restoredParent)], keeper: keeper)
+        XCTAssertEqual(issues, [])
+        let pane = restoredPart.windowModel.pane1
+        XCTAssertEqual(pane.origin.map { $0.hasChanges(in: pane) }, false)
+        XCTAssertTrue(try restoredParent.windowModel.pane1.undo())
+        XCTAssertEqual(try restoredParent.windowModel.pane1.document?.read(at: 0x200, length: 2), start)
+        XCTAssertEqual(pane.origin.map { $0.hasChanges(in: pane) }, true)
+    }
+
     // MARK: - Integrity
 
     /// A file with changes kept over it, recorded as the last snapshot is:

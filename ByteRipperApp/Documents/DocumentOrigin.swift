@@ -11,8 +11,9 @@ import UEFIImage
 ///
 /// The parent is held weakly, by its pane and by the document the pane had at
 /// the time: a pane that closed, or has opened another file since, is no longer
-/// the parent. The link lives in memory with the documents and is never written
-/// down — a tab saved to disk is a file, and a file has no parent.
+/// the parent. The link lives in memory with the documents; a tab saved to disk
+/// is a file, and a file has no parent. A session keeps what it takes to make
+/// the link again (`PartOrigin`, `Design/WORKSPACE_PLAN.md`).
 @MainActor final class DocumentOrigin {
     /// Whether the link still leads to what the bytes were taken from.
     enum State: Equatable {
@@ -66,19 +67,24 @@ import UEFIImage
     private var checked: (generation: Int, state: State)?
     private var childChecked: (generation: Int, content: SHA256.Digest?)?
     /// Whether the tab's bytes were ever put back, for `hasChanges`.
-    private var wasPutBack = false
+    private(set) var wasPutBack: Bool
 
-    /// - Parameter content: the tab's bytes as it opens with them.
+    /// - Parameters:
+    ///   - content: the tab's bytes as it opens with them.
+    ///   - wasPutBack: for a part a session brings back, whether it had been
+    ///     put back into the parent: the update can still be undone there.
     init?(
         parent: PaneViewModel,
         source: Range<UInt64>,
         partName: String,
         layout: UEFIRootLayout,
         codec: (any PartCodec)? = nil,
-        content: [UInt8]
+        content: [UInt8],
+        wasPutBack: Bool = false
     ) {
         guard let document = parent.document else { return nil }
         self.parent = parent
+        self.wasPutBack = wasPutBack
         parentDocument = document
         sourceRange = source
         self.partName = partName

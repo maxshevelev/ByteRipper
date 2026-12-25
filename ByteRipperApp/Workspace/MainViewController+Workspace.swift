@@ -212,7 +212,7 @@ extension MainViewController {
         return PartOrigin(parent: ids.id(for: parent), sourceStart: range.lowerBound,
                           sourceEnd: range.upperBound, name: origin.partName,
                           layout: PartCodecState.text(origin.layout), codec: codec, size: pane.fileSize,
-                          edits: edits)
+                          edits: edits, putBack: origin.wasPutBack ? true : nil)
     }
 
     // MARK: - Putting back
@@ -284,7 +284,8 @@ extension MainViewController {
         let source = origin.sourceStart..<origin.sourceEnd
         guard let bytes = await decode(codec, from: parent.pane, source: source, name: origin.name),
               let link = DocumentOrigin(parent: parent.pane, source: source, partName: origin.name,
-                                        layout: layout, codec: codec, content: bytes)
+                                        layout: layout, codec: codec, content: bytes,
+                                        wasPutBack: origin.putBack == true)
         else { return nil }
         // What the parent gives is the part's baseline — what it is measured
         // against, and what Update in Parent compares with; the bytes shown

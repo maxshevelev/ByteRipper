@@ -340,4 +340,18 @@ extension WorkspaceTests {
         XCTAssertEqual(search["pattern"] as? String, "Status")
         XCTAssertEqual(search["scope"] as? String, "functions")
     }
+
+    /// A part put back into its parent says so; nothing is written for one that
+    /// was not, and a file of an earlier build, without the key, reads.
+    func testAPartSaysThatItWasPutBack() throws {
+        func part(_ putBack: Bool?) -> PartOrigin {
+            PartOrigin(parent: "p1", sourceStart: 0, sourceEnd: 1, name: "zone", layout: nil, codec: nil, size: 1,
+                       putBack: putBack)
+        }
+        let written = try JSONEncoder().encode(part(true))
+        XCTAssertEqual(try JSONDecoder().decode(PartOrigin.self, from: written), part(true))
+        let earlier = try JSONEncoder().encode(part(nil))
+        XCTAssertFalse(String(decoding: earlier, as: UTF8.self).contains("putBack"))
+        XCTAssertNil(try JSONDecoder().decode(PartOrigin.self, from: earlier).putBack)
+    }
 }

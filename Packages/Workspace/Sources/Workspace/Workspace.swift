@@ -338,9 +338,14 @@ public struct PartOrigin: Codable, Equatable, Sendable {
     /// what the parent gives at restore. Nil for a part that is what its
     /// parent holds.
     public var edits: UntitledStamp?
+    /// True when the part's bytes were put back into the parent: undone there,
+    /// they are the part's alone again. Nil for a part never put back, and in
+    /// a file an earlier build wrote.
+    public var putBack: Bool?
 
     public init(parent: String, sourceStart: UInt64, sourceEnd: UInt64, name: String,
-                layout: String?, codec: String?, size: UInt64, edits: UntitledStamp? = nil) {
+                layout: String?, codec: String?, size: UInt64, edits: UntitledStamp? = nil, putBack: Bool? = nil) {
+        self.putBack = putBack
         self.parent = parent
         self.sourceStart = sourceStart
         self.sourceEnd = sourceEnd
