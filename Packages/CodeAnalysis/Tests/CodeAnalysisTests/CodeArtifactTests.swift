@@ -172,7 +172,7 @@ final class CodeArtifactTests: XCTestCase {
           {"address": "0x14", "function": "0x10", "port": "0x80", "value": "0x20320120", "width": 4,
            "via": [{"function": "0x40", "name": "Halt"}], "text": "CALL 0x40"},
           {"address": "0x44", "function": "0x40", "port": "0x80", "value": null, "width": 4,
-           "unresolved": "value-computed", "via": [], "text": "OUT DX,EAX"}],
+           "unresolved": "value-computed", "branch_undecided": true, "via": [], "text": "OUT DX,EAX"}],
          "port_writes": [{"address": "0x50", "function": "0x10", "port": "0x70", "value": "0x8F",
                           "width": 1, "via": [], "text": "OUT 0x70,AL"}]}
         """)
@@ -184,6 +184,7 @@ final class CodeArtifactTests: XCTestCase {
         XCTAssertNil(sent.unresolved)
         XCTAssertNil(artifact.postCodes[1].value)
         XCTAssertEqual(artifact.postCodes[1].unresolved, .valueComputed)
+        XCTAssertEqual(artifact.postCodes.map(\.branchUndecided), [false, true])
         XCTAssertEqual(artifact.portWrites.map(\.portNumber), [0x70])
         let site = try XCTUnwrap(artifact.functions.first?.cSites.first)
         XCTAssertEqual([site.start, site.length], [2, 4])

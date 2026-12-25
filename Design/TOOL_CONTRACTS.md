@@ -1933,8 +1933,18 @@ that can.
 **P3.** `post_codes` holds the writes to port 0x80, and beside them the writes whose port is not
 known, marked `unresolved`, so that a list of the module's codes says where it could not tell.
 
-Of two parameters that reach one port or value, one is followed through the calls; the way through
-the other is the row that says it was not read.
+**P4.** Where a helper's branch chooses the port or the value, the call's constants decide the way
+when they can, and only that way has a row. When they cannot, each way has its row, and the row says
+that the branch was not decided (`branch_undecided: true`). A branch in the function that supplies the
+value is its own choice, not a helper's: its ways are rows without that word.
+
+A branch is decided by a comparison of the helper's parameters and constants. Where such a branch
+chooses the port and the value together, the rows are its pairs. Whether a helper writes at all is not
+judged: a call of one that writes only on a condition has its row either way.
+
+More than sixteen ways are not kept apart: what is known of them is listed as undecided, and of two
+parameters among them one is followed through the calls; the way through the other is a row that says
+it was not read (`unresolved`), which may be undecided too.
 
 ## 20. `code_catalog`
 

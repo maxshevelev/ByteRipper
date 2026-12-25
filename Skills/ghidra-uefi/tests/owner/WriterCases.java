@@ -516,7 +516,7 @@ final class WriterCases {
             var ports = new ExportCode.PortWrites(b.program);
             for (long entry : new long[] {0x1100, 0x1120}) {
                 var function = b.program.getFunctionManager().getFunctionAt(at(b, entry));
-                ports.collect(function, b.owner.decompile(function).getHighFunction());
+                ports.collect(function, b.owner.decompile(function));
             }
             StringBuilder said = new StringBuilder();
             for (var write : ports.resolve()) said.append(write.site).append(' ').append(write.port).append(' ').append(write.value).append(';');
@@ -528,14 +528,94 @@ final class WriterCases {
                     bytes(0xBA, 0x80, 0, 0, 0, 0x45, 0x84, 0xC0, 0x0F, 0x45, 0x15, 0x71, 0x06, 0, 0, 0xB0, 0x12, 0xEE, 0xC3), 0, null),
                 "00001191 null 18 port-computed;00001191 128 18 null;");
         });
-        bench.test("a port picked between two parameters says that one way is not read (P2)", b -> {
+        bench.test("P4 a port a helper picks between two parameters goes the way the call's constant says", b -> {
             // 0x11C0: test r8b,r8b; cmovnz edx,ecx; mov al,0x34; out dx,al; ret
-            // 0x11E0: mov ecx,0x80; mov edx,0x84; mov r8d,1; call 0x11C0; ret
-            String said = ports(b, 0x11C0, "void WriteOne(ushort First, ushort Second, byte Flag)",
-                bytes(0x45, 0x84, 0xC0, 0x0F, 0x45, 0xD1, 0xB0, 0x34, 0xEE, 0xC3), 0x11E0,
-                bytes(0xB9, 0x80, 0, 0, 0, 0xBA, 0x84, 0, 0, 0, 0x41, 0xB8, 1, 0, 0, 0, 0xE8, 0xCB, 0xFF, 0xFF, 0xFF, 0xC3));
-            Bench.has(said, "000011f0 null 52 port-computed;");
-            Bench.check(said.contains("000011f0 128 52 null;") || said.contains("000011f0 132 52 null;"), said);
+            byte[] helper = bytes(0x45, 0x84, 0xC0, 0x0F, 0x45, 0xD1, 0xB0, 0x34, 0xEE, 0xC3);
+            String signature = "void WriteOne(ushort First, ushort Second, byte Flag)";
+            // 0x11E0: mov ecx,0x80; mov edx,0x84; mov r8d,Flag; call 0x11C0; ret
+            for (int flag = 0; flag < 2; flag++) {
+                int to = 0x1300 + 0x40 * flag;
+                Bench.same(ports(b, to, signature, helper, to + 0x20,
+                        bytes(0xB9, 0x80, 0, 0, 0, 0xBA, 0x84, 0, 0, 0, 0x41, 0xB8, flag, 0, 0, 0, 0xE8, 0xCB, 0xFF, 0xFF, 0xFF, 0xC3)),
+                    "0000" + Integer.toHexString(to + 0x30) + " " + (flag == 1 ? 128 : 132) + " 52 null;");
+            }
+            // The flag read from memory: movzx r8d,byte [0x1800]. Both ways, and each says so.
+            Bench.same(ports(b, 0x11C0, signature, helper, 0x11E0,
+                    bytes(0xB9, 0x80, 0, 0, 0, 0xBA, 0x84, 0, 0, 0, 0x44, 0x0F, 0xB6, 0x05, 0x0E, 0x06, 0, 0, 0xE8, 0xC9, 0xFF, 0xFF, 0xFF, 0xC3)),
+                "000011f2 128 52 null undecided;000011f2 132 52 null undecided;");
+        });
+        bench.test("P4 a value a helper adds to or takes from by its first argument is the one the call sends (acbbdf6d)", b -> {
+            // MeDeviceInit's: lea eax,[rdx+1]; cmp ecx,2; jl +3; lea eax,[rdx-1]; mov edx,0x80; out dx,al; ret
+            byte[] helper = bytes(0x8D, 0x42, 0x01, 0x83, 0xF9, 0x02, 0x7C, 0x03, 0x8D, 0x42, 0xFF, 0xBA, 0x80, 0, 0, 0, 0xEE, 0xC3);
+            // mov ecx,Device; mov edx,4; call 0x1200; ret
+            int[][] sent = {{0, 5}, {1, 5}, {2, 3}, {7, 3}};
+            int to = 0x1200;
+            for (int[] each : sent) {
+                Bench.same(ports(b, to, "void Send(int Device, uint Code)", helper, to + 0x20,
+                        bytes(0xB9, each[0], 0, 0, 0, 0xBA, 4, 0, 0, 0, 0xE8, 0xD1, 0xFF, 0xFF, 0xFF, 0xC3)),
+                    "0000" + Integer.toHexString(to + 0x2A) + " 128 " + each[1] + " null;");
+                to += 0x40;
+            }
+            // A negative one is less than two: mov ecx,-1.
+            Bench.same(ports(b, to, "void Send(int Device, uint Code)", helper, to + 0x20,
+                    bytes(0xB9, 0xFF, 0xFF, 0xFF, 0xFF, 0xBA, 4, 0, 0, 0, 0xE8, 0xD1, 0xFF, 0xFF, 0xFF, 0xC3)),
+                "0000132a 128 5 null;");
+        });
+        bench.test("P4 a port and a value one branch chooses are its pairs", b -> {
+            // test r8b,r8b; mov edx,0x80; mov ecx,0x84; cmovnz edx,ecx; mov eax,1; mov ecx,2; cmovnz eax,ecx; out dx,al; ret
+            byte[] helper = bytes(0x45, 0x84, 0xC0, 0xBA, 0x80, 0, 0, 0, 0xB9, 0x84, 0, 0, 0, 0x0F, 0x45, 0xD1,
+                0xB8, 1, 0, 0, 0, 0xB9, 2, 0, 0, 0, 0x0F, 0x45, 0xC1, 0xEE, 0xC3);
+            Bench.same(ports(b, 0x1380, "void Both(uint A, uint B, byte Flag)", helper, 0, null),
+                "0000139d 128 1 null;0000139d 132 2 null;");
+            // test r8b,r8b; cmovnz edx,ecx; mov eax,1; mov ecx,2; cmovnz eax,ecx; out dx,al; ret
+            // mov ecx,0x80; mov edx,0x84; movzx r8d,byte [0x1800]; call 0x13C0; ret
+            Bench.same(ports(b, 0x13C0, "void Either(ushort First, ushort Second, byte Flag)",
+                    bytes(0x45, 0x84, 0xC0, 0x0F, 0x45, 0xD1, 0xB8, 1, 0, 0, 0, 0xB9, 2, 0, 0, 0, 0x0F, 0x45, 0xC1, 0xEE, 0xC3), 0x13E0,
+                    bytes(0xB9, 0x80, 0, 0, 0, 0xBA, 0x84, 0, 0, 0, 0x44, 0x0F, 0xB6, 0x05, 0x0E, 0x04, 0, 0, 0xE8, 0xC9, 0xFF, 0xFF, 0xFF, 0xC3)),
+                "000013f2 128 2 null undecided;000013f2 132 1 null undecided;");
+        });
+        bench.test("P4 a caller that asks what its helper asks sends no code of two opposite answers", b -> {
+            // 0x1500 Helper(byte P, uint V): mov eax,33h; test cl,cl; cmovnz eax,edx; out 0x80,al; ret
+            // 0x1520 Post(P): mov edx,1; mov eax,2; test cl,cl; cmovz edx,eax; call 0x1500; ret
+            Bench.same(ports(b, 0x1500, "void Helper(byte P, uint V)",
+                    bytes(0xB8, 0x33, 0, 0, 0, 0x84, 0xC9, 0x0F, 0x45, 0xC2, 0xE6, 0x80, 0xC3), 0x1520,
+                    bytes(0xBA, 1, 0, 0, 0, 0xB8, 2, 0, 0, 0, 0x84, 0xC9, 0x0F, 0x44, 0xD0, 0xE8, 0xCC, 0xFF, 0xFF, 0xFF, 0xC3)),
+                "0000152f 128 1 null undecided;0000152f 128 51 null undecided;");
+        });
+        bench.test("P4 a write whose ways hold more constants than are kept still has its row", b -> {
+            var many = new java.util.ArrayList<ExportCode.PortWrites.Value>();
+            for (int way = 0; way < 2; way++) {
+                var value = new ExportCode.PortWrites.Value();
+                for (long c = 0; c < 10; c++) value.constants.add(100 * way + c);
+                many.add(value);
+            }
+            var joined = ExportCode.PortWrites.Value.join(many);
+            Bench.check(joined.ways == null && joined.crowded && joined.computed, "the ways stay beside no constant");
+        });
+        bench.test("P4 a value stored on two ways and passed by its address is the one the caller's constant picks", b -> {
+            // 0x1400 Out(byte *Value): mov al,[rcx]; out 0x80,al; ret
+            // 0x1420 Post(byte Flag, byte Code): sub rsp,28h; mov [rsp+20h],dl; test cl,cl; jnz +5; mov byte [rsp+20h],20h;
+            //   lea rcx,[rsp+20h]; call 0x1400; add rsp,28h; ret
+            ports(b, 0x1400, "void Out(byte *Value)", bytes(0x8A, 0x01, 0xE6, 0x80, 0xC3), 0, null);
+            // 0x1460: mov ecx,1; mov edx,10h; call 0x1420; ret
+            byte[] post = bytes(0x48, 0x83, 0xEC, 0x28, 0x88, 0x54, 0x24, 0x20,
+                    0x84, 0xC9, 0x75, 0x05, 0xC6, 0x44, 0x24, 0x20, 0x20, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0xC5, 0xFF, 0xFF, 0xFF,
+                    0x48, 0x83, 0xC4, 0x28, 0xC3);
+            Bench.same(ports(b, 0x1420, "void Post(byte Flag, byte Code)", post, 0x1460,
+                    bytes(0xB9, 1, 0, 0, 0, 0xBA, 0x10, 0, 0, 0, 0xE8, 0xB1, 0xFF, 0xFF, 0xFF, 0xC3), 0x1400),
+                "0000146a 128 16 null;");
+            // The same with the flag read from memory: movzx ecx,byte [0x1800]; mov edx,10h; call 0x14A0; ret
+            post[23] = 0x45;   // calls 0x1400 from 0x14A0
+            Bench.same(ports(b, 0x14A0, "void Post2(byte Flag, byte Code)", post, 0x14E0,
+                    bytes(0x0F, 0xB6, 0x0D, 0x19, 0x03, 0, 0, 0xBA, 0x10, 0, 0, 0, 0xE8, 0xAF, 0xFF, 0xFF, 0xFF, 0xC3), 0x1400),
+                "000014ec 128 16 null undecided;000014ec 128 32 null undecided;");
+        });
+        bench.test("P4 a caller's own choice between two codes is no undecided branch", b -> {
+            // 0x1240: mov al,cl; out 0x80,al; ret
+            // 0x1260: test cl,cl; mov ecx,0x10; mov eax,0x20; cmovz ecx,eax; call 0x1240; ret
+            Bench.same(ports(b, 0x1240, "void Post(byte Code)", bytes(0x88, 0xC8, 0xE6, 0x80, 0xC3), 0x1260,
+                    bytes(0x84, 0xC9, 0xB9, 0x10, 0, 0, 0, 0xB8, 0x20, 0, 0, 0, 0x0F, 0x44, 0xC8, 0xE8, 0xCC, 0xFF, 0xFF, 0xFF, 0xC3)),
+                "0000126f 128 16 null;0000126f 128 32 null;");
         });
         bench.test("a port picked between a parameter and the parameter plus a constant gives both", b -> {
             // 0x1140: movzx edx,cx; lea ecx,[rdx+4]; test r8b,r8b; cmovnz edx,ecx; mov al,r9b; out dx,al; ret
@@ -552,7 +632,7 @@ final class WriterCases {
             var ports = new ExportCode.PortWrites(b.program);
             for (long entry : new long[] {0x1140, 0x1160}) {
                 var function = b.program.getFunctionManager().getFunctionAt(at(b, entry));
-                ports.collect(function, b.owner.decompile(function).getHighFunction());
+                ports.collect(function, b.owner.decompile(function));
             }
             StringBuilder said = new StringBuilder();
             for (var write : ports.resolve()) said.append(write.port).append(' ').append(write.value).append(';');
@@ -616,7 +696,7 @@ final class WriterCases {
     }
 
     /** The port writes of a helper put at `entry` and, when there is one, of its caller. */
-    private static String ports(Bench b, long entry, String signature, byte[] helper, long calledFrom, byte[] caller) throws Exception {
+    private static String ports(Bench b, long entry, String signature, byte[] helper, long calledFrom, byte[] caller, long... made) throws Exception {
         int own = b.program.startTransaction("code");
         b.program.getMemory().setBytes(at(b, entry), helper);
         if (caller != null) b.program.getMemory().setBytes(at(b, calledFrom), caller);
@@ -629,13 +709,15 @@ final class WriterCases {
         b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write,
             body("{'address': '0x" + Long.toHexString(entry) + "', 'signature': '" + signature + "'}"));
         var ports = new ExportCode.PortWrites(b.program);
+        for (long at : made) entries.add(at);
         for (long at : entries) {
             ports.collect(b.program.getFunctionManager().getFunctionAt(at(b, at)),
-                b.owner.decompile(b.program.getFunctionManager().getFunctionAt(at(b, at))).getHighFunction());
+                b.owner.decompile(b.program.getFunctionManager().getFunctionAt(at(b, at))));
         }
         StringBuilder said = new StringBuilder();
         for (var write : ports.resolve()) {
-            said.append(write.site).append(' ').append(write.port).append(' ').append(write.value).append(' ').append(write.unresolved).append(';');
+            said.append(write.site).append(' ').append(write.port).append(' ').append(write.value).append(' ').append(write.unresolved)
+                .append(write.undecided ? " undecided" : "").append(';');
         }
         return said.toString();
     }

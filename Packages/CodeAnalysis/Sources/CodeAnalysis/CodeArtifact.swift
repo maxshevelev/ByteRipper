@@ -851,6 +851,9 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
         /// The width of the write in bytes (v5).
         public let width: Int?
         public let unresolved: Unresolved?
+        /// A helper's branch chooses between this and other rows of the same
+        /// call, and the call's arguments do not say which (§19 P4).
+        public let branchUndecided: Bool
         /// The functions between this place and the OUT, outermost first.
         public let via: [Wrapper]
         public internal(set) var text: String
@@ -870,12 +873,14 @@ public struct CodeArtifact: Decodable, Equatable, Sendable {
             }
             width = try container.decodeIfPresent(Int.self, forKey: .width)
             unresolved = try container.decodeIfPresent(String.self, forKey: .unresolved).flatMap(Unresolved.init)
+            branchUndecided = try container.decodeIfPresent(Bool.self, forKey: .branchUndecided) ?? false
             via = try container.decodeIfPresent([Wrapper].self, forKey: .via) ?? []
             text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
         }
 
         private enum CodingKeys: String, CodingKey {
             case address, function, port, value, width, unresolved, via, text
+            case branchUndecided = "branch_undecided"
         }
     }
 

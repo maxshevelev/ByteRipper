@@ -807,6 +807,7 @@ public final class CodeReadings {
                 ]
                 if let width = code.width { entry["width"] = .int(Int64(width)) }
                 if let unresolved = code.unresolved { entry["unresolved"] = .string(unresolved.rawValue) }
+                if code.branchUndecided { entry["branch_undecided"] = .bool(true) }
                 return .object(entry)
             }, [search])
 

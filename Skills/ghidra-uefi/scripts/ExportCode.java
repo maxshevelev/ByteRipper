@@ -283,7 +283,7 @@ public class ExportCode extends GhidraScript {
                 decompiled = decompiler.decompile(function, 120, monitor);
                 if (decompiled != null && decompiled.decompileCompleted()
                         && decompiled.getHighFunction() != null) {
-                    ports.collect(function, decompiled.getHighFunction());
+                    ports.collect(function, decompiled);
                 }
             }
 
@@ -389,6 +389,7 @@ public class ExportCode extends GhidraScript {
                 + ", \"value\": " + quote(write.value == null ? null : hex(write.value))
                 + ", \"width\": " + write.width
                 + (write.unresolved == null ? "" : ", \"unresolved\": " + quote(write.unresolved))
+                + (write.undecided ? ", \"branch_undecided\": true" : "")
                 + ", \"via\": [" + String.join(", ", via) + "]"
                 + ", \"text\": " + quote(at == null ? null : at.toString()) + "}";
             if (write.port == null || write.port == PortWrites.POST_PORT) postCodes.add(entry);
@@ -2193,6 +2194,58 @@ public class ExportCode extends GhidraScript {
             final java.util.TreeSet<Long> plus = new java.util.TreeSet<>();
             int pointee = -1;
             boolean computed;
+            /**
+             * The ways a branch chooses between, each one value; null for one
+             * value, and where they are more than are kept (`crowded`). The
+             * fields above are all of them together.
+             */
+            List<Value> ways;
+            boolean crowded;
+            /** What holds where this way is taken, as far as the parameters say it. */
+            List<Test> when = List.of();
+            /** A way of a helper's branch that the call did not decide (P4). */
+            boolean undecided;
+
+            List<Value> each() { return ways == null ? List.of(this) : ways; }
+
+            /** The same without the ways: one value, under no condition. */
+            Value plain() { Value v = new Value(); v.merge(this); v.crowded = crowded; return v; }
+
+            Value under(List<Test> tests) {
+                if (tests.isEmpty()) return this;
+                for (Value way : each()) {
+                    List<Test> all = new ArrayList<>(tests);
+                    all.addAll(way.when);
+                    way.when = all;
+                }
+                return this;
+            }
+
+            /** Each way by itself, still under its conditions. */
+            Value map(java.util.function.UnaryOperator<Value> change) {
+                List<Value> changed = new ArrayList<>();
+                for (Value way : each()) {
+                    Value v = change.apply(way);
+                    v.when = way.when;
+                    v.undecided = way.undecided;
+                    v.crowded |= way.crowded;
+                    changed.add(v);
+                }
+                return join(changed);
+            }
+
+            /** The values as the ways of one; the values are not used again by themselves. */
+            static Value join(List<Value> values) {
+                List<Value> all = new ArrayList<>();
+                for (Value value : values) all.addAll(value.each());
+                if (all.size() == 1) return all.get(0);
+                Value v = new Value();
+                for (Value way : all) { v.merge(way); v.crowded |= way.crowded; }
+                // Together more constants than are kept: not read, and no way says otherwise.
+                boolean over = v.constants.isEmpty() && all.stream().anyMatch(way -> !way.constants.isEmpty());
+                if (all.size() > MOST || over) v.crowded = true; else v.ways = all;
+                return v;
+            }
 
             /** A parameter as it came, nothing added. */
             boolean bare() { return parameter >= 0 && plus.size() == 1 && plus.first() == 0; }
@@ -2220,11 +2273,116 @@ public class ExportCode extends GhidraScript {
             }
 
             Value masked(int size) {
-                Value v = new Value();
-                long mask = size >= 8 ? -1L : (1L << (8 * size)) - 1;
-                for (long c : constants) v.constants.add(c & mask);
-                v.parameter = parameter; v.plus.addAll(plus); v.pointee = pointee; v.computed = computed;
-                return v;
+                return map(way -> {
+                    Value v = new Value();
+                    for (long c : way.constants) v.constants.add(mask(c, size));
+                    v.parameter = way.parameter; v.plus.addAll(way.plus); v.pointee = way.pointee; v.computed = way.computed;
+                    return v;
+                });
+            }
+        }
+
+        static long mask(long value, int size) { return size >= 8 ? value : value & (1L << (8 * size)) - 1; }
+
+        static long signed(long value, int size) { return size >= 8 ? value : value << (64 - 8 * size) >> (64 - 8 * size); }
+
+        /** What a branch asks of the parameters: `term` is true, or false. */
+        record Test(Term term, boolean holds) {
+            /** The same asked of a call's arguments; where they do not say it, still one and the same question of that call. */
+            Test at(Call call) {
+                Term passed = term.at(call);
+                if (passed == null || passed.nodes() > 64) passed = new Term(Term.UNSAID, term.size, call.site.getOffset(), term, null);
+                return new Test(passed, holds);
+            }
+
+            /** One question in one form, for `together`: `a != b` is not `a == b`, `a <= b` is not `b < a`. */
+            static Test of(Term term, boolean holds) {
+                return switch (term.op) {
+                    case PcodeOp.INT_NOTEQUAL -> new Test(new Term(PcodeOp.INT_EQUAL, term.size, 0, term.a, term.b), !holds);
+                    case PcodeOp.INT_LESSEQUAL -> new Test(new Term(PcodeOp.INT_LESS, term.size, 0, term.b, term.a), !holds);
+                    case PcodeOp.INT_SLESSEQUAL -> new Test(new Term(PcodeOp.INT_SLESS, term.size, 0, term.b, term.a), !holds);
+                    default -> new Test(term, holds);
+                };
+            }
+
+            /** Whether one run can take both ways. */
+            static boolean together(List<Test> one, List<Test> other) {
+                for (Test a : one) for (Test b : other) if (a.holds != b.holds && a.term.equals(b.term)) return false;
+                return true;
+            }
+        }
+
+        /** An expression of constants and parameters alone, at its own widths. */
+        record Term(int op, int size, long constant, Term a, Term b) {
+            static final int CONSTANT = -1, PARAMETER = -2, UNSAID = -3;
+
+            static Term of(Varnode varnode, int depth) {
+                int size = varnode.getSize();
+                if (size > 8) return null;
+                if (varnode.isConstant()) return new Term(CONSTANT, size, mask(varnode.getOffset(), size), null, null);
+                PcodeOp def = varnode.getDef();
+                if (def == null) {
+                    return varnode.getHigh() instanceof HighParam param && param.getSlot() >= 0
+                        ? new Term(PARAMETER, size, param.getSlot(), null, null) : null;
+                }
+                if (depth > 6) return null;
+                switch (def.getOpcode()) {
+                    case PcodeOp.COPY: case PcodeOp.CAST:
+                        return of(def.getInput(0), depth + 1);
+                    case PcodeOp.INT_ZEXT: case PcodeOp.INT_SEXT: {
+                        Term a = of(def.getInput(0), depth + 1);
+                        return a == null ? null : new Term(def.getOpcode(), size, 0, a, null);
+                    }
+                    case PcodeOp.SUBPIECE: case PcodeOp.INT_ADD: case PcodeOp.INT_SUB: case PcodeOp.INT_AND:
+                    case PcodeOp.INT_OR: case PcodeOp.INT_XOR:
+                    case PcodeOp.INT_EQUAL: case PcodeOp.INT_NOTEQUAL: case PcodeOp.INT_LESS: case PcodeOp.INT_LESSEQUAL:
+                    case PcodeOp.INT_SLESS: case PcodeOp.INT_SLESSEQUAL: {
+                        Term a = of(def.getInput(0), depth + 1), b = of(def.getInput(1), depth + 1);
+                        return a == null || b == null ? null : new Term(def.getOpcode(), size, 0, a, b);
+                    }
+                    default: return null;
+                }
+            }
+
+            int nodes() { return 1 + (a == null ? 0 : a.nodes()) + (b == null ? 0 : b.nodes()); }
+
+            Term at(Call call) {
+                if (op == CONSTANT || op == UNSAID) return this;
+                if (op == PARAMETER) {
+                    Term passed = constant < call.terms.size() ? call.terms.get((int) constant) : null;
+                    // The high part of a wider register is not passed for sure.
+                    if (passed == null || passed.size < size) return null;
+                    return passed.size == size ? passed
+                        : new Term(PcodeOp.SUBPIECE, size, 0, passed, new Term(CONSTANT, 4, 0, null, null));
+                }
+                Term left = a.at(call), right = b == null ? null : b.at(call);
+                return left == null || b != null && right == null ? null : new Term(op, size, 0, left, right);
+            }
+
+            /** Null while a parameter is in it. */
+            Long value() {
+                if (op == CONSTANT) return constant;
+                if (op == PARAMETER || op == UNSAID) return null;
+                Long left = a.value(), right = b == null ? Long.valueOf(0) : b.value();
+                if (left == null || right == null) return null;
+                long x = left, y = right;
+                return switch (op) {
+                    case PcodeOp.INT_ZEXT -> x;
+                    case PcodeOp.INT_SEXT -> mask(signed(x, a.size), size);
+                    case PcodeOp.SUBPIECE -> y >= 8 ? 0L : mask(x >>> (8 * y), size);
+                    case PcodeOp.INT_ADD -> mask(x + y, size);
+                    case PcodeOp.INT_SUB -> mask(x - y, size);
+                    case PcodeOp.INT_AND -> x & y;
+                    case PcodeOp.INT_OR -> x | y;
+                    case PcodeOp.INT_XOR -> x ^ y;
+                    case PcodeOp.INT_EQUAL -> x == y ? 1L : 0L;
+                    case PcodeOp.INT_NOTEQUAL -> x != y ? 1L : 0L;
+                    case PcodeOp.INT_LESS -> Long.compareUnsigned(x, y) < 0 ? 1L : 0L;
+                    case PcodeOp.INT_LESSEQUAL -> Long.compareUnsigned(x, y) <= 0 ? 1L : 0L;
+                    case PcodeOp.INT_SLESS -> signed(x, a.size) < signed(y, b.size) ? 1L : 0L;
+                    case PcodeOp.INT_SLESSEQUAL -> signed(x, a.size) <= signed(y, b.size) ? 1L : 0L;
+                    default -> null;
+                };
             }
         }
 
@@ -2235,6 +2393,8 @@ public class ExportCode extends GhidraScript {
             Address target;
             List<Value> arguments = new ArrayList<>();
             List<Value> pointees = new ArrayList<>();
+            /** Each argument as an expression, for a branch of the callee; null where it is none. */
+            List<Term> terms = new ArrayList<>();
         }
 
         static final class Sink {
@@ -2252,6 +2412,8 @@ public class ExportCode extends GhidraScript {
             Long value;
             int width;
             String unresolved;
+            /** A helper's branch chose it, and the call does not say which way (P4). */
+            boolean undecided;
             List<Address> via;
         }
 
@@ -2270,7 +2432,10 @@ public class ExportCode extends GhidraScript {
 
         PortWrites(Program program) { this.program = program; }
 
-        void collect(Function function, HighFunction high) {
+        void collect(Function function, DecompileResults results) {
+            HighFunction high = results.getHighFunction();
+            markup = results.getCCodeMarkup();
+            printed = null;
             memo.clear();
             reading.clear();
             budget = BUDGET;
@@ -2292,11 +2457,76 @@ public class ExportCode extends GhidraScript {
                     call.target = op.getInput(0).getAddress();
                     for (int i = 1; i < op.getNumInputs(); i++) {
                         call.arguments.add(value(op.getInput(i), 0));
-                        call.pointees.add(pointee(op.getInput(i), high));
+                        call.pointees.add(pointee(op.getInput(i), high, call.site));
+                        call.terms.add(Term.of(op.getInput(i), 0));
                     }
                     callsTo.computeIfAbsent(call.target, key -> new ArrayList<>()).add(call);
                 }
             }
+        }
+
+        private ghidra.app.decompiler.ClangNode markup;
+        /** How each comparison is printed; made when a branch first asks. */
+        private Map<PcodeOp, String> printed;
+
+        /**
+         * What holds on the way into `block` by its edge `slot`: the branches
+         * passed on it, back to the first place two ways meet.
+         */
+        private List<Test> tests(ghidra.program.model.pcode.PcodeBlockBasic block, int slot) {
+            List<Test> found = new ArrayList<>();
+            if (slot >= block.getInSize()) return found;
+            ghidra.program.model.pcode.PcodeBlock to = block, from = block.getIn(slot);
+            for (int step = 0; step < 8 && from != null; step++) {
+                if (from.getOutSize() == 2 && from.getOut(0) != from.getOut(1)
+                        && from instanceof ghidra.program.model.pcode.PcodeBlockBasic basic) {
+                    PcodeOp last = null;
+                    for (java.util.Iterator<PcodeOp> ops = basic.getIterator(); ops.hasNext();) last = ops.next();
+                    Test test = last != null && last.getOpcode() == PcodeOp.CBRANCH ? test(last, from.getOut(1) == to) : null;
+                    if (test != null) found.add(test);
+                }
+                if (from == block || from.getInSize() != 1) break;
+                to = from;
+                from = from.getIn(0);
+            }
+            return found;
+        }
+
+        /**
+         * The comparison a branch goes by, true on its second way out. The
+         * decompiler may have turned the branch round and keeps that to itself:
+         * only the comparison as it prints it, `>=` for a `<`, tells.
+         */
+        private Test test(PcodeOp branch, boolean second) {
+            PcodeOp compare = branch.getInput(1).getDef();
+            if (compare == null) return null;
+            String as, turned;
+            switch (compare.getOpcode()) {
+                case PcodeOp.INT_EQUAL: as = "=="; turned = "!="; break;
+                case PcodeOp.INT_NOTEQUAL: as = "!="; turned = "=="; break;
+                case PcodeOp.INT_LESS: case PcodeOp.INT_SLESS: as = "<"; turned = ">="; break;
+                case PcodeOp.INT_LESSEQUAL: case PcodeOp.INT_SLESSEQUAL: as = "<="; turned = ">"; break;
+                default: return null;
+            }
+            if (printed == null) {
+                printed = new java.util.HashMap<>();
+                if (markup != null) print(markup);
+            }
+            String text = printed.get(compare);
+            if (!as.equals(text) && !turned.equals(text)) return null;
+            Term term = Term.of(branch.getInput(1), 0);
+            return term == null ? null : Test.of(term, second == as.equals(text));
+        }
+
+        private void print(ghidra.app.decompiler.ClangNode node) {
+            if (node instanceof ghidra.app.decompiler.ClangOpToken token && token.getPcodeOp() != null) {
+                String text = token.getText().trim();
+                // Printed twice and not alike: neither says how the branch goes.
+                // So is one held in a variable, by the `=` before it: there the
+                // turn is in the `!` of the branch, not in the comparison.
+                printed.merge(token.getPcodeOp(), text, (a, b) -> a.equals(b) ? a : "");
+            }
+            for (int i = 0; i < node.numChildren(); i++) print(node.Child(i));
         }
 
         private Value value(Varnode varnode, int depth) {
@@ -2322,39 +2552,65 @@ public class ExportCode extends GhidraScript {
                 case PcodeOp.COPY: case PcodeOp.CAST: case PcodeOp.INT_ZEXT: case PcodeOp.INDIRECT:
                     return value(def.getInput(0), depth + 1).masked(size);
                 case PcodeOp.INT_SEXT: {
-                    Value inner = value(def.getInput(0), depth + 1);
                     int from = def.getInput(0).getSize();
-                    Value v = new Value();
-                    for (long c : inner.constants) v.constants.add((c << (64 - 8 * from)) >> (64 - 8 * from));
-                    v.parameter = inner.parameter; v.plus.addAll(inner.plus); v.pointee = inner.pointee; v.computed = inner.computed;
-                    return v.masked(size);
+                    return value(def.getInput(0), depth + 1).map(inner -> {
+                        Value v = new Value();
+                        for (long c : inner.constants) v.constants.add(signed(c, from));
+                        v.parameter = inner.parameter; v.plus.addAll(inner.plus); v.pointee = inner.pointee; v.computed = inner.computed;
+                        return v;
+                    }).masked(size);
                 }
                 case PcodeOp.SUBPIECE: {
-                    Value inner = value(def.getInput(0), depth + 1);
                     long shift = def.getInput(1).getOffset() * 8;
-                    if (shift != 0 && inner.open()) return Value.computed();
-                    Value v = new Value();
-                    for (long c : inner.constants) v.constants.add(c >>> shift);
-                    v.parameter = inner.parameter; v.plus.addAll(inner.plus); v.pointee = inner.pointee; v.computed = inner.computed;
-                    return v.masked(size);
+                    return value(def.getInput(0), depth + 1).map(inner -> {
+                        if (shift != 0 && inner.open()) return Value.computed();
+                        Value v = new Value();
+                        for (long c : inner.constants) v.constants.add(c >>> shift);
+                        v.parameter = inner.parameter; v.plus.addAll(inner.plus); v.pointee = inner.pointee; v.computed = inner.computed;
+                        return v;
+                    }).masked(size);
                 }
                 case PcodeOp.MULTIEQUAL: {
-                    Value v = new Value();
-                    for (int i = 0; i < def.getNumInputs(); i++) v.merge(value(def.getInput(i), depth + 1));
-                    return v.masked(size);
+                    var block = def.getParent();
+                    List<Value> ways = new ArrayList<>();
+                    for (int i = 0; i < def.getNumInputs(); i++) {
+                        // A copy: the value read once stands in other ways too.
+                        Value way = value(def.getInput(i), depth + 1).masked(size);
+                        ways.add(block == null ? way : way.under(tests(block, i)));
+                    }
+                    return Value.join(ways);
                 }
                 case PcodeOp.LOAD: {
-                    Value pointer = value(def.getInput(1), depth + 1);
-                    Value v = new Value();
-                    if (pointer.bare() && pointer.constants.isEmpty()) v.pointee = pointer.parameter;
-                    else v.computed = true;
-                    return v;
+                    return value(def.getInput(1), depth + 1).map(pointer -> {
+                        Value v = new Value();
+                        if (pointer.bare() && pointer.constants.isEmpty() && !pointer.computed) v.pointee = pointer.parameter;
+                        else v.computed = true;
+                        return v;
+                    });
                 }
                 case PcodeOp.INT_OR: case PcodeOp.INT_AND: case PcodeOp.INT_XOR: case PcodeOp.INT_ADD:
                 case PcodeOp.INT_LEFT: case PcodeOp.INT_RIGHT: {
-                    Value left = value(def.getInput(0), depth + 1);
-                    Value right = value(def.getInput(1), depth + 1);
-                    if (def.getOpcode() == PcodeOp.INT_ADD) {
+                    Value first = value(def.getInput(0), depth + 1);
+                    Value second = value(def.getInput(1), depth + 1);
+                    if (first.each().size() * second.each().size() > MOST) {
+                        Value v = combined(def.getOpcode(), first, second).masked(size);
+                        v.crowded = true;
+                        return v;
+                    }
+                    List<Value> ways = new ArrayList<>();
+                    for (Value left : first.each()) for (Value right : second.each()) {
+                        if (!Test.together(left.when, right.when)) continue;
+                        ways.add(combined(def.getOpcode(), left, right).masked(size).under(left.when).under(right.when));
+                    }
+                    return ways.isEmpty() ? Value.computed() : Value.join(ways);
+                }
+                default:
+                    return Value.computed();
+            }
+        }
+
+        private static Value combined(int op, Value left, Value right) {
+                    if (op == PcodeOp.INT_ADD) {
                         Value base = left.parameter >= 0 ? left : right, added = base == left ? right : left;
                         if (base.parameter >= 0 && base.pointee < 0 && !base.computed && base.constants.isEmpty()
                                 && !added.open() && !added.computed && added.constants.size() == 1) {
@@ -2368,7 +2624,7 @@ public class ExportCode extends GhidraScript {
                             || left.constants.size() * right.constants.size() > MOST) return Value.computed();
                     Value v = new Value();
                     for (long a : left.constants) for (long b : right.constants) {
-                        v.constants.add(switch (def.getOpcode()) {
+                        v.constants.add(switch (op) {
                             case PcodeOp.INT_OR -> a | b;
                             case PcodeOp.INT_AND -> a & b;
                             case PcodeOp.INT_XOR -> a ^ b;
@@ -2377,75 +2633,152 @@ public class ExportCode extends GhidraScript {
                             default -> a >>> b;
                         });
                     }
-                    return v.masked(size);
-                }
-                default:
-                    return Value.computed();
-            }
+                    return v;
         }
 
         // What an argument points at when it is the address of a local of
-        // the caller (`&local_8`): every constant the function stores there.
-        private Value pointee(Varnode argument, HighFunction high) {
+        // the caller (`&local_8`): what it holds when the call is made, which
+        // the decompiler keeps as the state the call may change; where it has
+        // none or several, everything the function stores there.
+        private Value pointee(Varnode argument, HighFunction high, Address site) {
             PcodeOp def = argument.getDef();
             while (def != null && (def.getOpcode() == PcodeOp.COPY || def.getOpcode() == PcodeOp.CAST)) {
                 def = def.getInput(0).getDef();
             }
             if (def == null || def.getOpcode() != PcodeOp.PTRSUB || !def.getInput(1).isConstant()) {
-                Value passed = value(argument, 0);
-                Value v = new Value();
-                if (passed.bare()) { v.parameter = passed.parameter; v.plus.add(0L); }
-                else v.computed = true;
-                return v;
+                return value(argument, 0).map(passed -> {
+                    Value v = new Value();
+                    if (passed.bare() && !passed.computed && passed.constants.isEmpty()) v.pointee = passed.parameter;
+                    else v.computed = true;
+                    return v;
+                });
             }
             int bits = argument.getSize() * 8;
             long offset = (def.getInput(1).getOffset() << (64 - bits)) >> (64 - bits);
+            Varnode held = null;
+            int states = 0;
+            for (java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps(site); ops.hasNext();) {
+                PcodeOpAST op = ops.next();
+                if (op.getOpcode() != PcodeOp.INDIRECT || !isLocal(op.getOutput(), offset)) continue;
+                held = op.getInput(0);
+                states++;
+            }
+            if (states == 1) return value(held, 0).masked(held.getSize());
             Value v = new Value();
             boolean found = false;
             java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps();
             while (ops.hasNext()) {
                 PcodeOpAST op = ops.next();
                 Varnode out = op.getOutput();
-                if (out == null || !out.getAddress().isStackAddress() || out.getAddress().getOffset() != offset) continue;
-                if (op.getOpcode() == PcodeOp.INDIRECT || op.getOpcode() == PcodeOp.MULTIEQUAL) continue;
+                if (!isLocal(out, offset) || op.getOpcode() == PcodeOp.INDIRECT) continue;
+                Value stored;
+                if (op.getOpcode() == PcodeOp.MULTIEQUAL) {
+                    // A store may be left only as one way of the join.
+                    List<Value> joined = new ArrayList<>();
+                    for (Varnode in : op.getInputs()) if (!isLocal(in, offset)) joined.add(value(in, 0).masked(in.getSize()));
+                    if (joined.isEmpty()) continue;
+                    stored = Value.join(joined);
+                } else stored = value(out, 0);
+                // Which store a call of this function reaches is not decided.
+                v.crowded |= found || stored.ways != null || stored.crowded;
                 found = true;
-                v.merge(value(out, 0));
+                v.merge(stored);
             }
             if (!found) v.computed = true;
             return v;
         }
 
+        private static boolean isLocal(Varnode varnode, long offset) {
+            return varnode != null && varnode.getAddress().isStackAddress() && varnode.getAddress().getOffset() == offset;
+        }
+
         // A parameter (or what it points at) of a wrapper, as a call of it
-        // passes it.
+        // passes it. A way the call's constants rule out is left (P4); of
+        // several that stay, each says that its branch was not decided.
         private static Value substitute(Value value, Call call) {
-            Value v = new Value();
-            v.constants.addAll(value.constants);
-            v.computed = value.computed;
+            List<Value> left = new ArrayList<>();
+            boolean crowded = false;
+            for (Value way : value.each()) {
+                List<Test> open = new ArrayList<>();
+                boolean out = false;
+                for (Test test : way.when) {
+                    Test asked = test.at(call);
+                    Long holds = asked.term.value();
+                    if (holds == null) open.add(asked);
+                    else if ((holds != 0) != asked.holds) out = true;
+                }
+                if (out) continue;
+                // The caller's own branch may ask the same and go the other way.
+                List<Value> possible = new ArrayList<>();
+                for (Value each : passed(way, call).under(open).each()) if (Test.together(each.when, each.when)) possible.add(each);
+                if (possible.isEmpty()) continue;
+                left.add(Value.join(possible));
+                crowded |= way.crowded;
+            }
+            // No way is left where the call never reaches the write: kept as
+            // not read, the safe side.
+            if (left.isEmpty()) return Value.computed();
+            Value v = Value.join(left);
+            boolean undecided = left.size() > 1 || crowded;
+            for (Value way : v.each()) way.undecided = undecided;
+            return v;
+        }
+
+        /** One way's value with the call's arguments in place of the parameters. */
+        private static Value passed(Value value, Call call) {
+            List<Value> parts = new ArrayList<>();
+            if (!value.constants.isEmpty() || value.computed || !value.open()) {
+                Value own = new Value();
+                own.constants.addAll(value.constants);
+                own.computed = value.computed;
+                parts.add(own);
+            }
             if (value.parameter >= 0) {
-                if (value.parameter < call.arguments.size()) {
-                    Value passed = call.arguments.get(value.parameter), moved = new Value();
+                if (value.parameter >= call.arguments.size()) parts.add(Value.computed());
+                else parts.add(call.arguments.get(value.parameter).map(given -> {
+                    Value moved = new Value();
                     for (long p : value.plus) {
-                        for (long c : passed.constants) moved.constants.add(c + p);
-                        for (long q : passed.plus) moved.plus.add(p + q);
+                        for (long c : given.constants) moved.constants.add(c + p);
+                        for (long q : given.plus) moved.plus.add(p + q);
                     }
-                    moved.parameter = passed.parameter;
+                    moved.parameter = given.parameter;
                     // What a parameter points at, plus something, is followed no further.
-                    if (value.bare()) moved.pointee = passed.pointee;
-                    moved.computed = passed.computed || !value.bare() && passed.pointee >= 0;
-                    v.merge(moved);
-                } else v.computed = true;
+                    if (value.bare()) moved.pointee = given.pointee;
+                    moved.computed = given.computed || !value.bare() && given.pointee >= 0;
+                    return moved;
+                }));
             }
             if (value.pointee >= 0) {
-                if (value.pointee < call.pointees.size()) {
-                    Value pointed = call.pointees.get(value.pointee);
-                    // The caller passed its own pointer parameter along.
-                    if (pointed.parameter >= 0) { Value p = new Value(); p.pointee = pointed.parameter; pointed = p; }
-                    v.merge(pointed);
-                } else {
-                    v.computed = true;
-                }
+                if (value.pointee >= call.pointees.size()) parts.add(Value.computed());
+                // What a local holds, or the caller's own pointer parameter passed along.
+                else parts.add(call.pointees.get(value.pointee).map(Value::plain));
             }
-            return v;
+            return Value.join(parts);
+        }
+
+        /** Whether a way gives `found`; null is what was not read. */
+        private static boolean gives(Value way, Long found) {
+            return found == null ? way.open() || way.computed || way.constants.isEmpty() : way.constants.contains(found);
+        }
+
+        /** Whether one run can write this value to this port: one branch may choose both. */
+        private static boolean together(Value ports, Long port, Value values, Long value) {
+            for (Value one : ports.each()) for (Value other : values.each()) {
+                if (gives(one, port) && gives(other, value) && Test.together(one.when, other.when)) return true;
+            }
+            return false;
+        }
+
+        /** Whether only a way of a helper's branch that the call did not decide gives `found` (null: not read), one of `rows`. */
+        private static boolean undecided(Value value, Long found, int rows) {
+            if (rows < 2) return false;
+            boolean any = false;
+            for (Value way : value.each()) {
+                if (!gives(way, found)) continue;
+                if (!way.undecided) return false;
+                any = true;
+            }
+            return any;
         }
 
         List<Write> resolve() {
@@ -2484,12 +2817,14 @@ public class ExportCode extends GhidraScript {
                 if (values.isEmpty() || sink.value.open() || sink.value.computed) values.add(null);
                 for (Long port : portValues) {
                     for (Long value : values) {
+                        if (!together(sink.port, port, sink.value, value)) continue;
                         Write write = new Write();
                         write.site = sink.site;
                         write.port = port;
                         write.value = value;
                         write.width = sink.width;
                         write.via = sink.via;
+                        write.undecided = undecided(sink.port, port, portValues.size()) || undecided(sink.value, value, values.size());
                         if (port == null) write.unresolved = sink.port.open() ? "port-parameter" : "port-computed";
                         else if (value == null) write.unresolved = sink.value.open() ? "value-parameter" : "value-computed";
                         writes.add(write);
@@ -2502,6 +2837,7 @@ public class ExportCode extends GhidraScript {
             for (Write write : writes) {
                 String key = write.site + "/" + write.port + "/" + write.value + "/" + write.via;
                 Write kept = unique.get(key);
+                if (kept != null) write.undecided = kept.undecided &= write.undecided;
                 if (kept == null || kept.width < write.width) unique.put(key, write);
             }
             writes = new ArrayList<>(unique.values());
