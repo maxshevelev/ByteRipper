@@ -59,9 +59,19 @@ public struct CatalogClient: Sendable {
         }
     }
 
+    /// The answer names a page already read as the one that follows: read
+    /// on, it would never end.
+    public struct SamePageAgain: Error {}
+
+    private static func following(_ next: String?, read: inout Set<String>) throws -> String? {
+        if let next, !read.insert(next).inserted { throw SamePageAgain() }
+        return next
+    }
+
     private func pagesOnce(_ arguments: [String: Any]) async throws -> [Page] {
         var pages: [Page] = []
         var after: String?
+        var read: Set<String> = []
         repeat {
             var request = arguments
             request["limit"] = 200
@@ -72,7 +82,7 @@ public struct CatalogClient: Sendable {
                 throw OtherVersion(server: page.catalogueVersion, reader: CatalogBook.currentSchema)
             }
             pages.append(page)
-            after = page.next
+            after = try Self.following(page.next, read: &read)
         } while after != nil
         return pages
     }
@@ -84,6 +94,7 @@ public struct CatalogClient: Sendable {
         func once() async throws -> Set<String> {
             var ids: Set<String> = []
             var after: String?
+            var read: Set<String> = []
             repeat {
                 var request: [String: Any] = ["module": module.hex, "limit": 200]
                 if let after { request["after"] = after }
@@ -93,7 +104,7 @@ public struct CatalogClient: Sendable {
                     throw OtherVersion(server: page.catalogueVersion, reader: CatalogBook.currentSchema)
                 }
                 ids.formUnion((page.links ?? []).compactMap(\.firmware?.id))
-                after = page.next
+                after = try Self.following(page.next, read: &read)
             } while after != nil
             return ids
         }

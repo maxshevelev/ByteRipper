@@ -486,19 +486,16 @@ final class CodeAnalysisLocationTests: XCTestCase {
         XCTAssertEqual(cloud.symbolName, "icloud")
     }
 
-    /// The cloud is a button: a press opens Settings on the Code Analysis
-    /// tab, where the server is chosen.
-    func testTheCloudOpensTheCodeAnalysisSettings() throws {
+    /// The cloud is a button: a press opens the Analysis Server tab.
+    func testTheCloudOpensTheAnalysisServerTab() throws {
         let cloud = CodeServerIndicator(location: location)
         XCTAssertEqual(cloud.accessibilityRole(), .button)
-        func settings() -> NSWindow? {
-            NSApp.windows.first { $0.windowController is SettingsWindowController && $0.isVisible }
+        func server() -> NSWindow? {
+            NSApp.windows.first { $0.windowController is AnalysisServerWindowController && $0.isVisible }
         }
-        settings()?.close()
+        server()?.close()
         XCTAssertTrue(cloud.accessibilityPerformPress())
-        let window = try XCTUnwrap(settings())
-        defer { window.close() }
-        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, NSToolbarItem.Identifier("CodeAnalysis"))
+        try XCTUnwrap(server()).close()
     }
 
     /// The Mac's own network going is known at once, and its return reconnects.

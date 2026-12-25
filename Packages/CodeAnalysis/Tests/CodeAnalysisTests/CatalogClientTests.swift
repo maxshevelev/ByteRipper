@@ -218,6 +218,35 @@ final class CatalogClientTests: XCTestCase {
                        "the second carries the first page's next as after")
     }
 
+    /// An answer that names its own page as the next one ends the read: it
+    /// was read for ever, the pages kept in memory.
+    func testAPageThatNamesItselfAsTheNextIsAnError() async throws {
+        let same = overviewAnswer(boards: [board("b1", board: "Board One", title: "Board One", firmware: [])],
+                                  unknown: counts(), next: "gen.1")
+        let fake = FakeCatalog([.page(same)])
+        do {
+            _ = try await client(fake).overview()
+            XCTFail("read to an end there is not")
+        } catch is CatalogClient.SamePageAgain {}
+        let overview = await fake.requests()
+        XCTAssertEqual(overview.count, 2, "the second answer names the page it is")
+
+        // Two pages that name each other.
+        let other = overviewAnswer(boards: [], unknown: counts(), next: "gen.2")
+        let round = FakeCatalog([.page(same), .page(other), .page(same)])
+        do {
+            _ = try await client(round).overview()
+            XCTFail("read to an end there is not")
+        } catch is CatalogClient.SamePageAgain {}
+
+        let module = digest("module")
+        let modules = FakeCatalog([.page(moduleAnswer(module, links: [], sources: [], next: "gen.1"))])
+        do {
+            _ = try await client(modules).firmwareIDs(ofModule: module)
+            XCTFail("read to an end there is not")
+        } catch is CatalogClient.SamePageAgain {}
+    }
+
     /// modules(ofFirmware:) sends `firmware: id`; unknownModules() sends
     /// `unknown: true`. Both read module rows: the three readinesses, kind "EC"
     /// marking isEC, and a null revision reading as nil.
