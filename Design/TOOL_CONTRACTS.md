@@ -944,6 +944,13 @@ back and makes no revision. With `discard` the changes go to the Trash. A change
 registry alone is no reason to publish: a link it refuted is listed by `ghidra_library` as
 `refuted`, and the next publish of the module settles it.
 
+An agreed proposal of the module's types, or of registry entries it would replace, that waits is
+no reason to publish. The answer names it, with its types and entries, in `proposals_waiting`, and
+says that `ghidra_publish` settles it, with the module taken again. With `discard` it says the
+same, and no proposal is applied or closed. The answer of `ghidra_take`, a second one by the same
+holder too, names in `proposals_waiting` what is agreed and says that `ghidra_publish` settles it;
+it asks the proposals alone, no owner and no archive.
+
 ### 9.2 `ghidra_library`
 
 Reads only. Every function in a relation to the registry is in exactly one list:
@@ -1573,7 +1580,51 @@ A library's type changes in one of two ways, the same as a registry entry (§7.5
   given one first. A type that differs because the boards differ is no proposal but a type of that
   board, under the board's suffix and `board:<board>`. The proposing module's next publish puts
   the text into the archive as its next version, the module holds it as before, and every module
-  that holds the type takes it at its own next publish (L3). A proposal is about the type the
+  that holds the type takes it at its own next publish (L3).
+
+  **What becomes of an agreed proposal.** Each publish of the module settles it. One named in the
+  journal of a stored publish is applied, whatever step of that publish is still to follow. For
+  every other the first line that fits decides, in this order:
+
+  1. *Closed: held already*, when the archive holds all its texts, the C with its comments and
+     each description, and the registry each of its entries with the fields proposed. A comment
+     written since that the proposal keeps (above) is no difference. The note is "not applied: the
+     shared types hold it already, version N"; where the module has the type as its own, it adds
+     that `ghidra_type` with `take_shared` takes it.
+  2. *Closed: changed since*, as said above, when the archive's version of one of its types is
+     neither the one the voters read nor the one proposed, or a field of one of its entries is
+     neither.
+  3. *Closed: no longer offered*, for a proposal made without `c`, an L5 migration excepted, when
+     the module no longer has the layout of any one of its types, or no longer offers one of its
+     entries with the fields the voters read. A comment is no layout.
+  4. *Applied*, when the publish is stored and leaves the archive with all its texts and the
+     registry with all its entries, whatever of them it changed: a type replaced or amended (a
+     comment, an added enum member, a name over a placeholder), a description, an entry.
+  5. *Waiting*: it stays agreed, and `warnings` says what holds it back. So also when the archive
+     moved while the publish was decided; the next publish settles it.
+
+  No agreed proposal takes an enum member out of the archive, nor the comment of a member or field
+  that stays. `ghidra_type_propose` refuses a `c` in which a member of the archive's enum has no
+  successor, and names each such member. A member's successor is the one of the same name, or else
+  one of the same value that is no other member's successor. A comment or a description that `c`
+  leaves out is filled in from the archive's when the proposal is filed, and named in `kept`: the
+  voters read what will be in force. An L5 migration is filed the same way, the enum members and
+  comments only the archive has filled in instead of refused. A structure's or a union's `c` may
+  leave a named field out, since layouts are corrected so: `fields_gone`, in the answer and in the
+  proposal as its voters read it, names each named field of the archive's text as filed that has
+  no named field in its place now; of a union, whose members share one place, each whose name is
+  gone and whose type no new member has. An L5 migration has `fields_gone` too. A proposal made
+  without `c` is the module's own type as its publish offers it: its layout alone is compared in
+  lines 1, 2 and 4, its comments are the last publish's, members only the archive has stay, and so
+  does a comment of the archive's where the module has none; neither is a difference.
+
+  Lines 1 to 3 are settled before the proposal's text is made the module's own and before any type
+  is merged. A closing needs no revision and stays when the publish is refused; the refusal names
+  it. A refused publish applies nothing. A dry run foretells each line and changes nothing: one
+  that would be applied is in `types_agreed`, an amendment or a description too, and one applied
+  for its registry entries alone in `library_agreed`.
+
+  A proposal is about the type the
   module holds, the module's own type of that name, or a type whose take L7 refused: a type held
   at a revision (L6) is proposed with that revision and compared with it; a proposal that names no
   revision for a name the module holds at one is refused. (Code still owed on 2026-12-24: the tool
@@ -1682,8 +1733,8 @@ L2; nothing of it is lost on the way.
   decides which is right. Each such proposal says so ("L5 migration, the version <module> held at
   revision <rev>"), and none is decided by a vote cast automatically or by the writer's way of L2:
   each waits for a reviewer's reading or the person's decision. Agreed, it is applied as L2 applies
-  any agreed proposal: its text becomes the archive's next version at the module's next publish,
-  and the module holds it.
+  any agreed proposal: its text becomes the archive's next version, with the enum members and
+  comments only the archive has, at the module's next publish, and the module holds it.
 - *A type the review defined since the module's last publish* is no such copy. Where the archive
   holds it differently and it is not another board's (L7), the publish refuses it as a replacement (§7.5), naming
   `ghidra_type_propose`, unless the writer's way of L2 decides it.
