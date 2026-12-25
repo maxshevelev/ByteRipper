@@ -1863,10 +1863,11 @@ it refers to places its table does not have, the function's instructions before 
 where the function had a name, a plate or a comment of the review (they were written without these
 cases: read the body and correct them before the next publish), and `linked` where it was a registry
 entry's, whose link then changes as F10 says. `switches_not_recovered` lists each jump left without
-one of its table's targets, and why: the place that stopped it, no table, or a flow override set on
-it, which `ghidra_flow_override` takes off. A jump that has a target and for which no table is read
-is not told: an indirect jump to one known place looks the same. The call is not refused for any of
-them.
+one of its table's targets, and why: every target another function holds, with that function, or
+else the first other place that stopped it (told only once no other function holds a target), no
+table, or a flow override set on it, which `ghidra_flow_override` takes off. A jump that has a
+target and for which no table is read is not told: an indirect jump to one known place looks the
+same. The call is not refused for any of them.
 
 ## 19. Port writes in the code index
 

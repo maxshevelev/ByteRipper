@@ -94,11 +94,13 @@ final class WriterCases {
         });
         bench.test("W8 a case in another function leaves the switch as it was and says where; asked again, it joins", b -> {
             b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1038', 'name': 'Third'}"));
             JsonObject answer = b.owner("/v1/create/function", "createFunction", make);
             Bench.hasNot(answer.toString(), "\"switches\"");
-            Bench.has(answer.get("switches_not_recovered").toString(), "0x1030 is in Other at 0x1030");
+            Bench.has(answer.get("switches_not_recovered").toString(), "0x1030 is in Other at 0x1030; 0x1038 is in Third at 0x1038");
             Bench.check(b.program.getListing().getInstructionAt(at(b, 0x1028)) == null, "a case was decoded");
             b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1038'}"));
             Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3");
             whole(b);
         });

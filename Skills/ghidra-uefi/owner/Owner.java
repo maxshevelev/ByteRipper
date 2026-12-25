@@ -10589,13 +10589,18 @@ public class Owner {
         var listing = program.getListing();
         Instruction jump = listing.getInstructionAt(at);
         AddressSet fresh = new AddressSet();
+        // Every one of them, not the first: whoever deletes such functions does it once.
+        java.util.List<String> elsewhere = new java.util.ArrayList<>();
+        for (Address target : cases.keySet()) {
+            Function holding = program.getFunctionManager().getFunctionContaining(target);
+            if (holding != null && !holding.equals(function)) {
+                elsewhere.add(hex(target) + " is in " + holding.getName() + " at " + hex(holding.getEntryPoint()));
+            }
+        }
+        if (!elsewhere.isEmpty()) return String.join("; ", elsewhere);
         for (Address target : cases.keySet()) {
             var block = program.getMemory().getBlock(target);
             if (block == null || !block.isExecute() || !block.isInitialized()) return hex(target) + " is outside the code";
-            Function holding = program.getFunctionManager().getFunctionContaining(target);
-            if (holding != null && !holding.equals(function)) {
-                return hex(target) + " is in " + holding.getName() + " at " + hex(holding.getEntryPoint());
-            }
             if (listing.getDefinedDataContaining(target) != null) return hex(target) + " is defined data";
             Instruction held = listing.getInstructionContaining(target);
             if (held != null && !held.getMinAddress().equals(target)) return hex(target) + " is inside an instruction";
