@@ -391,6 +391,62 @@ final class WriterCases {
             wide.remove("only_unnamed");
             Bench.has(b.write("/v1/rename/variable", write, wide).toString(), "locals_removed");
         });
+        bench.test("V1 a slot asked for by the bytes its type is to have is the shorter one at that offset", b -> {
+            Variables variables = (Variables) b.get("variables");
+            Bench.Write write = variables::write;
+            String slot = "{'function': '0x1E60', 'storage': 'Stack[-0x8]:8', 'name': 'Whole', ";
+            b.failure("no_variable", x -> x.write("/v1/rename/variable", write, body(slot + "'only_unnamed': true}")));
+            b.failure("no_variable", x -> x.write("/v1/rename/variable", write, body(slot + "'type': 'short'}")));
+            // The same answer as for the short slot given exactly.
+            int undo = b.program.startTransaction("exact");
+            JsonObject exact = variables.write(body(slot.replace(":8", ":4") + "'type': 'char[8]', 'only_unnamed': true}"));
+            b.program.endTransaction(undo, false);
+            b.owner.forget(b.program.getFunctionManager().getFunctionAt(at(b, 0x1E60)));
+            JsonObject answer = b.write("/v1/rename/variable", write, body(slot + "'type': 'char[8]', 'only_unnamed': true}"));
+            for (String key : exact.keySet()) Bench.check(exact.get(key).equals(answer.get(key)), key + ": " + exact + " and " + answer);
+            Bench.has(((JsonObject) b.call("function", "0x1E60", java.util.Map.of())).getAsJsonArray("locals").toString(),
+                      "\"name\":\"Whole\",\"type\":\"char[8]\",\"storage\":\"Stack[-0x8]:8\"");
+        });
+        bench.test("V1 the whole of a split slot is refused to a transfer where a review named a part", b -> {
+            Variables variables = (Variables) b.get("variables");
+            Bench.Write write = variables::write;
+            b.write("/v1/rename/variable", write, body("{'function': '0x1E60', 'storage': 'Stack[-0x4]:4', 'name': 'Inner'}"));
+            Bench.has(b.failure("named_already", x -> x.write("/v1/rename/variable", write,
+                body("{'function': '0x1E60', 'storage': 'Stack[-0x8]:8', 'name': 'Whole', 'type': 'char[8]', 'only_unnamed': true}")))
+                .getMessage(), "Inner");
+        });
+        bench.test("V1 what a review gave the first part of a split slot is not lost unsaid", b -> {
+            Bench.Write write = ((Variables) b.get("variables"))::write;
+            String whole = "{'function': '0x1E60', 'storage': 'Stack[-0x8]:8', 'name': 'Whole', 'type': 'char[8]'";
+            b.failure("no_variable", x -> x.write("/v1/rename/variable", write, body(whole + ", 'first_use': '0x1000'}")));
+            b.write("/v1/rename/variable", write, body("{'function': '0x1E60', 'storage': 'Stack[-0x8]:4', 'type': 'uint'}"));
+            Bench.has(b.failure("named_already", x -> x.write("/v1/rename/variable", write, body(whole + ", 'only_unnamed': true}")))
+                .getMessage(), "uint");
+            b.write("/v1/rename/variable", write, body("{'function': '0x1E60', 'storage': 'Stack[-0x8]:4', 'name': 'Count'}"));
+            b.failure("named_already", x -> x.write("/v1/rename/variable", write, body(whole + ", 'only_unnamed': true}")));
+            String gone = b.write("/v1/rename/variable", write, body(whole + "}")).get("locals_removed").toString();
+            Bench.has(gone, "\"name\":\"Count\"");
+            Bench.has(gone, "\"why\":\"inside\"");
+        });
+        bench.test("V9 a transfer's wider type takes in no part a review gave a type", b -> {
+            Bench.Write write = ((Variables) b.get("variables"))::write;
+            b.write("/v1/rename/variable", write, body("{'function': '0x1E60', 'storage': 'Stack[-0x4]:4', 'type': 'uint'}"));
+            for (String size : new String[] { "4", "8" }) {
+                Bench.has(b.failure("named_already", x -> x.write("/v1/rename/variable", write, body("{'function': '0x1E60', 'storage': 'Stack[-0x8]:"
+                    + size + "', 'name': 'Whole', 'type': 'char[8]', 'only_unnamed': true}"))).getMessage(), "Stack[-0x4]:4, which a review gave the type uint");
+            }
+        });
+        bench.test("V1 a parameter on the stack is never taken for a shorter slot", b -> {
+            poke(b, 0x1EA0, 0x8B, 0x44, 0x24, 0x28, 0xC3);                // mov eax,[rsp+28h]; ret
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1EA0', 'name': 'Fifth'}"));
+            b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write,
+                body("{'address': '0x1EA0', 'signature': 'int Fifth(int A, int B, int C, int D, int E)'}"));
+            String place = b.program.getFunctionManager().getFunctionAt(at(b, 0x1EA0)).getParameter(4).getVariableStorage().toString();
+            Bench.check(place.equals("Stack[0x28]:4"), place);
+            Bench.Write write = ((Variables) b.get("variables"))::write;
+            b.failure("no_variable", x -> x.write("/v1/rename/variable", write,
+                body("{'function': '0x1EA0', 'storage': 'Stack[0x28]:8', 'name': 'Whole', 'type': 'char[8]'}")));
+        });
         bench.test("V9 a value joined to a named one is not renamed by a transfer", b -> {
             Variables variables = (Variables) b.get("variables");
             Bench.Write write = variables::write;

@@ -31,11 +31,11 @@ public enum SiblingTransfer {
         public let target: String
     }
 
-    /// A type a review gave: not Ghidra's `undefined4`, which says only that
-    /// nobody has, and which no decompiler takes back as a variable's type.
+    /// A type a review gave: not Ghidra's `undefined4` or `undefined1[128]`,
+    /// which says only that nobody has, and which no decompiler takes back as a variable's type.
     static func reviewType(_ type: Any?) -> String? {
         guard let type = type as? String,
-              type.range(of: "^undefined[0-9]*$", options: .regularExpression) == nil else { return nil }
+              type.range(of: "^undefined[0-9]*( ?\\[[0-9]+\\])*$", options: .regularExpression) == nil else { return nil }
         return type
     }
 

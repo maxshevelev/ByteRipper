@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.IntUnaryOperator;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -56,7 +57,7 @@ final class Variables {
      * `joined`: the value asked for is part of this named variable.
      */
     private record Place(Kind kind, HighSymbol symbol, Variable variable, Varnode piece, Address pieceAt,
-                         boolean apart, boolean joined, VariableStorage storage, Address firstUse) {
+                         boolean apart, boolean joined, VariableStorage storage, Address firstUse, boolean part) {
         /**
          * Where the variable is as the caller asked for it, read once: a write
          * moves Ghidra's own symbol, a slot's to the temporary it committed.
@@ -64,8 +65,10 @@ final class Variables {
         Place(Kind kind, HighSymbol symbol, Variable variable, Varnode piece, Address pieceAt, boolean apart, boolean joined) {
             this(kind, symbol, variable, piece, pieceAt, apart, joined,
                 symbol != null ? symbol.getStorage() : variable.getVariableStorage(),
-                piece != null ? pieceAt : symbol != null ? symbol.getPCAddress() : null);
+                piece != null ? pieceAt : symbol != null ? symbol.getPCAddress() : null, false);
         }
+        /** The same place, found by the bytes the call's type is to have: a part of the new variable (V1). */
+        Place asPart() { return new Place(kind, symbol, variable, piece, pieceAt, apart, joined, storage, firstUse, true); }
         String name() { return symbol != null ? symbol.getName() : variable.getName(); }
         DataType type() { return symbol != null ? symbol.getDataType() : variable.getDataType(); }
     }
@@ -83,6 +86,7 @@ final class Variables {
             return row;
         }
         VariableStorage place() { return variable.getVariableStorage(); }
+        boolean typed() { return variable.getSource() == SourceType.USER_DEFINED && !Owner.undefined(variable.getDataType()); }
         String said() { return name + " (" + storage + " @ " + firstUse + ")"; }
     }
 
@@ -110,10 +114,14 @@ final class Variables {
 
         DecompileResults results = owner.decompile(function);
         HighFunction high = results == null ? null : results.getHighFunction();
-        Place place = resolve(function, high, results, body);
+        Place place = resolve(function, high, results, body, type);
         String asked = place.name();
         String applied = name != null ? name : asked;
         boolean onlyUnnamed = body.has("only_unnamed") && body.get("only_unnamed").getAsBoolean();
+        if (place.part() && onlyUnnamed && typedByReview(function, place)
+                && !(Owner.placeholder(asked) && Owner.undefined(place.type()))) {
+            throw takesIn(place, asked, place.storage().toString(), place.type().getDisplayName(), !Owner.placeholder(asked));
+        }
         // A type a review set there stays as its name would: the name alone is carried (§14.4 V9).
         boolean typeKept = onlyUnnamed && !place.apart() && name != null && type != null && !sameHeldType(place.type(), type)
             && typedByReview(function, place);
@@ -163,11 +171,10 @@ final class Variables {
         List<String> parameters = parameterPlaces(function);
         Map<String, String> gone = givesWay(function, high, place, applied, written, before);
         if (onlyUnnamed) {
-            List<Held> named = before.stream().filter(each -> each.named() && gone.containsKey(each.name())).toList();
-            if (!named.isEmpty()) {
-                throw new Owner.Failure(409, "named_already", where(place) + " would take in "
-                    + String.join(", ", named.stream().map(Held::said).toList()) + ", which a review named. Nothing was changed")
-                    .with("held", new com.google.gson.JsonPrimitive(named.get(0).name()));
+            // A type is a review's work as a name is.
+            for (Held each : before) {
+                if (!gone.containsKey(each.name()) || !(each.named() || each.typed())) continue;
+                throw takesIn(place, each.name(), each.storage(), each.type(), each.named());
             }
         }
         // Counted before the write: it gives the symbol its new key in place.
@@ -175,6 +182,8 @@ final class Variables {
         int unnamed = byPlace ? unnamedAt(high, place.storage().toString(), place.firstUse(), applied) : 0;
 
         for (Held each : before) if (gone.containsKey(each.name())) function.removeVariable(each.variable());
+        // A name a review gave the part goes with it, and is said.
+        if (place.part() && before.stream().anyMatch(each -> each.named() && each.name().equals(asked))) gone.put(asked, "inside");
         String storage = commit(function, high, place, applied, written);
         owner.forget(function);
         try {
@@ -187,6 +196,14 @@ final class Variables {
             owner.forget(function);
             throw refused;
         }
+    }
+
+    /** A transfer's variable that would take in one a review named or typed (V9). */
+    private static Owner.Failure takesIn(Place place, String name, String storage, String type, boolean named) {
+        Owner.Failure failure = new Owner.Failure(409, "named_already", "the new variable at " + where(place) + " would take in "
+            + storage + (named ? ", which a review named " + name : ", which a review gave the type " + type) + ". Nothing was changed")
+            .with("storage", new com.google.gson.JsonPrimitive(storage)).with("type", new com.google.gson.JsonPrimitive(type));
+        return named ? failure.with("held", new com.google.gson.JsonPrimitive(name)) : failure;
     }
 
     private static boolean namedByReview(Function function, String name) {
@@ -209,7 +226,7 @@ final class Variables {
 
     // MARK: - V1. The one resolver
 
-    private Place resolve(Function function, HighFunction high, DecompileResults results, JsonObject body)
+    private Place resolve(Function function, HighFunction high, DecompileResults results, JsonObject body, DataType type)
             throws Owner.Failure {
         String storage = Owner.string(body, "storage", null);
         String firstUse = Owner.string(body, "first_use", null);
@@ -277,6 +294,7 @@ final class Variables {
             found = valueOfNamed(high, storage, firstUse, Owner.string(body, "name", null));
         }
         if (found == null) found = leftover(function, storage, firstUse);
+        if (found == null && type != null) found = startOfSlot(function, high, storage, firstUse, type);
         if (found == null) {
             throw new Owner.Failure(404, "no_variable", "no variable in " + function.getName() + " is stored in " + storage
                 + (firstUse == null ? "" : " with the first use " + firstUse)
@@ -284,6 +302,31 @@ final class Variables {
         }
         return found;
     }
+
+    /** The shorter slot at the offset of `Stack[-0x24]:3`, for a type that is that long (V1). */
+    private static Place startOfSlot(Function function, HighFunction high, String storage, String firstUse, DataType type)
+            throws Owner.Failure {
+        Matcher asked = STACK_SLOT.matcher(storage);
+        if (!asked.matches() || Integer.parseInt(asked.group(2)) != type.getLength()) return null;
+        List<HighSymbol> found = new ArrayList<>();
+        for (HighSymbol symbol : symbols(high)) {
+            if (symbol.isParameter()) continue;
+            if (firstUse != null && (symbol.getPCAddress() == null
+                || !Owner.hex(symbol.getPCAddress()).equalsIgnoreCase(firstUse))) continue;
+            Matcher held = STACK_SLOT.matcher(symbol.getStorage().toString());
+            if (held.matches() && held.group(1).equals(asked.group(1))
+                && Integer.parseInt(held.group(2)) < type.getLength()) found.add(symbol);
+        }
+        if (found.size() > 1) {
+            throw new Owner.Failure(409, "ambiguous", "several variables in " + function.getName() + " start where " + storage
+                + " does: " + String.join(", ", found.stream().map(each -> each.getName() + " (" + each.getStorage() + ", first_use "
+                    + (each.getPCAddress() == null ? "none" : Owner.hex(each.getPCAddress())) + ")").toList())
+                + "; name one by its own storage and first_use");
+        }
+        return found.isEmpty() ? null : shown(found.get(0)).asPart();
+    }
+
+    private static final Pattern STACK_SLOT = Pattern.compile("Stack\\[(-?0x[0-9a-f]+)\\]:(\\d{1,9})");
 
     private static Place shown(HighSymbol symbol) {
         return new Place(kindOf(symbol), symbol, null, null, null, false, false);
@@ -618,7 +661,8 @@ final class Variables {
         JsonArray removed = new JsonArray();
         List<String> dropped = new ArrayList<>();
         for (Held each : before) {
-            if (left.contains(each.name()) || each.name().equals(asked) || each.name().equals(applied)) continue;
+            if (left.contains(each.name()) || each.name().equals(applied)) continue;
+            if (each.name().equals(asked) && !gone.containsKey(asked)) continue;
             String why = gone.get(each.name());
             if (why == null && each.named()) dropped.add(each.said());
             else removed.add(each.row(why == null ? "replaced" : why));
@@ -656,7 +700,7 @@ final class Variables {
             }
             if (type != null) requireType(results, symbol, applied, type);
             if (place.kind() != Kind.LEFTOVER) {
-                requireName(function, place, asked, applied, high, results, symbol, byPlace, unnamed, at);
+                requireName(function, place, asked, applied, type, high, results, symbol, byPlace, unnamed, at);
             }
             if (place.kind() == Kind.STORAGE) {
                 // V8. One left under another name means the storage was split, not named.
@@ -698,7 +742,7 @@ final class Variables {
     }
 
     /** V6, the name: printed in the C, and on the place asked for. */
-    private void requireName(Function function, Place place, String asked, String applied, HighFunction high,
+    private void requireName(Function function, Place place, String asked, String applied, DataType type, HighFunction high,
                              DecompileResults results, HighSymbol symbol, boolean byPlace, int unnamed, String at)
             throws Owner.Failure {
         // A symbol in the map is not a name in the C: one committed on a hash
@@ -706,9 +750,11 @@ final class Variables {
         // under it (issue bf1f1b38).
         if (symbol == null || !prints(results, applied)) {
             // A frame slot the decompiler keeps no name on is its piece from
-            // here on, not a local left to name (issue 025eb415).
+            // here on, not a local left to name (issue 025eb415). Refused with
+            // a type of another size, it is the whole that was refused.
             boolean frameSlot = place.kind() == Kind.SLOT && place.storage().getStackOffset() < 0
-                && place.firstUse() != null && Owner.placeholder(asked);
+                && place.firstUse() != null && Owner.placeholder(asked)
+                && (type == null || type.getLength() == place.storage().size());
             if (frameSlot) owner.refuseSlot(place.firstUse(), place.storage().toString());
             throw new Owner.Failure(409, "not_kept", "the decompiler did not keep the name " + applied + " on " + asked
                 + " (" + place.storage() + "); nothing was changed — say what it is in a comment"

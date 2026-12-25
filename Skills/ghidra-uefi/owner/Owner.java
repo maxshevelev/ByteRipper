@@ -589,7 +589,7 @@ public class Owner {
     /** The names that say a review has not passed: Ghidra's placeholders. */
     static boolean placeholder(String name) { return ExportCode.placeholder(name); }
 
-    private static boolean undefined(DataType type) {
+    static boolean undefined(DataType type) {
         if (type == null) return true;
         if (type instanceof ghidra.program.model.data.Undefined) return true;
         String name = type.getDisplayName();

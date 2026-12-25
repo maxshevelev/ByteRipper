@@ -1186,7 +1186,14 @@ place is exactly one of these:
 
 **V1. One resolver.** One function turns the arguments into a place, or refuses. The single
 call, `items` and a transfer from a sibling module use it. It answers `no_variable` with the
-places now on that storage, or `ambiguous` with the first uses to choose from.
+places now on that storage, or `ambiguous` with the first uses to choose from. A slot may be given
+by the bytes it is to have, but not with `shared`: where no variable has that offset and size, and
+the call's `type` is exactly that long, the shorter local the C shows at that offset is the place, and
+§14.3 says what gives way. A `first_use` given has to be that local's; where several
+locals still fit, it is `ambiguous`. A parameter is never that local: there it stays `no_variable`. The local is a part of the
+new variable like any other inside its extent: a name a review gave it is in `locals_removed`, and a
+transfer is refused where a review gave it a name or a type (V9). So an array one module
+holds whole goes on a sibling's slot the decompiler split into its parts.
 
 **V2. What cannot be kept is said before the write**: `not_nameable` for a temporary with no
 variable behind it, a piece of a parameter the body never sets, a thunk's variables (they are
@@ -1256,7 +1263,8 @@ an earlier item of the call took in is `no_variable`, with the variable that hol
   (`named_already`, with the name it has) and nothing is written. Where the name and the type there
   are already the ones sent, nothing is written either and it counts as taken (`unchanged`). A type
   a review set on a variable that has no name yet stays: the name alone is written (`type_kept`).
-  A write whose type would take in a variable a review named (§14.3) is `named_already` too. It is
+  A write whose type would take in a variable a review named or gave a type (§14.3) is `named_already`
+  too, with that variable's `storage` and `type`, and its name where a review gave one. It is
   about one place: `only_unnamed` with `shared` is `invalid`. The owner decides it, since only the decompiler says which values are one variable: a value inside a named one, a
   named stack slot, two values the write before it in the same transfer joined. The transfer lists
   it among what was not taken.

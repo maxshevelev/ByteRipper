@@ -27,6 +27,14 @@ final class SiblingTransferTests: XCTestCase {
         plan.writes.filter { $0.path == path }.map(\.body)
     }
 
+    /// Issue 7a1b8576: `undefined1[128]` was sent as a type, and the owner took neither it nor the name.
+    func testAnArrayOfUndefinedIsNoTypeOfAReview() {
+        for type in ["undefined", "undefined4", "undefined1[128]", "undefined1 [2][4]"] {
+            XCTAssertNil(SiblingTransfer.reviewType(type), type)
+        }
+        for type in ["byte[128]", "UINT8[3]", "undefined4 *"] { XCTAssertEqual(SiblingTransfer.reviewType(type), type) }
+    }
+
     func testAFunctionPairedWholeIsCarriedWhole() {
         let source: [String: Any] = [
             "functions": ["0x400": ["name": "PowerOn", "signature": "void PowerOn(void)",
