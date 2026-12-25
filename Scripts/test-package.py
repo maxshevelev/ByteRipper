@@ -37,6 +37,7 @@ import uuid
 NUMBERS = itertools.count(1)
 MARK = "BYTERIPPER_TEST_RUN"
 DONE = re.compile(r"Test Case '(?:-\[)?([\w.]+)[ .](\w+)\]?' (passed|failed|skipped) \(([\d.]+) seconds\)")
+SKIPPED = re.compile(r"Test skipped[ :-]+(.+)")
 # The most tests of one class that one process runs, and the seconds of the
 # last run from which a class is cut further: its parts then run side by side.
 PIECE = 12
@@ -53,6 +54,11 @@ for signal in TERM KILL; do
     for _ in $(seq 50); do [ -n "$(left "$1")" ] || break; sleep 0.2; done
 done
 rm -rf "$TMPDIR"; exit $code
+"""
+GHIDRA_SETTINGS = """
+of="${GHIDRA_HOME:-/none}/Ghidra/application.properties"; [ -f "$of" ] || exit 0
+is() { sed -n "s/^application\\.$1=//p" "$of"; }
+mkdir -p "$HOME/.config/ghidra/ghidra_$(is version)_$(is 'release\\.name')" "/var/tmp/$(id -un)-ghidra" "/tmp/$(id -un)-ghidra"
 """
 
 
@@ -204,6 +210,11 @@ class Linux:
         atexit.register(self.end)
         for each in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(each, self.stopped)
+        # Made before the first Ghidra. Seen once, at b67d5e25: of several started
+        # at once in a new container one ended with "Failed to create directory"
+        # for its settings. The cause is not found; should it come back, `df`,
+        # `df -i` and `ls -ld` of that path in the container would tell.
+        subprocess.run(["docker", "exec", self.container, "bash", "-c", GHIDRA_SETTINGS], check=True)
 
     def end(self):
         subprocess.run(["docker", "kill", self.container], capture_output=True)
@@ -277,7 +288,7 @@ def main():
     products = place.swift("build", "--show-bin-path", capture_output=True, text=True, check=True).stdout.strip()
     bundle = place.bundle(products)
     names.sort(key=lambda name: -expected[name])
-    began, counts, bad = time.time(), collections.Counter(), []
+    began, counts, bad, reasons = time.time(), collections.Counter(), [], collections.Counter()
     with concurrent.futures.ThreadPoolExecutor(asked.j or (6 if asked.linux else 4)) as pool:
         waiting = [pool.submit(place.run, name, arguments[name], bundle) for name in names]
         for number, future in enumerate(concurrent.futures.as_completed(waiting), 1):
@@ -286,6 +297,7 @@ def main():
             found = DONE.findall(text)
             mine = collections.Counter(result for _, _, result, _ in found)
             counts.update(mine)
+            reasons.update(reason.strip() for reason in SKIPPED.findall(text))
             # A class that crashed has said nothing of the tests it never reached.
             if code or mine["failed"] or len(found) != wanted[name]:
                 bad.append(name)
@@ -296,6 +308,8 @@ def main():
             print(f"[{number}/{len(names)}] {name}: {len(found)} tests, {seconds:.0f} s", flush=True)
     place.sweep(len(chosen) == len(tests), began)
     times_file.write_text(json.dumps(times, indent=1, sort_keys=True))
+    for reason, times_said in reasons.most_common():
+        print(f"skipped {times_said}: {reason[:200]}")
     print(f"{counts['passed']} passed, {counts['skipped']} skipped, {counts['failed']} failed "
           f"in {(time.time() - began) / 60:.1f} min" + (f"; failed: {', '.join(sorted(bad))}" if bad else ""))
     return 1 if bad else 0

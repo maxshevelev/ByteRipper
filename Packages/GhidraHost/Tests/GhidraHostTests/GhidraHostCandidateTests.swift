@@ -874,6 +874,8 @@ final class GhidraHostCandidateTests: XCTestCase {
             guard let stop else {
                 // The dry run is the publish's own plan: the same decisions, and
                 // nothing written.
+                // Neither is asked again here, as a client told `busy` would.
+                await host.setPublishPatience(600)
                 let before = try tree(store.root)
                 let dry = try json(await host.publishPreview(reviewed))
                 XCTAssertEqual(try tree(store.root), before, "a dry run writes nothing")
