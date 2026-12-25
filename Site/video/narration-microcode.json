@@ -1,0 +1,522 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Добавление микрокода",
+     "say": "Микрокод – это исправления для процессора, которые прошивка загружает при каждом запуске. Байт-риппер добавляет, обновляет и удаляет микрокоды прямо в дампе, а таблицу фит исправляет автоматически."
+    },
+    {
+     "at": 0.2,
+     "hold": 1.6,
+     "pause": 0.5,
+     "text": "Таблица FIT: микрокоды, которые есть в прошивке",
+     "say": "Начнём с добавления. Таблица фит показывает микрокоды, которые уже есть в прошивке."
+    },
+    {
+     "at": 5.0,
+     "hold": 6.8,
+     "pause": 0.5,
+     "text": "Таблица FIT: микрокоды, которые есть в прошивке",
+     "say": "Кнопка «Добавить микрокод» открывает каталог микрокодов интел."
+    },
+    {
+     "at": 8.2,
+     "hold": 9.0,
+     "pause": 0.5,
+     "text": "Каталог микрокодов Intel",
+     "say": "Фильтр «Только си-пи-ю-ай-ди из этого образа» оставляет микрокоды для процессоров, которые прошивка уже поддерживает."
+    },
+    {
+     "at": 12.2,
+     "hold": 13.8,
+     "pause": 0.5,
+     "text": "Фильтр «Только CPUID из этого образа»",
+     "say": "Нам нужен другой процессор, поэтому фильтр снимаем. Искать можно по си-пи-ю-ай-ди, модели или маркировке эс-спек.",
+     "fix": [
+      [
+       "сп\\+?ёк|сп\\+?ек",
+       "сп+ек"
+      ]
+     ]
+    },
+    {
+     "at": 14.8,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "SRJ8F: подходит микрокод A0652, Comet Lake H",
+     "say": "Для процессора с маркировкой эс-эр-джей-восемь-эф подходит микрокод а-ноль-шесть-пять-два."
+    },
+    {
+     "at": 18.2,
+     "hold": 19.0,
+     "pause": 0.5,
+     "text": "SRJ8F: подходит микрокод A0652, Comet Lake H",
+     "say": "Выбираем его и добавляем."
+    },
+    {
+     "at": 20.2,
+     "hold": 21.6,
+     "pause": 0.8,
+     "text": "Отказ: не хватает 0x15C00 байт. Дамп не изменён",
+     "say": "Программа отказывается: в области микрокодов не хватает восьмидесяти семи килобайт. Дамп при этом не изменён."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.5,
+     "text": "Первый микрокод: CPUID 906EA",
+     "say": "Освободим место. Первый микрокод в таблице – для процессоров с си-пи-ю-ай-дии, девять-ноль-шесть, йе-аа."
+    },
+    {
+     "at": 3.3,
+     "hold": 4.6,
+     "pause": 0.5,
+     "text": "Процессоры с CPUID 906EA. Если на плате другой, микрокод лишний",
+     "say": "Список показывает процессоры с этим си-пи-ю-ай-ди. Если процессор на плате другой, этот микрокод не нужен."
+    },
+    {
+     "at": 10.2,
+     "hold": 11.6,
+     "pause": 0.5,
+     "text": "Удаляем первый микрокод",
+     "say": "Удаляем первый микрокод через контекстное меню."
+    },
+    {
+     "at": 13.2,
+     "hold": 14.4,
+     "pause": 0.5,
+     "text": "Микрокод удалён, три следующих сдвинуты вверх",
+     "say": "Микрокод удалён, а три следующих сдвинуты вверх."
+    },
+    {
+     "at": 18.2,
+     "hold": 19.4,
+     "pause": 0.8,
+     "text": "Место освободилось, таблица FIT исправлена",
+     "say": "Место освободилось, таблица фит исправлена."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.2,
+     "pause": 0.5,
+     "text": "Снова «Добавить микрокод»",
+     "say": "Снова открываем «Добавить микрокод»."
+    },
+    {
+     "at": 4.3,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Снова «Добавить микрокод»",
+     "say": "Тот же поиск и тот же микрокод, а-ноль-шесть-пять-два."
+    },
+    {
+     "at": 9.4,
+     "hold": 10.6,
+     "pause": 0.5,
+     "text": "Теперь места хватает: микрокод добавлен",
+     "say": "Теперь места хватает, и микрокод добавлен."
+    },
+    {
+     "at": 13.0,
+     "hold": 14.0,
+     "pause": 0.5,
+     "text": "Диапазоны под защитой Boot Guard и вендора не затронуты",
+     "say": "Диапазоны под защитой бут гард и вендора программа не трогает."
+    },
+    {
+     "at": 17.0,
+     "hold": 18.2,
+     "pause": 0.8,
+     "text": "Строка A0652 в таблице FIT",
+     "say": "Новый микрокод появился в таблице фит."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.5,
+     "text": "Оранжевая стрелка: есть более новая ревизия",
+     "say": "Теперь обновление. Оранжевая стрелка рядом с микрокодом означает, что в каталоге есть более свежая ревизия."
+    },
+    {
+     "at": 4.2,
+     "hold": 5.7,
+     "pause": 0.5,
+     "text": "Оранжевая стрелка: есть более новая ревизия",
+     "say": "Заменяем микрокод девять-ноль-шесть-е-дэ. Это делается через контекстное меню."
+    },
+    {
+     "at": 9.2,
+     "hold": 10.0,
+     "pause": 0.5,
+     "text": "Ревизия 104 вместо FA",
+     "say": "В каталоге есть ревизия один ноль четыре, а в дампе – эф а."
+    },
+    {
+     "at": 14.4,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "Микрокод заменён",
+     "say": "Микрокод заменён."
+    },
+    {
+     "at": 18.6,
+     "hold": 19.8,
+     "pause": 0.8,
+     "text": "Отметка вместо стрелки: в каталоге нет более новой",
+     "say": "Вместо стрелки теперь отметка: в дампе самая свежая ревизия из каталога."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.8,
+     "pause": 0.5,
+     "text": "Миникарта, режим «Обзор»: изменённый участок красный",
+     "say": "Все изменения видны на миникарте. В режиме «Обзор» изменённый участок отмечен красным."
+    },
+    {
+     "at": 5.4,
+     "hold": 5.9,
+     "pause": 0.5,
+     "text": "Ведите курсор по миникарте с нажатой кнопкой мыши",
+     "say": "Если провести по миникарте с нажатой кнопкой мыши, дамп прокручивается к изменённым байтам."
+    },
+    {
+     "at": 9.2,
+     "hold": 9.8,
+     "pause": 0.5,
+     "text": "До сохранения изменённые байты отображаются красным",
+     "say": "Пока файл не сохранён, изменённые байты показаны красным."
+    },
+    {
+     "at": 13.4,
+     "hold": 15.0,
+     "pause": 0.8,
+     "text": "Режим «Вблизи»: виден каждый изменённый байт",
+     "say": "В режиме «Вблизи» виден каждый изменённый байт."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.4,
+     "pause": 0.5,
+     "text": "Меню «Правка», команда «Отменить»",
+     "say": "Каждую операцию можно отменить: меню «Правка», команда «Отменить»."
+    },
+    {
+     "at": 6.6,
+     "hold": 7.2,
+     "pause": 0.5,
+     "text": "Обновление отменено: снова ревизия FA",
+     "say": "Обновление отменено, снова ревизия эф а."
+    },
+    {
+     "at": 9.8,
+     "hold": 9.8,
+     "pause": 0.5,
+     "text": "Отменяем добавление",
+     "say": "Отменяем добавление."
+    },
+    {
+     "at": 15.8,
+     "hold": 15.8,
+     "pause": 0.5,
+     "text": "Отменяем удаление первого микрокода",
+     "say": "И удаление первого микрокода."
+    },
+    {
+     "at": 19.4,
+     "hold": 19.8,
+     "pause": 0.5,
+     "text": "Первый микрокод снова в таблице",
+     "say": "Первый микрокод снова в таблице."
+    },
+    {
+     "at": 21.6,
+     "hold": 22.0,
+     "pause": 0.8,
+     "text": "Исходный дамп: красного на миникарте нет",
+     "say": "Дамп вернулся к исходному виду: красного на миникарте больше нет."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "say": "Добавляет, обновляет и удаляет микрокоды, исправляет таблицу фит и отменяет любой шаг одной командой. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Adding a microcode",
+     "say": "Microcode is a set of fixes for the processor, loaded by the firmware at every start. Byte Ripper adds, updates and removes microcodes right in the dump, and corrects the fit table itself."
+    },
+    {
+     "at": 0.2,
+     "hold": 1.6,
+     "pause": 0.5,
+     "text": "The FIT table: the microcodes in this firmware",
+     "say": "We start by adding one. The fit table shows the microcodes already in the firmware."
+    },
+    {
+     "at": 5.0,
+     "hold": 6.8,
+     "pause": 0.5,
+     "text": "The FIT table: the microcodes in this firmware",
+     "say": "The Add Microcode button opens the catalogue of Intel microcodes."
+    },
+    {
+     "at": 8.2,
+     "hold": 9.0,
+     "pause": 0.5,
+     "text": "The catalogue of Intel microcodes",
+     "say": "The filter Only C-P-U-I-Ds in this image keeps the microcodes for processors the firmware already supports."
+    },
+    {
+     "at": 12.2,
+     "hold": 13.8,
+     "pause": 0.5,
+     "text": "The filter “Only CPUIDs in this image”",
+     "say": "We need one for another processor, so we clear the filter. The search takes a C-P-U-I-D, a model or an S-spec."
+    },
+    {
+     "at": 14.8,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "SRJ8F: the microcode is A0652, Comet Lake H",
+     "say": "For the processor marked S-R-J-eight-F, the right microcode is A-oh-six-five-two."
+    },
+    {
+     "at": 18.2,
+     "hold": 19.0,
+     "pause": 0.5,
+     "text": "SRJ8F: the microcode is A0652, Comet Lake H",
+     "say": "We pick it and add it."
+    },
+    {
+     "at": 20.2,
+     "hold": 21.6,
+     "pause": 0.8,
+     "text": "Refused: 0x15C00 bytes short. The dump is unchanged",
+     "say": "The program refuses: the microcode area is eighty-seven kilobytes short. The dump is left unchanged."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.5,
+     "text": "The first microcode: CPUID 906EA",
+     "say": "First, we make room. The first microcode in the table is for C-P-U-I-D nine-oh-six-E-A."
+    },
+    {
+     "at": 3.3,
+     "hold": 4.6,
+     "pause": 0.5,
+     "text": "Processors with CPUID 906EA. With any other, this microcode is not needed",
+     "say": "The list shows the processors with this C-P-U-I-D. If the board has another processor, this microcode is not needed."
+    },
+    {
+     "at": 10.2,
+     "hold": 11.6,
+     "pause": 0.5,
+     "text": "Removing the first microcode",
+     "say": "We remove the first microcode from the context menu."
+    },
+    {
+     "at": 13.2,
+     "hold": 14.4,
+     "pause": 0.5,
+     "text": "Removed, and the three after it moved up",
+     "say": "The microcode is removed, and the three after it move up."
+    },
+    {
+     "at": 18.2,
+     "hold": 19.4,
+     "pause": 0.8,
+     "text": "There is room now, and the FIT table is corrected",
+     "say": "There is room now, and the fit table has been corrected."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.2,
+     "pause": 0.5,
+     "text": "Add Microcode once more",
+     "say": "We open Add Microcode once more."
+    },
+    {
+     "at": 4.3,
+     "hold": 5.0,
+     "pause": 0.5,
+     "text": "Add Microcode once more",
+     "say": "The same search and the same microcode, A-oh-six-five-two."
+    },
+    {
+     "at": 9.4,
+     "hold": 10.6,
+     "pause": 0.5,
+     "text": "Now there is room: the microcode is added",
+     "say": "Now there is room, and the microcode is added."
+    },
+    {
+     "at": 13.0,
+     "hold": 14.0,
+     "pause": 0.5,
+     "text": "Boot Guard and vendor protected ranges are untouched",
+     "say": "The ranges protected by Boot Guard and by the vendor are left untouched."
+    },
+    {
+     "at": 17.0,
+     "hold": 18.2,
+     "pause": 0.8,
+     "text": "The A0652 row in the FIT table",
+     "say": "The new microcode is in the fit table."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.5,
+     "text": "An orange arrow: a newer revision exists",
+     "say": "Now an update. An orange arrow next to a microcode means the catalogue has a newer revision."
+    },
+    {
+     "at": 4.2,
+     "hold": 5.7,
+     "pause": 0.5,
+     "text": "An orange arrow: a newer revision exists",
+     "say": "We replace the nine-oh-six-E-D microcode from the context menu."
+    },
+    {
+     "at": 9.2,
+     "hold": 10.0,
+     "pause": 0.5,
+     "text": "Revision 104 in place of FA",
+     "say": "The catalogue has revision one-oh-four, and the dump holds F-A."
+    },
+    {
+     "at": 14.4,
+     "hold": 15.6,
+     "pause": 0.5,
+     "text": "The microcode is replaced",
+     "say": "The microcode is replaced."
+    },
+    {
+     "at": 18.6,
+     "hold": 19.8,
+     "pause": 0.8,
+     "text": "A tick in place of the arrow: the newest in the catalogue",
+     "say": "A tick in place of the arrow: the catalogue has nothing newer."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.8,
+     "pause": 0.5,
+     "text": "Minimap, Overview: the changed stretch is red",
+     "say": "Every change shows on the minimap. In Overview, the changed stretch is red."
+    },
+    {
+     "at": 5.4,
+     "hold": 5.9,
+     "pause": 0.5,
+     "text": "Drag on the minimap to get to the changed bytes",
+     "say": "Drag along the minimap, and the dump scrolls to the changed bytes."
+    },
+    {
+     "at": 9.2,
+     "hold": 9.8,
+     "pause": 0.5,
+     "text": "Changed bytes stay red until the file is saved",
+     "say": "Until the file is saved, the changed bytes stay red."
+    },
+    {
+     "at": 13.4,
+     "hold": 15.0,
+     "pause": 0.8,
+     "text": "Minimap, Local: every changed byte",
+     "say": "In Local, each changed byte can be seen."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.4,
+     "pause": 0.5,
+     "text": "The Edit menu, the Undo command",
+     "say": "Every operation can be undone with Undo in the Edit menu."
+    },
+    {
+     "at": 6.6,
+     "hold": 7.2,
+     "pause": 0.5,
+     "text": "The update is undone: revision FA again",
+     "say": "The update is undone: revision F-A again."
+    },
+    {
+     "at": 9.8,
+     "hold": 9.8,
+     "pause": 0.5,
+     "text": "Undoing the addition",
+     "say": "We undo the addition."
+    },
+    {
+     "at": 15.8,
+     "hold": 15.8,
+     "pause": 0.5,
+     "text": "Undoing the removal of the first microcode",
+     "say": "And the removal of the first microcode."
+    },
+    {
+     "at": 19.4,
+     "hold": 19.8,
+     "pause": 0.5,
+     "text": "The first microcode is back in the table",
+     "say": "The first microcode is back in the table."
+    },
+    {
+     "at": 21.6,
+     "hold": 22.0,
+     "pause": 0.8,
+     "text": "The original dump: no red on the minimap",
+     "say": "The dump is as it was: no red on the minimap."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "say": "It adds, updates and removes microcodes. It corrects the fit table itself, and every step can be undone. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}
