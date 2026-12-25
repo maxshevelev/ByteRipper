@@ -460,6 +460,31 @@ final class SharedTypeCases {
             Bench.has(b.own(), "LY");
             Bench.hasNot(b.taken(), "LY");
         });
+        bench.test("L2 an agreed function type, kept as it is printed, is the module's again; a check of it changes nothing", b -> {
+            shared(writer, b, "typedef UINT32 LR_Slot(struct _LR *This, UINT32 Arg, VOID *Out);"
+                + " typedef struct _LR { UINT32 A; LR_Slot *Slot; } LR;");
+            b.type(Bench.body("name", "LR", "take_shared", true));
+            b.type(Bench.body("name", "LR_Slot", "take_shared", true));
+            String kept = b.owner("/v1/type/check", "checkType", Bench.body("c",
+                "typedef UINT32 LR_Slot(LR *This, UINT16 TokenId, UINT32 *SizeInByte, VOID *Value);"))
+                .getAsJsonObject("texts").get("LR_Slot").getAsString();
+            Bench.hasNot(kept, "typedef");
+            JsonObject texts = new JsonObject();
+            texts.addProperty("LR_Slot", kept);
+            JsonObject body = new JsonObject();
+            body.add("types", texts);
+            b.owner("/v1/types/restore/check", "checkRestore", body);
+            Bench.hasNot(b.c("LR_Slot"), "TokenId");
+            Bench.has(b.taken(), "LR_Slot");
+            b.owner("/v1/types/restore", "restoreOwn", body);
+            Bench.has(b.c("LR_Slot"), "TokenId");
+            Bench.has(b.c("LR"), "LR_Slot");
+            Bench.hasNot(b.c("LR"), "conflict");
+            Bench.has(Bench.list(b.mergeTypes(false), "conflicts"), "LR_Slot");
+            texts.addProperty("LR_Slot", "UINT32 LR_Slot(NO_SUCH_TYPE Arg);");
+            b.refused(null, x -> x.owner("/v1/types/restore/check", "checkRestore", body));
+            Bench.has(b.c("LR_Slot"), "TokenId");
+        });
         bench.test("L2 a type an applied change of a taken type made the module's is taken again", b -> {
             shared(writer, b, "typedef struct _LV { int A; } LV;");
             b.define("typedef struct _LV { int A; } LV;");

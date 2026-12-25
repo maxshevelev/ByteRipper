@@ -396,6 +396,8 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let agreed = try await call(.init(action: .vote, agent: "Review Manager", id: id, choice: .agree))
         XCTAssertEqual(agreed["state"] as? String, "agreed")
 
+        let dry = try json(await host.publishPreview(taker))
+        XCTAssertEqual(dry["types_agreed"] as? [String], [id], "\(dry)")
         _ = try await host.publish(taker, by: "agent")
         let shared = try json(await host.read(writer, "/v1/type?name=TAKEN_PPI"))["shared"] as? [String: Any]
         XCTAssertTrue((shared?["c"] as? String ?? "").contains("Flags"), "\(String(describing: shared))")
@@ -471,6 +473,40 @@ final class GhidraHostTypeProposalTests: XCTestCase {
         let both = try json(await host.read(writer, "/v1/type?name=TAKEN_PPI"))["shared"] as? [String: Any]
         XCTAssertTrue((both?["c"] as? String ?? "").contains("Last"), "\(String(describing: both))")
         XCTAssertEqual(both?["description"] as? String, "Said by the writer.", "\(String(describing: both))")
+
+        // A function type is kept as it is printed, without `typedef`, and
+        // applied from that (issue af9a5703).
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef unsigned int SLOT_CALL(unsigned int Arg, void *Out);", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "SLOT_CALL", "take_shared": true]))
+        _ = try await host.publish(taker, by: "agent")
+        var slot = TypeProposalBook.Request(action: .propose, agent: "Reviewer", module: taker.hex, reason: "four arguments")
+        slot.c = "typedef unsigned int SLOT_CALL(void *This, unsigned short TokenId, unsigned int *Size, void *Out);"
+        let slotted = try await call(slot)
+        let slotID = try XCTUnwrap(slotted["id"] as? String, "\(slotted)")
+        _ = try await call(.init(action: .vote, agent: "Verifier", id: slotID, choice: .agree))
+        _ = try await call(.init(action: .vote, agent: "Review Manager", id: slotID, choice: .agree))
+        let before = try json(await host.publishPreview(taker))
+        XCTAssertEqual(before["types_agreed"] as? [String], [slotID], "\(before)")
+        // Beside it a type of the taker's own that differs from the archive's
+        // and nobody agreed to: the publish would be refused, and applies nothing.
+        _ = try await host.write(writer, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _APART_PPI { unsigned int Size; } APART_PPI;", "library": "amd"]))
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "c": "typedef struct _APART_PPI { void *Own; void *Two; } APART_PPI;", "library": "amd"]))
+        _ = try await host.publish(writer, by: "agent")
+        let refused = try json(await host.publishPreview(taker))
+        XCTAssertNotNil(refused["types_refused"], "\(refused)")
+        XCTAssertNil(refused["types_agreed"], "\(refused)")
+        _ = try await host.write(taker, "/v1/type", body: try JSONSerialization.data(withJSONObject: [
+            "name": "APART_PPI", "take_shared": true]))
+        _ = try await host.publish(taker, by: "agent")
+        let call4 = try json(await host.read(writer, "/v1/type?name=SLOT_CALL"))["shared"] as? [String: Any]
+        XCTAssertTrue((call4?["c"] as? String ?? "").contains("TokenId"), "\(String(describing: call4))")
+        let slotDone = try await call(.init(action: .read, id: slotID))
+        XCTAssertEqual(slotDone["state"] as? String, "applied", "\(slotDone)")
     }
 
     /// TOOL_CONTRACTS §16.1 L2: a type the module wrote is held once the archive

@@ -132,13 +132,7 @@ extension GhidraHost {
             var texts: [String: String] = [:]
             var descriptions: [String: String] = [:]
             do {
-                for proposal in try await applicableTaken(module, warnings: &done.warnings) {
-                    // A description alone goes into the archive with the merge
-                    // and leaves what this module holds as it is.
-                    let only = Set(proposal.describedOnly ?? [])
-                    for name in proposal.names where !only.contains(name) { texts[name] = proposal.moduleC[name] }
-                    for (name, words) in proposal.descriptions ?? [:] where !only.contains(name) { descriptions[name] = words }
-                }
+                (texts, descriptions) = Self.toRestore(try await applicableTaken(module, warnings: &done.warnings))
             } catch {
                 texts = [:]
                 done.warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the "
@@ -227,6 +221,43 @@ extension GhidraHost {
     /// board types stay its own until two boards can hold one name apart.
     func migrates(_ module: SHA256Digest) -> Bool {
         (try? project(module).state())?.module.kind != "EC"
+    }
+
+    /// The C and the descriptions agreed proposals make the module's own again.
+    /// A description alone goes into the archive with the merge and leaves what
+    /// this module holds as it is.
+    private static func toRestore(_ proposals: [TypeProposalBook.Proposal]) -> (texts: [String: String], descriptions: [String: String]) {
+        var texts: [String: String] = [:], descriptions: [String: String] = [:]
+        for proposal in proposals {
+            let only = Set(proposal.describedOnly ?? [])
+            for name in proposal.names where !only.contains(name) { texts[name] = proposal.moduleC[name] }
+            for (name, words) in proposal.descriptions ?? [:] where !only.contains(name) { descriptions[name] = words }
+        }
+        return (texts, descriptions)
+    }
+
+    /// The agreed proposals the publish would apply first (M6), asked of the
+    /// owner without a change; what it would refuse is a warning, as there.
+    func agreedPreview(_ module: SHA256Digest) async -> (ids: [String], warnings: [PublishWarning]) {
+        guard typeProposals != nil else { return ([], []) }
+        var warnings: [PublishWarning] = []
+        do {
+            let proposals = try await applicableTaken(module, dry: true, warnings: &warnings)
+            let (texts, descriptions) = Self.toRestore(proposals)
+            guard !texts.isEmpty else { return ([], warnings) }
+            do {
+                _ = try await typesCall(module, "/v1/types/restore/check", body: try JSONSerialization.data(
+                    withJSONObject: ["types": texts, "descriptions": descriptions] as [String: Any]))
+            } catch {
+                warnings.append(PublishWarning(.typesRefresh, "the agreed migration proposals of "
+                    + texts.keys.sorted().joined(separator: ", ") + " cannot be made the module's own again: \(error)"))
+                return ([], warnings)
+            }
+            return (proposals.filter { $0.names.contains { texts[$0] != nil } }.map(\.id), warnings)
+        } catch {
+            warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the shared types: \(error)"))
+            return ([], warnings)
+        }
     }
 
     /// What `refreshTaken` would do, nothing written: the publish preview's

@@ -491,6 +491,7 @@ public class Owner {
                     case "/v1/types/board-members" -> boardMembersOf(body(exchange));
                     case "/v1/boards" -> { setBoards(body(exchange)); yield identity(); }
                     case "/v1/types/restore" -> write(exchange, this::restoreOwn);
+                    case "/v1/types/restore/check" -> { requireLease(exchange); yield checkRestore(body(exchange)); }
                     case "/v1/type/check" -> checked(exchange);
                     default -> null;
                 };
@@ -3383,6 +3384,27 @@ public class Owner {
         return answer;
     }
 
+    /** `/v1/types/restore/check`: what `restoreOwn` would refuse, for a dry run; always rolled back. */
+    JsonObject checkRestore(JsonObject body) throws Exception {
+        int transaction = program.startTransaction("check agreed types");
+        try {
+            restoreOwn(body);
+            return identity();
+        } finally {
+            program.endTransaction(transaction, false);
+        }
+    }
+
+    /**
+     * A proposal keeps a type as it is printed, and a function type is printed
+     * as its prototype, `R NAME(…);`: read back, it is the typedef it was
+     * written as (issue af9a5703).
+     */
+    private static String asDeclared(String name, String c) {
+        return c.strip().matches("(?s)(?!typedef\\b)[^{}();]*\\b"
+            + java.util.regex.Pattern.quote(name) + "\\s*\\(.*\\)\\s*;") ? "typedef " + c.strip() : c;
+    }
+
     /**
      * TOOL_CONTRACTS §16.1 L5: an agreed migration proposal's text, the
      * module's own again: off the taken list and defined, so the publish
@@ -3401,7 +3423,7 @@ public class Owner {
         }
         for (String name : types.keySet()) {
             JsonObject define = new JsonObject();
-            define.addProperty("c", types.get(name).getAsString());
+            define.addProperty("c", asDeclared(name, types.get(name).getAsString()));
             String library = libraryOf(readOrigins(), name);
             if (!library.isEmpty()) define.addProperty("library", library);
             // An agreed description goes with the text (§16.1 L2).
@@ -8391,7 +8413,7 @@ public class Owner {
             || path.equals("/v1/boards") || path.equals("/v1/types/board-members")
             || path.equals("/v1/types/restore")
             // A check, always rolled back: nothing of it is a write.
-            || path.equals("/v1/type/check")) return null;
+            || path.equals("/v1/type/check") || path.equals("/v1/types/restore/check")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 

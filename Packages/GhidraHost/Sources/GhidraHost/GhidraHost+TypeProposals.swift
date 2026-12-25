@@ -405,7 +405,9 @@ extension GhidraHost {
     /// The agreed changes of taken types this publish applies. One whose types
     /// the archive has changed since is closed, whole, so that a new one can be filed.
     /// Each comes with the comments the archive's version got since.
-    func applicableTaken(_ module: SHA256Digest, warnings: inout [PublishWarning]) async throws -> [TypeProposalBook.Proposal] {
+    /// `dry`: one that would be closed is only told.
+    func applicableTaken(_ module: SHA256Digest, dry: Bool = false,
+                         warnings: inout [PublishWarning]) async throws -> [TypeProposalBook.Proposal] {
         guard let book = typeProposals else { return [] }
         var fit: [TypeProposalBook.Proposal] = []
         for var proposal in await book.agreedMigrations(module: module.hex) {
@@ -414,9 +416,9 @@ extension GhidraHost {
                 for name in proposal.names { there[name] = try await sharedDefinition(module, name: name) }
                 if let moved = Self.movedSince(proposal, there: there) {
                     let why = "the shared types' \(moved) has changed since the proposal was filed"
-                    _ = try await book.notApplied(proposal.id, note: why)
-                    warnings.append(PublishWarning(.typesRefresh, "proposal \(proposal.id) was not applied and is closed: "
-                        + why + "; read it again and propose anew"))
+                    if !dry { _ = try await book.notApplied(proposal.id, note: why) }
+                    warnings.append(PublishWarning(.typesRefresh, "proposal \(proposal.id) "
+                        + (dry ? "will not be applied and will be closed: " : "was not applied and is closed: ") + why + "; read it again and propose anew"))
                     continue
                 }
                 for name in proposal.names where proposal.describedOnly?.contains(name) != true {

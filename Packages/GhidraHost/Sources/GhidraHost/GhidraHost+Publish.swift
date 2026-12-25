@@ -548,16 +548,24 @@ extension GhidraHost {
             plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
                                          holding: holding)
         }
-        let taken = await takenPreview(module)
+        let taken = await takenPreview(module), agreed = await agreedPreview(module)
         let answer = try await Self.$draft.withValue(plan.draft) {
-            try await previewAnswer(plan, settled: settled, taken: taken)
+            try await previewAnswer(plan, settled: settled, taken: taken, agreed: agreed)
         }
         await Self.readings?.ended("answer")
         return answer
     }
 
+    /// Whether one of `told` is about the proposal `warning` begins with.
+    private static func tellsOfTheSameProposal(_ warning: PublishWarning, _ told: [PublishWarning]) -> Bool {
+        let words = warning.text.split(separator: " ", maxSplits: 2)
+        guard words.count > 1, words[0] == "proposal" else { return false }
+        return told.contains { $0.text.contains(words[1]) }
+    }
+
     private func previewAnswer(_ plan: PublishPlan, settled: LibrarySettlement,
-                               taken: [String: Any]?) async throws -> Data {
+                               taken: [String: Any]?,
+                               agreed: (ids: [String], warnings: [PublishWarning])) async throws -> Data {
         let seen = plan.snapshot, journal = plan.journal
         // Refused, the plan stops before the artifact: the answer then says
         // what the program would be stored as with the registry as it is.
@@ -594,10 +602,12 @@ extension GhidraHost {
             "stale_links": try Self.plain(seen.staleLinks)
         ]
         if let types = seen.types {
-            if !types.proposals.isEmpty { preview["types_agreed"] = types.proposals }
             if !types.takenAsOrigin.isEmpty { preview["types_taken_as_origin"] = types.takenAsOrigin }
             preview["types_version"] = types.version?.version
         }
+        // Refused, the publish applies none of them.
+        let applies = Set(seen.types?.proposals ?? []).union(plan.typesRefusal == nil ? agreed.ids : []).sorted()
+        if !applies.isEmpty { preview["types_agreed"] = applies }
         preview["types_refused"] = plan.typesRefusal
         // TOOL_CONTRACTS §16.1 L3 and L5, as the publish would do them first.
         if let taken { preview["types_refresh"] = taken }
@@ -620,7 +630,10 @@ extension GhidraHost {
             preview["library"] = try Self.plain(library)
         }
         preview["library_refused"] = plan.libraryRefusal
-        if let warnings = journal.warnings, !warnings.isEmpty { preview["warnings"] = try Self.plain(warnings) }
+        // One the archive has moved past is told by the plan already.
+        let planned = journal.warnings ?? []
+        let warnings = planned + agreed.warnings.filter { !Self.tellsOfTheSameProposal($0, planned) }
+        if !warnings.isEmpty { preview["warnings"] = try Self.plain(warnings) }
         if !plan.evidence.warnings.isEmpty { preview["evidence"] = try Self.plain(plan.evidence.warnings) }
         if let unchecked = plan.evidence.unchecked { preview["evidence_unchecked"] = unchecked }
         if plan.evidence.checked > 0 { preview["evidence_checked"] = plan.evidence.checked }
