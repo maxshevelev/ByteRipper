@@ -321,6 +321,50 @@ final class SharedTypeCases {
             Bench.check(b.held("LQ_LINE") != null, "EDK2's enum came");
             Bench.check(!b.taken().contains("LQ_LINE"), "listed as taken: " + b.taken());
         });
+        bench.test("W7 the flash data block grows to the flash the code uses, and keeps what is in it", b -> {
+            ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+            var space = program.getAddressFactory().getDefaultAddressSpace();
+            int change = program.startTransaction("case");
+            program.getMemory().createUninitializedBlock("flash", space.getAddress(0x100000), 0x1000, false);
+            JsonObject given = new JsonObject();
+            given.addProperty("flash_data_end", 0x102000);
+            Bench.has(ApplyItEc.eflashDataBlock(program, given).toString(), "\"block\":\"added\"");
+            program.getSymbolTable().createLabel(space.getAddress(0x101800), "EflashLog", ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            program.getListing().createData(space.getAddress(0x101800), ghidra.program.model.data.DWordDataType.dataType);
+            program.getListing().setComment(space.getAddress(0x101800), ghidra.program.model.listing.CommentType.PLATE, "The log.");
+            given.addProperty("flash_data_end", 0x103400);
+            JsonObject grown = ApplyItEc.eflashDataBlock(program, given);
+            Bench.has(grown.toString(), "\"block\":\"grown\"");
+            Bench.has(grown.toString(), "\"end\":\"0x103400\"");
+            Bench.check(program.getMemory().contains(space.getAddress(0x1033FF)), "the last byte is no memory");
+            Bench.same(program.getMemory().getBlock(space.getAddress(0x103000)).getName(), "eflash_data");
+            Bench.same(program.getSymbolTable().getPrimarySymbol(space.getAddress(0x101800)).getName(), "EflashLog");
+            Bench.same(program.getListing().getDataAt(space.getAddress(0x101800)).getDataType().getName(), "dword");
+            Bench.same(program.getListing().getComment(ghidra.program.model.listing.CommentType.PLATE, space.getAddress(0x101800)), "The log.");
+            // Asked again, or for less: as it is.
+            Bench.has(ApplyItEc.eflashDataBlock(program, given).toString(), "\"block\":\"kept\"");
+            given.addProperty("flash_data_end", 0x102000);
+            Bench.has(ApplyItEc.eflashDataBlock(program, given).toString(), "\"end\":\"0x103400\"");
+            program.endTransaction(change, true);
+        });
+        bench.test("W7 a flash address counts only from an instruction the program holds", b -> {
+            decode(b);
+            ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+            var space = program.getAddressFactory().getDefaultAddressSpace();
+            int change = program.startTransaction("case");
+            program.getMemory().createUninitializedBlock("flash", space.getAddress(0x100000), 0x1000, false);
+            long from = program.getListing().getInstructions(true).next().getAddress().getOffset();
+            JsonObject given = Bench.object("{\"extent\": " + 0x101000 + ", \"flash_data_end\": " + 0x102000 + ", \"refs_past_extent\": ["
+                + "{\"address\": " + 0x103010 + ", \"from\": " + from + "}, "
+                + "{\"address\": " + 0x10780F + ", \"from\": " + 0x100010 + "}]}");
+            JsonObject answer = ApplyItEc.flashPastImage(program, given);
+            Bench.has(answer.get("eflash_data").toString(), "\"end\":\"0x103400\"");
+            Bench.same(answer.getAsJsonArray("refs_past_extent").size(), 1);
+            Bench.has(answer.get("references_undecoded").toString(), "" + 0x10780F);
+            Bench.same(program.getSymbolTable().getPrimarySymbol(space.getAddress(0x103010)).getName(), "FlashRef_103010");
+            Bench.same(program.getSymbolTable().getPrimarySymbol(space.getAddress(0x10780F)), null);
+            program.endTransaction(change, true);
+        });
         // The typedef in a category before and after the one Ghidra keeps signatures in.
         for (String category : new String[] {"/", "/aa", "/zz"}) {
             bench.test("L2 a function type taken over the module's typedef of a pointer to it is the shared signature, in " + category, b -> {

@@ -327,9 +327,11 @@ extension GhidraHost {
                           "-loader-blockName", "COMMON"]
         }
         arguments += ["-scriptPath", configuration.sources.scripts.path, "-preScript", pass, layoutURL.path]
-        // After the analysis: the eflash_data block (ApplyItEc `post`), or
-        // the Keil switches (ApplyIte8051 `post`).
+        // After the analysis: the flash past the image (ApplyItEc `post`,
+        // which writes what it found), or the Keil switches (ApplyIte8051 `post`).
+        let flashURL = work.appendingPathComponent("ec-flash.json")
         arguments += ["-postScript", pass, layoutURL.path, "post"]
+        if pass == Self.ecPass { arguments.append(flashURL.path) }
         let log = project.folder.appendingPathComponent("analyze.log")
         let status = try await analyze(digest, install, arguments, log: log)
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
@@ -340,13 +342,24 @@ extension GhidraHost {
             let tail = text.split(separator: "\n").suffix(30).joined(separator: "\n")
             throw GhidraHostError(.project, "Ghidra failed (exit \(status)); log: \(log.path)\n\(tail)")
         }
+        var references: [ECModuleFacts.FlashRef]?
+        if !ecCreatesAsBefore866 {
+            if pass == Self.ecPass {
+                guard let found = try? Self.ecUsedReferences(Data(contentsOf: flashURL)) else {
+                    throw GhidraHostError(.project, "the EC pass did not say what flash the code uses past the image "
+                                          + "(ApplyItEc `post`); log: \(log.path)")
+                }
+                references = found
+            } else {
+                references = []
+            }
+        }
         let facts = ECModuleFacts(
             family: family.id, extent: firmware.extent, extentSource: firmware.extentSource.rawValue,
             sliceSize: firmware.sliceSize, rawSHA256: firmware.rawSHA256,
             masked: firmware.masked.map { .init(offset: $0.offset, actual: Int($0.actual), normalised: Int($0.normalised)) },
             chipRead: firmware.chipRead, hostUpdateSize: family.hostUpdateSize, signature: firmware.version,
-            refsPastExtent: ecCreatesAsBefore866 ? nil
-                : firmware.referencesPastExtent.map { .init(address: $0.address, from: $0.from) })
+            refsPastExtent: references)
         let state = ProjectState(
             schema: 1, project: UUID().uuidString.lowercased(),
             module: .init(sha256: digest.hex, size: firmware.extent, name: name, kind: "EC", phase: nil,
@@ -356,6 +369,16 @@ extension GhidraHost {
             source: source, archive: nil, createdAt: Self.now(), reviewed: false, published: nil)
         try project.write(state)
         return state
+    }
+
+    /// The references past the extent that count, from what
+    /// `ApplyItEc.flashPastImage` answered: those from code the program holds.
+    static func ecUsedReferences(_ answer: Data) throws -> [ECModuleFacts.FlashRef] {
+        struct Answer: Decodable {
+            let references: [ECModuleFacts.FlashRef]
+            enum CodingKeys: String, CodingKey { case references = "refs_past_extent" }
+        }
+        return try JSONDecoder().decode(Answer.self, from: answer).references
     }
 
     /// All the EC pass reads besides the image: the layout, the register and
@@ -406,10 +429,12 @@ extension GhidraHost {
     /// end where the image itself reaches beyond it (IT5507E, NM-E681: an
     /// extent of 0x2E95C, its log at 0x3B800 of a 256 KB read). A slice of a
     /// BIOS copy is not taken past the host update: what follows there is
-    /// not known to be the EC's.
+    /// not known to be the EC's. The pass takes the block further where the
+    /// code is shown to use the flash (`ApplyItEc.flashPastImage`,
+    /// TOOL_CONTRACTS §18 W7): NM-F701's settings at 0x3A000 of a 192 KB read.
     static func ecFlashDataEnd(_ family: ECChipFamily, sliceSize: Int, chipRead: Bool) -> Int? {
-        guard chipRead else { return family.hostUpdateSize }
-        return max(family.hostUpdateSize ?? 0, Int(family.flashBase) + sliceSize)
+        let ends = [family.hostUpdateSize, chipRead ? Int(family.flashBase) + sliceSize : nil]
+        return ends.compactMap { $0 }.max()
     }
 
     /// The registers whose bits the registry names, as ApplyItEc reads them:

@@ -118,6 +118,36 @@ final class GhidraHostECTests: XCTestCase {
         XCTAssertTrue(published.manifest.recipe.id.contains("-ec-"), published.manifest.recipe.id)
     }
 
+    /// Flash the code uses past the read (`GHIDRA_EC_PAST_READ`, NM-F701's
+    /// 192 KB read): the block reaches it, 0x3A000 with its sector.
+    func testTheDataAreaReachesTheFlashUsedPastTheRead() async throws {
+        guard let path = ProcessInfo.processInfo.environment["GHIDRA_EC_PAST_READ"], !path.isEmpty else {
+            throw XCTSkip("GHIDRA_EC_PAST_READ names no chip read")
+        }
+        guard (try? GhidraInstall.find()) != nil else { throw XCTSkip("no Ghidra on this machine") }
+        let image = try Data(contentsOf: URL(fileURLWithPath: path))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GhidraHostECTests-\(UUID().uuidString)", isDirectory: true)
+        self.directory = directory
+        let host = GhidraHost(configuration: .init(projectsRoot: directory.appendingPathComponent("projects"),
+                                                   idle: 300, holder: "GhidraHostECTests"),
+                              writer: try ContentStore(root: directory.appendingPathComponent("store")))
+        let module = GhidraHost.moduleDigest(of: image)
+        let state = try await host.create(module: image, name: "ItEcNmF701", source: .init(document: "dump", node: "0"))
+        defer { Task { await host.stop(module) } }
+        XCTAssertEqual(state.module.ec?.sliceSize, 0x30000)
+        let past = try XCTUnwrap(state.module.ec?.refsPastExtent).map(\.address)
+        XCTAssertEqual(Set(past), [0x2FC00, 0x37010, 0x37030, 0x373F0, 0x39000, 0x39800, 0x3A000], "\(past)")
+        try await host.take(module)
+        let answered = try await host.write(module, "/v1/set/data", body: try JSONSerialization.data(
+            withJSONObject: ["address": "0x3A3FF", "type": "byte"]))
+        XCTAssertTrue(String(decoding: answered, as: UTF8.self).contains("3A3FF"))
+        let again = try await host.ecReapply(module, holder: nil)
+        let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: again) as? [String: Any])
+        XCTAssertEqual((answer["eflash_data"] as? [String: Any])?["end"] as? String, "0x3A400", "\(answer)")
+        XCTAssertEqual((answer["references_added"] as? [Any])?.count, 0, "\(answer)")
+    }
+
     /// A chip read whose image reaches past the host update's end
     /// (`GHIDRA_EC_CHIP_READ`, NM-E681's 256 KB read: extent 0x2E95C): the
     /// eflash_data block runs to the end of the read, so the log at 0x3B800
@@ -147,6 +177,9 @@ final class GhidraHostECTests: XCTestCase {
         }
         let xrefs = try await read("/v1/xrefs?to=0x3B800")
         XCTAssertFalse((xrefs["references"] as? [Any] ?? []).isEmpty, "\(xrefs)")
+        // A table's rows and a blob's bytes read as `movi` are no use of the flash.
+        let past = try XCTUnwrap(state.module.ec?.refsPastExtent).map(\.address)
+        XCTAssertEqual(Set(past), [0x3B800, 0x3BD00, 0x3CD00], "\(past)")
         try await host.take(module)
         _ = try await host.write(module, "/v1/set/data", body: try JSONSerialization.data(
             withJSONObject: ["address": "0x3CD00", "type": "byte"]))

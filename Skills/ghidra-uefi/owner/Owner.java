@@ -7038,7 +7038,7 @@ public class Owner {
     /**
      * What an EC module's creation adds for the flash past the image extent
      * — the references, `FlashRef_<ADDR>` labels and their plates — added to
-     * a project made before it did, by the same code (`ApplyItEc.flashReferences`).
+     * a project made before it did, by the same code (`ApplyItEc.flashPastImage`).
      * `{extent, host_update_size, refs_past_extent: [{address, from}]}`, as
      * the host computes it from the image. It only adds; the answer lists
      * what it added and what it kept, and why. With the maps (`registers`,
@@ -7061,10 +7061,6 @@ public class Owner {
         }
         if (program.getMemory().getBlock("flash") == null) throw new Failure(409, "the program has no `flash` block: not an EC module");
         JsonObject answer = identity();
-        // The block over the flash data area, when the project has none.
-        answer.add("eflash_data", ApplyItEc.eflashDataBlock(program, body));
-        JsonObject applied = ApplyItEc.flashReferences(program, body);
-        for (String key : applied.keySet()) answer.add(key, applied.get(key));
         // The layout's parts the pass places, where the project has none.
         if (body.has("layout") && body.get("layout").isJsonObject()) {
             JsonObject laid = ApplyItEc.layoutAdditions(program, body.getAsJsonObject("layout"), body);
@@ -7094,6 +7090,14 @@ public class Owner {
             for (String key : standby.keySet()) answer.add(key, standby.get(key));
         } else {
             answer.addProperty("standby", "this Ghidra has no nds32-standby-1: standby sites left as they are");
+        }
+        // The flash past the image, last: what counts is a reference from
+        // code, and the steps above decode more of it.
+        try {
+            JsonObject flash = ApplyItEc.flashPastImage(program, body);
+            for (String key : flash.keySet()) answer.add(key, flash.get(key));
+        } catch (IllegalStateException e) {
+            throw new Failure(409, e.getMessage() + "; nothing was changed");
         }
         return answer;
     }

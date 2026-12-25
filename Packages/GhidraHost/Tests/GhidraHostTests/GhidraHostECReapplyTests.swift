@@ -152,7 +152,11 @@ final class GhidraHostECReapplyTests: XCTestCase {
                        "\(first)")
         let rejectedKept = first["rejected_kept"] as? [[String: Any]] ?? []
         XCTAssertEqual(rejectedKept.map { $0["address"] as? String }, ["0x2A400"], "\(first)")
-        XCTAssertEqual((first["eflash_data"] as? [String: Any])?["block"] as? String, "added", "\(first)")
+        // The set-up above made the block as far as its 0x2A400; the step
+        // makes it grow (§18 W7).
+        XCTAssertEqual((first["eflash_data"] as? [String: Any])?["block"] as? String, "grown", "\(first)")
+        XCTAssertEqual((first["eflash_data"] as? [String: Any])?["was_end"] as? String, "0x2A800", "\(first)")
+        XCTAssertEqual((first["references_undecoded"] as? [Any])?.count, 0, "\(first)")
         XCTAssertEqual((first["eflash_data"] as? [String: Any])?["end"] as? String, "0x2C000", "\(first)")
         let kept = first["labels_kept"] as? [[String: Any]] ?? []
         XCTAssertTrue(kept.contains { $0["address"] as? String == "0x2A600" && $0["name"] as? String == "EflashState_2A600" },

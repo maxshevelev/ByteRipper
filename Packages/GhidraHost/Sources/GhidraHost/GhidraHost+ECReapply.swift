@@ -5,7 +5,7 @@ import Foundation
 /// What an EC module's creation adds for the flash past the image extent,
 /// added to a project made before it did (builds before 866): the DATA
 /// references from the code, the `FlashRef_<ADDR>` labels with their plates
-/// (`ApplyItEc.flashReferences`, the same code creation runs), and
+/// (`ApplyItEc.flashPastImage`, the same code creation runs), and
 /// `refs_past_extent` in the module's facts. The register labels and the
 /// plates of the single-interrupt ISRs the pass placed are brought to the
 /// maps as they are now (`ApplyItEc.refreshNames`), unless a review changed
@@ -96,7 +96,7 @@ extension GhidraHost {
         // The facts: added when missing. A write marks a module reviewed;
         // this one is no review, so the mark stays as it was.
         var after = try project.state()
-        let references = firmware.referencesPastExtent.map { ECModuleFacts.FlashRef(address: $0.address, from: $0.from) }
+        let references = try Self.ecUsedReferences(answered)
         var factsAnswer: [String: Any]
         if after.module.ec?.refsPastExtent == nil {
             after.module.ec?.refsPastExtent = references

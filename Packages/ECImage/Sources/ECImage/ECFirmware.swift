@@ -125,8 +125,8 @@ public struct ECFirmware: Equatable, Sendable {
         return name.isEmpty ? "EC" : name
     }
 
-    /// A constant the code builds that points past the image's extent but
-    /// still inside the flash slice: `address`, and `from`, the instruction
+    /// A constant the code builds that points past the image's extent, into
+    /// the flash the dump has or beyond it: `address`, and `from`, the instruction
     /// that completes it (the `ori`/`addi` after a `sethi`, or the load or
     /// store whose base and offset reach it).
     public struct FlashReference: Codable, Equatable, Sendable {
@@ -139,7 +139,7 @@ public struct ECFirmware: Equatable, Sendable {
     /// the register constants `sethi`/`ori`/`movi`/`addi` leave.
     ///
     /// A value past the extent is a reference only when the code uses it as
-    /// a flash address, which the walk proves two ways:
+    /// a flash address, which the walk proves three ways:
     ///
     /// - dereferenced: a load or a store through the register holding it,
     ///   before the next control transfer the decoder knows (a call, a jump,
@@ -148,8 +148,8 @@ public struct ECFirmware: Equatable, Sendable {
     ///   (r0–r5) still holds it, and the callee writes the flash address
     ///   registers (`flashAddressRegisters`, ECINDAR) in its first
     ///   instructions, or calls a routine that does (`storesFlashAddress`);
-    /// - passed to a flash routine split into bytes: r0, r1, r2 hold bytes
-    ///   whose `r0 << 16 | r1 << 8 | r2` lies past the extent — the order the
+    /// - passed split into bytes to a flash routine that takes it so
+    ///   (`storesFlashBytes`): r0, r1, r2 hold bytes whose `r0 << 16 | r1 << 8 | r2` lies past the extent — the order the
     ///   routine at 0x1E596 writes them to ECINDAR2, 1, 0 (0x16A0C on
     ///   IT8227E: `(2, 0xA6, 0)` to 0x71CE, which reads 0x2A600). The `from`
     ///   is the call.
@@ -166,11 +166,13 @@ public struct ECFirmware: Equatable, Sendable {
     public var referencesPastExtent: [FlashReference] {
         guard family.architecture == .nds32 else { return [] }
         let base = Int(family.flashBase)
-        let target = (base + extent)..<(base + sliceSize)
+        // Past the slice too: a chip's flash may be longer than what was read
+        // of it, and ends before the data RAM.
+        let target = (base + extent)..<max(base + sliceSize, Int(family.ram.lowerBound))
         let end = startup?.dataSource.map { min(Int($0), extent) } ?? extent
         var constants = NDS32.Constants()
         var found = Set<[Int]>()
-        var routines: [UInt64: Bool] = [:]
+        var routines: [UInt64: Bool] = [:], byteRoutines: [UInt64: Bool] = [:]
         // The register a past-extent value was completed in, and where.
         var built: [Int: (address: Int, from: Int)] = [:]
         var pending: (register: Int, address: Int, from: Int)?
@@ -204,7 +206,9 @@ public struct ECFirmware: Equatable, Sendable {
                     routines[callee] = isFlash
                 }
                 if isFlash, let high = constants[0], let middle = constants[1], let low = constants[2],
-                   high <= 0xFF, middle <= 0xFF, low <= 0xFF {
+                   high <= 0xFF, middle <= 0xFF, low <= 0xFF,
+                   byteRoutines[callee] ?? storesFlashBytes(at: callee, depth: 1) {
+                    byteRoutines[callee] = true
                     let at = Int(high << 16 | middle << 8 | low)
                     if target.contains(at) { found.insert([at, Int(instruction.address)]) }
                 }
@@ -218,6 +222,17 @@ public struct ECFirmware: Equatable, Sendable {
             default: break
             }
             switch op {
+            case .jumpRegister:
+                // A switch's table stands in the code: read as instructions,
+                // its rows give values nobody builds (0x0344, 0x0378 of
+                // NM-D711's at 0xFF94 read as `movi r0,0x37803`).
+                let next = offset + instruction.length
+                if constants.holds(UInt32(truncatingIfNeeded: base + next)),
+                   let after = NDS32.switchTableEnd(image, at: next), after <= end {
+                    offset = after - instruction.length
+                }
+                constants = NDS32.Constants()
+                built = [:]
             case .call, .callRegister, .jump, .branchZero:
                 constants = NDS32.Constants()
                 built = [:]
@@ -260,7 +275,45 @@ public struct ECFirmware: Equatable, Sendable {
             case let .call(callee):
                 if depth > 0, callee != entry, storesFlashAddress(at: callee, depth: depth - 1) { return true }
                 constants = NDS32.Constants()
-            case .callRegister, .jump: return false
+            case .callRegister, .jumpRegister, .jump: return false
+            default: break
+            }
+            constants.step(instruction.op)
+            offset += instruction.length
+        }
+        return false
+    }
+
+    /// Whether the routine at `entry` takes a flash address as bytes: stores
+    /// the r0, r1 and r2 it was called with to ECINDAR2, 1 and 0 in its first
+    /// 64 instructions, or hands them on to one that does. A routine that
+    /// takes a command or a count there is not one: `f(5, 0, 0)` is no 0x50000.
+    func storesFlashBytes(at entry: UInt64, depth: Int) -> Bool {
+        let base = Int(family.flashBase)
+        guard entry >= family.flashBase, Int(entry) - base < extent else { return false }
+        var constants = NDS32.Constants()
+        var given: Set<Int> = [0, 1, 2], stored: Set<Int> = []
+        var offset = Int(entry) - base
+        for _ in 0..<64 {
+            guard offset < extent, let instruction = NDS32.decode(image, at: offset, base: family.flashBase) else { break }
+            switch instruction.op {
+            case let .store(rt, ra, imm, 1):
+                if given.contains(rt), let value = constants[ra],
+                   Int64(value) + Int64(imm) == Int64(family.flashAddressRegisters.lowerBound) + Int64(2 - rt) {
+                    stored.insert(rt)
+                    if stored.count == 3 { return true }
+                }
+            case let .call(callee):
+                return depth > 0 && callee != entry && given.count == 3 && storesFlashBytes(at: callee, depth: depth - 1)
+            case let .jump(target):
+                // A short way ahead, over the busy flash's wait (NM-F701's 0x1D0C2).
+                guard target > instruction.address, target - instruction.address <= 0x40 else { return false }
+                offset = Int(target) - base
+                continue
+            case .callRegister, .jumpRegister: return false
+            case let .constant(rt, _), let .or(rt, _, _), let .add(rt, _, _), let .move(rt, _),
+                 let .load(rt, _, _, _), let .loadIndexed(rt, _, _, _):
+                given.remove(rt)
             default: break
             }
             constants.step(instruction.op)

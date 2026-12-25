@@ -125,6 +125,35 @@ final class ECFirmwareTests: XCTestCase {
         XCTAssertTrue(references.allSatisfy { $0.address >= firmware.extent && $0.address < firmware.sliceSize })
     }
 
+    /// An address as bytes counts for a routine that stores them to the flash
+    /// address registers, past the read too, and for no other flash routine.
+    func testOnlyARoutineThatTakesBytesGetsAnAddressAsBytes() throws {
+        func references(calling routine: Int, _ bytes: [UInt8]) throws -> [ECFirmware.FlashReference] {
+            var slice = try image()
+            // movi55 r0..r2, then jal, over the timer call at 0x15424.
+            let at = 0x15424, call = at + 6
+            var code: [UInt8] = []
+            for (register, value) in bytes.enumerated() { code += [0x84, UInt8(register << 5) | value] }
+            let distance = UInt32(bitPattern: Int32(routine - call) / 2) & 0xFF_FFFF | 0x4900_0000
+            code += [UInt8(distance >> 24), UInt8(distance >> 16 & 0xFF), UInt8(distance >> 8 & 0xFF), UInt8(distance & 0xFF)]
+            slice.replaceSubrange(slice.startIndex + at ..< slice.startIndex + at + code.count, with: code)
+            return try ECFirmware(slice: slice).referencesPastExtent.filter { $0.from == call }
+        }
+        XCTAssertEqual(try references(calling: 0x1E596, [3, 10, 0]), [.init(address: 0x30A00, from: 0x1542A)])
+        XCTAssertEqual(try references(calling: 0x71CE, [3, 10, 0]), [.init(address: 0x30A00, from: 0x1542A)], "its wrapper")
+        XCTAssertEqual(try references(calling: 0x20E6, [5, 0, 0]), [], "a flash routine that takes no bytes")
+    }
+
+    /// A switch's table is no code: NM-D711's at 0xFF94, whose rows read as
+    /// `movi r0,0x37803`, runs to its nearest case.
+    func testASwitchTableEndsAtItsNearestCase() {
+        func table(_ rows: [UInt16]) -> Data { Data(rows.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }) }
+        XCTAssertEqual(NDS32.switchTableEnd(table([8, 0x344, 0x378, 0x4A2, 0x9200]), at: 0), 8)
+        XCTAssertNil(NDS32.switchTableEnd(table([8, 0x345, 0x378, 0x4A2]), at: 0), "code starts at even addresses")
+        XCTAssertNil(NDS32.switchTableEnd(table([8, 2, 4]), at: 0), "a case inside the table")
+        XCTAssertNil(NDS32.switchTableEnd(table([0x344, 0x378]), at: 0), "no end in the bytes")
+    }
+
     /// The parts the UEFI tree shows, over a real BIOS copy: no gap, no
     /// overlap, the `.data` initializer where the reset code copies from.
     func testParts() throws {

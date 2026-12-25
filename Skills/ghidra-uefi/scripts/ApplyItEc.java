@@ -67,12 +67,13 @@ public class ApplyItEc extends GhidraScript {
         space = currentProgram.getAddressFactory().getDefaultAddressSpace();
         Memory memory = currentProgram.getMemory();
         if (args.length > 1 && args[1].equals("post")) {
-            // After the analysis: the eflash_data block. Made before it, the
-            // analysis would reference every constant that falls in it (the
-            // timer's 150000 at 0x15424 = 0x249F0) — the very thing
-            // flashReferences proves by use instead.
-            JsonObject block = eflashDataBlock(currentProgram, input);
-            println("ApplyItEc eflash_data: " + block);
+            // After the analysis: the flash past the image. Made before it,
+            // the analysis would reference every constant that falls in the
+            // block (the timer's 150000 at 0x15424 = 0x249F0), and what is
+            // code is known only now. The server reads what was found.
+            JsonObject flash = flashPastImage(currentProgram, input);
+            println("ApplyItEc flash past the image: " + flash);
+            if (args.length > 2) Files.writeString(Path.of(args[2]), flash.toString());
             return;
         }
 
@@ -203,14 +204,6 @@ public class ApplyItEc extends GhidraScript {
                 JsonObject known = each.getAsJsonObject();
                 label(known.get("address").getAsLong(), known.get("name").getAsString());
             }
-        }
-        // The flash past the extent the code points at: the same code the
-        // owner's `/v1/ec/reapply` runs on a project made before it was here.
-        JsonObject flashRefs = flashReferences(currentProgram, input);
-        labels += flashRefs.getAsJsonArray("labels_added").size();
-        for (JsonElement each : flashRefs.getAsJsonArray("plates_kept")) {
-            println("ApplyItEc: no plate at " + each.getAsJsonObject().get("address").getAsString() + ": "
-                    + each.getAsJsonObject().get("why").getAsString());
         }
         // Calls into bytes the analysis left undecoded: a `jral5` through a
         // register the code builds with sethi/ori, whose target the analysis
@@ -955,14 +948,51 @@ public class ApplyItEc extends GhidraScript {
     }
 
     /**
+     * The flash past the image: the `eflash_data` block and the references
+     * into it, by this script after the analysis and by the owner
+     * (`/v1/ec/reapply`) on a project made before. The server's reader takes
+     * the image's bytes for code from end to end; Ghidra knows which are, so
+     * a reference counts only from the start of an instruction the program
+     * holds (NM-E681's datum at 0x27A9C read as `movi` gives 0x3D20F). The
+     * block ends at the input's `flash_data_end`, or at the end of the 1 KB
+     * sector of the last address that counts, if that is further
+     * (TOOL_CONTRACTS §18 W7). The answer is `flashReferences`' with
+     * `eflash_data`, `refs_past_extent` (those that count) and
+     * `references_undecoded` (those that do not).
+     */
+    public static JsonObject flashPastImage(ghidra.program.model.listing.Program program, JsonObject input) {
+        final long sector = 0x400;
+        AddressSpace space = program.getAddressFactory().getDefaultAddressSpace();
+        JsonArray used = new JsonArray(), undecoded = new JsonArray();
+        long end = has(input, "flash_data_end") ? input.get("flash_data_end").getAsLong()
+            : has(input, "host_update_size") ? input.get("host_update_size").getAsLong() : 0;
+        for (JsonElement each : has(input, "refs_past_extent") ? input.getAsJsonArray("refs_past_extent") : new JsonArray()) {
+            long from = each.getAsJsonObject().get("from").getAsLong();
+            if (program.getListing().getInstructionAt(space.getAddress(from)) == null) {
+                undecoded.add(each);
+                continue;
+            }
+            used.add(each);
+            end = Math.max(end, (each.getAsJsonObject().get("address").getAsLong() / sector + 1) * sector);
+        }
+        JsonObject given = input.deepCopy();
+        given.add("refs_past_extent", used);
+        given.addProperty("flash_data_end", end);
+        JsonObject block = eflashDataBlock(program, given);
+        JsonObject answer = flashReferences(program, given);
+        answer.add("eflash_data", block);
+        answer.add("refs_past_extent", used);
+        answer.add("references_undecoded", undecoded);
+        return answer;
+    }
+
+    /**
      * The flash past the image extent the code points at, from the input's
      * `extent`, `host_update_size` and `refs_past_extent` (the server finds
      * the references in Swift, ECImage's `referencesPastExtent`): a DATA
      * reference from each `from`, so `xrefs` finds the code that uses it; a
      * `FlashRef_<ADDR>` label, no type; and a plate saying what is known of
-     * it. Run by this script as a module is made, and by the owner
-     * (`/v1/ec/reapply`) on a project made before it was part of that, in
-     * the caller's transaction.
+     * it. A part of `flashPastImage`, in the caller's transaction.
      *
      * It only adds: a reference that is there is not added again, a name a
      * place already has (a reviewer's `EflashState_2A600`) is kept, and so is
@@ -1145,27 +1175,43 @@ public class ApplyItEc extends GhidraScript {
     /**
      * The flash past the image, from the end of the `flash` block to the end
      * of the flash data area: `flash_data_end` — the whole read on a chip
-     * read — or else what a host update writes (`host_update_size`, 0x2C000
+     * read, and as far as the code uses the flash (`flashPastImage`) — or else what a host update writes (`host_update_size`, 0x2C000
      * on IT8227E: the EC's settings and log live there): an uninitialised block, read and
      * write, not executable, so a review can type data and write plates
      * there. Its bytes are not the module's — the BIOS copy holds FF, the
-     * chip what the EC wrote — so none are given. Added when absent, in the
-     * caller's transaction; the answer says whether it was added, kept, or
-     * why there is none.
+     * chip what the EC wrote — so none are given. Added when absent and grown
+     * when shorter, in the caller's transaction; the answer says whether it
+     * was added, grown, kept, or why there is none.
      */
     public static JsonObject eflashDataBlock(ghidra.program.model.listing.Program program, JsonObject input) {
         JsonObject answer = new JsonObject();
         Memory memory = program.getMemory();
         MemoryBlock held = memory.getBlock(EFLASH_DATA_BLOCK);
+        long reach = has(input, "flash_data_end") ? input.get("flash_data_end").getAsLong() : 0;
         if (held != null) {
+            long before = held.getEnd().getOffset() + 1;
             answer.addProperty("block", "kept");
+            // Shorter than the flash the code uses: it grows, and what a review
+            // laid in it stays (TOOL_CONTRACTS §18 W7).
+            if (reach > before) {
+                // A failure undoes the call: a block taken out again would
+                // take what stood in its range with it.
+                try {
+                    held = memory.join(held, memory.createUninitializedBlock(
+                        EFLASH_DATA_BLOCK + "_more", held.getEnd().add(1), reach - before, false));
+                } catch (Exception e) {
+                    throw new IllegalStateException("eflash_data cannot grow from " + String.format("0x%X to 0x%X", before, reach)
+                        + ": " + e.getMessage(), e);
+                }
+                answer.addProperty("block", "grown");
+                answer.addProperty("was_end", String.format("0x%X", before));
+            }
             answer.addProperty("start", String.format("0x%X", held.getStart().getOffset()));
             answer.addProperty("end", String.format("0x%X", held.getEnd().getOffset() + 1));
             return answer;
         }
         MemoryBlock flash = memory.getBlock("flash");
-        long end = has(input, "flash_data_end") ? input.get("flash_data_end").getAsLong()
-            : has(input, "host_update_size") ? input.get("host_update_size").getAsLong() : 0;
+        long end = reach > 0 ? reach : has(input, "host_update_size") ? input.get("host_update_size").getAsLong() : 0;
         if (flash == null || end <= flash.getEnd().getOffset() + 1) {
             answer.addProperty("block", "none");
             answer.addProperty("why", flash == null ? "no flash block" : "no flash past the image to cover");

@@ -1925,7 +1925,9 @@ public enum GhidraTools {
             write("ghidra_ec_reapply", "ec/reapply", "Bring an older EC module up to the EC pass",
                   "EC only: adds to a module created before these were part of creation the flash references "
                   + "past the image extent, their FlashRef_ labels and plates, the eflash_data block over the flash "
-                  + "data area, and refs_past_extent in the facts; removes a FlashRef_ label, its reference and plate "
+                  + "data area, and refs_past_extent in the facts; makes a shorter eflash_data block grow to the "
+                  + "last flash address the code uses (block: grown, was_end), counting only a reference from an "
+                  + "instruction the program holds (references_undecoded lists the others: once that code is decoded, call this again); removes a FlashRef_ label, its reference and plate "
                   + "an earlier rule made from a value the code never uses as an address, unless a review renamed it; "
                   + "on a Ghidra with nds32-standby-1 also disassembles the code after each standby and gives the "
                   + "functions it cut their whole body (standby_* in the answer); "

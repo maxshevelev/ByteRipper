@@ -1821,6 +1821,21 @@ none, because they are the members of one enum.
 on the stack over another named variable, the call is refused (`not_kept`): that variable would
 leave the C.
 
+**W7. An NDS32 EC module's flash past its image is one block, `eflash_data`, with no bytes.** It ends at
+the furthest of three: the end of what a host update rewrites; on a chip read, the end of the
+read; and the end of the 1 KB sector with the last address the firmware's code is shown to use as
+a flash address, in the ways ghidra-ec E2 names, whether that address was read or not. Only an
+instruction the module's program holds shows a use: bytes it holds as data, or has not decoded,
+show none (`references_undecoded` lists them). An address that is only computed, from a value the
+code does not check, moves nothing. An 8051 module has no such block. An address the server does
+not find, one moved through a register copy (E2), moves the end neither, though a review may show
+its use: where it lies past the block, the review names it with its evidence in the description's
+open questions and reports it (`ghidra_report_issue`). `ghidra_create` makes the block and
+`ghidra_ec_reapply` makes one shorter than this grow (`eflash_data` of the answer: `block: grown`,
+`was_end`), or refuses with nothing changed; a longer one stays, and so does everything a review
+laid in it. That the block reaches past the read says that the firmware uses this flash, never
+what is in it.
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far

@@ -15,6 +15,8 @@ enum NDS32 {
         case or(rt: Int, ra: Int, imm: UInt32)
         /// rt = ra + imm (addi, addi333).
         case add(rt: Int, ra: Int, imm: Int32)
+        /// rt = ra (mov55).
+        case move(rt: Int, ra: Int)
         /// A load or a store of `size` bytes at [ra + imm].
         case load(rt: Int, ra: Int, imm: Int32, size: Int)
         case store(rt: Int, ra: Int, imm: Int32, size: Int)
@@ -23,6 +25,8 @@ enum NDS32 {
         case call(target: UInt64)
         /// A call through a register (jral, jral5).
         case callRegister(rb: Int)
+        /// A jump through a register (jr, jr5): a switch, or a tail call. No return.
+        case jumpRegister(rb: Int)
         case jump(target: UInt64)
         /// beqz/bnez on rt (the 16-bit forms).
         case branchZero(rt: Int, ifZero: Bool)
@@ -81,6 +85,8 @@ enum NDS32 {
             return w & 0x0100_0000 != 0 ? .call(target: target) : .jump(target: target)
         case 0x25 where w & 0x1F == 0x01:                                                      // jral
             return .callRegister(rb: Int((w >> 10) & 0x1F))
+        case 0x25 where w & 0x3F == 0x00:                                                      // jr, not ret
+            return .jumpRegister(rb: Int((w >> 10) & 0x1F))
         case 0x27 where (w >> 16) & 0xF == 0x2: return .branchZero(rt: rt, ifZero: true)       // beqz
         case 0x27 where (w >> 16) & 0xF == 0x3: return .branchZero(rt: rt, ifZero: false)      // bnez
         default: return .other
@@ -102,6 +108,9 @@ enum NDS32 {
         case 0x0E: return .add(rt: rt3, ra: ra3, imm: imm3)                    // addi333
         default: break
         }
+        if (w >> 10) & 0x1F == 0x00 {                                          // mov55
+            return .move(rt: Int((w >> 5) & 0x1F), ra: Int(w & 0x1F))
+        }
         if (w >> 10) & 0x1F == 0x01 {                                          // movi55
             return .constant(rt: Int((w >> 5) & 0x1F), value: UInt32(bitPattern: signed(w & 0x1F, bits: 5)))
         }
@@ -117,10 +126,28 @@ enum NDS32 {
         if (w >> 11) & 0xF == 0x8 { return .branchZero(rt: Int((w >> 8) & 0x7), ifZero: true) }    // beqz38
         if (w >> 11) & 0xF == 0x9 { return .branchZero(rt: Int((w >> 8) & 0x7), ifZero: false) }   // bnez38
         if w >> 5 == 0x6E9 { return .callRegister(rb: Int(w & 0x1F)) }        // jral5
+        if w >> 5 == 0x6E8 { return .jumpRegister(rb: Int(w & 0x1F)) }        // jr5
         if (w >> 8) & 0x7F == 0x55 {                                           // j8
             return .jump(target: UInt64(truncatingIfNeeded: Int64(address) + Int64(signed(w & 0xFF, bits: 8)) * 2))
         }
         return .other
+    }
+
+    /// Where the code goes on after a switch's table at `table`, which holds
+    /// halfword distances from the table itself (`movi r15,table; lh
+    /// r0,[r15+(r0<<1)]; add r15,r0,r15; jr5 r15`): the nearest case follows
+    /// the last row. Nil when the bytes are no such table.
+    static func switchTableEnd(_ bytes: Data, at table: Int) -> Int? {
+        var end = Int.max, row = table
+        while row < end {
+            guard row + 2 <= bytes.count else { return nil }
+            let start = bytes.startIndex + row
+            let distance = Int(bytes[start]) | Int(bytes[start + 1]) << 8
+            guard distance & 1 == 0, distance > row - table else { return nil }
+            end = min(end, table + distance)
+            row += 2
+        }
+        return end
     }
 
     /// Register constants along a straight walk: what `sethi`/`ori`/`movi`/
@@ -137,6 +164,7 @@ enum NDS32 {
             case let .constant(rt, value): values[rt] = value
             case let .or(rt, ra, imm): values[rt] = values[ra].map { $0 | imm }
             case let .add(rt, ra, imm): values[rt] = values[ra].map { UInt32(bitPattern: Int32(bitPattern: $0) &+ imm) }
+            case let .move(rt, ra): values[rt] = values[ra]
             case let .load(rt, _, _, _): values[rt] = nil
             case let .loadIndexed(rt, _, _, _): values[rt] = nil
             default: break
@@ -144,5 +172,7 @@ enum NDS32 {
         }
 
         subscript(_ register: Int) -> UInt32? { values[register] }
+
+        func holds(_ value: UInt32) -> Bool { values.values.contains(value) }
     }
 }
