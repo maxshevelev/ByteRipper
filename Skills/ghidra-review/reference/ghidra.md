@@ -25,6 +25,8 @@ CAS, and its project lock keeps the owner off the project.
 | where every module names a type | `ghidra_type_uses` — reads each module's last published analysis |
 | a shared type whose name turned out false | `ghidra_type` with `delete`, `shared` and a `reason` (types that point at each other go together: `names` lists the set), then walk `ghidra_type_uses`: modules keep their copy, new ones do not get it, and a publish cannot bring it back |
 | data, strings | `ghidra_data`, `ghidra_strings` |
+| a publish, dry run or done that answers `publish_running` | the same call again, with the same arguments, until it answers: the work goes on and the repeat waits for it. It is no defect, and a revision may be stored already |
+| `store_unreadable` | report it with the file and module it names; nothing was written |
 | rename a function, a parameter, a local | `ghidra_rename`, `ghidra_rename_variable` |
 | name a branch label (`LAB_<address>` in the C) | `ghidra_label` — `ghidra_rename` would name the function around it |
 | a boundary the analysis got wrong, decoded from inside an instruction | `ghidra_redecode` — from the true start; a false function Ghidra named goes with it |

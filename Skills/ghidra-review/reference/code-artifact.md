@@ -134,7 +134,9 @@ empty list does not mean the C is clean of raw offsets. The levels are:
   one register, or a value split over two such as `EDX:4,EAX:4` — or of a
   `unique:` space does not count as a name); and a name that is not Ghidra's
   `FUN_` placeholder. Ghidra's own variable names (`iVar1`, `EVar1`, `uVar2`,
-  `local_4`, `param_1`) are placeholders too.
+  `local_4`, `local_res10`, `uStack_c4`, `param_1`) are placeholders too. Two
+  kinds of stack slot are no gap: `in_stack_…`, and one whose rename was tried
+  and not kept (TOOL_CONTRACTS §18 W10).
 - `partial` — some of that is done. `review_gaps` names what is missing:
   `name`, `plate`, `comments`, `params`, `locals` or `c`, a body that did not
   decompile: a function with no C is never `full`, whatever its names say.
@@ -238,6 +240,16 @@ up to four wrappers deep. A value passed by pointer (`IoWrite(Width, Port,
   (a table, a loop, a read), `port-parameter` (a service other modules call,
   such as CpuIoPei's I/O PPI), `port-computed`. Several values at one place —
   `Code = Error ? 0x10 : 0x20` — are several entries.
+- `branch_undecided: true` (later exporters): a helper's branch chooses between
+  this and the other rows of the same call, and the call's arguments do not say
+  which. Where they do say, only that way has a row. Several values without the
+  word are a choice of the function that supplies them (TOOL_CONTRACTS §19 P4).
+  Whether a helper writes at all is not judged: a call of one that writes only on
+  a condition has its row either way, so read the helper before saying that a
+  code appears on the POST card.
+  A revision published by an earlier exporter keeps its old rows, a wrong value
+  among them, until the module is published again: check a code that matters at
+  the instructions.
 - `c_sites` are `[start, length, address]` in UTF-16 units of `c`: the called
   name of each call and the call's address, so a place in the listing is
   found in the C.

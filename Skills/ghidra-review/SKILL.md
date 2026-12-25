@@ -255,8 +255,8 @@ module follows a function from its C alone. Every review applies eight rules.
   Why: a convention that aligns a `UINT64` to 8 moves every parameter after it a slot.
 - **V10.** After signing a tail-jump stub, read the jump target's signature and a few callers' locals before publishing.
   Why: a stub's signature rewrote its target and its siblings; the answer named only the stub.
-- **V11.** A `locals` gap with every local named means an untyped local: give each `undefined…` a real type (`void **` is honest for an unknown target). A slot the decompiler cannot name is not a gap; comment it if it matters.
-  Why: the gap counts untyped locals, not unnamed ones.
+- **V11.** A `locals` gap is an unnamed or an untyped stack local. `local_88`, `local_res10`, `uStack_c4` and `auStack_28` are Ghidra's own names, so the slot is unnamed, also where the function only hands its address to another (TOOL_CONTRACTS §18 W10). With every local named, give each `undefined…` a real type (`void **` is honest for an unknown target). An `in_stack_…` piece and a slot whose rename was tried and not kept are no gap; comment them if they matter.
+  Why: a slot passed only by address is often the callee's output, and its name says what the call returns.
 - **V12.** A thunk shares its target's locals: name them in the target, explain them in the stub's plate, never reset a thunk's locals.
   Why: the store keeps no C for a thunk.
 - **V13.** Before `ghidra_function_locals_reset` on a function with null C, read its names from an older recipe's stored C; restore stack slots, then registers by `first_use`, then HASH, re-reading between batches.
@@ -349,7 +349,7 @@ intermediate state and is reported as one.
 
 ### Before `ghidra_done` and before any report
 
-- **X1.** Publish, then run `code_query {what: "c", pattern: "code_r0x|[a-zA-Z]+Var\\d|param_|local_|in_|unaff_|FUN_|LAB_|DAT_|undefined|WARNING|\\(code \\*\\*\\)", summary: true}` and clear or plate every hit in the module's own functions. Hits left are only registry bodies and documented refusals (V5, N9, an uninitialised register input).
+- **X1.** Publish, then run `code_query {what: "c", pattern: "code_r0x|[a-zA-Z]+Var\\d|param_|local_|\\b[pa]*[a-z]?Stack(X?_|0)|in_|unaff_|FUN_|LAB_|DAT_|undefined|WARNING|\\(code \\*\\*\\)", summary: true}` and clear or plate every hit in the module's own functions. Hits left are only registry bodies and documented refusals (V5, N9, an uninitialised register input).
   Why: `full` counts plate, signature and locals only; it ignores `DAT_`, labels, temporaries and raw-offset calls. Modules at `partial 0` were reopened with dozens of hits.
 - **X1a.** On a follow-up task to a closed module that changes only some bodies, X1 must be clean in the bodies the task changed. A new review is clean everywhere.
   Why: a narrow task is not a reopened review.
@@ -517,6 +517,12 @@ the library's structure under the library's name where its source has it.
   offer, and the own types it would hold from this publish on, each with both
   texts. Nothing is written. An EC module's own copies are not taken: a board's type stays
   the module's.
+  `types_agreed`, `types_refused`, `types_version` and `type_conflicts` of the same
+  dry run say what the publish will do after those steps. With
+  `before_type_steps: true` the C, the digests, `changed` and `revision` are still
+  of the program before them: the publish can store a revision where it says
+  `changed: false`. A dry run does not yet say that the registry would refuse
+  the publish.
 - **An L5 migration proposal** ("L5 migration, the version … held at
   revision …") keeps a module's own copy of a type another module wrote
   first. It waits for a reviewer who reads both versions against the
