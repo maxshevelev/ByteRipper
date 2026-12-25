@@ -1,8 +1,8 @@
 //  byteripper-mcp — what an agent's client launches to reach ByteRipper.
 //
 //  The client speaks MCP over this process's stdin and stdout. The app speaks
-//  it on a Unix socket in the user's Library (`AgentEndpoint`). This copies
-//  bytes between the two and does nothing else. It reads a message only for
+//  it on a Unix socket in the user's Library (`AgentEndpoint`). This passes
+//  whole lines between the two, as they are. It reads a message only for
 //  its `id`: to answer for the app when there is no app to pass it to, and to
 //  know which requests the app had not answered yet when it went
 //  (`Design/AGENT_PLAN.md`, "The relay"). While the app is away it answers the
@@ -238,18 +238,25 @@ func follow() -> Never {
             stateLock.unlock()
             continue
         }
-        // The answers go on as the bytes they came in; the framer only reads
-        // their ids, to strike them off `pending`. Its bound is generous: an
-        // answer too long for it is still passed on whole.
-        var answers = LineFramer(maxLineBytes: 64 << 20)
+        // The answers go on as whole lines: an app that goes in the middle of
+        // one leaves the client no half line for the relay's own answer to
+        // that call to run into. The bound is generous, as the server's
+        // relay's is: a longer line is dropped.
+        var answers = LineFramer(maxLineBytes: 256 << 20)
         while let chunk = UnixSocket.readSome(socket) {
-            for case .message(let line) in answers.append(chunk) {
+            for event in answers.append(chunk) {
+                guard case .message(let line) = event else {
+                    // Whose answer it was cannot be known: its call hangs, and
+                    // this says why.
+                    FileHandle.standardError.write(Data("ByteRipper's answer was longer than 256 MiB and was dropped.\n".utf8))
+                    continue
+                }
                 if let id = answeredID(line) {
                     _ = takePending(id)
                     instructionsCache.remember(answer: line)
                 }
+                guard writeToClient(line + Data([0x0A])) else { exit(0) }
             }
-            guard writeToClient(chunk) else { exit(0) }
         }
         // The app quit, or was switched off. The client is still there, and so
         // are the requests the app took and will now never answer.

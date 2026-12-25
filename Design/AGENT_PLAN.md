@@ -65,7 +65,7 @@ moving the view, selecting, and marking. That needs the app.
  Claude Code / Desktop
         │ stdio
         ▼
- Contents/Helpers/byteripper-mcp      — a relay: bytes in, bytes out
+ Contents/Helpers/byteripper-mcp      — a relay: whole lines in, whole lines out
         │ Unix socket, mode 0600
         ▼
  AgentService (app, main actor)       — connections, sessions, the log

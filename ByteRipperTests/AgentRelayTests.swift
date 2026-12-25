@@ -221,6 +221,22 @@ final class AgentRelayTests: XCTestCase {
         XCTAssertEqual(reason(answer), AgentEndpoint.notStartedMessage)
     }
 
+    /// An app that goes in the middle of an answer leaves no half line before
+    /// the relay's own: the client reads one whole answer to that call.
+    func testAnAnswerCutOffByTheAppsEndIsAnsweredWhole() throws {
+        let app = try FakeApp(path: socketPath)
+        waitUntil("the relay attaches to the app") { app.isConnected }
+        send(8)
+        waitUntil("the request reached the app") { app.received.contains(#""id":8"#) }
+
+        app.answer(#"{"jsonrpc":"2.0","id":8,"result":{"text":""# + String(repeating: "a", count: 4000))
+        Thread.sleep(forTimeInterval: 0.3)
+        app.quit()
+        let answer = answerFromRelay()
+        XCTAssertEqual(answer?["id"], .int(8))
+        XCTAssertEqual(reason(answer), AgentEndpoint.notStartedMessage)
+    }
+
     /// No app: the relay opens the session itself, with no tools, rather than
     /// answer the handshake with an error a client would never come back from;
     /// when the app comes, the client is told its lists changed.
