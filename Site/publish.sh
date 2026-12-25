@@ -3,11 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node build.mjs
-for f in index.html ru/index.html {,ru/}{serial-number-windows-key,intel-me-region}/index.html sitemap.xml stat.js posthog.js icon.png boardripper.png {hero,dmi,microcode,segments,inside,agent,eclog,me}-{ru,en}.mp4 poster-{hero,dmi,microcode,segments,inside,agent,eclog,me}-{ru,en}.jpg; do
+for f in index.html ru/index.html {,ru/}{serial-number-windows-key,intel-me-region}/index.html sitemap.xml stat.js posthog.js icon.png boardripper.png {hero,dmi,microcode,segments,inside,agent,eclog,me,search}-{ru,en}.mp4 poster-{hero,dmi,microcode,segments,inside,agent,eclog,me,search}-{ru,en}.jpg; do
   [ -s "page/$f" ] || { echo "missing page/$f" >&2; exit 1; }
 done
 remote=$(git remote get-url origin); name=$(git config user.name); mail=$(git config user.email)
-work=$(mktemp -d); cp -R page/. "$work/"; rm -f "$work"/records-*.jpg "$work"/.DS_Store; touch "$work/.nojekyll"
+# The films in page/ are links to the HDD: copy what they point at.
+work=$(mktemp -d "$( [ -d media/ ] && cd media/ && pwd -P || echo "${TMPDIR:-/tmp}")/publish.XXXXXX"); cp -RL page/. "$work/"; rm -f "$work"/records-*.jpg "$work"/.DS_Store; touch "$work/.nojekyll"
 cd "$work"
 git init -q -b gh-pages
 git add -A

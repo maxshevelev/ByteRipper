@@ -7,7 +7,8 @@ const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split
   if (p.startsWith("/demo/")) return fs.createReadStream(path.join(here, path.basename(p))).on("error", () => { r.writeHead(404); r.end(); }).pipe(r);
   fs.readFile(path.join(dist, path.normalize(p)), (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": mime[path.extname(p)] ?? "application/octet-stream" }); r.end(d); }); }).listen(0, "127.0.0.1");
 await new Promise((r) => srv.once("listening", r)); const port = srv.address().port;
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), "brshot-"));
+// The profile holds the opened dumps; on the HDD when Site/media links there, to spare the small system disk.
+const media = path.join(import.meta.dirname, "..", "media"), prof = fs.mkdtempSync(path.join(fs.existsSync(media) ? fs.realpathSync(media) : os.tmpdir(), "brshot-"));
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", `--user-data-dir=${prof}`, "--remote-debugging-port=0", "--window-size=1440,900", `--lang=${lang}`, "--no-first-run", "--host-resolver-rules=MAP *.posthog.com 127.0.0.1:9", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 try {

@@ -1,6 +1,6 @@
 // node build.mjs: makes the pages of every language from site.html into page/. English is the front page, the others have folders of their own.
 // In site.html an element with data-LANG is kept in that language's page only, and {{name}} is filled in here.
-import fs from "node:fs"; import path from "node:path"; import { ARTICLES } from "./articles.mjs";
+import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import { ARTICLES } from "./articles.mjs";
 const root = import.meta.dirname, SITE = "https://maxshevelev.github.io/ByteRipper/", MAIN = "en";
 const url = (l, slug) => SITE + (l === MAIN ? "" : l + "/") + (slug ? slug + "/" : "");
 // The words of one language that are not in site.html. `takes`: the browser languages this page is the best answer to.
@@ -23,7 +23,7 @@ const T=[
 ['Сравнить два дампа и перенести блок','Переход по различиям и копирование по тем же адресам.','Compare two dumps and copy a block','Step through the differences, copy to the same addresses.'],
 ['BIOS на двух чипах','Объединить два дампа, исправить образ и сохранить файл для каждого чипа.','BIOS on two chips','Join two dumps, edit the image and save a file for each chip.',['segments','2 мин 35 с','2 min 35 s']],
 ['Обновить, добавить или удалить микрокод','Таблица FIT и каталог микрокодов Intel.','Update, add or remove microcode','The FIT table and a catalogue of Intel microcodes.',['microcode','2 мин 53 с','2 min 53 s']],
-['Найти текст в сжатых модулях','Поиск по содержимому дерева, а не только по байтам файла.','Find text in compressed modules','Search the contents of the tree, not only the bytes of the file.'],
+['Умный поиск','Текст в любой кодировке, hex и GUID: в дампе и внутри сжатых модулей. История и общая библиотека шаблонов.','Smart search','Text in any encoding, hex and GUIDs, in the dump and inside compressed modules. History and a shared pattern library.',['search','3 мин 59 с','3 min 59 s']],
 ['Изменить сжатую секцию','Распаковать, исправить и записать в исходный файл.','Edit a compressed section','Unpack it, change it and write it back to the dump.'],
 ['Журнал событий EC','Почему плата выключалась: записи контроллера в дампе, снятом с самого EC.','The EC event log','Why the board switched off: the controller’s own records, in a dump read from the EC itself.',['eclog','2 мин 18 с','2 min 18 s']],
 ['Разобрать дамп вместе с ИИ','Claude находит повреждение в дампе платы и восстанавливает BIOS, сохраняя её данные.','Work through a dump with AI','Claude finds the damage in a board’s dump and repairs the BIOS, keeping the board’s own data.',['agent','4 мин 17 с','4 min 17 s']]];
@@ -48,6 +48,9 @@ const head = (l, slug, t, image, graph) => [`<link rel="canonical" href="${url(l
 const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const app = (l) => ({ "@type": "SoftwareApplication", "@id": SITE + "#app", name: "ByteRipper", description: L[l].description, url: url(l), image: SITE + "icon.png", screenshot: `${SITE}poster-inside-${l}.jpg`, isAccessibleForFree: true, license: "https://github.com/maxshevelev/ByteRipper/blob/main/LICENSE", offers: { "@type": "Offer", price: 0, priceCurrency: "USD" }, applicationCategory: "UtilitiesApplication", operatingSystem: "Windows, macOS 14+, Web",
   downloadUrl: ["https://github.com/maxshevelev/ByteRipperWeb/releases/latest", "https://github.com/maxshevelev/ByteRipper/releases/latest"], author: { "@type": "Person", name: L[l].author, url: "https://github.com/maxshevelev" } });
+// A task's film plays with its voice-over when page/FILM-voice-LANG.mp4 is there, its length read off the file; else the silent film and the length written above.
+const voiced = (f, l) => fs.existsSync(path.join(root, "page", `${f}-voice-${l}.mp4`)), seconds = (file) => +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString();
+const length = (f, l) => { const s = Math.round(seconds(path.join(root, "page", `${f}-voice-${l}.mp4`))); return l === "ru" ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 const page = (film) => ARTICLES.find((a) => a.film === film), clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 for (const l of langs) {
   const t = L[l], e = l === "en" ? 2 : 0, up = l === MAIN ? "" : "../", to = langs.find((x) => x !== l);
@@ -59,7 +62,7 @@ for (const l of langs) {
     choose: l !== MAIN ? "" : `<script>{const T=${JSON.stringify(Object.fromEntries(langs.flatMap((x) => L[x].takes.map((b) => [b, x]))))},A=${JSON.stringify(langs)};let k;try{k=localStorage.getItem('lang')}catch{}
 if(!A.includes(k))k=(navigator.languages||[navigator.language||'']).map(x=>T[x.slice(0,2).toLowerCase()]).find(Boolean);if(k&&k!=='${MAIN}'){let h='';try{h=document.referrer?new URL(document.referrer).host:'direct'}catch{}const q=new URLSearchParams(location.search);if(h&&h!==location.host)q.set('from',h);location.replace(k+'/'+(q.size?'?'+q:'')+location.hash)}}</script>\n`,
     switch: `<a id="lang" lang="${to}" hreflang="${to}" href="${to === MAIN ? "../" : up + to + "/"}" aria-label="${L[to].name}">${to.toUpperCase()}</a>`,
-    tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3>${page(x[4]?.[0]) ? `<a href="${page(x[4][0]).slug}/">${x[e]}</a>` : x[e]}</h3><p>${x[e + 1]}</p>${x[4] ? `<button data-film="${x[4][0]}">${t.watch}, ${x[4][e ? 2 : 1]}</button>` : `<small>${t.soon}</small>`}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
+    tasks: T.map((x) => `<li${x[4] ? ' class="on"' : ""}><h3>${page(x[4]?.[0]) ? `<a href="${page(x[4][0]).slug}/">${x[e]}</a>` : x[e]}</h3><p>${x[e + 1]}</p>${x[4] ? (voiced(x[4][0], l) ? `<button data-film="${x[4][0]}" data-voice>${t.watch}, ${length(x[4][0], l)}</button>` : `<button data-film="${x[4][0]}">${t.watch}, ${x[4][e ? 2 : 1]}</button>`) : `<small>${t.soon}</small>`}</li>`).join("\n") + `\n<li><h3>${t.own[0]}</h3><p>${t.own[1]}</p><a href="https://github.com/maxshevelev/ByteRipperWeb/issues">${t.own[2]}</a></li>`,
     questions: Q.map((q) => `<div><dt>${q[e]}</dt><dd>${q[e + 1]}</dd></div>`).join("\n"),
   };
   const make = (text, f, w) => { const html = text.replace(/<(span|p) data-(\w\w)>([\s\S]*?)<\/\1>/g, (_, tag, x, inner) => (x !== l ? "" : tag === "p" ? `<p>${inner}</p>` : inner))

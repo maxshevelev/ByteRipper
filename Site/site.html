@@ -75,7 +75,7 @@ const start=()=>{wants=!seen;if(seen)$('v').play().catch(()=>{})};
 for(const n of['play','pause','ended','emptied','seeked'])$('v').addEventListener(n,state);
 $('pp').onclick=()=>$('v').paused?$('v').play():$('v').pause();$('rs').onclick=()=>{$('v').currentTime=0;$('v').play()};$('again').onclick=()=>{$('v').play();$('pp').focus({preventScroll:true})};
 new IntersectionObserver(([x])=>{seen=x.intersectionRatio>=.5;if(seen){if(wants)start()}else if(!$('v').paused){$('v').pause();wants=true}},{threshold:[0,.5]}).observe($('v'));
-let resume=false;$('list').onclick=ev=>{const f=ev.target.dataset.film;if(!f)return;resume=!$('v').paused;$('v').pause();$('fv').poster=`{{up}}poster-${f}-{{lang}}.jpg`;$('fv').src=`{{up}}${f}-{{lang}}.mp4`;$('dlg').showModal();$('fv').play().catch(()=>{})};
+let resume=false;$('list').onclick=ev=>{const f=ev.target.dataset.film;if(!f)return;resume=!$('v').paused;$('v').pause();const v='voice' in ev.target.dataset;$('fv').muted=!v;$('fv').poster=`{{up}}poster-${f}-{{lang}}.jpg`;$('fv').src=`{{up}}${f}${v?'-voice':''}-{{lang}}.mp4`;$('dlg').showModal();$('fv').play().catch(()=>{})};
 $('dlg').onclose=()=>{$('fv').pause();if(resume)$('v').play()};$('dlg').onclick=ev=>{if(ev.target===$('dlg'))$('dlg').close()};
 state();if(!still)start();
 // A choice made with the button is kept, and the front page follows it.

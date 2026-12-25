@@ -1,0 +1,702 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Поиск в ByteRipper — это больше, чем поиск байтов",
+     "say": "Поиск в Байт-риппере — это больше, чем поиск байтов. Он сам подбирает кодировку текста, понимает гуиды и маски, ищет внутри сжатых и закодированных модулей и запоминает запросы."
+    },
+    {
+     "at": 0.5,
+     "hold": 0.5,
+     "pause": 0.3,
+     "text": "От простого к сложному",
+     "say": "Пройдём по нему от простого к сложному."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.3,
+     "text": "Кнопка «Найти» открывает строку поиска",
+     "say": "Кнопка «Найти» открывает строку поиска."
+    },
+    {
+     "at": 2.4,
+     "hold": 3.4,
+     "pause": 0.4,
+     "text": "Ищем «Lenovo»",
+     "say": "Введём название производителя — леново."
+    },
+    {
+     "at": 5.6,
+     "hold": 11.6,
+     "pause": 0.8,
+     "text": "4 совпадения: в дампе и на миникарте",
+     "say": "Четыре совпадения. Каждое отмечено в дампе и на миникарте справа, и по ней видно, в какой части образа лежит текст."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "Имена переменных NVRAM записаны в UTF-16",
+     "say": "Текст в прошивке хранится по-разному. Имена переменных эн-ви-рам, например, записаны в ю-ти-эф шестнадцать, по два байта на каждый символ."
+    },
+    {
+     "at": 0.6,
+     "hold": 4.6,
+     "pause": 0.4,
+     "text": "Кнопка «Умный поиск» включена по умолчанию",
+     "say": "Поэтому в строке поиска есть кнопка «Умный поиск». По умолчанию она включена, и кодировку программа подбирает сама."
+    },
+    {
+     "at": 4.8,
+     "hold": 6.2,
+     "pause": 0.4,
+     "text": "Вводим «SecureBoot» как есть",
+     "say": "Вводим имя переменной как есть — секьюр-бут."
+    },
+    {
+     "at": 8.6,
+     "hold": 10.5,
+     "pause": 0.6,
+     "text": "Найдено в UTF-16 LE: кодировку выбрала программа",
+     "say": "Найдено. Программа перебрала кодировки и нашла совпадение в ю-ти-эф шестнадцать эл-е. Это показывает поле кодировки."
+    },
+    {
+     "at": 14.8,
+     "hold": 16.5,
+     "pause": 0.8,
+     "text": "Между буквами — нулевые байты",
+     "say": "Причина видна в текстовой колонке. Между буквами стоят нулевые байты."
+    },
+    {
+     "at": 21.8,
+     "hold": 23.2,
+     "pause": 1.0,
+     "text": "Без умного поиска — только выбранная кодировка",
+     "say": "Умный поиск можно выключить, нажав на эту кнопку. Тогда программа ищет только в той кодировке, которая выбрана в поле."
+    },
+    {
+     "at": 26.8,
+     "hold": 28.6,
+     "pause": 1.0,
+     "text": "«С учётом регистра» выключена по умолчанию",
+     "say": "Рядом — кнопка «С учётом регистра». По умолчанию она выключена, и заглавные и строчные буквы не различаются. Если её включить, программа найдёт текст только в точно таком написании."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.0,
+     "pause": 0.5,
+     "text": "GUID вставляем так, как он записан в спецификации",
+     "say": "Теперь гуид. Его можно вставить так, как он записан в спецификации или в исходниках и-ди-кей два."
+    },
+    {
+     "at": 4.2,
+     "hold": 6.0,
+     "pause": 1.0,
+     "text": "Байты GUID ищутся в том порядке, в каком лежат в образе",
+     "say": "В образе первые три поля гуида хранятся в обратном порядке байтов. Программа учитывает это сама и находит его там, где он действительно лежит."
+    },
+    {
+     "at": 10.8,
+     "hold": 12.0,
+     "pause": 0.4,
+     "text": "?? — любой байт",
+     "say": "Если какие-то байты заранее неизвестны, их заменяют двумя вопросительными знаками."
+    },
+    {
+     "at": 13.4,
+     "hold": 15.0,
+     "pause": 1.0,
+     "text": "24 ?? 4D 49 — сигнатура $DMI",
+     "say": "Маска «два-четыре, любой байт, четыре-дэ, четыре-девять» находит сигнатуру доллар-ди-эм-ай."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.5,
+     "pause": 0.5,
+     "text": "«Результаты поиска» — все совпадения списком",
+     "say": "Когда совпадений несколько, удобнее видеть их все сразу. Кнопка «Результаты поиска» открывает список.",
+     "fix": [
+      [
+       "вс\\+?ё",
+       "вс+е"
+      ]
+     ]
+    },
+    {
+     "at": 6.9,
+     "hold": 9.0,
+     "pause": 1.0,
+     "text": "Клик по строке переводит дамп к этому месту",
+     "say": "Клик по строке переводит дамп к этому месту."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.5,
+     "pause": 0.5,
+     "text": "Поиск в дереве: узел по имени или GUID",
+     "say": "До сих пор мы искали в байтах файла. Но дамп — это ещё и структура уйефи из регионов, томов и модулей. В панели «Структура уйефи» есть свой поиск — по имени узла или по его гуиду."
+    },
+    {
+     "at": 3.0,
+     "hold": 5.5,
+     "pause": 0.4,
+     "text": "Ищем «SetupUtility»",
+     "say": "Ищем модуль сетап-ютилити."
+    },
+    {
+     "at": 7.2,
+     "hold": 8.5,
+     "pause": 0.4,
+     "text": "Первым нашёлся SetupUtilityApp; стрелка — следующее",
+     "say": "Первым нашёлся сетап-ютилити-апп — его имя тоже подходит. Стрелка переходит к следующему совпадению."
+    },
+    {
+     "at": 12.0,
+     "hold": 13.5,
+     "pause": 1.0,
+     "text": "Модуль в сжатой секции; ветви раскрылись сами",
+     "say": "Вот нужный модуль. Он лежит в сжатой секции, и программа сама раскрыла все ветви до него.",
+     "fix": [
+      [
+       "вс\\+?ё",
+       "вс+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "Внутри сжатых модулей",
+     "say": "А теперь то, чего обычный поиск в хекс-редакторе не умеет."
+    },
+    {
+     "at": 0.3,
+     "hold": 0.9,
+     "pause": 0.4,
+     "text": "Ищем в дампе «Boot Menu»",
+     "say": "Ищем в дампе строку меню биос — бут-меню."
+    },
+    {
+     "at": 1.6,
+     "hold": 3.5,
+     "pause": 0.6,
+     "text": "Не найдено: модуль с этим текстом сжат",
+     "say": "Не найдено ни в одной кодировке. Так и должно быть: модуль с этим текстом сжат, поэтому в байтах файла текста нет."
+    },
+    {
+     "at": 6.2,
+     "hold": 8.0,
+     "pause": 0.6,
+     "text": "Режим «Содержание» ищет и в распакованных данных",
+     "say": "Переключаем поиск в дереве в режим «Содержание». Теперь программа ищет в том, что хранят узлы, в том числе в распакованных данных."
+    },
+    {
+     "at": 11.5,
+     "hold": 13.5,
+     "pause": 0.8,
+     "text": "Два совпадения с меткой LZMA",
+     "say": "Два совпадения. Метка эл-зэ-эм-аа означает, что текст найден внутри сжатой секции."
+    },
+    {
+     "at": 19.4,
+     "hold": 24.0,
+     "pause": 1.2,
+     "text": "Двойной клик открывает распакованный модуль",
+     "say": "Двойной клик открывает распакованные данные узла в панели фрагмента. Найденная строка в ней уже выделена."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "Серийный номер Lenovo хранится в закодированном блоке LENV",
+     "say": "То же работает и для закодированных данных. В дампах леново серийный номер хранится в блоке ленв, и байты этого блока закодированы."
+    },
+    {
+     "at": 0.8,
+     "hold": 2.5,
+     "pause": 0.5,
+     "text": "Поиск в дампе его не находит",
+     "say": "Поэтому поиск в дампе серийный номер не находит."
+    },
+    {
+     "at": 5.4,
+     "hold": 8.0,
+     "pause": 0.8,
+     "text": "«Содержание» находит его с меткой XOR",
+     "say": "А в режиме «Содержание» поиск находит его — с меткой ксор."
+    },
+    {
+     "at": 11.6,
+     "hold": 15.0,
+     "pause": 0.8,
+     "text": "Значение справа, закодированные байты — в дампе",
+     "say": "Выбираем результат. Справа — найденное значение серийного номера, а в дампе выделены те же байты в том виде, в каком они хранятся."
+    },
+    {
+     "at": 19.2,
+     "hold": 22.4,
+     "pause": 1.2,
+     "text": "Двойной клик открывает декодированный блок",
+     "say": "Двойной клик по результату открывает декодированные данные узла в панели фрагмента, и в ней серийный номер читается как обычный текст."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.5,
+     "pause": 0.6,
+     "text": "Меню лупы: недавние запросы с их кодировками",
+     "say": "Программа запоминает запросы. Меню лупы в строке поиска показывает недавние, вместе с кодировкой, в которой каждый был найден."
+    },
+    {
+     "at": 5.4,
+     "hold": 9.5,
+     "pause": 1.0,
+     "text": "Выбранный запрос сразу выполняется снова",
+     "say": "Выбранный запрос сразу выполняется снова."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.5,
+     "pause": 0.4,
+     "text": "Запрос можно сохранить как шаблон",
+     "say": "Запрос, который нужен постоянно, можно сохранить как шаблон под понятным именем."
+    },
+    {
+     "at": 5.0,
+     "hold": 8.6,
+     "pause": 0.4,
+     "text": "«Сигнатура $DMI» → «Добавить»",
+     "say": "Назовём его «Сигнатура доллар-ди-эм-ай» и нажмём «Добавить»."
+    },
+    {
+     "at": 9.8,
+     "hold": 11.6,
+     "pause": 0.5,
+     "text": "Шаблон появился в меню поиска",
+     "say": "Шаблон появился в меню поиска."
+    },
+    {
+     "at": 15.8,
+     "hold": 19.0,
+     "pause": 1.0,
+     "text": "Все шаблоны — в настройках",
+     "say": "Все шаблоны собраны в настройках, где их можно переименовать, расставить по порядку и экспортировать.",
+     "fix": [
+      [
+       "вс\\+?ё",
+       "вс+е"
+      ]
+     ]
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "Общая библиотека шаблонов",
+     "say": "Если вы работаете на нескольких компьютерах, библиотеку шаблонов можно сделать общей."
+    },
+    {
+     "at": 0.4,
+     "hold": 2.5,
+     "pause": 0.6,
+     "text": "«Переместить…»: папка OneDrive, Dropbox, Google Drive или iCloud Drive",
+     "say": "Кнопка «Переместить…» переносит библиотеку в выбранную папку. Выбираем папку, которую синхронизирует ван-драйв, дропбокс, гугл-драйв или ай-клауд драйв."
+    },
+    {
+     "at": 5.6,
+     "hold": 7.5,
+     "pause": 0.6,
+     "text": "В папке — шаблоны второго компьютера: объединяем",
+     "say": "В этой папке уже есть шаблоны второго компьютера. Объединяем."
+    },
+    {
+     "at": 9.6,
+     "hold": 13.0,
+     "pause": 0.6,
+     "text": "Свои шаблоны и шаблоны второго компьютера",
+     "say": "Теперь в списке и свои шаблоны, и шаблоны второго компьютера. Каждый компьютер пишет в папку свой файл и читает остальные."
+    },
+    {
+     "at": 15.2,
+     "hold": 20.0,
+     "pause": 1.2,
+     "text": "Шаблоны синхронизируются сами и сразу работают в поиске",
+     "say": "Дальше синхронизация идёт сама. Шаблон, сохранённый на одном компьютере, появляется на другом, как только сервис синхронизирует папку, и сразу работает в поиске."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "text": "",
+    "say": "Байт-риппер. Текст в любой кодировке, хекс и гуид, в дампе и внутри сжатых и закодированных модулей. История запросов и общая библиотека шаблонов. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Search in ByteRipper does more than match bytes",
+     "say": "Search in Byte Ripper does more than match bytes. It finds the encoding of a text by itself, reads goo-ids and masks, looks inside compressed and encoded modules, and remembers your queries."
+    },
+    {
+     "at": 0.5,
+     "hold": 0.5,
+     "pause": 0.3,
+     "text": "From the simple to the advanced",
+     "say": "Let's go from the simple to the advanced."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.0,
+     "pause": 0.3,
+     "text": "The Find button opens the find bar",
+     "say": "The Find button opens the find bar."
+    },
+    {
+     "at": 2.4,
+     "hold": 3.4,
+     "pause": 0.4,
+     "text": "Searching for “Lenovo”",
+     "say": "We type the maker's name, Lenovo."
+    },
+    {
+     "at": 5.6,
+     "hold": 11.6,
+     "pause": 0.8,
+     "text": "4 matches, in the dump and on the minimap",
+     "say": "Four matches. Each is marked in the dump and on the minimap to the right, so you can see where in the image the text lies."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "NVRAM variable names are stored in UTF-16",
+     "say": "Firmware stores text in more than one way. N-V-RAM variable names, for example, are stored in U-T-F sixteen, two bytes for every character."
+    },
+    {
+     "at": 0.6,
+     "hold": 4.6,
+     "pause": 0.4,
+     "text": "The Smart Search button is on by default",
+     "say": "That is why the find bar has a Smart Search button. It is on by default, and the program finds the encoding by itself."
+    },
+    {
+     "at": 4.8,
+     "hold": 6.2,
+     "pause": 0.4,
+     "text": "We type “SecureBoot” as it is",
+     "say": "We type the variable's name as it is, SecureBoot."
+    },
+    {
+     "at": 8.6,
+     "hold": 10.5,
+     "pause": 0.6,
+     "text": "Found in UTF-16 LE: the program chose the encoding",
+     "say": "Found. The program tried the encodings and matched it in U-T-F sixteen little-endian. The encoding field shows which one."
+    },
+    {
+     "at": 14.8,
+     "hold": 16.5,
+     "pause": 0.8,
+     "text": "A zero byte between the letters",
+     "say": "The text column shows the reason. A zero byte stands between the letters."
+    },
+    {
+     "at": 21.8,
+     "hold": 23.2,
+     "pause": 1.0,
+     "text": "Without Smart Search, only the chosen encoding",
+     "say": "Smart Search can be turned off with a click on this button. Then the program searches only in the encoding chosen in the field."
+    },
+    {
+     "at": 26.8,
+     "hold": 28.6,
+     "pause": 1.0,
+     "text": "Case Sensitive is off by default",
+     "say": "Next to it is the Case Sensitive button. It is off by default, so upper and lower case are treated alike. Turn it on, and the program finds the text only with exactly that case."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.0,
+     "pause": 0.5,
+     "text": "We paste the GUID as the specification writes it",
+     "say": "Now a goo-id. Paste it as the specification or the E.D.K. two sources write it."
+    },
+    {
+     "at": 4.2,
+     "hold": 6.0,
+     "pause": 1.0,
+     "text": "The GUID's bytes are searched in the image's order",
+     "say": "In the image, the first three fields of a goo-id are stored with their bytes reversed. The program allows for that and finds the goo-id where it really lies."
+    },
+    {
+     "at": 10.8,
+     "hold": 12.0,
+     "pause": 0.4,
+     "text": "?? is any byte",
+     "say": "Bytes you do not know in advance are written as two question marks."
+    },
+    {
+     "at": 13.4,
+     "hold": 15.0,
+     "pause": 1.0,
+     "text": "24 ?? 4D 49 is the $DMI signature",
+     "say": "The mask two-four, any byte, four-dee, four-nine finds the dollar-D-M-I signature."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.5,
+     "pause": 0.5,
+     "text": "Search Results: every match in a list",
+     "say": "With several matches, it helps to see them all at once. The Search Results button opens the list."
+    },
+    {
+     "at": 6.9,
+     "hold": 9.0,
+     "pause": 1.0,
+     "text": "A click on a row takes the dump there",
+     "say": "A click on a row takes the dump to that place."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.5,
+     "pause": 0.5,
+     "text": "Tree search: a node by name or GUID",
+     "say": "So far we have searched the bytes of the file. But a dump also has a U-E-F-I structure of regions, volumes and modules. The U-E-F-I Structure panel has a search of its own, by a node's name or its goo-id."
+    },
+    {
+     "at": 3.0,
+     "hold": 5.5,
+     "pause": 0.4,
+     "text": "Searching for “SetupUtility”",
+     "say": "We look for the SetupUtility module."
+    },
+    {
+     "at": 7.2,
+     "hold": 8.5,
+     "pause": 0.4,
+     "text": "SetupUtilityApp comes first; the arrow goes to the next",
+     "say": "SetupUtilityApp comes first, since its name matches too. The arrow goes to the next match."
+    },
+    {
+     "at": 12.0,
+     "hold": 13.5,
+     "pause": 1.0,
+     "text": "In a compressed section; the branches opened by themselves",
+     "say": "This is the module we want. It sits in a compressed section, and the program opened every branch down to it."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "Inside compressed modules",
+     "say": "Next, something an ordinary hex editor's search cannot do."
+    },
+    {
+     "at": 0.3,
+     "hold": 0.9,
+     "pause": 0.4,
+     "text": "Searching the dump for “Boot Menu”",
+     "say": "We search the dump for Boot Menu, a line of the BIOS setup."
+    },
+    {
+     "at": 1.6,
+     "hold": 3.5,
+     "pause": 0.6,
+     "text": "Not found: the module with this text is compressed",
+     "say": "Not found, in any encoding. That is expected: the module that holds this text is compressed, so the text is not in the file's bytes."
+    },
+    {
+     "at": 6.2,
+     "hold": 8.0,
+     "pause": 0.6,
+     "text": "Contents mode searches decompressed data too",
+     "say": "We switch the tree search to Contents. Now the program searches what the nodes hold, decompressed data included."
+    },
+    {
+     "at": 11.5,
+     "hold": 13.5,
+     "pause": 0.8,
+     "text": "Two matches with the LZMA badge",
+     "say": "Two matches. The L-Z-M-A badge means the text was found inside a compressed section."
+    },
+    {
+     "at": 19.4,
+     "hold": 24.0,
+     "pause": 1.2,
+     "text": "A double click opens the decompressed module",
+     "say": "A double click opens the node's decompressed data in a fragment panel, with the match already selected."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "Lenovo keeps the serial number in an encoded LENV block",
+     "say": "The same works for encoded data. In Lenovo dumps the serial number is kept in a L-E-N-V block, and that block's bytes are encoded."
+    },
+    {
+     "at": 0.8,
+     "hold": 2.5,
+     "pause": 0.5,
+     "text": "A search of the dump does not find it",
+     "say": "So a search of the dump does not find the serial number."
+    },
+    {
+     "at": 5.4,
+     "hold": 8.0,
+     "pause": 0.8,
+     "text": "Contents finds it, with the XOR badge",
+     "say": "In Contents mode the search finds it, with an X-O-R badge."
+    },
+    {
+     "at": 11.6,
+     "hold": 15.0,
+     "pause": 0.8,
+     "text": "The value on the right, the encoded bytes in the dump",
+     "say": "We pick the result. On the right is the value of the serial number. In the dump, the same bytes are selected as they are stored, encoded."
+    },
+    {
+     "at": 19.2,
+     "hold": 22.4,
+     "pause": 1.2,
+     "text": "A double click opens the decoded block",
+     "say": "A double click on the result opens the node's decoded data in a fragment panel, where the serial number reads as plain text."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 3.5,
+     "pause": 0.6,
+     "text": "The magnifier's menu: recent queries and their encodings",
+     "say": "The program remembers your queries. The magnifier's menu in the find bar lists the recent ones, each with the encoding it was found in."
+    },
+    {
+     "at": 5.4,
+     "hold": 9.5,
+     "pause": 1.0,
+     "text": "A query picked from it runs again at once",
+     "say": "Pick one, and it runs again at once."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.5,
+     "pause": 0.4,
+     "text": "A query can be kept as a pattern",
+     "say": "A query you need again and again can be kept as a pattern, under a name you choose."
+    },
+    {
+     "at": 5.0,
+     "hold": 8.6,
+     "pause": 0.4,
+     "text": "“$DMI signature”, then Add",
+     "say": "We call it dollar-D-M-I signature, and click Add."
+    },
+    {
+     "at": 9.8,
+     "hold": 11.6,
+     "pause": 0.5,
+     "text": "The pattern is in the search menu",
+     "say": "The pattern is now in the search menu."
+    },
+    {
+     "at": 15.8,
+     "hold": 19.0,
+     "pause": 1.0,
+     "text": "All patterns are in the settings",
+     "say": "Settings hold all your patterns. There you can rename them, put them in order and export them."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.3,
+     "text": "A shared pattern library",
+     "say": "If you work on more than one computer, the pattern library can be shared between them."
+    },
+    {
+     "at": 0.4,
+     "hold": 2.5,
+     "pause": 0.6,
+     "text": "Move…: a OneDrive, Dropbox, Google Drive or iCloud Drive folder",
+     "say": "The Move button keeps the library in a folder you choose. We choose a folder that OneDrive, Dropbox, Google Drive or iCloud Drive syncs."
+    },
+    {
+     "at": 5.6,
+     "hold": 7.5,
+     "pause": 0.6,
+     "text": "The folder holds the other computer's patterns: we merge",
+     "say": "This folder already holds the patterns of a second computer. We merge."
+    },
+    {
+     "at": 9.6,
+     "hold": 13.0,
+     "pause": 0.6,
+     "text": "Our patterns and the other computer's",
+     "say": "The list now holds our own patterns and the second computer's. Each computer writes its own file to the folder and reads the others."
+    },
+    {
+     "at": 15.2,
+     "hold": 20.0,
+     "pause": 1.2,
+     "text": "Patterns sync by themselves and work in the search at once",
+     "say": "From then on the sync runs by itself. A pattern saved on one computer appears on the other as soon as the service syncs the folder, and works in the search at once."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "text": "",
+    "say": "Byte Ripper. Text in any encoding, hex and goo-ids, in the dump and inside compressed and encoded modules. Search history and a shared pattern library. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}

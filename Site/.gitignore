@@ -1,7 +1,9 @@
 # Dumps are never committed, not even sanitized ones: they are other people's firmware.
 demo/*.bin
 # Made by the scripts; the published copies are on the gh-pages branch.
-shots/
+shots
+# A link to the HDD folder that holds the films, stills and the dumps (README, "Where the video files live").
+media
 video/*.jpg
 page/index.html
 page/ru/
