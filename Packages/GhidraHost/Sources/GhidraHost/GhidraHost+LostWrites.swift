@@ -64,8 +64,13 @@ extension GhidraHost {
     /// the last one left them without a save. How many of them are lost only the
     /// next owner can say.
     func unsettledWrites(_ module: SHA256Digest) throws -> Int? {
-        guard livingOwner(project(module)) == nil,
-              let record = try file(Self.recordName, of: module, as: RecordFile.self), !record.writes.isEmpty else { return nil }
+        livingOwner(project(module)) == nil ? try unsavedWrites(module) : nil
+    }
+
+    /// The module's count of writes as its record has it, whether an owner lives
+    /// or not; nil when the last save holds them all.
+    func unsavedWrites(_ module: SHA256Digest) throws -> Int? {
+        guard let record = try file(Self.recordName, of: module, as: RecordFile.self), !record.writes.isEmpty else { return nil }
         return record.number
     }
 

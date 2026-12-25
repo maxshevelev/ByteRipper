@@ -748,6 +748,13 @@ public actor GhidraHost {
         }
         // Left without a save: some are lost or none, and only an owner can say.
         do { if try unsettledWrites(module) != nil { return true } } catch { return true }
+        // One that lives and is silent, exporting for a publish: the count in
+        // the folder is of its last save, its record holds the writes since.
+        do {
+            if let unsaved = try unsavedWrites(module) {
+                return Self.holdsUnpublishedWrites(writes: unsaved, published: state.published)
+            }
+        } catch { return true }
         guard let text = try? String(contentsOf: project.folder.appendingPathComponent("writes"), encoding: .utf8),
               let writes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         return Self.holdsUnpublishedWrites(writes: writes, published: state.published)
