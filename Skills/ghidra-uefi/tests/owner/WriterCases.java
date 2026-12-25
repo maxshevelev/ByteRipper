@@ -195,7 +195,85 @@ final class WriterCases {
             Bench.has(answer.toString(), "\"targets\":3");
             whole(b);
         });
+        bench.test("W9 a gp-relative access refers to gp plus its displacement; a review's reference and any other stay", b -> {
+            gpCode(b);
+            JsonObject answer = globalPointer(b);
+            Bench.has(answer.toString(), "\"gp_references\":[{\"from\":\"0x1060\",\"was\":\"0x1104\",\"address\":\"0x81104\",\"function\":\"0x1060\",\"reviewed\":true,\"was_name\":\"NamedByMistake\"},"
+                + "{\"from\":\"0x1064\",\"was\":\"0x1108\",\"address\":\"0x81108\",\"function\":\"0x1060\",\"reviewed\":true},"
+                + "{\"from\":\"0x106C\",\"was\":\"0x110C\",\"address\":\"0x8110C\",\"function\":\"0x1060\",\"reviewed\":true}]");
+            Bench.has(answer.get("gp_references_kept").toString(), "{\"from\":\"0x1068\",\"was\":\"0x1104\",\"address\":\"0x81104\",\"function\":\"0x1060\",\"reviewed\":true,\"was_name\":\"NamedByMistake\",\"why\":");
+            Bench.check(references(b, 0x1060).equals("[0x1200 DATA ANALYSIS, 0x81104 READ ANALYSIS]"), "the load: " + references(b, 0x1060));
+            Bench.check(references(b, 0x1064).equals("[0x81108 WRITE ANALYSIS]"), "the store: " + references(b, 0x1064));
+            Bench.check(references(b, 0x1068).equals("[0x1104 DATA USER_DEFINED]"), "the review's: " + references(b, 0x1068));
+            Bench.check(references(b, 0x106C).equals("[0x8110C PARAM ANALYSIS]"), "the address computed: " + references(b, 0x106C));
+            Bench.check(references(b, 0x1070).equals("[0x1110 DATA ANALYSIS]"), "gp's own step: " + references(b, 0x1070));
+            Bench.has(globalPointer(b).toString(), "\"gp_references\":[]");
+        });
+        bench.test("W9 a load whose right reference is there already keeps that one alone", b -> {
+            gpCode(b);
+            refer(b, 0x1060, 0x81104, ghidra.program.model.symbol.RefType.READ, ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            globalPointer(b);
+            Bench.check(references(b, 0x1060).equals("[0x1200 DATA ANALYSIS, 0x81104 READ USER_DEFINED]"), references(b, 0x1060));
+        });
+        bench.test("W9 where code past the reset code writes gp no reference moves", b -> {
+            gpCode(b);
+            poke(b, 0x1080, 0x47, 0xD0, 0x00, 0x80, 0xDD, 0x9E); // sethi gp,0x80; ret5 lp
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1080', 'name': 'SetsGp'}"));
+            JsonObject answer = globalPointer(b);
+            Bench.has(answer.toString(), "code past the reset code writes gp");
+            Bench.check(!answer.has("gp_references"), "moved: " + answer);
+            Bench.check(references(b, 0x1064).equals("[0x1108 DATA ANALYSIS]"), references(b, 0x1064));
+        });
         return bench;
+    }
+
+    /** W9: lwi.gp a0,[+0x1104]; sbi.gp a0,[+0x1108]; swi.gp a0,[+0x1104]; addi.gp a0,0x110C; addi.gp gp,0x1110; ret5 lp,
+     *  analysed before gp was known. */
+    private static void gpCode(Bench b) throws Exception {
+        poke(b, 0x1060, 0x3C, 0x0C, 0x04, 0x41, 0x3E, 0x00, 0x11, 0x08, 0x3C, 0x0E, 0x04, 0x41,
+            0x3E, 0x08, 0x11, 0x0C, 0x3F, 0xD8, 0x11, 0x10, 0xDD, 0x9E);
+        b.owner("/v1/create/function", "createFunction", body("{'address': '0x1060', 'name': 'UsesGp'}"));
+        b.write("/v1/redecode", given -> {
+            for (long from : new long[] { 0x1060, 0x1064, 0x1068, 0x106C, 0x1070 }) {
+                for (var each : b.program.getReferenceManager().getReferencesFrom(at(b, from))) b.program.getReferenceManager().delete(each);
+            }
+            return new JsonObject();
+        }, new JsonObject());
+        var data = ghidra.program.model.symbol.RefType.DATA;
+        refer(b, 0x1060, 0x1104, data, ghidra.program.model.symbol.SourceType.ANALYSIS);
+        refer(b, 0x1060, 0x1200, data, ghidra.program.model.symbol.SourceType.ANALYSIS);
+        refer(b, 0x1064, 0x1108, data, ghidra.program.model.symbol.SourceType.ANALYSIS);
+        refer(b, 0x1068, 0x1104, data, ghidra.program.model.symbol.SourceType.USER_DEFINED);
+        refer(b, 0x106C, 0x110C, ghidra.program.model.symbol.RefType.PARAM, ghidra.program.model.symbol.SourceType.ANALYSIS);
+        refer(b, 0x1070, 0x1110, data, ghidra.program.model.symbol.SourceType.ANALYSIS);
+        b.write("/v1/redecode", given -> {
+            b.program.getSymbolTable().createLabel(at(b, 0x1104), "NamedByMistake", ghidra.program.model.symbol.SourceType.USER_DEFINED);
+            return new JsonObject();
+        }, new JsonObject());
+    }
+
+    private static void refer(Bench b, long from, long to, ghidra.program.model.symbol.RefType type,
+                              ghidra.program.model.symbol.SourceType source) throws Exception {
+        b.write("/v1/redecode", given -> {
+            b.program.getReferenceManager().addMemoryReference(at(b, from), at(b, to), type, source, 1);
+            return new JsonObject();
+        }, new JsonObject());
+    }
+
+    /** The step of `ghidra_ec_reapply` that sets gp: 0x80000, given by reset code this program does not hold. */
+    private static JsonObject globalPointer(Bench b) throws Exception { return globalPointer(b, 0x1070); }
+
+    private static JsonObject globalPointer(Bench b, long reset) throws Exception {
+        return b.write("/v1/ec/reapply", given -> ApplyItEc.globalPointer(b.program,
+            body("{'startup': {'globalPointer': 524288, 'resetEntry': " + reset + "}}")), new JsonObject());
+    }
+
+    private static String references(Bench b, long from) {
+        java.util.TreeSet<String> all = new java.util.TreeSet<>();
+        for (var each : b.program.getReferenceManager().getReferencesFrom(at(b, from))) {
+            all.add(String.format("0x%X %s %s", each.getToAddress().getOffset(), each.getReferenceType(), each.getSource()));
+        }
+        return all.toString();
     }
 
     /** Other code at `offset`, for one case: undone with it. */

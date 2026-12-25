@@ -1869,6 +1869,26 @@ table, or a flow override set on it, which `ghidra_flow_override` takes off. A j
 target and for which no table is read is not told: an indirect jump to one known place looks the
 same. The call is not refused for any of them.
 
+**W9. A gp-relative access refers to the address it reaches.** Where gp has one value over the
+program of an NDS32 EC module — the reset code gives it, and no code past the reset code writes
+another; an instruction that gives gp back what the function saved (`pop25`, `lmw`) writes none —
+`ghidra_ec_reapply` sets that value over the code, and moves each reference the analysis made from a
+gp-relative instruction to its bare displacement, the sum without gp, to gp plus the displacement: a
+READ for a load, a WRITE for a store, as the analysis makes them where it knows gp from the start; one
+that only computes the address keeps its kind. An instruction that writes gp itself is no such one.
+Only that reference moves. One a review or an import made stays, also where it names the bare
+displacement, and is listed; so do the instruction's references to other places, and the names,
+comments and data at both addresses. Where code past the reset code writes gp, no reference moves. It is
+done before the switches are joined (W8), whose cases are then read with gp known, and before the
+flash's end is found (W7).
+
+The answer lists the moved ones in `gp_references`: `from`, `was`, `address`, the `function`,
+`reviewed` where that function has a name, a plate or a comment of the review, and `was_name` where the
+review named the place at `was`. Texts there, and those of the datum at `address`, were written without
+these references: read them again before the next publish. Those left are in `gp_references_kept`, each
+with why. A second call moves none. What a moved reference changes for a registry entry's facts is
+settled by the next publish (F9).
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far

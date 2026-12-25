@@ -788,7 +788,81 @@ public class ApplyItEc extends GhidraScript {
             }
         }
         answer.addProperty("gp", "set over " + blocks + " code block(s)");
+        moveGpReferences(program, gp, value, answer);
         return answer;
+    }
+
+    /**
+     * TOOL_CONTRACTS §18 W9: a program analysed before gp had its value holds
+     * references to the bare displacement of its gp-relative instructions
+     * (NM-D562: `lwi.gp a0,[+ 0x14bc]` referred to 0x14BC, code, instead of
+     * 0x814BC). Those the analysis made go to gp plus the displacement. The
+     * writers of gp are looked for before `ecReapply` decodes standby sites and
+     * switch cases: one that shows only in that code is told by the next call.
+     */
+    private static void moveGpReferences(ghidra.program.model.listing.Program program,
+                                         ghidra.program.model.lang.Register gp, long value, JsonObject answer) {
+        var references = program.getReferenceManager();
+        var space = program.getAddressFactory().getDefaultAddressSpace();
+        JsonArray moved = new JsonArray(), kept = new JsonArray();
+        for (var instruction : program.getListing().getInstructions(true)) {
+            var held = instruction.getReferencesFrom();
+            if (held.length == 0) continue;
+            Long displacement = null;
+            ghidra.program.model.symbol.RefType access = null;
+            for (var op : instruction.getPcode()) {
+                int code = op.getOpcode();
+                if (code == ghidra.program.model.pcode.PcodeOp.LOAD) access = ghidra.program.model.symbol.RefType.READ;
+                if (code == ghidra.program.model.pcode.PcodeOp.STORE) access = ghidra.program.model.symbol.RefType.WRITE;
+                if (code != ghidra.program.model.pcode.PcodeOp.INT_ADD || !op.getInput(1).isConstant()) continue;
+                var base = op.getInput(0);
+                if (base.isRegister() && base.getAddress().equals(gp.getAddress())) {
+                    displacement = op.getInput(1).getOffset() & 0xFFFFFFFFL;
+                }
+            }
+            // `addi gp,gp,imm` in the reset code: gp has not its value yet.
+            for (Object result : instruction.getResultObjects()) {
+                if (result instanceof ghidra.program.model.lang.Register written
+                        && written.getBaseRegister().equals(gp.getBaseRegister())) displacement = null;
+            }
+            if (displacement == null) continue;
+            Address bare = space.getAddress(displacement);
+            Address reached = space.getAddress((value + displacement) & 0xFFFFFFFFL);
+            if (bare.equals(reached)) continue;
+            for (var reference : held) {
+                if (!reference.isMemoryReference() || !reference.getToAddress().equals(bare)) continue;
+                JsonObject row = new JsonObject();
+                row.addProperty("from", String.format("0x%X", instruction.getAddress().getOffset()));
+                row.addProperty("was", String.format("0x%X", bare.getOffset()));
+                row.addProperty("address", String.format("0x%X", reached.getOffset()));
+                Function function = program.getFunctionManager().getFunctionContaining(instruction.getAddress());
+                if (function != null) {
+                    row.addProperty("function", String.format("0x%X", function.getEntryPoint().getOffset()));
+                    if (function.getSymbol().getSource() == SourceType.USER_DEFINED || ExportCode.reviewPlate(function) != null
+                        || ExportCode.stepComments(function) > 0) row.addProperty("reviewed", true);
+                }
+                var named = program.getSymbolTable().getPrimarySymbol(bare);
+                if (named != null && named.getSource() == SourceType.USER_DEFINED) row.addProperty("was_name", named.getName());
+                if (reference.getSource() != SourceType.ANALYSIS && reference.getSource() != SourceType.DEFAULT) {
+                    row.addProperty("why", "not the analysis's: made by a review or an import");
+                    kept.add(row);
+                    continue;
+                }
+                int operand = reference.getOperandIndex();
+                references.delete(reference);
+                boolean there = false;
+                for (var each : references.getReferencesFrom(instruction.getAddress())) {
+                    there |= each.getToAddress().equals(reached);
+                }
+                if (!there) {
+                    references.addMemoryReference(instruction.getAddress(), reached,
+                        access != null ? access : reference.getReferenceType(), SourceType.ANALYSIS, operand);
+                }
+                moved.add(row);
+            }
+        }
+        answer.add("gp_references", moved);
+        if (kept.size() > 0) answer.add("gp_references_kept", kept);
     }
 
     public static final String BASE_CATEGORY = "/";
