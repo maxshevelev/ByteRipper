@@ -640,6 +640,9 @@ final class SharedTypeCases {
             Bench.has(b.c("LFR"), "Newer");
             Bench.has(b.c("LFT"), "Newer");
             alone(b, "LFR");
+            // Nothing changed since: nothing more is brought in.
+            JsonObject again = b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.check(Bench.row(again, "updated", "LFR") == null && Bench.row(again, "updated", "LFT") == null, again);
         });
         bench.test("L2 a type is taken where a copy Ghidra set aside is the archive's already", b -> {
             File archive = shared(writer, b, "typedef struct _KA { int A; int B; } KA;");
