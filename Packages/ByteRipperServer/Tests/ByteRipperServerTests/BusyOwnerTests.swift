@@ -187,7 +187,8 @@ final class BusyOwnerTests: XCTestCase {
         let refused = await call.value
         XCTAssertEqual(refused?.status, 409)
         XCTAssertTrue(refused?.message.contains("in work by two") == true, refused?.message ?? "")
-        XCTAssertEqual(ec.calls, [])
+        // The boards the catalogue knows are told to every owner (§16.1 L7): no write of the program.
+        XCTAssertEqual(ec.calls.filter { $0 != "boards" }, [])
     }
 
     func testAForgetEndsAnOwnerThatExports() async throws {
