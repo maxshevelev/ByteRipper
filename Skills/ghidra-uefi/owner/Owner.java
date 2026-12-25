@@ -7144,6 +7144,11 @@ public class Owner {
         java.util.List<Function> functions = new java.util.ArrayList<>();
         for (Function function : program.getFunctionManager().getFunctions(true)) functions.add(function);
         for (Function function : functions) recoverSwitches(function, answer);
+        // What the cases take from gp, and the accesses through a pointer made
+        // from it (§18 W9).
+        if (body.has("layout") && body.get("layout").isJsonObject()) {
+            ApplyItEc.gpPointers(program, body.getAsJsonObject("layout"), answer);
+        }
         // The flash past the image, last: what counts is a reference from
         // code, and the steps above decode more of it.
         try {

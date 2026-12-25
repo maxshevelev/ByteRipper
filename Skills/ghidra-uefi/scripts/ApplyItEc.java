@@ -71,6 +71,11 @@ public class ApplyItEc extends GhidraScript {
             // the analysis would reference every constant that falls in the
             // block (the timer's 150000 at 0x15424 = 0x249F0), and what is
             // code is known only now. The server reads what was found.
+            // The references through gp first (W9): the analysis makes none
+            // from an `addi.gp`.
+            JsonObject gp = globalPointer(currentProgram, input.getAsJsonObject("layout"));
+            gpPointers(currentProgram, input.getAsJsonObject("layout"), gp);
+            println("ApplyItEc gp references: " + gp);
             JsonObject flash = flashPastImage(currentProgram, input);
             println("ApplyItEc flash past the image: " + flash);
             if (args.length > 2) Files.writeString(Path.of(args[2]), flash.toString());
@@ -788,81 +793,592 @@ public class ApplyItEc extends GhidraScript {
             }
         }
         answer.addProperty("gp", "set over " + blocks + " code block(s)");
-        moveGpReferences(program, gp, value, answer);
+        GpReferences step = new GpReferences(program, gp, value, answer);
+        step.direct();
+        step.answered();
         return answer;
+    }
+
+    /**
+     * The second half of W9, after the switches are joined (W8): what the cases
+     * hold, and the accesses through a pointer made from gp. Nothing where
+     * `globalPointer` left gp as it was.
+     */
+    public static void gpPointers(ghidra.program.model.listing.Program program, JsonObject layout, JsonObject answer) {
+        if (!answer.has("gp_references")) return;
+        long value = layout.getAsJsonObject("startup").get("globalPointer").getAsLong();
+        var gp = program.getRegister("gp");
+        GpReferences step = new GpReferences(program, gp != null ? gp : program.getRegister("r29"), value, answer);
+        step.direct();
+        step.pointers();
+        step.answered();
     }
 
     /**
      * TOOL_CONTRACTS §18 W9: a program analysed before gp had its value holds
      * references to the bare displacement of its gp-relative instructions
      * (NM-D562: `lwi.gp a0,[+ 0x14bc]` referred to 0x14BC, code, instead of
-     * 0x814BC). Those the analysis made go to gp plus the displacement. The
-     * writers of gp are looked for before `ecReapply` decodes standby sites and
-     * switch cases: one that shows only in that code is told by the next call.
+     * 0x814BC), or none where the displacement is small. Those the analysis
+     * made go to the address reached, and a missing one is added. The writers
+     * of gp are looked for before `ecReapply` decodes standby sites and switch
+     * cases: one that shows only in that code is told by the next call.
      */
-    private static void moveGpReferences(ghidra.program.model.listing.Program program,
-                                         ghidra.program.model.lang.Register gp, long value, JsonObject answer) {
-        var references = program.getReferenceManager();
-        var space = program.getAddressFactory().getDefaultAddressSpace();
-        JsonArray moved = new JsonArray(), kept = new JsonArray();
-        for (var instruction : program.getListing().getInstructions(true)) {
-            var held = instruction.getReferencesFrom();
-            if (held.length == 0) continue;
-            Long displacement = null;
-            ghidra.program.model.symbol.RefType access = null;
-            for (var op : instruction.getPcode()) {
-                int code = op.getOpcode();
-                if (code == ghidra.program.model.pcode.PcodeOp.LOAD) access = ghidra.program.model.symbol.RefType.READ;
-                if (code == ghidra.program.model.pcode.PcodeOp.STORE) access = ghidra.program.model.symbol.RefType.WRITE;
-                if (code != ghidra.program.model.pcode.PcodeOp.INT_ADD || !op.getInput(1).isConstant()) continue;
-                var base = op.getInput(0);
-                if (base.isRegister() && base.getAddress().equals(gp.getAddress())) {
-                    displacement = op.getInput(1).getOffset() & 0xFFFFFFFFL;
-                }
-            }
-            // `addi gp,gp,imm` in the reset code: gp has not its value yet.
-            for (Object result : instruction.getResultObjects()) {
-                if (result instanceof ghidra.program.model.lang.Register written
-                        && written.getBaseRegister().equals(gp.getBaseRegister())) displacement = null;
-            }
-            if (displacement == null) continue;
-            Address bare = space.getAddress(displacement);
-            Address reached = space.getAddress((value + displacement) & 0xFFFFFFFFL);
-            if (bare.equals(reached)) continue;
-            for (var reference : held) {
-                if (!reference.isMemoryReference() || !reference.getToAddress().equals(bare)) continue;
-                JsonObject row = new JsonObject();
-                row.addProperty("from", String.format("0x%X", instruction.getAddress().getOffset()));
-                row.addProperty("was", String.format("0x%X", bare.getOffset()));
-                row.addProperty("address", String.format("0x%X", reached.getOffset()));
-                Function function = program.getFunctionManager().getFunctionContaining(instruction.getAddress());
-                if (function != null) {
-                    row.addProperty("function", String.format("0x%X", function.getEntryPoint().getOffset()));
-                    if (function.getSymbol().getSource() == SourceType.USER_DEFINED || ExportCode.reviewPlate(function) != null
-                        || ExportCode.stepComments(function) > 0) row.addProperty("reviewed", true);
-                }
-                var named = program.getSymbolTable().getPrimarySymbol(bare);
-                if (named != null && named.getSource() == SourceType.USER_DEFINED) row.addProperty("was_name", named.getName());
-                if (reference.getSource() != SourceType.ANALYSIS && reference.getSource() != SourceType.DEFAULT) {
-                    row.addProperty("why", "not the analysis's: made by a review or an import");
-                    kept.add(row);
-                    continue;
-                }
-                int operand = reference.getOperandIndex();
-                references.delete(reference);
-                boolean there = false;
-                for (var each : references.getReferencesFrom(instruction.getAddress())) {
-                    there |= each.getToAddress().equals(reached);
-                }
-                if (!there) {
-                    references.addMemoryReference(instruction.getAddress(), reached,
-                        access != null ? access : reference.getReferenceType(), SourceType.ANALYSIS, operand);
-                }
-                moved.add(row);
+    static final class GpReferences {
+        private static final String NOT_THE_ANALYSIS = "not the analysis's: made by a review or an import";
+        private static final String OUTSIDE = "the address lies outside the program's memory";
+
+        private final ghidra.program.model.listing.Program program;
+        private final ghidra.program.model.lang.Register gp;
+        private final long value;
+        private final JsonObject answer;
+        private final ghidra.program.model.symbol.ReferenceManager references;
+        private final AddressSpace space;
+        private final JsonArray moved, kept, loops;
+        /** The registers a call keeps, by offset. */
+        private final java.util.Set<Long> preserved = new java.util.HashSet<>();
+
+        GpReferences(ghidra.program.model.listing.Program program, ghidra.program.model.lang.Register gp, long value, JsonObject answer) {
+            this.program = program;
+            this.gp = gp;
+            this.value = value;
+            this.answer = answer;
+            references = program.getReferenceManager();
+            space = program.getAddressFactory().getDefaultAddressSpace();
+            moved = answer.has("gp_references") ? answer.getAsJsonArray("gp_references") : new JsonArray();
+            kept = answer.has("gp_references_kept") ? answer.getAsJsonArray("gp_references_kept") : new JsonArray();
+            loops = new JsonArray();
+            var convention = program.getCompilerSpec().getDefaultCallingConvention();
+            if (convention != null) {
+                for (var each : convention.getUnaffectedList()) if (each.isRegister()) preserved.add(each.getOffset());
             }
         }
-        answer.add("gp_references", moved);
-        if (kept.size() > 0) answer.add("gp_references_kept", kept);
+
+        void answered() {
+            answer.add("gp_references", moved);
+            if (kept.size() > 0) answer.add("gp_references_kept", kept);
+            if (loops.size() > 0) answer.add("gp_loops", loops);
+        }
+
+        // MARK: - The instruction's own displacement
+
+        void direct() {
+            if (value == 0) return;
+            for (var instruction : program.getListing().getInstructions(true)) {
+                Long displacement = null;
+                ghidra.program.model.symbol.RefType access = null;
+                for (var op : instruction.getPcode()) {
+                    int code = op.getOpcode();
+                    if (code == ghidra.program.model.pcode.PcodeOp.LOAD) access = ghidra.program.model.symbol.RefType.READ;
+                    if (code == ghidra.program.model.pcode.PcodeOp.STORE) access = ghidra.program.model.symbol.RefType.WRITE;
+                    if (code != ghidra.program.model.pcode.PcodeOp.INT_ADD || !op.getInput(1).isConstant()) continue;
+                    if (isGp(op.getInput(0))) displacement = op.getInput(1).getOffset() & 0xFFFFFFFFL;
+                }
+                if (displacement == null) continue;
+                // `addi gp,gp,imm` in the reset code: gp has not its value yet.
+                boolean writesGp = false;
+                for (Object result : instruction.getResultObjects()) {
+                    writesGp |= result instanceof ghidra.program.model.lang.Register written
+                        && written.getBaseRegister().equals(gp.getBaseRegister());
+                }
+                if (writesGp) continue;
+                long reached = (value + displacement) & 0xFFFFFFFFL;
+                if (!program.getMemory().contains(space.getAddress(reached))) {
+                    keep(row(instruction, analysed(instruction, displacement).isEmpty() ? null : displacement, reached, null), OUTSIDE);
+                    continue;
+                }
+                for (var reference : analysed(instruction, displacement)) move(instruction, reference, reached, access, null, false);
+                add(instruction, reached, access, null, false);
+            }
+        }
+
+        private boolean isGp(ghidra.program.model.pcode.Varnode node) {
+            return node.isRegister() && node.getAddress().equals(gp.getAddress());
+        }
+
+        // MARK: - One reference
+
+        private JsonObject row(ghidra.program.model.listing.Instruction instruction, Long was, Long address, java.util.Set<Long> through) {
+            JsonObject row = new JsonObject();
+            row.addProperty("from", hex(instruction.getAddress().getOffset()));
+            if (was != null) row.addProperty("was", hex(was));
+            if (address != null) row.addProperty("address", hex(address));
+            Function function = program.getFunctionManager().getFunctionContaining(instruction.getAddress());
+            if (function != null) {
+                row.addProperty("function", hex(function.getEntryPoint().getOffset()));
+                if (function.getSymbol().getSource() == SourceType.USER_DEFINED || ExportCode.reviewPlate(function) != null
+                    || ExportCode.stepComments(function) > 0) row.addProperty("reviewed", true);
+            }
+            if (was != null) {
+                var named = program.getSymbolTable().getPrimarySymbol(space.getAddress(was));
+                if (named != null && named.getSource() == SourceType.USER_DEFINED) row.addProperty("was_name", named.getName());
+            }
+            if (through != null) {
+                JsonArray makers = new JsonArray();
+                for (long each : through) makers.add(hex(each));
+                row.add("through", makers);
+            }
+            return row;
+        }
+
+        private static String hex(long offset) { return String.format("0x%X", offset); }
+
+        private void keep(JsonObject row, String why) {
+            row.addProperty("why", why);
+            if (!kept.contains(row)) kept.add(row);
+        }
+
+        /** The instruction's references to the bare `displacement`, whoever made them. */
+        private List<ghidra.program.model.symbol.Reference> analysed(ghidra.program.model.listing.Instruction instruction, long displacement) {
+            List<ghidra.program.model.symbol.Reference> found = new ArrayList<>();
+            for (var each : instruction.getReferencesFrom()) {
+                if (each.isMemoryReference() && !each.getReferenceType().isFlow()
+                    && each.getToAddress().equals(space.getAddress(displacement))) found.add(each);
+            }
+            return found;
+        }
+
+        private static boolean made(ghidra.program.model.symbol.Reference reference) {
+            return reference.getSource() == SourceType.ANALYSIS || reference.getSource() == SourceType.DEFAULT;
+        }
+
+        private boolean refers(ghidra.program.model.listing.Instruction instruction, long address) {
+            for (var each : references.getReferencesFrom(instruction.getAddress())) {
+                if (each.getToAddress().equals(space.getAddress(address))) return true;
+            }
+            return false;
+        }
+
+        private void move(ghidra.program.model.listing.Instruction instruction, ghidra.program.model.symbol.Reference reference, long reached,
+                          ghidra.program.model.symbol.RefType access, java.util.Set<Long> through, boolean loop) {
+            JsonObject row = row(instruction, reference.getToAddress().getOffset(), reached, through);
+            if (loop) row.addProperty("loop", true);
+            if (!made(reference)) {
+                keep(row, NOT_THE_ANALYSIS);
+                return;
+            }
+            int operand = reference.getOperandIndex();
+            references.delete(reference);
+            if (!refers(instruction, reached)) {
+                references.addMemoryReference(instruction.getAddress(), space.getAddress(reached),
+                    access != null ? access : reference.getReferenceType(), SourceType.ANALYSIS, operand);
+            }
+            moved.add(row);
+        }
+
+        private void add(ghidra.program.model.listing.Instruction instruction, long reached,
+                         ghidra.program.model.symbol.RefType access, java.util.Set<Long> through, boolean loop) {
+            if (refers(instruction, reached)) return;
+            int operand = operand(instruction, access != null);
+            references.addMemoryReference(instruction.getAddress(), space.getAddress(reached),
+                access != null ? access : ghidra.program.model.symbol.RefType.DATA, SourceType.ANALYSIS, operand);
+            JsonObject row = row(instruction, null, reached, through);
+            row.addProperty("added", true);
+            if (loop) row.addProperty("loop", true);
+            moved.add(row);
+        }
+
+        /** The operand that says the address: `[a1 + 0x4]`, or the second of `lwi.bi a0,[a1],0x4`; an `addi.gp` prints none. */
+        private static int operand(ghidra.program.model.listing.Instruction instruction, boolean access) {
+            int count = instruction.getNumOperands();
+            for (int each = 0; access && each < count; each++) {
+                if (instruction.getDefaultOperandRepresentation(each).contains("[")) return each;
+            }
+            if (access && count > 1) return 1;
+            return !access && count > 0 ? count - 1 : ghidra.program.model.symbol.Reference.MNEMONIC;
+        }
+
+        // MARK: - Through a pointer
+
+        /** More values than this of one register are not followed one by one. */
+        private static final int FEW = 8;
+
+        /**
+         * What a register may hold: known values, each with the instructions
+         * that took it from gp (none: a constant of the code), and whether
+         * some way gives another (`other`), more than `FEW` were met (`many`),
+         * or one from gp is no longer known (`lost`, by the instructions).
+         */
+        private record Held(TreeMap<Long, java.util.TreeSet<Long>> known, boolean other, boolean many, java.util.TreeSet<Long> lost) {
+            static Held of(long value, Long maker) {
+                TreeMap<Long, java.util.TreeSet<Long>> known = new TreeMap<>();
+                known.put(value & 0xFFFFFFFFL, maker == null ? new java.util.TreeSet<>() : new java.util.TreeSet<>(List.of(maker)));
+                return new Held(known, false, false, new java.util.TreeSet<>());
+            }
+
+            java.util.TreeSet<Long> makers() {
+                java.util.TreeSet<Long> all = new java.util.TreeSet<>();
+                for (var each : known.values()) all.addAll(each);
+                return all;
+            }
+
+            /** The known values that come from gp. */
+            java.util.TreeSet<Long> addresses() {
+                java.util.TreeSet<Long> all = new java.util.TreeSet<>();
+                for (var each : known.entrySet()) if (!each.getValue().isEmpty()) all.add(each.getKey());
+                return all;
+            }
+
+            boolean settled() { return !other && !many && lost.isEmpty(); }
+
+            /** Whether both hold the same values, whoever made them. */
+            boolean same(Held each) {
+                return known.keySet().equals(each.known.keySet()) && other == each.other && many == each.many
+                    && lost.isEmpty() == each.lost.isEmpty();
+            }
+
+            /** Either: only grows, so a loop ends. */
+            Held or(Held each) {
+                TreeMap<Long, java.util.TreeSet<Long>> all = new TreeMap<>();
+                for (var one : known.entrySet()) all.put(one.getKey(), new java.util.TreeSet<>(one.getValue()));
+                boolean more = many || each.many;
+                java.util.TreeSet<Long> gone = new java.util.TreeSet<>(lost);
+                gone.addAll(each.lost);
+                for (var one : each.known.entrySet()) {
+                    var held = all.get(one.getKey());
+                    if (held != null) held.addAll(one.getValue());
+                    else if (all.size() < FEW) all.put(one.getKey(), new java.util.TreeSet<>(one.getValue()));
+                    else more = true;
+                }
+                return new Held(all, other || each.other, more, gone);
+            }
+        }
+
+        private static final Held OTHER = new Held(new TreeMap<>(), true, false, new java.util.TreeSet<>());
+
+        private static Held computed(int code, Held left, Held right) {
+            boolean keepsPointer = switch (code) {
+                case ghidra.program.model.pcode.PcodeOp.INT_ADD, ghidra.program.model.pcode.PcodeOp.INT_SUB,
+                    ghidra.program.model.pcode.PcodeOp.INT_OR, ghidra.program.model.pcode.PcodeOp.INT_AND -> true;
+                case ghidra.program.model.pcode.PcodeOp.INT_XOR, ghidra.program.model.pcode.PcodeOp.INT_LEFT,
+                    ghidra.program.model.pcode.PcodeOp.INT_RIGHT, ghidra.program.model.pcode.PcodeOp.INT_MULT -> false;
+                default -> throw new IllegalArgumentException("not computed: " + code);
+            };
+            boolean other = left.other || right.other, many = left.many || right.many;
+            java.util.TreeSet<Long> lost = new java.util.TreeSet<>();
+            if (keepsPointer) {
+                lost.addAll(left.lost);
+                lost.addAll(right.lost);
+                if (right.other) lost.addAll(left.makers());
+                if (left.other) lost.addAll(right.makers());
+            }
+            Held all = new Held(new TreeMap<>(), other, many, lost);
+            for (var one : left.known.entrySet()) {
+                for (var two : right.known.entrySet()) {
+                    boolean both = !one.getValue().isEmpty() && !two.getValue().isEmpty();
+                    boolean pointer = !one.getValue().isEmpty() || !two.getValue().isEmpty();
+                    if (both || pointer && !keepsPointer) {
+                        all = all.or(OTHER);
+                        continue;
+                    }
+                    long a = one.getKey(), b = two.getKey();
+                    long result = switch (code) {
+                        case ghidra.program.model.pcode.PcodeOp.INT_ADD -> a + b;
+                        case ghidra.program.model.pcode.PcodeOp.INT_SUB -> a - b;
+                        case ghidra.program.model.pcode.PcodeOp.INT_OR -> a | b;
+                        case ghidra.program.model.pcode.PcodeOp.INT_AND -> a & b;
+                        case ghidra.program.model.pcode.PcodeOp.INT_XOR -> a ^ b;
+                        case ghidra.program.model.pcode.PcodeOp.INT_LEFT -> b > 31 ? 0 : a << b;
+                        case ghidra.program.model.pcode.PcodeOp.INT_RIGHT -> b > 31 ? 0 : a >>> b;
+                        default -> a * b;
+                    };
+                    java.util.TreeSet<Long> makers = new java.util.TreeSet<>(one.getValue());
+                    makers.addAll(two.getValue());
+                    TreeMap<Long, java.util.TreeSet<Long>> known = new TreeMap<>();
+                    known.put(result & 0xFFFFFFFFL, makers);
+                    all = all.or(new Held(known, false, false, new java.util.TreeSet<>()));
+                }
+            }
+            return all;
+        }
+
+        /** One load or store: what its address may be. */
+        private record Access(ghidra.program.model.symbol.RefType type, Held address) { }
+
+        /** A function's instructions, the ways between them and its loops. */
+        private final class Flow {
+            final List<ghidra.program.model.listing.Instruction> instructions = new ArrayList<>();
+            final List<ghidra.program.model.pcode.PcodeOp[]> code = new ArrayList<>();
+            final List<int[]> next = new ArrayList<>();
+            /** The place of each in reverse postorder; those no way reaches have none. */
+            final int[] order;
+            /** Each edge back to a loop's head, `from, to`, and the instructions of its loop. */
+            final List<int[]> back = new ArrayList<>();
+            final List<java.util.BitSet> bodies = new ArrayList<>();
+            private final Map<java.util.BitSet, List<Map<Long, Held>>> solved = new java.util.HashMap<>();
+
+            Flow(Function function) {
+                Map<Address, Integer> index = new java.util.HashMap<>();
+                for (var each : program.getListing().getInstructions(function.getBody(), true)) {
+                    index.put(each.getAddress(), instructions.size());
+                    instructions.add(each);
+                    code.add(each.getPcode());
+                }
+                for (var each : instructions) {
+                    java.util.TreeSet<Integer> ways = new java.util.TreeSet<>();
+                    Address through = each.getFallThrough();
+                    if (through != null && index.containsKey(through)) ways.add(index.get(through));
+                    if (!each.getFlowType().isCall()) {
+                        for (Address to : each.getFlows()) if (index.containsKey(to)) ways.add(index.get(to));
+                    }
+                    for (var reference : each.getReferencesFrom()) {
+                        if (reference.getReferenceType().isJump() && index.containsKey(reference.getToAddress())) {
+                            ways.add(index.get(reference.getToAddress()));
+                        }
+                    }
+                    next.add(ways.stream().mapToInt(Integer::intValue).toArray());
+                }
+                order = new int[instructions.size()];
+                java.util.Arrays.fill(order, -1);
+                Integer entry = index.get(function.getEntryPoint());
+                if (entry != null) walk(entry);
+            }
+
+            private int entry = -1;
+
+            private void walk(int first) {
+                entry = first;
+                int[] state = new int[instructions.size()], at = new int[instructions.size()];
+                java.util.ArrayDeque<Integer> stack = new java.util.ArrayDeque<>();
+                List<Integer> done = new ArrayList<>();
+                stack.push(first);
+                state[first] = 1;
+                while (!stack.isEmpty()) {
+                    int each = stack.peek();
+                    if (at[each] < next.get(each).length) {
+                        int to = next.get(each)[at[each]++];
+                        if (state[to] == 1) back.add(new int[] { each, to });
+                        else if (state[to] == 0) {
+                            state[to] = 1;
+                            stack.push(to);
+                        }
+                    } else {
+                        state[each] = 2;
+                        done.add(stack.pop());
+                    }
+                }
+                for (int each = 0; each < done.size(); each++) order[done.get(each)] = done.size() - 1 - each;
+                List<List<Integer>> before = new ArrayList<>();
+                for (int each = 0; each < instructions.size(); each++) before.add(new ArrayList<>());
+                for (int each : done) for (int to : next.get(each)) before.get(to).add(each);
+                for (int[] edge : back) {
+                    java.util.BitSet body = new java.util.BitSet();
+                    body.set(edge[1]);
+                    java.util.ArrayDeque<Integer> open = new java.util.ArrayDeque<>(List.of(edge[0]));
+                    while (!open.isEmpty()) {
+                        int each = open.pop();
+                        if (body.get(each)) continue;
+                        body.set(each);
+                        open.addAll(before.get(each));
+                    }
+                    bodies.add(body);
+                }
+                // Two edges back to one head are one loop (`continue`).
+                for (int one = 0; one < back.size(); one++) {
+                    for (int two = 0; two < one; two++) {
+                        if (back.get(one)[1] != back.get(two)[1]) continue;
+                        bodies.get(two).or(bodies.get(one));
+                        bodies.set(one, bodies.get(two));
+                        break;
+                    }
+                }
+            }
+
+            /** The edges back of the loops that hold instruction `at`. */
+            java.util.BitSet around(int at) {
+                java.util.BitSet edges = new java.util.BitSet();
+                for (int each = 0; each < back.size(); each++) if (bodies.get(each).get(at)) edges.set(each);
+                return edges;
+            }
+
+            java.util.BitSet every() {
+                java.util.BitSet edges = new java.util.BitSet();
+                edges.set(0, back.size());
+                return edges;
+            }
+
+            /** What the registers hold before each instruction, the edges `cut` not taken. */
+            List<Map<Long, Held>> before(java.util.BitSet cut) {
+                var known = solved.get(cut);
+                if (known != null) return known;
+                List<Map<Long, Held>> held = new ArrayList<>(java.util.Collections.nCopies(instructions.size(), null));
+                int[] byOrder = new int[instructions.size()];
+                for (int each = 0; each < order.length; each++) if (order[each] >= 0) byOrder[order[each]] = each;
+                java.util.BitSet open = new java.util.BitSet();
+                if (entry >= 0) {
+                    held.set(entry, new java.util.HashMap<>());
+                    open.set(order[entry]);
+                }
+                while (!open.isEmpty()) {
+                    int place = open.nextSetBit(0), each = byOrder[place];
+                    open.clear(place);
+                    Map<Long, Held> after = new java.util.HashMap<>(held.get(each));
+                    run(each, after, null);
+                    for (int to : next.get(each)) {
+                        if (isCut(each, to, cut)) continue;
+                        Map<Long, Held> there = held.get(to), joined = there == null ? after : join(there, after);
+                        if (joined.equals(there)) continue;
+                        held.set(to, joined);
+                        open.set(order[to]);
+                    }
+                }
+                solved.put(cut, held);
+                return held;
+            }
+
+            private boolean isCut(int from, int to, java.util.BitSet cut) {
+                for (int each = cut.nextSetBit(0); each >= 0; each = cut.nextSetBit(each + 1)) {
+                    if (back.get(each)[0] == from && back.get(each)[1] == to) return true;
+                }
+                return false;
+            }
+
+            private Map<Long, Held> join(Map<Long, Held> there, Map<Long, Held> after) {
+                Map<Long, Held> all = new java.util.HashMap<>();
+                java.util.Set<Long> registers = new java.util.HashSet<>(there.keySet());
+                registers.addAll(after.keySet());
+                for (long each : registers) {
+                    Held either = there.getOrDefault(each, OTHER).or(after.getOrDefault(each, OTHER));
+                    if (!either.equals(OTHER)) all.put(each, either);
+                }
+                return all;
+            }
+
+            List<Access> accesses(int at, java.util.BitSet cut) {
+                List<Access> met = new ArrayList<>();
+                var held = before(cut).get(at);
+                if (held != null) run(at, new java.util.HashMap<>(held), met);
+                return met;
+            }
+
+            /** One instruction over `registers`; its loads and stores into `met`. */
+            private void run(int at, Map<Long, Held> registers, List<Access> met) {
+                var instruction = instructions.get(at);
+                Map<ghidra.program.model.pcode.Varnode, Held> parts = new java.util.HashMap<>();
+                // Past a branch inside the instruction (`cmovz`) a write may not happen.
+                boolean perhaps = false;
+                for (var op : code.get(at)) {
+                    int kind = op.getOpcode();
+                    if (kind == ghidra.program.model.pcode.PcodeOp.CBRANCH || kind == ghidra.program.model.pcode.PcodeOp.BRANCH) perhaps = true;
+                    if (met != null && kind == ghidra.program.model.pcode.PcodeOp.LOAD) {
+                        met.add(new Access(ghidra.program.model.symbol.RefType.READ, read(op.getInput(1), at, registers, parts)));
+                    }
+                    if (met != null && kind == ghidra.program.model.pcode.PcodeOp.STORE) {
+                        met.add(new Access(ghidra.program.model.symbol.RefType.WRITE, read(op.getInput(1), at, registers, parts)));
+                    }
+                    var output = op.getOutput();
+                    if (output == null) continue;
+                    Held result = switch (kind) {
+                        case ghidra.program.model.pcode.PcodeOp.COPY -> read(op.getInput(0), at, registers, parts);
+                        case ghidra.program.model.pcode.PcodeOp.INT_ADD, ghidra.program.model.pcode.PcodeOp.INT_SUB,
+                            ghidra.program.model.pcode.PcodeOp.INT_OR, ghidra.program.model.pcode.PcodeOp.INT_AND,
+                            ghidra.program.model.pcode.PcodeOp.INT_XOR, ghidra.program.model.pcode.PcodeOp.INT_LEFT,
+                            ghidra.program.model.pcode.PcodeOp.INT_RIGHT, ghidra.program.model.pcode.PcodeOp.INT_MULT ->
+                            output.getSize() != 4 ? OTHER
+                                : computed(kind, read(op.getInput(0), at, registers, parts), read(op.getInput(1), at, registers, parts));
+                        default -> OTHER;
+                    };
+                    if (!output.isRegister()) {
+                        parts.put(output, result);
+                        continue;
+                    }
+                    long base = output.getOffset() & ~3L;
+                    if (output.getSize() != 4 || base != output.getOffset()) result = OTHER;
+                    if (perhaps) result = registers.getOrDefault(base, OTHER).or(result);
+                    if (result.equals(OTHER)) registers.remove(base); else registers.put(base, result);
+                }
+                if (instruction.getFlowType().isCall()) registers.keySet().retainAll(preserved);
+            }
+
+            private Held read(ghidra.program.model.pcode.Varnode node, int at, Map<Long, Held> registers,
+                              Map<ghidra.program.model.pcode.Varnode, Held> parts) {
+                if (node.isConstant()) return Held.of(node.getOffset(), null);
+                if (isGp(node)) return Held.of(value, instructions.get(at).getAddress().getOffset());
+                if (node.getSize() != 4) return OTHER;
+                return node.isRegister() ? registers.getOrDefault(node.getOffset(), OTHER) : parts.getOrDefault(node, OTHER);
+            }
+        }
+
+        void pointers() {
+            if (value == 0) return;
+            for (var function : program.getFunctionManager().getFunctions(true)) {
+                if (makesPointer(function)) pointers(new Flow(function));
+            }
+        }
+
+        /** Whether an instruction of `function` takes an address from gp into a register, or adds a register to gp. */
+        private boolean makesPointer(Function function) {
+            for (var instruction : program.getListing().getInstructions(function.getBody(), true)) {
+                boolean reads = false, access = false, indexed = false;
+                for (var op : instruction.getPcode()) {
+                    access |= op.getOpcode() == ghidra.program.model.pcode.PcodeOp.LOAD || op.getOpcode() == ghidra.program.model.pcode.PcodeOp.STORE;
+                    boolean constant = op.getNumInputs() > 1 && op.getInput(1).isConstant();
+                    for (var input : op.getInputs()) {
+                        reads |= isGp(input);
+                        indexed |= isGp(input) && !constant && op.getOpcode() == ghidra.program.model.pcode.PcodeOp.INT_ADD;
+                    }
+                }
+                if (indexed || reads && !access) return true;
+            }
+            return false;
+        }
+
+        private void pointers(Flow flow) {
+            for (int at = 0; at < flow.instructions.size(); at++) {
+                var accesses = flow.accesses(at, new java.util.BitSet());
+                for (int each = 0; each < accesses.size(); each++) pointer(flow, at, each, accesses.get(each));
+            }
+        }
+
+        private void pointer(Flow flow, int at, int each, Access access) {
+            var instruction = flow.instructions.get(at);
+            Held any = access.address();
+            java.util.TreeSet<Long> through = any.makers();
+            through.addAll(any.lost());
+            if (through.isEmpty()) return;
+            // Its own displacement is `direct`'s; gp plus a register is not.
+            if (through.equals(java.util.Set.of(instruction.getAddress().getOffset()))) {
+                if (any.settled() && any.known().size() == 1) return;
+                through = null;
+            }
+            Held first = flow.accesses(at, flow.every()).get(each).address();
+            boolean loop = !first.same(any);
+            String why = null;
+            if (loop && !flow.accesses(at, flow.around(at)).get(each).address().same(first)) {
+                why = "after a loop that changes the register: its value there is not one known value";
+            } else if (!first.settled()) {
+                why = "the register comes from gp, and is not one known value or a few";
+            }
+            if (why != null) {
+                boolean told = false;
+                for (long address : any.addresses()) {
+                    for (var reference : analysed(instruction, (address - value) & 0xFFFFFFFFL)) {
+                        keep(row(instruction, reference.getToAddress().getOffset(), address, through), why);
+                        told = true;
+                    }
+                }
+                if (!told) keep(row(instruction, null, null, through), why);
+                return;
+            }
+            java.util.Set<Long> left = new java.util.HashSet<>();
+            for (long address : any.addresses()) {
+                long bare = (address - value) & 0xFFFFFFFFL;
+                var held = analysed(instruction, bare);
+                boolean outside = !program.getMemory().contains(space.getAddress(address));
+                boolean otherwise = any.known().containsKey(bare) && any.known().get(bare).isEmpty();
+                if (outside || otherwise && !held.isEmpty()) {
+                    left.add(address);
+                    if (outside && held.isEmpty() && !first.addresses().contains(address)) continue;
+                    keep(row(instruction, held.isEmpty() ? null : bare, address, through),
+                        outside ? OUTSIDE : "the bare address is itself reached on another way");
+                    continue;
+                }
+                for (var reference : held) move(instruction, reference, address, access.type(), through, loop);
+            }
+            for (long address : first.addresses()) {
+                if (!left.contains(address)) add(instruction, address, access.type(), through, loop);
+                if (loop) loops.add(row(instruction, null, address, through));
+            }
+        }
     }
 
     public static final String BASE_CATEGORY = "/";

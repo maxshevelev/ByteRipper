@@ -67,7 +67,7 @@ final class WriterCases {
             + " {'id': 'what', 'kind': 'text'}]}, " + fields + "}";
     }
 
-    private static JsonObject body(String text) { return Bench.object(text.replace('\'', '"')); }
+    static JsonObject body(String text) { return Bench.object(text.replace('\'', '"')); }
 
     /**
      * A switch as an EC compiler lays it, `push25` between the bound check and
@@ -195,16 +195,35 @@ final class WriterCases {
             Bench.has(answer.toString(), "\"targets\":3");
             whole(b);
         });
+        bench.test("W9 a case the reapply joins to its switch gets its references through gp in the same call", b -> {
+            GpCases.ram(b);
+            poke(b, 0x1028, 0x3E, 0x08, 0x01, 0x00, 0xB4, 0x20, 0xFC, 0xA0); // addi.gp a0,0x100; lwi450 a1,[a0]; pop25
+            b.write("/v1/redecode", given -> {
+                b.program.getMemory().createUninitializedBlock("flash", at(b, 0x100000), 0x1000, false);
+                return new JsonObject();
+            }, new JsonObject());
+            // The switch left open: one of its cases was another function's.
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            Bench.hasNot(b.owner("/v1/create/function", "createFunction", make).toString(), "\"switches\"");
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            JsonObject reapply = body("{'extent': 4096, 'refs_past_extent': [], 'layout': {'vectors': [], 'startup': {'globalPointer': 524288, 'resetEntry': 7936}}}");
+            JsonObject answer = b.owner("/v1/ec/reapply", "ecReapply", reapply);
+            Bench.has(answer.toString(), "\"targets\":3");
+            Bench.check(references(b, 0x1028).equals("[0x80100 DATA ANALYSIS]"), references(b, 0x1028));
+            Bench.check(references(b, 0x102C).equals("[0x80100 READ ANALYSIS]"), references(b, 0x102C) + " " + answer);
+            Bench.has(b.owner("/v1/ec/reapply", "ecReapply", reapply).toString(), "\"gp_references\":[]");
+        });
         bench.test("W9 a gp-relative access refers to gp plus its displacement; a review's reference and any other stay", b -> {
             gpCode(b);
             JsonObject answer = globalPointer(b);
             Bench.has(answer.toString(), "\"gp_references\":[{\"from\":\"0x1060\",\"was\":\"0x1104\",\"address\":\"0x81104\",\"function\":\"0x1060\",\"reviewed\":true,\"was_name\":\"NamedByMistake\"},"
                 + "{\"from\":\"0x1064\",\"was\":\"0x1108\",\"address\":\"0x81108\",\"function\":\"0x1060\",\"reviewed\":true},"
+                + "{\"from\":\"0x1068\",\"address\":\"0x81104\",\"function\":\"0x1060\",\"reviewed\":true,\"added\":true},"
                 + "{\"from\":\"0x106C\",\"was\":\"0x110C\",\"address\":\"0x8110C\",\"function\":\"0x1060\",\"reviewed\":true}]");
             Bench.has(answer.get("gp_references_kept").toString(), "{\"from\":\"0x1068\",\"was\":\"0x1104\",\"address\":\"0x81104\",\"function\":\"0x1060\",\"reviewed\":true,\"was_name\":\"NamedByMistake\",\"why\":");
             Bench.check(references(b, 0x1060).equals("[0x1200 DATA ANALYSIS, 0x81104 READ ANALYSIS]"), "the load: " + references(b, 0x1060));
             Bench.check(references(b, 0x1064).equals("[0x81108 WRITE ANALYSIS]"), "the store: " + references(b, 0x1064));
-            Bench.check(references(b, 0x1068).equals("[0x1104 DATA USER_DEFINED]"), "the review's: " + references(b, 0x1068));
+            Bench.check(references(b, 0x1068).equals("[0x1104 DATA USER_DEFINED, 0x81104 WRITE ANALYSIS]"), "the review's: " + references(b, 0x1068));
             Bench.check(references(b, 0x106C).equals("[0x8110C PARAM ANALYSIS]"), "the address computed: " + references(b, 0x106C));
             Bench.check(references(b, 0x1070).equals("[0x1110 DATA ANALYSIS]"), "gp's own step: " + references(b, 0x1070));
             Bench.has(globalPointer(b).toString(), "\"gp_references\":[]");
@@ -230,6 +249,7 @@ final class WriterCases {
     /** W9: lwi.gp a0,[+0x1104]; sbi.gp a0,[+0x1108]; swi.gp a0,[+0x1104]; addi.gp a0,0x110C; addi.gp gp,0x1110; ret5 lp,
      *  analysed before gp was known. */
     private static void gpCode(Bench b) throws Exception {
+        GpCases.ram(b);
         poke(b, 0x1060, 0x3C, 0x0C, 0x04, 0x41, 0x3E, 0x00, 0x11, 0x08, 0x3C, 0x0E, 0x04, 0x41,
             0x3E, 0x08, 0x11, 0x0C, 0x3F, 0xD8, 0x11, 0x10, 0xDD, 0x9E);
         b.owner("/v1/create/function", "createFunction", body("{'address': '0x1060', 'name': 'UsesGp'}"));
@@ -252,7 +272,7 @@ final class WriterCases {
         }, new JsonObject());
     }
 
-    private static void refer(Bench b, long from, long to, ghidra.program.model.symbol.RefType type,
+    static void refer(Bench b, long from, long to, ghidra.program.model.symbol.RefType type,
                               ghidra.program.model.symbol.SourceType source) throws Exception {
         b.write("/v1/redecode", given -> {
             b.program.getReferenceManager().addMemoryReference(at(b, from), at(b, to), type, source, 1);
@@ -268,7 +288,7 @@ final class WriterCases {
             body("{'startup': {'globalPointer': 524288, 'resetEntry': " + reset + "}}")), new JsonObject());
     }
 
-    private static String references(Bench b, long from) {
+    static String references(Bench b, long from) {
         java.util.TreeSet<String> all = new java.util.TreeSet<>();
         for (var each : b.program.getReferenceManager().getReferencesFrom(at(b, from))) {
             all.add(String.format("0x%X %s %s", each.getToAddress().getOffset(), each.getReferenceType(), each.getSource()));
@@ -286,7 +306,7 @@ final class WriterCases {
         return ExportCode.assess(function, b.owner.decompile(function), ExportCode.stepComments(function)).gaps.toString();
     }
 
-    private static void poke(Bench b, long offset, int... values) throws Exception {
+    static void poke(Bench b, long offset, int... values) throws Exception {
         byte[] bytes = new byte[values.length];
         for (int i = 0; i < values.length; i++) bytes[i] = (byte) values[i];
         int transaction = b.program.startTransaction("other code");
@@ -752,7 +772,7 @@ final class WriterCases {
         return said.toString();
     }
 
-    private static Address at(Bench bench, long offset) {
+    static Address at(Bench bench, long offset) {
         return bench.program.getAddressFactory().getDefaultAddressSpace().getAddress(offset);
     }
 

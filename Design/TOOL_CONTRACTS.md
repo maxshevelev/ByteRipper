@@ -1892,18 +1892,44 @@ another; an instruction that gives gp back what the function saved (`pop25`, `lm
 gp-relative instruction to its bare displacement, the sum without gp, to gp plus the displacement: a
 READ for a load, a WRITE for a store, as the analysis makes them where it knows gp from the start; one
 that only computes the address keeps its kind. An instruction that writes gp itself is no such one.
-Only that reference moves. One a review or an import made stays, also where it names the bare
+Of that instruction's references only that one moves. One a review or an import made stays, also where it names the bare
 displacement, and is listed; so do the instruction's references to other places, and the names,
-comments and data at both addresses. Where code past the reset code writes gp, no reference moves. It is
-done before the switches are joined (W8), whose cases are then read with gp known, and before the
-flash's end is found (W7).
+comments and data at both addresses. Where the instruction has none to the address it reaches — the
+analysis makes none to a small displacement — one is added, marked as the analysis's: READ or WRITE,
+and DATA for one that only computes the address. A review's or an import's reference to that address
+is enough, and none is added beside it. An address outside the program's memory gets none, and is
+listed as kept. Where code past the reset code writes gp, no reference moves
+and none is added. gp is set and these references are moved before the switches are joined (W8),
+whose cases are then read with gp known.
 
-The answer lists the moved ones in `gp_references`: `from`, `was`, `address`, the `function`,
+*Through a pointer made from gp* the same holds: a load or store through a register that an `addi.gp`
+gave its value, with whatever constants the function adds to it on the way, for each address it
+reaches. The register's values are followed over every way through the function, a call ending those
+it does not keep; a value stored to memory is not followed. This is done after the switches are
+joined and before the flash's end is found (W7).
+- A reference the analysis made to an address less gp moves where the instruction reaches that
+  address, in a loop in any of its rounds. In a loop one is added for the first round only.
+- What cannot be settled stays as it is, with nothing added, and is listed in `gp_references_kept`
+  with why: the bare address is itself reached on another way; the register comes from an `addi.gp`
+  on some way and is not one known value or a few; the access comes after a loop, and the value the
+  register leaves it with is not one known value; the address lies outside the program's memory.
+
+A new module gets the same at its creation: the analysis, which knows gp there, refers from loads and
+stores but not from an `addi.gp`.
+
+The answer lists the moved and the added ones in `gp_references`: `from`, `was`, `address`, the `function`,
 `reviewed` where that function has a name, a plate or a comment of the review, and `was_name` where the
 review named the place at `was`. Texts there, and those of the datum at `address`, were written without
-these references: read them again before the next publish. Those left are in `gp_references_kept`, each
-with why. A second call moves none. What a moved reference changes for a registry entry's facts is
-settled by the next publish (F9).
+these references: read them again before the next publish. An added one has `added`, and neither `was`
+nor `was_name`. One reached through a pointer has `through`, every `addi.gp` its value comes from; one
+whose register has not the same value in every round of a loop has `loop: true`, for the other places
+the loop reaches have no reference unless the analysis made one. Those left are in
+`gp_references_kept`, each with why. `gp_loops` lists every access in such a loop. These two lists
+are answered at every call, also for a new module, whose creation does not show them. A statement
+that nothing reads or writes a datum looks at both, and at what the `DATA` references of `addi.gp`
+show: a pointer handed to another function or stored to memory is not followed, and stands in
+neither, nor does code only a jump of `switches_not_recovered` reaches. A second call moves and adds none. What a moved or added
+reference changes for a registry entry's facts is settled by the next publish (F9).
 
 **W10. A stack variable under Ghidra's own name is unnamed**, in every form of that name: `local_88`,
 `local_res10`, and the ones the decompiler makes from the type — `p` for a pointer, `a` for an array,

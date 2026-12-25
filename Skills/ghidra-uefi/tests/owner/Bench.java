@@ -352,6 +352,7 @@ final class Bench {
         TypeCases.keil().run(only);
         WriterCases.x64().run(only);
         WriterCases.nds32().run(only);
+        GpCases.nds32().run(only);
         SharedTypeCases.x64(types).run(only);
         SharedTypeCases.nds32().run(only);
         SharedTypeCases.keil().run(only);

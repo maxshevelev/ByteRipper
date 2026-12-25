@@ -1946,9 +1946,10 @@ public enum GhidraTools {
                   + "on an 8051 module (ite-8051) only reads every Keil switch: the table after each call of "
                   + "?C?CCASE/?C?ICASE made data, its targets decoded and the call a switch in its function "
                   + "(keil_case_* in the answer); "
-                  + "where gp has one value, moves the references the analysis made from gp-relative instructions to "
-                  + "the bare displacement to the address they reach (gp_references; one a review made stays, "
-                  + "gp_references_kept); "
+                  + "where gp has one value, moves the references the analysis made to the bare displacement of a "
+                  + "gp-relative instruction, or of an access through a pointer an addi.gp made, to the address reached, "
+                  + "and adds the missing ones (gp_references; what a review made or cannot be settled stays, "
+                  + "gp_references_kept with why; gp_loops lists the accesses whose pointer steps in a loop); "
                   + "gives each switch that lacks cases of its table those cases, and lists them as "
                   + "`ghidra_function_create` does (`switches`, `switches_not_recovered`); "
                   + "touches nothing else; safe to repeat.",
