@@ -1,0 +1,678 @@
+{
+ "ru": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "Что внутри дампа",
+     "say": "Что лежит внутри дампа прошивки? Байт-риппер разбирает его на регионы, тома, модули и секции и показывает эту структуру деревом."
+    },
+    {
+     "at": 0.3,
+     "hold": 2.0,
+     "pause": 0.4,
+     "text": "Открыт дамп BIOS на 16 МБ",
+     "say": "Откроем дамп биоса объёмом шестнадцать мегабайт."
+    },
+    {
+     "at": 3.0,
+     "hold": 4.6,
+     "pause": 0.4,
+     "text": "Меню «Инструменты», команда «Структура UEFI»",
+     "say": "Дерево открывает команда «Структура уйефи» в меню «Инструменты»."
+    },
+    {
+     "at": 7.0,
+     "hold": 8.6,
+     "pause": 0.5,
+     "text": "Регионы образа: дескриптор, ME, BIOS",
+     "say": "Верхний уровень — регионы образа: дескриптор, эм-йе и биос."
+    },
+    {
+     "at": 11.0,
+     "hold": 13.4,
+     "pause": 0.5,
+     "text": "Раскрываем BIOS-регион: в нём тома и области данных",
+     "say": "Раскроем биос-регион. В нём лежат тома и области данных."
+    },
+    {
+     "at": 14.6,
+     "hold": 15.6,
+     "pause": 0.8,
+     "text": "Для каждого узла указаны тип и подтип",
+     "say": "Для каждого узла указаны тип и подтип, поэтому сразу видно, что это за данные."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.3,
+     "text": "Выбираем том",
+     "say": "Каждый узел связан со своими байтами. Выберем том."
+    },
+    {
+     "at": 2.6,
+     "hold": 3.4,
+     "pause": 0.4,
+     "text": "Дамп переходит к его началу",
+     "say": "Дамп сразу переходит к его началу."
+    },
+    {
+     "at": 4.2,
+     "hold": 5.0,
+     "pause": 0.4,
+     "text": "Жёлтая зона: заголовок",
+     "say": "Жёлтым выделен заголовок тома."
+    },
+    {
+     "at": 6.6,
+     "hold": 7.6,
+     "pause": 0.5,
+     "text": "Бирюзовая зона: тело",
+     "say": "Бирюзовым выделено его тело."
+    },
+    {
+     "at": 10.0,
+     "hold": 11.6,
+     "pause": 0.6,
+     "text": "Скобка на миникарте: положение и размер тома",
+     "say": "На миникарте справа том отмечен скобкой. Она показывает, где он лежит в дампе и сколько места занимает."
+    },
+    {
+     "at": 15.0,
+     "hold": 16.8,
+     "pause": 0.3,
+     "text": "Выбираем другой том",
+     "say": "Выберем другой том."
+    },
+    {
+     "at": 18.6,
+     "hold": 20.4,
+     "pause": 0.8,
+     "text": "Скобка ниже и короче: том ближе к концу дампа и меньше",
+     "say": "Скобка стала ниже и короче. Этот том ближе к концу дампа и меньше первого."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0.8,
+     "pause": 0.4,
+     "text": "Ищем в дампе текст «Lenovo Certificate»",
+     "say": "Есть и обратный путь, от байтов к узлу. Ищем в дампе текст «леново сертификат»."
+    },
+    {
+     "at": 2.8,
+     "hold": 4.4,
+     "pause": 0.4,
+     "text": "Текст найден. К какому узлу он относится?",
+     "say": "Текст найден. Но к какому узлу он относится?"
+    },
+    {
+     "at": 7.0,
+     "hold": 7.8,
+     "pause": 0.3,
+     "text": "Кнопка «Показать в дереве узел под курсором»",
+     "say": "Это покажет кнопка «Показать в дереве узел под курсором»."
+    },
+    {
+     "at": 9.4,
+     "hold": 12.6,
+     "pause": 0.6,
+     "text": "Дерево раскрылось: это PK, ключ платформы Secure Boot",
+     "say": "Дерево раскрылось до нужного узла. Это ключ платформы секьюр-бут, пи-кей."
+    },
+    {
+     "at": 16.4,
+     "hold": 18.4,
+     "pause": 0.4,
+     "text": "Другое место: текст видео-BIOS Intel",
+     "say": "Возьмём другое место, текст из видео-биоса интел."
+    },
+    {
+     "at": 20.2,
+     "hold": 22.4,
+     "pause": 0.3,
+     "text": "Та же команда есть в контекстном меню байта",
+     "say": "Та же команда есть в контекстном меню байта."
+    },
+    {
+     "at": 26.4,
+     "hold": 28.4,
+     "pause": 0.8,
+     "text": "Найден файл IntelGopVbt: настройки видео Intel",
+     "say": "Это файл интел-гоп-ви-би-ти, в нём таблица настроек видео-биоса интел."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.6,
+     "pause": 0.4,
+     "text": "Значок у секции: её содержимое сжато",
+     "say": "Многие модули в дампе хранятся сжатыми. Такой значок у секции означает, что её содержимое сжато."
+    },
+    {
+     "at": 5.2,
+     "hold": 6.0,
+     "pause": 0.4,
+     "text": "Раскрываем: секция распакована прямо в дереве",
+     "say": "Раскроем секцию. Программа распаковала её прямо в дереве."
+    },
+    {
+     "at": 7.2,
+     "hold": 8.0,
+     "pause": 0.5,
+     "text": "Полоска слева: в файле эти узлы хранятся сжатыми",
+     "say": "Полоска слева отмечает узлы, которые в файле хранятся сжатыми."
+    },
+    {
+     "at": 11.4,
+     "hold": 13.6,
+     "pause": 0.3,
+     "text": "Открываем распакованное тело отдельной панелью",
+     "say": "Распакованное тело можно открыть в отдельной панели."
+    },
+    {
+     "at": 16.4,
+     "hold": 17.8,
+     "pause": 0.8,
+     "text": "Метка LZMA: панель показывает распакованные данные",
+     "say": "Метка эл-зэ-эм-аа показывает, что в панели распакованные данные."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.4,
+     "text": "В панели та же «Структура UEFI», но для фрагмента",
+     "say": "Панель фрагмента работает как отдельный дамп. В ней тоже есть «Структура уйефи», но уже для фрагмента."
+    },
+    {
+     "at": 4.2,
+     "hold": 5.8,
+     "pause": 0.5,
+     "text": "В томе десятки модулей: они были сжаты",
+     "say": "В распакованном томе десятки модулей. В дампе их скрывало сжатие."
+    },
+    {
+     "at": 9.0,
+     "hold": 10.8,
+     "pause": 0.5,
+     "text": "Зоны и адреса считаются от начала фрагмента",
+     "say": "Зоны и адреса здесь считаются от начала фрагмента."
+    },
+    {
+     "at": 13.6,
+     "hold": 14.2,
+     "pause": 0.8,
+     "text": "Сворачиваем панель: она остаётся в доке",
+     "say": "Свернём панель. Она не закрывается, а остаётся в доке внизу окна."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.8,
+     "pause": 0.4,
+     "text": "Кнопка Lenovo DMI находит хранилище данных платы",
+     "say": "Бывают и закодированные данные. Кнопка «леново ди-эм-ай» находит хранилище данных платы."
+    },
+    {
+     "at": 4.8,
+     "hold": 6.8,
+     "pause": 0.5,
+     "text": "Замок: блок хранится закодированным",
+     "say": "Замок у блока ленв означает, что он хранится закодированным."
+    },
+    {
+     "at": 9.4,
+     "hold": 10.2,
+     "pause": 0.5,
+     "text": "В файле его текст не прочитать",
+     "say": "В байтах файла его текст не читается."
+    },
+    {
+     "at": 12.8,
+     "hold": 14.4,
+     "pause": 0.3,
+     "text": "Открываем декодированный блок",
+     "say": "Откроем блок в декодированном виде."
+    },
+    {
+     "at": 17.4,
+     "hold": 18.4,
+     "pause": 0.4,
+     "text": "Метка XOR 78: чем блок был закодирован",
+     "say": "Метка ксор показывает, как блок был закодирован."
+    },
+    {
+     "at": 19.7,
+     "hold": 20.2,
+     "pause": 0.4,
+     "text": "Теперь текст читается",
+     "say": "Теперь текст читается."
+    },
+    {
+     "at": 21.7,
+     "hold": 24.4,
+     "pause": 0.6,
+     "text": "Выбираем запись: в дампе подсвечен серийный номер платы",
+     "say": "Выберем запись. В байтах подсвечен серийный номер платы."
+    },
+    {
+     "at": 28.3,
+     "hold": 30.8,
+     "pause": 0.6,
+     "text": "Тип и модель машины",
+     "say": "Следующая запись — тип и модель машины."
+    },
+    {
+     "at": 34.9,
+     "hold": 37.4,
+     "pause": 0.8,
+     "text": "Ключ Windows: значение видно прямо в дампе",
+     "say": "А это ключ виндоус. Его значение тоже видно прямо в байтах."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.4,
+     "text": "Обе панели открыты, их ярлыки – в доке",
+     "say": "Теперь открыты обе панели, и их ярлыки — в доке."
+    },
+    {
+     "at": 3.2,
+     "hold": 3.4,
+     "pause": 0.4,
+     "text": "Клик по ярлыку в доке переключает панели",
+     "say": "Клик по ярлыку в доке переключает панели."
+    },
+    {
+     "at": 9.0,
+     "hold": 9.8,
+     "pause": 0.4,
+     "text": "Тянем панель за заголовок и смотрим, что под ней",
+     "say": "Панель можно сдвинуть за заголовок, чтобы увидеть, что под ней."
+    },
+    {
+     "at": 15.2,
+     "hold": 15.4,
+     "pause": 0.4,
+     "text": "Отпускаем: панель возвращается на место",
+     "say": "Отпускаем, и панель возвращается на место."
+    },
+    {
+     "at": 17.4,
+     "hold": 18.4,
+     "pause": 0.4,
+     "text": "Клик за пределами панели сворачивает её",
+     "say": "Клик за пределами панели сворачивает её."
+    },
+    {
+     "at": 20.8,
+     "hold": 21.8,
+     "pause": 0.8,
+     "text": "Исходный дамп на экране, панели остались в доке",
+     "say": "На экране снова исходный дамп, а панели остались в доке."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "text": "",
+    "say": "Байт-риппер.",
+    "pause": 0
+   },
+   {
+    "text": "",
+    "say": "Регионы, тома и модули деревом, каждый узел в байтах и на миникарте, сжатые и закодированные данные в панелях фрагментов. Для виндоус, мак-о-эс и браузера.",
+    "pause": 2
+   }
+  ]
+ },
+ "en": {
+  "scenes": [
+   [
+    {
+     "at": 0,
+     "hold": 0,
+     "pause": 0.4,
+     "text": "What is inside a dump",
+     "say": "What is inside a firmware dump? Byte Ripper takes it apart into regions, volumes, modules and sections, and shows that structure as a tree."
+    },
+    {
+     "at": 0.3,
+     "hold": 2.0,
+     "pause": 0.4,
+     "text": "A 16 MB BIOS dump is open",
+     "say": "Let's open a sixteen-megabyte BIOS dump."
+    },
+    {
+     "at": 3.0,
+     "hold": 4.6,
+     "pause": 0.4,
+     "text": "The Tools menu, UEFI Structure",
+     "say": "The tree opens with the UEFI Structure command in the Tools menu."
+    },
+    {
+     "at": 7.0,
+     "hold": 8.6,
+     "pause": 0.5,
+     "text": "The regions of the image: descriptor, ME, BIOS",
+     "say": "The top level holds the regions of the image: the descriptor, M-E and BIOS."
+    },
+    {
+     "at": 11.0,
+     "hold": 13.4,
+     "pause": 0.5,
+     "text": "Opening the BIOS region: volumes and data areas inside",
+     "say": "Let's open the BIOS region. It holds volumes and data areas."
+    },
+    {
+     "at": 14.6,
+     "hold": 15.6,
+     "pause": 0.8,
+     "text": "Each node shows its type and subtype",
+     "say": "Each node shows its type and subtype, so you can see at once what the data is."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.3,
+     "text": "Selecting a volume",
+     "say": "Every node is tied to its bytes. Let's select a volume."
+    },
+    {
+     "at": 2.6,
+     "hold": 3.4,
+     "pause": 0.4,
+     "text": "The dump goes to where it starts",
+     "say": "The dump goes straight to where it starts."
+    },
+    {
+     "at": 4.2,
+     "hold": 5.0,
+     "pause": 0.4,
+     "text": "The yellow zone: the header",
+     "say": "The volume's header is marked in yellow."
+    },
+    {
+     "at": 6.6,
+     "hold": 7.6,
+     "pause": 0.5,
+     "text": "The teal zone: the body",
+     "say": "Its body is marked in teal."
+    },
+    {
+     "at": 10.0,
+     "hold": 11.6,
+     "pause": 0.6,
+     "text": "The bracket on the minimap: where the volume lies and how big it is",
+     "say": "On the minimap at the right, a bracket marks the volume. It shows where the volume lies in the dump and how much room it takes."
+    },
+    {
+     "at": 15.0,
+     "hold": 16.8,
+     "pause": 0.3,
+     "text": "Selecting another volume",
+     "say": "Let's select another volume."
+    },
+    {
+     "at": 18.6,
+     "hold": 20.4,
+     "pause": 0.8,
+     "text": "Lower and shorter: this volume is nearer the end, and smaller",
+     "say": "The bracket is now lower and shorter. This volume lies nearer the end of the dump, and it is smaller than the first."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 0.8,
+     "pause": 0.4,
+     "text": "Searching the dump for “Lenovo Certificate”",
+     "say": "You can also go the other way, from the bytes to a node. We search the dump for the text Lenovo Certificate."
+    },
+    {
+     "at": 2.8,
+     "hold": 4.4,
+     "pause": 0.4,
+     "text": "Found. Which node does it belong to?",
+     "say": "Found. But which node does it belong to?"
+    },
+    {
+     "at": 7.0,
+     "hold": 7.8,
+     "pause": 0.3,
+     "text": "The button “Show the node under the caret in the tree”",
+     "say": "The Show the node under the caret in the tree button answers that."
+    },
+    {
+     "at": 9.4,
+     "hold": 12.6,
+     "pause": 0.6,
+     "text": "The tree opens: this is PK, the Secure Boot platform key",
+     "say": "The tree opens down to that node. It is P-K, the Secure Boot platform key."
+    },
+    {
+     "at": 16.4,
+     "hold": 18.4,
+     "pause": 0.4,
+     "text": "Another place: text of the Intel video BIOS",
+     "say": "Now another place, a text from the Intel video BIOS."
+    },
+    {
+     "at": 20.2,
+     "hold": 22.4,
+     "pause": 0.3,
+     "text": "The same is in the context menu of a byte",
+     "say": "The same command is in a byte's context menu."
+    },
+    {
+     "at": 26.4,
+     "hold": 28.4,
+     "pause": 0.8,
+     "text": "It is the IntelGopVbt file: Intel video settings",
+     "say": "It is the Intel-GOP-V-B-T file, which holds the Intel video BIOS table, the graphics settings."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 2.6,
+     "pause": 0.4,
+     "text": "The icon on the section: its contents are compressed",
+     "say": "Many modules in a dump are stored compressed. This icon on a section means its contents are compressed."
+    },
+    {
+     "at": 5.2,
+     "hold": 6.0,
+     "pause": 0.4,
+     "text": "Opening it: the section is decompressed right in the tree",
+     "say": "Let's open the section. The program has decompressed it right in the tree."
+    },
+    {
+     "at": 7.2,
+     "hold": 8.0,
+     "pause": 0.5,
+     "text": "The bar on the left: the file holds these nodes compressed",
+     "say": "The bar on the left marks the nodes the file holds compressed."
+    },
+    {
+     "at": 11.4,
+     "hold": 13.6,
+     "pause": 0.3,
+     "text": "Opening the decompressed body in a panel of its own",
+     "say": "The decompressed body can be opened in a panel of its own."
+    },
+    {
+     "at": 16.4,
+     "hold": 17.8,
+     "pause": 0.8,
+     "text": "The LZMA badge: the panel shows decompressed data",
+     "say": "The L-Z-M-A badge shows that the panel holds decompressed data."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.4,
+     "text": "The panel has UEFI Structure too, for the fragment",
+     "say": "A fragment panel works like a dump of its own. It has a UEFI Structure too, for the fragment."
+    },
+    {
+     "at": 4.2,
+     "hold": 5.8,
+     "pause": 0.5,
+     "text": "Dozens of modules in the volume: they were compressed",
+     "say": "The decompressed volume holds dozens of modules. In the dump, compression hid them."
+    },
+    {
+     "at": 9.0,
+     "hold": 10.8,
+     "pause": 0.5,
+     "text": "Zones and addresses count from the fragment’s start",
+     "say": "Zones and addresses here count from the fragment's start."
+    },
+    {
+     "at": 13.6,
+     "hold": 14.2,
+     "pause": 0.8,
+     "text": "Minimizing the panel: it stays in the dock",
+     "say": "Let's minimize the panel. It does not close but stays in the dock at the bottom of the window."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.8,
+     "pause": 0.4,
+     "text": "The Lenovo DMI button finds the store of the board’s data",
+     "say": "Some data is encoded. The Lenovo D-M-I button finds the store of the board's data."
+    },
+    {
+     "at": 4.8,
+     "hold": 6.8,
+     "pause": 0.5,
+     "text": "The padlock: the block is stored encoded",
+     "say": "The padlock on the L-E-N-V block means it is stored encoded."
+    },
+    {
+     "at": 9.4,
+     "hold": 10.2,
+     "pause": 0.5,
+     "text": "Its text cannot be read in the file",
+     "say": "Its text cannot be read in the file's bytes."
+    },
+    {
+     "at": 12.8,
+     "hold": 14.4,
+     "pause": 0.3,
+     "text": "Opening the block decoded",
+     "say": "Let's open the block decoded."
+    },
+    {
+     "at": 17.4,
+     "hold": 18.4,
+     "pause": 0.4,
+     "text": "The XOR 78 badge: how the block was encoded",
+     "say": "The X-O-R badge shows how the block was encoded."
+    },
+    {
+     "at": 19.7,
+     "hold": 20.2,
+     "pause": 0.4,
+     "text": "Now the text can be read",
+     "say": "Now the text can be read."
+    },
+    {
+     "at": 21.7,
+     "hold": 24.4,
+     "pause": 0.6,
+     "text": "Select an entry: the board’s serial number lights up in the dump",
+     "say": "Let's select an entry. The board's serial number lights up in the bytes."
+    },
+    {
+     "at": 28.3,
+     "hold": 30.8,
+     "pause": 0.6,
+     "text": "The machine type and model",
+     "say": "The next entry is the machine type and model."
+    },
+    {
+     "at": 34.9,
+     "hold": 37.4,
+     "pause": 0.8,
+     "text": "The Windows key: its value is readable right in the dump",
+     "say": "And this is the Windows key. Its value, too, can be read right in the bytes."
+    }
+   ],
+   [
+    {
+     "at": 0,
+     "hold": 1.6,
+     "pause": 0.4,
+     "text": "Both panels are open, with their pills in the dock",
+     "say": "Both panels are open now, and their pills sit in the dock."
+    },
+    {
+     "at": 3.2,
+     "hold": 3.4,
+     "pause": 0.4,
+     "text": "A click on a pill switches panels",
+     "say": "A click on a pill in the dock switches between them."
+    },
+    {
+     "at": 9.0,
+     "hold": 9.8,
+     "pause": 0.4,
+     "text": "Pulling the panel by its header to look beneath it",
+     "say": "You can drag a panel by its header to see what is beneath it."
+    },
+    {
+     "at": 15.2,
+     "hold": 15.4,
+     "pause": 0.4,
+     "text": "Let go, and the panel comes back",
+     "say": "Let go, and the panel comes back."
+    },
+    {
+     "at": 17.4,
+     "hold": 18.4,
+     "pause": 0.4,
+     "text": "A click outside the panel minimizes it",
+     "say": "A click outside the panel minimizes it."
+    },
+    {
+     "at": 20.8,
+     "hold": 21.8,
+     "pause": 0.8,
+     "text": "The dump is back, the panels stay in the dock",
+     "say": "The dump is back on screen, and the panels stay in the dock."
+    }
+   ]
+  ],
+  "end": [
+   {
+    "text": "",
+    "say": "Byte Ripper.",
+    "pause": 0
+   },
+   {
+    "text": "",
+    "say": "Regions, volumes and modules as a tree, every node in the bytes and on the minimap, compressed and encoded data in fragment panels. For Windows, macOS and the browser.",
+    "pause": 2
+   }
+  ]
+ }
+}
