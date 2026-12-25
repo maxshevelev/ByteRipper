@@ -164,10 +164,10 @@
 "All unsaved changes will be discarded." = "Все несохранённые изменения будут потеряны.";
 "Already a favourite, as “%1$@”." = "Уже в избранном под именем «%1$@».";
 "Analyzing the ME firmware…" = "Анализ прошивки ME…";
-"Append" = "Добавить в конец";
+"Append" = "Дописать в конец";
 "Append File…" = "Дописать файл в конец…";
 "Append at End" = "Дописать в конец";
-"Appended %1$@ after %2$@. Total: %3$@." = "%1$@ добавлен в конец, после %2$@. Итоговый размер: %3$@.";
+"Appended %1$@ after %2$@. Total: %3$@." = "%1$@ дописан в конец, после %2$@. Итоговый размер: %3$@.";
 "Apple ROM information" = "Сведения о ROM Apple";
 "Applies to" = "Применяется к";
 "Apply" = "Применить";
@@ -327,7 +327,7 @@
 "Bytes per word in the hex grid" = "Байт в слове в hex-сетке";
 "Bytes:" = "Байты:";
 "Choose" = "Выбрать";
-"Choose the file to append to the pane's content." = "Выберите файл, который будет добавлен в конец содержимого файловой панели.";
+"Choose the file to append to the pane's content." = "Выберите файл, который будет дописан в конец содержимого файловой панели.";
 "Choose the file to insert at the start of the pane's content." = "Выберите файл, который будет вставлен в начало содержимого файловой панели.";
 "Choose the file whose bytes replace %1$@." = "Выберите файл, байтами которого будет заменён %1$@.";
 "Choose the folder the segments will be written to." = "Выберите папку, в которую будут записаны сегменты.";
