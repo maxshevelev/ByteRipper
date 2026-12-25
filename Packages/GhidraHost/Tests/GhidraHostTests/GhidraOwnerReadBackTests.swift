@@ -1240,8 +1240,12 @@ final class GhidraOwnerReadBackTests: XCTestCase {
             while GhidraHost.ownerLives(record, of: await host.project(module)) { try? await Task.sleep(nanoseconds: 50_000_000) }
         }
         do {
-            _ = try await host.releaseForClient(module, by: "agent")
-            XCTFail("given back")
+            let answer = try await host.releaseForClient(module, by: "agent")
+            // On a busy machine the save (W1) comes before the kill: nothing is
+            // lost then, and the later write keeps the module in work.
+            let told = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+            XCTAssertNotNil(told["kept_in_work"], "given back: \(told)")
+            XCTAssertEqual(told["unpublished_writes"] as? Int, 1, "\(told)")
         } catch let error as GhidraHostError {
             XCTAssertEqual(error.code, "writes_lost", error.message)
             XCTAssertEqual(error.storedRevision, before + 1)
