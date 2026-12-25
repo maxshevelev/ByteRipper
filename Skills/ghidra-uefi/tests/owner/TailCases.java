@@ -56,7 +56,7 @@ final class TailCases {
         int[] bytes = new int[code.length() / 2];
         for (int each = 0; each < bytes.length; each++) bytes[each] = Integer.parseInt(code.substring(each * 2, each * 2 + 2), 16);
         WriterCases.poke(b, entry, bytes);
-        b.owner("/v1/create/function", "createFunction", WriterCases.body("{'address': '0x" + Long.toHexString(entry) + "', 'name': 'Next'}"));
+        b.owner("/v1/create/function", "createFunction", WriterCases.body("{'address': '0x" + Long.toHexString(entry) + "', 'name': 'Next" + Long.toHexString(entry) + "'}"));
         return b.program.getFunctionManager().getFunctionAt(WriterCases.at(b, entry));
     }
 
@@ -71,6 +71,22 @@ final class TailCases {
             }
             return new JsonObject();
         }, new JsonObject());
+    }
+
+    /** The code at 0x1500 as `f(uchar Kind, uchar Other, BRIDGE **Slot)`. */
+    private static Function slot(Bench b, String code) throws Exception {
+        Function there = b.program.getFunctionManager().getFunctionAt(WriterCases.at(b, 0x1500));
+        long entry = there == null ? 0x1500 : 0x1580;
+        Function function = make(b, entry, code);
+        b.write("/v1/redecode", given -> {
+            DataType kind = ghidra.program.model.data.UnsignedCharDataType.dataType;
+            function.updateFunction(null, new ReturnParameterImpl(UnsignedLongLongDataType.dataType, b.program),
+                Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                new ParameterImpl("Kind", kind, b.program), new ParameterImpl("Other", kind, b.program),
+                new ParameterImpl("Slot", new PointerDataType(new PointerDataType(bridge(), 8), 8), b.program));
+            return new JsonObject();
+        }, new JsonObject());
+        return function;
     }
 
     private static String printed(Bench b, Function function) throws Exception {
@@ -107,6 +123,19 @@ final class TailCases {
                 + "48C7401007000000" + "31C0C3"));
             Bench.has(c, "switch(");
             Bench.has(c, "->Handle = ");
+        });
+        // The pointer is loaded inside the tail: nothing outside the copy holds its type.
+        bench.test("a switch case's copied return tail keeps the field of a pointer it loads itself", b -> {
+            // T: mov rax,[r8]; mov qword [rax+10h],7; xor eax,eax; ret
+            String tail = "498B00" + "48C7401007000000" + "31C0C3";
+            String c = printed(b, slot(b, "80FA09742C" + "80F9037427" + "80F9017410" + "80F9027411" + "80F9047412"
+                + "B805000000C3" + "B801000000C3" + "B802000000C3" + "B804000000C3" + tail));
+            Bench.has(c, "switch(");
+            Bench.check(c.split("\\(\\*Slot\\)->Handle = ", -1).length == 3, c);
+            Bench.hasNot(c, "goto ");
+            // Two compares make no switch: the tail stays one, so the copy above is the switch's.
+            c = printed(b, slot(b, "80FA097416" + "80F9037411" + "80F9017406" + "B805000000C3" + "B801000000C3" + tail));
+            Bench.check(c.split("Handle = ", -1).length == 2, c);
         });
         return bench;
     }
