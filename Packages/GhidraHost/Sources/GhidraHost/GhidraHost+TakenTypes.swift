@@ -129,24 +129,17 @@ extension GhidraHost {
         // refresh, so a text that cannot be restored never stops L3.
         var restored: Set<String> = []
         if typeProposals != nil {
-            var texts: [String: String] = [:]
-            var descriptions: [String: String] = [:]
             do {
-                (texts, descriptions) = Self.toRestore(try await applicableTaken(module, warnings: &done.warnings))
+                let agreed = try await applicableTaken(module, warnings: &done.warnings)
+                let outcome = await restoreAgreed(agreed, module: module, path: "/v1/types/restore")
+                restored = Set(outcome.restored.flatMap { Self.toRestore([$0]).texts.keys })
+                done.warnings += outcome.refused.map { refusal in
+                    PublishWarning(.typesRefresh, "the agreed proposal \(refusal.item.id) of "
+                        + "\(refusal.item.names.sorted().joined(separator: ", ")) was not made the module's own again: \(refusal.why)")
+                }
             } catch {
-                texts = [:]
                 done.warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the "
                     + "shared types: \(error)"))
-            }
-            if !texts.isEmpty {
-                do {
-                    _ = try await typesCall(module, "/v1/types/restore", body: try JSONSerialization.data(
-                        withJSONObject: ["types": texts, "descriptions": descriptions] as [String: Any]))
-                    restored = Set(texts.keys)
-                } catch {
-                    done.warnings.append(PublishWarning(.typesRefresh, "the agreed migration proposals of "
-                        + texts.keys.sorted().joined(separator: ", ") + " were not made the module's own again: \(error)"))
-                }
             }
         }
         do {
@@ -223,6 +216,58 @@ extension GhidraHost {
         (try? project(module).state())?.module.kind != "EC"
     }
 
+    /// Makes the agreed proposals' texts the module's own through `path`, one
+    /// proposal whole or not at all (TOOL_CONTRACTS §16.1 L2). Those that only
+    /// describe have no text and are in neither list.
+    private func restoreAgreed(_ proposals: [TypeProposalBook.Proposal], module: SHA256Digest, path: String) async
+        -> (restored: [TypeProposalBook.Proposal], refused: [(item: TypeProposalBook.Proposal, why: String)]) {
+        await Self.eachWhole(proposals.filter { !Self.toRestore([$0]).texts.isEmpty }) { some in
+            let (texts, descriptions) = Self.toRestore(some)
+            _ = try await self.typesCall(module, path, body: try JSONSerialization.data(
+                withJSONObject: ["types": texts, "descriptions": descriptions] as [String: Any]))
+        }
+    }
+
+    /// Whether the owner refused what it was asked, and not the lease.
+    private static func isRefusal(_ error: Error) -> Bool {
+        guard let error = error as? GhidraHostError else { return false }
+        return error.kind == .refused && (400..<500).contains(error.status) && error.status != 403
+    }
+
+    /// All of them in one call; refused, each by itself, so that one text the
+    /// program does not take holds back no other (issue cfefc20b). One refused
+    /// is tried again after the others: it may name a type of theirs.
+    static func eachWhole<Item>(_ items: [Item], _ apply: ([Item]) async throws -> Void) async
+        -> (restored: [Item], refused: [(item: Item, why: String)]) {
+        guard !items.isEmpty else { return ([], []) }
+        do {
+            try await apply(items)
+            return (items, [])
+        } catch {
+            // An owner that is gone or does not answer says nothing of a text.
+            guard items.count > 1, isRefusal(error) else { return ([], items.map { ($0, "\(error)") }) }
+        }
+        var restored: [Item] = [], refused: [(item: Item, why: String)] = [], waiting = items
+        while !waiting.isEmpty {
+            refused = []
+            let before = restored.count
+            for (place, item) in waiting.enumerated() {
+                do {
+                    try await apply([item])
+                    restored.append(item)
+                } catch {
+                    guard isRefusal(error) else {
+                        return (restored, refused + waiting[place...].map { ($0, "\(error)") })
+                    }
+                    refused.append((item, "\(error)"))
+                }
+            }
+            guard restored.count > before else { break }
+            waiting = refused.map(\.item)
+        }
+        return (restored, refused)
+    }
+
     /// The C and the descriptions agreed proposals make the module's own again.
     /// A description alone goes into the archive with the merge and leaves what
     /// this module holds as it is.
@@ -243,17 +288,15 @@ extension GhidraHost {
         var warnings: [PublishWarning] = []
         do {
             let proposals = try await applicableTaken(module, dry: true, warnings: &warnings)
-            let (texts, descriptions) = Self.toRestore(proposals)
-            guard !texts.isEmpty else { return ([], warnings) }
-            do {
-                _ = try await typesCall(module, "/v1/types/restore/check", body: try JSONSerialization.data(
-                    withJSONObject: ["types": texts, "descriptions": descriptions] as [String: Any]))
-            } catch {
-                warnings.append(PublishWarning(.typesRefresh, "the agreed migration proposals of "
-                    + texts.keys.sorted().joined(separator: ", ") + " cannot be made the module's own again: \(error)"))
-                return ([], warnings)
+            let outcome = await restoreAgreed(proposals, module: module, path: "/v1/types/restore/check")
+            warnings += outcome.refused.map { refusal in
+                PublishWarning(.typesRefresh, "the agreed proposal \(refusal.item.id) of "
+                    + "\(refusal.item.names.sorted().joined(separator: ", ")) cannot be made the module's own again: \(refusal.why)"
+                    // Every check is rolled back, so none sees another's types.
+                    + (outcome.restored.isEmpty && outcome.refused.count == 1 ? "" : "; each was checked by itself, and the publish "
+                        + "tries it again after the others"))
             }
-            return (proposals.filter { $0.names.contains { texts[$0] != nil } }.map(\.id), warnings)
+            return (outcome.restored.map(\.id), warnings)
         } catch {
             warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the shared types: \(error)"))
             return ([], warnings)
