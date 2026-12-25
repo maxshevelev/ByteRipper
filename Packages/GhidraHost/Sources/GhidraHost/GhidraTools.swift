@@ -866,7 +866,9 @@ public enum GhidraTools {
                     function, so it is slow on a large module. `leftovers.local_list` names each \
                     local `leftovers.locals` counts — `name`, `type`, `storage`, `first_use` to rename \
                     or retype it by, and `why`: `unnamed`, or `untyped` for a named one still typed \
-                    `undefined`. `leftovers.fragments` counts the \
+                    `undefined`. A stack variable under any name of Ghidra's own (`local_88`, `uStack_c4`, \
+                    `local_res10`) is unnamed; one it named after a callee's parameter (`Buffer_00`) is \
+                    `named: false` and not counted. `leftovers.fragments` counts the \
                     register and `unique:` pieces the decompiler splits off while a review types a \
                     function — its own artefacts, which do not make a function unfinished, though a \
                     name like `uVar1` among them still prints in the C — and `fragment_names` names \

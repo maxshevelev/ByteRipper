@@ -1889,6 +1889,19 @@ these references: read them again before the next publish. Those left are in `gp
 with why. A second call moves none. What a moved reference changes for a registry entry's facts is
 settled by the next publish (F9).
 
+**W10. A stack variable under Ghidra's own name is unnamed**, in every form of that name: `local_88`,
+`local_res10`, and the ones the decompiler makes from the type — `p` for a pointer, `a` for an array,
+the first letter of the type's name — `uStack_c4`, `pUStack_b8`, `auStack_28`, `uStackX_14`, with or
+without the number that makes a name unique (`uStack_18_00`). A word before `Stack` is a review's name
+(`TaskStack_1`). Every rule that asks whether a review named a variable (§14.3, V4, V7, V9) asks the
+same: Ghidra's name gives way like any other unnamed one. `ghidra_function` says `named: false` of it,
+`leftovers.locals` counts it, and the function is not `full` while it is there; a registry entry's
+gaps read by it too. Two kinds of slot are the decompiler's pieces and no gap: one in the function's
+own frame that it calls `in_stack_…`, the outgoing copy of a structure passed by value, and one whose
+rename was tried and not kept. A slot the function only hands to another by its address is an ordinary
+variable. A local the decompiler named after a parameter it is passed to (`Buffer_00`) is
+`named: false`, since no review named it, and no gap, since the name says something.
+
 ## 19. Port writes in the code index
 
 `port_writes` and `post_codes` list each write to an I/O port with the port and the value as far

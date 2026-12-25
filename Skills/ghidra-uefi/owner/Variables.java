@@ -147,7 +147,7 @@ final class Variables {
         // A transfer that found no name here changes none (§14.4 V9): the
         // decompiler may have joined the value to one a review named. A stack
         // name of Ghidra's own (`auStack_8`, `SStack_28`) is none, typed or not.
-        if (onlyUnnamed && !place.apart() && !Owner.placeholder(asked) && !asked.matches("[a-z]*[A-Z_]?Stack_[0-9a-fA-F]+")
+        if (onlyUnnamed && !place.apart() && !Owner.placeholder(asked)
                 && (typedByReview(function, place) || namedByReview(function, asked))) {
             throw new Owner.Failure(409, "named_already", where(place) + " has the name " + asked
                 + " already, which a review gave. Nothing was changed").with("held", new com.google.gson.JsonPrimitive(asked));

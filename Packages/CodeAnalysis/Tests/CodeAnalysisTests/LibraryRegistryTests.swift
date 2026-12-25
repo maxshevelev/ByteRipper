@@ -900,6 +900,17 @@ final class LibraryRegistryTests: XCTestCase {
         XCTAssertEqual(try mirror.libraryIndex(), served)
     }
 
+    /// TOOL_CONTRACTS §18 W10: the same names `ExportCode.placeholder` takes for Ghidra's own.
+    func testEveryFormOfGhidrasNameForAStackVariableIsAPlaceholder() {
+        for name in ["local_88", "local_res10", "uStack_c4", "pUStack_b8", "auStack_28", "SStack_60", "apuStack_28", "aiStack_8", "Stack_10", "in_stack_00000008", "uStackX_14", "uStackY_30", "uStack0000000c", "uStack_18_00", "local_18_00",
+                     "uStack0000000000000030"] {
+            XCTAssertTrue(LibraryEntryReview.isPlaceholder(name), name)
+        }
+        for name in ["TaskStack_1", "IrqStack_0", "TopOfStack", "StackBase", "Stack_Pointer", "local_buffer", "Buffer_00"] {
+            XCTAssertFalse(LibraryEntryReview.isPlaceholder(name), name)
+        }
+    }
+
     /// What the C still prints under a placeholder: locals and parameters, each
     /// once, with no word of a comment or a type taken for one; and no gap.
     func testTemporariesAreReadFromTheCAndAreNotAGap() throws {

@@ -277,6 +277,15 @@ final class WriterCases {
     }
 
     /** Other code at `offset`, for one case: undone with it. */
+    private static String printed(Bench b, long entry) throws Exception {
+        return b.owner.decompile(b.program.getFunctionManager().getFunctionAt(at(b, entry))).getDecompiledFunction().getC();
+    }
+
+    private static String gaps(Bench b, long entry) throws Exception {
+        var function = b.program.getFunctionManager().getFunctionAt(at(b, entry));
+        return ExportCode.assess(function, b.owner.decompile(function), ExportCode.stepComments(function)).gaps.toString();
+    }
+
     private static void poke(Bench b, long offset, int... values) throws Exception {
         byte[] bytes = new byte[values.length];
         for (int i = 0; i < values.length; i++) bytes[i] = (byte) values[i];
@@ -515,6 +524,37 @@ final class WriterCases {
             JsonObject answer = b.owner("/v1/set/code-mode", "setCodeMode", body("{'start': '0x1010', 'end': '0x1016', 'bits': 16}"));
             Bench.has(answer.get("functions").toString(), "0x1010");
             Bench.same(Bench.number(answer, "bits"), 16);
+        });
+        bench.test("W10 every form of Ghidra's name for a stack variable is none", b -> {
+            for (String name : new String[] { "local_88", "local_res10", "uStack_c4", "pUStack_b8", "auStack_28", "SStack_60", "apuStack_28", "aiStack_8", "Stack_10", "in_stack_00000008", "uStackX_14", "uStackY_30", "uStack0000000c", "uStack_18_00", "local_18_00", "uStack0000000000000030" }) {
+                Bench.check(Owner.placeholder(name), name + " passes for a review's name");
+            }
+            for (String name : new String[] { "TaskStack_1", "IrqStack_0", "TopOfStack", "StackBase", "Stack_Pointer", "local_buffer", "Buffer_00" }) {
+                Bench.check(!Owner.placeholder(name), name + " is taken for Ghidra's");
+            }
+        });
+        bench.test("W10 a slot only passed by its address is a gap until it is named; a copy on the outgoing stack is none", b -> {
+            // sub rsp,28h; lea rcx,[rsp+20h]; call First; mov eax,[rsp+20h]; add rsp,28h; ret
+            poke(b, 0x1EA0, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0x52, 0xF1, 0xFF, 0xFF,
+                0x8B, 0x44, 0x24, 0x20, 0x48, 0x83, 0xC4, 0x28, 0xC3);
+            // sub rsp,28h; call Second; add rsp,28h; ret: its fifth argument is on the outgoing stack, no store seen
+            poke(b, 0x1EC0, 0x48, 0x83, 0xEC, 0x28, 0xE8, 0x47, 0xF1, 0xFF, 0xFF, 0x48, 0x83, 0xC4, 0x28, 0xC3);
+            b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write,
+                body("{'address': '0x1010', 'signature': 'int Second(int A, int B, int C, int D, int E)'}"));
+            b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write, body("{'address': '0x1000', 'signature': 'int First(int *Value)'}"));
+            for (String[] each : new String[][] { { "0x1EA0", "Asks" }, { "0x1EC0", "Passes" } }) {
+                b.owner("/v1/create/function", "createFunction", body("{'address': '" + each[0] + "', 'name': '" + each[1] + "'}"));
+                b.write("/v1/set/signature", ((Signatures) b.get("signatures"))::write, body("{'address': '" + each[0] + "', 'signature': 'int " + each[1] + (each[1].equals("Asks") ? "(void)'}" : "(int A, int B, int C, int D)'}")));
+                b.owner("/v1/set/comment", "setComment", body("{'address': '" + each[0] + "', 'kind': 'plate', 'text': 'What it does.'}"));
+            }
+            Bench.has(printed(b, 0x1EC0), "in_stack_");
+            Bench.check(gaps(b, 0x1EC0).equals("[]"), "the copy: " + gaps(b, 0x1EC0));
+            Bench.has(printed(b, 0x1EA0), "aiStack_8");
+            Bench.check(gaps(b, 0x1EA0).equals("[comments, locals]"), "unnamed: " + gaps(b, 0x1EA0) + printed(b, 0x1EA0));
+            Bench.has(String.valueOf(b.call("leftovers", b.program.getFunctionManager().getFunctionAt(at(b, 0x1EA0)))), "\"locals\":1");
+            b.write("/v1/rename/variable", ((Variables) b.get("variables"))::write,
+                body("{'function': '0x1EA0', 'storage': 'Stack[-0x8]:8', 'name': 'Answer'}"));
+            Bench.check(gaps(b, 0x1EA0).equals("[]"), "named: " + gaps(b, 0x1EA0) + printed(b, 0x1EA0));
         });
         return bench;
     }

@@ -850,13 +850,14 @@ public class ExportCode extends GhidraScript {
         if (folded != null) json.append("      \"c_unreachable\": ").append(folded).append(",\n");
     }
 
-    // The names that say a review has not passed: Ghidra's placeholders. The
-    // owner reads the same pattern, so both call the same work unfinished.
+    // The names that say a review has not passed: Ghidra's placeholders
+    // (TOOL_CONTRACTS §18 W10). The owner asks here too, and the registry's
+    // `LibraryEntryReview.placeholder` in Swift reads by the same pattern.
     private static final Pattern PLACEHOLDER = Pattern.compile(
-        "^(param_\\d+|local_[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*Var\\d+|extraout_[A-Z0-9]+"
-        + "|in_[A-Z0-9]+|unaff_[A-Z0-9]+|undefined.*)$");
+        "^(param_\\d+|(local_(res)?[0-9a-fA-F]+|[pa]*[A-Za-z_]?Stack([XY]?_[0-9a-fA-F]+|[0-9a-fA-F]{8,16}))(_x?[0-9]{2,5})?|[A-Za-z_][A-Za-z0-9_]*Var\\d+|extraout_[A-Z0-9]+"
+        + "|in_[A-Z0-9]+|in_stack_[0-9a-fA-F]+|unaff_[A-Z0-9]+|undefined.*)$");
 
-    private static boolean placeholder(String name) {
+    static boolean placeholder(String name) {
         return name != null && PLACEHOLDER.matcher(name).matches();
     }
 
@@ -878,7 +879,8 @@ public class ExportCode extends GhidraScript {
      * reads the copy's dwords as inputs. It keeps no name or type on them
      * (issue 596d64b0), so they are its pieces, not locals a review missed. A
      * slot above the return address is an undeclared parameter, and stays a
-     * gap.
+     * gap; so does a `local_…` the function only passes by address, which
+     * Ghidra names and types like any other (issue c772bbf4).
      */
     /**
      * The program's record of the frame slots the decompiler would not keep a
@@ -916,6 +918,7 @@ public class ExportCode extends GhidraScript {
     static boolean unwrittenFrameSlot(HighSymbol symbol) {
         ghidra.program.model.listing.VariableStorage storage = symbol.getStorage();
         if (storage == null || !storage.isStackStorage() || storage.getStackOffset() >= 0) return false;
+        if (symbol.getName() == null || !symbol.getName().startsWith("in_stack_")) return false;
         ghidra.program.model.pcode.HighVariable high = symbol.getHighVariable();
         if (high == null) return false;
         ghidra.program.model.pcode.Varnode representative = high.getRepresentative();

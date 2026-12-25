@@ -61,7 +61,7 @@ public enum LibraryEntryReview {
     }
 
     /// Ghidra's placeholders — the names that say a review has not passed:
-    /// `param_1`, `local_8`, `uVar3`, `FUN_00001000`, `extraout_EAX`,
+    /// `param_1`, `local_8`, `local_res10`, `uStack_c4`, `uVar3`, `FUN_00001000`, `extraout_EAX`,
     /// `in_EAX`, `unaff_EBP`. The function's own name is judged by its symbol
     /// source in the analysis; an entry object keeps only the text.
     public static func isPlaceholder(_ name: String?) -> Bool {
@@ -87,6 +87,6 @@ public enum LibraryEntryReview {
     }
 
     private static let placeholder: NSRegularExpression? = try? NSRegularExpression(
-        pattern: "^(param_\\d+|local_[0-9a-fA-F]+|FUN_[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*Var\\d+"
-            + "|extraout_[A-Z0-9]+|in_[A-Z0-9]+|unaff_[A-Z0-9]+|undefined.*)$")
+        pattern: "^(param_\\d+|(local_(res)?[0-9a-fA-F]+|[pa]*[A-Za-z_]?Stack([XY]?_[0-9a-fA-F]+|[0-9a-fA-F]{8,16}))(_x?[0-9]{2,5})?|FUN_[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*Var\\d+"
+            + "|extraout_[A-Z0-9]+|in_[A-Z0-9]+|in_stack_[0-9a-fA-F]+|unaff_[A-Z0-9]+|undefined.*)$")
 }

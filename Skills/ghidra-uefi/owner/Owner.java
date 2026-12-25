@@ -587,13 +587,7 @@ public class Owner {
     }
 
     /** The names that say a review has not passed: Ghidra's placeholders. */
-    private static final java.util.regex.Pattern PLACEHOLDER = java.util.regex.Pattern.compile(
-        "^(param_\\d+|local_[0-9a-fA-F]+|[A-Za-z_][A-Za-z0-9_]*Var\\d+|extraout_[A-Z0-9]+"
-        + "|in_[A-Z0-9]+|unaff_[A-Z0-9]+|undefined.*)$");
-
-    static boolean placeholder(String name) {
-        return name != null && PLACEHOLDER.matcher(name).matches();
-    }
+    static boolean placeholder(String name) { return ExportCode.placeholder(name); }
 
     private static boolean undefined(DataType type) {
         if (type == null) return true;
