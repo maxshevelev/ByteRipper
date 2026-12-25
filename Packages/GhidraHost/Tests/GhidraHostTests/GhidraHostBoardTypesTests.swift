@@ -109,12 +109,12 @@ final class GhidraHostBoardTypesTests: XCTestCase {
         XCTAssertEqual(found?["other_board"] as? Bool, true, "\(listed ?? [:])")
         let own = try JSONSerialization.jsonObject(with: await host.read(b, "/v1/type?name=TT_NEW")) as? [String: Any]
         XCTAssertNil(own?["shared_from"], "its own board's")
-        // Another board's type is asked for, never brought in by its name.
+        // A shared type is asked for in an EC module, never brought in by its name.
         do {
             try await define(a, "typedef struct _TT_USES { TT_NEW New; } TT_USES;")
-            XCTFail("another board's type came in by itself")
+            XCTFail("a shared type came in by itself")
         } catch {
-            XCTAssertTrue("\(error)".contains("TT_NEW") && "\(error)".contains("another board"), "\(error)")
+            XCTAssertTrue("\(error)".contains("TT_NEW") && "\(error)".contains("take_shared"), "\(error)")
         }
 
         // A module corrects what it wrote and no other holds; once.

@@ -1366,7 +1366,11 @@ public enum GhidraTools {
                   + "`ghidra_function_merge` first. A function made where another function ends by jumping "
                   + "(`JMP` to this entry) makes that jump a tail call, so the other function's C calls this one "
                   + "instead of holding its body; `tail_calls` lists each jump marked. A neighbour whose body "
-                  + "lost bytes to the new function is listed in `bodies_shrunk` with its size before and now.",
+                  + "lost bytes to the new function is listed in `bodies_shrunk` with its size before and now. "
+                  + "The cases of a switch in it join its body (`switches`); ask it again for a function already there "
+                  + "whose C lacks them. One it could not join is in `switches_not_recovered` with the reason: "
+                  + "a case in another function, or a flow override on the jump. An entry marked `reviewed` had a "
+                  + "name, a plate or comments written without these cases: read the body again and correct them.",
                   ["address": AgentSchema.string("The entry address, e.g. the value in the table's slot."),
                    "name": AgentSchema.string("A name for it, optional."),
                    "reason": AgentSchema.string("Why this name, in a few words.")],
@@ -1940,6 +1944,8 @@ public enum GhidraTools {
                   + "on an 8051 module (ite-8051) only reads every Keil switch: the table after each call of "
                   + "?C?CCASE/?C?ICASE made data, its targets decoded and the call a switch in its function "
                   + "(keil_case_* in the answer); "
+                  + "gives each switch whose table no analysis read its cases, and lists them as "
+                  + "`ghidra_function_create` does (`switches`, `switches_not_recovered`); "
                   + "touches nothing else; safe to repeat.",
                   [:], required: []) { _ in [:] },
             AgentTool(
@@ -2217,7 +2223,7 @@ public enum GhidraTools {
                   ["c": AgentSchema.string("The C text."),
                    "name": AgentSchema.string("Without `c`: the type to describe, comment or delete."),
                    "description": AgentSchema.string("What the type is, and its source."),
-                   "size": AgentSchema.integer("With `c` defining an enum: its width in bytes, 1 to 8 — 3 for a 24-bit value passed in three byte registers, which C cannot say. Without it a redefinition keeps the enum's width."),
+                   "size": AgentSchema.integer("With `c` defining enums: the width in bytes of each, 1 to 8 — 3 for a 24-bit value passed in three byte registers, which C cannot say. Without it a redefinition keeps the enum's width."),
                    "names": AgentSchema.strings("With `delete` and `shared`, in place of `name`: types withdrawn together as one set."),
                    "delete": AgentSchema.boolean("Remove the type `name` from the program. No `c` with it."),
                    "shared": AgentSchema.boolean("With `delete`: from the shared review archive, not the program."),
@@ -2559,7 +2565,8 @@ extension GhidraTools {
         + "flash log's record, for one), by field name; null removes one. Each is "
         + "{kind: number|enum|hex|text, unit: text shown after the value, scale and "
         + "offset: shown = raw * scale + offset, signed: two's complement, base: 10 or "
-        + "16, none: raw values that mean no value, shown as nothing}. Only these keys, "
+        + "16, none: raw values that mean no value, shown as nothing — whole numbers, one past "
+        + "2^53 as hex text}. Only these keys, "
         + "each of its type; kind is required. The answer gives the type's `display`. "
         + "Without one a value shows in hex."
 }

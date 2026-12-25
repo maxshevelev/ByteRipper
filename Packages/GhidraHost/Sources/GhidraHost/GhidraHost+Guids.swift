@@ -94,7 +94,8 @@ extension GhidraTools {
                 "address": AgentSchema.string("Where in the module the code shows what the GUID is."),
                 "note": AgentSchema.string("A sentence on what it is, for the next reader, when the name alone does not say."),
                 "dry_run": AgentSchema.boolean("Answer what it would do and write nothing.")
-            ], required: ["guid", "name", "kind", "module", "address"])
+            ], required: ["guid", "name", "kind", "module", "address"]),
+            annotations: .edit
         ) { call in
             let arguments = call.arguments
             let kindText = try arguments.string("kind")

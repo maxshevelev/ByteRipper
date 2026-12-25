@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the Ghidra the analyses run on: a copy of a stock install with the x86
-# language and the NDS32 `standby` and `bmski33` patched and compiled, and the decompiler's 32-bit x86 stack
+# language and the NDS32 `standby`, `bmski33` and `push25` patched and compiled, and the decompiler's 32-bit x86 stack
 # parameters, its reading of named constants, its printing of enum values
 # that are no member and of a bitfield written to and read from volatile memory corrected,
 # `} else` on one line, a store shared by branches split back into them,
@@ -39,6 +39,7 @@ decompiler_id=stack-params-1
 equates_id=equates-1
 nds32_id=nds32-standby-1
 bmski_id=nds32-bmski33-1
+push25_id=nds32-push25-1
 enum_id=enum-values-2
 volatile_id=volatile-bitfields-1
 reads_id=volatile-reads-1
@@ -144,6 +145,7 @@ cp -c -R "$stock/." "$copy/" 2>/dev/null || cp -Rp "$stock/." "$copy/"
 patch -s -p1 -d "$copy" < "$patches/$id.patch"
 patch -s -p1 -d "$copy" < "$patches/$nds32_id.patch"
 patch -s -p1 -d "$copy" < "$patches/$bmski_id.patch"
+patch -s -p1 -d "$copy" < "$patches/$push25_id.patch"
 # The decompiler: ParamEntry in its C++ and in the Java that hands the
 # decompiler its storage, both from the sources the install ships.
 mkdir -p "$copy/$java"
@@ -187,9 +189,9 @@ for spec in nds32le.slaspec nds32be.slaspec; do
     (cd "$copy/$nds32" && "$copy/support/sleigh" "$spec" >/dev/null)
 done
 {
-    echo "x86:$id+NDS32:$nds32_id+NDS32:$bmski_id"
+    echo "x86:$id+NDS32:$nds32_id+NDS32:$bmski_id+NDS32:$push25_id"
     (cd "$copy" && shasum -a 256 "$languages/x86.sla" "$languages/x86-64.sla" "$nds32/nds32le.sla" "$nds32/nds32be.sla")
 } > "$copy/byteripper-language-patch"
-echo "made $copy: $id, $nds32_id, $bmski_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id, $tail_id, $switch_id, $flat_id, $joined_id"
+echo "made $copy: $id, $nds32_id, $bmski_id, $push25_id, $decompiler_id, $equates_id, $enum_id, $volatile_id, $reads_id, $brace_id, $split_id, $ramfields_id, $zero_id, $multibit_id, $tail_id, $switch_id, $flat_id, $joined_id"
 sed -n '2,$p' "$copy/byteripper-language-patch"
 sed -n '2,$p' "$copy/byteripper-decompiler-patch"

@@ -222,7 +222,7 @@ only one of the two can be recorded. Linking lifts the decline; declining unlink
 | F7 | `candidate`, `edited` | a publish that took it | `linked` |
 | F8 | `linked` | the entry was taken out of the registry | `own` |
 | F9 | `linked`, `edited` | the facts no longer agree with the entry (§7.2) | `own`, reported |
-| F10 | `linked`, `edited` | the body changed: merged, extended, decoded again, another code mode | the entry's text is put in the project first. Then `edited`, if this module wrote the entry's current version and alone holds it (verdict `recut`); otherwise `own`, reported |
+| F10 | `linked`, `edited` | the body changed: merged, extended, decoded again, another code mode, a switch's cases joined (W8) | the entry's text is put in the project first. Then `edited`, if this module wrote the entry's current version and alone holds it (verdict `recut`); otherwise `own`, reported |
 | F11 | any | the function was deleted | no state; its declined entries go with it |
 | F12 | `linked`, `edited` | the entry was split | the same state, to the entry that now holds its body |
 | F13 | `edited` | the entry was taken out | `own`; the review's text stays |
@@ -1427,10 +1427,17 @@ shared types and does not touch the program.
 
 **T7. Read back.** The answer has the last type's C, size, alignment and path as the program
 holds them now; `definitions`, for each type of the text its name, path, size and whether it is
-`new`, `changed` or `unchanged`; and `unchanged` for the whole call. Beside them, where there is
+`new`, `changed` or `unchanged`, and `inline` for one written inside another; and `unchanged` for the whole call. Beside them, where there is
 something to say: `comments_kept`, `comments_from_c`, `comments_not_placed`, `not_kept` (T3),
 `equates_kept`, `equates_orphaned`, `resized` (T5: `types`, `data`, `structures`, `locals`),
 `member_types_replaced`, `edk2_replaced`, `bit_fields_from_lsb`.
+
+**T8. What a call says beside the C.** `library`, `revision`, `group` and `size` are said of every type
+the text defines, `size` of each enum among them; a type written inside another is not one of them.
+`description`, `comments` and `display` are said of the last. A width one of the enums does not fit
+refuses the call. A raw value in `display`'s `none` is a whole number of 64 bits; one past the signed
+range is given as hex text (`"0xFFFFFFFFFFFFFFFF"`), and a number there is refused (`invalid`), because
+a client's JSON may have rounded it.
 
 Refusals by name: `invalid` (the text does not parse or declares no type, a typedef of itself, a
 width its members do not fit, two verbs in one call), `unknown_type`, `overlap`, `not_kept`,
@@ -1835,6 +1842,23 @@ open questions and reports it (`ghidra_report_issue`). `ghidra_create` makes the
 `was_end`), or refuses with nothing changed; a longer one stays, and so does everything a review
 laid in it. That the block reaches past the read says that the firmware uses this flash, never
 what is in it.
+
+**W8. A function's body holds the cases of its switches.** A computed jump of the body that has no
+targets yet is given those of its table, as the decompiler reads them: they are decoded and join the
+body with what they flow to, in the code mode of the jump; the jump refers to them, and the references the analysis makes from
+code are made from theirs. `ghidra_function_create` does it, for a function already there too,
+`ghidra_redecode` and `ghidra_code_mode` for the functions they settle, and `ghidra_ec_reapply` for
+every function of the module. All of a table's targets are taken or none: one in another function's
+body, in defined data, inside an instruction, in another code mode, outside the code or of bytes that do not decode leaves
+the jump as it was. The table itself may be typed as data, and the default is no target of the
+table. The joining keeps what the body held, a merged part too, and takes nothing another function holds.
+
+The answer lists `switches`: each jump (`at`), its function, the number of `targets`, the function's
+instructions before and now, `reviewed` where the function had a name, a plate or a comment of the review (they
+were written without these cases: read the body and correct them before the next publish), and
+`linked` where it was a registry entry's, whose link then changes as F10 says.
+`switches_not_recovered` lists each jump left, and why: the place that stopped it, no table, or a flow
+override set on it, which `ghidra_flow_override` takes off. The call is not refused for any of them.
 
 ## 19. Port writes in the code index
 

@@ -1031,14 +1031,15 @@ final class Types {
         /** What the C does not say: kept from the program's type, or read beside the members. */
         void finish(int size, DataType last) throws Exception {
             DataType end = stripped(last);
-            if (size != 0 && !(end instanceof Enum)) {
-                throw new Owner.Failure(400, "invalid", "`size` is for an enum; " + last.getName() + " is not one");
+            // Said of every enum the text defines (§16 T8), those written inside another type apart.
+            if (size != 0 && defined.stream().noneMatch(each -> !each.inline && each.type instanceof Enum)) {
+                throw new Owner.Failure(400, "invalid", "`size` is for an enum; the text defines none");
             }
             // The enums' widths first: a structure is laid out over them.
             for (Definition each : defined) {
                 if (!(each.type instanceof Enum values)) continue;
                 unsignedEnumMembers(values, c);
-                width(values, previous(each) instanceof Enum old ? old.getLength() : 0, is(values, end) ? size : 0);
+                width(values, previous(each) instanceof Enum old ? old.getLength() : 0, each.inline ? 0 : size);
             }
             for (Definition each : defined) {
                 DataType before = previous(each);
@@ -1112,6 +1113,7 @@ final class Types {
                 JsonObject item = new JsonObject();
                 item.addProperty("name", each.type.getName());
                 item.addProperty("state", each.before == null ? "new" : each.unchanged ? "unchanged" : "changed");
+                if (each.inline) item.addProperty("inline", true);
                 if (now != null) {
                     item.addProperty("path", now.getPathName());
                     item.addProperty("size", now.getLength());
@@ -1836,7 +1838,8 @@ final class Types {
     /**
      * A field's display, strictly: only the known keys, each of its type.
      * kind number|enum|hex|text; unit text; scale and offset numbers;
-     * signed boolean; base 10 or 16; none a list of integers.
+     * signed boolean; base 10 or 16; none a list of 64-bit integers, past the
+     * signed range as hex text (§16 T8).
      */
     static JsonObject checkedDisplay(String field, JsonElement element) throws Owner.Failure {
         if (!element.isJsonObject()) throw new Owner.Failure(400, "display of " + field + " is an object");
@@ -1873,15 +1876,9 @@ final class Types {
                     out.addProperty(key, value.getAsInt());
                 }
                 case "none" -> {
-                    if (!value.isJsonArray()) throw new Owner.Failure(400, where + " is a list of integers");
+                    if (!value.isJsonArray()) throw new Owner.Failure(400, "invalid", where + " is a list of integers");
                     JsonArray list = new JsonArray();
-                    for (JsonElement item : value.getAsJsonArray()) {
-                        if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isNumber()
-                                || item.getAsDouble() != Math.rint(item.getAsDouble())) {
-                            throw new Owner.Failure(400, where + " is a list of integers");
-                        }
-                        list.add(item.getAsLong());
-                    }
+                    for (JsonElement item : value.getAsJsonArray()) list.add(rawValue(where, item));
                     out.add(key, list);
                 }
                 default -> throw new Owner.Failure(400, "display of " + field + " has no key " + key
@@ -1890,6 +1887,22 @@ final class Types {
         }
         if (!out.has("kind")) throw new Owner.Failure(400, "display of " + field + " needs kind");
         return out;
+    }
+
+    /** One raw value of `none`: its 64 bits, from a whole number of the signed range or from hex text. */
+    private static long rawValue(String where, JsonElement item) throws Owner.Failure {
+        if (item.isJsonPrimitive()) {
+            JsonPrimitive given = item.getAsJsonPrimitive();
+            try {
+                if (given.isNumber()) return given.getAsBigDecimal().longValueExact();
+                String text = given.isString() ? given.getAsString().trim() : "";
+                if (text.matches("0[xX][0-9A-Fa-f]{1,16}")) return Long.parseUnsignedLong(text.substring(2), 16);
+            } catch (ArithmeticException | NumberFormatException notExact) {
+                // Said below.
+            }
+        }
+        throw new Owner.Failure(400, "invalid", where + " takes whole numbers of 64 bits, not " + item
+            + "; one past 0x7FFFFFFFFFFFFFFF is given as hex text (\"0xFFFFFFFFFFFFFFFF\")");
     }
 
     // MARK: - Taking a shared type

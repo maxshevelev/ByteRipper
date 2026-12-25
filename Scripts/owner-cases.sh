@@ -24,7 +24,11 @@ scripts=Skills/ghidra-uefi/scripts
 parts="${GHIDRA_CASE_PARTS:-4}"
 began=$SECONDS
 for part in $(seq 0 $((parts - 1))); do
-    "$java/java" -Xmx2G -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -cp "$out:$jars" \
+    # A Ghidra cache of its own: the processes would wait for one lock and one
+    # of them give up ("Packed database cache timeout").
+    mkdir "$own_temp_folder/cache-$part"
+    "$java/java" -Xmx2G -XX:TieredStopAtLevel=1 -Djava.awt.headless=true \
+        -Dapplication.cachedir="$own_temp_folder/cache-$part" -cp "$out:$jars" \
         Bench "$types" "${1:-}" "$part" "$parts" > "$own_temp_folder/part-$part" 2>&1 &
 done
 wait

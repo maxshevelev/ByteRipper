@@ -1,0 +1,29 @@
+--- a/Ghidra/Processors/NDS32/data/languages/nds32.sinc
++++ b/Ghidra/Processors/NDS32/data/languages/nds32.sinc
+@@ -1220,19 +1220,20 @@
+ macro push25_s4() { Smwad(s4); Smwad(s3); push25_s2(); }
+ macro push25_s8() { Smwad(s8); Smwad(s7); Smwad(s6); Smwad(s5); push25_s4(); }
+ 
++# ByteRipper nds32-push25-1: s2 is set here, where re2 is known, to the
++# instruction's own address, as the AndeStar V3 manual gives it. Stock set it
++# from a `pc` nothing writes, behind a branch inside push25: the branch hid a
++# switch's bound check from the jump table that follows
+ push25_re: re2 is re2 & re2=0 { push25_s0(); }
+-push25_re: re2 is re2 & re2=1 { push25_s2(); }
+-push25_re: re2 is re2 & re2=2 { push25_s4(); }
+-push25_re: re2 is re2 & re2=3 { push25_s8(); }
++push25_re: re2 is re2 & re2=1 { push25_s2(); s2 = inst_start & 0xfffffffc; }
++push25_re: re2 is re2 & re2=2 { push25_s4(); s2 = inst_start & 0xfffffffc; }
++push25_re: re2 is re2 & re2=3 { push25_s8(); s2 = inst_start & 0xfffffffc; }
+ 
+ :push25 push25_re, imm5u__ is $(I16) & opc8=0b11111000 & re2 & push25_re & imm5u__ {
+ 	mult_addr = sp;
+ 	push25_special();
+ 	build push25_re;
+ 	sp = mult_addr - imm5u__;
+-	if(re2 < 1) goto <end>;
+-		s2 = pc & 0xfffffffc;
+-	<end>
+ }
+ 
+ macro pop25_special() { LmwOp(fp); LmwOp(gp); LmwOp(lp);   }

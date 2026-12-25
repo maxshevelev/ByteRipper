@@ -125,6 +125,15 @@ final class Bench {
         return (JsonObject) call("changed", path, body, asked);
     }
 
+    /** `/v1/type` as the router gives it, with the `group` a write may name. */
+    JsonObject typeGrouped(JsonObject body) throws Exception {
+        Class<?> change = Class.forName("Owner$Change");
+        Types types = (Types) get("types");
+        Object plain = java.lang.reflect.Proxy.newProxyInstance(change.getClassLoader(), new Class<?>[] {change},
+            (self, method, given) -> types.write((JsonObject) given[0]));
+        return (JsonObject) call("changed", "/v1/type", body, call("grouped", plain, "types"));
+    }
+
     /** A writer of `Owner` by its method's name. */
     JsonObject owner(String path, String method, JsonObject body) throws Exception {
         // Counted, or not, under the kind the router gives the path.
@@ -342,6 +351,7 @@ final class Bench {
         TypeCases.x64(types).run(only);
         TypeCases.keil().run(only);
         WriterCases.x64().run(only);
+        WriterCases.nds32().run(only);
         SharedTypeCases.x64(types).run(only);
         SharedTypeCases.nds32().run(only);
         SharedTypeCases.keil().run(only);

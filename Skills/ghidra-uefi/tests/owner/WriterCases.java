@@ -69,6 +69,119 @@ final class WriterCases {
 
     private static JsonObject body(String text) { return Bench.object(text.replace('\'', '"')); }
 
+    /**
+     * A switch as an EC compiler lays it, `push25` between the bound check and
+     * the table (§18 W8): three cases at 0x1028, 0x1030, 0x1038, the default at 0x1050.
+     */
+    static Bench nds32() throws Exception {
+        byte[] bytes = new byte[0x1000];
+        put(bytes, 0x00, 0x46, 0x00, 0x00, 0x80, 0x00, 0x10, 0x09, 0x1B); // sethi a0,0x80; lbi a1,[a0+0x91b]
+        put(bytes, 0x08, 0xE6, 0x23, 0x4E, 0xF2, 0x00, 0x23);             // slti45 a1,3; beqz ta,0x1050
+        put(bytes, 0x0E, 0xFC, 0x20, 0x80, 0xC0, 0x44, 0xF0, 0x10, 0x20); // push25 s2,0; mov55 a2,a0; movi ta,0x1020
+        put(bytes, 0x16, 0x38, 0x17, 0x85, 0x01, 0x40, 0xF0, 0xBC, 0x00, 0xDD, 0x0F); // lh a1,[ta+(a1<<1)]; add ta,a1,ta; jr5 ta
+        put(bytes, 0x20, 0x08, 0, 0x10, 0, 0x18, 0, 0, 0);                // the table
+        for (int each = 0; each < 3; each++) put(bytes, 0x28 + each * 8, 0x84, each + 1, 0xFC, 0xA0); // movi55 a0,n; pop25 s2,0
+        put(bytes, 0x50, 0x84, 0x00, 0xDD, 0x9E);                         // movi55 a0,0; ret5 lp
+        Bench bench = new Bench("NDS32:LE:32:default", 0x1000, bytes, null);
+        JsonObject make = body("{'address': '0x1000', 'name': 'Dispatch'}");
+        bench.test("W8 a function made takes the cases of a switch behind push25 into its body", b -> {
+            String answer = b.owner("/v1/create/function", "createFunction", make).toString();
+            Bench.has(answer, "\"switches\":[{\"at\":\"0x101E\",\"function\":\"0x1000\",\"targets\":3,\"instructions_before\":12,\"instructions\":18");
+            whole(b);
+            Bench.has(b.owner.decompile(b.program.getFunctionManager().getFunctionAt(at(b, 0x1000)))
+                .getDecompiledFunction().getC(), "switch");
+            Bench.hasNot(b.owner("/v1/create/function", "createFunction", make).toString(), "switches");
+        });
+        bench.test("W8 a case in another function leaves the switch as it was and says where; asked again, it joins", b -> {
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            JsonObject answer = b.owner("/v1/create/function", "createFunction", make);
+            Bench.hasNot(answer.toString(), "\"switches\"");
+            Bench.has(answer.get("switches_not_recovered").toString(), "0x1030 is in Other at 0x1030");
+            Bench.check(b.program.getListing().getInstructionAt(at(b, 0x1028)) == null, "a case was decoded");
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3");
+            whole(b);
+        });
+        bench.test("W8 the default is no case of the table: in another function it stops nothing, and that one keeps its code", b -> {
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1050', 'name': 'Shared'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3");
+            Bench.same(b.program.getFunctionManager().getFunctionAt(at(b, 0x1050)).getBody().getNumAddresses(), 4L);
+        });
+        bench.test("W8 a case that flows into another function takes none of its code, and the body keeps a merged part", b -> {
+            // The last case jumps into the middle of Beside: j8 0x1062 at 0x1038.
+            poke(b, 0x1038, 0xD5, 0x15);
+            poke(b, 0x1060, 0x84, 0, 0x84, 1, 0xDD, 0x9E);
+            poke(b, 0x1070, 0x84, 0, 0xDD, 0x9E);
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1060', 'name': 'Beside'}"));
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1070', 'name': 'Part'}"));
+            b.owner("/v1/create/function", "createFunction", make);
+            b.owner("/v1/merge/functions", "mergeFunctions", body("{'into': '0x1000', 'from': '0x1070'}"));
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"reviewed\":true");
+            var functions = b.program.getFunctionManager();
+            Bench.same(functions.getFunctionAt(at(b, 0x1060)).getBody().getNumAddresses(), 6L);
+            Bench.check(functions.getFunctionAt(at(b, 0x1000)).getBody().contains(at(b, 0x1070)), "the merged part went");
+        });
+        bench.test("W8 a case that does not decode, or lies in what another decodes, leaves nothing half done", b -> {
+            // The second target inside the four-byte instruction the first begins.
+            poke(b, 0x1020, 0x20, 0, 0x22, 0);
+            poke(b, 0x1040, 0x46, 0, 0, 0x80);
+            JsonObject answer = b.owner("/v1/create/function", "createFunction", make);
+            Bench.hasNot(answer.toString(), "\"switches\"");
+            Bench.has(answer.toString(), "no instruction decodes at 0x1042");
+            for (long each : new long[] { 0x1038, 0x1040 }) {
+                Bench.check(b.program.getListing().getInstructionAt(at(b, each)) == null, "left decoded: " + each);
+            }
+        });
+        bench.test("W8 a flow override on the jump is told, and the table typed as data stops nothing", b -> {
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            b.owner("/v1/create/function", "createFunction", make);
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            b.owner("/v1/set/data", "setData", body("{'address': '0x1020', 'type': 'short[3]', 'name': 'CaseOffsets'}"));
+            b.owner("/v1/set/flow", "setFlow", body("{'address': '0x101E', 'override': 'call_return'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "a flow override is set on it: CALL_RETURN");
+            b.owner("/v1/set/flow", "setFlow", body("{'address': '0x101E', 'override': 'none'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3");
+        });
+        bench.test("W8 a register a case writes is a reference from it, also when the cases came by a redecode", b -> {
+            // The first case: sethi a0,0xf01; sbi a0,[a0+0x609]; pop25.
+            poke(b, 0x1020, 0x40, 0);
+            poke(b, 0x1060, 0x46, 0, 0x0F, 0x01, 0x10, 0, 0x06, 0x09, 0xFC, 0xA0);
+            b.owner("/v1/create/function", "createFunction", make);
+            b.owner("/v1/redecode", "redecode", body("{'start': '0x1060', 'end': '0x106A', 'reason': 'x'}"));
+            b.owner("/v1/redecode", "redecode", body("{'start': '0x1000', 'end': '0x1020', 'reason': 'x'}"));
+            boolean written = false;
+            for (var each : b.program.getReferenceManager().getReferencesFrom(at(b, 0x1064))) {
+                written |= each.getToAddress().equals(at(b, 0xF01609)) && each.getReferenceType().isWrite();
+            }
+            Bench.check(written, "no write of 0xF01609 from 0x1064");
+        });
+        bench.test("W8 code decoded again keeps the cases of its switch", b -> {
+            b.owner("/v1/create/function", "createFunction", make);
+            JsonObject answer = b.owner("/v1/redecode", "redecode", body("{'start': '0x1000', 'end': '0x1020', 'reason': 'x'}"));
+            Bench.has(answer.toString(), "\"targets\":3");
+            whole(b);
+        });
+        return bench;
+    }
+
+    /** Other code at `offset`, for one case: undone with it. */
+    private static void poke(Bench b, long offset, int... values) throws Exception {
+        byte[] bytes = new byte[values.length];
+        for (int i = 0; i < values.length; i++) bytes[i] = (byte) values[i];
+        int transaction = b.program.startTransaction("other code");
+        b.program.getMemory().setBytes(at(b, offset), bytes);
+        b.program.endTransaction(transaction, true);
+    }
+
+    private static void whole(Bench b) {
+        var held = b.program.getFunctionManager().getFunctionAt(at(b, 0x1000)).getBody();
+        for (long each : new long[] { 0x1028, 0x1030, 0x1038, 0x1050 }) {
+            Bench.check(held.contains(at(b, each)), "0x" + Long.toHexString(each) + " is outside the body " + held);
+        }
+    }
+
     static Bench x64() throws Exception {
         byte[] bytes = new byte[0x1000];
         put(bytes, 0x00, 0x31, 0xC0, 0x90, 0xC3);                         // First: xor eax,eax; nop; ret
@@ -269,6 +382,23 @@ final class WriterCases {
             StringBuilder said = new StringBuilder();
             for (var write : ports.resolve()) said.append(write.port).append(' ').append(write.value).append(';');
             Bench.same(said, "98 129;102 129;");
+        });
+        bench.test("W8 the cases of a 16-bit jump are read as 16-bit code, and one held in another mode is not taken", b -> {
+            poke(b, 0x1A00, 0xFF, 0xE0);                                  // jmp ax
+            poke(b, 0x1A10, 0xB8, 0x01, 0x00, 0xC3);                      // mov ax,1; ret
+            b.owner("/v1/set/code-mode", "setCodeMode", body("{'start': '0x1A00', 'end': '0x1A02', 'bits': 16}"));
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1A00', 'name': 'Real'}"));
+            var real = b.program.getFunctionManager().getFunctionAt(at(b, 0x1A00));
+            var cases = java.util.Map.of(at(b, 0x1A10), 1);
+            Bench.Write join = given -> {
+                JsonObject answer = new JsonObject();
+                answer.addProperty("why", String.valueOf(b.call("joinCases", real, at(b, 0x1A00), cases)));
+                return answer;
+            };
+            Bench.same(Bench.text(b.write("/v1/redecode", join, new JsonObject()), "why"), "null");
+            Bench.same(b.program.getListing().getInstructionAt(at(b, 0x1A10)).getLength(), 3);
+            b.owner("/v1/set/code-mode", "setCodeMode", body("{'start': '0x1A10', 'end': '0x1A14', 'bits': 32}"));
+            Bench.has(Bench.text(b.write("/v1/redecode", join, new JsonObject()), "why"), "another code mode");
         });
         bench.test("/v1/set/code-mode tells a named function whose entry fell inside an instruction", b -> {
             // 31 C0 90 C3 as 16-bit code from 0xFFF's side: decode from one byte later and back.

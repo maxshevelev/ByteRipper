@@ -7091,6 +7091,11 @@ public class Owner {
         } else {
             answer.addProperty("standby", "this Ghidra has no nds32-standby-1: standby sites left as they are");
         }
+        // The switches whose cases no analysis joined (§18 W8), before the flash:
+        // their code uses it too.
+        java.util.List<Function> functions = new java.util.ArrayList<>();
+        for (Function function : program.getFunctionManager().getFunctions(true)) functions.add(function);
+        for (Function function : functions) recoverSwitches(function, answer);
         // The flash past the image, last: what counts is a reference from
         // code, and the steps above decode more of it.
         try {
@@ -7425,13 +7430,20 @@ public class Owner {
                     : answer.has("enum") && !answer.get("enum").isJsonNull() ? answer.get("enum").getAsString()
                     : string(body, "enum", null);
             };
+            // Every type a text defined joins, not its last alone (§16 T8).
+            JsonArray list = new JsonArray();
+            if (kind.equals("types") && !equate && answer.has("definitions")) {
+                for (JsonElement each : answer.getAsJsonArray("definitions")) {
+                    JsonObject defined = each.getAsJsonObject();
+                    if (!defined.has("inline")) list.add(defined.get("name").getAsString());
+                }
+            }
             if (member == null && equate) throw new Failure(400, "an equate joins a group through its enum: give `enum`");
             if (member == null) throw new Failure(400, "this write names nothing a group takes; set the group with ghidra_group");
             JsonObject join = new JsonObject();
             join.addProperty("name", group);
             JsonObject add = new JsonObject();
-            JsonArray list = new JsonArray();
-            list.add(member);
+            if (list.isEmpty()) list.add(member);
             add.add(kind, list);
             join.add("add", add);
             setGroup(join);
@@ -8984,7 +8996,10 @@ public class Owner {
         // the register find no write from it. Also for one already there, so
         // asking again gives a function made before this its references; one
         // that is there is not added twice.
+        // The cases of its switches first: their instructions make theirs too.
         int referencesBefore = referencesFrom(function);
+        JsonObject switches = new JsonObject();
+        recoverSwitches(function, switches);
         new ghidra.app.plugin.core.analysis.ConstantPropagationAnalyzer()
             .analyzeLocation(program, at, function.getBody(), TaskMonitor.DUMMY);
         int referencesAdded = referencesFrom(function) - referencesBefore;
@@ -9006,6 +9021,7 @@ public class Owner {
         answer.addProperty("size", function.getBody().getNumAddresses());
         if (referencesAdded > 0) answer.addProperty("references_added", referencesAdded);
         if (tailCalls.size() > 0) answer.add("tail_calls", tailCalls);
+        for (String key : switches.keySet()) answer.add(key, switches.get(key));
         if (bodiesBefore != null) {
             // A neighbour whose body the new function took bytes from, or
             // that lost its body to the tail-call marks, is said by name.
@@ -10424,9 +10440,202 @@ public class Owner {
         }
         JsonObject settled = new JsonObject();
         settled.add("functions", functions);
+        for (Address entry : touched) {
+            Function function = program.getFunctionManager().getFunctionAt(entry);
+            if (function != null) recoverSwitches(function, settled);
+        }
         if (removed.size() > 0) settled.add("functions_removed", removed);
         if (inside.size() > 0) settled.add("entries_inside_instructions", inside);
         return settled;
+    }
+
+    /**
+     * The cases of the function's switches joined to its body (TOOL_CONTRACTS
+     * §18 W8): each computed jump without targets gets those the decompiler
+     * reads from its table. Not by Ghidra's own command, which takes every
+     * table of the function, looks at no result and lays the body anew: that
+     * takes code from the functions beside it. A case may hold a switch of its
+     * own, so it goes on while a round finds one. `answer` gets `switches`
+     * and `switches_not_recovered`, where there are any.
+     */
+    private void recoverSwitches(Function function, JsonObject answer) throws Exception {
+        java.util.Map<Address, String> left = new java.util.TreeMap<>();
+        JsonArray found = new JsonArray();
+        long before = instructionsOf(function);
+        // What the review said of the function is said without these cases.
+        boolean reviewed = function.getSymbol().getSource() == SourceType.USER_DEFINED
+            || ExportCode.reviewPlate(function) != null || ExportCode.stepComments(function) > 0;
+        for (Instruction each : program.getListing().getInstructions(function.getBody(), true)) {
+            // An override hides the jump from the decompiler; it is the review's to take off.
+            var flow = each.getPrototype().getFlowType(each.getInstructionContext());
+            if (flow.isJump() && flow.isComputed() && targetsOf(each.getMinAddress()) == 0
+                && each.getFlowOverride() != ghidra.program.model.listing.FlowOverride.NONE) {
+                left.put(each.getMinAddress(), "a flow override is set on it: " + each.getFlowOverride());
+            }
+        }
+        for (boolean more = true; more; ) {
+            more = false;
+            java.util.List<Address> jumps = openJumps(function);
+            jumps.removeAll(left.keySet());
+            if (jumps.isEmpty()) break;
+            decompiled.remove(function.getEntryPoint());
+            var high = decompile(function).getHighFunction();
+            java.util.Map<Address, ghidra.program.model.pcode.JumpTable> tables = new java.util.HashMap<>();
+            if (high != null) for (var table : high.getJumpTables()) tables.put(table.getSwitchAddress(), table);
+            for (Address at : jumps) {
+                var table = tables.get(at);
+                java.util.Map<Address, Integer> cases = table == null ? java.util.Map.of() : casesOf(table);
+                String why = high == null ? "the function does not decompile"
+                    : cases.isEmpty() ? "the decompiler finds no table"
+                    // One target more than values is the default; a second is a row it read no value for.
+                    : table.getCases().length - table.getLabelValues().length > 1 ? "the decompiler gives a row of its table no value"
+                    : joinCases(function, at, cases);
+                if (why != null) { left.put(at, why); continue; }
+                JsonObject item = new JsonObject();
+                item.addProperty("at", hex(at));
+                item.addProperty("function", hex(function.getEntryPoint()));
+                item.addProperty("targets", cases.size());
+                found.add(item);
+                more = true;
+            }
+        }
+        if (!found.isEmpty()) {
+            decompiled.remove(function.getEntryPoint());
+            // As for a function made here: a register address built in a case is a reference (issue a34de635).
+            new ghidra.app.plugin.core.analysis.ConstantPropagationAnalyzer()
+                .analyzeLocation(program, function.getEntryPoint(), function.getBody(), TaskMonitor.DUMMY);
+            JsonArray switches = answer.has("switches") ? answer.getAsJsonArray("switches") : new JsonArray();
+            for (JsonElement each : found) {
+                JsonObject item = each.getAsJsonObject();
+                item.addProperty("instructions_before", before);
+                item.addProperty("instructions", instructionsOf(function));
+                if (reviewed) item.addProperty("reviewed", true);
+                if (states.link(function) != null) item.addProperty("linked", true);
+                switches.add(item);
+            }
+            answer.add("switches", switches);
+        }
+        if (left.isEmpty()) return;
+        JsonArray told = answer.has("switches_not_recovered") ? answer.getAsJsonArray("switches_not_recovered") : new JsonArray();
+        for (var each : left.entrySet()) {
+            JsonObject item = new JsonObject();
+            item.addProperty("at", hex(each.getKey()));
+            item.addProperty("function", hex(function.getEntryPoint()));
+            item.addProperty("why", each.getValue());
+            told.add(item);
+        }
+        answer.add("switches_not_recovered", told);
+    }
+
+    private long instructionsOf(Function function) {
+        long count = 0;
+        for (Instruction each : program.getListing().getInstructions(function.getBody(), true)) count++;
+        return count;
+    }
+
+    /** The body's computed jumps that refer to no target. */
+    private java.util.List<Address> openJumps(Function function) {
+        java.util.List<Address> open = new java.util.ArrayList<>();
+        for (Instruction instruction : program.getListing().getInstructions(function.getBody(), true)) {
+            var flow = instruction.getFlowType();
+            if (flow.isJump() && flow.isComputed() && targetsOf(instruction.getMinAddress()) == 0) open.add(instruction.getMinAddress());
+        }
+        return open;
+    }
+
+    /** How many places the jump at `at` refers to as its targets. */
+    private int targetsOf(Address at) {
+        java.util.Set<Address> targets = new java.util.HashSet<>();
+        for (Reference each : program.getReferenceManager().getReferencesFrom(at)) {
+            if (each.getReferenceType().isJump()) targets.add(each.getToAddress());
+        }
+        return targets.size();
+    }
+
+    /**
+     * The table's targets, each with its first value. The default is none of
+     * them: the bound check goes there, and the decompiler adds it with no
+     * value or with this one (`DecompilerSwitchAnalysisCmd.isDefaultCase`).
+     */
+    private static java.util.Map<Address, Integer> casesOf(ghidra.program.model.pcode.JumpTable table) {
+        java.util.Map<Address, Integer> cases = new java.util.TreeMap<>();
+        Address[] targets = table.getCases();
+        Integer[] values = table.getLabelValues();
+        for (int i = 0; i < targets.length && i < values.length; i++) {
+            if (values[i] != 0xbad1abe1) cases.putIfAbsent(targets[i], values[i]);
+        }
+        return cases;
+    }
+
+    /**
+     * Every case decoded, referred to by the jump and in the body, or nothing
+     * changed and the reason. The body keeps what it had, a merged part too,
+     * and takes nothing another function holds.
+     */
+    private String joinCases(Function function, Address at, java.util.Map<Address, Integer> cases) throws Exception {
+        var listing = program.getListing();
+        Instruction jump = listing.getInstructionAt(at);
+        AddressSet fresh = new AddressSet();
+        for (Address target : cases.keySet()) {
+            var block = program.getMemory().getBlock(target);
+            if (block == null || !block.isExecute() || !block.isInitialized()) return hex(target) + " is outside the code";
+            Function holding = program.getFunctionManager().getFunctionContaining(target);
+            if (holding != null && !holding.equals(function)) {
+                return hex(target) + " is in " + holding.getName() + " at " + hex(holding.getEntryPoint());
+            }
+            if (listing.getDefinedDataContaining(target) != null) return hex(target) + " is defined data";
+            Instruction held = listing.getInstructionContaining(target);
+            if (held != null && !held.getMinAddress().equals(target)) return hex(target) + " is inside an instruction";
+            if (held != null && codeBits(held) != codeBits(jump)) return hex(target) + " is decoded in another code mode";
+            if (held == null) fresh.add(target);
+        }
+        if (!fresh.isEmpty()) {
+            var command = new ghidra.app.cmd.disassemble.DisassembleCommand(fresh, null, true);
+            // In the jump's own mode: 16-bit code's cases are 16-bit code.
+            var context = program.getProgramContext();
+            var mode = context.getBaseContextRegister() == null ? null
+                : context.getRegisterValue(context.getBaseContextRegister(), at);
+            if (mode != null) command.setInitialContext(context.getFlowValue(mode));
+            command.applyTo(program, TaskMonitor.DUMMY);
+            for (Address target : cases.keySet()) {
+                if (listing.getInstructionAt(target) != null) continue;
+                // Decoded for this alone: taken back, so nothing is left half done.
+                AddressSetView decoded = command.getDisassembledAddressSet();
+                if (decoded != null) for (var range : decoded) listing.clearCodeUnits(range.getMinAddress(), range.getMaxAddress(), false);
+                return "no instruction decodes at " + hex(target);
+            }
+        }
+        for (Address target : cases.keySet()) {
+            jump.addMnemonicReference(target, ghidra.program.model.symbol.RefType.COMPUTED_JUMP, SourceType.ANALYSIS);
+        }
+        labelCases(at, cases);
+        AddressSet body = new AddressSet(ghidra.app.cmd.function.CreateFunctionCmd.getFunctionBody(program, function.getEntryPoint(), TaskMonitor.DUMMY));
+        // A jump the entry's flow does not reach, in a merged part, still has its cases here.
+        for (Address target : cases.keySet()) {
+            if (!body.contains(target)) {
+                body.add(ghidra.app.cmd.function.CreateFunctionCmd.getFunctionBody(program, target, TaskMonitor.DUMMY));
+            }
+        }
+        java.util.Iterator<Function> others = program.getFunctionManager().getFunctionsOverlapping(body);
+        java.util.List<AddressSetView> held = new java.util.ArrayList<>();
+        while (others.hasNext()) {
+            Function other = others.next();
+            if (!other.equals(function)) held.add(other.getBody());
+        }
+        for (AddressSetView each : held) body.delete(each);
+        body.add(function.getBody());
+        function.setBody(body);
+        return null;
+    }
+
+    /** The names Ghidra's analysis gives a switch: `switchD_<jump>::caseD_<value>`. A label a review gave stays the first. */
+    private void labelCases(Address at, java.util.Map<Address, Integer> cases) throws Exception {
+        var symbols = program.getSymbolTable();
+        var space = symbols.getOrCreateNameSpace(program.getGlobalNamespace(), "switchD_" + at, SourceType.ANALYSIS);
+        symbols.createLabel(at, "switchD", space, SourceType.ANALYSIS);
+        for (var each : cases.entrySet()) {
+            symbols.createLabel(each.getKey(), "caseD_" + Integer.toHexString(each.getValue()), space, SourceType.ANALYSIS);
+        }
     }
 
     /**

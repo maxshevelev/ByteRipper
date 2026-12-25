@@ -67,6 +67,29 @@ final class TypeCases {
             b.refused("invalid", x -> x.define("typedef enum _E { EA = 1, EB = 0x1234 } E;"));
             Bench.hasNot(b.c("E"), "1234");
         });
+        bench.test("T8 size and group are said of every type the text defines (5e9833a2)", b -> {
+            JsonObject answer = b.typeGrouped(Bench.body("c", "typedef enum _E1 { E1A = 1 } E1; typedef enum _E2 { E2A = 2 } E2;"
+                + " typedef struct _S8 { E1 A; struct { int F; } In; } S8;", "size", 1, "group", "Flash"));
+            Bench.same(Bench.number(b.held("E1"), "size") + " " + Bench.number(b.held("E2"), "size"), "1 1");
+            String groups = b.call("groups").toString();
+            for (String name : new String[] {"\"E1\"", "\"E2\"", "\"S8\""}) Bench.has(groups, name);
+            Bench.hasNot(groups, "S8_In");
+            Bench.has(answer.get("definitions").toString(), "\"inline\":true");
+        });
+        bench.test("T8 a size one of the enums does not fit, or with no enum, refuses the call", b -> {
+            b.refused("invalid", x -> x.type(Bench.body("c", "typedef enum _E1 { E1A = 0x1234 } E1; typedef enum _E2 { E2A = 2 } E2;", "size", 1)));
+            Bench.same(b.held("E2"), null);
+            b.refused("invalid", x -> x.type(Bench.body("c", "typedef struct _S { int A; } S;", "size", 1)));
+        });
+        bench.test("T8 a raw value that means nothing is exact, or refused", b -> {
+            b.define("typedef struct _D { unsigned long long A; } D;");
+            JsonObject answer = b.type("{\"name\": \"D\", \"display\": {\"A\": {\"kind\": \"hex\", \"none\": [0, -1, \"0xFFFFFFFFFFFFFFFE\"]}}}");
+            Bench.has(answer.get("display").toString(), "[0,-1,-2]");
+            for (String bad : new String[] {"1.8446744073709552e+19", "18446744073709551615", "1.5", "\"FF\"", "\"0x10000000000000000\""}) {
+                b.refused("invalid", x -> x.type("{\"name\": \"D\", \"display\": {\"A\": {\"kind\": \"hex\", \"none\": [" + bad + "]}}}"));
+            }
+            Bench.has(b.type("{\"name\": \"D\"}").toString(), "[0,-1,-2]");
+        });
         bench.test("T1 inline types of two texts are two types", b -> {
             b.define("typedef struct _ONE { struct { int F; } In; int (*Call)(int A); } ONE;");
             String one = b.c("ONE");

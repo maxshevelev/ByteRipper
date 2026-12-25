@@ -31,7 +31,8 @@ extension GhidraTools {
                 "names": AgentSchema.strings("The types to name the library of."),
                 "library": AgentSchema.string("Their library."),
                 "reason": AgentSchema.string("What shows it: a header, a GUID, the modules that use it.")
-            ], required: ["bits"])
+            ], required: ["bits"]),
+            annotations: .edit
         ) { call in
             let arguments = call.arguments
             let names = try arguments.strings("names")

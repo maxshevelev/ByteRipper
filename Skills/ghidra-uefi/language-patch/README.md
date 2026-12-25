@@ -625,6 +625,37 @@ The instruction text, bytes, lengths and flow do not change.
 - At a new Ghidra version the script stops at `nds32.sinc`, as for
   `nds32-standby-1`.
 
+# The NDS32 language patch: push25 (nds32-push25-1)
+
+`nds32-push25-1.patch` changes `push25` in the same `nds32.sinc`, on top of
+`nds32-bmski33-1`.
+
+## What it corrects
+
+`PUSH25 Re, imm` with Re of 1 to 3 also sets `s2` (R8) to its own address with
+the two low bits clear, as the AndeStar V3 manual gives it. Stock does it behind
+a branch inside the instruction, `if (re2 < 1) goto <end>`, and from the `pc`
+register, which nothing in the language writes. The branch is on a constant, but
+it ends the block: where a compiler puts `push25` between a switch's bound check
+and its table, the decompiler does not see the check, reads the table without an
+end and fails with "Bad instruction count exceeded", or prints a jump through a
+pointer. The patch sets `s2` where Re is already known, with no branch, from the
+instruction's address.
+
+In ItEcNmF701 the functions at 0x19284, 0x194E4, 0x1A590, 0x1A664 and 0x1C374
+come out as switches of 11, 11, 5, 5 and 7 cases; stock gives none of them. One
+without a `push25` before its table (0x18144) reads the same in both.
+
+## What depends on it
+
+- The marker names it as the other two, `+NDS32:nds32-push25-1`.
+- The language id and version stay as they are, and the text, bytes and lengths
+  of the instructions too. A project made before takes the new p-code at once,
+  but the cases of a switch join a function's body only when it is asked:
+  `ghidra_ec_reapply` for the module, `ghidra_function_create` for one function
+  (TOOL_CONTRACTS §18 W8).
+- A load through `s2` (`lwi45.fe`) reads from a known address now.
+
 # The decompiler patch: pieces of a wide bit-field structure (flat-bitfields-1)
 
 `flat-bitfields-1.patch` is applied after `compare-switch-1`. It changes
