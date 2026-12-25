@@ -40,6 +40,31 @@ final class UEFITypesTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: whole, encoding: .utf8), "first")
     }
 
+    /// Several processes put one file in place at once: none fails, and the
+    /// file is never missing once it was there.
+    func testAFileManyPutInPlaceIsNeverMissing() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let lock = NSLock()
+        var failures: [String] = []
+        for round in 0..<100 {
+            let target = root.appendingPathComponent("guids-\(round).csv")
+            DispatchQueue.concurrentPerform(iterations: 8) { each in
+                let made = root.appendingPathComponent("made-\(round)-\(each)")
+                do {
+                    try Data("whole".utf8).write(to: made)
+                    try UEFITypes.keep(made, as: target, unless: target)
+                    guard try String(contentsOf: target, encoding: .utf8) == "whole" else { throw CocoaError(.fileReadCorruptFile) }
+                } catch {
+                    lock.lock(); failures.append("\(round): \(error)"); lock.unlock()
+                }
+            }
+        }
+        XCTAssertEqual(failures, [])
+    }
+
     /// The table built here from the cached EDK2 and catalogue equals the
     /// cached one; skipped where no cache was built on this machine.
     func testTheTableEqualsTheCachedOne() throws {

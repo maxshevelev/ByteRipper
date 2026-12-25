@@ -217,12 +217,18 @@ public enum UEFITypes {
     static func keep(_ made: URL, as target: URL, unless whole: URL) throws {
         let fm = FileManager.default
         if fm.fileExists(atPath: whole.path) { return }
-        try? fm.removeItem(at: target)
-        do {
-            try fm.moveItem(at: made, to: target)
-        } catch {
-            guard fm.fileExists(atPath: whole.path) else { throw error }
+        // Beside its place first, on the same volume, where `rename` puts a
+        // file over another in one step: removed before, the one a third
+        // process had just put there would be missing for a moment.
+        let staged = target.appendingPathExtension("part-\(UUID().uuidString)")
+        try fm.moveItem(at: made, to: staged)
+        defer { try? fm.removeItem(at: staged) }
+        // Not over a folder with something in it: an unfinished one gives way.
+        for _ in 0..<3 {
+            if rename(staged.path, target.path) == 0 || fm.fileExists(atPath: whole.path) { return }
+            try? fm.removeItem(at: target)
         }
+        throw GhidraHostError(.install, "\(target.path) could not be put in place")
     }
 
     // MARK: - The GUID table
