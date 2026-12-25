@@ -398,7 +398,13 @@ final class GhidraHostTypeProposalTests: XCTestCase {
 
         let dry = try json(await host.publishPreview(taker))
         XCTAssertEqual(dry["types_agreed"] as? [String], [id], "\(dry)")
-        _ = try await host.publish(taker, by: "agent")
+        // The merge was over the program with the agreed text in it, and that text went again (M6).
+        XCTAssertEqual(dry["before_type_steps"] as? Bool, true, "\(dry)")
+        let foretold = try XCTUnwrap(dry["types_version"] as? Int, "\(dry)")
+        let still = try json(await host.read(taker, "/v1/type?name=TAKEN_PPI"))["program"] as? [String: Any]
+        XCTAssertFalse((still?["c"] as? String ?? "Flags").contains("Flags"), "\(String(describing: still))")
+        let made = try await host.publish(taker, by: "agent")
+        XCTAssertEqual(made.typesVersion, foretold)
         let shared = try json(await host.read(writer, "/v1/type?name=TAKEN_PPI"))["shared"] as? [String: Any]
         XCTAssertTrue((shared?["c"] as? String ?? "").contains("Flags"), "\(String(describing: shared))")
         XCTAssertEqual(shared?["description"] as? String, "The PPI the taker reads Flags of, at +0x04.",

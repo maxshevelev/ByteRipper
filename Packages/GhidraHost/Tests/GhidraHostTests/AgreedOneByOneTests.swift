@@ -46,6 +46,30 @@ final class AgreedOneByOneTests: XCTestCase {
         XCTAssertEqual(outcome.refused.map(\.item), ["a", "b"])
     }
 
+    /// M6: what the publish only warns of ends no dry run, and it decides without that step as the publish does.
+    func testAStepThatFailsIsLeftOutWithWhatComesAfterIt() async {
+        var calls: [[String]] = []
+        func hold(_ steps: [String], failing: String?) async -> (steps: [String], failed: String?) {
+            calls = []
+            return await GhidraHost.stepsThatHold(steps, after: ["restore"]) { asked in
+                calls.append(asked)
+                if asked.last == failing { throw GhidraHostError(.owner, "broke") }
+            }
+        }
+        let all = await hold(["refresh", "adopt"], failing: nil)
+        XCTAssertEqual(all.steps, ["restore", "refresh", "adopt"])
+        XCTAssertNil(all.failed)
+        let adopt = await hold(["refresh", "adopt"], failing: "adopt")
+        XCTAssertEqual(adopt.steps, ["restore", "refresh"])
+        XCTAssertNotNil(adopt.failed)
+        let refresh = await hold(["refresh", "adopt"], failing: "refresh")
+        XCTAssertEqual(refresh.steps, ["restore"])
+        XCTAssertEqual(calls.count, 1)
+        let none = await hold([], failing: nil)
+        XCTAssertEqual(none.steps, ["restore"])
+        XCTAssertEqual(calls, [])
+    }
+
     func testNoneAndOneAreNotTriedTwice() async {
         let none = await run([]) { _, _ in true }
         XCTAssertEqual(none.calls, [])

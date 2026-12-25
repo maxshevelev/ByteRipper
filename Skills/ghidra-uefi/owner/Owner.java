@@ -491,7 +491,7 @@ public class Owner {
                     case "/v1/types/board-members" -> boardMembersOf(body(exchange));
                     case "/v1/boards" -> { setBoards(body(exchange)); yield identity(); }
                     case "/v1/types/restore" -> write(exchange, this::restoreOwn);
-                    case "/v1/types/restore/check" -> { requireLease(exchange); yield checkRestore(body(exchange)); }
+                    case "/v1/types/rehearse" -> { requireLease(exchange); yield rehearse(body(exchange)); }
                     case "/v1/type/check" -> checked(exchange);
                     default -> null;
                 };
@@ -2235,8 +2235,10 @@ public class Owner {
      */
     private JsonObject typesMerge(HttpExchange exchange) throws Exception {
         requireLease(exchange);
-        boolean take = "1".equals(query(exchange.getRequestURI().getRawQuery()).get("take_type_conflicts"));
-        JsonObject body = body(exchange);
+        return typesMerge("1".equals(query(exchange.getRequestURI().getRawQuery()).get("take_type_conflicts")), body(exchange));
+    }
+
+    private JsonObject typesMerge(boolean take, JsonObject body) throws Exception {
         if (body.has("check") && body.get("check").getAsBoolean()) {
             JsonArray moved = new JsonArray();
             File target = archiveNamed(body);
@@ -2256,8 +2258,10 @@ public class Owner {
         }
         java.util.Set<String> names = new java.util.HashSet<>();
         if (body.has("take")) for (JsonElement name : body.getAsJsonArray("take")) names.add(name.getAsString());
-        Merge merge = mergeReviewTypes(true, take, archiveNamed(body), names,
-            body.has("descriptions") ? body.getAsJsonObject("descriptions") : new JsonObject());
+        // `first`: a dry run's, the publish's steps before this merge.
+        Merge merge = rehearsing(body.has("first") ? body.getAsJsonArray("first") : null, last ->
+            mergeReviewTypes(true, take, archiveNamed(body), names,
+                body.has("descriptions") ? body.getAsJsonObject("descriptions") : new JsonObject()));
         JsonObject answer = new JsonObject();
         answer.addProperty("changed", merge.written || merge.changed);
         JsonArray added = new JsonArray();
@@ -3378,16 +3382,44 @@ public class Owner {
         return answer;
     }
 
-    /** `/v1/types/restore/check`: what `restoreOwn` would refuse, for a dry run; always rolled back. */
-    JsonObject checkRestore(JsonObject body) throws Exception {
-        int transaction = program.startTransaction("check agreed types");
+    /**
+     * `/v1/types/rehearse`: a publish's own steps on the types, one after
+     * another, always rolled back; the last one's answer (TOOL_CONTRACTS M6).
+     */
+    JsonObject rehearse(JsonObject body) throws Exception {
+        return rehearsing(body.getAsJsonArray("first"), last -> last == null ? identity() : last);
+    }
+
+    /**
+     * What `then` says of the program as the steps `first` leave it: the calls
+     * a publish makes before it decides on the types. Always rolled back.
+     */
+    private <T> T rehearsing(JsonArray first, Rehearsed<T> then) throws Exception {
+        if (first == null || first.isEmpty()) return then.read(null);
+        int transaction = program.startTransaction("rehearse a publish's types");
         try {
-            restoreOwn(body);
-            return identity();
+            JsonObject last = null;
+            for (JsonElement each : first) {
+                JsonObject step = each.getAsJsonObject(), body = step.getAsJsonObject("body");
+                last = switch (step.get("call").getAsString()) {
+                    case "/v1/types/restore" -> restoreOwn(body);
+                    case "/v1/types/refresh" -> refreshTaken(body);
+                    case "/v1/types/adopt" -> adoptShared(body);
+                    default -> throw new Failure(400, "no step of a publish: " + step.get("call").getAsString());
+                };
+                // As each does when it is committed (`endTransaction`).
+                efiApiFunctionTypes(program);
+                hexUint8(program);
+                typesNow.clear();
+            }
+            return then.read(last);
         } finally {
             program.endTransaction(transaction, false);
+            typesNow.clear();
         }
     }
+
+    private interface Rehearsed<T> { T read(JsonObject last) throws Exception; }
 
     /**
      * A proposal keeps a type as it is printed, and a function type is printed
@@ -8407,7 +8439,7 @@ public class Owner {
             || path.equals("/v1/boards") || path.equals("/v1/types/board-members")
             || path.equals("/v1/types/restore")
             // A check, always rolled back: nothing of it is a write.
-            || path.equals("/v1/type/check") || path.equals("/v1/types/restore/check")) return null;
+            || path.equals("/v1/type/check") || path.equals("/v1/types/rehearse")) return null;
         return path.substring(4).replace('/', '_').replace('-', '_');
     }
 

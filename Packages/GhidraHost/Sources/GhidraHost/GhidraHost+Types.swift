@@ -220,6 +220,15 @@ extension GhidraHost {
         var boardMembers: [BoardMember] = []
     }
 
+    /// The owner's merge of the review's types; in a dry run, over the program
+    /// as the publish's steps before it would leave it (M6). Each merge makes
+    /// them again, so a dry run with a large refresh is slow.
+    func mergeCall(_ module: SHA256Digest, _ path: String, body: [String: Any]) async throws -> Data {
+        var body = body
+        if let first = Self.rehearsal?.steps, !first.isEmpty { body["first"] = first.map(\.json) }
+        return try await typesCall(module, path, body: try JSONSerialization.data(withJSONObject: body))
+    }
+
     /// The publish's types decided while it holds the store: merged into a
     /// copy of the current version, refused when one would replace a type the
     /// archive holds, and the next version when the copy changed.
@@ -232,8 +241,7 @@ extension GhidraHost {
         var (folder, current) = try await archiveWorkingCopy(bits: bits)
         defer { try? FileManager.default.removeItem(at: folder) }
         let moved = try await movedProposals(module, folder: folder)
-        var merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
-            withJSONObject: ["archive": folder.path])))
+        var merged = TypesMerged(try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path]))
         if !merged.unlabelled.isEmpty {
             return TypesDecision(merged: merged, bits: bits, refusal: Self.libraryRefusal(merged.unlabelled, bits: bits))
         }
@@ -259,8 +267,8 @@ extension GhidraHost {
                 // version the refused merge read.
                 try? FileManager.default.removeItem(at: folder)
                 (folder, current) = try await archiveWorkingCopy(bits: bits)
-                merged = TypesMerged(try await typesCall(module, "/v1/types/merge?take_type_conflicts=1",
-                                                         body: try JSONSerialization.data(withJSONObject: ["archive": folder.path])))
+                merged = TypesMerged(try await mergeCall(module, "/v1/types/merge?take_type_conflicts=1",
+                                                         body: ["archive": folder.path]))
                 proposals = cover.proposals
                 takenAsOrigin = cover.rest
             }
@@ -276,8 +284,8 @@ extension GhidraHost {
             if blocking.isEmpty {
                 try? FileManager.default.removeItem(at: folder)
                 (folder, current) = try await archiveWorkingCopy(bits: bits)
-                merged = TypesMerged(try await typesCall(module, "/v1/types/merge?take_type_conflicts=1",
-                                                         body: try JSONSerialization.data(withJSONObject: ["archive": folder.path])))
+                merged = TypesMerged(try await mergeCall(module, "/v1/types/merge?take_type_conflicts=1",
+                                                         body: ["archive": folder.path]))
                 takenAsOrigin = replacements
             }
         }
@@ -305,8 +313,7 @@ extension GhidraHost {
         var (folder, current) = try await archiveWorkingCopy(bits: bits)
         defer { try? FileManager.default.removeItem(at: folder) }
         let moved = try await movedProposals(module, folder: folder)
-        var merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
-            withJSONObject: ["archive": folder.path])))
+        var merged = TypesMerged(try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path]))
         if !merged.unlabelled.isEmpty {
             return TypesDecision(merged: merged, bits: bits, refusal: Self.libraryRefusal(merged.unlabelled, bits: bits))
         }
@@ -327,8 +334,7 @@ extension GhidraHost {
         while !take.isEmpty {
             try? FileManager.default.removeItem(at: folder)
             (folder, current) = try await archiveWorkingCopy(bits: bits)
-            merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
-                withJSONObject: ["archive": folder.path, "take": take.sorted()] as [String: Any])))
+            merged = TypesMerged(try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path, "take": take.sorted()]))
             // A type made of one that stays the module's own is not taken: its
             // proposal then goes out whole (§16.1 L2), which may hold back
             // another, so the rest is merged again on a fresh copy.
@@ -346,8 +352,7 @@ extension GhidraHost {
             if take.isEmpty {
                 try? FileManager.default.removeItem(at: folder)
                 (folder, current) = try await archiveWorkingCopy(bits: bits)
-                merged = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
-                    withJSONObject: ["archive": folder.path])))
+                merged = TypesMerged(try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path]))
             }
         }
         let origin = merged.taken.filter { own.contains($0) }

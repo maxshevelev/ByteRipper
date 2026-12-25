@@ -131,7 +131,7 @@ extension GhidraHost {
         if typeProposals != nil {
             do {
                 let agreed = try await applicableTaken(module, warnings: &done.warnings)
-                let outcome = await restoreAgreed(agreed, module: module, path: "/v1/types/restore")
+                let outcome = await restoreAgreed(agreed) { _ = try await typesCall(module, $0.call, body: $0.body) }
                 restored = Set(outcome.restored.flatMap { Self.toRestore([$0]).texts.keys })
                 done.warnings += outcome.refused.map { refusal in
                     PublishWarning(.typesRefresh, "the agreed proposal \(refusal.item.id) of "
@@ -143,12 +143,8 @@ extension GhidraHost {
             }
         }
         do {
-            var body: [String: Any] = ["migrate": migrates(module)]
-            if let book = typeProposals {
-                let retake = await book.appliedTaken(module: module.hex)
-                if !retake.isEmpty { body["retake"] = retake }
-            }
-            let data = try await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(withJSONObject: body))
+            let step = try TypesStep("/v1/types/refresh", await refreshBody(module))
+            let data = try await typesCall(module, step.call, body: step.body)
             struct Answer: Decodable {
                 var renamed: [RenamedType]?
                 var setAside: [SetAsideType]?
@@ -216,17 +212,42 @@ extension GhidraHost {
         (try? project(module).state())?.module.kind != "EC"
     }
 
-    /// Makes the agreed proposals' texts the module's own through `path`, one
+    /// Makes the agreed proposals' texts the module's own through `apply`, one
     /// proposal whole or not at all (TOOL_CONTRACTS §16.1 L2). Those that only
     /// describe have no text and are in neither list.
-    private func restoreAgreed(_ proposals: [TypeProposalBook.Proposal], module: SHA256Digest, path: String) async
+    private func restoreAgreed(_ proposals: [TypeProposalBook.Proposal], _ apply: (TypesStep) async throws -> Void) async
         -> (restored: [TypeProposalBook.Proposal], refused: [(item: TypeProposalBook.Proposal, why: String)]) {
         await Self.eachWhole(proposals.filter { !Self.toRestore([$0]).texts.isEmpty }) { some in
             let (texts, descriptions) = Self.toRestore(some)
-            _ = try await self.typesCall(module, path, body: try JSONSerialization.data(
-                withJSONObject: ["types": texts, "descriptions": descriptions] as [String: Any]))
+            try await apply(try TypesStep("/v1/types/restore", ["types": texts, "descriptions": descriptions]))
         }
     }
+
+    /// One call a publish makes on the module's types before it decides.
+    struct TypesStep: Sendable {
+        let call: String
+        let body: Data
+
+        init(_ call: String, _ body: [String: Any]) throws {
+            self.call = call
+            self.body = try JSONSerialization.data(withJSONObject: body)
+        }
+
+        var json: [String: Any] { ["call": call, "body": (try? JSONSerialization.jsonObject(with: body)) ?? [:]] }
+    }
+
+    /// What a dry run does in place of `refreshTaken`: the same steps, made
+    /// and rolled back by each question asked of the owner (M6).
+    struct TypesRehearsal: Sendable {
+        var steps: [TypesStep] = []
+        /// The agreed proposals whose texts the steps make the module's own.
+        var restored: Set<String> = []
+        var warnings: [PublishWarning] = []
+        /// `types_refresh` of the answer; nil when the owner could not say.
+        var refresh: Data?
+    }
+
+    @TaskLocal static var rehearsal: TypesRehearsal?
 
     /// Whether the owner refused what it was asked, and not the lease.
     private static func isRefusal(_ error: Error) -> Bool {
@@ -281,44 +302,92 @@ extension GhidraHost {
         return (texts, descriptions)
     }
 
-    /// The agreed proposals the publish would apply first (M6), asked of the
-    /// owner without a change; what it would refuse is a warning, as there.
-    func agreedPreview(_ module: SHA256Digest) async -> (ids: [String], warnings: [PublishWarning]) {
-        guard typeProposals != nil else { return ([], []) }
-        var warnings: [PublishWarning] = []
-        do {
-            let proposals = try await applicableTaken(module, dry: true, warnings: &warnings)
-            let outcome = await restoreAgreed(proposals, module: module, path: "/v1/types/restore/check")
-            warnings += outcome.refused.map { refusal in
-                PublishWarning(.typesRefresh, "the agreed proposal \(refusal.item.id) of "
-                    + "\(refusal.item.names.sorted().joined(separator: ", ")) cannot be made the module's own again: \(refusal.why)"
-                    // Every check is rolled back, so none sees another's types.
-                    + (outcome.restored.isEmpty && outcome.refused.count == 1 ? "" : "; each was checked by itself, and the publish "
-                        + "tries it again after the others"))
-            }
-            return (outcome.restored.map(\.id), warnings)
-        } catch {
-            warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the shared types: \(error)"))
-            return ([], warnings)
+    /// `first` and as many of `steps` as the owner makes over them, and why the next one fails.
+    static func stepsThatHold<Step>(_ steps: [Step], after first: [Step], _ ask: ([Step]) async throws -> Void) async
+        -> (steps: [Step], failed: String?) {
+        var held = first
+        for step in steps {
+            do { try await ask(held + [step]) } catch { return (held, "\(error)") }
+            held.append(step)
         }
+        return (held, nil)
     }
 
-    /// What `refreshTaken` would do, nothing written: the publish preview's
-    /// `types_refresh` — held types given their own name back (`renamed`) or that cannot
-    /// have it (`set_aside`), taken types the archive changed (`updated`, both
-    /// texts), taken types it no longer holds (`returned`), own copies L5
-    /// would take (`adopted`) or keep as a proposal first (`diverged`, both
-    /// texts). Nil when the owner could not say.
-    func takenPreview(_ module: SHA256Digest) async -> [String: Any]? {
-        guard let data = try? await typesCall(module, "/v1/types/refresh", body: try JSONSerialization.data(
-            withJSONObject: ["dry_run": true, "migrate": migrates(module)])),
-              let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        var preview: [String: Any] = [:]
-        for key in ["renamed", "set_aside", "updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] { if let value = answer[key] { preview[key] = value } }
-        let along = (preview["updated"] as? [[String: Any]] ?? []).flatMap { $0["came_along"] as? [Any] ?? [] }
-        if !along.isEmpty { preview["types_came_along"] = along }
-        if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
-        return preview
+    private func refreshBody(_ module: SHA256Digest) async -> [String: Any] {
+        var body: [String: Any] = ["migrate": migrates(module)]
+        if let retake = await typeProposals?.appliedTaken(module: module.hex), !retake.isEmpty { body["retake"] = retake }
+        return body
+    }
+
+    /// `refreshTaken` for a dry run: which steps the publish would make, each
+    /// asked of the owner over the ones before it, and nothing kept.
+    /// `refresh` is the publish preview's `types_refresh` — held types given
+    /// their own name back (`renamed`) or that cannot have it (`set_aside`),
+    /// taken types the archive changed (`updated`, both texts), taken types it
+    /// no longer holds (`returned`), own copies L5 would take (`adopted`) or
+    /// keep as a proposal first (`diverged`, both texts).
+    func rehearseTaken(_ module: SHA256Digest) async -> TypesRehearsal {
+        var done = TypesRehearsal()
+        func ask(_ steps: [TypesStep]) async throws -> Data {
+            try await typesCall(module, "/v1/types/rehearse", body: try JSONSerialization.data(
+                withJSONObject: ["first": steps.map(\.json)]))
+        }
+        var names: Set<String> = []
+        if typeProposals != nil {
+            do {
+                let agreed = try await applicableTaken(module, dry: true, warnings: &done.warnings)
+                var steps: [TypesStep] = []
+                let outcome = await restoreAgreed(agreed) { step in
+                    _ = try await ask(steps + [step])
+                    steps.append(step)
+                }
+                done.steps = steps
+                done.restored = Set(outcome.restored.map(\.id))
+                names = Set(outcome.restored.flatMap { Self.toRestore([$0]).texts.keys })
+                done.warnings += outcome.refused.map { refusal in
+                    PublishWarning(.typesRefresh, "the agreed proposal \(refusal.item.id) of "
+                        + "\(refusal.item.names.sorted().joined(separator: ", ")) cannot be made the module's own again: \(refusal.why)")
+                }
+            } catch {
+                done.warnings.append(PublishWarning(.typesRefresh, "the agreed proposals were not compared with the shared types: \(error)"))
+            }
+        }
+        do {
+            var body = await refreshBody(module)
+            let refresh = try TypesStep("/v1/types/refresh", body)
+            body["dry_run"] = true
+            let data = try await ask(done.steps + [try TypesStep(refresh.call, body)])
+            var answer = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            let diverged = (answer["diverged"] as? [[String: Any]] ?? []).filter { !names.contains($0["name"] as? String ?? "") }
+            answer["diverged"] = diverged.isEmpty ? nil : diverged
+            var preview: [String: Any] = [:]
+            for key in ["renamed", "set_aside", "updated", "not_taken", "returned", "returned_as", "adopted", "held", "diverged"] {
+                if let value = answer[key] { preview[key] = value }
+            }
+            let along = (preview["updated"] as? [[String: Any]] ?? []).flatMap { $0["came_along"] as? [Any] ?? [] }
+            if !along.isEmpty { preview["types_came_along"] = along }
+            // Nothing for it to do, and no question pays for it.
+            var real: [TypesStep] = []
+            if body["retake"] != nil || preview.values.contains(where: { !(($0 as? [Any])?.isEmpty ?? true) }) { real.append(refresh) }
+            // Without a book nothing keeps the module's own version: not taken.
+            if !diverged.isEmpty, typeProposals != nil {
+                real.append(try TypesStep("/v1/types/adopt", ["names": diverged.compactMap { $0["name"] as? String }]))
+            }
+            if !migrates(module) { preview["migration"] = "none: an EC module keeps its own copies" }
+            done.refresh = try JSONSerialization.data(withJSONObject: preview)
+            // One that fails is a warning in the publish, which decides without
+            // it and what comes after it.
+            let (steps, failed) = await Self.stepsThatHold(real, after: done.steps) { _ = try await ask($0) }
+            done.steps = steps
+            if let failed {
+                done.warnings.append(PublishWarning(.typesRefresh, "the types taken from the shared archive will not all be "
+                    + "brought to its version: \(failed)"))
+            }
+        } catch {
+            done.warnings.append(PublishWarning(.typesRefresh, "what the publish does to the types taken from the shared archive "
+                + "could not be worked out: \(error)"))
+        }
+        return done
     }
 
     /// The module's own versions of `diverged`, kept as an L5 migration

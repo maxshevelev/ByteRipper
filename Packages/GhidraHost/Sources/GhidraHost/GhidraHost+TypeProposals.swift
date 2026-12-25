@@ -470,8 +470,7 @@ extension GhidraHost {
             guard proposal.sharedDescriptions != nil else { continue }
             let filed = Self.filedDescriptions(proposal, onlyDescribed: false)
             guard !filed.isEmpty else { continue }
-            let data = try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
-                withJSONObject: ["archive": folder.path, "descriptions": filed, "check": true] as [String: Any]))
+            let data = try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path, "descriptions": filed, "check": true])
             struct Checked: Decodable { var moved: [String] }
             let names = try JSONDecoder().decode(Checked.self, from: data).moved
             guard !names.isEmpty else { continue }
@@ -518,8 +517,7 @@ extension GhidraHost {
             applied.append(proposal.id)
         }
         guard !descriptions.isEmpty else { return }
-        let more = TypesMerged(try await typesCall(module, "/v1/types/merge", body: try JSONSerialization.data(
-            withJSONObject: ["archive": folder.path, "descriptions": descriptions] as [String: Any])))
+        let more = TypesMerged(try await mergeCall(module, "/v1/types/merge", body: ["archive": folder.path, "descriptions": descriptions]))
         // Compared by `movedProposals` on this version: one that moved here moved in between.
         guard more.moved.isEmpty else {
             throw GhidraHostError(.refused, "the shared types' \(more.moved.joined(separator: ", ")) changed while this "
@@ -765,7 +763,11 @@ extension GhidraHost {
             if listed == nil, replacements.contains(twin) { continue }
             let compared = listed == nil ? twin : name
             let now = try await typeDefinition(module, name: compared)
-            guard Self.sameLayout(now.program, proposal.moduleC[compared]),
+            // One a dry run rehearses is in the program as proposed. For the
+            // module's own type `now` is without the steps: one made of a type
+            // whose layout the refresh moves is compared with its old layout.
+            guard Self.rehearsal?.restored.contains(proposal.id) == true
+                    || Self.sameLayout(now.program, proposal.moduleC[compared]),
                   Self.sameLayout(now.shared, proposal.sharedC[compared]) else { return nil }
         }
         return (ids.sorted(), rest)

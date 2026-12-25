@@ -540,17 +540,24 @@ extension GhidraHost {
         let holding = (try? requireLease(module, holder: holder, lossAllowed: true)) != nil
         let settled = (try? project(module).state())?.reviewed == true
             ? try await settlement(module, port: record.port).settlement : LibrarySettlement()
-        var plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
-                                         holding: holding)
+        // Together: a new version of the shared types changes the steps too.
+        func planned() async throws -> (PublishPlan, TypesRehearsal) {
+            let types = await rehearseTaken(module)
+            let plan = try await Self.$rehearsal.withValue(types) {
+                try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
+                                      holding: holding)
+            }
+            return (plan, types)
+        }
+        var (plan, types) = try await planned()
         // A publish or another write went in while this one was worked out: the
         // answer is to be about one state of the store.
         for _ in 0..<3 where try !plan.draft.holdsGround() {
-            plan = try await publishPlan(module, record: record, by: nil, entryReasons: entryReasons, settled: settled,
-                                         holding: holding)
+            (plan, types) = try await planned()
         }
-        let taken = await takenPreview(module), agreed = await agreedPreview(module)
-        let answer = try await Self.$draft.withValue(plan.draft) {
-            try await previewAnswer(plan, settled: settled, taken: taken, agreed: agreed)
+        let (decided, rehearsed) = (plan, types)
+        let answer = try await Self.$draft.withValue(decided.draft) {
+            try await previewAnswer(decided, settled: settled, types: rehearsed)
         }
         await Self.readings?.ended("answer")
         return answer
@@ -564,8 +571,7 @@ extension GhidraHost {
     }
 
     private func previewAnswer(_ plan: PublishPlan, settled: LibrarySettlement,
-                               taken: [String: Any]?,
-                               agreed: (ids: [String], warnings: [PublishWarning])) async throws -> Data {
+                               types rehearsed: TypesRehearsal) async throws -> Data {
         let seen = plan.snapshot, journal = plan.journal
         // Refused, the plan stops before the artifact: the answer then says
         // what the program would be stored as with the registry as it is.
@@ -606,11 +612,12 @@ extension GhidraHost {
             preview["types_version"] = types.version?.version
         }
         // Refused, the publish applies none of them.
-        let applies = Set(seen.types?.proposals ?? []).union(plan.typesRefusal == nil ? agreed.ids : []).sorted()
-        if !applies.isEmpty { preview["types_agreed"] = applies }
+        if plan.typesRefusal == nil, let applies = seen.types?.proposals, !applies.isEmpty { preview["types_agreed"] = applies.sorted() }
         preview["types_refused"] = plan.typesRefusal
         // TOOL_CONTRACTS §16.1 L3 and L5, as the publish would do them first.
-        if let taken { preview["types_refresh"] = taken }
+        // The C, the digests and `changed` are from before these steps (M6).
+        if !rehearsed.steps.isEmpty { preview["before_type_steps"] = true }
+        if let refresh = rehearsed.refresh { preview["types_refresh"] = try JSONSerialization.jsonObject(with: refresh) }
         if let descriptionDigest {
             preview["description"] = ["sha256": descriptionDigest, "size": seen.description.count]
         }
@@ -632,7 +639,7 @@ extension GhidraHost {
         preview["library_refused"] = plan.libraryRefusal
         // One the archive has moved past is told by the plan already.
         let planned = journal.warnings ?? []
-        let warnings = planned + agreed.warnings.filter { !Self.tellsOfTheSameProposal($0, planned) }
+        let warnings = planned + rehearsed.warnings.filter { !Self.tellsOfTheSameProposal($0, planned) }
         if !warnings.isEmpty { preview["warnings"] = try Self.plain(warnings) }
         if !plan.evidence.warnings.isEmpty { preview["evidence"] = try Self.plain(plan.evidence.warnings) }
         if let unchecked = plan.evidence.unchecked { preview["evidence_unchecked"] = unchecked }

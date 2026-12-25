@@ -1,3 +1,4 @@
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import java.io.File;
@@ -473,7 +474,7 @@ final class SharedTypeCases {
             texts.addProperty("LR_Slot", kept);
             JsonObject body = new JsonObject();
             body.add("types", texts);
-            b.owner("/v1/types/restore/check", "checkRestore", body);
+            b.call("rehearse", steps(step("restore", body)));
             Bench.hasNot(b.c("LR_Slot"), "TokenId");
             Bench.has(b.taken(), "LR_Slot");
             b.owner("/v1/types/restore", "restoreOwn", body);
@@ -482,8 +483,47 @@ final class SharedTypeCases {
             Bench.hasNot(b.c("LR"), "conflict");
             Bench.has(Bench.list(b.mergeTypes(false), "conflicts"), "LR_Slot");
             texts.addProperty("LR_Slot", "UINT32 LR_Slot(NO_SUCH_TYPE Arg);");
-            b.refused(null, x -> x.owner("/v1/types/restore/check", "checkRestore", body));
+            b.refused(null, x -> x.call("rehearse", steps(step("restore", body))));
             Bench.has(b.c("LR_Slot"), "TokenId");
+        });
+        bench.test("M6 a dry run's merge is over the program as the publish's steps leave it, and leaves it as it was", b -> {
+            File archive = b.newArchive();
+            b.shareIn(archive);
+            b.type("{\"c\": \"typedef struct _LT { int A; } LT; typedef struct _LO { int A; } LO;\", \"library\": \"amd\"}");
+            b.mergeTypes(false);
+            b.shareIn(archive);
+            b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+            Bench.has(b.taken(), "LT");
+            JsonObject texts = new JsonObject();
+            texts.addProperty("LT", "typedef struct _LT { int A; LU *Next; } LT;");
+            JsonObject whole = new JsonObject();
+            whole.add("types", texts);
+            JsonObject other = new JsonObject();
+            other.add("types", Bench.object("{\"LU\": \"typedef struct _LU { int B; } LU;\"}"));
+            // The second names a type of the first: refused alone, taken after it.
+            b.refused(null, x -> x.call("rehearse", steps(step("restore", whole))));
+            b.call("rehearse", steps(step("restore", other), step("restore", whole)));
+            String own = b.own(), taken = b.taken(), c = b.c("LT");
+            String[] said = new String[1];
+            JsonObject steps = steps(step("restore", other), step("restore", whole), step("refresh", new JsonObject()));
+            for (int round = 0; round < 2; round++) {
+                File folder = java.nio.file.Files.createTempDirectory(archive.getParentFile().toPath(), "copy").toFile();
+                File copy = new File(folder, "review-types-" + b.call("typeGroup") + ".gdt");
+                java.nio.file.Files.copy(archive.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                File origins = new File(archive.getPath() + ".origin.json");
+                java.nio.file.Files.copy(origins.toPath(), new File(copy.getPath() + ".origin.json").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                JsonObject body = Bench.body("archive", folder.getPath());
+                if (round == 0) body.add("first", steps.get("first"));
+                else {
+                    Bench.same(b.own() + b.taken() + b.c("LT"), own + taken + c);
+                    b.owner("/v1/types/restore", "restoreOwn", other);
+                    b.owner("/v1/types/restore", "restoreOwn", whole);
+                    b.owner("/v1/types/refresh", "refreshTaken", new JsonObject());
+                }
+                String merged = b.call("typesMerge", false, body).toString();
+                if (round == 0) said[0] = merged; else Bench.same(said[0], merged);
+            }
+            Bench.has(said[0], "\"conflicts\":[\"LT\"");
         });
         bench.test("L2 a type an applied change of a taken type made the module's is taken again", b -> {
             shared(writer, b, "typedef struct _LV { int A; } LV;");
@@ -1690,6 +1730,15 @@ final class SharedTypeCases {
         bench.shareIn(archive);
         return archive;
     }
+
+    /** A dry run's steps, as the host sends them. */
+    private static JsonObject steps(JsonObject... steps) {
+        JsonArray first = new JsonArray();
+        for (JsonObject step : steps) first.add(step);
+        return Bench.body("first", first);
+    }
+
+    private static JsonObject step(String call, JsonObject body) { return Bench.body("call", "/v1/types/" + call, "body", body); }
 
     private static File shared(Bench writer, Bench bench, String c) throws Exception {
         File archive = bench.newArchive();

@@ -288,7 +288,8 @@ except the two silent completions listed in §7.5.
 
 **M6. A dry run is steps 1–4 and the plan, or 1–6 and a rollback.** It is the same
 code as the call, answers the same fields plus `dry_run: true`, and a dry run
-followed by the call with nothing changed in between gives the same decision.
+followed by the call with nothing changed in between gives the same decision. One exception, which the
+answer names: the C and what follows from it where a publish first changes types (§16.1 L5).
 
 **M7. A call with several items** names each item's outcome. Items are separate
 transactions, in the order given, and the answer's head says how many were refused.
@@ -1705,6 +1706,13 @@ L2; nothing of it is lost on the way.
 The publish preview (`types_refresh`) lists what the publish would do to the types first — the
 names given back, the archive's versions brought in, copies taken or kept as a proposal, the
 writer's changes offered, own types held from this publish on — each with both texts, and writes nothing.
+What it says of the shared types after that — `types_agreed`, `types_refused`, `types_version`,
+`type_conflicts` of the merge — is decided over the program as those steps, the agreed proposals'
+texts among them, would leave it. The owner makes them, answers and rolls them back as one call, with
+no other call and no save in between: nothing of a holder's work is in the rollback, nobody reads the
+program in that state, and `writes` does not move. The C, the digests, `changed` and `revision` are of
+the program before those steps: it is not exported a second time. Where there are steps the answer says
+so (`before_type_steps: true`), and the publish can store a revision where it says `changed: false`.
 
 **L6. A library's type is the library's structure, under its name.** The person's decision of
 2026-12-21, as L1 made of a type what the registry makes of a function. A type whose layout is a
