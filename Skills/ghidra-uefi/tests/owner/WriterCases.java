@@ -623,6 +623,23 @@ final class WriterCases {
             Bench.same(ports(b, 0x1660, "void Init2(uint Function)", init, 0x1680, bytes(0xB9, 1, 0, 0, 0, 0xE8, 0xD6, 0xFF, 0xFF, 0xFF, 0xC3), 0x1600),
                 "00001685 128 2 null;");
         });
+        bench.test("P4 a value a branch chose, mixed with itself forty times, is read at once", b -> {
+            // OutCode(uint Code): mov eax,ecx; out 0x80,al; ret
+            // Mix(byte Flag): push rbx; sub rsp,20h; mov ebx,1; test cl,cl; jz +5; mov ebx,2;
+            //   40 times: mov edx,ebx; shl edx,3; xor ebx,edx; mov ecx,ebx; call OutCode
+            //   add rsp,20h; pop rbx; ret
+            byte[] mix = new byte[19 + 40 * 14 + 6];
+            put(mix, 0, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xBB, 1, 0, 0, 0, 0x84, 0xC9, 0x74, 5, 0xBB, 2, 0, 0, 0);
+            for (int round = 0; round < 40; round++) {
+                int at = 19 + round * 14, to = 0x1B00 - (0x1B20 + at + 14);
+                put(mix, at, 0x89, 0xDA, 0xC1, 0xE2, 3, 0x31, 0xD3, 0x89, 0xD9, 0xE8, to, to >> 8, to >> 16, to >> 24);
+            }
+            put(mix, mix.length - 6, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3);
+            long began = System.nanoTime();
+            String said = ports(b, 0x1B00, "void OutCode(uint Code)", bytes(0x89, 0xC8, 0xE6, 0x80, 0xC3), 0x1B20, mix);
+            Bench.check(System.nanoTime() - began < 20_000_000_000L, "it took " + (System.nanoTime() - began) / 1_000_000_000 + " s");
+            Bench.check(said.startsWith("00001b3c 128 9 null;00001b3c 128 18 null;"), said);
+        });
         bench.test("P4 a caller's own choice between two codes is no undecided branch", b -> {
             // 0x1240: mov al,cl; out 0x80,al; ret
             // 0x1260: test cl,cl; mov ecx,0x10; mov eax,0x20; cmovz ecx,eax; call 0x1240; ret

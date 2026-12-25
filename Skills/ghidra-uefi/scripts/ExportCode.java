@@ -2184,6 +2184,8 @@ public class ExportCode extends GhidraScript {
         static final long POST_PORT = 0x80;
         static final int DEPTH = 4;
         static final int MOST = 16;
+        /** The most conditions kept of one way; with more, which way a call takes is not decided. */
+        static final int TESTS = 32;
 
         // What a varnode holds: a few constants, a parameter, what a
         // parameter points at, or something computed.
@@ -2214,9 +2216,11 @@ public class ExportCode extends GhidraScript {
             Value under(List<Test> tests) {
                 if (tests.isEmpty()) return this;
                 for (Value way : each()) {
-                    List<Test> all = new ArrayList<>(tests);
+                    // Each once: a value mixed with itself brings the same ones from both sides.
+                    java.util.Set<Test> all = new java.util.LinkedHashSet<>(tests);
                     all.addAll(way.when);
-                    way.when = all;
+                    if (all.size() > TESTS) { way.when = List.of(); way.crowded = true; }
+                    else way.when = List.copyOf(all);
                 }
                 return this;
             }
@@ -2437,6 +2441,7 @@ public class ExportCode extends GhidraScript {
             markup = results.getCCodeMarkup();
             printed = null;
             memo.clear();
+            testsInto.clear();
             reading.clear();
             budget = BUDGET;
             java.util.Iterator<PcodeOpAST> ops = high.getPcodeOps();
@@ -2474,6 +2479,14 @@ public class ExportCode extends GhidraScript {
          * passed on it, back to the first place two ways meet.
          */
         private List<Test> tests(ghidra.program.model.pcode.PcodeBlockBasic block, int slot) {
+            // Each value that meets at the block asks the same.
+            return testsInto.computeIfAbsent(new Edge(block, slot), edge -> testsOn(block, slot));
+        }
+
+        private record Edge(ghidra.program.model.pcode.PcodeBlockBasic block, int slot) { }
+        private final Map<Edge, List<Test>> testsInto = new java.util.HashMap<>();
+
+        private List<Test> testsOn(ghidra.program.model.pcode.PcodeBlockBasic block, int slot) {
             List<Test> found = new ArrayList<>();
             if (slot >= block.getInSize()) return found;
             ghidra.program.model.pcode.PcodeBlock to = block, from = block.getIn(slot);
@@ -2610,8 +2623,12 @@ public class ExportCode extends GhidraScript {
                     }
                     List<Value> ways = new ArrayList<>();
                     for (Value left : first.each()) for (Value right : second.each()) {
+                        budget -= left.when.size() * right.when.size() + left.when.size() + right.when.size();
+                        if (budget < 0) return Value.computed();
                         if (!Test.together(left.when, right.when)) continue;
-                        ways.add(combined(op, left, right).masked(size).under(left.when).under(right.when));
+                        Value made = combined(op, left, right).masked(size);
+                        made.crowded |= left.crowded || right.crowded;
+                        ways.add(made.under(left.when).under(right.when));
                     }
                     return ways.isEmpty() ? Value.computed() : Value.join(ways);
                 }
