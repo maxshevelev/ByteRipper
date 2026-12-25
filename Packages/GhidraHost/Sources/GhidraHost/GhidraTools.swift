@@ -1944,7 +1944,7 @@ public enum GhidraTools {
                   + "on an 8051 module (ite-8051) only reads every Keil switch: the table after each call of "
                   + "?C?CCASE/?C?ICASE made data, its targets decoded and the call a switch in its function "
                   + "(keil_case_* in the answer); "
-                  + "gives each switch whose table no analysis read its cases, and lists them as "
+                  + "gives each switch that lacks cases of its table those cases, and lists them as "
                   + "`ghidra_function_create` does (`switches`, `switches_not_recovered`); "
                   + "touches nothing else; safe to repeat.",
                   [:], required: []) { _ in [:] },

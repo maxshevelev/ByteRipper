@@ -1843,22 +1843,30 @@ open questions and reports it (`ghidra_report_issue`). `ghidra_create` makes the
 laid in it. That the block reaches past the read says that the firmware uses this flash, never
 what is in it.
 
-**W8. A function's body holds the cases of its switches.** A computed jump of the body that has no
-targets yet is given those of its table, as the decompiler reads them: they are decoded and join the
-body with what they flow to, in the code mode of the jump; the jump refers to them, and the references the analysis makes from
-code are made from theirs. `ghidra_function_create` does it, for a function already there too,
-`ghidra_redecode` and `ghidra_code_mode` for the functions they settle, and `ghidra_ec_reapply` for
-every function of the module. All of a table's targets are taken or none: one in another function's
-body, in defined data, inside an instruction, in another code mode, outside the code or of bytes that do not decode leaves
+**W8. A function's body holds the cases of its switches.** A computed jump of the body that does not
+refer to every target of its table, or whose targets are not all in the body, is given those of its
+table, as the decompiler reads them: they are decoded and join the body with what they flow to, in
+the code mode of the jump; the jump refers to them, and the references the analysis makes from code
+are made from theirs. A target the jump already had stays, also one its table does not have.
+`ghidra_function_create` does it, for a function already there too, `ghidra_redecode` and
+`ghidra_code_mode` for the functions they settle, and `ghidra_ec_reapply` for every function of the
+module. All of a table's targets are taken or none: one in another function's body, in defined data,
+inside an instruction, in another code mode, outside the code or of bytes that do not decode leaves
 the jump as it was. The table itself may be typed as data, and the default is no target of the
-table. The joining keeps what the body held, a merged part too, and takes nothing another function holds.
+table. The joining keeps what the body held, a merged part too, and takes nothing another function
+holds. A computed jump with several targets is a switch, not a tail call: a function made at one of
+them sets no flow override on it.
 
-The answer lists `switches`: each jump (`at`), its function, the number of `targets`, the function's
-instructions before and now, `reviewed` where the function had a name, a plate or a comment of the review (they
-were written without these cases: read the body and correct them before the next publish), and
-`linked` where it was a registry entry's, whose link then changes as F10 says.
-`switches_not_recovered` lists each jump left, and why: the place that stopped it, no table, or a flow
-override set on it, which `ghidra_flow_override` takes off. The call is not refused for any of them.
+The answer lists `switches`: each jump (`at`), its function, the number of its table's `targets`, how
+many of them it referred to before where there were some (`targets_before`), `targets_outside` where
+it refers to places its table does not have, the function's instructions before and now, `reviewed`
+where the function had a name, a plate or a comment of the review (they were written without these
+cases: read the body and correct them before the next publish), and `linked` where it was a registry
+entry's, whose link then changes as F10 says. `switches_not_recovered` lists each jump left without
+one of its table's targets, and why: the place that stopped it, no table, or a flow override set on
+it, which `ghidra_flow_override` takes off. A jump that has a target and for which no table is read
+is not told: an indirect jump to one known place looks the same. The call is not refused for any of
+them.
 
 ## 19. Port writes in the code index
 

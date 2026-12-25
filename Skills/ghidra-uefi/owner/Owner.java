@@ -9085,6 +9085,8 @@ public class Owner {
     private void markTailCall(Address from, Function holding, Address target, JsonArray marked) {
         ghidra.program.model.listing.Instruction jump = program.getListing().getInstructionAt(from);
         if (jump == null || jump.getFlowOverride() != ghidra.program.model.listing.FlowOverride.NONE) return;
+        // A jump to several places is a switch, though one of them is a function (§18 W8).
+        if (jump.getFlowType().isComputed() && targetsOf(from).size() > 1) return;
         jump.setFlowOverride(ghidra.program.model.listing.FlowOverride.CALL_RETURN);
         decompiled.remove(holding.getEntryPoint());
         JsonObject item = new JsonObject();
@@ -10451,7 +10453,7 @@ public class Owner {
 
     /**
      * The cases of the function's switches joined to its body (TOOL_CONTRACTS
-     * §18 W8): each computed jump without targets gets those the decompiler
+     * §18 W8): each computed jump that lacks targets gets those the decompiler
      * reads from its table. Not by Ghidra's own command, which takes every
      * table of the function, looks at no result and lays the body anew: that
      * takes code from the functions beside it. A case may hold a switch of its
@@ -10468,15 +10470,16 @@ public class Owner {
         for (Instruction each : program.getListing().getInstructions(function.getBody(), true)) {
             // An override hides the jump from the decompiler; it is the review's to take off.
             var flow = each.getPrototype().getFlowType(each.getInstructionContext());
-            if (flow.isJump() && flow.isComputed() && targetsOf(each.getMinAddress()) == 0
+            if (flow.isJump() && flow.isComputed() && targetsOf(each.getMinAddress()).isEmpty()
                 && each.getFlowOverride() != ghidra.program.model.listing.FlowOverride.NONE) {
                 left.put(each.getMinAddress(), "a flow override is set on it: " + each.getFlowOverride());
             }
         }
+        java.util.Set<Address> seen = new java.util.HashSet<>(left.keySet());
         for (boolean more = true; more; ) {
             more = false;
-            java.util.List<Address> jumps = openJumps(function);
-            jumps.removeAll(left.keySet());
+            java.util.List<Address> jumps = computedJumps(function);
+            jumps.removeAll(seen);
             if (jumps.isEmpty()) break;
             decompiled.remove(function.getEntryPoint());
             var high = decompile(function).getHighFunction();
@@ -10485,6 +10488,11 @@ public class Owner {
             for (Address at : jumps) {
                 var table = tables.get(at);
                 java.util.Map<Address, Integer> cases = table == null ? java.util.Map.of() : casesOf(table);
+                java.util.Set<Address> targets = targetsOf(at);
+                seen.add(at);
+                // Whole: every case referred to and in the body. A target with no table read is an indirect jump's.
+                if (!targets.isEmpty() && targets.containsAll(cases.keySet())
+                    && cases.keySet().stream().allMatch(function.getBody()::contains)) continue;
                 String why = high == null ? "the function does not decompile"
                     : cases.isEmpty() ? "the decompiler finds no table"
                     // One target more than values is the default; a second is a row it read no value for.
@@ -10495,6 +10503,11 @@ public class Owner {
                 item.addProperty("at", hex(at));
                 item.addProperty("function", hex(function.getEntryPoint()));
                 item.addProperty("targets", cases.size());
+                long had = targets.stream().filter(cases::containsKey).count();
+                if (had > 0) item.addProperty("targets_before", had);
+                JsonArray outside = new JsonArray();
+                for (Address each : new java.util.TreeSet<>(targets)) if (!cases.containsKey(each)) outside.add(hex(each));
+                if (!outside.isEmpty()) item.add("targets_outside", outside);
                 found.add(item);
                 more = true;
             }
@@ -10533,23 +10546,23 @@ public class Owner {
         return count;
     }
 
-    /** The body's computed jumps that refer to no target. */
-    private java.util.List<Address> openJumps(Function function) {
+    /** The body's computed jumps. */
+    private java.util.List<Address> computedJumps(Function function) {
         java.util.List<Address> open = new java.util.ArrayList<>();
         for (Instruction instruction : program.getListing().getInstructions(function.getBody(), true)) {
             var flow = instruction.getFlowType();
-            if (flow.isJump() && flow.isComputed() && targetsOf(instruction.getMinAddress()) == 0) open.add(instruction.getMinAddress());
+            if (flow.isJump() && flow.isComputed()) open.add(instruction.getMinAddress());
         }
         return open;
     }
 
-    /** How many places the jump at `at` refers to as its targets. */
-    private int targetsOf(Address at) {
+    /** The places the jump at `at` refers to as its targets. */
+    private java.util.Set<Address> targetsOf(Address at) {
         java.util.Set<Address> targets = new java.util.HashSet<>();
         for (Reference each : program.getReferenceManager().getReferencesFrom(at)) {
             if (each.getReferenceType().isJump()) targets.add(each.getToAddress());
         }
-        return targets.size();
+        return targets;
     }
 
     /**

@@ -102,6 +102,36 @@ final class WriterCases {
             Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3");
             whole(b);
         });
+        bench.test("W8 a jump the analysis gave one case of its table gets the rest, and a case held elsewhere is told", b -> {
+            b.write("/v1/redecode", given -> {
+                b.program.getReferenceManager().addMemoryReference(at(b, 0x101E), at(b, 0x1028),
+                    ghidra.program.model.symbol.RefType.COMPUTED_JUMP, ghidra.program.model.symbol.SourceType.ANALYSIS, -1);
+                return new JsonObject();
+            }, new JsonObject());
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).get("switches_not_recovered").toString(),
+                      "0x1030 is in Other at 0x1030");
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3,\"targets_before\":1");
+            whole(b);
+        });
+        bench.test("W8 a jump that refers to every case while one is not in the body is told, then joined; a target of its own stays", b -> {
+            b.write("/v1/redecode", given -> {
+                for (long each : new long[] { 0x1028, 0x1030, 0x1038, 0x1050 }) {
+                    b.program.getReferenceManager().addMemoryReference(at(b, 0x101E), at(b, each),
+                        ghidra.program.model.symbol.RefType.COMPUTED_JUMP, ghidra.program.model.symbol.SourceType.ANALYSIS, -1);
+                }
+                return new JsonObject();
+            }, new JsonObject());
+            b.owner("/v1/create/function", "createFunction", body("{'address': '0x1030', 'name': 'Other'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).get("switches_not_recovered").toString(),
+                      "0x1030 is in Other at 0x1030");
+            b.owner("/v1/delete/function", "deleteFunction", body("{'address': '0x1030'}"));
+            Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(),
+                      "\"targets\":3,\"targets_before\":3,\"targets_outside\":[\"0x1050\"]");
+            whole(b);
+            Bench.hasNot(b.owner("/v1/create/function", "createFunction", make).toString(), "switches");
+        });
         bench.test("W8 the default is no case of the table: in another function it stops nothing, and that one keeps its code", b -> {
             b.owner("/v1/create/function", "createFunction", body("{'address': '0x1050', 'name': 'Shared'}"));
             Bench.has(b.owner("/v1/create/function", "createFunction", make).toString(), "\"targets\":3");
