@@ -46,6 +46,8 @@ LONG = 90
 # running stopped by its mark, as `run` does on the Mac.
 IN_CONTAINER = """
 export TMPDIR=/tmp/brt-$1; mkdir -m 700 "$TMPDIR"
+# A crash is told whole: every thread, no frame left out.
+export SWIFT_BACKTRACE=enable=yes,color=no,threads=all,limit=none,images=all
 # The mark is the test's alone: with it, what looks for the marked finds itself.
 BYTERIPPER_TEST_RUN=$1 "$2" "$3"; code=$?
 left() { grep -lzx "BYTERIPPER_TEST_RUN=$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 | grep -vx "$$"; }
