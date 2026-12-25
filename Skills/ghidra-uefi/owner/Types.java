@@ -1902,7 +1902,7 @@ final class Types {
      * typedef and the type it names go together.
      */
     DataType takeShared(String name, String revision, JsonObject said) throws Exception {
-        DataType theirs = sharedNamed(name, revision), own = ownCopy(theirs);
+        DataType theirs = sharedNamed(name, revision), own = ownTaken(theirs);
         checked(own, theirs);
         com.google.gson.JsonArray came = owner.comingAlong(theirs);
         if (came.size() > 0) said.add("came_along", came);
@@ -2072,7 +2072,7 @@ final class Types {
     /** Whether the archive's type of that name can be taken: refused if not, with nothing written either way. */
     void checkTake(String name, String revision) throws Exception {
         DataType theirs = sharedNamed(name, revision);
-        checked(ownCopy(theirs), theirs);
+        checked(ownTaken(theirs), theirs);
     }
 
     /** The whole tree looked at first: every member of another size is named, since each has to be settled. */
@@ -2605,6 +2605,16 @@ final class Types {
         for (DataType each : held) if (each instanceof FunctionDefinition && each.getName().equals(theirs.getName())) return each;
         for (DataType each : held) if (throughPointer(each) && content(each) != null) return content(each);
         return null;
+    }
+
+    /**
+     * The program's type a take by name replaces. A typedef of a pointer to
+     * the signature goes with it (`takeSharedSignature`), where one that only
+     * comes along finds the signature it needs under the typedef.
+     */
+    private DataType ownTaken(DataType theirs) {
+        DataType own = ownCopy(theirs), named = ownCopy(theirs.getName());
+        return theirs instanceof FunctionDefinition && throughPointer(named) && is(content(named), own) ? named : own;
     }
 
     /** The program's own type of that name, in any category; null when it holds none. */

@@ -321,6 +321,23 @@ final class SharedTypeCases {
             Bench.check(b.held("LQ_LINE") != null, "EDK2's enum came");
             Bench.check(!b.taken().contains("LQ_LINE"), "listed as taken: " + b.taken());
         });
+        // The typedef in a category before and after the one Ghidra keeps signatures in.
+        for (String category : new String[] {"/", "/aa", "/zz"}) {
+            bench.test("L2 a function type taken over the module's typedef of a pointer to it is the shared signature, in " + category, b -> {
+                shared(writer, b, "typedef unsigned int TS_HOOK(unsigned int HookId, void *Data);");
+                b.type(Bench.body("c", "typedef unsigned int (*TS_HOOK)(unsigned int HookId, void *Data);"));
+                b.type(Bench.body("c", "typedef struct _TS_ELEMENT { unsigned int HookId; TS_HOOK *Function; TS_HOOK Direct; } TS_ELEMENT;"));
+                ghidra.program.model.listing.Program program = (ghidra.program.model.listing.Program) b.get("program");
+                int change = program.startTransaction("case");
+                program.getDataTypeManager().getDataType("/TS_HOOK").setCategoryPath(new ghidra.program.model.data.CategoryPath(category));
+                program.endTransaction(change, true);
+                b.type(Bench.body("name", "TS_HOOK", "take_shared", true));
+                Bench.hasNot(b.c("TS_HOOK"), "(*");
+                Bench.has(b.c("TS_HOOK"), "HookId");
+                Bench.has(b.c("TS_ELEMENT"), "TS_HOOK * Function");
+                Bench.has(b.c("TS_ELEMENT"), "TS_HOOK * Direct");
+            });
+        }
         bench.test("L7 boards that cannot be read refuse what depends on them, and only that", b -> {
             shared(writer, b, "typedef struct _LU_ONE { int A; } LU_ONE;");
             JsonObject none = new JsonObject();

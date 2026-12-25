@@ -475,8 +475,9 @@ public actor TypeProposalBook {
             origins: draft.origins.filter { names.contains($0.key) }, entries: nil, change: nil,
             author: "byteripper-server", holder: "server",
             reason: "L5 migration, the version \(held) held at revision \(revision.map(String.init) ?? "none"): the shared "
-                + "archive holds these types as another module's, and this module now takes the archive's. Read both "
-                + "and agree if the module's version is the right one.",
+                + "archive holds these types as another module's, and the module takes the archive's version at this publish, "
+                + "where it can, whatever is voted here. Read both: agreed, the module's version replaces the archive's whole, for "
+                + "every module; object if the code contradicts the module's version.",
             votes: [], state: .open, decided: nil, applied: nil)
         proposal.migration = Migration(revision: revision)
         try keep(proposal)
