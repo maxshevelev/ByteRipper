@@ -1,4 +1,4 @@
-@source-sha 9a152d740169380e26f6ed0559fe05df4c796264f682f5a094edebe2ab4ce761
+@source-sha 97c6f85a089ed732a6f4a8933f207f32fccf927dc075d9c513fab207357f66c4
 # ME Analyzer
 
 > Welche Intel-Management-Engine-Firmware das Image enthält und aus welchen Strukturen sie besteht.
@@ -33,7 +33,7 @@ Die Auswahl einer Zeile scrollt den Dump zu diesen Bytes und umrandet sie. Eine 
 
 ## Region bereinigen
 
-Die Schaltfläche **ME-Region bereinigen…** mit dem Radiergummi in der Registerkartenzeile der **Übersicht** setzt die ME-Region in den Werkszustand zurück. Die Region einer benutzten Platine enthält Daten, die für genau einen PCH geschrieben wurden; auf einem anderen PCH sind sie ungültig. Das Bereinigen entfernt diese Daten und behält die Firmware und die OEM-Einstellungen; beim ersten Start legt die Engine ihre Daten neu an. Die Funktion ist für CSME 11 bis 16, 18 und 19 verfügbar und lässt sich in einem Schritt widerrufen. Vor der Änderung werden die Bereiche aufgeführt, die neu geschrieben werden.
+Die Schaltfläche **Clear ME** in der Registerkartenzeile setzt die ME-Region in den Werkszustand zurück. Die Region einer benutzten Platine enthält Daten, die für genau einen PCH geschrieben wurden; auf einem anderen PCH sind sie ungültig. Das Bereinigen entfernt diese Daten und behält die Firmware und die OEM-Einstellungen; beim ersten Start legt die Engine ihre Daten neu an. Die Funktion ist für CSME 11 bis 16, 18 und 19 verfügbar und lässt sich in einem Schritt widerrufen. Vor der Änderung werden die Bereiche aufgeführt, die neu geschrieben werden. Die Schaltfläche ist nicht verfügbar, wenn die Region sich bereits im Werkszustand befindet oder die Datei schreibgeschützt ist.
 
 Bei CSME 11 bis 14 liegen die OEM-Einstellungen im Dateisystem selbst. Fehlen sie dort oder ist nach einem Firmware-Update eine frühere `intel.cfg` in der Region verblieben, bleibt die Region unverändert, und die Meldung nennt, was fehlt: Für einen solchen Dump ist eine saubere ME-Region derselben Version nötig.
 

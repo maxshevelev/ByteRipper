@@ -41,11 +41,8 @@ import ToolModuleKit
     /// second convention for the same confirmation (`ToolHost.showNotice`).
     var onSummaryCopied: (() -> Void)?
     var onScreenshotCopied: (() -> Void)?
-    /// Clean ME Region was pressed.
+    /// Clear ME was pressed.
     var onClean: (() -> Void)?
-    /// Asks before the region is written. A test answers here, in place of the
-    /// sheet.
-    var cleanQuestion: ((String, @escaping (Bool) -> Void) -> Void)?
 
     /// The tree as it is shown, kept from one show to the next so the data
     /// source reads the same roots the last show laid out.
@@ -97,9 +94,9 @@ import ToolModuleKit
     /// its own ways out (a zone, a reveal) and no one page to hand over.
     private let copyButton = NSButton()
     private let screenshotButton = NSButton()
-    /// Returns the region to its factory state. In the same row, before the
-    /// two copies; hidden on a firmware it is not for.
-    let cleanButton = NSButton()
+    /// Returns the region to its factory state. In the same row, after the two
+    /// copies, and on every tab; hidden on a firmware it is not for.
+    private let cleanButton = ToolBadgeButton(title: L("Clear ME"))
     private let summaryActions = NSStackView()
     private let contentBox = NSView()
     /// The empty Summary tab: an icon over a line saying what the panel is
@@ -463,12 +460,11 @@ import ToolModuleKit
     static let copyScreenshotGlyph = "camera"
     static let cleanGlyph = "eraser"
 
-    /// The Summary tab's actions, as icons in its own row: cleaning the region,
-    /// the rows as text to paste, and the whole page as a picture.
+    /// The tab row's actions: the Summary tab's rows as text to paste and the
+    /// whole page as a picture, as icons, and on every tab cleaning the region,
+    /// a badge with the word.
     private func configureSummaryActions() {
         for (button, symbol, name, action) in [
-            // help: panel.me.clean
-            (cleanButton, Self.cleanGlyph, L("Clean ME Region…"), #selector(cleanClicked)),
             (copyButton, Self.copySummaryGlyph, L("Copy Summary"), #selector(copySummary)),
             (screenshotButton, Self.copyScreenshotGlyph, L("Copy Screenshot"), #selector(copyScreenshot)),
         ] {
@@ -491,10 +487,14 @@ import ToolModuleKit
         summaryActions.alignment = .centerY
         summaryActions.spacing = 10
         summaryActions.translatesAutoresizingMaskIntoConstraints = false
+        // help: panel.me.clean
+        cleanButton.target = self
+        cleanButton.action = #selector(cleanClicked)
         cleanButton.isHidden = true
-        summaryActions.addArrangedSubview(cleanButton)
         summaryActions.addArrangedSubview(copyButton)
         summaryActions.addArrangedSubview(screenshotButton)
+        // Last, so it keeps its place when the two copies go with their tab.
+        summaryActions.addArrangedSubview(cleanButton)
     }
 
     /// Re-reads the panel's type size and puts everything on screen at it: the
@@ -571,7 +571,8 @@ import ToolModuleKit
         if !showConfiguration { closeSettingHelp() }
         placeholder.isHidden = showSummary || showTree || showConfiguration
         // Nothing to copy and nothing to picture until the summary is up.
-        summaryActions.isHidden = !showSummary
+        copyButton.isHidden = !showSummary
+        screenshotButton.isHidden = !showSummary
         tabs.selectedSegment = index
         // The words depend on the tab as well as on the state.
         if !placeholder.isHidden { applyPlaceholder() }
@@ -598,24 +599,14 @@ import ToolModuleKit
     }
 
     /// Whether the firmware is one the cleaning is for, and whether it can be
-    /// started now: not on a read-only file, nor while one is being worked out.
-    func showClean(offered: Bool, enabled: Bool) {
+    /// started now: not on a clean region or a read-only file, nor while one is
+    /// being worked out.
+    func showClean(offered: Bool, isClean: Bool, enabled: Bool) {
         cleanButton.isHidden = !offered
         cleanButton.isEnabled = enabled
-    }
-
-    func askToClean(_ text: String, answer: @escaping (Bool) -> Void) {
-        if let question = cleanQuestion { question(text, answer); return }
-        let alert = NSAlert()
-        alert.messageText = L("Return the ME region to its factory state?")
-        alert.informativeText = text
-        alert.addButton(withTitle: L("Clean ME Region"))
-        alert.addButton(withTitle: L("Cancel"))
-        if let window = view.window {
-            alert.beginSheetModal(for: window) { answer($0 == .alertFirstButtonReturn) }
-        } else {
-            answer(alert.runModal() == .alertFirstButtonReturn)
-        }
+        ControlHelp.describe(cleanButton, name: L("Clear ME"), tooltip: isClean
+            ? L("The region is already clean: it holds no data of a board.")
+            : L("Return the ME region to its factory state"))
     }
 
     // MARK: - Taking the summary away

@@ -14,7 +14,7 @@ import UEFIImage
 /// second the full structure the module decoded
 /// (`Design/ME_ANALYZER_PANEL.md`).
 ///
-/// The panel reads; the one thing it writes is Clean ME Region
+/// The panel reads; the one thing it writes is Clear ME
 /// (`MEACleaning`), asked for and confirmed. The analysis is
 /// automatic — every show of the panel and every change of the content re-parses
 /// — and each parse runs off the main actor behind an indeterminate bar, because
@@ -255,6 +255,8 @@ struct MEAParkedState: PersistableToolSessionState {
         endReadingStatus()
         databaseWatch?.cancel()
         databaseWatch = nil
+        cleanCheck?.cancel()
+        cleanCheck = nil
         fileTableTask?.cancel()
         fileTableTask = nil
     }
@@ -316,6 +318,7 @@ struct MEAParkedState: PersistableToolSessionState {
         // read of just those bytes.
         let meRegion = treeProvider?.uefiTree()?.region(.me)
         let analysisProvider = self.analysisProvider
+        if forgettingShown { forgetWhetherClean() }
 
         // A cached analysis survives a panel switch untouched: the pane's
         // holder only drops it when an edit actually lands inside the ME
@@ -362,6 +365,7 @@ struct MEAParkedState: PersistableToolSessionState {
         efsNames = .none
         configPaths = .none
         analysis = nil
+        forgetWhetherClean()
         pending = .nothing
         if forgettingShown {
             roots = []
@@ -455,6 +459,7 @@ struct MEAParkedState: PersistableToolSessionState {
         controller.showSummary(MEASummary.build(analysis, pending: pending))
         controller.showConfiguration(MEAConfiguration.build(analysis, in: Localization.appLanguage))
         show()
+        checkWhetherClean()
         loadFileNames()
     }
 
@@ -595,46 +600,76 @@ struct MEAParkedState: PersistableToolSessionState {
 
     /// A cleaning is being worked out or confirmed.
     private var isCleaning = false
+    private var cleaningTask: Task<Void, Never>?
+    /// Whether the region on screen is clean already. Nil until it is known.
+    private var regionIsClean: Bool?
+    private var cleanCheck: Task<Void, Never>?
+
+    private var canBeCleaned: Bool {
+        analysis.map { $0.family == .csme && $0.version.major >= 11 } ?? false
+    }
 
     private func showClean() {
-        let offered = analysis.map { $0.family == .csme && $0.version.major >= 11 } ?? false
-        controller.showClean(offered: offered, enabled: !host.isReadOnly && !isCleaning)
+        controller.showClean(offered: canBeCleaned, isClean: regionIsClean == true,
+                             enabled: regionIsClean == false && !host.isReadOnly && !isCleaning)
+    }
+
+    /// The bytes are others: what was known of them is dropped.
+    private func forgetWhetherClean() {
+        cleanCheck?.cancel()
+        cleanCheck = nil
+        regionIsClean = nil
+    }
+
+    private func checkWhetherClean() {
+        guard canBeCleaned, regionIsClean == nil, cleanCheck == nil,
+              let snapshot = try? host.snapshot() else { return }
+        let meRegion = treeProvider?.uefiTree()?.region(.me)
+        cleanCheck = Task { [weak self] in
+            let isClean = await MEACleaning.isClean(snapshot, meRegion: meRegion)
+            guard !Task.isCancelled, let self else { return }
+            self.cleanCheck = nil
+            self.regionIsClean = isClean
+            self.showClean()
+        }
     }
 
     /// Works out the region's factory state, asks, and writes it as one step
-    /// to undo — or says why it cannot be done.
-    ///
-    /// Public because the button cannot be pressed by a test.
+    /// to undo — or says why it cannot be done. One sheet shows all of it.
     // help: panel.me.clean
-    public func cleanRegion() {
-        guard !isCleaning, !host.isReadOnly, let snapshot = try? host.snapshot() else { return }
+    private func cleanRegion() {
+        guard !isCleaning, !host.isReadOnly, controller.view.window != nil,
+              let major = analysis?.version.major, let snapshot = try? host.snapshot() else { return }
         let meRegion = treeProvider?.uefiTree()?.region(.me)
         let version = host.contentVersion
         let source = Self.dataSource
         isCleaning = true
         showClean()
-        Task { [weak self] in
-            let result: Result<MEACleaning.Plan, Error>
+
+        let sheet = MEACleaningSheet(steps: MEACleaning.steps(major: major))
+        var plan: MEACleaning.Plan?
+        sheet.onAnswer = { [weak self] agreed in
+            self?.cleaningTask?.cancel()
+            self?.cleaningTask = nil
+            self?.finishCleaning(agreed ? plan : nil, workedOutFor: version)
+        }
+        controller.presentAsSheet(sheet)
+        cleaningTask = Task { [weak self, weak sheet] in
             do {
-                result = .success(try await MEACleaning.plan(snapshot, meRegion: meRegion, source: source))
-            } catch {
-                result = .failure(error)
-            }
-            guard let self else { return }
-            switch result {
-            case .success(let plan):
-                self.controller.askToClean(MEACleaning.confirmation(
-                    plan.outcome, manufacturing: self.analysis?.manufacturingState
-                )) { [weak self] agreed in
-                    self?.finishCleaning(agreed ? plan : nil, workedOutFor: version)
+                let ready = try await MEACleaning.plan(
+                    snapshot, meRegion: meRegion, major: major, source: source
+                ) { step in
+                    // The main queue keeps the steps in the order they are told.
+                    DispatchQueue.main.async { MainActor.assumeIsolated { sheet?.showStep(step) } }
                 }
-            case .failure(let error):
-                self.finishCleaning(nil, workedOutFor: version)
-                self.host.report(
-                    title: L("The ME region was not changed"),
-                    message: (error as? MERegionCleaner.Refusal).map(MEACleaning.explanation)
-                        ?? L("Could not read the file: %1$@", error),
-                    isProblem: (error as? MERegionCleaner.Refusal) != .alreadyClean)
+                guard !Task.isCancelled, let self else { return }
+                plan = ready
+                sheet?.ask(MEACleaning.confirmation(
+                    ready.outcome, manufacturing: self.analysis?.manufacturingState))
+            } catch {
+                guard !Task.isCancelled else { return }
+                sheet?.refuse((error as? MERegionCleaner.Refusal).map(MEACleaning.explanation)
+                    ?? L("Could not read the file: %1$@", error))
             }
         }
     }

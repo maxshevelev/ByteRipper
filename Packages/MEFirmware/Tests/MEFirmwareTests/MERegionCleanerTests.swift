@@ -112,6 +112,23 @@ final class MERegionCleanerTests: XCTestCase {
         XCTAssertEqual(refusal(try factory(major: 14, platform: 2)), .alreadyClean)
     }
 
+    func testIsCleanTellsAUsedRegionFromAFactoryOne() throws {
+        let clean = try factory(major: 12, platform: 0)
+        var used = clean
+        used[Self.flog] = 0
+        XCTAssertTrue(MERegionCleaner.isClean(clean))
+        XCTAssertFalse(MERegionCleaner.isClean(used))
+        XCTAssertFalse(MERegionCleaner.isClean(Data(repeating: 0xFF, count: 0x1000)))
+    }
+
+    func testTheStagesAreToldInOrder() throws {
+        var used = try factory(major: 12, platform: 0)
+        used[Self.flog] = 0
+        var stages: [MERegionCleaner.Stage] = []
+        _ = try MERegionCleaner.clean(used, fileTable: nil) { stages.append($0) }
+        XCTAssertEqual(stages, [.checking, .erasing, .buildingMFS, .comparing])
+    }
+
     func testTheOffsetsAreThoseOfTheBytesGiven() throws {
         let factory = try factory(major: 14, platform: 2)
         let padding = Data(repeating: 0xFF, count: 0x3000)

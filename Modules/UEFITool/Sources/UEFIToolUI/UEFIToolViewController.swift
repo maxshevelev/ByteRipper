@@ -314,7 +314,7 @@ import UEFITool
     /// search, and there only when the image has one: a button that can only
     /// say "none here" is a button on every dump of every other board. A
     /// badge with the word, not a glyph.
-    private let dmiButton = UEFIDMIBadgeButton()
+    private let dmiButton = ToolBadgeButton(title: L("DMI"))
     private var dmiButtonWidth: NSLayoutConstraint?
     private var dmiButtonGap: NSLayoutConstraint?
     /// The stores the button goes to, in file order.

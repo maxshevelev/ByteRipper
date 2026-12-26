@@ -26,6 +26,12 @@ public enum MERegionCleaner {
         public var isUnproven: Bool { major == 13 || major == 19 }
     }
 
+    /// What `clean` is doing, in this order. A volume without an EFS partition
+    /// has no `buildingEFS`.
+    public enum Stage: Sendable, Equatable {
+        case checking, erasing, buildingMFS, buildingEFS, comparing
+    }
+
     public enum Refusal: Error, Sendable, Equatable {
         /// No partition table with a readable MFS volume.
         case noFileSystem
@@ -52,24 +58,13 @@ public enum MERegionCleaner {
     /// The bytes to write over `region`, which starts at the ME region's start
     /// (or is a whole image). `fileTable` is needed for CSME 15 and 16 alone:
     /// the tables of 18 and later ship with the engine.
-    public static func clean(_ region: Data, fileTable: FileTable?) throws -> Outcome {
-        let source = [UInt8](region)
-        guard let (partitions, mfs) = locate(in: region) else { throw Refusal.noFileSystem }
-        guard let volume = MFSParser.parse(in: Data(region), offset: mfs.offset, size: mfs.size),
-              volume.volumeSignatureValid else { throw Refusal.noFileSystem }
-        guard let major = majorVersion(in: source) else { throw Refusal.unsupported(major: nil) }
-        let platform = volume.ftblPlatform
-        let isNewVolume = major >= 15
-        guard let platforms = platforms[major] else { throw Refusal.unsupported(major: major) }
-        guard platforms.contains(platform), mfs.size / pageSize >= 12
-        else { throw Refusal.unknownVariant(major: major) }
-
-        let live = partitions.filter {
-            $0.offset > 0 && $0.size > 0 && $0.offset + $0.size <= source.count
-        }
-        let efs = live.first { $0.name == "EFS" }
-        guard isInitialized(source, live, volume: volume, keepsConfiguration: !isNewVolume)
-        else { throw Refusal.alreadyClean }
+    /// `progress` is called on the caller's thread as each stage begins.
+    public static func clean(_ region: Data, fileTable: FileTable?,
+                             progress: (Stage) -> Void = { _ in }) throws -> Outcome {
+        progress(.checking)
+        let used = try examine(region)
+        let source = used.source, live = used.live, mfs = used.mfs, volume = used.volume
+        let major = used.major, platform = volume.ftblPlatform, isNewVolume = used.isNewVolume
 
         var kept: [(index: Int, content: [UInt8])] = []
         if !isNewVolume {
@@ -86,6 +81,7 @@ public enum MERegionCleaner {
             kept = [(6, [UInt8](intel.content)), (7, [UInt8](oem.content))]
         }
 
+        progress(.erasing)
         var image = source
         for partition in live {
             let range = partition.offset..<(partition.offset + partition.size)
@@ -98,6 +94,7 @@ public enum MERegionCleaner {
                 break
             }
         }
+        progress(.buildingMFS)
         guard let rebuilt = MFSBuilder.volume(size: mfs.size, like: volume, files: kept, major: major)
         else { throw Refusal.damagedFileSystem }
         image.replaceSubrange(mfs.offset..<(mfs.offset + mfs.size), with: rebuilt)
@@ -106,13 +103,15 @@ public enum MERegionCleaner {
                 erase(&image, (psvn.offset - distance)..<(psvn.offset - distance + 5))
             }
         }
-        if isNewVolume, let efs {
+        if isNewVolume, let efs = live.first(where: { $0.name == "EFS" }) {
+            progress(.buildingEFS)
             let range = efs.offset..<(efs.offset + efs.size)
             image.replaceSubrange(range, with: try EFSBuilder.emptied(
                 Array(source[range]), major: major, platform: platform, dictionary: volume.ftblDictionary,
                 fileTable: fileTable))
         }
 
+        progress(.comparing)
         let writes = changes(from: source, to: image)
         guard !writes.isEmpty else { throw Refusal.alreadyClean }
         let areas = live.filter { partition in
@@ -122,6 +121,47 @@ public enum MERegionCleaner {
             }
         }.map(\.name)
         return Outcome(major: major, areas: areas, writes: writes)
+    }
+
+    /// Whether `region` holds no state of a platform. False as well for one
+    /// that cannot be cleaned: `clean` says why.
+    public static func isClean(_ region: Data) -> Bool {
+        do {
+            _ = try examine(region)
+            return false
+        } catch {
+            return error as? Refusal == .alreadyClean
+        }
+    }
+
+    /// A region a platform has run on, of a kind the cleaning is known for.
+    private struct Used {
+        let source: [UInt8]
+        let live: [FPTParser.Partition]
+        let mfs: FPTParser.Partition
+        let volume: MFSVolumeInfo
+        let major: Int
+        let isNewVolume: Bool
+    }
+
+    private static func examine(_ region: Data) throws -> Used {
+        let source = [UInt8](region)
+        guard let (partitions, mfs) = locate(in: region) else { throw Refusal.noFileSystem }
+        guard let volume = MFSParser.parse(in: Data(region), offset: mfs.offset, size: mfs.size),
+              volume.volumeSignatureValid else { throw Refusal.noFileSystem }
+        guard let major = majorVersion(in: source) else { throw Refusal.unsupported(major: nil) }
+        let isNewVolume = major >= 15
+        guard let platforms = platforms[major] else { throw Refusal.unsupported(major: major) }
+        guard platforms.contains(volume.ftblPlatform), mfs.size / pageSize >= 12
+        else { throw Refusal.unknownVariant(major: major) }
+
+        let live = partitions.filter {
+            $0.offset > 0 && $0.size > 0 && $0.offset + $0.size <= source.count
+        }
+        guard isInitialized(source, live, volume: volume, keepsConfiguration: !isNewVolume)
+        else { throw Refusal.alreadyClean }
+        return Used(source: source, live: live, mfs: mfs, volume: volume, major: major,
+                    isNewVolume: isNewVolume)
     }
 
     // MARK: - What is there

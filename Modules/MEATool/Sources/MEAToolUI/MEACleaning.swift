@@ -4,7 +4,7 @@ import MEFirmware
 import MEReads
 import ToolModuleCore
 
-/// Clean ME Region: what `MERegionCleaner` works out, as one step to undo, and
+/// Clear ME: what `MERegionCleaner` works out, as one step to undo, and
 /// what the user is told before it is written or instead of it
 /// (`Design/ME_CLEANING.md`).
 enum MEACleaning {
@@ -13,49 +13,101 @@ enum MEACleaning {
         let outcome: MERegionCleaner.Outcome
     }
 
+    /// What the sheet lists while the changes are worked out, in this order.
+    enum Step: Sendable {
+        case reading, layoutTable, checking, erasing, buildingMFS, buildingEFS, comparing
+
+        init(_ stage: MERegionCleaner.Stage) {
+            switch stage {
+            case .checking: self = .checking
+            case .erasing: self = .erasing
+            case .buildingMFS: self = .buildingMFS
+            case .buildingEFS: self = .buildingEFS
+            case .comparing: self = .comparing
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .reading: return L("Read the ME region")
+            case .layoutTable: return L("Load the EFS layout table")
+            case .checking: return L("Check the firmware version and the file system")
+            case .erasing: return L("Erase the board's data outside the file system")
+            case .buildingMFS: return L("Rebuild the MFS volume")
+            case .buildingEFS: return L("Rebuild the EFS volume")
+            case .comparing: return L("Compare with the original")
+            }
+        }
+    }
+
+    /// Only CSME 15 and 16 need the EFS layout table, and it may be a download.
+    private static func needsLayoutTable(_ major: Int) -> Bool { major == 15 || major == 16 }
+
+    static func steps(major: Int) -> [Step] {
+        [.reading] + (needsLayoutTable(major) ? [.layoutTable] : [])
+            + [.checking, .erasing, .buildingMFS] + (major >= 15 ? [.buildingEFS] : []) + [.comparing]
+    }
+
     /// Off the main actor. Throws a `MERegionCleaner.Refusal`, or what reading
-    /// the file threw.
-    static func plan(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?,
-                            source: any MEADataSource) async throws -> Plan {
+    /// the file threw. `major` is the analysis's version of the firmware.
+    static func plan(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?, major: Int,
+                     source: any MEADataSource,
+                     progress: @escaping @Sendable (Step) -> Void) async throws -> Plan {
         try await Task.detached(priority: .userInitiated) {
+            progress(.reading)
             let region = try MEReads.regionBytes(snapshot, meRegion)
             let base = UInt64(MEReads.regionBase(meRegion))
-            let outcome: MERegionCleaner.Outcome
-            do {
-                outcome = try MERegionCleaner.clean(region, fileTable: nil)
-            } catch MERegionCleaner.Refusal.noFileTable {
-                // Only CSME 15 and 16 need the table, and it may be a download.
-                outcome = try MERegionCleaner.clean(region, fileTable: try? await source.fileTable())
+            var table: FileTable?
+            if needsLayoutTable(major) {
+                progress(.layoutTable)
+                table = try? await source.fileTable()
             }
+            let outcome = try MERegionCleaner.clean(region, fileTable: table) { progress(Step($0)) }
             let writes = outcome.writes.map {
                 ToolTransaction.Write(offset: base + UInt64($0.offset), bytes: [UInt8]($0.bytes))
             }
-            return Plan(transaction: ToolTransaction(name: L("Clean ME Region"), writes: writes),
+            return Plan(transaction: ToolTransaction(name: L("Clear ME"), writes: writes),
                         outcome: outcome)
         }.value
     }
 
-    /// The body of the question asked before anything is written.
+    /// Whether the region holds nothing of a board. Off the main actor; false
+    /// when it cannot be read, so that the button is there to say why.
+    static func isClean(_ snapshot: any ToolContentReader, meRegion: Range<UInt64>?) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            (try? MEReads.regionBytes(snapshot, meRegion)).map(MERegionCleaner.isClean) ?? false
+        }.value
+    }
+
+    /// One line of the question asked before anything is written.
+    struct Line {
+        let text: String
+        var isWarning = false
+    }
+
     static func confirmation(_ outcome: MERegionCleaner.Outcome,
-                                    manufacturing: ManufacturingState?) -> String {
-        var parts = [
-            L("The data of the board this image was read from is removed. The firmware and the OEM settings are kept. Areas that change: %1$@.",
-              outcome.areas.joined(separator: ", ")),
+                             manufacturing: ManufacturingState?) -> [Line] {
+        var lines = [
+            Line(text: L("Areas that change: %1$@.", outcome.areas.joined(separator: ", "))),
+            Line(text: L("The firmware and the OEM settings are kept.")),
         ]
         switch manufacturing {
         case .willClose, .unexpectedCombination:
-            parts.append(L("This image closes End of Manufacturing on the first boot. On a new PCH that cannot be undone: check the settings and the descriptor before programming the chip."))
+            lines.append(Line(text: L("The first boot closes End of Manufacturing. This cannot be undone."),
+                              isWarning: true))
         case .willNotClose, .noSwitch:
             break
         case .unknown, nil:
-            parts.append(L("Whether this image closes End of Manufacturing on the first boot could not be determined. On a new PCH that cannot be undone."))
+            lines.append(Line(text: L("The first boot may close End of Manufacturing. This cannot be undone."),
+                              isWarning: true))
         }
-        parts.append(L("The keys of the firmware TPM (Intel PTT) are lost: BitLocker will ask for its recovery key. Keep the original dump."))
+        lines.append(Line(text: L("The fTPM keys are lost: BitLocker will ask for its recovery key."),
+                          isWarning: true))
         if outcome.isUnproven {
-            parts.append(L("For CSME %1$@ the result has not been compared with a factory image of the same build.",
-                           String(outcome.major)))
+            lines.append(Line(text: L("CSME %1$@: not compared with a factory image.", String(outcome.major)),
+                              isWarning: true))
         }
-        return parts.joined(separator: "\n\n")
+        return lines
     }
 
     /// Why the region is left as it is.
